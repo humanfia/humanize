@@ -41,6 +41,7 @@ def test_the_commands_are_these_and_the_internal_door() -> None:
         "daemon",
         "update",
         "internal",
+        "server",
     ]
     assert list(COMMANDS) == commands
     assert set(INTERNAL) == {"cli", "hook", "tools"}
