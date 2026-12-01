@@ -107,8 +107,21 @@ def test_what_else_is_under_the_key_is_left_beside_what_is_kept(
     assert settings.held["tui"] == {
         "theme": "devoted-pink",
         "appearance": "dark",
-        "language": "",
         "somebody": "else's",
+    }
+
+
+def test_a_key_not_named_is_left_as_it_was_written_however_it_reads(
+    settings: _Settings,
+) -> None:
+    settings.held["tui"] = {"theme": "gone", "appearance": 3}
+
+    assert own.keep(language="zh-Hans") == Kept("humanize", "auto", "zh-Hans")
+
+    assert settings.held["tui"] == {
+        "theme": "gone",
+        "appearance": 3,
+        "language": "zh-Hans",
     }
 
 

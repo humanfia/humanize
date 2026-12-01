@@ -143,12 +143,13 @@ def keep(
     }
 
     def change(held: dict[str, Any]) -> None:
-        # Over what could not be written before, where anything could not: it was chosen.
-        was = _unwritten or _of(held.get(_KEY))
         now: object = held.get(_KEY)
-        # Beside whatever else is under the key, which is somebody's.
+        # Beside whatever else is under the key, which is somebody's, and the keys not named
+        # as they were written, however they read: a write of one leaves the others alone.
         beside = cast("dict[str, Any]", now) if isinstance(now, dict) else {}
-        held[_KEY] = {**beside, **asdict(replace(was, **given))}
+        # Over what could not be written before, where anything could not: it was chosen.
+        chose = asdict(replace(_unwritten, **given)) if _unwritten else given
+        held[_KEY] = {**beside, **chose}
 
     try:
         kept = _of(settings.changes(change).get(_KEY))
