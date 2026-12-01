@@ -50,12 +50,12 @@ of [HMZ-RUNS]).
 `start, follow and steer an epic held by this daemon`, holding `start`, `attach`, `say`, `answer`,
 `face`, `stop`, `quit`, `board`, `claim`, `release`, `afk` and `status` in this order.
 
-**3.1.2** Every command of `hmz epic` MUST name a host (Section 2.6.6 of [CONCEPTS]) by `workspace`, the
+**3.1.2** Every command of `hmz epic` MUST name a host (Section 2.8 of [SDK]) by `workspace`, the
 directory `-w` gives as Section 3.9.12 of [HMZ] states of `-w`, and by `slot`, what `--slot` gives,
 or `""` where it is absent.
 
 **3.1.3** A command of `hmz epic` other than `status` MUST attach to that host as one more interface
-following it (Section 2.6.2 of [CONCEPTS]), without the history kept but where its own section states
+following it (Section 2.2.4 of [CONCEPTS]), without the history kept but where its own section states
 otherwise, and MUST let go of it before it exits, however it ends. `hmz epic status` MUST NOT attach
 to a host.
 
@@ -123,11 +123,11 @@ line feed added. It MUST NOT run or render the HTML.
 
 ### 3.5. Stopping and closing
 
-**3.5.1** `hmz epic stop` MUST stop the epic, or with `--force` force it (Section 3 of [CONCEPTS]).
+**3.5.1** `hmz epic stop` MUST stop the epic, or with `--force` force it (Section 5 of [DAEMON]).
 
 **3.5.2** `hmz epic quit` MUST close the host: every waiting question withdrawn, every waiting line
 dropped, every epic stopped, every attached interface let go and every side conversation closed, the
-host process exiting within 15 seconds ([PROCESSES]); the epic's record MUST be kept.
+host exiting within 15 seconds ([METHODS]); the epic's record MUST be kept.
 
 ### 3.6. The board
 
@@ -421,7 +421,7 @@ status 0, as Section 3.4.1 of [HMZ] states, doing nothing else.
 #### 4.7.1. `--force`
 
 **4.7.1.1** `--force` MUST force the epic to stop, closing every session that has a turn open
-(Section 3 of [CONCEPTS]).
+(Section 5 of [DAEMON]).
 
 #### 4.7.2. `-w`, `--workspace` `<dir>`
 
@@ -666,13 +666,13 @@ MUST exit as Section 3.3.4 states.
 
 | Variable | Effect |
 | --- | --- |
-| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.6.1 of [ENVIRONMENT]) |
+| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.5.1 of [CLI-RUNTIME]) |
 
 ## 7. FILES
 
 | Path | Read or written | Clause |
 | --- | --- | --- |
-| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 7.6.1 of [FILES] |
+| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 6.1.1 of [CLI-RUNTIME] |
 
 ## 8. STANDARD STREAMS
 
@@ -868,10 +868,8 @@ hmz epic status --json | jq -r '.pending[].question'
 - **[HMZ-HOSTS]** "The Humanize Protocol: the command `hmz hosts`",
   [`hmz-hosts.1.md`](hmz-hosts.1.md).
 - **[HMZ-RUNS]** "The Humanize Protocol: the command `hmz runs`", [`hmz-runs.1.md`](hmz-runs.1.md).
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
-  [`../concepts.md`](../concepts.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes",
-  [`../runtime/processes.md`](../runtime/processes.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment",
-  [`../runtime/environment.md`](../runtime/environment.md).
-- **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[DAEMON]** "The Humanize Protocol: Daemon", [`../daemon/daemon.md`](../daemon/daemon.md).
+- **[METHODS]** "The Humanize Protocol: Daemon Methods", [`../daemon/methods.md`](../daemon/methods.md).
+- **[SDK]** "The Humanize Protocol: Software Development Kit", [`../sdk/sdk.md`](../sdk/sdk.md).

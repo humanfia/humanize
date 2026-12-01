@@ -473,7 +473,7 @@ def _places(
         _settle(epic, beside)
         if not chat and chatted(epic):
             # A chat an earlier hmz kept as an epic is a chat here, its record as it was
-            # under a chat's name (Section 6.12.14 of [FILES]).
+            # under a chat's name (Section 6.12.14 of [DAEMON-FILES]).
             into = kept.parents[1] / "chats" / kept.name
             if (into / name).exists():
                 raise ValueError(f"{name} is already here, at {into / name}")

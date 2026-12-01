@@ -1,8 +1,8 @@
 """`easytier.*`: the EasyTier networks this machine listens on and dials, and the shared nodes.
 
 Each entry is a name for a secret and the shared nodes the two ends of a network meet through,
-written under `easytier` in the settings file (Section 3.4.10 of the files, Section 4.18.5 of
-the daemon protocol). The secret goes in and never comes out: a client is told only that one
+written under `easytier` in the settings file (Section 5.10 of [DAEMON-SETTINGS], Section 15.5 of
+[METHODS]). The secret goes in and never comes out: a client is told only that one
 is written, and an entry written again without one keeps it.
 """
 
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 __all__ = ["METHODS", "listed", "nodes", "remove", "write"]
 
-#: What an entry may be called (Section 3.4.6.3 of the files).
+#: What an entry may be called (Section 5.6.2 of [DAEMON-SETTINGS]).
 _NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 

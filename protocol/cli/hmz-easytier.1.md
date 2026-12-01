@@ -26,8 +26,7 @@ hmz easytier nodes
 **3.1.1** `hmz easytier` MUST be a group of declared commands (Section 3.9.2 of [HMZ]) with the
 summary `list, write and remove this machine's EasyTier networks`.
 
-**3.1.2** `<name>` MUST name an EasyTier entry of the settings of the daemon's machine (Section 5.10
-of [SETTINGS]).
+**3.1.2** `<name>` MUST name an EasyTier entry of the settings of the daemon's machine (Section 4.4 of [CLI-RUNTIME]).
 
 ### 3.2. `hmz easytier list`
 
@@ -55,7 +54,7 @@ refusal MUST come before the daemon is asked anything, and MUST write nothing.
 
 ### 3.5. `hmz easytier nodes`
 
-**3.5.1** `hmz easytier nodes` MUST read every shared EasyTier node ([NETWORK]).
+**3.5.1** `hmz easytier nodes` MUST read every shared EasyTier node ([METHODS]).
 
 ## 4. OPTIONS
 
@@ -172,7 +171,7 @@ command, with no status but those of the table; a refusal of Section 3.3.4 MUST 
 | the variable `--secret-env` names | `hmz easytier set` reads the secret from it, in its own process (Section 4.3.3) |
 
 **6.1** The variable `--secret-env` names is named on the command line, and is none of the variables
-Section 3.3 of [ENVIRONMENT] lists.
+Section 3.2 of [CLI-RUNTIME] lists.
 
 ## 7. FILES
 
@@ -266,7 +265,5 @@ hmz easytier nodes --json | jq -r '.nodes[] | select(.up) | .url'
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment",
-  [`environment.md`](../runtime/environment.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`network.md`](../runtime/network.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](../runtime/settings.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
+- **[METHODS]** "The Humanize Protocol: Daemon Methods", [`../daemon/methods.md`](../daemon/methods.md).

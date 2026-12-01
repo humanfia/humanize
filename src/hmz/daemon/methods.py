@@ -85,7 +85,7 @@ ENV = (
 )
 
 #: The calls a session over an untrusted carrier makes only where `envs.paired_terminals` is on,
-#: and what they are refused with otherwise (Section 4.24.4.10).
+#: and what they are refused with otherwise (Section 7.14.10 of [DAEMON]).
 _TERMINAL = ("env.term.open", "env.term.input")
 _NO_TERMINALS = "Terminals are off for paired devices; turn on envs.paired_terminals."
 
@@ -96,7 +96,7 @@ _GOING = ("running", "stopping")
 #: How long, in seconds, a chat ended to be deleted is waited for.
 _ENDING = 10.0
 
-#: Why a chat whose host folded it away takes nothing more (Section 4.25.2.4).
+#: Why a chat whose host folded it away takes nothing more (Section 21.2.4 of [METHODS]).
 _FOLDED = "this chat has folded away; carry it on with chat.start"
 
 
@@ -123,7 +123,7 @@ def _unanswered(call: Call, said: dict[str, Any]) -> None:
 
 
 def workspace(said: object, *, made: bool = False) -> str:
-    """A `workspace` parameter, as the daemon knows a workspace (Section 4.5.2).
+    """A `workspace` parameter, as the daemon knows a workspace (Section 3.2 of [METHODS]).
 
     Args:
       said: As the call says it, `~` and all.
@@ -145,7 +145,7 @@ def workspace(said: object, *, made: bool = False) -> str:
 
 
 def slot(said: object, *, new: bool = False) -> str:
-    """A `slot` parameter (Section 4.5.3): `chat:` or `exec:` alone too where `new`.
+    """A `slot` parameter (Section 3.3 of [METHODS]): `chat:` or `exec:` alone too where `new`.
 
     Raises:
       RpcError: 400 for one that is not a slot.
@@ -196,7 +196,7 @@ class _Methods:
         if not isinstance(name, str) or not isinstance(kind, str):
             raise _refused(-32602, "session.hello takes client as {name, kind}.")
         # Ai-chan says hello on her scoped link alone, and is named for her conversation
-        # (Section 4.22.6.2 and Section 4.22.1.3).
+        # (Section 3.8.3 of [RPC] and Section 18.1.3 of [METHODS]).
         if session.reach is not None and kind != KIND:
             raise _refused(403, "This link is Ai-chan's.")
         if session.reach is None and kind == KIND:
@@ -369,7 +369,7 @@ class _Methods:
             named = where.nofolder()
         elif "workspace" in params:
             # A host already held is attached to whatever became of its directory; one
-            # is started only in a directory that is there (Section 4.5.2).
+            # is started only in a directory that is there (Section 3.2 of [METHODS]).
             named = workspace(params["workspace"], made=True)
             if router.hosts.get(named, slot(params.get("slot"), new=True)) is None:
                 named = workspace(params["workspace"])
@@ -396,7 +396,7 @@ class _Methods:
                 with session.lock:
                     session.subs.pop(sub.sub, None)
                 # Her host going as it is attached to is gone once its link has closed, and
-                # is then started again (Section 4.22.5.2).
+                # is then started again (Section 18.5.2 of [METHODS]).
                 if (
                     slotted.startswith("ai:")
                     and isinstance(why, RpcError)
@@ -445,10 +445,10 @@ class _Methods:
         return {k: v for k, v in answer.items() if k not in ("ok", "why", "code")}
 
     def _chat_held(self, call: Call) -> Hosted:
-        """The host of the chat a call names (Section 4.25.2.4).
+        """The host of the chat a call names (Section 21.2.4 of [METHODS]).
 
-        An Ai-chan conversation is a chat too, on its `ai:` slot (Sections 4.25.3.5 and
-        4.25.4.2).
+        An Ai-chan conversation is a chat too, on its `ai:` slot (Sections 21.3.5 and 21.4.2 of
+        [METHODS]).
 
         Raises:
           RpcError: 400 for a slot that is not a chat's, 404 where no host holds it, and
@@ -466,7 +466,7 @@ class _Methods:
         return hosted
 
     def chat_start(self, call: Call) -> dict[str, Any]:
-        """Starts a chat on a chat host, or carries one on there (Section 4.25.1).
+        """Starts a chat on a chat host, or carries one on there (Section 21.1 of [METHODS]).
 
         What the host would refuse it for before it starts anything is refused here first, so
         that no host is started for a chat that cannot be.
@@ -483,8 +483,8 @@ class _Methods:
         checked = chat_checked(Hmz(Path(named)), params)
         if not checked["ok"]:
             raise _refused(int(checked["code"]), str(checked["why"]))
-        # An Ai-chan conversation is carried on by attaching to its slot (Section 4.22.5.2),
-        # and is none of a workspace's chats (Section 14.7.4 of concepts.md).
+        # An Ai-chan conversation is carried on by attaching to its slot (Section 18.5.2 of
+        # [METHODS]), and is none of a workspace's chats (Section 20.6.3 of daemon/agents.md).
         resumed = Path(checked["resume"] or "").name
         if resumed in self._router.links.kept.epics():
             raise _refused(404, f"{resumed} is not a chat of {named}.")
@@ -493,7 +493,7 @@ class _Methods:
         with self._carried:
             carrying = self._carrying[resumed]
         # Carried on by one caller at a time, so that two who ask at once are answered the
-        # one host (Section 4.25.1.9).
+        # one host (Section 21.1.9 of [METHODS]).
         with carrying:
             holding = self._holding(resumed)
             if holding is not None and checked["task"]:
@@ -508,7 +508,7 @@ class _Methods:
                 self._let_go(resumed)
             elif holding is not None:
                 # Nothing to say, and somewhere to be: the host that holds it is moved there
-                # (Section 4.25.1.10), never answered as though it were.
+                # (Section 21.1.10 of [METHODS]), never answered as though it were.
                 self._moved_first(call, holding, checked["env"])
                 return {"slot": holding[0].slot, "chat": resumed}
             return self._chat_started(call, named, slotted, checked, resumed)
@@ -556,7 +556,7 @@ class _Methods:
         return self._families["chat.delete"](call)
 
     def chat_agent(self, call: Call) -> dict[str, Any]:
-        """Carries a chat on with another model or effort, held or not (Section 4.25.7.7).
+        """Carries a chat on with another model or effort, held or not (21.7.7 of [METHODS]).
 
         Asked of the host that holds it, which takes it up ahead of the chat's next turn;
         written in its record by the family where none does, which answers its row either
@@ -601,7 +601,7 @@ class _Methods:
         return {"slot": hosted.slot, "chat": str(started.get("chat") or "")}
 
     def chat_say(self, call: Call) -> dict[str, Any]:
-        """Says one line to a chat (Section 4.25.2)."""
+        """Says one line to a chat (Section 21.2 of [METHODS])."""
         text = call.params.get("text")
         if not isinstance(text, str):
             raise _refused(-32602, "chat.say takes text.")
@@ -609,11 +609,11 @@ class _Methods:
         return {}
 
     def chat_commands(self, call: Call) -> dict[str, Any]:
-        """What a line of a chat can start with, and its preference (Section 4.25.3)."""
+        """What a line of a chat can start with, and its preference (Section 21.3 of [METHODS])."""
         return self._chatted(call, self._chat_held(call), {"do": "commands"})
 
     def chat_set(self, call: Call) -> dict[str, Any]:
-        """Sets a chat's own preference, its permission, or both (Section 4.25.4)."""
+        """Sets a chat's own preference, its permission, or both (Section 21.4 of [METHODS])."""
         from hmz.runtime.doing.hosting import chat_set_refused
 
         said = {
@@ -628,7 +628,7 @@ class _Methods:
         return {}
 
     def chat_move(self, call: Call) -> dict[str, Any]:
-        """Moves a chat to another env, between turns (Section 4.25.9)."""
+        """Moves a chat to another env, between turns (Section 21.9 of [METHODS])."""
         from hmz.runtime.chatting import env_spec
 
         try:
@@ -638,7 +638,7 @@ class _Methods:
         return self._chatted(call, self._chat_held(call), {"do": "move", "env": env})
 
     def chat_stop(self, call: Call) -> dict[str, Any]:
-        """Stops a chat's open turn, leaving the chat between turns (Section 4.25.6)."""
+        """Stops a chat's open turn, leaving the chat between turns (Section 21.6 of [METHODS])."""
         self._chatted(call, self._chat_held(call), {"do": "stop"})
         return {}
 
@@ -669,9 +669,9 @@ class _Methods:
     def env(self, do: str) -> Handler:
         """The handler of one call to an environment, which the host attached carries out.
 
-        The host is asked `do`, the method's whole name (Section 4.24.1.2). A session over an
-        untrusted carrier opens a terminal, or types into one, only where `envs.paired_terminals`
-        is on (Section 4.24.4.10).
+        The host is asked `do`, the method's whole name (Section 20.1.2 of [METHODS]). A session
+        over an untrusted carrier opens a terminal, or types into one, only where
+        `envs.paired_terminals` is on (Section 7.14.10 of [DAEMON]).
         """
         gated = do in _TERMINAL
 
@@ -692,7 +692,7 @@ class _Methods:
     ) -> Callable[[], None] | None:
         """Checks an epic to start as `flows.check` and, where asked, `flows.setup` do.
 
-        Before the host is asked to start it (Section 4.8.2.2 and Section 4.8.2.3). A start
+        Before the host is asked to start it (Sections 6.2.2 and 6.2.3 of [METHODS]). A start
         naming no flow is left to the host to refuse, and one of a flow fetched from another
         machine to the host to check once fetched, which a check reaches no machine to do.
 
@@ -806,7 +806,7 @@ def families() -> dict[str, Handler]:
 
 
 def _paired_terminals() -> bool:
-    """Whether the setting `envs.paired_terminals` is on (Section 5.12 of [SETTINGS])."""
+    """Whether the setting `envs.paired_terminals` is on (Section 5.12 of [DAEMON-SETTINGS])."""
     from hmz.coganchor import settings
 
     envs: object = settings.read().get("envs")

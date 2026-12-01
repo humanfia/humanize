@@ -96,7 +96,7 @@ class Listener:
 
     Attributes:
       spec: Its listener spec, as given.
-      route: Its route, as a pairing code carries it (Section 3.9.3), "" until it opens.
+      route: Its route, as a pairing code carries it (Section 3.6.3 of [DAEMON]), "" until it opens.
     """
 
     def __init__(
@@ -350,8 +350,8 @@ class Registration:
     where a spec is `webrtc:` and the optional dependency is installed, are answered as a data
     channel whose DTLS holds the browser to its own fingerprint. A
     join this registration does not take is refused with why. One control connection for
-    every listener at the relay (Section 5.4.1), opened again as Section 3.6.4 says where it
-    drops.
+    every listener at the relay (Section 4.1 of [RELAY]), opened again as Section 3.6.5 of [RPC]
+    says where it drops.
 
     Attributes:
       url: The relay's URL.

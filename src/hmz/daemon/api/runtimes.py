@@ -1,8 +1,8 @@
 """`runtimes.*`: the machines a flow's environments may be put on, listed, written, asked.
 
 An ssh host, a docker daemon, a docker swarm, this Mac's Apple containers or the Slurm
-cluster this machine submits to, written down under a name an `-e` names (Section 4.18.4 of
-the daemon protocol). The runtimes page `/settings` opens in the terminal interface, through
+cluster this machine submits to, written down under a name an `-e` names (Section 15.4 of
+[METHODS]). The runtimes page `/settings` opens in the terminal interface, through
 the same object and into the same store: what a client writes is a runtime the next run
 offers, and what a check says is what a run reaching it would find.
 """

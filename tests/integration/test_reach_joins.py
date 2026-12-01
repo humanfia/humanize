@@ -63,7 +63,7 @@ def fingerprint(cert: x509.Certificate) -> str:
 
 
 class Device:
-    """A device's key and self-signed certificate, and its proof to a relay (Section 5.4.2)."""
+    """A device's key and self-signed certificate, and its proof to a relay (4.1 of [RELAY])."""
 
     def __init__(self) -> None:
         self.key = ec.generate_private_key(ec.SECP256R1())
@@ -96,7 +96,7 @@ class Device:
 
 
 def proven(said: dict[str, Any], daemon: str, nonce: str) -> bool:
-    """Whether a `prove` proves `daemon` for `nonce` (Section 5.4.3)."""
+    """Whether a `prove` proves `daemon` for `nonce` (Section 4.3 of [RELAY])."""
     try:
         cert = x509.load_der_x509_certificate(base64.b64decode(said["cert"]))
         sig = _unb64url(said["sig"])

@@ -3,7 +3,8 @@
 A daemon of the test's own makes, lists and forgets conversations;
 each conversation's host runs a stand-in for the flow `ai_chan`, which writes down the scoped
 link it was told of and waits. The test then reaches the daemon over that link as Ai-chan would,
-and is refused 403 as Section 4.21.3 states, in its order, and answered lists cut to the scope.
+and is refused 403 as Section 17.3 of [METHODS] states, in its order, and answered lists cut to the
+scope.
 """
 
 from __future__ import annotations

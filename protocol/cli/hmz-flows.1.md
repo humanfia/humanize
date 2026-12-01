@@ -500,4 +500,4 @@ hmz flows fork ralph_loop -w ~/code/app --json | jq -r .at
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
 - **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`", [`hmz-exec.1.md`](hmz-exec.1.md).
-- **[FLOWS]** "The Humanize Protocol: The Flow API", [`../sdk/flows.md`](../sdk/flows.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`../flow/flows.md`](../flow/flows.md).

@@ -49,7 +49,7 @@ class TcpListener:
 
     @property
     def route(self) -> Route:
-        """The route a client reaches it by, as a pairing code carries it (Section 3.9.3).
+        """The route a client reaches it by, as a pairing code carries it (3.6.3 of [DAEMON]).
 
         An address that is any of this machine's is replaced by this machine's host name, and a
         port `0` by the one taken.

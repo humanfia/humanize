@@ -1,7 +1,7 @@
 """An Ai-chan conversation an earlier hmz kept as an epic, left where it was as the daemon started.
 
-The daemon moves such an epic among the chats as it starts (Section 8.7.10 of concepts.md). One a
-process still holds is left for a later start, and until then it is neither an epic nor a chat:
+The daemon moves such an epic among the chats as it starts (Section 17.9.1 of daemon/agents.md). One
+a process still holds is left for a later start, and until then it is neither an epic nor a chat:
 her conversation is not carried on in it, and nothing is written beside its record, so the
 next start moves it whole.
 """

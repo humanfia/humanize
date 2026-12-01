@@ -130,13 +130,16 @@ jobs:
               # script writes from the commands, and test_core_cli_pages.py every command to its
               # page of protocol/cli/.
               - protocol/cli/**
-              - protocol/runtime/settings.schema.json # test_core_settings_schema.py reads it
-              # test_core_runtime_coverage.py holds these to the variables and hosts the code
-              # names, which it reads in the crate and the desktop app as well as in src/hmz.
-              - protocol/runtime/environment.md
-              - protocol/runtime/network.md
+              - protocol/daemon/settings.schema.json # test_core_settings_schema.py reads it
+              # test_core_protocol_openrpc.py holds the packaged OpenRPC document to it.
+              - protocol/daemon/openrpc.json
+              # test_core_runtime_coverage.py holds every component's documents to the
+              # variables and hosts the code names, which it reads in the crate and the desktop
+              # app as well as in src/hmz.
+              - protocol/**/*.md
               # test_core_stubs.py holds hmz.flows and hmz.sdk to their stubs, less what
               # each allowlist names.
+              - protocol/flow/**
               - protocol/sdk/**
               - tests/integration/stubtest_allowlist_*.txt
               - crates/coganchor/src/**
@@ -146,8 +149,9 @@ jobs:
               - desktop/src-tauri/**
               - scripts/cli_reference.py
               - docs/reference/cli.md
-              # test_core_protocol_texts.py holds the catalog to what the script writes.
-              - protocol/texts/**
+              # test_core_protocol_texts.py holds each interface's catalog to what the script
+              # writes.
+              - protocol/{cli,tui,web}/texts/**
               - scripts/protocol_texts.py
               # tests/integration/test_core_ci_caches.py holds it to what the jobs here restore.
               - .github/workflows/cache.yml

@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 __all__ = ["METHODS", "forget", "listening", "read", "write"]
 
-#: The schemes a STUN or TURN server's URL is written with (Section 3.4.9 of the files).
+#: The schemes a STUN or TURN server's URL is written with (Section 5.9.1 of [DAEMON-SETTINGS]).
 _ICE = ("stun:", "turn:", "turns:")
 
 #: The kinds of route a listener may be.

@@ -119,7 +119,7 @@ def test_a_workspace_lists_its_flows_and_the_backends_installed(
     listed = client.call("flows.list", workspace=str(project))
     names = {one["name"] for one in listed["flows"]}
     assert {"goal", "ralph_loop"} <= names
-    # A chat is no flow, and is not offered as one (Section 8.3 of concepts.md).
+    # A chat is no flow, and is not offered as one (Section 17.1 of daemon/agents.md).
     assert "chat" not in names
     assert listed["running"] == []
 

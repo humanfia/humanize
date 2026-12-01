@@ -87,7 +87,7 @@ def at() -> Path:
 
 
 #: The directory, in the machine's own, that holds every folderless workspace (Section 7.7.8
-#: of [FILES]).
+#: of [DAEMON-FILES]).
 _NOFOLDER = "nofolder"
 
 #: The directory an earlier hmz made for an epic or a chat of no folder, straight in the

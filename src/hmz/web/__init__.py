@@ -49,8 +49,8 @@ def _port_file() -> Path:
 def kept_port() -> int:
     """The port the last `hmz web` of this home listened on, or 0 where none is kept.
 
-    A file that does not hold a port from 1 to 65535 is read as none (Section 4.15 of
-    [FILES]).
+    A file that does not hold a port from 1 to 65535 is read as none (Section 5.3 of
+    [WEB-RUNTIME]).
     """
     try:
         said = _port_file().read_text(encoding="ascii")

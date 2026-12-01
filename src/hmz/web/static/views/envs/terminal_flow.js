@@ -1,8 +1,9 @@
 // What a terminal panel works out without a page: bytes to and from base64, how much of what a
-// shell said has been drawn and so is acknowledged to the host (protocol/concepts.md, `env.term.ack`),
-// what is typed gathered and sent one call at a time in order, what a terminal missed while the
-// page was away, its colours from the page's tokens, and what its tab is called. views/envs/
-// terminal.js draws with these; tests/unit/web/js/envs_terminal.test.mjs reads them in node.
+// shell said has been drawn and so is acknowledged to the host (`env.term.ack`,
+// protocol/daemon/methods.md 20.4.5), what is typed gathered and sent one call at a time in
+// order, what a terminal missed while the page was away, its colours from the page's tokens,
+// and what its tab is called. views/envs/terminal.js draws with these;
+// tests/unit/web/js/envs_terminal.test.mjs reads them in node.
 
 /** How many drawn bytes are acknowledged at once. */
 export const ACK_EVERY = 64 * 1024

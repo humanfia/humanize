@@ -48,7 +48,7 @@ of `uv` or `pipx` found on `PATH`, or `<python>`.
 ### 3.2. Updating
 
 **3.2.1** After Section 3.1, `hmz update` MUST ask PyPI, or the source `HUMANIZE_RELEASES` names,
-for the newest release of hmz, excluding pre-releases (Section 4.3 of [NETWORK]). Where standard
+for the newest release of hmz, excluding pre-releases (Section 7.2 of [CLI-RUNTIME]). Where standard
 error is a terminal and escapes are allowed (Section 3.6 of [HMZ]), `hmz update` MUST draw a spinner
 saying `asking PyPI for the newest release` on standard error while it asks, and MUST take it down
 once answered.
@@ -61,7 +61,7 @@ is the newest release` to standard output, run nothing, and exit with status 0.
 
 **3.2.4** Otherwise `hmz update` MUST write `Updating hmz <old> to <new>: <command>` to standard
 output, `<command>` being the words of the command run joined by single spaces, and then run the
-installer (Section 13 of [PROCESSES]), letting it write to the same streams.
+installer (Section 8.6 of [CLI-RUNTIME]), letting it write to the same streams.
 
 **3.2.5** Where the installer exits with a non-zero status, `hmz update` MUST write `hmz update:
 <installer> exited <status>` to standard error and exit with status 1.
@@ -74,8 +74,15 @@ installer (Section 13 of [PROCESSES]), letting it write to the same streams.
 status 0.
 
 **3.2.8** Where a daemon runs on this machine and answers within 1 second, `hmz update` MUST make
-the statement of Section 13.4.4.2 of [CONCEPTS] by writing `Epics held on this machine (pid <pid>) run
+the statement of Section 3.2.8 of [HMZ-UPDATE] by writing `Epics held on this machine (pid <pid>) run
 hmz <old> until that daemon stops` to standard output after Section 3.2.7.
+
+**3.2.9** `hmz update` MUST NOT stop, restart or signal any running process of hmz, a daemon among
+them, and MUST NOT start a daemon (Section 6.1.6 of [CLI-RUNTIME]); a process keeps running the
+release it started under.
+
+**3.2.10** `hmz update` MUST ask for the newest release whatever release this machine keeps as the
+newest, and MUST keep the answer (Section 5.6 and Section 7.2 of [CLI-RUNTIME]).
 
 ## 4. OPTIONS
 
@@ -96,13 +103,16 @@ status 0, as Section 3.4.1 of [HMZ] states for every command, and MUST update no
 
 | Variable | Effect |
 | --- | --- |
-| `HUMANIZE_RELEASES` | Where the newest release is learned (Section 3.4.2 of [ENVIRONMENT]) |
-| `PATH` | Where `uv` and `pipx` are found (Section 3.7.1 of [ENVIRONMENT]) |
-| `NO_COLOR`, `FORCE_COLOR`, `TERM` | Whether the spinner of Section 3.2.1 is drawn (Section 3.6.1 of [ENVIRONMENT]) |
+| `HUMANIZE_RELEASES` | Where the newest release is learned (Section 3.3.2 of [CLI-RUNTIME]) |
+| `PATH` | Where `uv` and `pipx` are found (Section 3.6.1 of [CLI-RUNTIME]) |
+| `NO_COLOR`, `FORCE_COLOR`, `TERM` | Whether the spinner of Section 3.2.1 is drawn (Section 3.5.1 of [CLI-RUNTIME]) |
 
 ## 7. FILES
 
-None.
+| Path | Read or written | Clause |
+| --- | --- | --- |
+| `<mdir>/releases.json` | written with the newest release learned | Section 5.6 of [CLI-RUNTIME] |
+| `<mdir>/daemon.json`, `<mdir>/daemon.sock` | read and connected to, for Section 3.2.8 | Section 6.1.6 of [CLI-RUNTIME] |
 
 ## 8. STANDARD STREAMS
 
@@ -131,7 +141,4 @@ Epics held on this machine (pid 4242) run hmz 1.4.0 until that daemon stops
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../concepts.md`](../concepts.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`../runtime/environment.md`](../runtime/environment.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`../runtime/network.md`](../runtime/network.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes", [`../runtime/processes.md`](../runtime/processes.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).

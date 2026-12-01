@@ -27,7 +27,7 @@ hmz nous clear <name>
 
 **3.1.1** `hmz nous` MUST be a group of declared commands (Section 3.9.2 of [HMZ]) with the summary
 `list, scan and write nous: models, tries and fallbacks`. A nous is that of Section 4 of [CONCEPTS],
-written as Section 7 of [SETTINGS] states.
+written as Section 7 of [DAEMON-SETTINGS] states.
 
 **3.1.2** A command of this page that finds, after its line was parsed, that the line cannot be read
 MUST end as the usage error that Section 3.9.9 of [HMZ] states, and MUST NOT have written anything
@@ -316,5 +316,5 @@ hmz nous clear careful
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[CONCEPTS]** "The Humanize Protocol: Core", [`../concepts.md`](../concepts.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`../runtime/settings.md`](../runtime/settings.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).

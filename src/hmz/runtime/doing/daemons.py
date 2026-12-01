@@ -1,7 +1,7 @@
 """The daemons a frontend may switch between: this machine's, and each other one written down.
 
 `Local` is always there and never written down. Every other daemon is kept in Humanize's one
-settings file under `daemons` (Section 3.4.6 of the files): its name, the daemon id this
+settings file under `daemons` (Section 5.6 of [DAEMON-SETTINGS]): its name, the daemon id this
 machine pins, `""` until it is first reached over a trusted carrier, and its routes, in the
 order they are tried. An entry an earlier release wrote -- an ssh host, or an EasyTier secret
 and its nodes -- is read as the `stdio:ssh` or `easytier:` route it reached, and written so at
@@ -64,10 +64,11 @@ _KEY = "daemons"
 #: What a daemon's name is spelled with: never starting with a dot, so never `.` or `..`.
 _NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
-#: What an entry holds beside its name (Section 3.4.6.2 of the files).
+#: What an entry holds beside its name (Section 5.6.2 of [DAEMON-SETTINGS]).
 _FIELDS = frozenset({"id", "routes"})
 
-#: What an entry an earlier release wrote holds beside its name (Section 3.4.6.8 of the files).
+#: What an entry an earlier release wrote holds beside its name (Section 5.6.8 of
+#: [DAEMON-SETTINGS]).
 _EARLIER = frozenset(
     {
         "via",
@@ -219,7 +220,7 @@ def _checked(
       name: What it is called.
       fields: `id`, `""` where absent, and `routes`.
       earlier: Whether it may be an EasyTier daemon an earlier release wrote, which pinned no
-        id (Section 3.4.6.8 of the files): kept, though it is reached only once paired.
+        id (Section 5.6.8 of [DAEMON-SETTINGS]): kept, though it is reached only once paired.
 
     Returns:
       It, as it is written.

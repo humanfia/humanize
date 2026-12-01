@@ -57,11 +57,11 @@ _LINGER = 2.0
 #: from ever going.
 serving: Router | None = None
 
-#: How often the daemon's own files are marked as used (Section 7.6.6 of [FILES]).
+#: How often the daemon's own files are marked as used (Section 7.6.6 of [DAEMON-FILES]).
 _RETOUCH = 3600.0
 
-#: How often the daemon asks again which release of hmz is the newest (Section 13.3.2.3 of
-#: concepts.md).
+#: How often the daemon asks again which release of hmz is the newest (Section 10.1.5 of
+#: daemon/daemon.md).
 _REFETCH = 24 * 3600.0
 
 
@@ -415,8 +415,8 @@ class Router:
     def _guarded(self, name: str, handler: Handler) -> Handler:
         """A handler held to the pairing gate, to a reach, and to `idem`.
 
-        The pairing gate of Section 4.5.10, the reach of a session that carries one of Section
-        4.21, and `idem` of Section 6.7.
+        The pairing gate of Section 4.5.10 of [RPC], the reach of a session that carries one of
+        Section 17 of [METHODS], and `idem` of Section 5.7 of [RPC].
         """
         from hmz.daemon.reach import Held, holding
         from hmz.rpc import Code, RpcError
@@ -578,7 +578,7 @@ def _fetches(*, verses: bool = True) -> None:
     if verses:
         # Found as the families are, above this layer.
         importlib.import_module("hmz.daemon.api.flowverses").fetches()
-        # What each harness installed runs, where nobody asked it yet (Section 4.18.3.6).
+        # What each harness installed runs, where nobody asked it yet (Section 15.3.6 of [METHODS]).
         importlib.import_module("hmz.daemon.api.nous").scans()
 
 
@@ -600,7 +600,7 @@ def _listened() -> list[str]:
 
 
 def _migrates() -> None:
-    """Moves the chats an earlier hmz kept as epics among the chats (Section 8.7.10 of concepts.md).
+    """Moves the chats an earlier hmz kept as epics among the chats (17.9.1 of [DAEMON-AGENTS]).
 
     Before anything is served, so that no client reads one as an epic; and never what keeps
     the daemon from coming up.
@@ -619,7 +619,10 @@ def _migrates() -> None:
 
 
 def _logs(at: Path) -> None:
-    """Writes what the daemon logs to `daemon.log`, as its standard error is (Section 7.6.5)."""
+    """Writes what the daemon logs to `daemon.log`, as its standard error is.
+
+    Section 7.6.5 of [DAEMON-FILES].
+    """
     del at
     if logging.getLogger("hmz").handlers or logging.getLogger().handlers:
         return

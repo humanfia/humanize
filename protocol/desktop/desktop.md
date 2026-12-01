@@ -9,7 +9,7 @@ states only what the application adds to it or changes in it.
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.1 of the README lists.
 It is normative. It is cited by the tag [DESKTOP].
 
 ## Table of Contents
@@ -29,6 +29,7 @@ It is normative. It is cited by the tag [DESKTOP].
   - [3.10. Quitting](#310-quitting)
   - [3.11. Updating itself](#311-updating-itself)
   - [3.12. Reaching daemons](#312-reaching-daemons)
+  - [3.13. What the page shows](#313-what-the-page-shows)
 - [4. Files of the Application](#4-files-of-the-application)
   - [4.1. Scope](#41-scope)
   - [4.2. Terminology](#42-terminology)
@@ -59,7 +60,7 @@ The key words "MUST", "MUST NOT" and "MAY" in this document are to be interprete
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CONCEPTS].
+Section 3 of the README.
 
 ## 3. The Application
 
@@ -77,10 +78,12 @@ its files are of Windows.
 Out of scope:
 
 - The page the window shows: Section 3 of [WEB].
-- Routes, sockets, ports and outbound connections: [NETWORK].
+- Routes and carriers: Section 3 of [RPC].
+- The environment variables the app reads, the socket it holds, its outbound connections and the
+  programs it starts: [DESKTOP-RUNTIME].
 - The files the app keeps, and their locations: Section 4.
-- The processes hmz starts, the daemon among them: [PROCESSES].
-- `hmz update` and the release check of hmz: Section 13 of [CONCEPTS].
+- What the daemons the app reaches do: [DAEMON].
+- Updating hmz itself, which the app does only as Section 3.4 states.
 
 ### 3.2. Terminology
 
@@ -221,7 +224,8 @@ MUST use the one WSL gives a process where that shell does not answer in that ti
 web` or any other server.
 
 **3.5.5** On macOS, Local MUST be the daemon of this Mac reached over the route `stdio:local`
-([NETWORK]) with the hmz a login shell finds, `~/.local/bin` included ([PROCESSES]), and the page
+(Section 3.4 of [RPC]) with the hmz a login shell finds, `~/.local/bin` included (Section 8.4 of
+[DESKTOP-RUNTIME]), and the page
 MUST be shown without Local where no hmz is found.
 
 **3.5.6** On Windows, Local MUST be the daemon of WSL reached over `stdio:wsl`, with the app's hmz
@@ -356,7 +360,7 @@ carries.
 ### 3.10. Quitting
 
 **3.10.1** Quitting MUST interrupt every process the app started and has not seen end -- every
-pipe's `hmz`, `ssh`, `wsl.exe` or EasyTier process ([PROCESSES]), an install, and every hmz or uv
+pipe's `hmz`, `ssh`, `wsl.exe` or EasyTier process (Section 8 of [DESKTOP-RUNTIME]), an install, and every hmz or uv
 asked something.
 
 **3.10.2** Quitting MUST kill each such process that has not stopped within 3 seconds of its
@@ -431,21 +435,21 @@ look, as the operating system or the update server gave it.
 
 ### 3.12. Reaching daemons
 
-**3.12.2** The app MUST open a pipe by the route the page names, as [NETWORK] states, for
+**3.12.2** The app MUST open a pipe by the route the page names, as Section 3 of [RPC] states, for
 `stdio:local` on macOS, `stdio:wsl` on Windows, and `stdio:ssh`, `tcp`, `ws`, `wss`, `easytier` and
 `relay` on both; it MUST refuse every other route with `<route> cannot be reached from here.`, and
 MUST refuse an untrusted route for which the page gives no daemon id.
 
 **3.12.3** On an untrusted route, the app MUST secure the pipe with mutual TLS as its own device
 (Section 4.3.3), pinning the daemon id the page gives, before it carries any byte of the page's
-([NETWORK]).
+(Section 4.4 of [RPC] and Section 7.5 of [DESKTOP-RUNTIME]).
 
 **3.12.5** Over a `stdio:ssh` route, the app MUST find and install hmz on the remote machine as
-[PROCESSES] states, asking as Section 3.12.12 states.
+Section 8.6 of [DESKTOP-RUNTIME] states, asking as Section 3.12.12 states.
 
 **3.12.6** An `easytier` route MUST be opened with the EasyTier entry of that name the app keeps
 (Section 4.3.6) and an EasyTier binary the app downloads into its data directory and checks against
-the SHA-256 it pins ([NETWORK]); the app MUST let the page list, set and remove those entries, and
+the SHA-256 it pins (Section 7.4 of [DESKTOP-RUNTIME]); the app MUST let the page list, set and remove those entries, and
 MUST NOT give the page a secret.
 
 **3.12.8** The app MUST close a pipe the page closes, and every pipe when the page goes or reloads,
@@ -473,6 +477,26 @@ host the route names, with yes, and MUST NOT install it after a no. The app MUST
 such pipe and MUST remember no answer: the page remembers a yes (Section 3.13.22 of [WEB]) and does
 not open the route again by itself after a no (Section 3.13.23 of [WEB]).
 
+### 3.13. What the page shows
+
+**3.13.1** Every behaviour an interface owes the user -- showing the epics and chats of every
+folderless workspace together as those of no folder, stopping and forcing an executing epic,
+reporting how the last epic of a workspace ended, the panels and terminals of an env, drawing a
+chat, the formats of the monitor and the cost tally, following the epics of a workspace or a chat,
+and keeping notification preferences -- MUST be the page's, as Section 3 of [WEB] states; the app
+MUST draw none of it itself and MUST NOT change it.
+
+**3.13.2** The page's notification preferences MUST be kept in the web view's data stores (Section
+4.5.5 and Section 4.5.9), and the app MUST tell the system of a notification only where the page
+hands it one (Section 3.9.1).
+
+**3.13.3** On Windows, this machine, as the page names it, MUST be WSL (Section 4.2.4), and Local its
+daemon (Section 3.5.6).
+
+**3.13.4** The texts of the page MUST be those of [WEB-TEXTS]; the texts the app shows itself MUST be
+those of the splash (Section 3.4 and Section 3.6), of Section 3.11.13 and Section 3.11.14, and those
+`menus.yaml` states, each in English in every language.
+
 ## 4. Files of the Application
 
 ### 4.1. Scope
@@ -485,10 +509,10 @@ it reads.
 
 Out of scope:
 
-- The definitions and rules common to every path of [FILES]: Section 2 of [FILES] and
-  Section 3 of [FILES], and Section 7.2 of [FILES].
+- The definitions and rules common to every path of [DAEMON-FILES]: Section 14 of [CONCEPTS] and
+  Section 14 of [CONCEPTS], and Section 14 of [CONCEPTS].
 - The behaviour of the app: Section 3.
-- The files the **daemons** the app reaches create: Section 7 of [FILES] and Section 4 of [FILES].
+- The files the **daemons** the app reaches create: [DAEMON-FILES].
 
 ### 4.2. Terminology
 
@@ -514,7 +538,7 @@ file in it.
 state of the window of the **app**, which the **app** restores when it starts.
 
 **4.3.3** `identity/` in the data directory MUST hold the device identity of the **app**, with
-which it secures pipes by mutual TLS ([NETWORK]), with mode `0700`: `key.pem`,
+which it secures pipes by mutual TLS (Section 4.3 of [RPC]), with mode `0700`: `key.pem`,
 its private key, PKCS #8 in PEM and unencrypted, and `cert.pem`, its device certificate in PEM, each
 with mode `0600` on macOS and readable by the Windows user alone on Windows, written once, when
 first needed, and never rewritten.
@@ -526,7 +550,7 @@ downloaded (Section 3.12.6), only once they pass their check.
 download `uv` at all.
 
 **4.3.6** `easytier.json` in the data directory MUST be a JSON object mapping the name of each
-EasyTier entry to `{secret, nodes}` (Section 5.10 of [SETTINGS]), with mode `0600` on macOS and
+EasyTier entry to `{secret, nodes}` (Section 5.10 of [DAEMON-SETTINGS]), with mode `0600` on macOS and
 readable by the Windows user alone on Windows, written by atomic replacement.
 
 **4.3.7** The **app** MUST NOT create in the data directory any entry other than those of Section
@@ -536,6 +560,10 @@ readable by the Windows user alone on Windows, written by atomic replacement.
 MUST then make a new device identity, which every daemon it was paired with refuses until it is
 paired again, forget its EasyTier entries, download EasyTier again where it needs it, and open its
 window at its default size and position.
+
+**4.3.9** Where `identity/cert.pem` is missing, or is not the certificate of the key in
+`identity/key.pem`, the **app** MUST write a new device certificate for that key, by atomic
+replacement; the device identity MUST be the one of `key.pem`, which is never rewritten.
 
 ### 4.4. The log
 
@@ -587,6 +615,10 @@ under the temporary directory of Windows while it installs that update.
 under `%LOCALAPPDATA%\ai.humanfia.humanize\`, in which the page keeps what it stores in the
 browser.
 
+**4.5.10** On Windows, the **app** MUST keep the picture its notifications show as Section 5.1.1 of
+[DESKTOP-RUNTIME] states, the one file it creates outside the data directory, the log directory and
+the Downloads folder but those of Section 4.5.
+
 ### 4.6. Installing hmz
 
 **4.6.1** On Windows, the **app** MUST install `hmz` in WSL by running `uv tool install --force
@@ -601,7 +633,7 @@ variable `HUMANIZE_HMZ` is set, or on macOS.
 **4.6.3** The **app** MUST NOT create, modify or remove any shell profile of the **user**.
 
 **4.6.4** The **app** MUST NOT install `hmz` while the process `daemon.json` names in the machine
-directory of WSL (Section 7.6 of [FILES]) runs.
+directory of WSL (Section 4.7.1) runs.
 
 **4.6.5** The **app** MUST NOT write into the **home**, the machine directory or the cache directory
 of **hmz** except through the `hmz` processes it starts.
@@ -613,7 +645,7 @@ digest matches the digest the **app** pins, and MUST leave nothing there where t
 ### 4.7. Files the app reads
 
 **4.7.1** On Windows, the **app** MUST read the `daemon.json` of the machine directory of WSL
-(Section 7.6 of [FILES]), with the temporary directory and the uid of WSL, to learn whether the
+(Section 4.7.1), with the temporary directory and the uid of WSL, to learn whether the
 **daemon** runs there.
 
 **4.7.2** The **app** MUST open, as their viewer and owner, files with the extension `.hmzepic` and
@@ -685,9 +717,11 @@ WSL's temporary directory (Section 4.7.1).
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](../runtime/network.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](../runtime/processes.md).
+- **[DESKTOP-RUNTIME]** "The Humanize Protocol: Desktop Application Runtime", [`runtime.md`](runtime.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web/web.md`](../web/web.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](../runtime/settings.md).
-- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](../runtime/files.md).
+- **[WEB-TEXTS]** "The Humanize Protocol: Web Interface Texts", [`web/texts.md`](../web/texts.md).
+- **[RPC]** "The Humanize Protocol: Daemon RPC", [`daemon/rpc.md`](../daemon/rpc.md).
+- **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon/daemon.md`](../daemon/daemon.md).
+- **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`daemon/files.md`](../daemon/files.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).

@@ -1,15 +1,18 @@
 // The browser's own pipe provider for `webrtc:<url>` routes: a
 // WebRTC connection offered with the browser's persistent DTLS certificate and signalled through
-// the relay at `<url>` (Section 5.5), whose data channel `hmz` carries the bytes. Before any frame,
-// the daemon's answer is checked: its certificate must have the daemon id pinned, and its
-// signature over both DTLS fingerprints must verify under that certificate's key.
+// the relay at `<url>` (Section 5 of protocol/relay/relay.md), whose data channel `hmz` carries the
+// bytes. Before any frame, the daemon's answer is checked: its certificate must have the daemon id
+// pinned, and its signature over both DTLS fingerprints must verify under that certificate's key.
 
 import { t } from '../i18n.js'
 import { NotPinned } from './client.js'
 import { Pipe, fromBase64, onAbort, toBase32 } from './pipe.js'
 import { routeKind } from './routes.js'
 
-/** The most bytes of the carrier one data channel message carries (Section 4.7.3). */
+/**
+ * The most bytes of the carrier one data channel message carries (Section 4.7.3 of
+ * protocol/daemon/rpc.md).
+ */
 const CHUNK = 16384
 
 /** How many bytes may wait in the data channel before sending waits for it to drain. */
@@ -125,12 +128,16 @@ export function webrtc({
   }
 }
 
-/** A `sha-256` value (Section 4.7.12): 32 bytes in hexadecimal, a colon between each. */
+/**
+ * A `sha-256` value (Section 4.7.12 of protocol/daemon/rpc.md): 32 bytes in hexadecimal, a colon
+ * between each.
+ */
 const SHA256 = /^[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){31}$/
 
 /**
- * The `sha-256` fingerprint of an SDP, as written there (Section 4.7.12 and 4.7.13): the one
- * distinct value its `a=fingerprint:sha-256` lines say, which they may repeat.
+ * The `sha-256` fingerprint of an SDP, as written there (Sections 4.7.12 and 4.7.13 of
+ * protocol/daemon/rpc.md): the one distinct value its `a=fingerprint:sha-256` lines say, which they
+ * may repeat.
  *
  * @param {string} sdp
  */
@@ -144,9 +151,9 @@ export function fingerprint(sdp) {
 }
 
 /**
- * Whether a daemon's answer is the pinned daemon's (Section 4.7.5 and 4.7.6): `der` has the
- * daemon id `id`, and `sig` is its key's over `hmz-webrtc/1`, the offer's fingerprint and the
- * answer's, each on a line.
+ * Whether a daemon's answer is the pinned daemon's (Sections 4.7.5 and 4.7.6 of
+ * protocol/daemon/rpc.md): `der` has the daemon id `id`, and `sig` is its key's over
+ * `hmz-webrtc/1`, the offer's fingerprint and the answer's, each on a line.
  *
  * @param {SubtleCrypto} subtle
  * @param {string} id

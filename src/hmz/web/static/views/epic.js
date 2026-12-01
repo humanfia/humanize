@@ -1405,7 +1405,10 @@ export function mount(root, { parts, query }) {
     })
   }
 
-  /** What the page does for a name hmz keeps, as Section 8.9.8 of protocol/concepts.md has it done. */
+  /**
+   * What the page does for a name hmz keeps, as Section 17.10.6 of protocol/daemon/agents.md has
+   * it done.
+   */
   async function hmzServes(detail, named, rest) {
     const at = given({ workspace: detail.workspace })
     switch (named) {

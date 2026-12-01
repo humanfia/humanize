@@ -9,8 +9,8 @@ caller observes it, and what each raises. The signature of every member is state
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
-It is normative. It is cited by the tag [SDK].
+This document is one of the documents of the Humanize Protocol, which README lists. It is
+normative. It is cited by the tag [SDK].
 
 ## Table of Contents
 
@@ -49,9 +49,18 @@ It is normative. It is cited by the tag [SDK].
   - [17.5. Epics](#175-epics)
   - [17.6. Runtimes](#176-runtimes)
   - [17.7. Sessions of a `Run`](#177-sessions-of-a-run)
-- [18. Security Considerations](#18-security-considerations)
-- [19. References](#19-references)
-  - [19.1. Normative References](#191-normative-references)
+  - [17.8. Timelines](#178-timelines)
+- [18. The Command Line](#18-the-command-line)
+  - [18.1. Synopsis](#181-synopsis)
+  - [18.2. Items](#182-items)
+  - [18.3. Flow names](#183-flow-names)
+  - [18.4. Agent items](#184-agent-items)
+  - [18.5. Environment items](#185-environment-items)
+  - [18.6. Params and the budget](#186-params-and-the-budget)
+  - [18.7. Flags](#187-flags)
+- [19. Security Considerations](#19-security-considerations)
+- [20. References](#20-references)
+  - [20.1. Normative References](#201-normative-references)
 
 ## 1. Introduction
 
@@ -71,21 +80,22 @@ document cites a member by its dotted name, `hmz.sdk.Hmz.run`, or by its name in
 The following are out of scope of this document and are specified where cited:
 
 - The flow API a flow author writes against, and the in-memory drivers of `fakes` ([FLOWS]).
-- The settings files and every other file on disk ([SETTINGS], Section 4, Section 6 and Section 7
-  of [FILES]).
-- The `-a`, `-e`, `-f` and `-p` spellings and the `hmz exec` command line ([HMZ-EXEC]).
+- The settings files and every other file on disk ([DAEMON-SETTINGS], Section 4, Section 6 and Section 7 of [DAEMON-FILES]).
+- The daemon's methods a `Run` and `Hmz.runner` call, and what the daemon answers ([METHODS]).
+- The environment variables the SDK reads, the files it touches, the daemon it reaches and the
+  programs it starts ([SDK-RUNTIME]).
 - What an agent, account, runtime, placement and backup target are and how they behave (Section 4,
-  Section 5, Section 6, Section 7 and Section 11 of [CONCEPTS]).
+  Section 5, Section 6, Section 7 and Section 8 of [DAEMON]).
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CONCEPTS].
+Section 3 of the README.
 
 ## 2. Terminology
 
-**2.1** Every term of Section 2 of [CONCEPTS] MUST carry the meaning given there.
+**2.1** Every term of Section 3 of the README MUST carry the meaning given there.
 
 **2.2** **Offered name**: a name listed in `hmz.sdk.__all__`.
 
@@ -93,20 +103,21 @@ Section 2 of [CONCEPTS].
 returns, accepts, or exposes as an attribute. The stubs declare each returned type with
 `@type_check_only`: it is not importable from `hmz.sdk`.
 
-**2.4** An agent spec MUST be as Section 4.2.2 of [CONCEPTS] defines it: the text an `-a` option takes
+**2.4** An agent spec MUST be as Section 4.5.3 of [CONCEPTS] defines it: the text an `-a` option takes
 after `<role>=`.
 
-**2.5** **Environment spec**: the text an `-e` option takes after `<role>=`, as Section 3.5 of
-[HMZ-EXEC] defines it.
+**2.5** **Environment spec**: the text an `-e` option takes after `<role>=`, as Section 18.5
+defines it.
 
-**2.6** **Flow name**: the text an `-f` option takes, as Section 3.3 of [HMZ-EXEC] defines it: a
-name a flow is offered under, a ref, or a path.
+**2.6** **Flow name**: the text an `-f` option takes, as Section 18.3 defines it: a name a flow is
+offered under, a ref, or a path.
 
-**2.7** A place MUST be as Section 4.2.3 of [CONCEPTS] defines it.
+**2.7** A place MUST be as Section 4.5.1 of [CONCEPTS] defines it.
 
-**2.8** The term host MUST carry the meaning Section 2.6.6 of [CONCEPTS] gives it.
+**2.8** **Host**: the process in which a daemon runs an epic. Hosts are internal to hmz: this
+document states no interface of them.
 
-**2.9** **Epic directory**: the directory one epic is written into, as Section 6 of [FILES] defines
+**2.9** **Epic directory**: the directory one epic is written into, as Section 6 of [DAEMON-FILES] defines
 it. An epic is named by its epic directory's base name.
 
 ## 3. The Module
@@ -140,7 +151,7 @@ states; members of a returned type that the stubs do not state are not part of t
 resolving links; where `workspace` is `None`, it MUST be the current directory at the moment the
 property is read.
 
-**4.1.3** `Hmz.settings` MUST read and write the settings of [SETTINGS] for this workspace and this
+**4.1.3** `Hmz.settings` MUST read and write the settings of [DAEMON-SETTINGS] for this workspace and this
 machine; members of its type are not part of this API.
 
 **4.1.4** `Hmz.flows`, `Hmz.accounts`, `Hmz.runtimes`, `Hmz.nous`, `Hmz.epics`, `Hmz.backups` and
@@ -180,15 +191,31 @@ being reported.
 
 **4.3.2** `Hmz.reports()` MUST NOT ask the user anything.
 
+**4.3.3** A process that uses `hmz.sdk` MUST NOT send a report before `Hmz.reports()` has started
+reporting in it, and MUST NOT start reporting where the effective answer of Section 4.3.5 is not
+yes.
+
+**4.3.4** Where reporting cannot start, what a report carries cannot be gathered, or a report cannot
+be sent, every member of `hmz.sdk` MUST behave as it would without reporting.
+
+**4.3.5** The effective answer MUST be yes for the process where `HUMANIZE_SENTRY` is `on`, `1`,
+`true` or `yes`, and no where it is `off`, `0`, `false` or `no`, each compared ignoring case and
+surrounding space; where it holds anything else or is unset, the effective answer MUST be the
+answer kept in the settings file, an absent answer being no. `HUMANIZE_SENTRY` MUST NOT be written
+to any file.
+
+**4.3.6** What a report carries and where it is sent MUST be as Section 7.2 of [SDK-RUNTIME] and
+Section 9.4 of [DAEMON] state.
+
 ### 4.4. Reading a command line
 
-**4.4.1** `Hmz.read(argv)` MUST parse `argv` as the arguments of `hmz exec` after `exec`, as
-[HMZ-EXEC] defines them, and return a `Line` (Section 17.1).
+**4.4.1** `Hmz.read(argv)` MUST parse `argv` as the command line of Section 18, and return a
+`Line` (Section 17.1).
 
 **4.4.2** `Hmz.read(argv)` MUST NOT import any flow.
 
-**4.4.3** Where `argv` is not a valid `hmz exec` line, `Hmz.read(argv)` MUST write the usage and the
-error to standard error and raise `SystemExit(2)`.
+**4.4.3** Where `argv` is not a valid line of Section 18, `Hmz.read(argv)` MUST write the usage
+and the error to standard error and raise `SystemExit(2)`.
 
 **4.4.4** Where `argv` asks for help, `Hmz.read(argv)` MUST write the help to standard output and
 raise `SystemExit(0)`.
@@ -196,7 +223,7 @@ raise `SystemExit(0)`.
 ### 4.5. Making an epic
 
 **4.5.1** `Hmz.runner(flow, ...)` MUST have this machine's daemon check the epic those arguments
-make, as `hmz exec` checks one before it starts it, starting the daemon where none runs, and return
+make, by the method `flows.check` ([METHODS]), starting the daemon where none runs, and return
 a `Runner` holding the arguments and that check's answer, whose members are not part of this API.
 
 **4.5.2** `Hmz.runner` MUST NOT start any agent CLI, MUST NOT reach any other machine, and MUST NOT
@@ -224,7 +251,7 @@ defaults.
 one; `None` MUST be refused.
 
 **4.5.10** `profile_flow` and `profile_environment` MUST mean what `--profile-flow` and
-`--profile-environment` mean in Section 3.10 of [HMZ-EXEC].
+`--profile-environment` mean in Section 18.7.
 
 **4.5.11** `resume=False` MUST start the flow from the beginning; `resume=True` MUST pick up the
 newest epic of that flow in this workspace that can be picked up; a path MUST pick up the epic in
@@ -234,11 +261,11 @@ that epic directory.
 `None` MUST set each role away for the whole epic.
 
 **4.5.13** `backup` MUST name the backup targets the epic is backed up to; `None` MUST mean the
-default targets of Section 10.6 of [SETTINGS].
+default targets of Section 10.6 of [DAEMON-SETTINGS].
 
-**4.5.14** `Hmz.run` and `Hmz.runner` MUST raise `Refused` for everything `hmz exec` refuses before
-an epic starts, with the same message `hmz exec` prints after `hmz exec: error: `, which is the
-message the daemon refuses with.
+**4.5.14** `Hmz.run` and `Hmz.runner` MUST raise `Refused` for everything the daemon refuses
+before an epic starts, by `flows.check` or `epic.start` ([METHODS]), with the message the daemon
+refuses with.
 
 **4.5.15** `Hmz.run` and `Hmz.runner` MUST raise `Refused` with the message `<flow>: duplicate agent
 role '<role>'` for an agent role given twice, and `<flow>: duplicate environment role '<role>'` for
@@ -254,7 +281,7 @@ progress to resume from` for a `resume` path whose epic holds no journal entry.
 identical in effect to the one `Hmz.exec` makes of the same `argv`.
 
 **4.5.19** Where each agent's harness runs MUST NOT be a parameter of `Hmz.run`: it MUST follow from
-the runtime the work is placed on, as Section 6 of [CONCEPTS] states.
+the runtime the work is placed on, as Section 6 of [DAEMON] states.
 
 **4.5.20** An epic `Hmz.run` makes MUST be run by a daemon, never in the calling process: by this
 machine's daemon where every role is given as a spec, and by a private daemon of the calling
@@ -281,8 +308,8 @@ host that runs an epic is internal to hmz (Section 15).
 
 ## 5. `Run`
 
-One `Run` is one epic, run by a daemon on a host of its own (Section 2.6.6 of [CONCEPTS]) beside every
-other epic of the workspace, as an epic `hmz exec` starts is.
+One `Run` is one epic, run by a daemon on a host of its own (Section 2.8) beside every other epic
+of the workspace.
 
 ### 5.1. Properties
 
@@ -331,8 +358,8 @@ refused; it MUST raise `Refused` where the epic is refused, and `RuntimeError` o
 **5.2.4** `Run.wait(timeout)` MUST block until the epic has ended or `timeout` seconds pass, and
 return whether it ended.
 
-**5.2.5** `Run.stop()` MUST be callable from any thread, MUST stop the epic (Section 3.3.5 of
-[CONCEPTS]), and MUST return without waiting for the flow to unwind.
+**5.2.5** `Run.stop()` MUST be callable from any thread, MUST stop the epic (Section 5.5 of
+[DAEMON]), and MUST return without waiting for the flow to unwind.
 
 **5.2.6** `Run.close()` MUST do what `stop()` does, then force the epic where it is stopping, and
 MUST then let go of the epic without waiting.
@@ -350,7 +377,7 @@ and `event` the record; the call MAY come from any thread.
 opens, in order, before the `Run` delivers any event of that session.
 
 **5.3.3** `Run.noticed(callback)` MUST call `callback(text)` with the text of every notice of the
-epic, as Section 10.4.2 of [CONCEPTS] defines notices.
+epic, as Section 19.3 of [DAEMON-AGENTS] defines notices.
 
 **5.3.4** `Run.unreadable()` MUST return what the check of Section 4.5.1 answered as unreadable: in
 words, every limit of the budget that nothing the epic drives can enforce, or `""` where there is
@@ -398,8 +425,8 @@ outworlder it fills, before any ask names that face [FLOWS].
 **6.1** `Refused` MUST be raised for an epic, or a request to a host, refused before anything of it
 ran.
 
-**6.2** `str()` of a `Refused` MUST be the one sentence that says why, identical to what `hmz exec`
-prints after `hmz exec: error: `.
+**6.2** `str()` of a `Refused` MUST be the one sentence that says why: for a refusal of the
+daemon, the `message` of its error ([RPC]).
 
 **6.3** Where an underlying exception caused the refusal, it MUST be the `__cause__` of the
 `Refused`.
@@ -509,7 +536,7 @@ fetched.
 
 **8.22** `Flowverses.whence(one, nowhere)` MUST return the flowverse's credential-free URL; for
 `local`, the text `your own flows in .hmz/flows`; for `user`, the text `your own flows in ` and the
-directory of Section 4.9 of [FILES], a leading home directory written `~`; and `nowhere` for a
+directory of Section 4.9 of [DAEMON-FILES], a leading home directory written `~`; and `nowhere` for a
 directory with no readable origin.
 
 ## 9. `Accounts`
@@ -575,7 +602,7 @@ answer, and return it, or `()` where the backend does not answer within `seconds
 ## 10. `Runtimes`
 
 **10.1** A `backend` argument MUST be one of `ssh`, `docker`, `swarm`, `apple-container` and
-`slurm`; the fields of a runtime of each backend are those Section 7 of [CONCEPTS] defines.
+`slurm`; the fields of a runtime of each backend are those Section 7 of [DAEMON] defines.
 
 **10.2** `Runtimes.kinds()` MUST return every backend an environment can be put on, as `-e` spells
 it, `local` first.
@@ -629,7 +656,7 @@ MUST NOT raise: a runtime that does not answer MUST be reported as unreached, wi
 `exponential`, `exponential-jitter` and `fibonacci`; `NousBook.named(policy)` MUST return one of
 them, or `None`.
 
-**11.3** `NousBook.strategies()` MUST return the strategies of Section 4.11.4.7 of [CONCEPTS], in that
+**11.3** `NousBook.strategies()` MUST return the strategies of Section 4.5.9 of [CONCEPTS], in that
 order, and then those added; `NousBook.strategy(name, about, picks)` MUST add one for this process,
 `picks` returning the name of the member to try next, and MUST raise `ValueError` for a built-in
 name or one that does not match `[A-Za-z][A-Za-z0-9_.-]*`.
@@ -643,7 +670,7 @@ effort)` MUST return the concrete nous `<backend>[@<provider>]/<model>[:<effort>
 **11.6** `NousBook.rule(said)` MUST return the nous written under `said`, else that written under
 `said` without its effort, else a `Nous` of that name that says nothing.
 
-**11.7** `NousBook.graph(said)` MUST read a nous graph written as Section 7.1.8 of [SETTINGS]
+**11.7** `NousBook.graph(said)` MUST read a nous graph written as Section 7.1.8 of [DAEMON-SETTINGS]
 states, or with `nodes` a list of nodes each holding its `id` and with `among` a list of nous or of
 `{nous, weight}`, and MUST raise `TypeError` for any other shape; `NousBook.shown(graph)` MUST
 return a graph as `{start, nodes}`, each node `id`, `use`, `balance`, `among` (each `nous` and
@@ -651,17 +678,17 @@ return a graph as `{start, nodes}`, each node `id`, `use`, `balance`, `among` (e
 
 **11.8** `NousBook.put(nous)`, `NousBook.write(...)`, `NousBook.retrying(...)` and
 `NousBook.then(said, to)` MUST write the nous and return it as written, and MUST raise `ValueError`
-for a nous Section 7.2.3 of [SETTINGS] refuses or a graph Section 4.11.4.9 of [CONCEPTS] refuses.
+for a nous Section 7.2.3 of [DAEMON-SETTINGS] refuses or a graph Section 4.5.10 of [CONCEPTS] refuses.
 
 **11.9** `NousBook.check(nous, among)` MUST return the nous as `put` would write it beside `among`,
 or beside every nous written where `among` is `None`, and MUST raise as `put` would, writing
 nothing; `NousBook.checked(name, graph)` MUST do the same for one graph of the nous `name`.
 
-**11.10** `NousBook.renamed(said, name)` MUST rename a virtual nous as Section 7.2.4 of [SETTINGS]
+**11.10** `NousBook.renamed(said, name)` MUST rename a virtual nous as Section 7.2.4 of [DAEMON-SETTINGS]
 states, and MUST raise `ValueError` for a name that is no virtual nous or one already taken.
 
 **11.11** `NousBook.entry(said)` MUST return the concrete nous a walk of `said` starts at;
-`NousBook.faults()` MUST return every fault class (Section 4.2.12 of [CONCEPTS]) and then `*`.
+`NousBook.faults()` MUST return every fault class (Section 4.10.1 of [CONCEPTS]) and then `*`.
 
 **11.12** `NousBook.clear(said)` MUST remove the nous and return whether there was one, and MUST
 raise `ValueError` for a virtual nous another nous names.
@@ -671,7 +698,7 @@ raise `ValueError` for a virtual nous another nous names.
 **12.1** Every `epic` argument of `Epics` MUST be an epic directory.
 
 **12.2** `Epics.under()` MUST return the directory this workspace's epics are written in, as
-Section 6 of [FILES] locates it.
+Section 6 of [DAEMON-FILES] locates it.
 
 **12.3** `Epics.all()` MUST return every epic of the workspace, oldest first; `Epics.every()` MUST
 return every epic of every workspace on this machine, oldest first.
@@ -684,8 +711,8 @@ directory holding no epic.
 **12.6** `Epics.sessions(epic)` MUST return every session of the epic, across every record of it;
 `Epics.opened(epic)` MUST map each agent's name to the ids of the sessions it opened.
 
-**12.7** `Epics.resumed(flow)` MUST return the epic that `--resume` of that flow would pick up, or
-`None`.
+**12.7** `Epics.resumed(flow)` MUST return the epic that `resume=True` (Section 4.5.11) of that
+flow would pick up, or `None`.
 
 **12.8** `Epics.picks_up(epic)` MUST return `True` where, and only where, the epic holds a journal
 entry, is not going, and `Epics.foreign(epic)` is `""`.
@@ -695,14 +722,13 @@ or `""`.
 
 **12.10** `Epics.going(epic)` MUST return whether the epic is still going, in any process.
 
-**12.11** `Epics.ending(ran)` MUST return how the epic ended, as Section 3 of [CONCEPTS] names endings,
+**12.11** `Epics.ending(ran)` MUST return how the epic ended, as Section 5 of [DAEMON] names endings,
 and `running` while it is going.
 
 **12.12** `Epics.state(epic, flow)` MUST return the `ctx.state` a resumable flow kept: the epic's
 own flow's, or, where `flow` names a canonical ref, that flow's.
 
-**12.13** `Epics.traced(epic, ...)` MUST gather the epic's own sessions into a trace as Section 10
-of [CONCEPTS] defines it, written to `output`, or to the epic's `traces/` directory under a name of the
+**12.13** `Epics.traced(epic, ...)` MUST gather the epic's own sessions into a trace as Section 19 of [DAEMON-AGENTS] defines it, written to `output`, or to the epic's `traces/` directory under a name of the
 moment, and MUST return the path written and the trace's summary.
 
 **12.14** `start` and `end` of `Epics.traced` and `Epics.trace` MUST accept any wording of a moment
@@ -714,11 +740,11 @@ the workspace, an empty iterable none; `kept=None` MUST read every place hmz kee
 **12.16** `Epics.transcripts(epic)` MUST return what each session of the epic said and did, read
 from its logs, and MUST write nothing.
 
-**12.17** `Epics.timeline(epic)` MUST return the epic as an Exomyth timeline, as Section 10 of
-[CONCEPTS] defines it, and MUST write nothing.
+**12.17** `Epics.timeline(epic)` MUST return the epic as an Exomyth timeline, as Section 19 of
+[DAEMON-AGENTS] defines it, and MUST write nothing.
 
 **12.18** `Epics.bundled(epic, output=..., transcript=...)` MUST write one `.hmzepic` archive of
-the whole epic, as Section 6 of [FILES] defines it, with credentials struck out, to `output` or into
+the whole epic, as Section 6 of [DAEMON-FILES] defines it, with credentials struck out, to `output` or into
 the directory `output` names, and MUST return its path and its manifest.
 
 **12.19** `Epics.imported(archive)` MUST read a `.hmzepic` back as an epic of the workspace it ran
@@ -726,6 +752,34 @@ in, wherever that is, and return its epic directory.
 
 **12.20** `Epics.imported` MUST raise `ValueError` for a file that is not a `.hmzepic`, for an
 archive holding an unsafe member, and for an epic already present.
+
+**12.21** The timeline `Epics.timeline` returns MUST be laid out, for an epic going or ended, from
+exactly what `Epics.traced` gathers of that epic, together with the epic's tree of flow calls and
+its profiles.
+
+**12.22** A timeline MUST hold one process of kind `flow` for the epic, first; then one process of
+kind `flow` named `python` where the epic has a flow profile; then one process of kind `session` per
+session that did anything, in order of start; then one process of kind `os` per program of an
+environment profile, in order of start and then of process identifier.
+
+**12.23** The epic's `flow` process MUST hold one span for the epic and one span for every flow
+call, each inside the span of its caller; a flow call that has not returned, and an epic that has
+not ended, MUST end at the last moment anything in the timeline did. A `session` process MUST hold
+one `session` span covering everything the session did and one span per action of the session under
+it, in the action's own category. An `os` process MUST hold one `process` span per thread, and the
+`python` process one `sample` span per merged frame of the flow profile, named as the frame is.
+
+**12.24** The parent of a sub-agent's process MUST be the session that started it; the parent of a
+session the epic opened, of a sub-agent whose starter did nothing, and of the `python` process MUST
+be the epic's `flow` process; the parent of a program's process MUST be the program that held its
+parent process identifier when it started, where that program was profiled.
+
+**12.25** A session process MUST name the role its agent filled, read from the epic's agents by the
+agent's name, and MUST name no role where no agent of the epic has that name.
+
+**12.26** A timeline MUST hold one spawn edge from each action that started a session to that
+session's process, and one from the flow call that opened each other session, or from the epic's
+span where no flow call opened it, to that session's process.
 
 ## 13. `Backups`
 
@@ -749,7 +803,7 @@ target's repository.
 
 **13.7** `Backups.listed(name)` MUST fetch the target afresh and return every epic it holds, of
 every machine and workspace, oldest first; it MUST raise `ValueError` for an unknown target and
-`OSError` where git fails or exceeds its timeout. A chat the target holds (Section 8.3.14 of [CONCEPTS])
+`OSError` where git fails or exceeds its timeout. A chat the target holds (Section 17.1.6 of [DAEMON-AGENTS])
 MUST be returned among them, its `chat` true, which is false for an epic.
 
 **13.8** `Backups.pulled(name, key)` MUST download the epic at `key` into this machine's epics as an
@@ -763,7 +817,7 @@ returned.
 **14.1** `Hmz.daemons` MUST return the registry of the daemons of other machines, a `Daemons`; the
 type `Daemons` is a returned type, not importable from `hmz.sdk`.
 
-**14.2** The registry MUST read and write the `daemons` list of Section 5.6 of [SETTINGS]; `local`
+**14.2** The registry MUST read and write the `daemons` list of Section 5.6 of [DAEMON-SETTINGS]; `local`
 MUST name this machine's own daemon, which is never written there.
 
 **14.3** `Daemons.all()` MUST return every daemon written, `{name, id, routes}`, in order, leaving
@@ -786,7 +840,7 @@ the file written.
 
 ## 15. Hosts
 
-**15.1** `hmz.sdk` MUST NOT offer the host of Section 2.6.6 of [CONCEPTS], nor anything else that runs
+**15.1** `hmz.sdk` MUST NOT offer the host of Section 2.8, nor anything else that runs
 an epic in the calling process, save the private daemon of Section 16. A program reaches an epic
 only through `Hmz.run`, `Run` and `Hmz.exec`.
 
@@ -806,7 +860,7 @@ of that process, and MUST NOT start a process of hmz of its own.
 
 **16.5** A private daemon MUST use a temporary home and a temporary machine directory of its own,
 made when it starts, holding a copy of the settings file of the home where there is one and a
-symbolic link to the user's flows (Section 4.9 of [FILES]) where they are, except that private
+symbolic link to the user's flows (Section 4.9 of [DAEMON-FILES]) where they are, except that private
 daemons running at the same time in one process, which name one home and one machine directory, MAY
 share them, removed once the last of them is torn down; it MUST NOT read, write, start, stop or
 reach the daemon of this machine, its socket, its daemon directory or its home's epics, and MUST NOT
@@ -832,8 +886,8 @@ Each type in this section is a returned type, and its fields are those the stubs
 
 ### 17.1. Lines and specs
 
-**17.1.1** Each field of a `Line` MUST be read from the `hmz exec` option of [HMZ-EXEC] that sets
-it.
+**17.1.1** Each field of a `Line` MUST be read from the option of Section 18 that sets it, as
+the table of Section 18.1.3 maps them.
 
 **17.1.2** `str()` of an `AgentSpec` MUST be the text `-a` takes; its `provider` MUST be `""` for
 this machine's own sign-in, and its `effort` `""` for automatic. Its `nous` MUST be the virtual nous
@@ -872,7 +926,7 @@ the flow fetched from it into the flow's own `skills/` directory.
 ### 17.5. Epics
 
 **17.5.1** `Ran` MUST be a named tuple with at least the fields the stubs declare, each as the epic
-record of Section 6 of [FILES] wrote it; `Ran.ended` MUST be `""` while the epic is going or
+record of Section 6 of [DAEMON-FILES] wrote it; `Ran.ended` MUST be `""` while the epic is going or
 abandoned.
 
 **17.5.2** `Drove.agent` MUST be the role; `Drove.name` MUST be the agent's name, `""` in an epic
@@ -880,15 +934,223 @@ written before agents had names; `Drove.spec` MUST be its agent spec.
 
 ### 17.6. Runtimes
 
-**17.6.1** Each runtime type MUST carry the fields Section 7 of [CONCEPTS] defines for its backend, the
+**17.6.1** Each runtime type MUST carry the fields Section 7 of [DAEMON] defines for its backend, the
 property `at`, and the method `held()` returning its fields as a mapping.
 
 ### 17.7. Sessions of a `Run`
 
 **17.7.1** `Opened.key` MUST be `<agent>/<n>`, and each field of an `Opened` MUST be as the epic
-recorded the session's opening (Section 6.5 of [FILES]).
+recorded the session's opening (Section 6.5 of [DAEMON-FILES]).
 
-## 18. Security Considerations
+### 17.8. Timelines
+
+**17.8.1** A `Timeline` MUST hold one epic laid out as Section 12.21 to Section 12.26 state, the
+layout the daemon's method `runs.timeline` answers as JSON for the same epic ([METHODS]); the stubs
+state no member of it, and no member of it is part of this API.
+
+## 18. The Command Line
+
+### 18.1. Synopsis
+
+```text
+-f <ref> [-a <agents>]... [-e <envs>]... [-p <params>]...
+[--profile-flow] [--profile-environment] [--resume] [--json]
+[--backup <target>]... [--] <task>
+-h
+```
+
+**18.1.1** The command line `Hmz.read` reads MUST be the list above: `<task>` exactly one
+positional argument, given after `--` where it begins with `-`; options in any order, before or
+after `<task>`; `-f` and `--flow`, `-a` and `--agents`, `-e` and `--envs`, `-p` and `--params` each
+one option under two spellings; `-h` and `--help` one option.
+
+**18.1.2** `-f` MUST be given; where it is given more than once, the last occurrence MUST be the one
+used. `-a`, `-e`, `-p` and `--backup` MUST be accepted any number of times.
+
+**18.1.3** Each field of a `Line` MUST be set from the command line by the following mapping:
+
+| Field | From |
+| --- | --- |
+| `flow` | the `<ref>` of `-f` |
+| `task` | `<task>` |
+| `agents` | one `AgentSpec` per `-a` item, in the order written |
+| `envs` | one `EnvSpec` per `-e` item, in the order written |
+| `params` | each `-p` item that is not a `budget.` limit, `<key>` to `<value>` |
+| `budget` | the `budget.` limits of every `-p` item, or `None` where none is given |
+| `profile_flow`, `profile_environment`, `resume`, `as_json` | whether `--profile-flow`, `--profile-environment`, `--resume`, `--json` is given |
+| `backup` | the targets of every `--backup`, `()` for `--backup none`, and `None` where none is given |
+
+**18.1.4** A command line that breaks a rule of Section 18 marked as a usage error, or that the
+grammar of Section 18.1 does not accept, MUST make `Hmz.read` raise as Section 4.4.3 states.
+
+**18.1.5** Every grammar of Section 18 MUST be read as ABNF [RFC5234], a rule written `<...>` being
+the prose inside the angle brackets.
+
+### 18.2. Items
+
+**18.2.1** Each occurrence of `-a`, `-e` or `-p` MUST be split into items at every `,` that is
+followed, after optional white space, by a `<key>` of Section 18.6, optionally preceded by
+`budget.`, and then `=`; every other `,` MUST belong to the item that contains it. The items of
+every occurrence of one option MUST form one list, in the order written.
+
+**18.2.2** An item that is empty or consists only of white space MUST be a usage error. White space
+around an `-a` item and around an `-e` item MUST be ignored.
+
+> Informative: `-a x=claude/m,y=codex/n` and `-a x=claude/m -a y=codex/n` are the same line;
+> `-p tags=a,b,c` is one item.
+
+### 18.3. Flow names
+
+```abnf
+ref        = name [ ":" inner ] / path / vcs
+name       = [ "@" flowverse "/" ] [ owner "/" ] flow
+flowverse  = word
+owner      = part
+flow       = part
+inner      = identifier
+path       = ( "." / "/" / "~" ) *VCHAR
+vcs        = "git+" url [ "@" rev ] [ "#" subdir ] [ ":" inner ]
+subdir     = part *( "/" part )
+word       = ( ALPHA / DIGIT ) *( ALPHA / DIGIT / "." / "_" / "-" )
+part       = <one or more characters, neither "/" nor ":", not beginning with ".">
+identifier = <a Python identifier>
+url        = <a URL with scheme https, http, ssh, file or git, naming a repository>
+rev        = <a git revision>
+```
+
+**18.3.1** A `<ref>` MUST be read as a `vcs` where it begins with `git+` or contains `#`, as a `path`
+where it begins with `.`, `/` or `~`, and as a `name` otherwise.
+
+**18.3.2** A `name` with a `<flowverse>` of `local` or `user` MUST NOT have an `<owner>`. A `name`
+with no `@<flowverse>/` and an `<owner>` MUST name a flow of the flowverse `official`.
+
+**18.3.3** A `<ref>` MUST resolve to a flow as Section 13.3 and Section 14.2 of [FLOWS] state for a
+ref with no flow asking.
+
+### 18.4. Agent items
+
+```abnf
+agent   = role "=" ( harness [ "@" account ] "/" model [ ":" effort ] / nous )
+role    = identifier
+nous    = ALPHA *( ALPHA / DIGIT / "_" / "." / "-" )
+harness = <a harness name or alias, or the name of a harness added under clis>
+account = 1*<character other than "/">
+model   = 1*<character>
+effort  = [ letters *( ( "-" / "_" / SP ) letters ) ]
+letters = 1*ALPHA
+```
+
+**18.4.1** An `-a` item MUST be split at its first `=` into `<role>` and the rest; an item with no
+`=`, with an empty `<role>`, or with a `<role>` that is not a Python identifier MUST be a usage
+error, as MUST a rest that contains `,`.
+
+**18.4.2** `<harness>`, and the `@<account>` that follows it, MUST be the text before the first `/`
+of the rest, split at its first `@`; an `@` followed by nothing before the `/`, and a `<harness>`
+that names no harness, MUST each be a usage error.
+
+**18.4.3** Where the text after the first `/` contains `:` and the text after its last `:` is empty
+or matches `<effort>`, that text MUST be the effort and the text before that `:` the model;
+otherwise the whole text after the first `/` MUST be the model and the effort MUST be none. An empty
+model MUST be a usage error.
+
+**18.4.4** An effort that is empty, absent or `auto` MUST be read as the harness's own default, the
+`AgentSpec`'s `effort` `""`.
+
+**18.4.5** A rest that contains no `/` MUST be read as `<nous>`, the name of a virtual nous; a
+`<nous>` that names a harness, or no virtual nous written in the settings file, MUST be a usage
+error.
+
+**18.4.6** A `<role>` given twice across every `-a` MUST be a usage error.
+
+> Informative: `coder=claude/claude-opus-5:high`, `rev=codex@work/gpt-5:medium`, `fast=smart`,
+> `m=opencode/openrouter/qwen3:8b` (the model is `openrouter/qwen3:8b`, no effort).
+
+### 18.5. Environment items
+
+```abnf
+env       = role "=" backend [ "@" provider ] [ workdir ]
+backend   = "local" / "ssh" / "docker" / "swarm" / "apple-container" / "slurm"
+provider  = runtime / "[" host "]"
+runtime   = word
+host      = [ login "@" ] hostname [ ":" 1*5DIGIT ]
+login     = ( ALPHA / DIGIT / "_" ) *( ALPHA / DIGIT / "." / "_" / "%" / "+" / "-" )
+hostname  = ( ALPHA / DIGIT / "_" ) *( ALPHA / DIGIT / "." / "_" / "-" )
+workdir   = "/" *VCHAR
+```
+
+**18.5.1** An `-e` item MUST be read as `<role>`, `=`, `<backend>` up to the first `@` or `/`,
+`@<provider>` where an `@` follows, and `<workdir>` from the first `/` after the provider; an item
+that cannot be read so, a `<role>` that is not a Python identifier, and a `<backend>` that is not one
+of the six of the grammar MUST each be a usage error.
+
+**18.5.2** `local` with a provider, `ssh` without one, and an `@` followed by no provider MUST each
+be a usage error.
+
+**18.5.3** A bracketed `<host>` MUST be accepted for `ssh` alone and MUST NOT name a written
+runtime; an unbracketed `<runtime>` MUST name a runtime written in the settings file for that
+backend.
+
+**18.5.4** `<workdir>` MAY be omitted only where the provider names a runtime written with a
+workdir. A `<workdir>` of `/~` or beginning `/~/` MUST name a directory relative to the home
+directory of the login on the env machine.
+
+**18.5.5** A `<role>` given twice across every `-e` MUST be a usage error, as MUST
+`local@<anything>`; `docker@local`, `swarm@local`, `apple-container@local` and `slurm@local` where
+no runtime of that backend is written as `local`; and an unbracketed ssh destination that names no
+written runtime.
+
+> Informative: `repo=local/home/me/repo`, `repo=ssh@gpu-box/~/repo`,
+> `repo=ssh@[me@far.host:2222]/srv/repo`, `box=docker@gpubox/srv/repo`.
+
+### 18.6. Params and the budget
+
+```abnf
+param    = key "=" value / limit
+key      = ( ALPHA / "_" ) *( wordchar / "-" )
+wordchar = <a character Python's regular expressions match as \w>
+value    = *<character>
+limit    = "budget." ( name / "graceful" [ "." name ] ) "=" value
+name     = "duration" / "cost" / "output_tokens"
+```
+
+**18.6.1** A `-p` item that is not a `<param>` MUST be a usage error, as MUST a key given more than
+once across every `-p`, and `budget` with no limit. `<value>` MUST be everything after the first
+`=`, unchanged.
+
+**18.6.2** `budget.duration` MUST accept a non-negative finite number of seconds; a concatenation of
+numbers each followed by one of the units `w`, `d`, `h`, `m` and `s`, each unit at most once; an ISO
+8601 duration; or `HH:MM:SS`.
+
+**18.6.3** `budget.cost` MUST accept a non-negative number of US dollars, optionally preceded by `$`,
+or `inf` for no limit.
+
+**18.6.4** `budget.output_tokens` MUST accept a whole number, optionally written with `_`, or a
+decimal number followed by `k` (thousands) or `m` (millions) that comes to a whole number.
+
+**18.6.5** `budget.graceful` and `budget.graceful.<name>` MUST accept `1`, `true`, `yes` and `on` as
+true and `0`, `false`, `no` and `off` as false, in any case. `budget.graceful` MUST set whether every
+limit is graceful, and `budget.graceful.<name>` whether the limit `<name>` is, overriding
+`budget.graceful` for that limit.
+
+**18.6.6** A limit value that Section 18.6.2 to Section 18.6.5 do not accept, and a budget that sets
+none of `duration`, `cost` and `output_tokens`, MUST each be a usage error.
+
+### 18.7. Flags
+
+**18.7.1** `--profile-flow` MUST profile the flow's own Python code for the epic, and
+`--profile-environment` the programs the epic's agents start; without the flag, neither MUST be
+profiled, whatever the settings file holds.
+
+**18.7.2** `--resume` MUST pick up the newest epic of the same flow in this workspace that saved
+progress and is not still running.
+
+**18.7.3** `--backup <target>` MUST name a backup target the epic is backed up to, each occurrence
+one; `--backup none` MUST mean no backup target, and `none` together with any other target MUST be a
+usage error.
+
+**18.7.4** `-h` and `--help` MUST ask for help (Section 4.4.4).
+
+## 19. Security Considerations
 
 This section states no requirement of its own. It names the properties stated elsewhere in this
 document on which the security of a user's machine, credentials and work depends.
@@ -907,9 +1169,9 @@ document on which the security of a user's machine, credentials and work depends
 - `Epics.bundled` writes a `.hmzepic` archive with credentials struck out, and `Epics.imported`
   refuses an archive holding an unsafe member (Section 12.18 and Section 12.20).
 
-## 19. References
+## 20. References
 
-### 19.1. Normative References
+### 20.1. Normative References
 
 - **[RFC2119]** Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
@@ -917,9 +1179,14 @@ document on which the security of a user's machine, credentials and work depends
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[PEP484]** van Rossum, G., Lehtosalo, J., and Ł. Langa, "Type Hints", PEP 484, September 2014,
   <https://peps.python.org/pep-0484/>.
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
-- **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
-  [`../cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
-- **[FLOWS]** "The Humanize Protocol: The Flow API", [`flows.md`](flows.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](../runtime/settings.md).
-- **[FILES]** "The Humanize Protocol: Files", [`files.md`](../runtime/files.md).
+- **[RFC5234]** Crocker, D., Ed. and P. Overell, "Augmented BNF for Syntax Specifications: ABNF",
+  STD 68, RFC 5234, January 2008, <https://www.rfc-editor.org/info/rfc5234>.
+- **[RPC]** "The Humanize Protocol: The Daemon's RPC", [`rpc.md`](../daemon/rpc.md).
+- **[METHODS]** "The Humanize Protocol: The Daemon's Methods", [`methods.md`](../daemon/methods.md).
+- **[SDK-RUNTIME]** "The Humanize Protocol: The SDK at Run Time", [`runtime.md`](runtime.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`../flow/flows.md`](../flow/flows.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[DAEMON]** "The Humanize Protocol: Daemon", [`../daemon/daemon.md`](../daemon/daemon.md).
+- **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).
+- **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).
+- **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).

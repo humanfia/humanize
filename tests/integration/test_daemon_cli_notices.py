@@ -195,7 +195,7 @@ def test_ai_chan_is_talked_to_renamed_and_forgotten(
     if not _fenced():
         pytest.skip("Ai-chan is held by Seatbelt or bubblewrap, and neither is here")
     if sys.platform == "linux":
-        # Landlock cannot keep her off the daemon's socket (Section 14.5.5 of concepts.md).
+        # Landlock cannot keep her off the daemon's socket (Section 20.3.2 of daemon/agents.md).
         config().mkdir(parents=True, exist_ok=True)
         (config() / "settings.toml").write_text('sandbox = {backend = "bwrap"}\n')
     assert _said(capsys, "ai", "list") == {"conversations": []}

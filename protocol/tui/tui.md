@@ -7,7 +7,7 @@ accepts, and what each of them does.
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.1 of the README lists.
 It is normative. It is cited by the tag [TUI].
 
 ## Table of Contents
@@ -124,30 +124,34 @@ no **agent** itself.
 
 This document does not define the following, each of which the document cited defines:
 
-- The command line that opens the interface and where its epics are held: Section 3.10 and Section
-  3.11 of [HMZ].
-- What each setting means and where it is stored: [SETTINGS].
-- A chat's behaviour common to every interface, its native input included: Section 8 of [CONCEPTS].
-- Side questions' behaviour common to every interface: Section 9 of [CONCEPTS].
-- Ai-chan's behaviour common to every interface: Section 14 of [CONCEPTS].
+- How the program `hmz`, run with no command, reaches this machine's daemon before the interface
+  draws and what it does once the interface has closed: those are the command line's, not this
+  interface's.
+- What each setting means and where it is stored: [DAEMON-SETTINGS].
+- A chat's behaviour common to every interface, its native input included: Section 17 of [DAEMON-AGENTS].
+- Side questions' behaviour common to every interface: Section 18 of [DAEMON-AGENTS].
+- Ai-chan's behaviour common to every interface: Section 20 of [DAEMON-AGENTS].
 - Agents, harnesses, models and efforts: Section 4 of [CONCEPTS].
 - Accounts and nous: Sections 4 and 5 of [CONCEPTS].
-- Placements and runtimes: Section 6 of [CONCEPTS].
-- Environments: Section 7 of [CONCEPTS].
-- Epics, export, import and resuming: Section 3 of [CONCEPTS].
-- Monitoring figures, notices and Exomyth's layout: Section 10 of [CONCEPTS].
-- Backups: Section 11 of [CONCEPTS].
-- Error reporting: Section 12 of [CONCEPTS].
-- Update checks for hmz and flows: Section 13 of [CONCEPTS].
-- Routes, sockets, ports and outbound connections, daemons of other machines among them: [NETWORK].
-- The processes hmz starts, the daemon among them: [PROCESSES].
-- The web interface: Section 3 of [WEB].
+- Placements and runtimes: Section 6 of [DAEMON].
+- Environments: Section 7 of [DAEMON].
+- Epics, export, import and resuming: Section 5 of [DAEMON].
+- Monitoring figures, notices and Exomyth's layout: Section 19 of [DAEMON-AGENTS].
+- Backups: Section 8 of [DAEMON].
+- Error reporting: Section 9 of [DAEMON].
+- Update checks for hmz and flows: Section 10 of [DAEMON].
+- Routes, sockets, ports and outbound connections, daemons of other machines among them: [RPC].
+- The processes hmz starts, the daemon among them: [TUI-RUNTIME].
+- Any other interface of hmz.
+- What the interface reads from and writes to its environment, its files, the network and the
+  programs it starts: [TUI-RUNTIME].
+- The catalog of the texts the interface shows: [TUI-TEXTS].
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CONCEPTS].
+Section 3 of the README.
 
 ## 2. Terminology
 
@@ -172,7 +176,7 @@ agent's own name and `<n>` counts that agent's sessions from 1 in opening order.
 **2.8** **Outworlder view**: the transcript of what the flow asks through one outworlder role and
 the answers given.
 
-**2.9** **Outworlder**: a role of a flow that the user fills ([FLOWS]).
+**2.9** **Outworlder**: a role of a flow that the user fills.
 
 **2.10** **Round**: the ordered set of views that `shift+tab` and `tab` step through.
 
@@ -212,7 +216,7 @@ buttons.
 **2.24** **Idle**: the state in which no epic is going or stopping on the host this interface
 follows.
 
-**2.25** **Chat**: a chat (Section 8 of [CONCEPTS]), which is not an epic; its **id** is the name the
+**2.25** **Chat**: a chat (Section 17 of [DAEMON-AGENTS]), which is not an epic; its **id** is the name the
 daemon lists it by. The interface MUST NOT call a chat an
 epic.
 
@@ -222,7 +226,7 @@ taking input, neither of which waits for that work.
 ## 3. Launch
 
 **3.1** The interface MUST open on a new chat, its assistant the chat agent remembered for the
-working directory (Section 8.3.8 of [CONCEPTS]) or, where none is remembered, as Section 16.5.4 fills
+working directory (Section 17.1.5 of [DAEMON-AGENTS]) or, where none is remembered, as Section 16.5.4 fills
 it.
 
 **3.2** The interface MUST open set up, so that a line typed is enough to start the chat, and with
@@ -260,6 +264,12 @@ transcript, dim, which release it is and that `hmz update` updates to it.
 MUST go on drawing and taking input while it asks harnesses, fetches, imports or exports.
 
 **3.9** The interface MUST NOT install, update or uninstall a flow while an epic is going.
+
+**3.10** The interface MUST ask which release of hmz is newest as [TUI-RUNTIME] states, and MUST
+NOT ask more than once in 24 hours while the previous answer came. An ask that fails or is given up
+MUST leave the release kept as it was and MUST NOT be said to the user.
+
+**3.11** The interface MUST NOT install a release of hmz itself.
 
 ## 4. The log screen
 
@@ -299,7 +309,7 @@ time a turn took, dim; and, only where details are on (Section 19.3), each tool 
 each sub-agent started or done, and the harness's output.
 
 **4.10** The interface MUST say once per agent per epic where that agent's harness runs: here, on
-its environment's machine, or on a named runtime (Section 6 of [CONCEPTS]).
+its environment's machine, or on a named runtime (Section 6 of [DAEMON]).
 
 **4.11** The interface MUST say when an epic ends: done, failed with why, stopped by its budget with
 why, or stopped by the user, naming the interface that stopped it where another did.
@@ -309,6 +319,19 @@ interface MUST warn, in yellow, which models no price list prices.
 
 **4.13** The interface MUST call every agent by its own name, from the moment the epic names it, and
 MUST say the role it fills only after that name.
+
+**4.14** Where the interface says how an epic ended (Section 4.11), and where it says how the last
+epic of a workspace ended, it MUST tell apart an epic refused before its flow was called, an epic
+ended by its budget, an error the flow raised and an error inside hmz, and MUST say the reason of
+each.
+
+**4.15** A duration the log screen, the monitor or the epic page shows MUST be written as whole
+seconds below one minute (`42s`), as minutes and two-digit seconds below one hour (`3m07s`), and as
+hours and two-digit minutes from one hour (`2h05m`), truncated rather than rounded.
+
+**4.16** A token count they show MUST be written below 1 000 as a whole number, below 1 000 000 in
+thousands with one decimal and the suffix `k`, and otherwise in millions with two decimals and the
+suffix `M`; a figure that is only a floor MUST be marked by a `+` immediately after it.
 
 ## 5. Views
 
@@ -349,6 +372,12 @@ the ends.
 
 **5.14** A session that has ended MUST leave the round and MUST stay readable from the monitor.
 
+**5.15** The interface MUST follow every epic of the workspace and of the chat it shows as it
+goes, and MUST show the monitor (Section 20) and the cost readout (Section 4.7) of those epics.
+
+**5.16** Opening on a workspace or a chat, the interface MUST show its epic going, or its last
+one, from its beginning.
+
 ## 6. Input
 
 **6.1** The interface MUST strip a sent line, record it in the history (Section 22), and dispatch it
@@ -356,8 +385,8 @@ in this order:
 
 1. a line not starting with `/` while btw mode is on is a side question (Section 12);
 2. a line starting with `/` that names a command of Section 7.1 is that command (Section 7);
-3. in a chat on the screen, a line starting with `$`, `/`, `!` or `@` is served as Section 8.9 of
-   [CONCEPTS] states, a `$` line that names a flow starting it as Section 8 states;
+3. in a chat on the screen, a line starting with `$`, `/`, `!` or `@` is served as Section 17.10 of
+   [DAEMON-AGENTS] states, a `$` line that names a flow starting it as Section 8 states;
 4. a `$` line (Section 8) while no question is answerable here starts a flow;
 5. any other line starting with `/` is a command (Section 7);
 6. any other line is said (Section 9), to the chat where the chat is on the screen.
@@ -407,7 +436,7 @@ task, as Section 8.7 states for a `$` line.
 
 **7.9.6** The flow menu MUST NOT offer a chat, which is not a flow; the chat's agent is set on the
 Workspace page of `/settings` (Section 19.11) or by `/model` and `/effort` in the chat (Section
-8.9.5 of [CONCEPTS]).
+17.10.5 of [DAEMON-AGENTS]).
 
 ### 7.10. `/btw [question]`
 
@@ -416,12 +445,11 @@ Workspace page of `/settings` (Section 19.11) or by `/model` and `/effort` in th
 **7.10.2** In btw mode, `/btw` alone MUST leave btw mode, and `/btw <question>` MUST ask one more
 question.
 
-**7.10.3** `/btw` MUST work only in a session view and an agent view (Section 9.5.3 of [CONCEPTS]); in
+**7.10.3** `/btw` MUST work only in a session view and an agent view (Section 7.10.3); in
 any other view it MUST be refused as Section 7.4 states, adding that `/ai` asks Ai-chan about the
 epic.
 
-**7.10.4** `/btw` MUST be refused where the session read no longer exists (Section 9.5.8 of
-[CONCEPTS]).
+**7.10.4** `/btw` MUST be refused where the session read no longer exists (Section 7.10.4).
 
 ### 7.11. `/epics [@daemon]`
 
@@ -447,7 +475,7 @@ be picked up, as Section 18 states.
 and MUST look again for itself when typed.
 
 **7.12.5** In a chat, `/resume` MUST open a pick list of the earlier chats of this directory, newest
-first, and MUST carry on the one picked (Section 8.9.8 of [CONCEPTS]).
+first, and MUST carry on the one picked (Section 7.12.5).
 
 **7.12.5.1** The pick list MUST be the chats of this directory that are not archived, as this
 machine's daemon lists them, each by its
@@ -458,12 +486,12 @@ one MUST leave it on the screen.
 host; any other MUST be carried on by the next line said, the interface saying so.
 
 **7.12.5.3** `/resume` MUST list and carry on a chat an earlier Humanize recorded as an epic as any
-other chat, once the daemon has moved it among the chats (Section 8.7.10 of [CONCEPTS]), and MUST NOT
+other chat, once the daemon has moved it among the chats (Section 17.9.1 of [DAEMON-AGENTS]), and MUST NOT
 list or carry on one not yet moved (Section 17.2.3).
 
-**7.12.5.4** While the setting `harness_sessions` is `true` (Section 5.14 of [SETTINGS]), and only
+**7.12.5.4** While the setting `harness_sessions` is `true` (Section 5.14 of [DAEMON-SETTINGS]), and only
 then, the pick list MUST hold, after the chats, the harness sessions of this directory (Section
-8.11 of [CONCEPTS]) as this machine's daemon lists them, each by its title, or by its id where it has none, with a line that names its harness
+17.12 of [DAEMON-AGENTS]) as this machine's daemon lists them, each by its title, or by its id where it has none, with a line that names its harness
 and says it is read-only and, where its row is not `continuable`, that it cannot be continued in a
 chat. Picking one MUST continue it as a chat and MUST then go to that chat
 as Section 7.12.5.2 states for a chat no host holds; a refusal MUST be said, and MUST be all that
@@ -504,7 +532,7 @@ Flowverses page.
 **7.14.1** `/clear` MUST clear the view read, and only that view, and redraw the opening box.
 
 **7.14.2** In a chat, `/clear` MUST start a new chat and leave the previous one going on its own
-host (Section 8.8.4 of [CONCEPTS]), the next line typed starting the new one.
+host (Section 7.14.2), the next line typed starting the new one.
 
 ### 7.15. `/afk [on|off]`
 
@@ -566,7 +594,7 @@ for it to stop.
 **7.18.6** Detaching and leaving MUST leave the epic going, release this interface's claims and keep
 away as it is; `hmz` run again in the directory MUST read that epic from its start.
 
-**7.18.7** In a chat, `/exit` MUST leave without asking (Section 8.8.6 of [CONCEPTS]).
+**7.18.7** In a chat, `/exit` MUST leave without asking (Section 11.13).
 
 **7.18.8** Once the interface has closed, `hmz` MUST give the backups this process queued at most 15
 seconds to finish, saying so where it waits and where one was left unfinished.
@@ -580,13 +608,12 @@ conversation of the daemon, newest first, each with its title, its
 scope, its nous, its preset, and whether a turn is open, it is between turns or it has folded away.
 
 **7.19.2** Choosing a conversation MUST follow its host in the log screen, carrying it on where it
-has folded away (Section 14.8.5 of [CONCEPTS]), and MUST draw it as Section 7.19.6 states.
+has folded away (Section 7.19.2), and MUST draw it as Section 7.19.6 states.
 
 **7.19.3** **New** MUST open a form (Section 2.17) asking, in order: the scope, `daemon`, `workspace`
 or `epic`, defaulting to `epic`, of the epic going or last on the host this interface follows, where
 there is one, and otherwise to `workspace`, of this directory; the nous, offering every nous
-the daemon knows and defaulting to the nous last used, the `ai_chan` setting (Section 14.3.2 of
-[CONCEPTS]); and the preset, `read-only` or `danger-full-access`, defaulting to `read-only`.
+the daemon knows and defaulting to the nous last used, the `ai_chan` setting (Section 7.19.10); and the preset, `read-only` or `danger-full-access`, defaulting to `read-only`.
 
 **7.19.4** **Done** on the form of Section 7.19.3 MUST leave the menu with the log screen waiting
 on a new conversation, and the first line said MUST make it, that line being its first line, and MUST then follow its host as Section 7.19.2 states.
@@ -596,14 +623,31 @@ forgets it.
 
 **7.19.6** While the log screen follows an Ai-chan conversation, the interface MUST draw it as a
 chat (Section 11), naming it `Ai-chan#<n>` on the status line with its scope, and MUST show each
-tool Ai-chan calls as a tool line of a turn is shown (Section 14.7.3 of [CONCEPTS]).
+tool Ai-chan calls as a tool line of a turn is shown (Section 7.19.6).
 
 **7.19.7** While the log screen follows an Ai-chan conversation, a line said MUST be its next turn,
-`/stop` MUST stop Ai-chan's open turn (Section 14.8.3 of [CONCEPTS]), refused in her own words where
+`/stop` MUST stop Ai-chan's open turn (Section 7.19.13), refused in her own words where
 she is not answering, and `/btw` MUST be refused as Section 7.10.3 states.
 
 **7.19.8** `/clear` while the log screen follows an Ai-chan conversation MUST leave that
 conversation to its host and follow this directory's own host again.
+
+**7.19.9** A conversation's scope, nous and preset MUST NOT change while it lasts, and the
+interface MUST offer no way to change one but making another conversation.
+
+**7.19.10** Where the `ai_chan` setting names no nous, the form of Section 7.19.3 MUST ask for one,
+and **Done** MUST be refused, making no conversation, while none is picked.
+
+**7.19.11** Wherever the interface names who acted on an epic or a chat, it MUST name a
+conversation of Ai-chan `Ai-chan#<n>`, `<n>` being its id, and MUST show everything Ai-chan does to
+an epic the interface shows under that name.
+
+**7.19.12** The interface MUST NOT list an Ai-chan conversation, nor one deleted, among the chats
+or the epics of a workspace, and MUST list every conversation not deleted among Ai-chan's (Section
+7.19.1 and Section 33.4.2).
+
+**7.19.13** Stopping Ai-chan's open turn (Section 7.19.7) MUST leave the conversation between turns
+and MUST NOT end it.
 
 ### 7.20. `/env [role]`
 
@@ -616,7 +660,7 @@ refused, naming the roles it takes, for a role that has none.
 that no host holds (Section 7.12.5.2): `/env` MUST then carry that chat on with nothing said and
 MUST open once its host lists its envs.
 
-**7.20.3** An env MUST open on its pages as Section 7.13.3 of [CONCEPTS] chooses them: `Files` where it
+**7.20.3** An env MUST open on its pages as Section 7.20.10 chooses them: `Files` where it
 serves files, `Changes` where it serves git, and `Shell` where it serves a shell; it MUST open on
 the first of them whose capability its role declares, else `Files`, and `tab` and `shift+tab` MUST
 step through them (entry 24.1.152).
@@ -646,8 +690,8 @@ it fails for another reason, `esc` MUST ask in a box whether to close the editor
 `vi`, handing it the terminal until it exits, and MUST then write the copy back as Section 7.20.5
 writes, where it changed (entry 24.1.155).
 
-**7.20.7** `Changes` MUST list the env's git status in the groups of Section
-3.17.4.1 of [WEB], and MUST show the change of the file selected highlighted as a
+**7.20.7** `Changes` MUST list the env's git status in the groups `Merge Changes` (conflicts),
+`Staged Changes`, `Changes` and `Untracked`, in that order, and MUST show the change of the file selected highlighted as a
 diff; it MUST let the user stage, unstage and, after a box, discard a file, and commit with a
 message. `enter` on a file MUST open its diff on a page over `Changes`, which `esc` and `q` MUST
 close (entry 24.1.162); `s` MUST stage the file under the cursor, `u` unstage it, `x` discard it
@@ -662,11 +706,24 @@ it, what it prints is drawn as it comes and acknowledged as drawn, and a change 
 interface and leave the terminal running; the terminal ending MUST give it back too, saying its exit
 status.
 
+**7.20.10** `/env` and the environment panes (Section 30) MUST reach every env of the epic going,
+or of the last one, of the workspace or the chat the interface shows -- every root env of its roles,
+the workspace of a chat, and every derived env until its flow destroys it -- while that env is open.
+They MUST offer of an env exactly what it serves: its files where it serves files, terminals where
+it serves a shell, its changes where it serves git, and its snapshots where it can be rewound; what
+its role declares MUST only choose what is shown first.
+
+**7.20.11** Closing the interface MUST NOT close a terminal it opened. A terminal shown again MUST
+first be drawn with what it kept of what it printed, its last 256 KiB.
+
+**7.20.12** A rewind the host refuses because a session working in that env has a turn open MUST
+be said in the host's words, and MUST change nothing.
+
 ### 7.21. `/chat`
 
 **7.21.1** `/chat` MUST put back on the screen the chat of this interface, which went on on its own
 host while a flow was on the screen; a chat that has folded away meanwhile MUST be drawn as Section
-8.7.4 of [CONCEPTS] states, and carried on when the next line is said.
+17.8.2 of [DAEMON-AGENTS] states, and carried on when the next line is said.
 
 **7.21.2** `/chat` MUST be refused where the chat is already on the screen, and with any argument.
 
@@ -674,7 +731,7 @@ host while a flow was on the screen; a chat that has folded away meanwhile MUST 
 
 **7.22.1** `/prefer` MUST work only in a chat.
 
-**7.22.2** `/prefer` alone MUST say the chat's preference (Section 8.9.10 of [CONCEPTS]) and whether it
+**7.22.2** `/prefer` alone MUST say the chat's preference (Section 7.22) and whether it
 comes from the settings file or from this chat.
 
 **7.22.3** `/prefer native` and `/prefer flow` MUST set this chat's override, and `/prefer` MUST
@@ -707,7 +764,7 @@ that the flow was not set up and nothing was started.
 every environment role it requires has a remembered environment, its remembered params are valid,
 and it has a budget.
 
-**8.9** In a chat, a line starting with `$` MUST first be resolved as Section 8.9.9 of [CONCEPTS]
+**8.9** In a chat, a line starting with `$` MUST first be resolved as Section 8.9
 states: a `$<name>` that names a native skill MUST be served by the chat, and one that names a flow
 MUST be a `$` line of this section.
 
@@ -811,11 +868,12 @@ before its message, else on the message line, the cursor on the first. `esc` MUS
 and keep what it holds for the next time it is opened, until the question is answered or
 withdrawn; a question withdrawn while its sheet is open MUST close it, saying why.
 
-**10.15** Context blocks (Section 10.5 of [FLOWS]) MUST be written under their `title`:
+**10.15** Context blocks, each an object with a `kind` and a `title` that the daemon gives with a
+question, MUST be written under their `title`:
 `markdown` as Markdown, `code` and `diff` highlighted as their language and as a diff, `table` as a
 table, `json` indented, and `image` and `chart` as one line naming the block and saying that the web
 page shows it, with the address of the epic's page where it is known: where this machine runs the
-epic and `<state>/web-port` (Section 4.15 of [FILES]) holds a port. The first block MUST show at
+epic and `<state>/web-port` (Section 4.15 of [DAEMON-FILES]) holds a port. The first block MUST show at
 most 40 lines, and each after it at most 12, and a table at most 10 rows, followed by the count of the
 rows left out and, where it is known, that address.
 
@@ -829,6 +887,11 @@ address where it is known, and MUST be answered here by the sheet.
 <answer>`, `<answer>` being the values given joined by ` · `, a choice as its words, text quoted
 the rest as JSON and a `secret` value as `***`, followed by ` · by <name>` where another interface, `<name>`, answered it; one
 withdrawn MUST be shown as `withdrawn: <why>`, `<why>` the reason the daemon gives.
+
+**10.19** While a role the user fills waits on the user, the line typed and sent as Section 10.5
+states MUST be that turn's answer. A question that asks for a schema MUST be asked whole, as one
+question with its context (Section 10.11), and never a field at a time; an answer the schema
+refuses MUST leave the question open for another, as Section 10.14 states.
 
 ## 11. Chat
 
@@ -858,11 +921,33 @@ to with `/resume` in a chat (Section 7.12.5) and with `/chat` (Section 7.21), by
 its own host; `/chat` MUST bring it back (Section 7.19).
 
 **11.10** In a chat, completion MUST offer, for the sigil typed, the entries of the chat's
-catalogue and the names Section 8.9.7 of [CONCEPTS] keeps, and, for `$`, the native skills and the
+catalogue and the names Section 11.15 keeps, and, for `$`, the native skills and the
 flows grouped apart, each tagged with where it comes from; where a `$` name is both, it MUST say
 which one the preference picks and that `/flow <name>` starts the flow.
 
 **11.11** In a chat, a `!` line and its output MUST be drawn dim, in the style of a shell.
+
+**11.12** The interface MUST draw a chat as its conversation alone, the user's messages and the
+assistant's answers in order, and MUST NOT draw for a chat a monitor, a graph or a list of agents, a
+tree of agents or of sessions, a transcript of more than one session, a list of outworlders or a
+timeline in Exomyth.
+
+**11.13** Leaving the interface while a chat is on the screen MUST ask nothing, and MUST leave a
+chat that a host holds to that host.
+
+**11.14** Every behaviour of a chat that any interface of hmz offers MUST be offered here, by keys
+and commands.
+
+**11.15** In a chat, the interface MUST keep `/clear`, `/resume`, `/exit`, `/quit`, `/btw`,
+`/flow`, `/epics`, `/settings`, `/chat` and `/prefer` for itself and MUST NOT send them to the chat
+as native input; `/flow <name> [task]` MUST always name a flow.
+
+**11.16** In a chat, every other line that starts with `/`, `!`, `@` or `$` and names no flow MUST
+be sent to the chat, which serves it as its catalogue says; a refusal of it MUST be said in red, in
+the daemon's words.
+
+**11.17** A `!<command>` the chat runs MUST be drawn with its output in the conversation as Section
+11.11 draws it, and MUST NOT be drawn as a turn.
 
 ## 12. Btw mode
 
@@ -874,14 +959,13 @@ question and `/btw` or `esc` leaves.
 **12.3** While btw mode is on, every line typed that does not start with `/` MUST be one more
 question of the same side conversation.
 
-**12.4** Who answers MUST be as Section 9.5 of [CONCEPTS] states, the view read deciding: a session view
+**12.4** Who answers MUST be as Section 12.11 states, the view read deciding: a session view
 or an agent view its session side copy.
 
 **12.5** Each answer MUST be shown in the view read: a cyan bullet, `btw · ` and the question, dim,
 then the answer in cyan.
 
-**12.6** Btw mode MUST offer no key or list that picks the agent that answers (Section 9.5.9 of
-[CONCEPTS]).
+**12.6** Btw mode MUST offer no key or list that picks the agent that answers (Section 12.6).
 
 **12.7** `/btw` alone or `esc` MUST leave btw mode, say `btw: exited`, and close every side
 conversation btw mode opened.
@@ -892,6 +976,21 @@ conversation btw mode opened.
 refused, showing `hmz: btw is still answering the last question` in red.
 
 **12.10** A failure of a side question MUST be shown in red, prefixed `hmz: /btw:`.
+
+**12.11** The side question MUST be asked of the session read on a session view, and of the
+agent's newest session on an agent view, a session that has ended included; on any other view it
+MUST be refused as Section 7.10.3 states.
+
+**12.12** Every side question after the first of one btw mode MUST go on in the same side
+conversation as the first.
+
+**12.13** A side conversation that opens after its btw mode was left MUST be closed as it opens,
+and its answer MUST NOT be shown.
+
+**12.14** The interface going away MUST close every side conversation it opened.
+
+**12.15** The interface MUST show each aside in the transcript of the view read, and MUST NOT keep
+an aside once that transcript is cleared or the interface closes.
 
 ## 13. Status line
 
@@ -1015,8 +1114,8 @@ force.
 **15.2.6** A search MUST be asked for with `/` or a **Search…** button, into a box above the list,
 MUST narrow the list as it is typed without regard to case, and `esc` MUST clear and hide it.
 
-**15.2.7** `m` on a row with a menu MUST open that row's menu: what the web interface's menu on a
-right click (Section 3.4.4 of [WEB]) offers of it, limited to what is possible here and now.
+**15.2.7** `m` on a row with a menu MUST open that row's menu: every action the section of that
+menu names for the thing the row stands for, limited to what is possible here and now.
 
 **15.2.8** Every row, button, value and step of the way across the top MUST be reachable by the keys
 and by the mouse: a click chooses, opens or presses it; the pointer marks what a click would take; a
@@ -1116,7 +1215,7 @@ MUST open alone, with no page of `/flow` across the top, and MUST NOT ask params
 **16.4.3** `profile flow` and `profile environment` MUST each be a switch, off until switched on,
 remembered per flow; an epic started from the interface MUST profile its flow's own Python exactly
 where `profile flow` is on, and the programs its agents start exactly where `profile environment`
-is on (Section 10 of [CONCEPTS]).
+is on (Section 19 of [DAEMON-AGENTS]).
 
 **16.4.4** `backup` MUST open a switch per backup target, and MUST show the defaults until other
 targets are switched on and saved.
@@ -1159,7 +1258,7 @@ that has them, a runtime saved on the Runtimes page, one added there and then, o
 saved, then its working directory, starting from the one the runtime is saved with.
 
 **16.6.2** The environment form MUST compose what `-e` spells, MUST take that spelling typed whole,
-and MUST refuse what `-e` refuses in `-e`'s words (Section 7 of [CONCEPTS]).
+and MUST refuse what `-e` refuses in `-e`'s words (Section 7 of [DAEMON]).
 
 ### 16.7. Params and budget
 
@@ -1212,7 +1311,7 @@ another directory, saying where it ran; while an epic is going; and for an epic 
 resumable or that cannot be resumed here, saying why.
 
 **17.2.3** An epic an earlier Humanize recorded for a chat (kind `chat`) that the daemon has not
-yet moved among the chats (Section 8.7.10 of [CONCEPTS]) MUST be listed as an epic,
+yet moved among the chats (Section 17.9.1 of [DAEMON-AGENTS]) MUST be listed as an epic,
 named `chat` where another names its flow, MUST be read as any other, and MUST NOT be offered
 `resume epic` or any way to carry it on, saying that it cannot be carried on.
 
@@ -1237,7 +1336,7 @@ epic of kind `chat`.
 ### 17.3. Another daemon's epics
 
 **17.3.1** On a daemon of another machine, `/epics` MUST list the epics that daemon holds, read
-from it over its routes ([NETWORK]) in the background, and MUST say why where it cannot
+from it over its routes ([RPC]) in the background, and MUST say why where it cannot
 be reached.
 
 **17.3.1.1** A row of that list whose workspace is folderless MUST say `no folder` in place of its workspace.
@@ -1296,13 +1395,16 @@ agent session, forgetting a directory from the next launch.
 
 **19.2.1** The General page MUST hold, for this machine: **Details**, whether turns show tool calls,
 thinking and harness output; **Chat prefers for `$`**, `native` or `flow`, the preference of every chat
-whose own is not overridden (Section 8.9.10 of [CONCEPTS]); **Harness sessions**, whether `/resume` in a
+whose own is not overridden (Section 7.22); **Harness sessions**, whether `/resume` in a
 chat lists them (Section 7.12.5.4); **Error reports**, on or off; and **What is sent**, which says
 what error reports include and exclude.
 
 **19.2.2** Once answered, **Error reports** MUST NOT return to unanswered.
 
 **19.2.3** Where `HUMANIZE_SENTRY` overrides error reporting, the General page MUST say so.
+
+**19.2.4** **Error reports** saved as off MUST stop reporting in this process from then on, and
+saved as on MUST start it, `HUMANIZE_SENTRY` overriding both ([TUI-RUNTIME]).
 
 ### 19.3. Details
 
@@ -1313,11 +1415,10 @@ transcript; details off MUST show the agents' answers only.
 
 **19.4.1** The Notifications page MUST offer, each on or off, the kinds Done, Failed, Stopped,
 Questions and Waiting, and **System**, whether the system is told of a notice too (Section 32.4),
-kept in the settings file (Section 5.5 of [SETTINGS]); the page keeps its own (Section 3.15 of
-[WEB]).
+kept in the settings file (Section 5.5 of [DAEMON-SETTINGS]) for this interface alone.
 
 **19.4.2** For every epic and every chat of Local and of every remote daemon that is `up`, the
-interface MUST show each notice of a kind turned on (Section 10 of [CONCEPTS]) as a card that goes after
+interface MUST show each notice of a kind turned on (Section 19 of [DAEMON-AGENTS]) as a card that goes after
 a while, and, with **System** on, MUST tell the system as Section 32.4 specifies.
 
 **19.4.3** The interface MUST NOT give a notice of an epic of this directory while its log or the
@@ -1327,27 +1428,32 @@ monitor is on the screen, nor of the chat on the screen, which a notice names by
 **19.4.4** The interface MUST be told notices by each daemon, resuming after the last notice heard
 of it.
 
+**19.4.5** Every kind and **System** MUST be on until the user turns it off, and the interface
+MUST NOT give a notice of a kind turned off.
+
 ### 19.5. Daemons
 
 **19.5.1** The Daemons page MUST list this machine's daemon, `Local`, and every daemon of another
-machine kept in the settings file (Section 5.6 of [SETTINGS]), each with its routes and how it
+machine kept in the settings file (Section 5.6 of [DAEMON-SETTINGS]), each with its routes and how it
 stands -- `idle`, `connecting`, `asking`, `installing`, `up` or `failed` --, redrawn as that
 changes.
 
 **19.5.2** The Daemons page MUST offer **Add daemon** and **edit…** on one form, which takes a name
-and either a pairing code, claimed immediately ([NETWORK]), or routes in order;
+and either a pairing code, claimed immediately ([CONCEPTS]), or routes in order;
 **Import…** of the hosts of the ssh config not added yet, each as a `stdio:ssh` route; per daemon
 **connect**, **remove** and **copy name**; and, for each daemon that is `up`, **Pair a device…**,
 which shows a pairing code of it, and **Devices…**, which lists the devices paired with it and
 revokes one after confirmation; each written immediately, held for no save.
 
 **19.5.3** The Daemons page MUST offer **Batch apply…**: this machine's settings of the pages
-picked, the accounts excluded, written to each daemon picked as the web interface's `Batch apply`
-writes them (Section 3.11.2.13 of [WEB] to Section 3.11.2.15 of [WEB]), saying how each went.
+picked, the accounts excluded, written to each daemon picked, saying of each whether it applied or why it refused. Batch apply
+MUST be offered on General, Nous, Runtimes and Backup alone, MUST NOT remove anything a daemon
+already has but what a page replaces whole, and MUST NOT carry a value that only a secret sets,
+saying where such a value is left out.
 
 **19.5.4** While a daemon of another machine is `asking`, because no hmz is on its machine, the
 interface MUST ask, over whatever is on the screen, `hmz is not installed on <name>. Install it?`,
-offering **install** and **not now**, MUST install hmz there ([PROCESSES]) only on **install**, and
+offering **install** and **not now**, MUST install hmz there ([TUI-RUNTIME]) only on **install**, and
 MUST NOT reach that daemon again by itself after **not now**; `esc` MUST answer **not now**, and the
 question MUST go once the daemon is no longer `asking`. **connect** (Section 19.5.2) MUST reach
 again a daemon that failed so.
@@ -1378,6 +1484,26 @@ it in their place.
 **19.7.3** After an account is made, the interface MUST ask what it runs without holding up the
 menu, saying so while it asks and how that went.
 
+**19.7.4** The ways in the account form offers MUST be, in order: the harness's own ways; then,
+where LiteLLM's proxy can be started on the daemon's machine and the harness supports a gateway,
+every way in of `litellm` as a routed way named `litellm-<way>`; then the way `env`, for every
+harness but `dsh` and `litellm`.
+
+**19.7.5** A way in that runs a command MUST run the harness's own login command on the terminal
+the interface is drawn on, handing it the terminal until it exits, with the account's credential
+files in place of the harness's own; [TUI-RUNTIME] names each command.
+
+**19.7.6** A row that asks for a secret MUST NOT draw the secret, and a row with a default MUST take
+that default where it is left blank.
+
+**19.7.7** A login command that exits non-zero MUST be said with its exit status, and one whose
+harness is not installed MUST be said as not installed.
+
+**19.7.8** The way `env` MUST take `NAME=VALUE` lines, surrounding whitespace stripped, blank lines
+and lines starting with `#` skipped, and `=` allowed within a value, and MUST keep every variable
+given, whatever its name; a non-empty line with no `=`, or with an empty name, MUST be refused,
+naming the line.
+
 ### 19.8. Nous
 
 **19.8.1** The Nous page MUST list each nous by its name, marked virtual or concrete, with its
@@ -1393,8 +1519,8 @@ tries, the wait policy and the limit, and MUST offer editing a virtual nous's gr
 nous, concrete or virtual; a balance node naming a strategy, its nous each with a weight, and its
 spread -- choose the start node, and set each node's edges, by fault class or `*`, to another node.
 
-**19.8.4** The interface MUST refuse a nous or a graph that Section 4.11.4.9 of [CONCEPTS] or Section
-7.2 of [SETTINGS] refuses, saying why, MUST let the user rename a virtual nous, and MUST refuse
+**19.8.4** The interface MUST refuse a nous or a graph that Section 4.5.10 of [CONCEPTS] or Section
+7.2 of [DAEMON-SETTINGS] refuses, saying why, MUST let the user rename a virtual nous, and MUST refuse
 removing one that another nous names, saying which.
 
 ### 19.9. Runtimes
@@ -1429,12 +1555,12 @@ download one as an import does, saying where it landed and, where it cannot be r
 
 **19.10.4** **Download…** MUST list the chats a saved target holds among its epics, each named
 `chat` where an epic names its flow, and `enter` on one MUST download it into this machine's chats
-(Section 8.3.14 of [CONCEPTS]), saying that it is carried on with `/resume` in a chat.
+(Section 17.1.6 of [DAEMON-AGENTS]), saying that it is carried on with `/resume` in a chat.
 
 ### 19.11. Workspace
 
 **19.11.1** The Workspace page MUST name this directory, show the flow last set up in it, offer
-**Chat agent**, the chat agent it remembers (Section 8.3.8 of [CONCEPTS]), set on the agent sheet, and
+**Chat agent**, the chat agent it remembers (Section 17.1.5 of [DAEMON-AGENTS]), set on the agent sheet, and
 offer **Forget**, which on save clears what this directory remembers from the next launch.
 
 **19.11.2** The Workspace page MUST offer **Archived chats**, which opens a pick list of the
@@ -1452,6 +1578,16 @@ hold nothing.
 **19.13.1** Where error reporting is unanswered, the interface MUST ask once in a box whether hmz
 can report its own failures, saying what would be sent and what never would, and MUST leave it
 unanswered, to ask at the next start, where the box is left by `esc` or a click outside it.
+
+**19.13.2** The box MUST list what a report sends and what it never sends. Choosing **Yes** or
+**No** MUST keep that answer, and MUST start or stop reporting in this process from then on.
+
+**19.13.3** The box MUST NOT be opened where `HUMANIZE_SENTRY` overrides the answer
+([TUI-RUNTIME]).
+
+**19.13.4** Where the answer in effect is yes, the interface MUST report as it starts. A reporter
+that cannot start, information that cannot be gathered and a report that cannot be sent MUST each
+leave the interface and every epic as they would be without reporting.
 
 ## 20. Monitor
 
@@ -1645,7 +1781,7 @@ does: what a page keeps as it is left (Section 29.3.1) MUST be kept.
 ### 25.3. Colour and drawing
 
 **25.3.1** The interface MUST have the themes `humanfia-dark` and `humanfia-light`, whose colours
-are those of the web interface's dark and light palettes (Section 3.12 of [WEB]), and the theme
+are those of the dark and light sides of the preset Humanize Green (Section 32.2.2), and the theme
 `terminal`, which names only the terminal's own sixteen colours and its own background.
 
 **25.3.2** In a humanfia theme: what can be followed, and what has the keys, MUST be cyan; what is
@@ -1667,10 +1803,8 @@ them, and a dot, the dot green -- and the name beside it where the terminal is w
 
 ### 25.5. Texts
 
-**25.5.1** Every text a view draws that is not data MUST be a text the web interface writes ([WEB])
-wherever that interface has a text saying the same thing, word for word in its English, and MUST
-otherwise be a text kept with hmz for that purpose. A view MUST NOT compose such a text where it is
-drawn.
+**25.5.1** Every text a view draws that is not data MUST be a text of the catalog of [TUI-TEXTS],
+shown as that document states. A view MUST NOT compose such a text where it is drawn.
 
 **25.5.2** The texts of a view MUST be drawn in the language of Section 32 where they have a
 translation in it, and in English otherwise.
@@ -1704,9 +1838,9 @@ whose title is `Sidebar` and whose hint is `Sidebar`.
 **27.1.2** The navigator MUST be open as the interface opens where the terminal is at least 110
 columns wide, and closed otherwise.
 
-**27.1.3** The navigator MUST list what the sidebar of the web interface lists (Section 3.5 of
-[WEB]) of this machine's daemon: every chat and every epic it lists, and, where the setting
-`harness_sessions` is `true` (Section 5.14 of [SETTINGS]), the harness sessions it lists of each
+**27.1.3** The navigator MUST list, of this machine's daemon, every workspace it lists and every
+chat and every epic it lists, archived chats excepted, and, where the setting
+`harness_sessions` is `true` (Section 5.14 of [DAEMON-SETTINGS]), the harness sessions it lists of each
 folder not folded, after that folder's chats and epics. It MUST give every workspace it lists a
 heading, and MUST read nothing off the files of a chat or an epic.
 
@@ -1756,6 +1890,10 @@ navigator, the cursor staying on the row it was on.
 in `navigator.json` of the state directory, MUST be read as the navigator opens, and MUST NOT be
 asked of or told to a daemon. A notice of a chat or an epic that is not on the log MUST mark it
 unread, and opening a row MUST mark it read.
+
+**27.2.9** The interface MUST NOT show a folderless workspace -- one hmz made for one epic or one
+chat started in no directory of the user's -- as a folder, by its name or by its path: every epic
+and chat of every folderless workspace MUST be shown together, as those of `No folder`.
 
 ### 27.3. Opening a row
 
@@ -1815,7 +1953,7 @@ heading, `Recents` where nothing narrows the list and `Results` otherwise; what 
 apiece as Section 27.2.5 draws a row, with its folder and its flow before how it stands; which rows
 are shown of the count matching; and its keys. The keys MUST stay in the field.
 
-**27.5.3** Search MUST ask this machine's daemon as Section 3.10 of [WEB] states: on `Chats`, for
+**27.5.3** Search MUST ask this machine's daemon, never listing an archived chat: on `Chats`, for
 chats; on `Epics`, or on `All` with how it went or a flow chosen, for epics; otherwise for both,
 read from their first row and cut to the page as one list, newest first. Each ask MUST carry what
 was typed, the folder, and, for epics, how it went and the flow; a page is 50 rows. Where both are asked, Search MUST NOT turn to a page that
@@ -1856,9 +1994,9 @@ model picked MUST keep the effort in force where that model takes it, and MUST o
 **28.1.3** `Effort` MUST offer `Default`, the model's own, then the efforts the model in force
 takes.
 
-**28.1.4** `Permissions` MUST offer the three permissions of Section 8.3.9 of [CONCEPTS], narrowest
-first, as `Read only`, `Edit this folder` and `Full access`, each with the line the web interface
-gives it.
+**28.1.4** `Permissions` MUST offer the three permissions of Section 17.2.1 of [DAEMON-AGENTS], narrowest
+first, as `Read only`, `Edit this folder` and `Full access`, each with the line of [TUI-TEXTS] that
+says what it lets the chat do.
 
 **28.1.5** `Environment` MUST offer `This computer`, then each runtime the daemon lists under
 `Runtimes`. A runtime picked MUST then offer the directories of its machine to pick one from; picking none, or a machine whose directories cannot be listed, MUST
@@ -1928,7 +2066,7 @@ its folder spent over the last 7 days; and under `Actions`, `Rename…`, `Fork`,
 and `Effort` picked MUST give the chat that agent.
 
 **28.3.4** `Permissions` and `Skill or flow` -- `Use the skill` or `Start the flow`, the chat's
-preference of Section 8.9.10 of [CONCEPTS] -- picked MUST set it on the chat, and `Environment`
+preference of Section 7.22 -- picked MUST set it on the chat, and `Environment`
 picked MUST move the chat there, `This computer` being the chat's folder. Where no host holds the
 chat, the view MUST first carry the chat on with nothing said, MUST put the log screen on the host
 that holds it then, and MUST then set or move it.
@@ -2105,6 +2243,11 @@ list. `d` MUST close the side conversation under the cursor, first asking.
 
 **29.5.11** A side question asked here MUST NOT enter btw mode (Section 12), and MUST NOT reach
 the epic.
+
+**29.5.12** A side conversation of `Side questions` MUST be asked of the session picked before
+its first question and of no other after it, every question after the first going on in it; `d`
+MUST close that side conversation and no other; and while one is answering, the tab MUST say so
+under it and MUST refuse it another question.
 
 ### 29.6. Faces
 
@@ -2311,8 +2454,7 @@ and how big it is. Opened for one epic, it MUST ask where that epic goes, with n
 
 ### 32.1. Groups
 
-**32.1.1** The pages of `/settings` MUST stand in the groups the web interface's Settings has them
-in (Section 3.11 of [WEB]): **App**, what is kept on this machine for the person at it; **Daemon**,
+**32.1.1** The pages of `/settings` MUST stand in three groups: **App**, what is kept on this machine for the person at it; **Daemon**,
 what the daemon keeps; and **Workspace**, the page of the directory `hmz` was started in.
 
 **32.1.2** A group's name MUST be a heading the cursor steps over, drawn in capitals and ruled to
@@ -2330,13 +2472,19 @@ immediately, MUST NOT mark a card `■ Unsaved`, and MUST NOT be asked about on 
 ### 32.2. Themes
 
 **32.2.1** The Themes page MUST list, under **Appearance**, Auto, Light, Dark and Terminal, and
-under **Presets**, every preset of the web interface (Section 3.12 of [WEB]) by the name it has
-there, each with a sample of it in its own colours, and MUST mark the appearance and the preset in
+under **Presets**, every preset of Section 32.2.2 by its name, each with a sample of it in its own colours, and MUST mark the appearance and the preset in
 use.
 
-**32.2.2** The interface MUST have, for every preset, a light theme and a dark theme named
-`<preset>-light` and `<preset>-dark`, whose colours are the ones the web interface draws that
-preset in, and which obey Section 25.3.2 with the preset's accent for cyan, its highlight for pink
+**32.2.2** The presets MUST be exactly `Humanize Green`, `Temperate Gold`, `Concordant Scarlet`,
+`Restrained Crimson`, `Critical Teal`, `Desirous Indigo`, `Peaceful Lilac`, `Hateful Silver`,
+`Devoted Pink`, `Self-Negating Plum`, `Dominant Azure`, `Surviving Jade` and `Lamenting Orchid`,
+each a light side and a dark side of the colour tokens `paper`, `side`, `surface`, `raised`, `ink`,
+`ink-2`, `ink-3`, `on-ink`, `on-fill`, `link`, `control`, `control-ink`, `primary`, `on-primary`,
+`field`, `edge`, `line`, `line-strong`, `hover`, `scrim`, `green`, `cyan`, `cyan-ink`, `pink`,
+`pink-ink`, `lavender`, `gold`, `done`, `fail` and `lane-1` to `lane-6`, whose values hmz carries
+as one table for every interface it has. The interface MUST have, for every preset, a light theme
+and a dark theme named `<preset>-light` and `<preset>-dark`, whose colours are that preset's, and
+which obey Section 25.3.2 with the preset's accent for cyan, its highlight for pink
 and its brand colour for green; the preset Humanize Green MUST be `humanfia-light` and
 `humanfia-dark`.
 
@@ -2395,8 +2543,8 @@ terminator MUST be replaced by a space.
 **32.5.1** The preset, the appearance and the language MUST be kept under `tui` in the settings
 file, as `theme` (a preset's key, `humanize` by default), `appearance` (`auto`, `light`, `dark` or
 `terminal`; `auto` by default) and `language` (`en`, `zh-Hans`, `zh-Hant`, or empty for System, the
-default), which every other key of that file, and of `tui`, is left beside (Section 4.2.4 of
-[SETTINGS]).
+default), which every other key of that file, and of `tui`, is left beside (Section 4.3.2 of
+[TUI-RUNTIME]).
 
 **32.5.2** A value of any of the three that is none of those MUST be read as its default.
 
@@ -2439,8 +2587,7 @@ of humanfia's own colours.
 
 **33.2.1** The box of an agent (Section 20.2.3) MUST be drawn as a block ruled heavily with square
 corners, a plane down its left side in the agent's lane colour. Lane colours MUST be given out in
-the flow's order, six of them and then again from the first, as the web interface gives them out
-(Section 3.12 of [WEB]).
+the flow's order, `lane-1` to `lane-6` of the theme in force and then again from `lane-1`.
 
 **33.2.2** The frame of the box under the cursor MUST be pink, and every other frame dim.
 
@@ -2589,7 +2736,7 @@ in this document that bear on security.
   Section 8.7). A `$` line names a flow and is not a shell command; a `$` line naming a flow not
   offered is refused (Section 8.4), one typed while an epic is going leaves that epic untouched
   (Section 8.5), and a flow that is not set up starts only once its menu is saved (Section 8.7).
-  Agents and environments are defined by Section 4 of [CONCEPTS] and Section 7 of [CONCEPTS].
+  Agents and environments are defined by Section 4 of [CONCEPTS] and Section 7 of [DAEMON].
 - **Secrets on the screen.** The Accounts page draws no secret (Section 19.6.1), and a secret left
   blank on an edit keeps the one saved (Section 19.6.2). The URL of a flowverse and of a backup
   target is shown with any credential hidden (Section 16.3.1 and Section 19.10.1). The interface
@@ -2635,11 +2782,11 @@ in this document that bear on security.
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
-- **[HMZ]** "The Humanize Protocol: the program `hmz`", [`cli/hmz.1.md`](../cli/hmz.1.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](../runtime/network.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](../runtime/processes.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`web/web.md`](../web/web.md).
-- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](../sdk/flows.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](../runtime/settings.md).
-- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](../runtime/files.md).
+- **[TUI-RUNTIME]** "The Humanize Protocol: Terminal Interface Runtime", [`runtime.md`](runtime.md).
+- **[TUI-TEXTS]** "The Humanize Protocol: Terminal Interface Texts", [`texts.md`](texts.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[DAEMON]** "The Humanize Protocol: Daemon", [`../daemon/daemon.md`](../daemon/daemon.md).
+- **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).
+- **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).
+- **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).
+- **[RPC]** "The Humanize Protocol: Daemon RPC", [`../daemon/rpc.md`](../daemon/rpc.md).

@@ -1,12 +1,15 @@
-// What a line typed in a chat is, read as Section 8.9 of protocol/concepts.md reads it, and what the
-// box under a chat offers to complete it with: the chat's catalogue (`chat.commands`)
+// What a line typed in a chat is, read as Section 17.10 of protocol/daemon/agents.md reads it, and
+// what the box under a chat offers to complete it with: the chat's catalogue (`chat.commands`)
 // -- its harness's native entries, the names hmz keeps and the
 // flows on offer -- each tagged with where it comes from. Kept apart from the page, as plain
 // functions of what they are given, so that they are read the same everywhere and tested alone.
 
 import { t } from './i18n.js'
 
-/** The `/` names every frontend keeps for hmz in a chat (Section 8.9.7 of protocol/concepts.md). */
+/**
+ * The `/` names every frontend keeps for hmz in a chat (Section 17.10.6 of
+ * protocol/daemon/agents.md).
+ */
 export const RESERVED = ['btw', 'chat', 'clear', 'epics', 'exit', 'flow', 'prefer', 'quit', 'resume', 'settings']
 
 /** The sigils a chat's native input starts with. */
@@ -64,7 +67,8 @@ export function both(entries, name) {
 
 /**
  * What a `$` name that is both a skill and a flow does, and how the other is had: the chat's
- * preference picks one, and `/flow <name>` always names the flow (Section 8.9.11).
+ * preference picks one, and `/flow <name>` always names the flow (Section 17.10.4 of
+ * protocol/daemon/agents.md).
  */
 export function bothHint(name, prefer) {
   return prefer === 'flow'
@@ -117,10 +121,10 @@ function grouped(items, sigil) {
 }
 
 /**
- * What the page does with a line typed in a chat, as Section 8.9 of protocol/concepts.md reads it:
- * a name hmz keeps is the page's to serve (`reserved`); a `$` line naming a flow the preference
- * gives to it, and `/flow <name>`, start that flow (`flow`); everything else is said to the chat
- * (`say`), whose host serves the rest of the catalogue and refuses what it cannot take.
+ * What the page does with a line typed in a chat, as Section 17.10 of protocol/daemon/agents.md
+ * reads it: a name hmz keeps is the page's to serve (`reserved`); a `$` line naming a flow the
+ * preference gives to it, and `/flow <name>`, start that flow (`flow`); everything else is said to
+ * the chat (`say`), whose host serves the rest of the catalogue and refuses what it cannot take.
  *
  * @returns {{kind: 'reserved'|'flow'|'say', name: string, rest: string}}
  */

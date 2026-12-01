@@ -47,7 +47,7 @@ def test_a_spec_that_is_not_a_listener_says_so(
 def test_connect_says_the_sync_line_then_splices_its_streams_to_the_socket(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`hmz-stdio/1` before any byte of the daemon's (Section 13.2.3)."""
+    """`hmz-stdio/1` before any byte of the daemon's (Section 3.4.11 of [RPC])."""
     done = mock.Mock()
     socket, here = mock.Mock(), done.here
     monkeypatch.setattr(hmz.daemon, "start", mock.Mock())

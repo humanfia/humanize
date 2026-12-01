@@ -14,7 +14,7 @@ export class FrameError extends Error {}
 
 /**
  * One value as one frame. `JSON.stringify` leaves non-ASCII characters as they are and writes a
- * `Date` as its text, as Section 6.3.3 asks.
+ * `Date` as its text, as Section 5.3.3 of protocol/daemon/rpc.md asks.
  *
  * @param {object} value
  * @returns {Uint8Array}

@@ -996,7 +996,7 @@ def test_a_run_with_no_cost_set_writes_down_a_null_cost_and_a_duration_in_second
 
     runner.run("hello")
 
-    # Section 6.5.1 of [FILES]: null where no cost is set, never the "Infinity" of no limit.
+    # Section 6.5.1 of [DAEMON-FILES]: null where no cost is set, never the "Infinity" of no limit.
     assert _ran(runner)["budget"] == {
         "duration": 3600.0,
         "cost": None,

@@ -100,7 +100,10 @@ export function worksIn(chat) {
   return chat.workdir && chat.workdir !== chat.workspace ? chat.workdir : ''
 }
 
-/** What deleting a chat does, as it is said before it is done (Section 8.10.4 of protocol/concepts.md). */
+/**
+ * What deleting a chat does, as it is said before it is done (Section 17.11.4 of
+ * protocol/daemon/agents.md).
+ */
 export const DELETING = t('This permanently removes the chat’s record and the sessions kept with it, and cannot be undone. A worktree it worked in is left on disk.')
 
 /** Why a new chat cannot be started in a worktree, by what is known of its folder. */

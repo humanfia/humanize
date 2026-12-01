@@ -9,5 +9,5 @@ of its key rather than by any authority: the client against the daemon id it pin
 clients do this in mutual TLS over whatever pipe the carrier is (:mod:`hmz.trust.tls`); a
 browser does it in WebRTC, whose DTLS the daemon signs for (:mod:`hmz.trust.webrtc`).
 
-Section 4.14 of `protocol/runtime/files.md` is where it is kept.
+Section 4.14 of `protocol/daemon/files.md` is where it is kept.
 """

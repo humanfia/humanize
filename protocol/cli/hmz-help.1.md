@@ -141,7 +141,7 @@ status `hmz <command> --help` exits with (Section 3.3.1).
 
 | Variable | Effect |
 | --- | --- |
-| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether headings are written in bold (Section 3.6.1 of [ENVIRONMENT]) |
+| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether headings are written in bold (Section 3.5.1 of [CLI-RUNTIME]) |
 
 ## 7. FILES
 
@@ -233,5 +233,4 @@ hmz help completions fish > ~/.config/fish/completions/hmz.fish
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment",
-  [`../runtime/environment.md`](../runtime/environment.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).

@@ -27,6 +27,9 @@
 #   docs               opens https://humanfia.ai/humanize/ in the default browser.
 #   show               shows the window (Section 3.7.12).
 #   quit               quits the app (Section 3.10.6).
+#
+# Texts: every label, title and tooltip here is a text of the app's own, shown exactly as written,
+# in English in every language; the texts of the page the window shows are those of [WEB-TEXTS].
 
 window:
   title: Humanize Desktop

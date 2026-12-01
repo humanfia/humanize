@@ -1,6 +1,6 @@
 // A chat's permission as the page says it, nothing drawn: the three presets a chat's assistant
-// can be held to (Section 8.3.9 of protocol/concepts.md), each with the name and the one line the
-// chip's menu gives it, and which of them a chat's chip shows.
+// can be held to (Section 17.2.1 of protocol/daemon/agents.md), each with the name and the one line
+// the chip's menu gives it, and which of them a chat's chip shows.
 
 import { t } from '../i18n.js'
 

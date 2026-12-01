@@ -1,4 +1,4 @@
-"""The daemon's internal method description, src/hmz/rpc/openrpc.json, is an OpenRPC document.
+"""The daemon's methods, src/hmz/rpc/openrpc.json ([OPENRPC]), make an OpenRPC document.
 
 The two meta-schemas beside this file are `@open-rpc/meta-schema` 1.14.9 and the
 `@json-schema-tools/meta-schema` 1.8.3 it refers to for every schema, as published, so the test

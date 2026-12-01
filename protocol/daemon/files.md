@@ -1,16 +1,18 @@
-# The Humanize Protocol: Files
+# The Humanize Protocol: Daemon Files
 
 ## Abstract
 
-This document specifies every file and directory hmz creates, reads, writes or removes: in the
-home, in a workspace, for an epic and a chat, in this machine's own directories, in or in place of
-a harness's configuration directories, and on other machines. For each it states the path, the
-process that creates it, the mode, the format, when it is written and when it is removed.
+This document specifies every file and directory the daemon of hmz creates, reads, writes or
+removes: in the home, in a workspace, for an epic and a chat, in this machine's own directories, in
+or in place of a harness's configuration directories, and on other machines. It also states the
+layout of the home and of the machine directory, which the daemon owns, and in which the clients of
+the daemon keep the entries they own. For each entry it states the path, the process that creates
+it, the mode, the format, when it is written and when it is removed.
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
-It is normative. It is cited by the tag [FILES].
+This document is one of the documents of the Humanize Protocol, which the README of the protocol
+lists. It is normative. It is cited by the tag [DAEMON-FILES].
 
 ## Table of Contents
 
@@ -89,18 +91,25 @@ It is normative. It is cited by the tag [FILES].
 
 ## 1. Introduction
 
-This document specifies the files hmz keeps, as the file system shows them: for each file and
-directory its path, which process creates it, its mode, its format where a user or a tool reads
-it, when it is written, and when it is removed or when the user can remove it.
+This document specifies the files the daemon keeps, as the file system shows them: for each file and
+directory its path, which process creates it, its mode, its format where a user, a tool or another
+component of hmz reads it, when it is written, and when it is removed or when the user can remove
+it. A section or a clause number this document skips is one of another component, so that one
+number names one thing.
 
 The following are out of scope of this document and are specified where cited:
 
-- The keys and values of the settings file ([SETTINGS]).
-- The environment variables hmz reads and sets ([ENVIRONMENT]).
-- The sockets kept in the files of Section 7 and Section 8.7, and what they carry ([NETWORK]).
-- The programs that read and write these files, their arguments and environment ([PROCESSES]).
-- The content of any file that only hmz's own processes read, where this document says it is not
-  specified.
+- The keys and values of the settings file, and its lock ([DAEMON-SETTINGS]).
+- The environment variables the daemon reads and sets ([DAEMON-ENVIRONMENT]).
+- The sockets kept in the files of Section 7, and what they carry ([DAEMON-NETWORK], [RPC]).
+- The programs that read and write these files, their arguments and environment
+  ([DAEMON-PROCESSES]).
+- The files `coganchor` keeps on its own account, the mirror records and the staged credentials
+  among them ([COGANCHOR]).
+- The content of an entry of the home or of the machine directory that a client of the daemon
+  owns, which that client's own documents state.
+- The content of any file that only the daemon's own processes read, where this document says it
+  is not specified.
 
 Each subsection of Section 4 to Section 9 opens with a table that summarises the entries it
 specifies; the numbered clauses that follow the table state the requirements, and where a table
@@ -109,8 +118,8 @@ and a clause differ, the clause holds.
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
-The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CONCEPTS].
+The conventions for numbering and citation are those of the README of the protocol, and every term
+of the shared glossary is that of [CONCEPTS].
 
 ## 2. Terminology
 
@@ -121,38 +130,34 @@ and `<cache>` that Section 4.2 locates.
 4 places in the four directories of the home, and `$HOME/.humanize`, what it was called before that;
 each, where it is a symbolic link, the directory the link leads to.
 
-**2.3** **Workspace key** (`<ws>`): the absolute path of a workspace, with every symbolic link
-resolved, in which every character outside `[A-Za-z0-9]` is replaced by one `-`.
-
-> Informative: `/home/you/code` has the workspace key `-home-you-code`. The paths `/a/b.c` and
-> `/a/b-c` have one workspace key, `-a-b-c`.
-
-**2.4** **Atomic replacement**: writing a file `F` by creating a new file in the directory of `F`
-named `.<name of F>.<16 lowercase hexadecimal digits>.new`, writing the whole content into it,
-flushing it to stable storage, and renaming it over `F`.
-
-**2.5** **UTC timestamp**: a string of the form `YYYY-MM-DDTHH:MM:SS.mmmZ` stating a moment in
-Coordinated Universal Time with millisecond precision.
+**2.3** **Workspace key** (`<ws>`), **atomic replacement** and **UTC timestamp** carry the meanings
+of Section 2.3, Section 2.4 and Section 14.7 of [CONCEPTS].
 
 **2.6** **Umask mode**: the mode that the umask of the writing process leaves of `0666` for a
 file, or of `0777` for a directory.
 
-**2.7** **While hmz is not running**: while no `hmz` process and no daemon of the user runs on the
-machine the entry is on.
+**2.7** **While hmz is not running**: while no process of hmz of the user, the daemon or a client,
+runs on the machine the entry is on.
 
 **2.8** In this document, `~` names the home directory of the user on the machine the path is on,
 and never the home of hmz.
 
-**2.9** In this document, `<random>` names a string that hmz chooses so that the path does not
-exist when it is created; the length and alphabet of that string are not specified.
+**2.9** In this document, `<random>` names a string that is chosen so that the path does not exist
+when it is created; the length and alphabet of that string are not specified.
 
 **2.10** **Temporary directory** (`<tmp>`), **machine directory** (`<mdir>`), **cache directory**,
 **state directory** and **process-private temporary directory** carry the meanings Section 7.2
 gives them. **Target**, **binary cache** and **mirror root** carry the meanings Section 9.2 gives
 them.
 
-**2.11** The **process that runs an epic or a chat** is the process of Section 4.2 of [PROCESSES]
-that holds it, or the `hmz` process that runs it where no daemon holds it.
+**2.11** The **daemon** and a **client** carry the meanings of Section 2.2 of [DAEMON-ENVIRONMENT];
+the **process that runs an epic or a chat** is the daemon.
+
+**2.12** In this document, `hmz` and hmz, named as what creates, reads, writes or removes an entry,
+are the daemon; but for the entries of Section 4.2, Section 4.3, Section 4.13, Section 4.14,
+Section 7.3, Section 7.4.1 to Section 7.4.4 and Section 7.8.3 to Section 7.8.5, where they are
+every process of hmz on the machine, the daemon or a client, that uses that entry, each held to
+what this document states of it.
 
 ## 3. Rules Common to Every Path
 
@@ -192,12 +197,12 @@ release kept in a former home is moved into them.
 Out of scope:
 
 - The epic and chat directories under `<data>/epics/` and `<data>/chats/`: Section 6.
-- The keys and values of `settings.toml`: [SETTINGS].
+- The keys and values of `settings.toml`: [DAEMON-SETTINGS].
 - The content of the account directories under `<data>/providers/`: Section 8.4.
 - Directories outside the home on this machine: Section 7.
 - The state directory of hmz on a machine other than this machine: Section 9.
 - The directory `<workspace>/.hmz/`: Section 5.
-- The daemon's listeners and pairing: [NETWORK].
+- The daemon's listeners and pairing: [DAEMON-NETWORK].
 
 ### 4.2. Location
 
@@ -230,10 +235,12 @@ those specified in Section 4.4 to Section 4.16 and Section 7.9.
 | `$HOME/.hmz/.moved`, `$HOME/.humanize/.moved` | the first `hmz` process to locate the home | umask mode | empty, then one line | every entry is moved or left | with the former home, where nothing else is left in it |
 | `.<name>.<pid>.moving` beside a home directory | the process moving `<name>` | as the entry moved | the entry moved | during one move | renamed into place |
 
-**4.4.1** The first time a process locates the home, where a former home exists and its file
-`.moved` holds nothing, `hmz` MUST move the entries of `$HOME/.hmz` and then those of
-`$HOME/.humanize` into the home, without printing any message, each whole and to the same name in
-the directory this table gives it, and no other entry:
+**4.4.1** A former home whose file `.moved` holds no line MUST be read as holding entries to move
+into the home: the entries of the following table, each whole, to the same name in the directory
+the table gives it, those of `$HOME/.hmz` before those of `$HOME/.humanize`, and no other entry.
+The first process of hmz that locates the home and finds a former home in that state MUST leave
+each such entry in the home, or where Section 4.4.2 leaves it, holding `.moved` locked against
+every other process while it does so, and printing no message:
 
 | Entry | Directory |
 | --- | --- |
@@ -249,17 +256,17 @@ the directory this table gives it, and no other entry:
 merge two entries of one name: the entry already there is the one in use, and the one in the former
 home MUST be left as it is.
 
-**4.4.3** `hmz` MUST hold `.moved` in the former home, made empty where it is missing, locked
-against every other process while it moves out of that former home, and MUST write a line into it
-once every entry of Section 4.4.1 is moved or left by Section 4.4.2. Where a move fails, `hmz` MUST
-leave that entry where it is, MUST continue without reporting an error, and MUST NOT write the
-line, so that the next process moves it again.
+**4.4.3** `.moved` MUST exist in a former home that hmz has located, made empty where it was missing,
+and MUST hold a line exactly when every entry of Section 4.4.1 is moved or left by Section 4.4.2.
+An entry whose move fails MUST stay where it is, with no error reported, and `.moved` then holds no
+line, so that the next process to locate the home moves it again.
 
-**4.4.3.1** `hmz` MUST move an entry into `.<name>.<pid>.moving` beside its place and then rename it
-into place; one left by a move that failed the user MAY delete while hmz is not running.
+**4.4.3.1** An entry MUST reach its place only by a rename from `.<name>.<pid>.moving` beside that
+place, which holds it during one move; one left by a move that failed the user MAY delete while
+hmz is not running.
 
-**4.4.3.2** After moving `envs/`, `hmz` MUST run `git worktree repair` in each
-`<state>/envs/*/worktrees/*/`, ignoring its failure.
+**4.4.3.2** Every `<state>/envs/*/worktrees/*/` that came with a moved `envs/` MUST have had `git
+worktree repair` run in it once it is in place, its failure ignored.
 
 **4.4.4** Where a former home holds nothing but `.moved` once its entries are moved, `hmz` MUST
 remove it, and where `$HOME/.hmz` or `$HOME/.humanize` is a symbolic link, the link as well. `hmz`
@@ -275,89 +282,20 @@ move again.
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `<config>/settings.toml` | any `hmz` process writing a setting | `0600`, an existing file's mode kept | TOML [TOML], keys of [SETTINGS] | each change, by atomic replacement | never by hmz |
-| `<config>/.settings.toml.lock` | any `hmz` process writing a setting | `0600` | empty | never written | never by hmz |
+| `<config>/settings.toml` | any writer of [DAEMON-SETTINGS] | `0600`, an existing file's mode kept | TOML [TOML], Section 4.1 of [DAEMON-SETTINGS] | each change, by atomic replacement | never by hmz |
+| `<config>/.settings.toml.lock` | any writer of [DAEMON-SETTINGS] | `0600` | empty; a lock | never written | never by hmz |
 | `<config>/settings.yaml` | an earlier release | as found | YAML | never by hmz | renamed once converted |
-| `<config>/settings.yaml.migrated` | the conversion of Section 4.5.12 | as found | YAML | once | never by hmz |
+| `<config>/settings.yaml.migrated` | the conversion of Section 4.5 of [DAEMON-SETTINGS] | as found | YAML | once | never by hmz |
 
-**4.5.1** `<config>/settings.toml` holds the settings of hmz, as a TOML document whose keys and
-values [SETTINGS] specifies.
-
-**4.5.2** `hmz` MUST create `<config>/settings.toml` when it first writes a setting, with mode
-`0600`, and MUST keep the mode of an existing file.
-
-**4.5.3** `hmz` MUST write `<config>/settings.toml` by atomic replacement.
-
-**4.5.4** Each writer of `<config>/settings.toml` MUST, by `<config>/.settings.toml.lock`, keep
-every other writer out while it reads the file, makes one change and writes the file.
-
-**4.5.5** A writer that cannot keep the other writers out within 30 seconds, or cannot open
-`<config>/.settings.toml.lock`, MUST proceed without keeping them out.
-
-**4.5.6** `hmz` MUST create `<config>/.settings.toml.lock` empty, with mode `0600`, and MUST NOT
-remove it.
-
-**4.5.7** A reader of `<config>/settings.toml` MUST NOT wait for a writer, other than while it
-converts the file of Section 4.5.12.
-
-**4.5.8** `hmz` MUST treat a `<config>/settings.toml` that is missing, unreadable or not valid TOML
-as holding no settings.
-
-**4.5.9** `hmz` MUST NOT overwrite a `<config>/settings.toml` that is unreadable or not valid TOML.
-
-**4.5.10** `hmz` MUST NOT remove `<config>/settings.toml`.
-
-**4.5.11** The user MAY delete `<config>/settings.toml` and `<config>/.settings.toml.lock` while hmz
-is not running; every setting then takes its default.
-
-**4.5.12** Where `<config>/settings.toml` does not exist and `<config>/settings.yaml`, the settings
-file of an earlier release, does, the first `hmz` process to read or write a setting MUST, keeping
-the other writers out as Section 4.5.4 states, write `<config>/settings.toml` with mode `0600`,
-holding the YAML mapping `<config>/settings.yaml` holds with every null value's key left out, every
-key a string and a key YAML reads as true or false written `on` or `off`; and MUST then rename
-`<config>/settings.yaml` to `<config>/settings.yaml.migrated`, without printing any message.
-
-**4.5.13** `hmz` MUST NOT convert a `<config>/settings.yaml` that is unreadable, not valid YAML or
-not a mapping, and MUST treat the settings file as unreadable (Section 2.5 of [SETTINGS]) until the
-user corrects or removes it.
-
-**4.5.14** Where the conversion of Section 4.5.12 cannot be written, `hmz` MUST read the settings as
-it would have converted them, and MUST NOT report an error.
-
-**4.5.15** Where `<config>/settings.toml` exists, `hmz` MUST NOT read, modify or remove
-`<config>/settings.yaml` or `<config>/settings.yaml.migrated`.
+**4.5.1** `<config>/settings.toml`, its lock `<config>/.settings.toml.lock`, and the files
+`<config>/settings.yaml` and `<config>/settings.yaml.migrated` of an earlier release MUST be read,
+written, locked and converted as [DAEMON-SETTINGS] states, by the daemon and by every client of
+this machine that Section 12 of [DAEMON-SETTINGS] lets read or write the file.
 
 ### 4.6. Prompt history
 
-| Path | Created by | Mode | Format | Written when | Removed when |
-| --- | --- | --- | --- | --- | --- |
-| `<state>/history.jsonl` | the terminal interface | umask mode | JSON Lines, Section 4.6.2 | each prompt line submitted | never by hmz |
-
-**4.6.1** `<state>/history.jsonl` is a JSON Lines file holding the lines submitted at the prompt of
-the terminal interface ([TUI]), in the order submitted.
-
-**4.6.2** Each line of `<state>/history.jsonl` MUST be a JSON object with exactly the keys of the
-following table:
-
-| Key | JSON type | Required | Meaning |
-| --- | --- | --- | --- |
-| `at` | string | yes | the moment of submission, `YYYY-MM-DDTHH:MM:SS.ffffffZ` in UTC with microsecond precision |
-| `workdir` | string | yes | the absolute path of the directory the terminal interface ran in, symbolic links resolved |
-| `text` | string | yes | the submitted line |
-
-**4.6.3** The terminal interface MUST append one line to `<state>/history.jsonl` for each submitted
-prompt line, except a line that consists only of white space and a line equal to the newest line of
-its history list.
-
-**4.6.3.1** The history list of a terminal interface MUST be, as it opens, the `text` of every line of
-`<state>/history.jsonl` whose `workdir` is the directory it runs in, oldest first, or of every line
-of the file where no line has that `workdir`; leaving out each line that consists only of white
-space and each line equal to the line before it in the list. Every line the interface then appends
-MUST be added to the end of the list.
-
-**4.6.4** `hmz` MUST NOT truncate, rewrite or remove `<state>/history.jsonl`.
-
-**4.6.5** The user MAY delete `<state>/history.jsonl` at any time.
+**4.6.1** `<state>/history.jsonl` is an entry of the home that the terminal interface owns; the
+daemon MUST NOT read, write or remove it.
 
 ### 4.7. Accounts
 
@@ -512,13 +450,13 @@ wrote; the user MAY delete it.
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `<cache>/easytier/<version>/` | the first process to use EasyTier | umask mode | EasyTier's release binaries, executable by the user | once, after the check of [NETWORK] | never by hmz |
+| `<cache>/easytier/<version>/` | the first process to use EasyTier | umask mode | EasyTier's release binaries, executable by the user | once, after the check of [DAEMON-NETWORK] | never by hmz |
 
 **4.13.1** `<cache>/easytier/<version>/` MUST hold the binaries of the release `<version>` of
-EasyTier that hmz downloaded (Section 4.7 of [NETWORK]), each binary executable by the user.
+EasyTier that hmz downloaded (Section 4.7 of [DAEMON-NETWORK]), each binary executable by the user.
 
 **4.13.2** `hmz` MUST NOT leave in `<cache>/easytier/<version>/` a binary that has not passed the
-SHA-256 check of Section 4.7 of [NETWORK], and MUST NOT download again a binary present there.
+SHA-256 check of Section 4.7 of [DAEMON-NETWORK], and MUST NOT download again a binary present there.
 
 **4.13.3** The user MAY delete `<cache>/easytier/` or any directory in it while no process of hmz
 uses EasyTier; `hmz` downloads it again when next needed.
@@ -532,8 +470,7 @@ uses EasyTier; `hmz` downloads it again when next needed.
 | `<data>/identity/<machine>/cert.pem` | as above | `0600` | X.509 certificate in PEM | with `key.pem` | never by hmz |
 | `<data>/identity/<machine>/devices.yaml` | the daemon | `0600` | YAML, Section 4.14.4 | pairing, unpairing, a device seen | never by hmz |
 
-**4.14.1** `<data>/identity/<machine>/` MUST hold the device identity of this machine (Section 2.6
-of [NETWORK]), with mode `0700`, `<machine>` being the content of `/etc/machine-id` on Linux, the
+**4.14.1** `<data>/identity/<machine>/` MUST hold the device identity of this machine (Section 16.1.5 of [CONCEPTS]), with mode `0700`, `<machine>` being the content of `/etc/machine-id` on Linux, the
 `IOPlatformUUID` on macOS, and the host name up to its first `.` elsewhere and wherever that content
 is missing, unreadable or empty, as in a container given no machine id, so that machines that mount
 one home hold one identity each.
@@ -551,7 +488,7 @@ mapping MUST have exactly the keys of the following table:
 | Key | YAML type | Required | Meaning |
 | --- | --- | --- | --- |
 | `name` | string | yes | the name the device was paired under |
-| `fingerprint` | string | yes | the device's fingerprint (Section 2.7 of [NETWORK]) |
+| `fingerprint` | string | yes | the device's fingerprint (Section 16.1.6 of [CONCEPTS]) |
 | `added` | string | yes | UTC timestamp, when it was paired |
 | `seen` | string or null | yes | UTC timestamp, when it last reached the daemon; `null` before it first did |
 
@@ -564,15 +501,8 @@ new device identity.
 
 ### 4.15. The web port
 
-| Path | Created by | Mode | Format | Written when | Removed when |
-| --- | --- | --- | --- | --- | --- |
-| `<state>/web-port` | `hmz web` | umask mode | decimal digits, no line feed | the port listened on changes, by atomic replacement | never by hmz |
-
-**4.15.1** `<state>/web-port` MUST hold the port the last `hmz web` of this home listened on, as
-decimal digits without a line feed, written by atomic replacement only when that port changes.
-
-**4.15.2** `hmz web` MUST read a `<state>/web-port` that does not hold a port from 1 to 65535 as no
-port; the user MAY delete it at any time.
+**4.15.1** `<state>/web-port` is an entry of the home that `hmz web` owns; the daemon MUST NOT
+read, write or remove it.
 
 ### 4.16. Ai-chan
 
@@ -584,7 +514,7 @@ port; the user MAY delete it at any time.
 | `<data>/ai/<machine>/forgotten.yaml` | the daemon | `0600` | YAML list of strings | each conversation forgotten, by atomic replacement | never by hmz |
 
 **4.16.1** `<data>/ai/<machine>/`, `<machine>` as Section 4.14.1 names it, MUST hold the Ai-chan
-conversations (Section 14 of [CONCEPTS]) of the daemon of this machine, with mode `0700`, and MUST be
+conversations (Section 20 of [DAEMON-AGENTS]) of the daemon of this machine, with mode `0700`, and MUST be
 the workspace of every conversation of the scope `daemon`.
 
 **4.16.2** `conversations.yaml` in it MUST be a YAML list of mappings, one per conversation not
@@ -592,24 +522,24 @@ forgotten, in the order made, with mode `0600`, written by atomic replacement by
 Each mapping MUST have exactly the keys of the following table, but that an entry an earlier hmz
 wrote MAY lack `latest` and `updated` until the daemon next writes the file, and MAY hold a key
 `network`, which a reader MUST ignore: the network is granted to every conversation (Section
-14.5.3 of [CONCEPTS]).
+20.3.1 of [DAEMON-AGENTS]).
 
 | Key | YAML type | Required | Meaning |
 | --- | --- | --- | --- |
 | `id` | integer | yes | the conversation's number |
-| `title` | string | yes | as Section 14 of [CONCEPTS] defines it |
-| `scope` | string | yes | as Section 14 of [CONCEPTS] defines it |
-| `workspace` | string | yes | as Section 14 of [CONCEPTS] defines it |
-| `epic` | string | yes | as Section 14 of [CONCEPTS] defines it |
-| `nous` | string | yes | as Section 14 of [CONCEPTS] defines it |
-| `preset` | string | yes | as Section 14 of [CONCEPTS] defines it |
+| `title` | string | yes | as Section 20 of [DAEMON-AGENTS] defines it |
+| `scope` | string | yes | as Section 20 of [DAEMON-AGENTS] defines it |
+| `workspace` | string | yes | as Section 20 of [DAEMON-AGENTS] defines it |
+| `epic` | string | yes | as Section 20 of [DAEMON-AGENTS] defines it |
+| `nous` | string | yes | as Section 20 of [DAEMON-AGENTS] defines it |
+| `preset` | string | yes | as Section 20 of [DAEMON-AGENTS] defines it |
 | `slot` | string | yes | a value this protocol does not specify |
 | `record` | string | yes | the name of the conversation's own chat (Section 6.12.11), `""` before it has one |
 | `created` | string | yes | UTC timestamp, when it was made |
 | `latest` | string | yes | what was last said in it, cut short |
 | `updated` | string | yes | UTC timestamp, when `latest` was said |
 
-**4.16.3** `<data>/ai/<machine>/<id>/` MUST be the scratch directory (Section 14.2.7 of [CONCEPTS]) of
+**4.16.3** `<data>/ai/<machine>/<id>/` MUST be the scratch directory (Section 13.7 of [CONCEPTS]) of
 the conversation whose `id` is `<id>`, with mode `0700`, made when the conversation is made.
 
 **4.16.4** Forgetting a conversation MUST remove its entry and its scratch directory, MUST first
@@ -621,7 +551,7 @@ conversation, and after which the chat of each is a chat as any other.
 
 **4.16.6** `forgotten.yaml` in it MUST be a YAML list of the `record` of each of the conversations
 forgotten, in the order forgotten, with mode `0600`, written by atomic replacement by the daemon
-alone; a reader MUST take each as naming an Ai-chan conversation (Section 14.7.4 of [CONCEPTS]).
+alone; a reader MUST take each as naming an Ai-chan conversation (Section 20.6.3 of [DAEMON-AGENTS]).
 
 ## 5. The Workspace
 
@@ -761,15 +691,15 @@ imported. Section 6.12 specifies the directory hmz writes for each chat, which i
 Out of scope:
 
 - Which paths of a harness are kept under `sessions/`: Section 8.5.
-- The meaning of an epic and its states: Section 3 of [CONCEPTS].
-- The format of a Chrome trace document: Section 10.5.1 of [CONCEPTS].
-- Backups of an epic: Section 11 of [CONCEPTS].
+- The meaning of an epic and its states: Section 5 of [DAEMON].
+- The format of a Chrome trace document: Section 19.4 of [DAEMON-AGENTS].
+- Backups of an epic: Section 8 of [DAEMON].
 
 ### 6.2. Terminology
 
 **6.2.1** **Epic directory** (`<epic>`): the directory hmz writes for one epic.
 
-**6.2.2** The epic name (Section 3.2.1 of [CONCEPTS]) of an epic MUST be the last path component of its
+**6.2.2** The epic name (Section 3.2.3 of [CONCEPTS]) of an epic MUST be the last path component of its
 epic directory.
 
 **6.2.3** **Record**: a JSON Lines file in an epic directory whose lines are events.
@@ -791,10 +721,10 @@ the further keys Section 6.5, Section 6.6 and Section 6.12 specify for that even
 **6.2.7** **Legible form** of a string: the string with every maximal run of characters outside
 `[A-Za-z0-9._@-]` replaced by one `-`, and every leading and trailing `-` removed.
 
-**6.2.8** Every agent spec in a record MUST be spelled as Section 4.2.2 of [CONCEPTS] defines an agent
+**6.2.8** Every agent spec in a record MUST be spelled as Section 4.5.3 of [CONCEPTS] defines an agent
 spec.
 
-**6.2.9** **Role env spec**: an env spec as Section 2.9 of [SETTINGS] defines it, preceded by
+**6.2.9** **Role env spec**: an env spec as Section 7.3.1 of [CONCEPTS] defines it, preceded by
 `<role>=`.
 
 **6.2.10** **Agent object**: a JSON object with exactly the keys of the following table:
@@ -919,7 +849,7 @@ following table:
 | `name` | string | yes | `<agent>-<backend>@<provider>-<session>`, each of the four parts in legible form |
 | `where` | string | yes | the directory holding the files of the session: `sessions/<cli>`, relative to the epic directory, where they are kept in it, and an absolute path otherwise |
 | `parent` | string | for a forked session | the identifier of the session this one was forked from |
-| `harness` | string | where the env machine is not this machine | `local`, `env` or the `<backend>:<name>` of a harness runtime: where the harness went, as Section 6.4.5.1 of [CONCEPTS] states |
+| `harness` | string | where the env machine is not this machine | `local`, `env` or the `<backend>:<name>` of a harness runtime: where the harness went, as Section 6.6.1 of [DAEMON] states |
 
 **6.5.5** `hmz` MUST NOT write `opened` for a session whose harness never stated an identifier.
 
@@ -998,7 +928,7 @@ began one for each chat, when a chat was an epic: its `began` gives `kind` `chat
 `used`, `params`, `budget`, `profile_flow` or `profile_environment`. A reader MUST read it as the
 record of a chat an earlier `hmz` recorded as an epic, of no flow; its epic directory MUST be moved
 among the chat directories as Section 6.12.14 states, and MUST NOT be read as a chat directory
-until it is (Section 8.7.10 of [CONCEPTS]).
+until it is (Section 17.9.1 of [DAEMON-AGENTS]).
 
 **6.5.20** A reader MUST read a `began` that gives no `kind` as of kind `flow`, except one whose
 `flow` is `chat`, which it MUST read as of kind `chat`.
@@ -1079,7 +1009,7 @@ hold one JSON object per line with the keys of the following table:
 | `<epic>/sessions/<cli>/` | the harness, through hmz | the harness's | the harness's own layout | each turn of a kept session | never by hmz |
 | `<epic>/sessions/<cli>/.kept/<id>/` | a flow storing a session in its state | the harness's | the harness's own layout | the store | never by hmz |
 | `<epic>/traces/<YYYYMMDDTHHMMSSZ>.trace.json` | a program asking for a trace | umask mode | Chrome trace | on request | never by hmz |
-| `<epic>/traces/export.trace.json` | the terminal interface exporting the epic | umask mode | Chrome trace | each export, replacing the previous | never by hmz |
+| `<epic>/traces/export.trace.json` | a client exporting the epic | umask mode | Chrome trace | each export, replacing the previous | never by hmz |
 | `<epic>/manifest.json`, `<epic>/transcript.md` | an import | umask mode | Section 6.10 | the import | never by hmz |
 
 **6.9.1** `<epic>/.held` MUST be an empty file of mode `0600`, on which the process executing the
@@ -1112,8 +1042,8 @@ that session.
 **6.9.9** `<epic>/traces/<YYYYMMDDTHHMMSSZ>.trace.json` MUST be a Chrome trace document of the epic,
 written when a program asks for a trace of it without naming an output.
 
-**6.9.10** `<epic>/traces/export.trace.json` MUST be a Chrome trace document of the epic, written
-each time the terminal interface exports the epic, replacing the previous one.
+**6.9.10** `<epic>/traces/export.trace.json` is the entry in which a client keeps the Chrome trace
+document it exports of the epic; the daemon MUST NOT write or remove it.
 
 **6.9.11** `<epic>/manifest.json` and `<epic>/transcript.md` MUST exist only in an epic directory
 that hmz imported, as copies of the members of that name of Section 6.10.
@@ -1148,7 +1078,7 @@ with mode `0644`, owner and group `0` and empty owner and group names.
 6. `manifest.json`.
 
 **6.10.6** `hmz` MUST replace in every member each secret it can identify by the string
-`[redacted]`; Section 11.4.3 of [CONCEPTS] specifies which strings are secrets.
+`[redacted]`; Section 8.9 of [DAEMON] specifies which strings are secrets.
 
 **6.10.7** `manifest.json` MUST be a JSON object with the keys of the following table:
 
@@ -1213,11 +1143,10 @@ is `sessions/<backend>`, in every record of the imported epic.
 | `<chat>/sessions/` | the harness, through hmz | the harness's | Section 6.9.5 | each turn | with the chat directory |
 | `<chat>/host.log` | as above | `0600` | Section 6.9.4 | while the chat is going | with the chat directory |
 
-**6.12.1** **Chat directory** (`<chat>`): the directory hmz writes for one chat (Section 8 of
-[CONCEPTS]). Its path MUST be `<data>/chats/<ws>/<stamp>-<hex6>/`, `<ws>`, `<stamp>` and `<hex6>` as
+**6.12.1** **Chat directory** (`<chat>`): the directory hmz writes for one chat (Section 17 of
+[DAEMON-AGENTS]). Its path MUST be `<data>/chats/<ws>/<stamp>-<hex6>/`, `<ws>`, `<stamp>` and `<hex6>` as
 Section 6.3.1 states them for an epic directory, the chat in place of the epic, and Section 6.3.2
-MUST hold for chat directories and epic directories together. The name of the chat (Section 8.2.12
-of [CONCEPTS]) MUST be the last path component of its chat directory.
+MUST hold for chat directories and epic directories together. The name of the chat (Section 8.1.12 of [CONCEPTS]) MUST be the last path component of its chat directory.
 
 **6.12.2** `hmz` MUST create the chat directory, and every missing parent, when the chat begins,
 and MUST treat as a chat directory only a directory under `<data>/chats/<ws>/` that holds
@@ -1244,18 +1173,18 @@ Section 6.5.20), which a reader MUST read as Section 6.5 specifies them, and of 
 | `workspace` | string | yes | the absolute path of the workspace, symbolic links resolved |
 | `agents` | array of one agent object (Section 6.2.10) | yes | its `agent` is `assistant` |
 | `backup` | array of strings | where not empty | as Section 6.5.1 gives it |
-| `prefer` | string | where overridden for the chat | `native` or `flow`, the preference of the chat (Section 8.9.10 of [CONCEPTS]) |
-| `permission` | string | where not `workspace-write` | `read-only` or `danger-full-access`, the permission of the chat (Section 8.3.9 of [CONCEPTS]) |
-| `workdir` | string | where its assistant works in a worktree | the absolute path of that worktree (Section 8.3.13 of [CONCEPTS]) |
-| `env` | string | where the chat began in an env named for it, and then in place of `workdir` | the env its assistant works in, as `-e` writes one after `<role>=` (Section 8.3.15 of [CONCEPTS]) |
+| `prefer` | string | where overridden for the chat | `native` or `flow`, the preference of the chat (Section 17.10.8 of [DAEMON-AGENTS]) |
+| `permission` | string | where not `workspace-write` | `read-only` or `danger-full-access`, the permission of the chat (Section 17.2.1 of [DAEMON-AGENTS]) |
+| `workdir` | string | where its assistant works in a worktree | the absolute path of that worktree (Section 17.3.1 of [DAEMON-AGENTS]) |
+| `env` | string | where the chat began in an env named for it, and then in place of `workdir` | the env its assistant works in, as `-e` writes one after `<role>=` (Section 17.3.2 of [DAEMON-AGENTS]) |
 | `title` | string | for a fork and for a chat made from a harness session | the title of the chat as it began |
-| `adopted` | string | for a chat made from a harness session | `<harness>:<id>`, the harness session it was made from (Section 8.11.4 of [CONCEPTS]) |
-| `forked` | string | for a fork | the name of the chat this one is a fork of (Section 8.10.2 of [CONCEPTS]) |
+| `adopted` | string | for a chat made from a harness session | `<harness>:<id>`, the harness session it was made from (Section 17.12.3 of [DAEMON-AGENTS]) |
+| `forked` | string | for a fork | the name of the chat this one is a fork of (Section 17.11.2 of [DAEMON-AGENTS]) |
 
 **6.12.6** `hmz` MUST write the event `set` into the chat record each time the preference of the
-chat is overridden, its agent is changed (Section 8.3.18 and Section 8.9.5 of [CONCEPTS]), its
-permission is set (Section 8.3.10 of [CONCEPTS]), it is moved to another env (Section 8.3.16 of
-[CONCEPTS]), its title is changed or it is archived or put back (Section 8.10 of [CONCEPTS]), with one or
+chat is overridden, its agent is changed (Section 8.3.18 and Section 17.10.5 of [DAEMON-AGENTS]), its
+permission is set (Section 17.2.3 of [DAEMON-AGENTS]), it is moved to another env (Section 17.3.4 of
+[DAEMON-AGENTS]), its title is changed or it is archived or put back (Section 17.11 of [DAEMON-AGENTS]), with one or
 more of the keys of the following table:
 
 | Key | JSON type | Required | Meaning |
@@ -1282,46 +1211,53 @@ for an epic record, each time the chat ends, `how` being `stopped` or `failed`, 
 Section 6.5 specifies it; a reader MUST read a chat as ended only where an `ended` follows its last
 `reopened`, and as having spent the sum of its `usage` events.
 
-**6.12.9** A fork (Section 8.10.2 of [CONCEPTS]) MUST be a new chat directory holding a copy of
+**6.12.9** A fork (Section 17.11.2 of [DAEMON-AGENTS]) MUST be a new chat directory holding a copy of
 `sessions/` of the chat forked, and a chat record of a `began` that gives what the chat forked
 stands as, with `title` and `forked`; every `opened` event of the chat forked whose `where` is
 within its chat directory, unchanged; and an `ended` whose `how` is `stopped`.
 
 **6.12.10** `hmz` MUST NOT remove a chat directory or any file in it, except that deleting the chat
-(Section 8.10.4 of [CONCEPTS]) MUST remove the chat directory whole; it MUST NOT remove the worktree a
+(Section 17.11.4 of [DAEMON-AGENTS]) MUST remove the chat directory whole; it MUST NOT remove the worktree a
 `workdir` names. The user MAY delete a chat directory of a chat that is not going.
 
-**6.12.11** An Ai-chan conversation (Section 14 of [CONCEPTS]) MUST be recorded as a chat is, in a chat
+**6.12.11** An Ai-chan conversation (Section 20 of [DAEMON-AGENTS]) MUST be recorded as a chat is, in a chat
 directory under the workspace key of the conversation's workspace. One an earlier `hmz` recorded as
 an epic of kind `chat` MUST be moved as Section 6.12.14 states, and MUST go on being named by the
 name it had (Section 4.16.2).
 
-**6.12.12** A chat made from a harness session (Section 8.11.4 of [CONCEPTS]) MUST be a new chat
+**6.12.12** A chat made from a harness session (Section 17.12.3 of [DAEMON-AGENTS]) MUST be a new chat
 directory holding, under `sessions/<harness>/`, a copy of every file under the paths that harness
 keeps a session in whose path under the harness's own home holds the session id, at that same path;
 and a chat record of a `began` whose `task` and `title` are the title of the new chat (Section
-8.11.4 of [CONCEPTS]), with `adopted`; an `opened` that gives that harness, that session id and the
+17.12.3 of [DAEMON-AGENTS]), with `adopted`; an `opened` that gives that harness, that session id and the
 `where` `sessions/<harness>`; and an `ended` whose `how` is `stopped`.
 
-**6.12.13** `hmz` MUST place a chat downloaded from a backup target (Section 8.3.14 of [CONCEPTS]) at
+**6.12.13** `hmz` MUST place a chat downloaded from a backup target (Section 17.1.6 of [DAEMON-AGENTS]) at
 `<data>/chats/<ws>/<chat name>/`, as Section 6.11.2 to Section 6.11.7 state for an imported epic,
 `<data>/chats/` in place of `<data>/epics/` and the chat record in place of the epic record. It MUST
 write `imported` into the chat record as Section 6.5.16 specifies it, a reader MUST read the chat
 record as Section 6.5.17 states for an epic record, and the chat directory MUST then hold
 `manifest.json` as Section 6.9.11 specifies it.
 
-**6.12.14** The daemon (Section 4.1 of [PROCESSES]) MUST, each time it starts and before it
-accepts a connection, move every epic directory `<data>/epics/<ws>/<name>/` whose epic
-record is of kind `chat` (Section 6.5.19, Section 6.5.20) to `<data>/chats/<ws>/<name>/`, creating
-every missing parent: it MUST first rename `epic.jsonl` in that directory to `chat.jsonl`, MUST
-then rename the directory, and MUST change nothing else of it -- no byte of the record and no
-other entry. It MUST treat a directory under `<data>/epics/<ws>/` that holds `chat.jsonl` and no
-`epic.jsonl` as one whose move stopped after the first rename, and MUST finish it. It MUST hold the
-lock file of the directory (Section 6.9.1) for the move, and MUST leave as it is, for a later
-start, a directory whose lock another process holds, one whose destination exists, one that holds
-both `epic.jsonl` and `chat.jsonl`, and one whose rename failed, whose `epic.jsonl` it MUST then
-restore; it MUST write to its standard error each directory it left, and why. It MUST NOT move a
-staging directory (Section 6.11.4) nor an epic directory of kind `flow`.
+**6.12.14** An epic directory `<data>/epics/<ws>/<name>/` whose epic record is of kind `chat`
+(Section 6.5.19, Section 6.5.20) is a chat directory not yet in its place, which MUST be
+`<data>/chats/<ws>/<name>/`, its record named `chat.jsonl`. From the moment the daemon starts
+until it accepts its first connection, it MUST hold the lock file of each such directory (Section
+6.9.1) and leave the directory as the following table states, creating every missing parent and
+changing no byte of the record and no other entry:
+
+| State of a directory under `<data>/epics/<ws>/` | What the daemon leaves |
+| --- | --- |
+| holds `epic.jsonl` of kind `chat` and no `chat.jsonl`; its lock free; `<data>/chats/<ws>/<name>/` absent | `<data>/chats/<ws>/<name>/` holding `chat.jsonl` |
+| holds `chat.jsonl` and no `epic.jsonl`; its lock free; the destination absent | `<data>/chats/<ws>/<name>/` holding `chat.jsonl` |
+| its lock held by another process | unchanged |
+| the destination exists | unchanged |
+| holds both `epic.jsonl` and `chat.jsonl` | unchanged |
+| a staging directory (Section 6.11.4), or of kind `flow` | unchanged |
+
+A rename that fails MUST leave the directory as it was, holding `epic.jsonl`. The daemon MUST write
+to its standard error each directory it leaves unchanged by the third to the fifth row or by a
+failed rename, and why; a later start MUST treat it again.
 
 **6.12.14.1** `hmz` MUST place an imported epic (Section 6.11), and one downloaded from a backup
 target, whose epic record is of kind `chat` at `<data>/chats/<ws>/<name>/` likewise, its
@@ -1343,7 +1279,8 @@ Out of scope:
 - The temporary directories hmz creates for a harness process, including virtual config homes:
   Section 8.
 - Files on a machine other than this machine: Section 9.
-- Files of the macOS app: Section 4 of [DESKTOP].
+- Files of a client, which each client's own documents state.
+- The mirror records of Section 7.9 ([COGANCHOR]).
 - The EasyTier binaries, the device identity and the paired devices, all in the home: Section 4.13
   and Section 4.14.
 
@@ -1398,7 +1335,7 @@ and in Section 8.
 | --- | --- | --- | --- | --- | --- |
 | `<mdir>/prices.json` | a process asking for prices | umask mode | JSON, Section 7.4.1 | older than 24 hours and asked for, by atomic replacement | never by hmz |
 | `<mdir>/releases.json` | a process learning the newest release | umask mode | JSON, Section 7.4.4 | each fetch, by atomic replacement | never by hmz |
-| `<mdir>/models/<cli>/<account>.json`, `<mdir>/models/<cli>/_local.json` | a process asking a harness for its models | umask mode | JSON, Section 7.4.5 | Section 5.8.1 of [CONCEPTS], by atomic replacement | the account is removed |
+| `<mdir>/models/<cli>/<account>.json`, `<mdir>/models/<cli>/_local.json` | a process asking a harness for its models | umask mode | JSON, Section 7.4.5 | Section 16.9 of [DAEMON-AGENTS], by atomic replacement | the account is removed |
 | `<mdir>/pinned/<url-digest>/<commit>/` | a process loading a pinned flow or a release | umask mode | `git` checkout | once | never by hmz |
 | `<mdir>/skills/<owner>-<repo>-<digest>/` | a process starting an epic | umask mode | `git` clone | each epic that names it | never by hmz |
 | `<mdir>/compiled/pi/`, `<mdir>/compiled/qwen/` | the harness | the harness's | the harness's | the harness | never by hmz |
@@ -1418,15 +1355,15 @@ and in Section 8.
 | `models` | object | yes | maps a model identifier to an object with the keys `provider` (string), `name` (string) and `per_million`, the last an object with the number keys `input`, `output`, `cache_read` and `cache_write` |
 
 **7.4.2** `hmz` MUST write `<mdir>/prices.json` by atomic replacement when it is older than 24 hours
-and a process of hmz asks for prices, from the source `HUMANIZE_PRICES` names (Section 3.4.3 of
-[ENVIRONMENT]), and MUST NOT write it from a source that gives any price that is not a finite
+and a process of hmz asks for prices, from the source `HUMANIZE_PRICES` names (Section 3.3.3 of
+[DAEMON-ENVIRONMENT]), and MUST NOT write it from a source that gives any price that is not a finite
 number.
 
 **7.4.3** `hmz` MUST remove, before each fetch of prices, every file `<mdir>/.prices.json.*.new` and
 `<mdir>/prices.json.*` older than 600 seconds.
 
 **7.4.4** `<mdir>/releases.json` MUST be the JSON object `{"latest": <string>}`, the newest release
-of `hmz` that the source `HUMANIZE_RELEASES` names (Section 3.4.2 of [ENVIRONMENT]); `hmz` MUST
+of `hmz` that the source `HUMANIZE_RELEASES` names (Section 3.3.2 of [DAEMON-ENVIRONMENT]); `hmz` MUST
 write it by atomic replacement.
 
 **7.4.5** `<mdir>/models/<cli>/<account>.json` and `<mdir>/models/<cli>/_local.json` MUST hold the
@@ -1440,7 +1377,7 @@ any account, as a JSON object with the keys of the following table:
 
 **7.4.6** `hmz` MUST write a model catalogue by atomic replacement.
 
-**7.4.7** `hmz` MUST ask the harness again for a model catalogue as Section 5.8.1 of [CONCEPTS] states.
+**7.4.7** `hmz` MUST ask the harness again for a model catalogue as Section 16.9 of [DAEMON-AGENTS] states.
 
 **7.4.8** `hmz` MUST remove the model catalogue of an account when it removes the account.
 
@@ -1496,7 +1433,7 @@ time.
 **7.5.1** The `coganchor` builds that hmz runs and copies to a machine other than this machine MUST
 be those its installed package carries, at `bin/<os>-<arch>/coganchor` beside the package
 `hmz.coganchor`, where `<os>-<arch>` is one of `linux-x86_64`, `linux-aarch64`, `darwin-x86_64` and
-`darwin-aarch64`, except that `HUMANIZE_COGANCHOR` (Section 3.4.13 of [ENVIRONMENT]) MAY name
+`darwin-aarch64`, except that `HUMANIZE_COGANCHOR` (Section 3.3.12 of [DAEMON-ENVIRONMENT]) MAY name
 another to run on this machine.
 
 **7.5.2** `hmz` MUST NOT build, and MUST NOT keep in `<mdir>` or the cache directory, a bundle or a
@@ -1510,16 +1447,18 @@ release of hmz left.
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
 | `<mdir>/daemon.sock` | the daemon | `0600` | Unix-domain socket | the daemon starts | the daemon closes |
-| `<mdir>/daemon.json` | the daemon | `0600` | not specified | the daemon starts, by atomic replacement | the daemon closes |
+| `<mdir>/daemon.json` | the daemon | `0600` | JSON, Section 7.6.2 | the daemon starts, by atomic replacement | the daemon closes |
 | `<mdir>/daemon.lock` | the daemon | `0600` | empty; a lock | never written | never by hmz |
 | `<mdir>/daemon.log` | the daemon; a client starting it | `0600` | text, appended | while the daemon runs | never by hmz |
 | `<mdir>/ai-<hex>.sock` | the daemon | `0600` | Unix-domain socket | an Ai-chan conversation's agent starts | that agent stops; the daemon closes |
 
 **7.6.1** `<mdir>/daemon.sock` MUST be the Unix-domain socket on which the daemon of the user on
-this machine listens (Section 3.3 of [NETWORK]), with mode `0600`.
+this machine listens (Section 3.3 of [DAEMON-NETWORK]), with mode `0600`.
 
 **7.6.2** `<mdir>/daemon.json` MUST be a file of mode `0600` that the daemon writes by atomic
-replacement as it starts; its content is not specified by this protocol.
+replacement as it starts: a JSON object holding `pid` (integer), the daemon's process id, and
+`protocol` (string), its protocol version ([RPC]); its other keys are not specified by this
+protocol.
 
 **7.6.3** The daemon MUST remove a `<mdir>/daemon.sock` that no daemon listens on before it binds
 the socket, and MUST remove `<mdir>/daemon.sock` and `<mdir>/daemon.json` when it closes.
@@ -1528,8 +1467,7 @@ the socket, and MUST remove `<mdir>/daemon.sock` and `<mdir>/daemon.json` when i
 whole life; `hmz` MUST NOT remove it.
 
 **7.6.5** `<mdir>/daemon.log` MUST receive, appended, the standard output and standard error of the
-daemon, and of each process of Section 4.2 of [PROCESSES] while that process holds no epic, with
-mode `0600`; `hmz` MUST NOT rotate, truncate or remove it.
+daemon as Section 4.1.7 of [DAEMON-PROCESSES] states, with mode `0600`; `hmz` MUST NOT rotate, truncate or remove it.
 
 **7.6.6** The daemon MUST update the modification time of `<mdir>` and of each file of Section 7.6
 at least once every 3600 seconds while it runs.
@@ -1541,30 +1479,29 @@ at least once every 3600 seconds while it runs.
 Section 7.6, and so reach different daemons.
 
 **7.6.9** `<mdir>/ai-<hex>.sock`, `<hex>` hexadecimal digits, MUST be a Unix-domain socket the
-daemon makes for one Ai-chan conversation (Section 14 of [CONCEPTS]), with mode `0600`; the daemon MUST
-make it before it starts the process of that conversation (Section 4.2 of [PROCESSES]), and MUST
-remove it when that process exits and when the daemon closes.
+daemon makes for one Ai-chan conversation (Section 20 of [DAEMON-AGENTS]), with mode `0600`; the daemon MUST
+hold it as Section 3.9.2 of [DAEMON-NETWORK] states, and MUST remove it when that conversation's
+agent stops and when the daemon closes.
 
 ### 7.7. Scratch directories in the machine directory
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `<mdir>/web-<port>.html` | `hmz web` | `0600` | HTML redirect | `hmz web` starts serving | `hmz web` stops serving |
-| `<mdir>/tmp<random>/` | an import, an export or a trace computation | `0700` | scratch | during the request | the request ends |
+| `<mdir>/tmp<random>/` | an import, an export or a trace computation of the daemon | `0700` | scratch | during the request | the request ends |
 | `<mdir>/aside-<random>/` | a side question recalling an earlier epic | umask mode | sessions | while the side question is open | it closes |
 | `<mdir>/.<runtime-kind>.<runtime>.lock` | a process using the runtime | umask mode | empty; a lock | never written | never by hmz |
 | `<mdir>/nofolder/<random>/` | an epic or chat started in no directory | `0700` | a workspace | the epic or chat starts | Section 7.7.8 |
 
-**7.7.1** `<mdir>/web-<port>.html`, where `<port>` is the port `hmz web` listens on, MUST be an HTML
-page that redirects to the address of `hmz web`, including its access key, with mode `0600`; `hmz`
-MUST remove it when `hmz web` stops serving.
+**7.7.1** `<mdir>/web-<port>.html` is an entry of the machine directory that `hmz web` owns; the
+daemon MUST NOT write or remove it.
 
-**7.7.2** `hmz` MUST hold an uploaded `.hmzepic` archive in a directory `<mdir>/tmp<random>/` of
-mode `0700` while it imports it, and MUST remove that directory when the request ends.
+**7.7.2** The daemon MUST hold a `.hmzepic` archive a client uploads to it (the method
+`runs.import` of [METHODS]) in a directory `<mdir>/tmp<random>/` of mode `0700` while it imports
+it, and MUST remove that directory when the request ends.
 
-**7.7.3** `hmz` MUST hold an archive `hmz web` serves for download in a directory
-`<mdir>/tmp<random>/` of mode `0700`, and MUST remove that directory when the download ends or
-fails.
+**7.7.3** The daemon MUST hold an archive a client downloads from it (the methods `runs.bundle` and
+`files.read` of [METHODS]) in a directory `<mdir>/tmp<random>/` of mode `0700`, and MUST remove
+that directory when the download ends or fails.
 
 **7.7.4** `hmz` MUST hold a trace it computes for a transcript in a directory `<mdir>/tmp<random>/`
 and MUST remove it when the computation ends.
@@ -1581,9 +1518,9 @@ guards that runtime; `hmz` MUST NOT remove it.
 services or jobs on one runtime at a time.
 
 **7.7.8** `<mdir>/nofolder/<random>/` MUST be the directory of one folderless workspace (Section
-2.3.6.1 of [CONCEPTS]), made with mode `0700`, with `<mdir>/nofolder/`, when an epic or a chat is
+2.3.4 of [CONCEPTS]), made with mode `0700`, with `<mdir>/nofolder/`, when an epic or a chat is
 started in no directory. `hmz` MUST keep it while an epic or a chat of that workspace is recorded
-or a process of Section 4.2 of [PROCESSES] runs in it, and MUST remove it when the last such
+or a process of the daemon runs in it, and MUST remove it when the last such
 process exits with no epic and no chat of it recorded, and when its last chat is deleted with no
 epic of it recorded and no such process running in it; `hmz` MUST do the same for a folderless
 workspace an earlier hmz made in the system's temporary directory.
@@ -1615,46 +1552,14 @@ only) and the directory `shadow`, and MUST remove it when the container, service
 writable.
 
 **7.8.5** `hmz` MUST NOT create the directory of Section 7.8.3 where `HUMANIZE_SSH_REUSE` (Section
-3.4.9 of [ENVIRONMENT]) turns sharing off, MUST NOT remove it, and MUST NOT share connections where
+3.3.8 of [DAEMON-ENVIRONMENT]) turns sharing off, MUST NOT remove it, and MUST NOT share connections where
 it is not a directory owned by the user that no other user is permitted to read, write or enter.
 
 ### 7.9. The state directory
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `<shadows>/<sha16>.json` | a harness beginning to use a mirror | umask mode | JSON, Section 7.9.3 | each begin, by atomic replacement | never by hmz |
-| `<shadows>/<sha16>.journal` | harness processes using the mirror | `0600` | not specified | while the mirror is used | never by hmz |
-| `<shadows>/<sha16>.live` | harness processes using the mirror | `0600` | empty | while the mirror is used | never by hmz |
 | `litellm/sessions/<id>.jsonl` in the state directory | the `litellm` harness | umask mode | JSON Lines, Section 7.9.9 | each turn | never by hmz |
-
-**7.9.1** The location of the mirror records, `<shadows>`, MUST be the directory `HUMANIZE_SHADOWS`
-names (Section 3.4.8 of [ENVIRONMENT]), `~` expanded, where it is set and not empty, and `shadows/`
-in the state directory otherwise.
-
-**7.9.2** For each mirror on this machine, the directory of Section 7.9.1 MUST hold `<sha16>.json`,
-where `<sha16>` is the first 16 lowercase hexadecimal digits of the SHA-256 of the absolute path of
-the mirror.
-
-**7.9.3** `<sha16>.json` MUST be a JSON object with the keys of the following table, written by
-atomic replacement each time a harness begins to use the mirror:
-
-| Key | JSON type | Required | Meaning |
-| --- | --- | --- | --- |
-| `shadow` | string | yes | the absolute path of the mirror |
-| `target` | string | yes | the machine it mirrors |
-
-**7.9.4** `<sha16>.journal` MUST be a file of mode `0600` in which the harness processes using the
-mirror record what they know of its files; its content is not specified by this protocol.
-
-**7.9.5** `<sha16>.live` MUST be an empty file of mode `0600` that marks the mirror as used while
-any harness process uses it.
-
-**7.9.6** `hmz` MUST empty `<sha16>.journal` when a harness process begins to use the mirror while
-no other harness process uses it.
-
-**7.9.7** `hmz` MUST NOT remove the files of Section 7.9 when it removes the mirror they describe.
-
-**7.9.8** The user MAY delete the files of Section 7.9 while hmz is not running.
 
 **7.9.9** `litellm/sessions/<id>.jsonl` in the state directory MUST hold a session of the harness
 `litellm` that is not kept in an epic, as JSON Lines whose first line and following lines are
@@ -1679,12 +1584,14 @@ objects with the keys of the following two tables:
 
 **7.9.11** Where a directory of the state directory listed below does not exist, `hmz` MUST move to
 it the directory of the cache directory of an earlier release that it replaces, the first time a
-process locates it: `shadows/` from `~/.cache/humanize/shadows/`, only where `HUMANIZE_SHADOWS` is
-unset or empty; `litellm/` from `~/.cache/humanize/litellm/`; and `displaced/` from
+process locates it: `litellm/` from `~/.cache/humanize/litellm/`, and `displaced/` from
 `~/.cache/humanize/displaced/`.
 
 **7.9.12** `hmz` MUST NOT move a directory of Section 7.9.11 into one that exists, nor merge the
 two, and MUST leave it where it is where it cannot be moved.
+
+**7.9.13** The state directory MAY also hold `shadows/`, the mirror records that `coganchor` keeps
+([COGANCHOR]), which the daemon MUST NOT write or remove.
 
 ### 7.10. Files hmz reads and never writes
 
@@ -1707,7 +1614,7 @@ Out of scope:
 
 - The layout of an epic directory: Section 6.
 - How a harness is driven, and which harness supports which feature: Section 4 of [CONCEPTS].
-- How an account is created and signed in: Section 5 of [CONCEPTS].
+- How an account is created and signed in: Section 16 of [DAEMON-AGENTS].
 - Files on a machine on which only an env runs: Section 9.
 
 ### 8.2. Terminology
@@ -1722,7 +1629,7 @@ any directory hmz creates.
 directory of the user that a harness reads as its configuration, that holds settings, model or
 provider declarations, agents, commands, skills, hooks or tool servers.
 
-**8.2.4** The term managed item MUST carry the meaning Section 4.2.8 of [CONCEPTS] gives it.
+**8.2.4** The term managed item MUST carry the meaning Section 4.8.2 of [CONCEPTS] gives it.
 
 **8.2.5** **Virtual config home**: a process-private temporary directory on the harness machine
 that hmz creates for one harness process and that the process uses as its harness home.
@@ -1775,7 +1682,6 @@ the files of a session that it forks or carries on.
 | --- | --- | --- | --- | --- | --- |
 | `<data>/providers/<cli>/<name>/provider.json` | making the account | `0600` | JSON, Section 8.4.2 | each change, by atomic replacement | the account is removed |
 | `<data>/providers/<cli>/<name>/home/`, `user/`, `config/` | the harness under the account | `0700` | the harness's credential files | the harness writes them | the account is removed |
-| `/dev/shm/hmz-<pid>-<16 hex>-<random>/` | a process staging credentials on Linux | `0700`, files `0600` | copies `<n>.<name>` | each read of a changed credential | the staging process ends |
 
 **8.4.1** The account directory `<data>/providers/<cli>/<name>/` (Section 4.7) MUST hold
 `provider.json`, and MAY hold the directories `home/`, `user/` and `config/`, each of mode `0700`.
@@ -1816,29 +1722,16 @@ others:
 | `mcode` | `home/config.yaml`, `home/auth` |
 | `dsh`, `omp`, `qwen`, `litellm` | none |
 
-**8.4.6** Where `hmz` stages copies of credential files for a harness process on Linux, it MUST
-place them in `/dev/shm/hmz-<pid>-<16 hexadecimal digits>-<random>/` of mode `0700`, as files
-`<n>.<name>` of mode `0600` no larger than 1 048 576 bytes each, where `<pid>` is the process that
-staged them.
-
-**8.4.7** `hmz` MUST use a staged copy of Section 8.4.6 only to answer a read of the harness
-process, and MUST take it afresh from the credential file of the account once that file changes.
-
-**8.4.8** Every write of a harness process to a credential file of which `hmz` staged a copy MUST
-reach the credential file of the account directly, and MUST NOT reach the staged copy.
-
-**8.4.9** `hmz` MUST NOT write a staged copy back to the credential file of the account.
-
-**8.4.10** `hmz` MUST remove a staging directory of Section 8.4.6 when the process that staged it
-ends, and MUST remove every such directory of the user whose `<pid>` no longer runs before it
-creates another.
-
 **8.4.11** Where a harness runs under an account under harness location env on a machine other than
 this machine, `hmz` MUST place copies of the credential files on that machine as Section 9.8
 states.
 
 **8.4.12** Under harness location standalone, `hmz` MUST NOT place any credential file of an
-account on the harness machine (Section 6.5.3.3 of [CONCEPTS]).
+account on the harness machine (Section 6.7.1 of [DAEMON]).
+
+**8.4.13** Where `coganchor internal cred` answers the credential files of an account for a harness
+process, it MUST answer them from the account directory, and the writes of that process to them
+MUST reach the account directory ([COGANCHOR]).
 
 ### 8.5. Sessions kept in an epic
 
@@ -1874,8 +1767,8 @@ sessions in the directory of Section 7.7.5, and MUST NOT write them into the ear
 
 **8.5.6** `hmz` MUST NOT keep a session in an epic, other than one of `dsh` or `litellm`, where the
 harness machine can neither supervise the harness process nor link its kept paths as Section 8.5.7
-states, where the harness machine is not this machine, where `HUMANIZE_SESSIONS` (Section 3.4.5 of
-[ENVIRONMENT]) is `off`, `0` or `no`, or where the agent is driven outside any epic.
+states, where the harness machine is not this machine, where `HUMANIZE_SESSIONS` (Section 3.3.5 of
+[DAEMON-ENVIRONMENT]) is `off`, `0` or `no`, or where the agent is driven outside any epic.
 
 **8.5.7** Where this machine cannot supervise a harness process that runs in a virtual config home
 (Section 8.6) and whose kept paths are each a name directly under its harness home, `hmz` MUST keep
@@ -1900,7 +1793,7 @@ its session in the epic through that virtual config home instead:
 **8.6.1** For each process of the harnesses `claude`, `codex` and `qwen`, and for each process of
 the harnesses `grok`, `pi`, `omp`, `mcode`, `agy`, `cursor-agent` and `kimi` to which hmz adds a
 managed item, `hmz` MUST create a virtual config home on the harness machine before the process
-starts, as Section 4.5.2 of [CONCEPTS] states.
+starts, as Section 5.2 of [DAEMON-AGENTS] states.
 
 **8.6.2** A virtual config home MUST be a directory under the temporary directory of the harness
 machine, of mode `0700`, owned by the user the harness process runs as.
@@ -1953,24 +1846,24 @@ and MUST remove each when the agent or session it serves ends. A directory of Se
 Section 8.7.5 MUST be created in `/tmp` rather than `<tmp>` where the path of its socket would
 otherwise be longer than 103 bytes and `/tmp` is writable.
 
-**8.7.2** A directory with the prefix `humanize-hook-` MUST hold the Unix-domain socket `hook.sock`
-on which the hooks of a harness process report to hmz (Section 3.9.3 of [NETWORK]).
+**8.7.2** A directory with the prefix `humanize-hook-` MUST hold the Unix-domain socket `hook.sock`,
+which this protocol does not specify further.
 
 **8.7.3** A directory with the prefix `humanize-tools-` MUST hold the Unix-domain socket
-`tools.sock` through which a harness process calls the tools a flow defines.
+`tools.sock`, which this protocol does not specify further.
 
 **8.7.4** A directory with the prefix `humanize-preload-` MUST hold the Unix-domain socket
-`said.sock` on which a harness process reports what it does.
+`said.sock`, which this protocol does not specify further.
 
-**8.7.5** A directory with the prefix `humanize-clis-` MUST hold the Unix-domain socket `cli.sock`
-and the directory `bin/`, holding one executable shell script of mode `0700` for each command line a
+**8.7.5** A directory with the prefix `humanize-clis-` MUST hold the Unix-domain socket `cli.sock`,
+which this protocol does not specify further, and the directory `bin/`, holding one executable shell script of mode `0700` for each command line a
 flow defines; `hmz` MUST prepend `bin/` to the `PATH` of the harness process.
 
 **8.7.6** A directory with the prefix `hmz-dsh-` MUST hold `humanize.patch.yml`, the configuration
 patch of one `dsh` process.
 
 **8.7.7** A directory with the prefix `hmz-gateway-` MUST hold `config.yaml`, of mode `0600`, the
-configuration of one LiteLLM gateway process (Section 5.5 of [PROCESSES]), including the
+configuration of one LiteLLM gateway process (Section 5.5 of [DAEMON-PROCESSES]), including the
 credentials of its account.
 
 **8.7.8** A directory with the prefix `hmz-fence-` MUST be the temporary directory of a fenced
@@ -1998,8 +1891,9 @@ when each is removed.
 
 Out of scope:
 
-- How a placement chooses a machine and a runtime: Section 6 of [CONCEPTS].
-- What an env offers a flow: Section 7 of [CONCEPTS] and [FLOWS].
+- How a placement chooses a machine and a runtime: Section 6 of [DAEMON].
+- What an env offers a flow: Section 7 of [DAEMON].
+- The mirrors on a harness machine and the directories a fence makes on a target ([COGANCHOR]).
 - The process-private temporary directories of a harness process: Section 8.7.
 - The workspace itself and its repository: Section 5.
 
@@ -2035,15 +1929,16 @@ of a working directory.
 **9.3.1** `hmz` MUST create on a target only the entries Section 9 and Section 8 specify, besides
 the files the agents and the flow write as their work.
 
-**9.3.2** Where `<state>/envs` does not exist on an ssh host or a Slurm node, `hmz` MUST, when it
-first probes that host and when the batch step of a Slurm job reached over TCP starts there, rename
-to `<state>/envs` the first of these that is a directory: `<old>/envs`, where `<old>` is
+**9.3.2** On an ssh host or a Slurm node where `<state>/envs` does not exist, the first of these that
+is a directory MUST be read as the `envs/` of a former release: `<old>/envs`, where `<old>` is
 `HUMANIZE_HOME` as the shell hmz runs there has it, a relative value taken under `$HOME`, and
-`$HOME/.hmz` where it is unset or empty; then `$HOME/.humanize/envs`. It MUST rename it only where
-`df -P` names one filesystem for it and `<state>`, MUST NOT merge it into a `<state>/envs` that
-exists, and a rename that fails MUST leave it where it was and MUST NOT fail the probe or the job.
-Once it is renamed, `hmz` MUST remove the directory it was in where that is empty, and MUST run
-`git worktree repair` in each worktree of Section 9.4 under it.
+`$HOME/.hmz` where it is unset or empty; then `$HOME/.humanize/envs`. Once hmz has probed that host,
+and once the batch step of a Slurm job reached over TCP has started there, that directory MUST
+have been renamed to `<state>/envs` where `df -P` names one filesystem for it and `<state>` and no
+`<state>/envs` exists, never merged into one that exists; the directory it was in MUST then be
+removed where it is empty, and `git worktree repair` MUST have been run in each worktree of Section
+9.4 under it. A rename that fails MUST leave it where it was and MUST NOT fail the probe or the
+job.
 
 **9.3.3** `hmz` MUST NOT create on a target other than this machine any entry of `<state>` other
 than `envs/`.
@@ -2126,8 +2021,6 @@ whose modification time is more than 14 days ago.
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
 | `<state>/envs/mirrors/<unit>/<workdir digest>/` on this machine | an env in a container, service or job | umask mode | mirror of the working directory | while the env is open | the unit is removed or found gone |
-| `<mirrors>/<sha16>/` on a harness machine | a harness placed off this machine | umask mode | mirror of the workspace | while a harness uses it | never by hmz |
-| `<file>.humanize-fetch` in a mirror | a fetch of `<file>` | umask mode | partial content | during the fetch | renamed into place |
 
 **9.6.1** For an env in a container, a swarm service or a Slurm job, `hmz` MUST keep the mirror of
 its working directory on this machine at `<state>/envs/mirrors/<unit>/<workdir digest>/`, where
@@ -2136,24 +2029,6 @@ its working directory on this machine at `<state>/envs/mirrors/<unit>/<workdir d
 **9.6.2** `hmz` MUST remove `<state>/envs/mirrors/<unit>/` when it removes the container, service or
 job, and when it finds the container, service or job of a process of the user on the same host
 that no longer runs.
-
-**9.6.3** For a harness whose harness machine is not this machine, `hmz` MUST keep the mirror of the
-workspace at `<mirrors>/<sha16>/` on the harness machine, where `<sha16>` is 16 lowercase
-hexadecimal digits of a SHA-256 digest of the workspace, the path on the env machine and the env
-machine.
-
-**9.6.4** `hmz` MUST NOT remove a mirror of Section 9.6.3; the user MAY delete it while no harness
-uses it.
-
-**9.6.5** On every harness machine that holds a mirror, `hmz` MUST write the mirror records of
-Section 7.9.
-
-**9.6.6** A mirror MUST hold the files of the working directory it mirrors, and MAY hold, while the
-content of a file is being fetched, a file `<file>.humanize-fetch`; `hmz` MUST NOT write any other
-file of its own into a mirror.
-
-**9.6.7** `hmz` MUST refuse to use as a mirror a directory that holds files and is not recorded as a
-mirror, and a directory recorded as the mirror of another machine, unless the user forces it.
 
 ### 9.7. Containers, services and jobs
 
@@ -2199,8 +2074,6 @@ probing the owner of the working directory only with automatic removal on exit, 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
 | `mktemp -d` in the target's temporary directory | a turn under an account on another target | `0700`, files `0600` | `<variable>/<path>` credential copies | the turn starts | the turn ends |
-| the path of Section 8.7.8 on a target | a fenced harness process | `0700` | the fenced process's temporary files | the process starts | never by hmz |
-| missing directories of `~` the fence lets the process write | a fenced harness process | `0700` | directories | the process starts | never by hmz |
 
 **9.8.1** For each turn of a harness that runs natively on a target other than this machine under
 an account whose credential files are in its harness home, `hmz` MUST create on that target, with
@@ -2215,14 +2088,6 @@ to the harness in that variable and in `XDG_CONFIG_HOME`.
 **9.8.3** `hmz` MUST remove the directory of Section 9.8.1 when the turn ends, and MAY leave it
 where the connection to the target is lost.
 
-**9.8.4** For a fenced harness process on a target other than this machine, `hmz` MUST create its
-temporary directory at the path of Section 8.7.8 on the target, with mode `0700`, and MUST NOT
-remove it.
-
-**9.8.5** For a fenced harness process, `hmz` MUST create, with mode `0700`, each missing directory
-of the home directory of the user that the fence lets the process write and whose name has no `.`,
-and MUST NOT remove it.
-
 ### 9.9. Lifetimes after an epic
 
 **9.9.1** `hmz` MUST NOT leave, after an epic ends, any container, swarm service or Slurm job it
@@ -2235,9 +2100,9 @@ Section 9.8.1, except as Section 9.6.2 and Section 9.8.3 permit.
    9.4.7);
 2. the worktrees of Section 9.4.8;
 3. `<cache>` and the binaries in it (Section 9.5);
-4. the mirrors of Section 9.6.3 and their records;
+4. the mirrors of Section 5.6.1 of [COGANCHOR-RUNTIME] and their records;
 5. the Slurm output files of Section 9.7.7;
-6. the directories of Section 9.8.4 and Section 9.8.5;
+6. the directories of Section 9.8.4 and Section 5.7.1 of [COGANCHOR-RUNTIME];
 7. the residue files of Section 9.3.4.
 
 ## 10. Security Considerations
@@ -2246,8 +2111,7 @@ This section states no requirement of its own. It names the properties stated el
 document on which the security of a user's machine, credentials and work depends.
 
 - **Settings.** A settings file that hmz creates, and its lock file `<config>/.settings.toml.lock`,
-  have mode `0600` (Section 4.5.2 and Section 4.5.6); what the settings file holds is specified in
-  [SETTINGS].
+  have mode `0600`, as [DAEMON-SETTINGS] states (Section 4.5.1).
 - **Accounts.** `<data>/providers/`, each `<data>/providers/<cli>/` and each account directory are
   created with mode `0700`, and `provider.json` with mode `0600` (Section 4.7.2, Section 8.4.1 and
   Section 8.4.2).
@@ -2266,16 +2130,13 @@ document on which the security of a user's machine, credentials and work depends
   import never modifies an existing destination (Section 6.11.1 and Section 6.11.3).
 - **The machine directory.** It has mode `0700` and is refused where it is not a directory, is not
   owned by the user, or is writable by its group or by others (Section 7.3.1 and Section 7.3.2).
-  The socket, record, lock and log of the daemon, the secret files under `<mdir>/tokens/` and the
-  redirect page holding the access key of `hmz web` each have mode `0600` (Section 7.4.14, Section
-  7.6 and Section 7.7.1).
+  The socket, record, lock and log of the daemon and the secret files under `<mdir>/tokens/` each
+  have mode `0600` (Section 7.4.14 and Section 7.6).
 - **Files never written.** hmz never creates, modifies, replaces or removes a user configuration
   file on any machine, and never writes a file under `~/.ssh/` (Section 7.10.1 and Section 8.3.2).
-- **Credentials.** Credential files of an account are held in directories of mode `0700`, staged
-  copies of them have mode `0600` in a directory of mode `0700` that is removed when the staging
-  process ends, and no credential file is copied into a virtual config home (Section 8.4.1, Section
-  8.4.6, Section 8.4.10 and Section 8.6.4). Under harness location standalone no credential file of
-  an account is placed on the harness machine, and credential files placed on another target for a
+- **Credentials.** Credential files of an account are held in directories of mode `0700`, and no
+  credential file is copied into a virtual config home (Section 8.4.1 and Section 8.6.4). Under
+  harness location standalone no credential file of an account is placed on the harness machine, and credential files placed on another target for a
   turn are held with mode `0600` in a directory of mode `0700` that is removed when the turn ends,
   except where the connection to the target is lost (Section 8.4.12 and Section 9.8.1 to Section
   9.8.3). The configuration of a LiteLLM gateway, which holds its account's credentials, has mode
@@ -2294,11 +2155,14 @@ document on which the security of a user's machine, credentials and work depends
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[TOML]** Preston-Werner, T., et al., "TOML: Tom's Obvious Minimal Language", version 1.0.0,
   January 2021, <https://toml.io/en/v1.0.0>.
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
-- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui/tui.md`](../tui/tui.md).
-- **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop/desktop.md`](../desktop/desktop.md).
-- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](../sdk/flows.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](settings.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`environment.md`](environment.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`network.md`](network.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes", [`processes.md`](processes.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[RPC]** "The Humanize Protocol: Daemon RPC", [`rpc.md`](rpc.md).
+- **[METHODS]** "The Humanize Protocol: Daemon Methods", [`methods.md`](methods.md).
+- **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`settings.md`](settings.md).
+- **[DAEMON-ENVIRONMENT]** "The Humanize Protocol: Daemon Environment", [`environment.md`](environment.md).
+- **[DAEMON-NETWORK]** "The Humanize Protocol: Daemon Network", [`network.md`](network.md).
+- **[DAEMON-PROCESSES]** "The Humanize Protocol: Daemon Processes", [`processes.md`](processes.md).
+- **[COGANCHOR]** "The Humanize Protocol: `coganchor`", [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
+- **[COGANCHOR-RUNTIME]** "The Humanize Protocol: coganchor Runtime", [`../coganchor/runtime.md`](../coganchor/runtime.md).
+- **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
+- **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`agents.md`](agents.md).

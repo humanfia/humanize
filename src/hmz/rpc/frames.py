@@ -38,8 +38,8 @@ def encode(message: dict[str, Any]) -> bytes:
     """One frame, ready to be written.
 
     Non-ASCII characters are written as themselves, and a value JSON has no type for -- a path,
-    a datetime -- as its text (Section 6.3.3). NaN and the infinities are not JSON either, and
-    are written as the text ``"NaN"``, ``"Infinity"`` and ``"-Infinity"`` rather than as the
+    a datetime -- as its text (Section 5.3.3 of [RPC]). NaN and the infinities are not JSON either,
+    and are written as the text ``"NaN"``, ``"Infinity"`` and ``"-Infinity"`` rather than as the
     tokens no other reader parses.
 
     Args:
@@ -72,7 +72,7 @@ class Frames:
 
     A read hands back whatever has arrived, which is half a frame as often as it is two: what
     is read is fed in here, and each payload that is now whole comes back out exactly once and
-    in the order it arrived (Section 6.3.4).
+    in the order it arrived (Section 5.3.4 of [RPC]).
     """
 
     def __init__(self) -> None:

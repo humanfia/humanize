@@ -3,7 +3,7 @@
 
 /**
  * The runtimes one may fall back to, as its list holds them: `<backend>:<name>`, which is the
- * only shape the daemon takes (Section 7.4.3.2 of concepts.md), of any backend, and never itself.
+ * only shape the daemon takes (Section 7.2.4 of concepts.md), of any backend, and never itself.
  *
  * @param {{backend: string, name: string}[]} runtimes Every runtime saved.
  * @param {string} backend The backend of the runtime written.

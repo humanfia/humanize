@@ -28,11 +28,11 @@ hmz daemons pair <name> <code> [--device <name>] [--replace]
 summary `list, add, pair and remove the daemons of other machines`.
 
 **3.1.2** `hmz daemons` MUST read and write, in the calling process, the registry: the `daemons` list
-of Section 5.6 of [SETTINGS], which no daemon keeps. `list`, `add`, `remove` and `show` without
+of Section 4.3 of [CLI-RUNTIME], which no daemon keeps. `list`, `add`, `remove` and `show` without
 `--connect` MUST reach no daemon, and `--daemon` MUST change nothing any command of the group does.
 
 **3.1.3** This machine's daemon MUST be named `local`, with no id and the one route `unix:`
-([NETWORK]); it is never written to the registry.
+([RPC]); it is never written to the registry.
 
 ### 3.2. `hmz daemons list`
 
@@ -61,7 +61,7 @@ name not kept MUST be refused with code `404` and `There is no daemon <name>.`
 
 ### 3.6. `hmz daemons pair`
 
-**3.6.1** `hmz daemons pair <name> <code>` MUST claim the pairing code ([NETWORK]) and write the
+**3.6.1** `hmz daemons pair <name> <code>` MUST claim the pairing code ([CONCEPTS]) and write the
 daemon it pairs with to the registry under `<name>`. `<code>` given as `-` MUST be read from standard
 input, less the white space around it.
 
@@ -74,10 +74,10 @@ cannot be reached (Section 3.9.8 of [HMZ]).
 ### 3.7. The registry's meaning of `--daemon`
 
 **3.7.1** Absent, empty or `local`, the `--daemon` of any declared command MUST name this machine's
-daemon, reached over its socket and started where none runs ([PROCESSES]).
+daemon, reached over its socket and started where none runs ([CLI-RUNTIME]).
 
 **3.7.2** Any other `--daemon <name>` MUST name the daemon the registry keeps under `<name>`. The
-command MUST ask that daemon in place of this machine's, reached over its routes ([NETWORK]), `hmz`
+command MUST ask that daemon in place of this machine's, reached over its routes ([RPC]), `hmz`
 never installed on a machine that has none, and let go of as the command ends.
 
 **3.7.3** Where the registry keeps no daemon under `<name>`, the command MUST be refused with code
@@ -116,7 +116,7 @@ cannot be reached, saying how it stands.
 #### 4.3.1. `--id` `<id>`
 
 **4.3.1.1** `--id <id>` MUST give the daemon id pinned for the daemon, `""` where absent. Whether
-the daemon can be one without an id is the registry's to say (Section 5.6 of [SETTINGS]).
+the daemon can be one without an id is the registry's to say (Section 4.3 of [CLI-RUNTIME]).
 
 #### 4.3.2. `--replace`
 
@@ -234,10 +234,10 @@ None.
 
 | Path | Read or written | Clause |
 | --- | --- | --- |
-| `<config>/settings.toml` | read by every command of this page, and written by `add`, `remove`, `pair` and `show --connect` | Section 4.5 of [FILES], Section 5.6 of [SETTINGS] |
+| `<config>/settings.toml` | read by every command of this page, and written by `add`, `remove`, `pair` and `show --connect` | Section 4.5 of [CLI-RUNTIME], Section 4.3 of [CLI-RUNTIME] |
 
 **7.1** The registry MUST be read and written in the process of the command, as Section 4.5 of
-[FILES] states of every writer of the settings file.
+[CLI-RUNTIME] states of every writer of the settings file.
 
 ## 8. STANDARD STREAMS
 
@@ -340,7 +340,6 @@ ssh gpu-box hmz devices pair | hmz daemons pair gpu - --device laptop
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[FILES]** "The Humanize Protocol: Files", [`files.md`](../runtime/files.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`network.md`](../runtime/network.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes", [`processes.md`](../runtime/processes.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](../runtime/settings.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[RPC]** "The Humanize Protocol: Daemon RPC", [`../daemon/rpc.md`](../daemon/rpc.md).

@@ -21,25 +21,26 @@ tests run are in `tests/integration/flows/`.
 
 ### The protocol documents
 
-| Document | States |
-| --- | --- |
-| `protocol/concepts.md` | the conventions and shared terms; epics, agents, accounts, placements, environments, chats, side questions, monitoring, backups, telemetry, updates |
-| `protocol/cli/hmz.1.md`, `protocol/cli/hmz-<command>.1.md` | one man page per command, in the section order of man-pages(7) |
-| `protocol/tui/tui.md` | the terminal interface |
-| `protocol/web/web.md` | the web page, and every path `hmz web` serves |
-| `protocol/desktop/desktop.md` | Humanize Desktop |
-| `protocol/sdk/flows.md` | the behaviour of the flow API `hmz.flows` |
-| `protocol/sdk/sdk.md` | the behaviour of the software development kit `hmz.sdk` |
-| `protocol/sdk/hmz/**/*.pyi` | every public signature of `hmz.flows` and `hmz.sdk` |
-| `protocol/runtime/settings.md` | every key of `settings.toml`, and its JSON Schema `settings.schema.json` |
-| `protocol/runtime/environment.md` | every environment variable hmz reads and sets |
-| `protocol/runtime/files.md` | every file and directory hmz reads and writes |
-| `protocol/runtime/network.md` | every socket hmz listens on and every outbound connection it makes |
-| `protocol/runtime/processes.md` | every program hmz starts, with its arguments and environment |
-| `protocol/texts/README.md`, `protocol/texts/<lang>.json` | every text an interface shows, in English, Simplified Chinese and Traditional Chinese |
+`protocol/` has one directory a component, each stating everything that component shows outside
+itself, including what the other components of hmz call; `protocol/README.md` gives the
+components, what each may cite, and the writing rules.
 
-`src/hmz/rpc/openrpc.json` is the internal description of the daemon's methods, which hmz's own
-frontends call; it is not part of the protocol.
+| Path | States |
+| --- | --- |
+| `protocol/concepts.md` | the definitions every component's documents use, and nothing else |
+| `protocol/daemon/` | the daemon: epics, agents, accounts, placements, environments, chats and the rest (`daemon.md`, `agents.md`); how a client reaches it and talks to it (`rpc.md`); every method (`methods.md`, `openrpc.json`); `settings.toml` (`settings.md`, `settings.schema.json`); its variables, files, sockets, connections and programs |
+| `protocol/coganchor/` | the `coganchor` program: its command lines, its wire protocol, and what it reads, writes, listens on and starts |
+| `protocol/relay/` | `hmz relay serve`: its messages and what it listens on |
+| `protocol/cli/` | one man page per command, in the section order of man-pages(7); what the command line reads, writes, connects to and starts; its texts |
+| `protocol/tui/` | the terminal interface, its keys and screens; its runtime; its texts |
+| `protocol/web/` | the web page and every path `hmz web` serves; its runtime; its texts |
+| `protocol/desktop/` | Humanize Desktop and its menus; its runtime |
+| `protocol/flow/` | the flow API `hmz.flows`, which a flow is written against, every public signature in `hmz/**/*.pyi` |
+| `protocol/sdk/` | the SDK `hmz.sdk`, a client of the daemon that runs flows, every public signature in `hmz/**/*.pyi`; its runtime |
+
+`protocol/daemon/openrpc.json` is the daemon's methods as the protocol states them;
+`src/hmz/rpc/openrpc.json` is the same file, packaged so that `rpc.discover` can return it, and
+`tests/integration/test_core_protocol_openrpc.py` holds the two to the same bytes.
 
 ## The layers of `src/hmz`
 

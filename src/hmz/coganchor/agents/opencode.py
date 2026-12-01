@@ -71,7 +71,7 @@ _CACHED = ("read", "write")
 #: would be a grant that means nothing. :attr:`OpencodeSession.reaches` names them, and
 #: mimocode names one more than opencode does.
 #:
-#: `ask` is never emitted: a grant is never held by asking (protocol/concepts.md 4.6.2.2), and a
+#: `ask` is never emitted: a grant is never held by asking (protocol/daemon/agents.md 6.2.2), and a
 #: headless run answers one itself anyway. An agent with no fence has no row at all, which is
 #: the whole of what there is to say about it: an agent driven by hand is one Humanize has no
 #: business writing a permission for, and runs at whatever the person at this machine has
@@ -942,8 +942,8 @@ class OpencodeAgentConfig(AgentConfig):
                 # three-answer `web_search` by.
                 "web_search": self.web_search is False,
                 # A fence that writes nothing has its file-writing tools withheld here and
-                # nowhere else (protocol/concepts.md 4.6.2.3), and one that cuts the network takes
-                # the web tools away here whatever `web_search` says: a tool that runs at a
+                # nowhere else (protocol/daemon/agents.md 6.2.3), and one that cuts the network
+                # takes the web tools away here whatever `web_search` says: a tool that runs at a
                 # host the fence still passes would otherwise be a way out of it.
                 "writes": self.fence is not None and not self.fence.writes,
                 "fence": self.fence is not None and not self.fence.online,

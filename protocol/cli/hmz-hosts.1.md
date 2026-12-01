@@ -37,7 +37,7 @@ Section 3.9.12 of [HMZ] states of `-w`, and by `slot`, what `--slot` gives, or `
 absent.
 
 **3.1.3** An **attached interface** is a web page, a terminal interface or a command that follows a
-host (Section 2.6.6 of [CONCEPTS]) as one of its interfaces. A command of `hmz hosts` MUST NOT attach to
+host (Section 2.8 of [SDK]) as one of its interfaces. A command of `hmz hosts` MUST NOT attach to
 a host.
 
 **3.1.4** A refusal of the daemon MUST be written, and exited with, as Section 3.9.8 of [HMZ]
@@ -55,7 +55,7 @@ as the daemon says them of a host going with an epic or a chat, and `idle`, `""`
 
 ### 3.3. Opening
 
-**3.3.1** `hmz hosts open` MUST start the host of Section 3.1.2 where none is ([PROCESSES]),
+**3.3.1** `hmz hosts open` MUST start the host of Section 3.1.2 where none is ([METHODS]),
 attaching nothing to it, and MUST answer a host already held as it is; it MUST write one line: the
 host's process id, its workspace and its `slot`, in columns.
 
@@ -67,7 +67,7 @@ running, and MUST write the number of interfaces it let go.
 
 ### 3.5. Stopping
 
-**3.5.1** `hmz hosts stop` MUST close the host of Section 3.1.2 ([PROCESSES]), stopping first an
+**3.5.1** `hmz hosts stop` MUST close the host of Section 3.1.2 ([METHODS]), stopping first an
 epic or a chat it is running.
 
 ## 4. OPTIONS
@@ -213,13 +213,13 @@ command, with no other status.
 
 | Variable | Effect |
 | --- | --- |
-| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.6.1 of [ENVIRONMENT]) |
+| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.5.1 of [CLI-RUNTIME]) |
 
 ## 7. FILES
 
 | Path | Read or written | Clause |
 | --- | --- | --- |
-| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 7.6.1 of [FILES] |
+| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 6.1.1 of [CLI-RUNTIME] |
 
 ## 8. STANDARD STREAMS
 
@@ -290,11 +290,6 @@ hmz hosts stop -w ~/work/app --slot exec:1f2e
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
-  [`../concepts.md`](../concepts.md).
-- **[HMZ-EPIC]** "The Humanize Protocol: the command `hmz epic`", [`hmz-epic.1.md`](hmz-epic.1.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes",
-  [`../runtime/processes.md`](../runtime/processes.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment",
-  [`../runtime/environment.md`](../runtime/environment.md).
-- **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
+- **[METHODS]** "The Humanize Protocol: Daemon Methods", [`../daemon/methods.md`](../daemon/methods.md).
+- **[SDK]** "The Humanize Protocol: Software Development Kit", [`../sdk/sdk.md`](../sdk/sdk.md).

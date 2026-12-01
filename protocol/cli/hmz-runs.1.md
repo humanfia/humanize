@@ -75,14 +75,14 @@ own and then as JSON indented by two spaces, each line of it indented by two spa
 
 ### 3.4. Export and import
 
-**3.4.1** `hmz runs export <name>` MUST have the daemon export the epic as one archive (Section 3 of
-[CONCEPTS], Section 6.10 of [FILES]) and copy that archive to this machine.
+**3.4.1** `hmz runs export <name>` MUST have the daemon export the epic as one archive (Section 5 of
+[DAEMON], Section 5.7 of [CLI-RUNTIME]) and copy that archive to this machine.
 
 **3.4.2** `hmz runs export` MUST write the absolute path of the file and a line feed to standard
 output.
 
 **3.4.3** `hmz runs import <file>` MUST copy the file to the daemon under its own name, and MUST
-then have the daemon import it (Section 6.11 of [FILES]); an epic already there is refused.
+then have the daemon import it (Section 6.11 of [DAEMON-FILES]); an epic already there is refused.
 
 **3.4.4** `hmz runs import` MUST write `Imported <name>` and a line feed to standard output, and,
 where the answer's `resumable` is false and its `why` is not empty, `Imported · not resumable here:
@@ -91,6 +91,10 @@ where the answer's `resumable` is false and its `why` is not empty, `Imported ·
 **3.4.5** Where the file of this machine cannot be read or written, `hmz runs export` and `hmz runs
 import` MUST end as a declared command the daemon refused, with what the operating system said as
 the message.
+
+**3.4.6** `hmz runs export` MUST write the archive to this machine as Section 5.7 of [CLI-RUNTIME]
+states: by a temporary file of mode `0600` renamed over the destination, never removing an archive
+it wrote.
 
 ### 3.5. Usage
 
@@ -212,7 +216,7 @@ status 0, as Section 3.4.1 of [HMZ] states, doing nothing else.
 #### 4.5.1. `--spans`
 
 **4.5.1.1** With `--spans`, `hmz runs timeline` MUST write after each track one line per span of it,
-indented by four spaces: its identifier (Section 10.6.2.9 of [CONCEPTS]), its start and its duration in
+indented by four spaces: its identifier (Section 19.6.10 of [DAEMON-AGENTS]), its start and its duration in
 seconds to three decimal places, its category and its name, in columns.
 
 #### 4.5.2. `--json`
@@ -364,16 +368,16 @@ command, with no other status.
 
 | Variable | Effect |
 | --- | --- |
-| `HOME` | the directory a leading `~` of `--workspace` stands for (Section 3.5.4 of [ENVIRONMENT]) |
-| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.6.1 of [ENVIRONMENT]) |
+| `HOME` | the directory a leading `~` of `--workspace` stands for (Section 3.4.4 of [CLI-RUNTIME]) |
+| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.5.1 of [CLI-RUNTIME]) |
 
 ## 7. FILES
 
 | Path | Read or written | Clause |
 | --- | --- | --- |
-| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 7.6.1 of [FILES] |
-| `<destination>/<epic name>.hmzepic`, or the file `-o` names | written by `hmz runs export` | Section 6.10 of [FILES] |
-| `<file>` of `hmz runs import` without `--there` | read | Section 6.11 of [FILES] |
+| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 6.1.1 of [CLI-RUNTIME] |
+| `<destination>/<epic name>.hmzepic`, or the file `-o` names | written by `hmz runs export` | Section 5.7 of [CLI-RUNTIME] |
+| `<file>` of `hmz runs import` without `--there` | read | Section 6.11 of [DAEMON-FILES] |
 
 ## 8. STANDARD STREAMS
 
@@ -446,7 +450,7 @@ An epic row, of `runs[]` of `hmz runs list` and of `hmz runs show`:
 | `sessions[].actions[].seconds` | number | how long the action took, in seconds |
 | `sessions[].actions[].args` | object | everything else the action carried |
 
-`hmz runs timeline`, the timeline (Section 10.6.2 of [CONCEPTS]):
+`hmz runs timeline`, the timeline (Section 19.6.8 of [DAEMON-AGENTS]):
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -461,7 +465,7 @@ An epic row, of `runs[]` of `hmz runs list` and of `hmz runs show`:
 | `spawns` | object | which span started which process, as two columns `span` and `process` |
 | `summary` | object | start and end, process, track and span counts, and count, time and tokens by category |
 
-`hmz runs span`, every field of the span (Section 10.6.2 of [CONCEPTS]):
+`hmz runs span`, every field of the span (Section 19.6.8 of [DAEMON-AGENTS]):
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -530,9 +534,8 @@ hmz runs usage --days 7 --workspace . --json | jq .whole.cost
 
 ## 11. REFERENCES
 
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
-  [`../concepts.md`](../concepts.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment",
-  [`../runtime/environment.md`](../runtime/environment.md).
-- **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).
+- **[DAEMON]** "The Humanize Protocol: Daemon", [`../daemon/daemon.md`](../daemon/daemon.md).
+- **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).
+- **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 __all__ = ["OPENING", "EasyTier", "command", "dial", "websocket"]
 
-#: How long a carrier may take to open before it is given up on (Section 3.4.9).
+#: How long a carrier may take to open before it is given up on (Section 3.4.9 of [RPC]).
 OPENING = 30.0
 
 
@@ -77,7 +77,7 @@ _THERE = _connect('PATH="$HOME/.local/bin:$PATH"; export PATH; ')
 
 #: What every `ssh` a route opens is told before anything the route says, since ssh keeps the
 #: first value it is given: batch mode, so that it asks for no password and accepts no host key
-#: it does not know (Section 3.4.3), and as long to connect as any carrier has to open.
+#: it does not know (Section 3.4.3 of [RPC]), and as long to connect as any carrier has to open.
 _BATCH = (("BatchMode", "yes"), ("ConnectTimeout", str(int(OPENING))))
 
 #: The kinds of route a native client opens untrusted, and so only to a daemon it pins: every
@@ -93,7 +93,7 @@ _AGAIN = 0.1
 
 @dataclass(frozen=True, slots=True)
 class EasyTier:
-    """An EasyTier entry: what an `easytier:<name>` route joins (Section 5.10 of [SETTINGS]).
+    """An EasyTier entry: what an `easytier:<name>` route joins (Section 5.10 of [DAEMON-SETTINGS]).
 
     Attributes:
       secret: What the network is derived from, which never leaves this machine.

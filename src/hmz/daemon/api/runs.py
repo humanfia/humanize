@@ -282,7 +282,7 @@ class Runs:
         except ValueError as why:
             raise refused(why) from why
         # A chat an earlier hmz kept as an epic is read in as a chat (Section 6.12.14 of
-        # [FILES]).
+        # [DAEMON-FILES]).
         ran = (CHATS if at.parent.parent.name == "chats" else self).read(at)
         return {
             "name": at.name,
@@ -418,7 +418,7 @@ def row(
         "name": ran.name,
         "workspace": resolved(ran.workspace),
         "folderless": where.folderless(resolved(ran.workspace)),
-        # Every epic is of a flow (Section 4.16.2.1): a chat is no epic.
+        # Every epic is of a flow (Section 13.2.1 of [METHODS]): a chat is no epic.
         "kind": "flow",
         "flow": ran.flow,
         "task": first[:_TOLD] + ("…" if len(first) > _TOLD else ""),
@@ -562,7 +562,7 @@ def listed(
       kept: Whether a run is there at all, by its epic name and workspace, as though no
         other were: Ai-chan's reach; None for every one.
       hers: The epic of every Ai-chan conversation, by its name, which is left out, as is
-        one a host of an `ai:` slot says it holds (Section 4.16.1.3).
+        one a host of an `ai:` slot says it holds (Section 13.1.3 of [METHODS]).
     """
     from hmz.runtime.epic import found
 
@@ -652,7 +652,7 @@ def usage(runs: Runs, days: int, workspace: str = "") -> dict[str, Any]:
     """
     from hmz.runtime.epic import spending
 
-    # And what the chats spent, each as of the flow `chat` (Section 4.16.9).
+    # And what the chats spent, each as of the flow `chat` (Section 13.9 of [METHODS]).
     said = spending([*runs.all(workspace), *CHATS.all(workspace)], days)
     return {
         "days_back": days,
@@ -735,7 +735,8 @@ def _chats() -> list[Path]:
     return chats()
 
 
-#: The chats of every workspace, read as the runs are: what `chat.*` reads (Section 4.25).
+#: The chats of every workspace, read as the runs are: what `chat.*` reads (Section 21 of
+#: [METHODS]).
 CHATS = Runs(_hmz, _chats, "chat")
 
 

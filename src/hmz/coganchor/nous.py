@@ -174,7 +174,7 @@ class Answer:
     fix: str = ""
 
 
-#: What every kind of failure gets (Section 4.11.3.2 of the core protocol).
+#: What every kind of failure gets (Section 11.2.2 of [DAEMON-AGENTS]).
 ANSWERS: tuple[Answer, ...] = (
     Answer(
         "throttled",

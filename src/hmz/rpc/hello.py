@@ -3,7 +3,7 @@
 A client says its protocol version and who it is; the daemon admits
 a client of its own major version and a minor version no greater than its own, and refuses
 every other with 426, its `data` holding the daemon's own version and its message saying which
-of the two is the older (Section 6.5.5 and Section 6.5.6).
+of the two is the older (Sections 5.5.5 and 5.5.6 of [RPC]).
 """
 
 from __future__ import annotations
@@ -20,10 +20,10 @@ if TYPE_CHECKING:
 
 __all__ = ["PROTOCOL", "admit", "hello"]
 
-#: The protocol version this implementation speaks (Section 6.5.1).
+#: The protocol version this implementation speaks (Section 5.5.1 of [RPC]).
 PROTOCOL = "3.0.0"
 
-#: What a client is, among those Section 6.5.3 names.
+#: What a client is, among those Section 5.5.3 of [RPC] names.
 type Kind = Literal["tui", "web", "desktop", "cli", "sdk", "bridge", "ai-chan"]
 
 
@@ -46,11 +46,11 @@ def hello(
 
     Returns:
       What the daemon answered: its id, its versions, whether the session is paired, and the
-      rest of Section 6.5.4.
+      rest of Section 5.5.4 of [RPC].
 
     Raises:
       RpcError: 426 where the daemon speaks another protocol, after which nothing more may be
-        called on the session and the error's message is what to report (Section 6.5.7).
+        called on the session and the error's message is what to report (Section 5.5.7 of [RPC]).
       Closed: If the session closed first.
       TimeoutError: If `timeout` passed first.
     """
