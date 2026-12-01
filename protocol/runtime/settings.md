@@ -176,7 +176,12 @@ workspace entry, across every write.
 **4.3.1** Every write other than that of Section 5.7.2 MUST change exactly one thing: one machine
 key, one workspace's `flow` key together with one flow entry, one workspace entry removed, the
 whole value of `nous`, of `clis`, of `backup`, of `daemons`, of `notifications`, of `listen`, of
-`ice_servers` or of `easytier`, or one runtime.
+`ice_servers` or of `easytier`, or one runtime; with these two exceptions:
+
+1. A write of `daemons` MUST also carry over into `easytier` the EasyTier entries Section 5.6.8
+   reads out of entries an earlier release wrote, in the same write.
+2. One change of the settings that gives both `listen` and `ice_servers` MUST write both in one
+   write.
 
 **4.3.2** A writer MUST keep every other writer out, read the file, make its change and replace the
 file atomically, by the lock and the replacement Section 4.5 of [FILES] states for `<config>/settings.toml`.
@@ -288,7 +293,8 @@ MUST be ignored when read and MUST be removed at the next write of `daemons`.
 MUST be read as the entry those keys reached: an `ssh` one as `id` `""` and one `stdio:ssh` route
 of its fields; an `easytier` one as `id` `""`, one `easytier:<name>` route and the EasyTier entry
 `<name>` of its `secret` and `peers` (Section 5.10). The next write of `daemons` MUST write it as
-Section 5.6.2 states, and the next write of `easytier` that entry.
+Section 5.6.2 states and, in the same write, MUST add that EasyTier entry to `easytier` where
+`easytier` holds no entry `<name>`; an entry `<name>` that `easytier` holds MUST be kept as it is.
 
 ### 5.7. `spelling`
 

@@ -182,6 +182,27 @@ def test_what_an_earlier_release_wrote_is_read_as_the_route_it_reached(
     }
 
 
+def test_an_easytier_entry_already_written_is_kept_over_an_earlier_releases(
+    held: dict[str, Any],
+) -> None:
+    written = {"secret": "already-sixteen-b", "nodes": ["tcp://kept.example:11010"]}
+    held["easytier"] = {"far": written}
+    held["daemons"] = [
+        {
+            "name": "far",
+            "via": "easytier",
+            "secret": "sixteen-bytes-ok",
+            "peers": ["tcp://node.example:11010"],
+        },
+        {"name": "gone", "via": "ssh", "alias": "gpu", "host": "", "options": []},
+    ]
+
+    Daemons().remove("gone")
+
+    assert held["easytier"] == {"far": written}
+    assert held["daemons"] == [{"name": "far", "id": "", "routes": ["easytier:far"]}]
+
+
 def test_local_stands_up_and_nothing_else_is_reached_unasked() -> None:
     remotes = Remotes(version="1.2.3")
     try:
