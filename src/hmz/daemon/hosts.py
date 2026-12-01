@@ -629,7 +629,7 @@ def swept(workspace: str, held: Collection[str]) -> None:
     """Removes a folderless workspace's directory once nothing is left of it.
 
     Kept while an epic or a chat of it is recorded or a host stands in it (Section 7.7.8 of
-    files.md); a workspace that is somebody's folder is never touched.
+    [FILES]); a workspace that is somebody's folder is never touched.
 
     Args:
       workspace: The workspace, by its whole path.

@@ -50,7 +50,7 @@ def kept_port() -> int:
     """The port the last `hmz web` of this home listened on, or 0 where none is kept.
 
     A file that does not hold a port from 1 to 65535 is read as none (Section 4.15 of
-    files.md).
+    [FILES]).
     """
     try:
         said = _port_file().read_text(encoding="ascii")
@@ -79,12 +79,12 @@ def _keeps(port: int) -> None:
     """Writes the port listened on, by atomic replacement, where it has changed."""
     if kept_port() == port:
         return
+    from hmz.coganchor import atomic
+
     at = _port_file()
     with contextlib.suppress(OSError):
         at.parent.mkdir(parents=True, exist_ok=True)
-        beside = at.with_name(f".web-port.{os.getpid()}")
-        beside.write_text(str(port), encoding="ascii")
-        beside.replace(at)
+        atomic.writes(at, str(port))
 
 
 @contextlib.contextmanager

@@ -4571,7 +4571,7 @@ _declared: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
 #: Why each entry written down that is not an added CLI is not one, read in the same pass.
 _broken: dict[str, str] = {}
 
-#: The keys a mapping entry may have (files.md 3.7.1.1).
+#: The keys a mapping entry may have (Section 8.1 of [SETTINGS]).
 _KEYS = ("command", "hosts", "state")
 
 
@@ -4608,7 +4608,7 @@ def _mend(entries: dict[str, object]) -> list[str]:
 
     A key one typo away from one of :data:`_KEYS`, such as `host`, and a `hosts` or `state`
     written as one string rather than a list of them. A command is never mended: an entry
-    whose command is not a non-empty list is ignored when read (files.md 3.7.1.5).
+    whose command is not a non-empty list is ignored when read (Section 8.5 of [SETTINGS]).
 
     Args:
       entries: The `clis` mapping, as the file holds it.

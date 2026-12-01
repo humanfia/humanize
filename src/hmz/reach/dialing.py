@@ -93,7 +93,7 @@ _AGAIN = 0.1
 
 @dataclass(frozen=True, slots=True)
 class EasyTier:
-    """An EasyTier entry: what an `easytier:<name>` route joins (Section 3.4.10 of [FILES]).
+    """An EasyTier entry: what an `easytier:<name>` route joins (Section 5.10 of [SETTINGS]).
 
     Attributes:
       secret: What the network is derived from, which never leaves this machine.

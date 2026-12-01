@@ -31,10 +31,13 @@ HERE = Path(__file__).parent
 #: The topics the `tests` job runs, one at a time.
 TOPICS = ("core", "agents", "tui", "daemon", "anchor", "web", "reach", "relay")
 
-#: A document of `protocol/` named as a path a test opens: the directory and the name as two
-#: strings a `/` joins in Python, one string of both in the page's tests. Prose that names a
-#: document closes no quote after it.
-READ = re.compile(r"""protocol(?:["']\s*/\s*["']|/)([\w.-]+)["']""")
+#: A `/` between two parts of a path: inside one string, or between two strings Python joins.
+_JOIN = r"""(?:["']\s*/\s*["']|/)"""
+
+#: A document of `protocol/` named as a path a test opens, in a directory of it or not: the
+#: parts as strings a `/` joins in Python, one string of all of them in the page's tests.
+#: Prose that names a document closes no quote after it.
+READ = re.compile(rf"""protocol{_JOIN}((?:[\w.-]+{_JOIN})*[\w.-]+)["']""")
 
 
 def _pattern(glob: str) -> re.Pattern[str]:
@@ -110,11 +113,13 @@ def _imported(file: Path, seen: set[Path]) -> set[str]:
 
 def _unheld(files: set[Path], filters: list[re.Pattern[str]]) -> list[str]:
     """The documents of `protocol/` that `files` read and `filters` leave out."""
-    read = {
-        f"protocol/{name}"
+    named = {
+        re.sub(_JOIN, "/", name)
         for file in files
         for name in READ.findall(file.read_text())
-        if (ROOT / "protocol" / name).is_file()
+    }
+    read = {
+        f"protocol/{name}" for name in named if (ROOT / "protocol" / name).is_file()
     }
     return sorted(path for path in read if not any(f.fullmatch(path) for f in filters))
 

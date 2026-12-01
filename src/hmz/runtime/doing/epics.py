@@ -30,7 +30,7 @@ def kind(ran: Ran) -> Literal["flow", "chat"]:
 
     A record that says no kind is of a flow, but for one whose flow is `chat`, which an
     earlier hmz wrote for a chat when a chat was a flow: :func:`hmz.runtime.epic.read` reads
-    it so (Section 6.5.20 of files.md).
+    it so (Section 6.5.20 of [FILES]).
 
     Args:
       ran: The epic, read back.

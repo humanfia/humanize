@@ -87,7 +87,7 @@ def at() -> Path:
 
 
 #: The directory, in the machine's own, that holds every folderless workspace (Section 7.7.8
-#: of files.md).
+#: of [FILES]).
 _NOFOLDER = "nofolder"
 
 #: The directory an earlier hmz made for an epic or a chat of no folder, straight in the
@@ -297,17 +297,25 @@ def wrote(where: Path, said: dict[str, Any]) -> None:
       where: The daemon's own directory.
       said: What to write.
     """
-    import tempfile
+    import secrets
 
-    handle, beside = tempfile.mkstemp(dir=where, prefix=f".{RECORD}.", suffix=".new")
+    while True:
+        beside = where / f".{RECORD}.{secrets.token_hex(8)}.new"
+        try:
+            handle = os.open(
+                beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600
+            )
+            break
+        except FileExistsError:
+            continue
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as writing:
             writing.write(json.dumps(said, indent=2) + "\n")
             writing.flush()
             os.fsync(handle)
-        Path(beside).replace(where / RECORD)
+        beside.replace(where / RECORD)
     except BaseException:
-        Path(beside).unlink(missing_ok=True)
+        beside.unlink(missing_ok=True)
         raise
 
 

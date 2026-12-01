@@ -2269,7 +2269,7 @@ included (`fakes`). No member of it runs an epic in the calling process but thro
 Out of scope:
 
 - The flow API a **flow author** writes against, and the in-memory drivers of `fakes`: Section 3.
-- The settings files and every other file on disk: Section 3 of [FILES], Section 4 of [FILES],
+- The settings files and every other file on disk: [SETTINGS], Section 4 of [FILES],
   Section 6 of [FILES], Section 7 of [FILES].
 - The `-a`, `-e`, `-f` and `-p` spellings and the `hmz exec` command line: [CLI].
 - What an **agent**, **account**, **runtime**, **placement** and backup target are and how they
@@ -2380,7 +2380,7 @@ class Hmz:
 resolving links; where `workspace` is `None`, it MUST be the current directory at the moment the
 property is read.
 
-**4.4.1.3** `Hmz.settings` MUST read and write the settings of Section 3 of [FILES] for this
+**4.4.1.3** `Hmz.settings` MUST read and write the settings of [SETTINGS] for this
 workspace and this machine; members of its type are not part of this API.
 
 **4.4.1.4** `Hmz.flows`, `Hmz.accounts`, `Hmz.runtimes`, `Hmz.nous`, `Hmz.epics`, `Hmz.backups`
@@ -2476,7 +2476,7 @@ that epic directory.
 `None` MUST set each role away for the whole epic.
 
 **4.4.5.13** `backup` MUST name the backup targets the epic is backed up to; `None` MUST mean the
-default targets of Section 3 of [FILES].
+default targets of Section 10.6 of [SETTINGS].
 
 **4.4.5.14** `Hmz.run` and `Hmz.runner` MUST raise `Refused` for everything `hmz exec` refuses
 before an epic starts, with the same message `hmz exec` prints after `hmz exec: error: `, which is
@@ -3043,7 +3043,7 @@ effort)` MUST return the concrete nous `<backend>[@<provider>]/<model>[:<effort>
 **4.11.6** `NousBook.rule(said)` MUST return the nous written under `said`, else that written under
 `said` without its effort, else a `Nous` of that name that says nothing.
 
-**4.11.7** `NousBook.graph(said)` MUST read a nous graph written as Section 3.6.1.8 of [FILES]
+**4.11.7** `NousBook.graph(said)` MUST read a nous graph written as Section 7.1.8 of [SETTINGS]
 states, or with `nodes` a list of nodes each holding its `id` and with `among` a list of nous or of
 `{nous, weight}`, and MUST raise `TypeError` for any other shape; `NousBook.shown(graph)` MUST
 return a graph as `{start, nodes}`, each node `id`, `use`, `balance`, `among` (each `nous` and
@@ -3051,13 +3051,13 @@ return a graph as `{start, nodes}`, each node `id`, `use`, `balance`, `among` (e
 
 **4.11.8** `NousBook.put(nous)`, `NousBook.write(...)`, `NousBook.retrying(...)` and
 `NousBook.then(said, to)` MUST write the nous and return it as written, and MUST raise `ValueError`
-for a nous Section 3.6.2.3 of [FILES] refuses or a graph Section 4.11.4.9 of [CORE] refuses.
+for a nous Section 7.2.3 of [SETTINGS] refuses or a graph Section 4.11.4.9 of [CORE] refuses.
 
 **4.11.8.1** `NousBook.check(nous, among)` MUST return the nous as `put` would write it beside
 `among`, or beside every nous written where `among` is `None`, and MUST raise as `put` would, writing
 nothing; `NousBook.checked(name, graph)` MUST do the same for one graph of the nous `name`.
 
-**4.11.9** `NousBook.renamed(said, name)` MUST rename a virtual nous as Section 3.6.2.4 of [FILES]
+**4.11.9** `NousBook.renamed(said, name)` MUST rename a virtual nous as Section 7.2.4 of [SETTINGS]
 states, and MUST raise `ValueError` for a name that is no virtual nous or one already taken.
 
 **4.11.10** `NousBook.entry(said)` MUST return the concrete nous a walk of `said` starts at;
@@ -3217,7 +3217,7 @@ class Registry:  # the class's own name is Daemons
     def imported(self, wanted: Sequence[str]) -> list[str]: ...
 ```
 
-**4.14.1** The registry MUST read and write the `daemons` list of Section 3.4.6 of [FILES]; `local`
+**4.14.1** The registry MUST read and write the `daemons` list of Section 5.6 of [SETTINGS]; `local`
 MUST name this machine's own daemon, which is never written there.
 
 **4.14.2** `Registry.all()` MUST return every daemon written, `{name, id, routes}`, in order,
@@ -3453,6 +3453,7 @@ document on which the security of a user's machine, credentials and work depends
 - **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](cli.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](tui.md).
-- **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](files.md).
+- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
+- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).

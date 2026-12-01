@@ -282,7 +282,7 @@ class Runs:
         except ValueError as why:
             raise refused(why) from why
         # A chat an earlier hmz kept as an epic is read in as a chat (Section 6.12.14 of
-        # files.md).
+        # [FILES]).
         ran = (CHATS if at.parent.parent.name == "chats" else self).read(at)
         return {
             "name": at.name,

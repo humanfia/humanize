@@ -806,7 +806,7 @@ def families() -> dict[str, Handler]:
 
 
 def _paired_terminals() -> bool:
-    """Whether the setting `envs.paired_terminals` is on (Section 3.4.12 of files.md)."""
+    """Whether the setting `envs.paired_terminals` is on (Section 5.12 of [SETTINGS])."""
     from hmz.coganchor import settings
 
     envs: object = settings.read().get("envs")

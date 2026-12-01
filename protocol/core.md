@@ -202,7 +202,9 @@ appears in; a citation of another document of the protocol gives that document's
 | [WEB] | [`web.md`](web.md) | The web page and the server `hmz web` |
 | [DESKTOP] | [`desktop.md`](desktop.md) | The desktop application for macOS and Windows |
 | [PYTHON] | [`python.md`](python.md) | The flow API `hmz.flows` and the software development kit `hmz.sdk` |
-| [FILES] | [`files.md`](files.md) | The settings file, environment variables, and files on disk |
+| [SETTINGS] | [`runtime/settings.md`](runtime/settings.md) | The settings file `settings.toml` and its JSON Schema |
+| [ENVIRONMENT] | [`runtime/environment.md`](runtime/environment.md) | Every environment variable hmz reads and sets |
+| [FILES] | [`runtime/files.md`](runtime/files.md) | Every file and directory hmz reads and writes |
 | [NETWORK] | [`runtime/network.md`](runtime/network.md) | The sockets hmz listens on and the connections hmz makes |
 | [PROCESSES] | [`runtime/processes.md`](runtime/processes.md) | The processes hmz starts, with their programs, arguments and environment |
 
@@ -331,7 +333,7 @@ machine and user ([PROCESSES]).
 **2.6.2** A **frontend** is a way for a user to start, watch and steer epics: the command line, the
 terminal interface (TUI), the web interface, or the desktop application for macOS or for Windows.
 
-**2.6.3** The **settings file** is the file `settings.toml` in the home (Section 3 of [FILES]).
+**2.6.3** The **settings file** is the file `settings.toml` in the home (Section 4 of [SETTINGS]).
 
 **2.6.4** An epic started from a frontend, `hmz exec` or a program using the software development
 kit MUST run in the daemon of its machine, which hmz MUST start where none runs, and MUST keep
@@ -359,7 +361,7 @@ Out of scope:
 - The grammar of flow references, of agent and environment specifications and of the budget flags
   ([CLI], Section 3 of [PYTHON]).
 - The layout and record format of an epic directory (Section 6 of [FILES]).
-- The settings file in which remembered setup is kept (Section 3 of [FILES]).
+- The settings file in which remembered setup is kept ([SETTINGS]).
 - Where an agent's harness and an environment are placed, and fallback between runtimes (Section 6,
   Section 7).
 - Which agents and accounts exist and how a turn is taken (Section 4, Section 5).
@@ -736,7 +738,7 @@ Out of scope:
 - The flow-facing API through which a flow declares roles, permissions, hooks, tools and budgets:
   Section 3 of [PYTHON].
 - The `-a` command-line option and exit statuses: [CLI].
-- The `nous` and `clis` keys of `settings.toml`: Section 3 of [FILES].
+- The `nous` and `clis` keys of `settings.toml`: Sections 7 and 8 of [SETTINGS].
 - Where an epic keeps the sessions of its agents: Section 3.
 - How usage and cost are displayed while an epic runs: Section 10.
 
@@ -1336,7 +1338,7 @@ after the rules granting the paths above it.
 **4.6.4.15** A carve-out that confinement cannot hold MUST refuse the session with
 `HarnessSandboxed`; hmz MUST NOT run the harness with access wider than this section permits.
 
-**4.6.4.16** On Linux, the machine key `sandbox.backend` (Section 3.4.11 of [FILES]) of the machine
+**4.6.4.16** On Linux, the machine key `sandbox.backend` (Section 5.11 of [SETTINGS]) of the machine
 hmz runs on MUST select the backend of the confinement held there: `landlock` or `bwrap` that
 backend alone, and any other value, or none, Landlock where Landlock can hold the confinement and
 bubblewrap otherwise. Confinement held on another machine MUST select as for none.
@@ -1353,7 +1355,7 @@ harness is told, and each port the harness listens on for hmz MUST be reachable 
 the harness machine's loopback.
 
 **4.6.4.19** Where an agent's harness location and env location are both `local`, and its harness
-kind is named in `sandbox.native` (Section 3.4.11 of [FILES]) of that machine and in the following
+kind is named in `sandbox.native` (Section 5.11 of [SETTINGS]) of that machine and in the following
 table, hmz MUST hold the grant by telling that harness's own sandbox what the table states, in
 place of the sandbox Section 4.6.2.3 names, instead of confining the harness, where the grant has no carve-out and that sandbox was found to start on
 that machine; otherwise hmz MUST confine the harness as this section states.
@@ -1862,7 +1864,7 @@ removed.
 
 **4.14.1.1** The user MUST be able to add as a harness any command that speaks the Agent Client
 Protocol, under the name of the program it runs, and hmz MUST record it under `clis` in
-`settings.toml`, as Section 3 of [FILES] states.
+`settings.toml`, as Section 8 of [SETTINGS] states.
 
 **4.14.1.2** hmz MUST refuse to add a command whose program is a built-in harness under any alias, a
 command that is empty, and a name other than the program's own.
@@ -2360,7 +2362,7 @@ and the target spellings by which a machine is named.
 Out of scope:
 
 - What each env kind is, how it is started, sized, labelled and cleaned up: Section 7.
-- The settings keys that hold a runtime's harness setting and fields: Section 3.3 of [FILES].
+- The settings keys that hold a runtime's harness setting and fields: Section 4 of [SETTINGS].
 - The per-harness list of configuration files and keys, accounts and fences of a harness: Section 4,
   Section 5.
 - The files hmz writes on a target machine and under the **home**: Section 9 of [FILES], Section 4
@@ -2876,7 +2878,7 @@ Out of scope:
 
 - Where the **harness** of a session working in an env runs, mirrors, and target spellings: Section
   6.
-- The settings keys under which runtimes are saved, and their types: Section 3.3 of [FILES].
+- The settings keys under which runtimes are saved, and their types: Section 4 of [SETTINGS].
 - The `-e` command-line grammar and its parse errors: [CLI].
 - The env protocol and mixins a flow writes against: Section 3 of [PYTHON].
 - The files hmz writes under the **home** and on a target machine: Section 4 of [FILES], Section 9
@@ -3004,7 +3006,7 @@ puts an env when the env names it.
 **7.4.1.2** A runtime MUST NOT be visible to a flow: an env put on a runtime MUST offer the flow the
 same env protocol whatever runtime it is on.
 
-**7.4.1.3** A runtime MUST be saved in the settings file (Section 3.3 of [FILES]); its kind and its
+**7.4.1.3** A runtime MUST be saved in the settings file (Section 4 of [SETTINGS]); its kind and its
 name MUST be taken from where it is saved, whatever its entry says.
 
 **7.4.1.4** A runtime's name MUST match `[A-Za-z0-9][A-Za-z0-9._-]*`.
@@ -3012,8 +3014,8 @@ name MUST be taken from where it is saved, whatever its entry says.
 #### 7.4.2. Saving and reading
 
 **7.4.2.1** hmz MUST refuse a runtime with `ValueError` when it is saved, and MUST NOT leave that
-refusal until the runtime is used, where any field fails its rule in this document or in Section 3.3
-of [FILES].
+refusal until the runtime is used, where any field fails its rule in this document or in Section 4
+of [SETTINGS].
 
 **7.4.2.2** hmz MUST refuse to save a runtime under a name its kind already has, unless the save
 replaces it.
@@ -3742,9 +3744,9 @@ MUST be that one, where neither exists the line MUST be said to the chat as pros
 exist the chat's preference MUST decide.
 
 **8.9.10** The preference MUST be `native` unless the user sets it to `flow` in the settings file
-(`chat.prefer`, Section 3 of [FILES]), and MAY be overridden for one chat (`/prefer` in [TUI], a
-toggle in Section 3 of [WEB]); the override MUST be recorded in
-that chat's record and MUST survive carrying on.
+(`chat.prefer`, Section 5.13 of [SETTINGS]), and MAY be overridden for one chat (`/prefer` in [TUI],
+a toggle in Section 3 of [WEB]); the override MUST be recorded in that chat's record and MUST
+survive carrying on.
 
 **8.9.11** `/flow <name> [task]` MUST always name a flow.
 
@@ -3795,7 +3797,7 @@ read-only. What a read-only reader of such a database marks in the shared-memory
 while it reads (the `-shm` of a database in write-ahead mode) is no such write.
 
 **8.11.3** A frontend MUST list the harness sessions of a workspace only while the setting
-`harness_sessions` is `true` (Section 3.4.14 of [FILES]). It MUST list them after the chats of that
+`harness_sessions` is `true` (Section 5.14 of [SETTINGS]). It MUST list them after the chats of that
 workspace, each marked with its harness, MUST draw one with what was said in it, and MUST NOT take
 a message in one.
 
@@ -4229,7 +4231,7 @@ kept notice it has not been told, and each new notice as it is raised.
 
 **10.4.3.1** Each frontend MUST keep for itself whether each notice kind is told to the user and
 whether the operating system is also told: the terminal interface as one setting of the **home**
-(Section 3 of [FILES]), and the page in the browser's storage (Section 3.15 of [WEB]).
+(Section 5.5 of [SETTINGS]), and the page in the browser's storage (Section 3.15 of [WEB]).
 
 **10.4.3.2** Every notice kind, and telling the operating system, MUST be on unless the user turned
 it off.
@@ -4419,7 +4421,7 @@ Out of scope:
 
 - The command-line syntax of `hmz backup`, `hmz exec --backup` and their exit statuses beyond what
   is stated here ([CLI]).
-- The settings keys under which backup targets are kept (Section 3 of [FILES]).
+- The settings keys under which backup targets are kept (Section 10 of [SETTINGS]).
 - The layout of an epic directory and of the git clones hmz keeps (Section 6 of [FILES], Section 7
   of [FILES]).
 - How a frontend offers export, import, backup and download ([TUI], Section 3 of [WEB]).
@@ -4709,7 +4711,7 @@ Out of scope:
   content (Section 11).
 - Fetching the newest release and the price list, which send no data about the user (Section 13,
   Section 10.3.3).
-- The settings key holding the answer (Section 3 of [FILES]).
+- The settings key holding the answer (Section 5.1 of [SETTINGS]).
 
 ### 12.2. Terminology
 
@@ -5029,7 +5031,7 @@ conversations take turns, fold away, are carried on and are forgotten.
 Out of scope:
 
 - The `ai_chan` setting, the variable `HUMANIZE_AICHAN_LINK` and where conversations are kept:
-  Section 3 of [FILES] and Section 4.16 of [FILES].
+  Section 5.3 of [SETTINGS], Section 3.4.17 of [ENVIRONMENT] and Section 4.16 of [FILES].
 - How the terminal interface and the page offer Ai-chan: Section 7.19 of [TUI] and Section 3.16 of
   [WEB].
 - Questions about one session of an epic: Section 9.
@@ -5064,7 +5066,7 @@ MUST change while the conversation lasts; to change one, the user makes another 
 
 **14.3.2** A frontend MUST let the user pick the nous of a conversation as it is made, and the
 nous MUST default to the one the last conversation was made with, the `ai_chan` setting (Section
-3.4.3 of [FILES]); where that setting names none, a frontend MUST ask the user for one and MUST NOT
+5.3 of [SETTINGS]); where that setting names none, a frontend MUST ask the user for one and MUST NOT
 make the conversation without one.
 
 **14.3.3** The preset MUST default to `read-only`.
@@ -5087,7 +5089,7 @@ assistant works in the conversation's scratch directory in place of the workspac
 
 **14.4.2** Its host MUST start the chat with the conversation's `id`, scope, workspace, epic and
 preset, and MUST refuse to start it where `HUMANIZE_AICHAN_LINK`
-(Section 3.11.2 of [FILES]) is unset.
+(Section 3.4.17 of [ENVIRONMENT]) is unset.
 
 **14.4.3** An Ai-chan conversation carried on with nothing said MUST wait, between turns, for what is
 said next.
@@ -5283,6 +5285,8 @@ document on which the security of a user's machine, credentials and work depends
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](desktop.md).
 - **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
-- **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](files.md).
+- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
+- **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`runtime/environment.md`](runtime/environment.md).
+- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).

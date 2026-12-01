@@ -340,7 +340,7 @@ serves every turn of a session over its standard streams, and a process per turn
 --base-url <url> --api-format <format> --model <model> --api-key-env MCODE_PROVIDER_API_KEY`, the
 key in that variable alone.
 
-**5.2.4** An ACP harness MUST be the command the user added under `clis` (Section 3.7 of [FILES]),
+**5.2.4** An ACP harness MUST be the command the user added under `clis` (Section 8 of [SETTINGS]),
 and the commands it asks hmz to run in a terminal MUST be started by the host with the host's
 environment and the variables that request names.
 
@@ -409,7 +409,7 @@ of hmz it was built with.
 | `coganchor broker --listen 0.0.0.0:<port>` | a harness runtime (Section 3.10.2 of [NETWORK]) |
 
 **6.2.2** `--policy` MUST hold the grant's paths and hosts, and `--sandbox` the `sandbox.backend` of
-this machine (Section 3.4.11 of [FILES]); it MUST then run the program confined as Section 4.6.4 of
+this machine (Section 5.11 of [SETTINGS]); it MUST then run the program confined as Section 4.6.4 of
 [CORE] states, applying Landlock to itself on Linux, or starting a program of Section 6.4.
 
 **6.2.3** `coganchor internal cred` MUST run the program with every access to `<from>` answered
@@ -687,5 +687,6 @@ document on which the security of a user's machine and work depends.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
 - **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](../cli.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](../desktop.md).
-- **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](../files.md).
+- **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](settings.md).
+- **[FILES]** "The Humanize Protocol: Files", [`files.md`](files.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`network.md`](network.md).
