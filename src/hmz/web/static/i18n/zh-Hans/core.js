@@ -344,6 +344,8 @@ export default {
   'Range': '范围',
   'Name': '名称',
   'Copying…': '正在复制…',
+  'Artifacts': '产物',
+  'Download this artifact': '下载此产物',
   'Importing…': '正在导入…',
   'None': '无',
   'Flow': '流程',

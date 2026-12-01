@@ -170,7 +170,7 @@ document constrains the wording of such a message unless the paragraph quotes th
 
 | Group | Names | Section |
 | --- | --- | --- |
-| Defining | `flow`, `Flow`, `FlowFn`, `FlowParams`, `FlowContext`, `FlowState`, `load` | Section 4, Section 5, Section 13 |
+| Defining | `flow`, `Flow`, `FlowFn`, `FlowParams`, `FlowContext`, `FlowState`, `Artifacts`, `load` | Section 4, Section 5, Section 13 |
 | Agents | `AgentCollection`, `Agent`, `Session`, `Outworlder`, `HarnessKind`, `HARNESS_AGENTS` | Section 6, Section 8, Section 10 |
 | Asking | `Markdown`, `Code`, `Diff`, `Table`, `Image`, `Json`, `Chart`, `Block`, `Face`, `FACE_GUIDE` | Section 10.5, Section 10.7 |
 | Harness protocols | `ClaudeCodeAgent`, `CodexAgent`, `CursorAgent`, `OpenCodeAgent`, `MiMoCodeAgent`, `MiniMaxCodeAgent`, `QwenCodeAgent`, `KimiCodeAgent`, `GrokBuildAgent`, `PiAgent`, `OhMyPiAgent`, `AntigravityAgent`, `DeepSeekHarnessAgent`, `LiteLLMAgent` | Section 6.4 |
@@ -319,6 +319,8 @@ moment it is read.
 
 **5.1.6** `resumed` MUST be `True` where the flow call is a resumed call, and `False` otherwise.
 
+**5.1.7** `artifacts` MUST be the call's `Artifacts` (Section 5.5).
+
 ### 5.2. `FlowState`
 
 **5.2.1** `state[key] = value` MUST raise `StateNotSerializable` where `key` is not a `str`, and
@@ -409,6 +411,20 @@ eligible for resumption.
 **5.4.6** Temporary copies and scratch directories (Section 11.6) made by an epic whose top call
 is of a resumable flow MUST be kept when the epic ends, and a resumed call that derives one by the
 same id MUST be given the same directory.
+
+### 5.5. `Artifacts`
+
+**5.5.1** `artifacts.add(path, *, preview=None)` MUST register the file at `path`, relative to the
+workspace of the epic, as an artifact of the epic, in the record of the flow call that registers
+it, and MUST answer with what it recorded: the keys `path`, `kind`, `media`, `size`, `sha256` and
+`preview` (Section 6.5.23 of [FILES]).
+
+**5.5.2** It MUST raise `ValueError` where `path` is not a relative path under the workspace, names
+no regular file, or escapes the workspace; it MUST record no artifact in that case.
+
+**5.5.3** `preview` MUST be recorded as given where it is a JSON object, and as `{}` otherwise. Its
+keys say how the artifact can be shown: `width` and `height` in pixels for a picture, and
+`duration_ms` for a clip.
 
 ## 6. Agents
 

@@ -106,6 +106,8 @@ class Runs(Family):
         "runs.backup",
         "runs.import",
         "runs.usage",
+        "runs.artifacts",
+        "runs.artifact",
     )
 
     def list(
@@ -344,6 +346,33 @@ class Runs(Family):
             with contextlib.suppress(OSError, ValueError, TimeoutError):
                 self._client.files.close(handle)
             raise
+
+    def artifacts(self, name: str) -> list[dict[str, Any]]:
+        """What an epic's flows registered as artifacts of it, in the order first registered.
+
+        Returns:
+          Each artifact: its `path`, `kind`, `media`, `size`, `sha256`, `preview`, `at` and
+          the `flow` that registered it.
+
+        Raises:
+          hmz.sdk.Refused: 404 for a name no epic has.
+        """
+        return list(self._call("runs.artifacts", name=name)["artifacts"])
+
+    def artifact(self, name: str, path: str) -> dict[str, Any]:
+        """A read handle of one artifact, to be read a chunk at a time through `files`.
+
+        Args:
+          name: The epic.
+          path: The artifact's path, as it was registered.
+
+        Returns:
+          Its `handle`, `filename`, `size` and `type`.
+
+        Raises:
+          hmz.sdk.Refused: 404 for a name no epic has, or a path it holds no artifact at.
+        """
+        return dict(self._call("runs.artifact", name=name, path=path))
 
     def usage(
         self, *, days: int | None = None, workspace: str | None = None

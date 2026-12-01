@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from .envs import EnvCollection
 
 __all__ = [
+    "Artifacts",
     "Flow",
     "FlowContext",
     "FlowFn",
@@ -91,8 +92,39 @@ class FlowState(Protocol):
         ...
 
 
+class Artifacts(Protocol):
+    """What a flow registers the files it made with.
+
+    A flow calls :meth:`add` once per file it wants the run to record -- a picture, a clip,
+    a model, anything else worth carrying in the run's archive -- and the run writes down
+    what it is, how big it is, its checksum and what can be seen of it without opening it.
+    """
+
+    def add(
+        self, path: str, *, preview: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Registers a file this call made as an artifact of the run.
+
+        Args:
+          path: Where the file is, relative to the run's workspace, with `/` between parts.
+          preview: What else to say about it, beside what is read off it.
+
+        Returns:
+          What the run wrote down: `path`, `kind`, `media`, `size`, `sha256` and `preview`.
+
+        Raises:
+          ValueError: If the path is absolute, leaves the workspace, or names no file.
+        """
+        ...
+
+
 class FlowContext(Protocol):
     """What a flow knows about its own call."""
+
+    @property
+    def artifacts(self) -> Artifacts:
+        """What this call registers the files it made with."""
+        ...
 
     @property
     def budget(self) -> Budget:

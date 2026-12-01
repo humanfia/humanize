@@ -42,8 +42,11 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.runtime.tracing": {"hmz.coganchor"},
     # A run read as it happens, which every frontend draws: the same figures in each of them.
     "hmz.runtime.watching": {"hmz.coganchor"},
+    # One run's artifacts: what a flow made, recorded beside the record that names it.
+    "hmz.runtime.artifacts": {"hmz.runtime.epic"},
     "hmz.runtime.exporting": {
         "hmz.coganchor",
+        "hmz.runtime.artifacts",
         "hmz.runtime.epic",
         "hmz.runtime.telemetry",
         "hmz.runtime.tracing",
@@ -67,6 +70,7 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.runtime.flowing": {
         "hmz.coganchor",
         "hmz.flows",
+        "hmz.runtime.artifacts",
         "hmz.runtime.epic",
         "hmz.runtime.telemetry",
     },

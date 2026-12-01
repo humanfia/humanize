@@ -938,6 +938,23 @@ specifies it for a chat record; `hmz` MUST NOT write it into an epic record.
 
 **6.5.22** An epic record MUST contain no events other than those of Section 6.5.
 
+**6.5.23** `hmz` MUST write the event `artifact` into the record of the flow call that registered
+it each time a flow registers a file as an artifact of the epic, with the keys of the following
+table:
+
+| Key | JSON type | Required | Meaning |
+| --- | --- | --- | --- |
+| `path` | string | yes | the path of the artifact relative to the workspace, with `/` separators |
+| `kind` | string | yes | `image`, `video`, `model` or `other` |
+| `media` | string | yes | the media type of the artifact |
+| `size` | integer | yes | its size in bytes |
+| `sha256` | string | yes | the SHA-256 of its bytes as 64 lowercase hexadecimal digits |
+| `preview` | object | yes | what the artifact can be previewed by, `{}` where nothing can |
+| `flow` | string | yes | the canonical reference of the flow that registered it |
+
+**6.5.24** `hmz` MUST NOT write an `artifact` event for a path that names no regular file under the
+workspace of the epic, or that escapes it.
+
 ### 6.6. Events of a call record
 
 **6.6.1** The first event of a call record MUST be `began`, with the keys of the following table:
@@ -950,8 +967,9 @@ specifies it for a chat record; `hmz` MUST NOT write it into an epic record.
 | `resumable` | boolean | yes | whether the called flow declares that it can be resumed |
 | `under` | string | yes | the file name of the record of the calling flow |
 
-**6.6.2** A call record MUST contain only the events `began`, `opened`, `called`, `returned` and
-`ended`, each but `began` as Section 6.5 specifies it.
+**6.6.2** A call record MUST contain only the events `began`, `opened`, `called`, `returned`,
+`artifact` and `ended`, each but `began` as Section 6.5 specifies it, and `artifact` as Section
+6.5.23 states it.
 
 **6.6.3** The `ended` event of a call record MUST state how the call ended.
 
@@ -1010,6 +1028,7 @@ hold one JSON object per line with the keys of the following table:
 | `<epic>/sessions/<cli>/.kept/<id>/` | a flow storing a session in its state | the harness's | the harness's own layout | the store | never by hmz |
 | `<epic>/traces/<YYYYMMDDTHHMMSSZ>.trace.json` | a program asking for a trace | umask mode | Chrome trace | on request | never by hmz |
 | `<epic>/traces/export.trace.json` | a client exporting the epic | umask mode | Chrome trace | each export, replacing the previous | never by hmz |
+| `<epic>/artifacts/<path>` | an import | umask mode | the artifact's own bytes | the import | never by hmz |
 | `<epic>/manifest.json`, `<epic>/transcript.md` | an import | umask mode | Section 6.10 | the import | never by hmz |
 
 **6.9.1** `<epic>/.held` MUST be an empty file of mode `0600`, on which the process executing the
@@ -1048,6 +1067,10 @@ document it exports of the epic; the daemon MUST NOT write or remove it.
 **6.9.11** `<epic>/manifest.json` and `<epic>/transcript.md` MUST exist only in an epic directory
 that hmz imported, as copies of the members of that name of Section 6.10.
 
+**6.9.12** `<epic>/artifacts/<path>` MUST exist only in an epic directory that hmz imported, and
+MUST hold, under the path the artifact was registered with, the bytes the archive carried for it
+(Section 6.10.5).
+
 ### 6.10. The `.hmzepic` archive
 
 | Path | Created by | Mode | Format | Written when | Removed when |
@@ -1072,10 +1095,12 @@ with mode `0644`, owner and group `0` and empty owner and group names.
 1. `epic.jsonl`, then every call record in ascending order of name;
 2. `resume.jsonl`, `profile.jsonl` and `flow-profile.jsonl`, each where it exists;
 3. `traces/<name>` for each regular file directly in `<epic>/traces/`;
-4. `sessions/<session name>/<path>` for each file of each session, where `<session name>` is the
+4. `artifacts/<path>` for each artifact the run holds, in the order the artifacts were first
+   registered;
+5. `sessions/<session name>/<path>` for each file of each session, where `<session name>` is the
    `name` of its `opened` event and `<path>` is relative to its `where`;
-5. `transcript.md`, only where the exporting program supplies a transcript;
-6. `manifest.json`.
+6. `transcript.md`, only where the exporting program supplies a transcript;
+7. `manifest.json`.
 
 **6.10.6** `hmz` MUST replace in every member each secret it can identify by the string
 `[redacted]`; Section 8.9 of [DAEMON] specifies which strings are secrets.
@@ -1094,6 +1119,7 @@ with mode `0644`, owner and group `0` and empty owner and group names.
 | `agents` | array of objects | yes | with the keys `agent`, `name`, `backend`, `model`, `effort`, `provider` and `runs` (an agent spec) |
 | `envs`, `used` | array of strings | yes | role env specs |
 | `called` | array of objects | yes | one per call record, with the keys `flow`, `task`, `record`, `under`, `began`, `ended` and `how` |
+| `artifacts` | array of objects | yes | one per artifact the archive carries, with the keys `path`, `kind`, `media`, `size`, `sha256`, `preview` (object), `at` and `flow` |
 | `sessions` | array of objects | yes | with the keys `name`, `agent`, `backend`, `provider`, `session`, `flow`, `record`, `at`, `logs` (array of the member paths held for it) and, only where `logs` is empty, `because` (string) |
 | `backends` | object | yes | maps each harness to an object with the keys `command`, `executable`, `version`, `sha256` and, for a harness hmz knows, `logs` (boolean) |
 | `held` | array of strings | yes | every member path, `manifest.json` last |

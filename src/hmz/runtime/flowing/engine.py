@@ -988,6 +988,18 @@ class Call:
             duration=datetime.timedelta(seconds=secs), cost=cost, output_tokens=tokens
         )
 
+    @property
+    def artifacts(self) -> Any:
+        """What this call registers the files it made with, as its flow's `ctx.artifacts`."""
+        from hmz.runtime.artifacts import ArtifactsView, Record
+
+        recorder = self.run.recorder
+        if recorder is None:
+            raise FlowRuntimeError(
+                "this run keeps no record to register an artifact in"
+            )
+        return ArtifactsView(cast("Record", recorder), self.ref)
+
     # --------------------------------------------------------------- what views ask
 
     def check(self) -> None:

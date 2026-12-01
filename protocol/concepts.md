@@ -242,6 +242,9 @@ still in a turn be closed without waiting for the flow to unwind.
 **3.2.8** **Spent** is the cost, output tokens and seconds that the budget of an epic counted when
 the epic ended.
 
+**3.2.9** **Artifact** is a file a flow registers as a result of the epic, recorded in the
+record of the flow call that registered it and carried in an export ([FILES]).
+
 ### 3.3. Endings
 
 **3.3.1** The **ending** of an epic is the state in which it is read back, exactly one of the

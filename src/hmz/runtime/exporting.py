@@ -56,8 +56,11 @@ import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
 from hmz.coganchor import backends
-from hmz.runtime import telemetry
+from hmz.runtime import artifacts, telemetry
 from hmz.runtime.epic import (
     CHATTED,
     JOURNAL,
@@ -211,6 +214,7 @@ def bundle(
                     writing, f"{epic.name}/{name}", source, struck
                 ),
                 lambda name, data: _puts(writing, f"{epic.name}/{name}", data),
+                lambda name, source: _streams(writing, f"{epic.name}/{name}", source),
             )
         beside.replace(landed)
     finally:
@@ -261,7 +265,20 @@ def unpacked(epic: Path, into: Path) -> dict[str, Any]:
         (into / name).parent.mkdir(parents=True, exist_ok=True)
         (into / name).write_bytes(data)
 
-    return cast("dict[str, Any]", json.loads(_writes(epic, ran, None, copies, puts)))
+    def streams(name: str, source: Path) -> bool:
+        to = into / name
+        to.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with source.open("rb") as reading, to.open("wb") as writing:
+                shutil.copyfileobj(reading, writing)
+        except OSError:
+            to.unlink(missing_ok=True)
+            return False
+        return True
+
+    return cast(
+        "dict[str, Any]", json.loads(_writes(epic, ran, None, copies, puts, streams))
+    )
 
 
 def _writes(
@@ -270,6 +287,7 @@ def _writes(
     transcript: str | None,
     copies: Callable[[str, Path, Sequence[str]], bool],
     puts: Callable[[str, bytes], None],
+    streams: Callable[[str, Path], bool],
 ) -> str:
     """Hands over everything a bundle of one run holds, file by file, and its manifest.
 
@@ -280,6 +298,7 @@ def _writes(
       copies: What puts a file of the run's in, by the name it goes under, scrubbed of the
         values given as well as the patterns; it says whether it went in.
       puts: What puts something this made itself in, by name.
+      streams: What puts a file in as it is, its bytes carried rather than read.
 
     Returns:
       The manifest, as it was written.
@@ -295,6 +314,15 @@ def _writes(
     for name, source in _files(epic):
         if copies(name, source, struck):
             held.append(name)
+    for said, source in artifacts.iter_files(epic):
+        under = f"{artifacts.ARTIFACTS}/{said}"
+        went = (
+            copies(under, source, struck)
+            if artifacts.scrubbed(source)
+            else streams(under, source)
+        )
+        if went:
+            held.append(under)
     for one in ran.sessions:
         kept: dict[str, Path] = {}
         for name, source in found[one.name].items():
@@ -311,7 +339,13 @@ def _writes(
     # file whoever opens the bundle reads first.
     said = plain(
         json.dumps(
-            _manifest(epic, ran, _sessions(ran, found), held),
+            _manifest(
+                epic,
+                ran,
+                _sessions(ran, found),
+                held,
+                artifacts.kept(epic).values(),
+            ),
             ensure_ascii=False,
             indent=2,
         ),
@@ -773,6 +807,31 @@ def _copies(
     return True
 
 
+def _streams(writing: tarfile.TarFile, name: str, source: Path) -> bool:
+    """Puts one file in the archive as it is, for one that is not text to scrub.
+
+    Args:
+      writing: The archive.
+      name: What to call it inside it.
+      source: The file to read.
+
+    Returns:
+      Whether it went in: a file that went while it was read is left out, as a text one is.
+    """
+    with tempfile.SpooledTemporaryFile(max_size=_SPOOL) as holder:
+        size = 0
+        try:
+            with source.open("rb") as reading:
+                while chunk := reading.read(1 << 20):
+                    holder.write(chunk)
+                    size += len(chunk)
+        except OSError:
+            return False
+        holder.seek(0)
+        writing.addfile(_about(name, size), holder)
+    return True
+
+
 def _puts(writing: tarfile.TarFile, name: str, said: bytes) -> None:
     """Puts something this made itself in the archive.
 
@@ -959,7 +1018,11 @@ def _nothing(one: Session) -> str:
 
 
 def _manifest(
-    epic: Path, ran: Ran, said: Sequence[dict[str, Any]], held: Sequence[str]
+    epic: Path,
+    ran: Ran,
+    said: Sequence[dict[str, Any]],
+    held: Sequence[str],
+    made: Iterable[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """What this bundle is, for whoever opens it on another machine.
 
@@ -973,6 +1036,7 @@ def _manifest(
       ran: What that run was, already read.
       said: What each of its sessions was, and what of it the bundle holds.
       held: Everything in the archive besides the manifest, by the name it is under.
+      made: What artifacts the run recorded, as it wrote them down.
 
     Returns:
       The manifest, as it is written.
@@ -1023,6 +1087,19 @@ def _manifest(
         "envs": list(ran.envs),
         "used": list(ran.used),
         "called": _called(tree(epic)),
+        "artifacts": [
+            {
+                "path": one.get("path", ""),
+                "kind": one.get("kind", "other"),
+                "media": one.get("media", "application/octet-stream"),
+                "size": one.get("size", 0),
+                "sha256": one.get("sha256", ""),
+                "preview": one.get("preview") or {},
+                "at": one.get("at", ""),
+                "flow": one.get("flow", ""),
+            }
+            for one in made
+        ],
         "sessions": list(said),
         "backends": {name: _cli(name) for name in named},
         "held": [*held, MANIFEST],

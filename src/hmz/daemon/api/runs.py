@@ -811,6 +811,52 @@ def _bundle(call: Call) -> dict[str, Any]:
     }
 
 
+def _artifacts(call: Call) -> dict[str, Any]:
+    from hmz.runtime import artifacts
+
+    found = artifacts.kept(RUNS.named(call.params["name"]).at)
+    return {
+        "artifacts": [
+            {
+                "path": said.get("path", ""),
+                "kind": said.get("kind", "other"),
+                "media": said.get("media", "application/octet-stream"),
+                "size": said.get("size", 0),
+                "sha256": said.get("sha256", ""),
+                "preview": said.get("preview") or {},
+                "at": said.get("at", ""),
+                "flow": said.get("flow", ""),
+            }
+            for said in found.values()
+        ]
+    }
+
+
+def _artifact(call: Call) -> dict[str, Any]:
+    from hmz.runtime import artifacts
+
+    name = str(call.params["name"])
+    said = str(call.params["path"])
+    epic = RUNS.named(name).at
+    source = artifacts.source_of(epic, artifacts.kept(epic).get(said, {"path": said}))
+    if source is None:
+        raise RpcError(Code.NOT_FOUND, f"{name} holds no artifact {said!r}.")
+    held = tempfile.mkdtemp(prefix="hmz-artifact-")
+    at = Path(held) / source.name
+    try:
+        shutil.copyfile(source, at)
+        handle = files.reading(call.peer, at)
+    except Exception:
+        shutil.rmtree(held, ignore_errors=True)
+        raise
+    return {
+        "handle": handle,
+        "filename": source.name,
+        "size": at.stat().st_size,
+        "type": artifacts.typed(said)[1],
+    }
+
+
 def _backup(call: Call) -> dict[str, Any]:
     to: list[Any] | None = call.params.get("to")
     if to is not None and not all(isinstance(one, str) for one in to):
@@ -862,6 +908,8 @@ METHODS: Mapping[str, Handler] = {
     "runs.timeline": _timeline,
     "runs.span": _span,
     "runs.bundle": _bundle,
+    "runs.artifacts": _artifacts,
+    "runs.artifact": _artifact,
     "runs.backup": _backup,
     "runs.import": _import,
     "runs.usage": _usage,

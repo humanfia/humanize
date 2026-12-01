@@ -10,10 +10,12 @@ from __future__ import annotations
 import base64
 import contextlib
 import gzip
+import hashlib
 import io
 import json
 import shutil
 import socket
+import struct
 import tarfile
 from typing import TYPE_CHECKING, Any
 
@@ -285,3 +287,51 @@ def test_a_handle_is_refused_what_it_cannot_carry(client: Peer) -> None:
     assert length.code == -32602
     absent = _refused(client, "runs.bundle", {"name": "no-such-epic"})
     assert (absent.code, absent.message) == (404, "There is no epic no-such-epic.")
+
+
+def test_artifacts_are_listed_and_read_out_of_an_epic(
+    project: Path, client: Peer
+) -> None:
+    """An epic's artifacts are listed with what was recorded, and read out a chunk at a time."""
+    from hmz.runtime import artifacts
+
+    (project / "out").mkdir()
+    picture = project / "out" / "pic.png"
+    picture.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + struct.pack(">I", 13)
+        + b"IHDR"
+        + struct.pack(">II", 6, 4)
+        + b"\x08\x06\x00\x00\x00"
+        + b"\x00" * 8
+    )
+
+    with Epic("ralph", "hello there", project) as epic:
+        epic.write(
+            "artifact",
+            flow="ralph",
+            **artifacts.describe(project, "out/pic.png").said(),
+        )
+        name = epic.path.name
+
+    listed = client.call("runs.artifacts", {"name": name}, timeout=30)
+    (one,) = listed["artifacts"]
+    assert (one["path"], one["kind"], one["media"]) == (
+        "out/pic.png",
+        "image",
+        "image/png",
+    )
+    assert one["size"] == len(picture.read_bytes())
+    assert one["sha256"] == hashlib.sha256(picture.read_bytes()).hexdigest()
+    assert one["preview"] == {"width": 6, "height": 4}
+    assert one["flow"] == "ralph"
+
+    got = client.call(
+        "runs.artifact", {"name": name, "path": "out/pic.png"}, timeout=30
+    )
+    assert (got["filename"], got["type"]) == ("pic.png", "image/png")
+    assert _pulled(client, got["handle"]) == picture.read_bytes()
+    assert client.call("files.close", {"handle": got["handle"]}, timeout=30) == {}
+
+    missing = _refused(client, "runs.artifact", {"name": name, "path": "out/none.png"})
+    assert missing.code == 404

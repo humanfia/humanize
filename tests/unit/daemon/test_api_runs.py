@@ -106,6 +106,8 @@ def test_every_method_of_the_family_is_served() -> None:
             "backup",
             "import",
             "usage",
+            "artifacts",
+            "artifact",
         )
     }
 
