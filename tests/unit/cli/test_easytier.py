@@ -145,6 +145,6 @@ def test_the_shared_nodes_are_listed_as_they_stand(
 
 
 def test_no_text_of_its_help_is_longer_than_thirty_words() -> None:
-    """Section 3.3.2 of cli.md, which Section 3.3.4 holds a declared command to."""
+    """Section 3.4.2 of [HMZ], which Section 3.4.4 holds a declared command to."""
     for text in tree.commands()["easytier"].texts():
         assert len(t(text).split()) <= 30, text

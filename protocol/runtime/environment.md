@@ -227,13 +227,13 @@ system's password database gives.
 
 ### 3.6. The terminal
 
-**3.6.1** `NO_COLOR`, `TERM` and `FORCE_COLOR` MUST decide escapes as Section 4.2 of [CLI] states.
+**3.6.1** `NO_COLOR`, `TERM` and `FORCE_COLOR` MUST decide escapes as Section 3.6 of [HMZ] states.
 
 **3.6.2** `TEXTUAL_THEME` MUST name the theme of the terminal interface, and `NO_COLOR` and
 `COLORFGBG` MUST decide it where `TEXTUAL_THEME` names none, as Section 3.3 of [TUI] states; a name
 the interface does not have MUST be ignored.
 
-**3.6.3** `TMUX`, `TERM_PROGRAM` and `LC_TERMINAL` MUST be read as Section 6.1.5 of [CLI] states.
+**3.6.3** `TMUX`, `TERM_PROGRAM` and `LC_TERMINAL` MUST be read as Section 3.10.5 of [HMZ] states.
 
 **3.6.4** `TMUX`, `STY`, `VTE_VERSION`, `TERM_PROGRAM`, `WT_SESSION` and `TERM` MUST decide the
 sequence that tells the system of a notice as Section 32.4.1 of [TUI] states, a terminal known to
@@ -256,7 +256,7 @@ macOS MUST take `/bin/zsh` where it is unset (Section 14.2 of [PROCESSES]).
 
 **3.7.4** `VISUAL`, else `EDITOR`, else `vi`, MUST be the editor of Section 7.20.6 of [TUI].
 
-**3.7.5** `DISPLAY` and `WAYLAND_DISPLAY` MUST be read as Section 8.2.5 of [CLI] states.
+**3.7.5** `DISPLAY` and `WAYLAND_DISPLAY` MUST be read as Section 3.1.4 of [HMZ-WEB] states.
 
 ### 3.8. Machines, environments and proxies
 
@@ -322,7 +322,7 @@ second column names and as the clause the last column names states:
 | --- | --- | --- | --- |
 | `TMPDIR` | the daemon a client starts | the client's temporary directory | Section 4.1.1 of [PROCESSES] |
 | `PATH` | the daemon `hmz daemon serve` runs, and every program it starts | the login shell's, with the directories of that clause appended | Section 4.1.5 of [PROCESSES] |
-| `TEXTUAL_DISABLE_KITTY_KEY` | the terminal interface's own process | `1` | Section 6.1.5 of [CLI] |
+| `TEXTUAL_DISABLE_KITTY_KEY` | the terminal interface's own process | `1` | Section 3.10.5 of [HMZ] |
 | `HUMANIZE_AICHAN_LINK` | a host of an Ai-chan conversation | not specified by this protocol | 4.3.1 |
 | the account's variables; every other account variable of its kind removed | a harness | the account's | Section 5.6.1 of [CORE] |
 | `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `DSH_HOME`, `GROK_HOME`, `KIMI_CODE_HOME`, `PI_CODING_AGENT_DIR`, `QWEN_HOME`, `XDG_DATA_HOME` | a harness with a virtual config home | `/tmp/hmz-home-<random>` | Section 5.1.3 of [PROCESSES] |
@@ -393,7 +393,9 @@ document on which the security of a user's machine and work depends.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
-- **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](../cli.md).
+- **[HMZ]** "The Humanize Protocol: the program `hmz`", [`../cli/hmz.1.md`](../cli/hmz.1.md).
+- **[HMZ-WEB]** "The Humanize Protocol: the command `hmz web`",
+  [`../cli/hmz-web.1.md`](../cli/hmz-web.1.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](../tui.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](../desktop.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](settings.md).

@@ -73,7 +73,7 @@ The following are out of scope of this document and are specified where cited:
 - The flow API a flow author writes against, and the in-memory drivers of `fakes` ([FLOWS]).
 - The settings files and every other file on disk ([SETTINGS], Section 4, Section 6 and Section 7
   of [FILES]).
-- The `-a`, `-e`, `-f` and `-p` spellings and the `hmz exec` command line ([CLI]).
+- The `-a`, `-e`, `-f` and `-p` spellings and the `hmz exec` command line ([HMZ-EXEC]).
 - What an agent, account, runtime, placement and backup target are and how they behave (Section 4,
   Section 5, Section 6, Section 7 and Section 11 of [CORE]).
 
@@ -96,10 +96,11 @@ returns, accepts, or exposes as an attribute. The stubs declare each returned ty
 **2.4** An agent spec MUST be as Section 4.2.2 of [CORE] defines it: the text an `-a` option takes
 after `<role>=`.
 
-**2.5** **Environment spec**: the text an `-e` option takes after `<role>=`, as [CLI] defines it.
+**2.5** **Environment spec**: the text an `-e` option takes after `<role>=`, as Section 3.5 of
+[HMZ-EXEC] defines it.
 
-**2.6** **Flow name**: the text an `-f` option takes, as [CLI] defines it: a name a flow is offered
-under, a ref, or a path.
+**2.6** **Flow name**: the text an `-f` option takes, as Section 3.3 of [HMZ-EXEC] defines it: a
+name a flow is offered under, a ref, or a path.
 
 **2.7** A place MUST be as Section 4.2.3 of [CORE] defines it.
 
@@ -181,8 +182,8 @@ being reported.
 
 ### 4.4. Reading a command line
 
-**4.4.1** `Hmz.read(argv)` MUST parse `argv` as the arguments of `hmz exec` after `exec`, as [CLI]
-defines them, and return a `Line` (Section 17.1).
+**4.4.1** `Hmz.read(argv)` MUST parse `argv` as the arguments of `hmz exec` after `exec`, as
+[HMZ-EXEC] defines them, and return a `Line` (Section 17.1).
 
 **4.4.2** `Hmz.read(argv)` MUST NOT import any flow.
 
@@ -223,7 +224,7 @@ defaults.
 one; `None` MUST be refused.
 
 **4.5.10** `profile_flow` and `profile_environment` MUST mean what `--profile-flow` and
-`--profile-environment` mean in [CLI].
+`--profile-environment` mean in Section 3.10 of [HMZ-EXEC].
 
 **4.5.11** `resume=False` MUST start the flow from the beginning; `resume=True` MUST pick up the
 newest epic of that flow in this workspace that can be picked up; a path MUST pick up the epic in
@@ -831,7 +832,8 @@ Each type in this section is a returned type, and its fields are those the stubs
 
 ### 17.1. Lines and specs
 
-**17.1.1** Each field of a `Line` MUST be read from the `hmz exec` option of [CLI] that sets it.
+**17.1.1** Each field of a `Line` MUST be read from the `hmz exec` option of [HMZ-EXEC] that sets
+it.
 
 **17.1.2** `str()` of an `AgentSpec` MUST be the text `-a` takes; its `provider` MUST be `""` for
 this machine's own sign-in, and its `effort` `""` for automatic. Its `nous` MUST be the virtual nous
@@ -916,7 +918,8 @@ document on which the security of a user's machine, credentials and work depends
 - **[PEP484]** van Rossum, G., Lehtosalo, J., and Ł. Langa, "Type Hints", PEP 484, September 2014,
   <https://peps.python.org/pep-0484/>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
-- **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](../cli.md).
+- **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
+  [`../cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
 - **[FLOWS]** "The Humanize Protocol: The Flow API", [`flows.md`](flows.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](../runtime/settings.md).
 - **[FILES]** "The Humanize Protocol: Files", [`files.md`](../runtime/files.md).

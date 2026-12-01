@@ -14,7 +14,7 @@ JSON document, or a line a record, for a program. A host one of them started is 
 its turn is done, since nobody is at a prompt to say the next line; the chat is carried on
 by the next `say`.
 
-A signal leaves the chat to its host rather than stopping its turn (Section 15.3 of cli.md).
+A signal leaves the chat to its host rather than stopping its turn (Section 3.3 of [HMZ-CHAT]).
 
 Everything else is one call of `chat.*`, named for it. What the
 daemon takes by workspace and slot -- `stop`, `set`, `move`, `commands` -- takes the chat's
@@ -86,7 +86,7 @@ def _leaving() -> Generator[list[int]]:
 
     Raised from the signal's own frame, which is this thread waiting on the turn or a call:
     there is nothing to unwind but this process's session, which closing lets go of, and the
-    chat goes on without it (Section 15.3.3 of cli.md).
+    chat goes on without it (Section 3.3.3 of [HMZ-CHAT]).
 
     Yields:
       Where the signal that ended it is written, once one has.

@@ -1,11 +1,11 @@
-"""``hmz daemon`` -- this machine's daemon: run, reached, installed (cli.md, 13).
+"""``hmz daemon`` -- this machine's daemon: run, reached, installed ([HMZ-DAEMON]).
 
 - `serve [--listen <spec>]...`: runs the daemon in the foreground, until interrupted.
 - `connect --stdio`: carries this process's standard streams to the daemon's socket, which is
   what a `stdio:` route runs on the far machine.
 - `install` and `uninstall`: the launchd agent or systemd user unit that keeps it running.
 
-Pairing a device and listing the paired ones are `hmz devices` (cli.md, 17).
+Pairing a device and listing the paired ones are `hmz devices` ([HMZ-DEVICES]).
 """
 
 from __future__ import annotations
@@ -43,10 +43,13 @@ def _parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(
         prog="hmz daemon",
+        allow_abbrev=False,
         description="Run, reach and install this machine's daemon.",
     )
     doing = parser.add_subparsers(dest="doing", metavar="COMMAND", required=True)
-    serve = doing.add_parser("serve", help="run the daemon in the foreground")
+    serve = doing.add_parser(
+        "serve", help="run the daemon in the foreground", allow_abbrev=False
+    )
     serve.add_argument(
         "--listen",
         type=_listener,
@@ -56,11 +59,15 @@ def _parser() -> argparse.ArgumentParser:
         help="a listener to open beside the socket; any number of times",
     )
     connect = doing.add_parser(
-        "connect", help="carry standard input and output to the daemon's socket"
+        "connect",
+        help="carry standard input and output to the daemon's socket",
+        allow_abbrev=False,
     )
     connect.add_argument("--stdio", action="store_true", required=True)
-    doing.add_parser("install", help="run the daemon as a service at login")
-    doing.add_parser("uninstall", help="remove that service")
+    doing.add_parser(
+        "install", help="run the daemon as a service at login", allow_abbrev=False
+    )
+    doing.add_parser("uninstall", help="remove that service", allow_abbrev=False)
     return parser
 
 

@@ -49,7 +49,7 @@ Where a clause of this document says `protocol`, it means a class that the stubs
 The following are out of scope of this document and are specified where cited:
 
 - The `hmz exec` command line, including the `-a`, `-e` and `-p` grammars, `--resume` and exit
-  statuses: [CLI].
+  statuses: [HMZ-EXEC].
 - The `hmz.sdk` package, including the in-memory fakes for testing a flow: [SDK].
 - The layout and format of files hmz writes, including the progress record of a resumable epic, kept
   conversations, flowverse clones and installed flows: Section 4, Section 6 and Section 7 of
@@ -383,10 +383,9 @@ takes a turn MUST be written as the kept conversation it carries on, without cop
 ### 5.4. Resumption
 
 **5.4.1** An epic MUST be resumable exactly where its top call is of a resumable flow. How a user
-asks for a resume, and which epic is picked up, is specified in [CLI] and Section 3 of [CORE].
-
-**5.4.2** A resumed epic MUST be a new epic. The top call of a resumed epic MUST be a resumed call
-of the earlier epic's top call, unconditionally.
+asks for a resume, and which epic is picked up, is specified in Section 3.9 of [HMZ-EXEC] and
+Section 3 of [CORE]. **5.4.2** A resumed epic MUST be a new epic. The top call of a resumed epic
+MUST be a resumed call of the earlier epic's top call, unconditionally.
 
 **5.4.3** A nested call made under a resumed call MUST be a resumed call of the earlier epic's
 nested call that has the same caller, the same callee ref, the same task, the same agents, the same
@@ -498,7 +497,7 @@ The columns are, in order, `GoalCommandAgentMixin`, `LoopCommandAgentMixin`, `St
 
 **6.4.4** A role typed as a harness protocol asks for that harness and every mixin marked for it.
 Where such a role is given an agent of another harness, hmz MUST refuse: before an epic starts as
-specified in [CLI], and in a nested call with `HarnessMismatch`.
+specified in Section 3.7 of [HMZ-EXEC], and in a nested call with `HarnessMismatch`.
 
 **6.4.5** A role typed as `Agent` with mixins MAY be filled by any harness that serves every mixin
 it declares.
@@ -1265,8 +1264,8 @@ agree on. `Budget.graces` MUST be whether each limit is graceful, as a `Graceful
 turns each counting. `Usage.cost` MUST be in US dollars. `Usage.output_tokens` MUST be the tokens
 agents wrote.
 
-**12.1.6** hmz MUST require a budget for the top call of every epic, given as specified in
-[CLI].
+**12.1.6** hmz MUST require a budget for the top call of every epic, given as specified in Section
+3.6 of [HMZ-EXEC].
 
 **12.1.7** `Graceful`, `Budget` and `Usage` MUST be frozen: setting a field of an instance MUST
 raise `pydantic.ValidationError`. Their validation MUST refuse a key the model does not declare.
@@ -1465,7 +1464,8 @@ its own class.
 
 **13.5.3** When an epic is stopped, hmz MUST cancel the flow at its current `await`, MUST close
 every session, and MUST remove every temporary copy and scratch directory except as Section 5.4.6
-specifies. How an epic is stopped is specified in [CLI] and Section 3 of [CORE].
+specifies. How an epic is stopped is specified in Section 3.13 of [HMZ-EXEC] and Section 3 of
+[CORE].
 
 ## 14. Flow sources
 
@@ -1542,7 +1542,7 @@ MUST NOT execute any of it.
 the same flowverse lists it among its `dependencies`.
 
 **14.4.7** The `official`, `local` and `user` flowverses MUST NOT be removable. How flowverses are
-added, fetched and removed by a user is specified in [CLI] and [SDK].
+added, fetched and removed by a user is specified in [HMZ-FLOWVERSES] and [SDK].
 
 ## 15. Exceptions
 
@@ -1762,7 +1762,10 @@ document on which the security of a user's machine, credentials and work depends
   <https://vega.github.io/vega-lite/docs/spec.html>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
   [`core.md`](../core.md).
-- **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](../cli.md).
+- **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
+  [`../cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
+- **[HMZ-FLOWVERSES]** "The Humanize Protocol: the command `hmz flowverses`",
+  [`../cli/hmz-flowverses.1.md`](../cli/hmz-flowverses.1.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](../web.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](../tui.md).
 - **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](../runtime/files.md).

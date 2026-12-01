@@ -67,7 +67,7 @@ The following are out of scope of this document and are specified where cited:
 - The files and directories they read and write (Section 4 to Section 9 of [FILES]).
 - What each harness does with a turn, its effort ladder and its accounts (Section 4 and Section 5
   of [CORE]).
-- The command lines a user types (Section 3 to Section 28 of [CLI]).
+- The command lines a user types ([HMZ] and the page of each command).
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
@@ -233,7 +233,8 @@ hmz-daemon.service`, remove the file and run `systemctl --user daemon-reload`. `
 the `XDG_CONFIG_HOME` that `systemctl --user show-environment` prints where it is an absolute path,
 and `~/.config` otherwise or where that command fails.
 
-**4.4.3** On any other system both commands MUST start nothing and fail (Section 13.3.5 of [CLI]).
+**4.4.3** On any other system both commands MUST start nothing and fail (Section 3.3.2 of
+[HMZ-DAEMON]).
 
 ### 4.5. The browser
 
@@ -618,9 +619,9 @@ route.
 
 ## 13. Installers
 
-**13.1** `hmz update` MUST run, letting it write to its own standard streams, exactly one of `uv tool
-upgrade hmz`, `pipx upgrade hmz`, `<python> -m pip install --upgrade hmz[<extras>]` and `uv pip
-install --python <python> --upgrade hmz[<extras>]`, as Section 9.2 of [CLI] chooses.
+**13.1** `hmz update` MUST run, letting it write to its own standard streams, exactly one of
+`uv tool upgrade hmz`, `pipx upgrade hmz`, `<python> -m pip install --upgrade hmz[<extras>]` and
+`uv pip install --python <python> --upgrade hmz[<extras>]`, as Section 3.1 of [HMZ-UPDATE] chooses.
 
 ## 14. The Desktop Application
 
@@ -685,7 +686,11 @@ document on which the security of a user's machine and work depends.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
-- **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](../cli.md).
+- **[HMZ]** "The Humanize Protocol: the program `hmz`", [`../cli/hmz.1.md`](../cli/hmz.1.md).
+- **[HMZ-DAEMON]** "The Humanize Protocol: the command `hmz daemon`",
+  [`../cli/hmz-daemon.1.md`](../cli/hmz-daemon.1.md).
+- **[HMZ-UPDATE]** "The Humanize Protocol: the command `hmz update`",
+  [`../cli/hmz-update.1.md`](../cli/hmz-update.1.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](../desktop.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](settings.md).
 - **[FILES]** "The Humanize Protocol: Files", [`files.md`](files.md).

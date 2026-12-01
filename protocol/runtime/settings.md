@@ -107,9 +107,9 @@ path stands for any key of that table.
 **2.7** A concrete nous MUST be written as Section 4.2.3 of [CORE] defines it.
 
 **2.8** An agent spec MUST be written as Section 4.2.2 of [CORE] defines it, which is the text of an
-`-a` item after `<role>=` (Section 7.4 of [CLI]).
+`-a` item after `<role>=` (Section 3.4 of [HMZ-EXEC]).
 
-**2.9** An **env spec** is the text of an `-e` item after `<role>=` (Section 7.5 of [CLI]).
+**2.9** An **env spec** is the text of an `-e` item after `<role>=` (Section 3.5 of [HMZ-EXEC]).
 
 **2.10** A **runtime reference** is the text `<backend>:<name>`, `<backend>` being one of `ssh`,
 `docker`, `swarm`, `apple-container` and `slurm`, and `<name>` a runtime name of Section 9.1.
@@ -295,8 +295,8 @@ Section 5.6.2 states, and the next write of `easytier` that entry.
 **5.7.1** `spelling` (`/properties/spelling`) says how env specs in the file are written.
 
 **5.7.2** Where `spelling` is absent and the file holds an env spec in a spelling that Section
-7.5.13 of [CLI] refuses, hmz MUST, on first reading the file, rewrite in one write every such env
-spec of every flow entry as Section 5.7.3 specifies, setting `spelling` to `2`.
+3.5.13 of [HMZ-EXEC] refuses, hmz MUST, on first reading the file, rewrite in one write every such
+env spec of every flow entry as Section 5.7.3 specifies, setting `spelling` to `2`.
 
 **5.7.3** The rewriting of Section 5.7.2 MUST turn `local@/<dir>` into `local/<dir>`;
 `ssh@<name>/<dir>`, where no ssh runtime is written as `<name>`, into `ssh@[<name>]/<dir>`; and
@@ -402,8 +402,8 @@ link resolved.
 **6.1.4** The web interface MUST write an empty workspace entry for a workspace a user opens by its
 path, and every workspace with an entry MUST be offered by the web interface (Section 3 of [WEB]).
 
-**6.1.5** `workspaces.<path>.flow` MUST name, as Section 7.3 of [CLI] names a flow, the flow last
-set up in that workspace.
+**6.1.5** `workspaces.<path>.flow` MUST name, as Section 3.3 of [HMZ-EXEC] names a flow, the flow
+last set up in that workspace.
 
 **6.1.6** The terminal interface MUST open on a new chat whatever `flow` says (Section 3 of [TUI]);
 an absent `flow` MUST mean that no flow has been set up in that workspace.
@@ -477,7 +477,7 @@ MUST remove that key.
 epic they start.
 
 **6.4.2** `hmz exec` and the software development kit MUST NOT read `workspaces`; `hmz chat` MUST
-read only `chat.agent` of it, and only where it is given no agent ([CLI]).
+read only `chat.agent` of it, and only where it is given no agent (Section 3.2.2 of [HMZ-CHAT]).
 
 **6.4.3** The terminal interface MUST use a flow entry to start the flow without asking only where
 its agent roles equal the flow's declared agent roles, every required env role has an env spec, its
@@ -658,7 +658,7 @@ agent spec or a concrete nous, in `workspaces.<path>.flows.<flow>.agents`,
 `workspaces.<path>.chat.agent`, `ai_chan` and `nous`.
 
 **11.3** A reference to an account that does not exist MUST be refused when an epic is started with
-it (Section 7.7.7 of [CLI]), and MUST NOT make the settings file unreadable.
+it (Section 3.7.7 of [HMZ-EXEC]), and MUST NOT make the settings file unreadable.
 
 ## 12. Writers
 
@@ -667,7 +667,7 @@ a key the table does not name hmz MUST NOT write:
 
 | Key path | Written when |
 | --- | --- |
-| `enable_sentry` | the user answers whether hmz sends error reports (Section 12 of [CORE]), on the settings of the terminal interface, of the page or of `hmz settings` ([CLI]) |
+| `enable_sentry` | the user answers whether hmz sends error reports (Section 12 of [CORE]), on the settings of the terminal interface, of the page or of `hmz settings` ([HMZ-SETTINGS]) |
 | `details` | the user sets it on the settings of the terminal interface, of the page or of `hmz settings` |
 | `ai_chan` | an Ai-chan conversation is made (Section 5.3.2) |
 | `every_epic` | the user switches the list of epics of the terminal interface between this workspace and this machine |
@@ -750,7 +750,12 @@ document on which the security of a user's machine and work depends.
   for Describing JSON Documents", draft-bhutton-json-schema-01, June 2022,
   <https://json-schema.org/draft/2020-12>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
-- **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](../cli.md).
+- **[HMZ-CHAT]** "The Humanize Protocol: the command `hmz chat`",
+  [`../cli/hmz-chat.1.md`](../cli/hmz-chat.1.md).
+- **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
+  [`../cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
+- **[HMZ-SETTINGS]** "The Humanize Protocol: the command `hmz settings`",
+  [`../cli/hmz-settings.1.md`](../cli/hmz-settings.1.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](../tui.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](../web.md).
 - **[FILES]** "The Humanize Protocol: Files", [`files.md`](files.md).

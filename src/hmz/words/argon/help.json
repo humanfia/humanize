@@ -306,11 +306,6 @@
    "text": "what each exit code of the command means, by code"
   },
   {
-   "wants": "field `commands[].daemon_methods`: the daemon methods the command calls",
-   "where": "description of one field of a JSON document, in --help, lower case start, no full stop",
-   "text": "the daemon methods the command calls"
-  },
-  {
    "wants": "field `commands[].see_also`: other commands worth reading beside it",
    "where": "description of one field of a JSON document, in --help, lower case start, no full stop",
    "text": "other commands worth reading beside it"

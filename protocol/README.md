@@ -20,7 +20,7 @@ free in everything the protocol does not state.
 | Tag | Document | Subject |
 | --- | --- | --- |
 | [CORE] | [`core.md`](core.md) | Conventions, shared terms, and the behaviour common to every interface |
-| [CLI] | [`cli.md`](cli.md) | Every `hmz` command, its options, output and exit statuses |
+| [HMZ], [HMZ-<COMMAND>] | [`cli/hmz.1.md`](cli/hmz.1.md), [`cli/hmz-<command>.1.md`](cli/) | One man page per command, in the section order of man-pages(7) |
 | [TUI] | [`tui.md`](tui.md) | The terminal interface |
 | [WEB] | [`web.md`](web.md) | The web page and the server `hmz web` |
 | [DESKTOP] | [`desktop.md`](desktop.md) | The desktop application for macOS and Windows |

@@ -204,7 +204,6 @@ print([one.name for one in hmz.nous.all()])
 | `hmz.settings` | Access workspace and global settings. `hmz.workspace` holds the project directory. |
 | `hmz.backends()` | List supported coding agents. `hmz.installed()` lists installed ones with models, `hmz.installable()` lists those missing an extra, and `hmz.adding(backend)` returns the install command. `hmz.serves(backend, role)` checks role compatibility, and `hmz.ready_to_open(backend)` checks whether it can be picked as the default agent without setup. |
 | `hmz.reports()` | Starts error reporting if consented, and returns whether reporting is active. |
-| `hmz.carried(pages)` | Returns the daemon calls that copy this machine's settings pages to another daemon. |
 
 See [Publish and version a flow](/builder/publishing), [Accounts](/user/accounts), and [Nous](/user/nous) for details.
 

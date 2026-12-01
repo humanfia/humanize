@@ -4,7 +4,7 @@ A command is a :class:`Command` in a module of `hmz.cli.commands`, found there b
 is written in it is everything anybody is told about it: the line it parses, its `--help`, the
 fields of its `--json`, the entry `hmz help --json` gives an agent, and the skill `hmz skills
 add` installs are all read off the one declaration, so that none of them can say something the
-others do not (Section 3 of cli.md).
+others do not (Section 3.9.4 of [HMZ]).
 
 Every command here is a client of a daemon (:class:`hmz.sdk.client.Client`) and takes the
 same three options: `--json` for one JSON document instead of text, `--daemon` for a daemon
@@ -510,7 +510,7 @@ class Page:
 
     Every help of `hmz` is set by one of these, so that they read as one: text is wrapped to
     the terminal, or to eighty columns where none is reading; the right of two columns wraps
-    under itself; and a heading is bold where escapes may be written (Section 4.2 of cli.md)
+    under itself; and a heading is bold where escapes may be written (Section 3.6 of [HMZ])
     and `--no-color` was not given. A line to type is never wrapped: it is there to be copied.
     """
 
@@ -662,8 +662,6 @@ def helps(
         t("Exit codes"),
         page.listed([(str(one.code), t(one.says)) for one in _statuses(command)]),
     )
-    if command.methods:
-        page.section(t("Daemon calls"), page.wrapped(", ".join(command.methods), 2))
     page.section(t("See also"), [f"  hmz {one} --help" for one in command.see])
     return page.text()
 
@@ -707,7 +705,6 @@ def described(path: Sequence[str], command: Command) -> dict[str, Any]:
         for one in command.output
     ]
     said["exit_status"] = {str(one.code): t(one.says) for one in _statuses(command)}
-    said["daemon_methods"] = list(command.methods)
     said["see_also"] = [f"hmz {one}" for one in command.see]
     return said
 

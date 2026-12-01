@@ -118,7 +118,7 @@ def listening(*, port: int = 0, origin: str = "") -> Generator[Site]:
 
 
 def _reaches() -> None:
-    """Reaches this machine's daemon, starting it where none runs (Section 8.2.3 of cli.md).
+    """Reaches this machine's daemon, starting it where none runs (Section 3.1.3 of [HMZ-WEB]).
 
     Raises:
       hmz.daemon.Older: If it is one of an older Humanize.
@@ -185,7 +185,7 @@ def serve(
         try:
             site = Site(kept_port(), origin)
         except OSError:
-            # The port kept is taken now: any free one (Section 8.1.2 of cli.md).
+            # The port kept is taken now: any free one (Section 4.2.2 of [HMZ-WEB]).
             site = Site(0, origin)
     else:
         site = Site(port, origin)

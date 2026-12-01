@@ -123,7 +123,8 @@ no **agent** itself.
 
 This document does not define the following, each of which the document cited defines:
 
-- The command line that opens the interface and where its epics are held: Section 6 of [CLI].
+- The command line that opens the interface and where its epics are held: Section 3.10 and Section
+  3.11 of [HMZ].
 - What each setting means and where it is stored: [SETTINGS].
 - A chat's behaviour common to every frontend, its native input included: Section 8 of [CORE].
 - Side questions' behaviour common to every frontend: Section 9 of [CORE].
@@ -2740,7 +2741,7 @@ in this document that bear on security.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](core.md).
-- **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](cli.md).
+- **[HMZ]** "The Humanize Protocol: the program `hmz`", [`cli/hmz.1.md`](cli/hmz.1.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).

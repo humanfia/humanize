@@ -73,7 +73,6 @@ class Hmz:
 | `adding(backend)` | `str` | What is missing for an optional backend and the command to add it. |
 | `serves(backend, role)` | `bool` | Whether a backend can fill an agent role in a flow declaration. `role=None` checks a flowless agent. |
 | `ready_to_open(backend)` | `bool` | Whether an installed backend can be auto-selected here. |
-| `carried(pages)` | list of `(method, params)` | Daemon calls that copy this machine's settings to another daemon. `pages` are among `general`, `nous`, `runtimes`, `backup`. |
 | `reports()` | `bool` | Starts error reporting if previously enabled. Returns whether reporting is active. Never prompts. |
 
 ### Hmz.run {#hmz-run}

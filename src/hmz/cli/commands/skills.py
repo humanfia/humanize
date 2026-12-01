@@ -22,7 +22,7 @@ from hmz.cli.tree import YES, Arg, Command, Example, Field, asks, table
 from hmz.words import t
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
 
     from hmz.cli.tree import Call
 
@@ -96,15 +96,29 @@ def _listed(said: dict[str, Any], depth: int = 0, *, deep: bool = True) -> list[
     return lines
 
 
+def _declared(
+    path: tuple[str, ...], commands: Iterable[Command]
+) -> Iterator[tuple[str, tuple[str, ...]]]:
+    """Every command under these, by the line it is run with, with the methods it calls."""
+    for command in commands:
+        at = (*path, command.name)
+        if command.passes is None:
+            yield " ".join(at), command.methods
+        yield from _declared(at, command.commands)
+
+
 def _sequences(held: Sequence[dict[str, Any]]) -> list[str]:
     """The common jobs there is a command for every step of, each as numbered lines."""
     leaves = [leaf for said in held for leaf in _leaves(said)]
+    calls_of = dict(_declared(("hmz",), tree.commands().values()))
 
     def calling(methods: tuple[str, ...]) -> dict[str, Any] | None:
         for method in methods:
-            calls = [one for one in leaves if method in one.get("daemon_methods", ())]
+            calls = [
+                one for one in leaves if method in calls_of.get(one["command"], ())
+            ]
             # The command that is for a method before one that happens to call it too.
-            calls.sort(key=lambda one: one["daemon_methods"][0] != method)
+            calls.sort(key=lambda one: calls_of[one["command"]][0] != method)
             if calls:
                 return calls[0]
         return None

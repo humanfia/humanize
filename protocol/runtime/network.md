@@ -163,7 +163,7 @@ as present on the strength of the socket file alone.
 ### 3.4. The daemon's listeners
 
 **3.4.1** The daemon MUST open a listener for each listener spec of the setting `listen` (Section
-5.8 of [SETTINGS]) and each `--listen` of `hmz daemon serve` (Section 13 of [CLI]), and no other
+5.8 of [SETTINGS]) and each `--listen` of `hmz daemon serve` ([HMZ-DAEMON]), and no other
 beside its socket and the sockets of Section 3.9.2. With neither, the daemon MUST listen on its
 socket alone.
 
@@ -229,7 +229,7 @@ route MUST stop the one started for it.
 ### 3.6. `hmz web`
 
 **3.6.1** `hmz web` MUST listen on `127.0.0.1` and, where the machine has IPv6, on `::1`, on one
-port, and on no other address (Section 8 of [CLI]).
+port, and on no other address ([HMZ-WEB]).
 
 **3.6.2** The port MUST be `--port`, else the port `<state>/web-port` keeps (Section 4.15 of
 [FILES]), else any port free on both addresses; where the port kept cannot be listened on, any free
@@ -252,7 +252,7 @@ close a WebSocket of `/rpc` or `/dial` for being quiet.
 ### 3.7. `hmz relay serve`
 
 **3.7.1** `hmz relay serve` MUST listen on the host and port `--listen` names, `127.0.0.1:8765`
-where it names none, and MUST accept a WebSocket upgrade on any path (Section 14 of [CLI]).
+where it names none, and MUST accept a WebSocket upgrade on any path ([HMZ-RELAY]).
 
 **3.7.2** The relay MUST serve plain WebSockets without TLS; a user who wants `wss:` MUST put a TLS
 terminator of their own in front of it.
@@ -393,7 +393,7 @@ such request; set to a URL it MUST replace the destination, and set to a path it
 that file and connect to nothing.
 
 **4.3.4** `hmz update` MUST ask the release source whatever the kept release, and MUST then run the
-installer that installed hmz (Section 9 of [CLI]), which connects to its package index as that
+installer that installed hmz ([HMZ-UPDATE]), which connects to its package index as that
 installer does.
 
 ### 4.4. Flowverses and flows
@@ -766,7 +766,14 @@ document on which the security of a user's machine and work depends.
 - **[RFC8831]** Jesup, R., Loreto, S., and M. Tüxen, "WebRTC Data Channels", RFC 8831, January
   2021, <https://www.rfc-editor.org/info/rfc8831>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
-- **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](../cli.md).
+- **[HMZ-DAEMON]** "The Humanize Protocol: the command `hmz daemon`",
+  [`../cli/hmz-daemon.1.md`](../cli/hmz-daemon.1.md).
+- **[HMZ-RELAY]** "The Humanize Protocol: the command `hmz relay`",
+  [`../cli/hmz-relay.1.md`](../cli/hmz-relay.1.md).
+- **[HMZ-UPDATE]** "The Humanize Protocol: the command `hmz update`",
+  [`../cli/hmz-update.1.md`](../cli/hmz-update.1.md).
+- **[HMZ-WEB]** "The Humanize Protocol: the command `hmz web`",
+  [`../cli/hmz-web.1.md`](../cli/hmz-web.1.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](../web.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](../desktop.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](settings.md).

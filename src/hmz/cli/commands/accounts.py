@@ -3,7 +3,7 @@
 What an account holds is a credential, so nothing here prints one and nothing here takes one
 where it would be kept: an answer that is a credential is read from this process's
 environment or from standard input, never from the command line, which a shell writes down
-and every process of the machine can read (Section 4.3 of cli.md).
+and every process of the machine can read (Section 3.7 of [HMZ]).
 """
 
 from __future__ import annotations

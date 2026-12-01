@@ -219,6 +219,6 @@ def test_a_code_refused_or_carried_nowhere_is_said_so(
 
 
 def test_no_text_of_its_help_is_longer_than_thirty_words() -> None:
-    """Section 3.3.2 of cli.md, which Section 3.3.4 holds a declared command to."""
+    """Section 3.4.2 of [HMZ], which Section 3.4.4 holds a declared command to."""
     for text in tree.commands()["daemons"].texts():
         assert len(t(text).split()) <= 30, text

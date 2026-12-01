@@ -188,16 +188,16 @@ start, that continues the number of the section or subsection it stands in.
 **2.2.2** A paragraph is cited as a section is: `Section 4.6.2.1` names the first paragraph of
 Section 4.6.2.
 
-**2.2.3** A citation without a document tag names a section or paragraph of the document it
-appears in; a citation of another document of the protocol gives that document's tag, as
-`Section 7.4 of [CLI]`.
+**2.2.3** A citation without a document tag names a section or paragraph of the document it appears
+in; a citation of another document of the protocol gives that document's tag, as
+`Section 3.4 of [HMZ-EXEC]`.
 
 **2.2.4** The documents of the protocol and their tags are:
 
 | Tag | Document | Subject |
 | --- | --- | --- |
 | [CORE] | [`core.md`](core.md) | Conventions, shared terms, and the behaviour common to every interface |
-| [CLI] | [`cli.md`](cli.md) | Every `hmz` command, its options, output and exit statuses |
+| [HMZ], [HMZ-<COMMAND>] | [`cli/hmz.1.md`](cli/hmz.1.md), [`cli/hmz-<command>.1.md`](cli/) | One man page per command, in the section order of man-pages(7) |
 | [TUI] | [`tui.md`](tui.md) | The terminal interface |
 | [WEB] | [`web.md`](web.md) | The web page and the server `hmz web` |
 | [DESKTOP] | [`desktop.md`](desktop.md) | The desktop application for macOS and Windows |
@@ -364,7 +364,7 @@ many epics execute at once in one workspace.
 Out of scope:
 
 - The grammar of flow references, of agent and environment specifications and of the budget flags
-  ([CLI], [FLOWS]).
+  ([HMZ-EXEC], [FLOWS]).
 - The layout and record format of an epic directory (Section 6 of [FILES]).
 - The settings file in which remembered setup is kept ([SETTINGS]).
 - Where an agent's harness and an environment are placed, and fallback between runtimes (Section 6,
@@ -418,7 +418,7 @@ Section 8 states.
 #### 3.3.1. Starting
 
 **3.3.1.1** hmz MUST start an epic only when a user or a program asks for one through `hmz exec`
-([CLI]), a frontend ([TUI], Section 3 of [WEB]) or the SDK ([SDK]).
+([HMZ-EXEC]), a frontend ([TUI], Section 3 of [WEB]) or the SDK ([SDK]).
 
 **3.3.1.2** hmz MUST refuse to start an epic whose flow cannot be found or loaded (Section 3.3.2).
 
@@ -742,7 +742,7 @@ Out of scope:
 - What an env is and how it is opened: Section 7.
 - The flow-facing API through which a flow declares roles, permissions, hooks, tools and budgets:
   [FLOWS].
-- The `-a` command-line option and exit statuses: [CLI].
+- The `-a` command-line option and exit statuses: [HMZ-EXEC].
 - The `nous` and `clis` keys of `settings.toml`: Sections 7 and 8 of [SETTINGS].
 - Where an epic keeps the sessions of its agents: Section 3.
 - How usage and cost are displayed while an epic runs: Section 10.
@@ -753,7 +753,7 @@ Out of scope:
 4.3.1.
 
 **4.2.2** **Agent spec**: the text that names an agent, a concrete nous or the name of a virtual
-nous, read as Section 7.4 of [CLI] states.
+nous, read as Section 3.4 of [HMZ-EXEC] states.
 
 **4.2.3** **Concrete nous**: the text `<harness>[@<account>]/<model>[:<effort>]`, identifying a
 harness kind, an account, a model and an effort.
@@ -907,7 +907,7 @@ that the harness filling it does not serve.
 
 #### 4.4.1. Agent specs
 
-**4.4.1.1** hmz MUST read an agent spec, and an `-a` item, as Section 7.4 of [CLI] states.
+**4.4.1.1** hmz MUST read an agent spec, and an `-a` item, as Section 3.4 of [HMZ-EXEC] states.
 
 **4.4.1.2** An absent `<account>` MUST mean the harness machine's own sign-in of that harness, as
 Section 5 defines it.
@@ -919,7 +919,7 @@ effort is said to the harness.
 states.
 
 **4.4.1.5** An effort not on the harness's ladder for that model MUST be refused before the epic
-starts where the agent spec is given to start the epic (Section 7.7 of [CLI] for `-a`), and
+starts where the agent spec is given to start the epic (Section 3.7 of [HMZ-EXEC] for `-a`), and
 otherwise before the agent's first turn with `HarnessUnrecoverable` naming the agent spec and the
 reason.
 
@@ -2373,7 +2373,7 @@ Out of scope:
 - The files hmz writes on a target machine and under the **home**: Section 9 of [FILES], Section 4
   of [FILES].
 - How a flow declares envs and opens sessions: [FLOWS].
-- The `-e` command-line grammar: [CLI].
+- The `-e` command-line grammar: [HMZ-EXEC].
 
 ### 6.2. Terminology
 
@@ -2884,7 +2884,7 @@ Out of scope:
 - Where the **harness** of a session working in an env runs, mirrors, and target spellings: Section
   6.
 - The settings keys under which runtimes are saved, and their types: Section 4 of [SETTINGS].
-- The `-e` command-line grammar and its parse errors: [CLI].
+- The `-e` command-line grammar and its parse errors: [HMZ-EXEC].
 - The env protocol and mixins a flow writes against: [FLOWS].
 - The files hmz writes under the **home** and on a target machine: Section 4 of [FILES], Section 9
   of [FILES].
@@ -3568,8 +3568,8 @@ options it offers, and the user's next message MUST answer it; no outworlder tak
 
 **8.4.7** An empty next message MUST end the chat.
 
-**8.4.8** Where nobody is at a prompt to say the next message ([CLI]), the chat MUST take its first
-turn and then end, the next message being empty.
+**8.4.8** Where nobody is at a prompt to say the next message ([HMZ-CHAT]), the chat MUST take its
+first turn and then end, the next message being empty.
 
 **8.4.9** Where the first turn of a chat that is not carried on fails, the chat MUST end failed with
 what the harness said.
@@ -3648,7 +3648,7 @@ saying that the chat cannot be continued here.
 
 **8.7.8** A chat MUST NOT be carried on by resuming the workspace's last epic; it MUST be carried on
 only from a list of chats, by `/resume` in a chat (Section 8.9.8), by its name (`hmz chat say` in
-[CLI]) or by saying something in it.
+[HMZ-CHAT]) or by saying something in it.
 
 **8.7.9** A chat that is carried on MUST record that it was opened again, once something is said
 in it (Section 8.7.4), MUST read back as going
@@ -4154,7 +4154,7 @@ workspace MUST continue to be counted until it ends, against its own agents only
 reports anything.
 
 **10.3.2.11** hmz MUST report the figures of a turn when that turn ends, in the epic's records, so
-that `hmz exec` prints and `hmz exec --json` emits them per turn ([CLI]).
+that `hmz exec` prints and `hmz exec --json` emits them per turn ([HMZ-EXEC]).
 
 #### 10.3.3. Price list
 
@@ -4425,7 +4425,7 @@ downloaded epic as an epic of this machine.
 Out of scope:
 
 - The command-line syntax of `hmz backup`, `hmz exec --backup` and their exit statuses beyond what
-  is stated here ([CLI]).
+  is stated here ([HMZ-BACKUP], [HMZ-EXEC]).
 - The settings keys under which backup targets are kept (Section 10 of [SETTINGS]).
 - The layout of an epic directory and of the git clones hmz keeps (Section 6 of [FILES], Section 7
   of [FILES]).
@@ -4522,14 +4522,14 @@ with no target to go to.
 wait, MUST state for each target whether it succeeded, naming the target and when it was uploaded
 where it succeeded and the error where it failed, and MUST exit 0 where every target succeeded and
 1 where any failed, and for an epic or a target that does not exist or where there is no target,
-which the daemon refuses (Section 10.2 of [CLI]).
+which the daemon refuses (Section 3.1 of [HMZ-BACKUP]).
 
 **11.3.4.4** A frontend offering a backup by hand MUST return at once, and MUST then show how the
 backup went as the epic records it.
 
 **11.3.4.5** While `hmz backup` waits on a target -- backing up to it, listing it, or downloading
 from it -- it MUST write nothing: what it states is stated once the daemon has answered, as a
-declared command states it (Section 16 of [CLI]).
+declared command states it (Section 3.9 of [HMZ]).
 
 #### 11.3.5. Content and delivery
 
@@ -4583,7 +4583,7 @@ had not ended when backed up) and the commit its manifest states (Section 11.4.2
 **11.3.6.3** `hmz backup list --target <target>` MUST state each epic the target named holds on one
 line: its epic key, which names its machine, its workspace and its epic name, then its ending
 (`unfinished` where none), its flow, whether this machine holds it and its task. Without `--target`
-it MUST state the backup targets instead (Section 10.3 of [CLI]).
+it MUST state the backup targets instead (Section 3.2 of [HMZ-BACKUP]).
 
 **11.3.6.4** Downloading an epic MUST import it exactly as importing a bundle does (Section 11.4.5),
 with the same refusals, an epic this machine backed up and still holds counting as an epic already
@@ -4900,7 +4900,7 @@ Out of scope:
 - Updating installed flows from a flowverse ([TUI], Section 3 of [WEB]).
 - The desktop app's own update (Section 3 of [DESKTOP]).
 - The location of the kept release record (Section 7 of [FILES]).
-- The command-line syntax of `hmz update` ([CLI]).
+- The command-line syntax of `hmz update` ([HMZ-UPDATE]).
 
 ### 13.2. Terminology
 
@@ -4968,8 +4968,8 @@ previous fetch succeeded.
 Section 13.4.2.3, before it asks for the newest release.
 
 **13.4.1.2** `hmz update` MUST then fetch the newest release, whether or not the kept release is
-stale. While it fetches, where standard error is a terminal and escapes are allowed (Section 4.2 of
-[CLI]), it MUST draw a transient spinner there saying that PyPI is being asked, and MUST take it
+stale. While it fetches, where standard error is a terminal and escapes are allowed (Section 3.6 of
+[HMZ]), it MUST draw a transient spinner there saying that PyPI is being asked, and MUST take it
 down once PyPI answers or cannot be asked.
 
 **13.4.1.3** Where hmz was installed by `uv tool`, `hmz update` MUST run `uv tool upgrade hmz`.
@@ -5089,7 +5089,7 @@ conversation, any chat or any epic.
 ### 14.4. The chat
 
 **14.4.1** An Ai-chan conversation MUST be a chat (Section 8) whose assistant is the conversation's
-nous, read as the rest of an `-a` item is read after its `=` (Section 7.4 of [CLI]), and whose
+nous, read as the rest of an `-a` item is read after its `=` (Section 3.4 of [HMZ-EXEC]), and whose
 assistant works in the conversation's scratch directory in place of the workspace (Section 8.3.1).
 
 **14.4.2** Its host MUST start the chat with the conversation's `id`, scope, workspace, epic and
@@ -5285,7 +5285,15 @@ document on which the security of a user's machine, credentials and work depends
   <https://www.rfc-editor.org/info/rfc7405>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](cli.md).
+- **[HMZ]** "The Humanize Protocol: the program `hmz`", [`cli/hmz.1.md`](cli/hmz.1.md).
+- **[HMZ-BACKUP]** "The Humanize Protocol: the command `hmz backup`",
+  [`cli/hmz-backup.1.md`](cli/hmz-backup.1.md).
+- **[HMZ-CHAT]** "The Humanize Protocol: the command `hmz chat`",
+  [`cli/hmz-chat.1.md`](cli/hmz-chat.1.md).
+- **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
+  [`cli/hmz-exec.1.md`](cli/hmz-exec.1.md).
+- **[HMZ-UPDATE]** "The Humanize Protocol: the command `hmz update`",
+  [`cli/hmz-update.1.md`](cli/hmz-update.1.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](tui.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](desktop.md).

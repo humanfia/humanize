@@ -124,9 +124,9 @@ jobs:
               - tests/integration/*_core*.py
               - tests/integration/doubles_daemon.py
               # tests/integration/test_core_cli_reference.py holds the reference to what the
-              # script writes from the commands, and test_core_coverage.py every command to its
-              # section of protocol/cli.md.
-              - protocol/cli.md
+              # script writes from the commands, and test_core_cli_pages.py every command to its
+              # page of protocol/cli/.
+              - protocol/cli/**
               - protocol/runtime/settings.schema.json # test_core_settings_schema.py reads it
               # test_core_runtime_coverage.py holds these to the variables and hosts the code
               # names, which it reads in the crate and the desktop app as well as in src/hmz.

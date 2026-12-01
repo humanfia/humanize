@@ -78,7 +78,7 @@ does on the page.
 
 Out of scope:
 
-- The command line of `hmz web` and its exit statuses: [CLI].
+- The command line of `hmz web` and its exit statuses: [HMZ-WEB].
 - The server and the paths it serves: Section 4.
 - Routes, sockets, ports and outbound connections: [NETWORK].
 - The processes hmz starts, the daemon among them: [PROCESSES].
@@ -135,7 +135,7 @@ is drawn in, kept together under one name. A **preset** is a theme that comes wi
 ### 3.3. Reaching the page
 
 **3.3.1** `hmz web` MUST print the address of the page once it listens, and MUST open a browser on
-that address unless the user asked it not to or this machine has no desktop, as [CLI] specifies.
+that address unless the user asked it not to or this machine has no desktop, as [HMZ-WEB] specifies.
 
 **3.3.2** The page MUST be reachable only from this machine, and only by a browser that opened the
 printed address, as Section 4 specifies.
@@ -1197,7 +1197,7 @@ backend, a runtime of that backend saved or made there, and its directory, compl
 where it is on this machine.
 
 **3.8.10** Each agent and each environment set up on the form MUST come to what `-a` and `-e` spell,
-as [CLI] specifies.
+as [HMZ-EXEC] specifies.
 
 **3.8.11** The backup targets MUST default to the default targets until an epic is started with
 another choice.
@@ -2025,7 +2025,7 @@ this section; a method and path not listed here is not served.
 
 Out of scope:
 
-- The `hmz web` command line, its options and exit statuses: [CLI].
+- The `hmz web` command line, its options and exit statuses: [HMZ-WEB].
 - The page itself, its views and what it draws: Section 3.
 - Routes, sockets, ports and outbound connections: [NETWORK].
 - The processes the server starts, `ssh` and EasyTier among them, and installing hmz on the machine
@@ -2089,7 +2089,7 @@ request.`, where it carries `Sec-Fetch-Site` with a value other than `same-origi
 `Sec-Fetch-Site` and an `Origin` that is neither of the following: an origin whose scheme is `http`
 or `https` and whose host and port are those of its `Host`, a port absent from either being the
 default port of the scheme of the `Origin`, 80 for `http` and 443 for `https`; the origin given to
-`--origin` (Section 8.1.3 of [CLI]), compared by scheme, host and port likewise. The server MUST
+`--origin` (Section 4.3.1 of [HMZ-WEB]), compared by scheme, host and port likewise. The server MUST
 NOT read the origin or the host of a request from any other header.
 
 **4.4.7** A request whose method is not `GET` MUST be refused 405, `Only the page's own files are
@@ -2262,7 +2262,10 @@ requirement.
 - **[RFC6455]** Fette, I. and A. Melnikov, "The WebSocket Protocol", RFC 6455, December 2011,
   <https://www.rfc-editor.org/info/rfc6455>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](core.md).
-- **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](cli.md).
+- **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
+  [`cli/hmz-exec.1.md`](cli/hmz-exec.1.md).
+- **[HMZ-WEB]** "The Humanize Protocol: the command `hmz web`",
+  [`cli/hmz-web.1.md`](cli/hmz-web.1.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](tui.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).

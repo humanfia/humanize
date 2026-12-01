@@ -1141,7 +1141,7 @@ class _Talk:
         """Shows a later turn's failure to whoever watches the chat, once.
 
         Said in the conversation too (Section 8.4.10 of [CORE]), which goes on; but a
-        frontend that follows one turn, as `hmz chat` does (Section 15.3.3 of [CLI]), tells
+        frontend that follows one turn, as `hmz chat` does (Section 3.3.3 of [HMZ-CHAT]), tells
         a turn that failed from one that answered by this. Most harnesses raise without
         showing it; one that showed it is not shown again.
         """

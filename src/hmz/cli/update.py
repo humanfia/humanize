@@ -36,6 +36,7 @@ def update(argv: list[str]) -> int:
 
     argparse.ArgumentParser(
         prog="hmz update",
+        allow_abbrev=False,
         description="Update hmz to its newest release, with whatever installed it.",
     ).parse_args(argv)
 

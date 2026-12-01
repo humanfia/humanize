@@ -56,7 +56,7 @@ _MISFIT = 400
 #: How often a run looks at whether its session is still open.
 _LOOKING = 0.5
 
-#: How long an epic that has ended is waited on for its backups (Section 7.11.4 of cli.md).
+#: How long an epic that has ended is waited on for its backups (Section 3.11.4 of [HMZ-EXEC]).
 BACKING = 60.0
 
 

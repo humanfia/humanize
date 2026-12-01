@@ -1,4 +1,4 @@
-"""`hmz daemon`: run, reach and install this machine's daemon (Section 13 of cli.md)."""
+"""`hmz daemon`: run, reach and install this machine's daemon ([HMZ-DAEMON])."""
 
 from __future__ import annotations
 

@@ -197,9 +197,6 @@ def test_help_says_everything_a_command_declares(
         "  7    Cancel\n"
         "  130  interrupted with ctrl+c\n"
         "\n"
-        "Daemon calls:\n"
-        "  devices.list\n"
-        "\n"
         "See also:\n"
         "  hmz greet say --help\n"
     )
@@ -422,7 +419,7 @@ def test_a_command_is_described_as_one_object() -> None:
         {"field": "greeted", "type": "string", "description": "Back"}
     ]
     assert say["exit_status"]["7"] == "Cancel"
-    assert say["daemon_methods"] == ["devices.list"]
+    assert "daemon_methods" not in say
     json.dumps(said)
 
 
