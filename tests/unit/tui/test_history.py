@@ -94,6 +94,19 @@ def test_a_repeat_of_the_last_line_is_kept_once(here: Path) -> None:
     assert history.back("") is None
 
 
+def test_a_repeat_of_what_this_directory_said_last_time_is_not_written_again(
+    here: Path, tmp_path: Path
+) -> None:
+    elsewhere = tmp_path / "other"
+    elsewhere.mkdir()
+    History(here).add("again")
+    History(elsewhere).add("elsewhere")
+
+    History(here).add("again")
+
+    assert [row["text"] for row in _rows()] == ["again", "elsewhere"]
+
+
 def test_a_line_said_before_something_else_is_kept_again(here: Path) -> None:
     history = History(here)
     for said in ("a", "b", "a"):
