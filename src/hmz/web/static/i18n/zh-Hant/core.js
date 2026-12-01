@@ -37,7 +37,7 @@ export default {
   'Show sidebar': '顯示側邊欄',
   'Close panel': '關閉面板',
   'Toggle panel': '切換面板',
-  // names.js: the rungs of an effort (Section 3.4.4.11 of protocol/web.md), and Humanize's own flowverse. A harness and a model keep their vendor's name.
+  // names.js: the rungs of an effort (Section 3.4.4.11 of protocol/web/web.md), and Humanize's own flowverse. A harness and a model keep their vendor's name.
   'Ultra': '極限',
   'Extra high': '超高',
   'High': '高',

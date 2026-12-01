@@ -691,7 +691,7 @@ document on which the security of a user's machine and work depends.
   [`../cli/hmz-daemon.1.md`](../cli/hmz-daemon.1.md).
 - **[HMZ-UPDATE]** "The Humanize Protocol: the command `hmz update`",
   [`../cli/hmz-update.1.md`](../cli/hmz-update.1.md).
-- **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](../desktop.md).
+- **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop/desktop.md`](../desktop/desktop.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](settings.md).
 - **[FILES]** "The Humanize Protocol: Files", [`files.md`](files.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`network.md`](network.md).

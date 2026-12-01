@@ -1,0 +1,168 @@
+# The addresses of the page, normative under Section 3.4.2 of [WEB] (web.md).
+#
+# An address is the fragment of the page's URL, after `#`. Each `template` is an RFC 6570 URI
+# template (level 3) of that fragment. An address of a daemon other than Local starts with
+# `prefix`, then one of `routes`; an address of Local is one of `routes` alone. `kind` is `view`
+# for a view and `dialog` for a dialog (Section 3.2.6). Every parameter is a string of the
+# address; `type` says what it holds: `string`, `path` (a path on the daemon's machine),
+# `integer`, or `enum` with its `values`. An expansion left out, or empty, is not given.
+# `moved` lists the addresses the page MUST open as another address, without a step in its
+# history.
+
+prefix:
+  template: "/@{daemon}"
+  parameters:
+    daemon: {type: string, required: true, meaning: "The name of the remote daemon the address belongs to (Section 3.4.2.2)."}
+
+routes:
+  - template: ""
+    kind: view
+    view: new chat
+    parameters: {}
+  - template: "/new/chat{?workspace,scratch,agent}"
+    kind: view
+    view: new chat
+    parameters:
+      workspace: {type: path, required: false, meaning: "The workspace the form opens on (Section 3.8.18)."}
+      scratch: {type: enum, values: ["1"], required: false, meaning: "`No folder` in place of a workspace (Section 3.8.3)."}
+      agent: {type: string, required: false, meaning: "The agent the form opens with, as `-a` spells it (Section 3.8.19)."}
+  - template: "/new{?flow,resume,workspace,scratch}"
+    kind: view
+    view: new epic
+    parameters:
+      flow: {type: string, required: false, meaning: "The flow picked (Section 3.8.4)."}
+      resume: {type: string, required: false, meaning: "The name of the epic the new one picks up."}
+      workspace: {type: path, required: false, meaning: "The workspace the form opens on (Section 3.8.2)."}
+      scratch: {type: enum, values: ["1"], required: false, meaning: "`No folder` in place of a workspace (Section 3.8.3)."}
+  - template: "/chats/{id}"
+    kind: view
+    view: chat
+    parameters:
+      id: {type: string, required: true, meaning: "The chat's id (Section 3.6.6.22)."}
+  - template: "/live{?workspace,slot}"
+    kind: view
+    view: epic going
+    parameters:
+      workspace: {type: path, required: true, meaning: "The workspace of the host."}
+      slot: {type: string, required: false, meaning: "The host within the workspace; a chat's host is `chat:` and the chat's id."}
+  - template: "/epics/{name}"
+    kind: view
+    view: epic
+    parameters:
+      name: {type: string, required: true, meaning: "The epic's name."}
+  - template: "/epics/{name}/agents/{agent}"
+    kind: view
+    view: epic
+    parameters:
+      name: {type: string, required: true, meaning: "The epic's name."}
+      agent: {type: string, required: true, meaning: "The agent picked out on the graph."}
+  - template: "/epics/{name}/sessions/{session}"
+    kind: view
+    view: epic
+    parameters:
+      name: {type: string, required: true, meaning: "The epic's name."}
+      session: {type: string, required: true, meaning: "The key of the session whose thread is drawn."}
+  - template: "/epics/{name}/logs/{agent}"
+    kind: view
+    view: epic
+    parameters:
+      name: {type: string, required: true, meaning: "The epic's name."}
+      agent: {type: string, required: true, meaning: "The agent, or the role a person answers, whose log is drawn."}
+  - template: "/epics/{name}/exomyth{?tab}"
+    kind: view
+    view: Exomyth
+    parameters:
+      name: {type: string, required: true, meaning: "The epic's name."}
+      tab: {type: enum, values: [timeline, flame], required: false, meaning: "The tab shown (Section 3.7.2); `timeline` where none is given."}
+  - template: "/epics/import{?path}"
+    kind: view
+    view: import
+    parameters:
+      path: {type: path, required: true, meaning: "The archive read in (Section 3.6.8)."}
+  - template: "/envs/live{?workspace,slot,chat,env,tab}"
+    kind: view
+    view: Environments
+    parameters:
+      workspace: {type: path, required: true, meaning: "The workspace of the epic's host (Section 3.17.1.1)."}
+      slot: {type: string, required: false, meaning: "The host within the workspace."}
+      chat: {type: string, required: false, meaning: "The id of the chat the host holds."}
+      env: {type: string, required: false, meaning: "The id of the env shown."}
+      tab: {type: enum, values: [files, terminal, changes], required: false, meaning: "The panel shown."}
+  - template: "/flows{?tab,flow,verse}"
+    kind: view
+    view: flows
+    parameters:
+      tab: {type: enum, values: [verses], required: false, meaning: "The flowverses in place of the flows installed (Section 3.9)."}
+      flow: {type: string, required: false, meaning: "The installed flow shown."}
+      verse: {type: string, required: false, meaning: "The flowverse shown."}
+  - template: "/harness/{harness}/{id}{?workspace}"
+    kind: view
+    view: harness session
+    parameters:
+      harness: {type: string, required: true, meaning: "The harness of the session (Section 3.5.21.2)."}
+      id: {type: string, required: true, meaning: "The harness's id of the session."}
+      workspace: {type: path, required: true, meaning: "The workspace the session ran in."}
+  - template: "/search{?kind,status,flow,workspace,q,offset}"
+    kind: dialog
+    view: search
+    parameters:
+      kind: {type: enum, values: [chat, flow], required: false, meaning: "The tab: `Chats` or `Epics`; `All` where none is given (Section 3.10)."}
+      status: {type: enum, values: [running, done, failed, stopped, unfinished], required: false, meaning: "How the epics listed went."}
+      flow: {type: string, required: false, meaning: "The flow of the epics listed."}
+      workspace: {type: path, required: false, meaning: "The workspace of what is listed."}
+      q: {type: string, required: false, meaning: "What is typed in the field."}
+      offset: {type: integer, required: false, meaning: "How many found come before the page listed."}
+  - template: "/download{?target}"
+    kind: dialog
+    view: download
+    parameters:
+      target: {type: string, required: false, meaning: "The backup target listed (Section 3.11.2.10)."}
+  - template: "/settings"
+    kind: dialog
+    view: settings
+    parameters: {}
+  - template: "/settings/{page}"
+    kind: dialog
+    view: settings
+    parameters:
+      page: {type: enum, values: [themes, daemons, notifications, language, general, accounts, nous, runtimes, backup, usage], required: true, meaning: "The page of Settings shown (Section 3.11.1); `general` for one not listed."}
+  - template: "/settings/themes/{theme}"
+    kind: dialog
+    view: settings
+    parameters:
+      theme: {type: string, required: true, meaning: "The id of the theme edited (Section 3.12)."}
+  - template: "/settings/usage{?days}"
+    kind: dialog
+    view: settings
+    parameters:
+      days: {type: enum, values: ["7", "30", "90", "365"], required: false, meaning: "How far back `Usage` looks; 30 where none is given (Section 3.11.2.12)."}
+  - template: "/workspace{/page}{?workspace,scratch,days}"
+    kind: dialog
+    view: workspace settings
+    parameters:
+      page: {type: enum, values: [setup, usage, archived], required: false, meaning: "The page shown (Section 3.11.4.3); `setup` where none is given."}
+      workspace: {type: path, required: false, meaning: "The workspace the dialog is of (Section 3.11.4.1)."}
+      scratch: {type: enum, values: ["1"], required: false, meaning: "`No folder` (Section 3.11.4.4)."}
+      days: {type: enum, values: ["7", "30", "90", "365"], required: false, meaning: "How far back `Usage` looks."}
+  - template: "/delete/{id}"
+    kind: dialog
+    view: delete chat
+    parameters:
+      id: {type: string, required: true, meaning: "The id of the chat deleted (Section 3.6.6.26)."}
+
+moved:
+  - template: "/epics/{name}/logs"
+    to: "/epics/{name}"
+    clause: "3.4.2.5"
+  - template: "/settings/workspace{?workspace}"
+    to: "/workspace/setup{?workspace}"
+    clause: "3.11.1.6"
+  - template: "/settings/workspace-usage{?workspace}"
+    to: "/workspace/usage{?workspace}"
+    clause: "3.11.1.6"
+  - template: "/settings/archived{?workspace}"
+    to: "/workspace/archived{?workspace}"
+    clause: "3.11.1.6"
+  - template: "{+address}{?daemon}"
+    to: "/@{daemon}{+address}"
+    clause: "3.4.2.4.1"

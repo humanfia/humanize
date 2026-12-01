@@ -1,0 +1,21 @@
+# The structure of a chat between turns (Section 3.6.6), normative under Section 3.4.7 of [WEB] (web.md): a Playwright ARIA
+# snapshot (Playwright 1.55), roles and accessible names only, matched partially: what is listed
+# MUST be there in this order, and what is not listed MAY be there too.
+- main:
+  - heading [level=1]:
+    - button
+  - button "More options"
+  - button "Details"
+  - button "Terminal"
+  - button "Changes"
+  - button "Files"
+  - button "View options"
+  - button "Ai-chan"
+  - log
+  - button "Add"
+  - textbox "What to say"
+  - button "Send"
+  - 'button /^Environment: /'
+  - 'button /^Nous: /'
+  - 'button /^Permissions: /'
+  - button "Usage"

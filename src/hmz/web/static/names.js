@@ -1,5 +1,5 @@
 // The one table the page names a harness, a model and an effort by (Section 3.4.4.11 of
-// protocol/web.md): a harness and a model as its vendor writes it, where its id is what `-a`
+// protocol/web/web.md): a harness and a model as its vendor writes it, where its id is what `-a`
 // spells -- `claude` is `Claude Code`, `claude-fable-5-2` is `Fable 5.2` -- and an effort by the
 // page's own word for it, said in the page's language as every text of the page is: `xhigh` is
 // `Extra high`. An id the table does not hold is said as it is written. Nothing here is drawn

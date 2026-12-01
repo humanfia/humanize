@@ -191,7 +191,7 @@ gone.
 
 **3.4.10** Where the hmz in WSL is too old to serve the app and the daemon is running, the splash
 MUST show `Update waiting` with that hmz's version, MUST look again every 2 seconds, MUST install
-the app's hmz once the daemon has gone, and MUST offer `Update now`, which installs it at once.
+the app's hmz once the daemon has gone, and MUST offer `Update now`, which installs it while the daemon runs.
 
 **3.4.11** Where an install fails, the splash MUST show `Install failed` or `Update failed` with
 what uv said, `Retry`, the documentation, and, where an hmz that can serve the app is there,
@@ -206,7 +206,7 @@ then in `~/.local/bin`, `$UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin
 
 ### 3.5. Showing the page and Local
 
-**3.5.1** The app MUST open its window on the splash at once, drawn in Humanize's colours, light or
+**3.5.1** The app MUST open its window on the splash before it starts any process, drawn in Humanize's colours, light or
 dark as the system is, and MUST draw the window in the page's background colour before any page is
 drawn.
 
@@ -241,7 +241,7 @@ defaults, whatever the app was started with.
 
 **3.6.3** The splash MUST NOT ask the user to run a command.
 
-**3.6.4** Every heading and button of the splash MUST be a word or a short phrase.
+**3.6.4** Every heading of the splash MUST be of at most 3 words, and every button of at most 2.
 
 **3.6.5** On Windows, where `wsl.exe` or WSL is missing, the splash MUST show `WSL missing` with
 `Retry`.
@@ -275,14 +275,14 @@ and the page MUST then draw its top row around the window controls from its firs
 
 **3.7.6** The app MUST tell the page whether the window is full screen.
 
-**3.7.7** The window's title MUST be the page's title.
+**3.7.7** The window's title MUST be the title the splash or the page gives, and the title
+`menus.yaml` states under `window` until one does.
 
 **3.7.8** The app MUST keep the window's size and position from one launch to the next.
 
-**3.7.9** On macOS, the app MUST have the menus of a Mac app: the app menu, titled `Humanize`, with
-`About Humanize` and `Check for Updates…`; `Edit`, with undo, redo, cut, copy, paste and select all;
-`View`, with `Reload`, `Actual Size`, `Zoom In`, `Zoom Out` and full screen; `Window`; and `Help`,
-with the documentation.
+**3.7.9** On macOS, the app MUST have the menu bar `menus.yaml` states under `macos`: the app menu,
+titled `Humanize`, then `Edit`, `View`, `Window` and `Help`, each item with the label, the key and
+the action that file gives it.
 
 **3.7.10** On macOS, the menus MUST NOT take a shortcut the page binds: the shortcuts of Section
 3.4.3.1 of [WEB] to Section 3.4.3.3 of [WEB] MUST reach the page.
@@ -314,8 +314,12 @@ reach the page.
 the window, besides those of Section 3.7.11.
 
 **3.7.19** On Windows, while it runs, the app MUST show a tray icon in the notification area of the
-taskbar, whose menu MUST hold `Show Humanize Desktop`, `Check for Updates…`, `Documentation` and
-`Quit`.
+taskbar, whose menu MUST be the one `menus.yaml` states under `windows_tray`.
+
+**3.7.20** [`menus.yaml`](menus.yaml), beside this document, is normative: it states the native
+menus of Section 3.7.9 and Section 3.7.19, item by item, and the window's first title, the size it
+opens at where none is kept, and the size it MUST NOT be made smaller than. A key in it is spelled in
+Tauri's accelerator syntax, `CmdOrCtrl+R` for Command and R on macOS.
 
 ### 3.8. Files
 
@@ -327,7 +331,7 @@ specifies; the app MUST let the page read that file alone, at most 1 048 576 byt
 
 **3.8.3** A `.hmzepic` file opened before the page is shown MUST be imported once it is.
 
-**3.8.4** Of several files opened or dropped at once, the app MUST import the last `.hmzepic`, and
+**3.8.4** Of the files one launch opens or one drop brings, the app MUST import the last `.hmzepic`, and
 MUST ignore every file that is not a `.hmzepic`.
 
 **3.8.5** A download MUST be saved in the user's Downloads folder -- `~/Downloads` on macOS, the
@@ -381,8 +385,8 @@ only a version newer than its own, and a pre-release only where its own version 
 **3.11.4** The app MUST download what it finds in the background, and MUST take it only where it is
 signed with the updater's key.
 
-**3.11.5** The app MUST NOT download an update where it could not install one: run from its disk
-image, moved aside by Gatekeeper, or where only an administrator could replace it.
+**3.11.5** The app MUST NOT download an update where it cannot install one: run from its disk
+image, moved aside by Gatekeeper, or where only an administrator can replace it.
 
 **3.11.6** Once an update is downloaded, the app MUST ask once, in an alert titled with the new
 version: `Restart` MUST install it and start the app again, through a quit that closes its pipes;
@@ -390,9 +394,9 @@ version: `Restart` MUST install it and start the app again, through a quit that 
 
 **3.11.7** The alert MUST NOT hold up a quit.
 
-**3.11.8** `Check for Updates…` MUST look at once and say what it found -- the update, that the app
-is up to date, or why it could not look -- or, where an update is already downloaded, MUST ask
-again. While it looks, a small window apart from the one of Section 3.7.1 MUST show that it is
+**3.11.8** `Check for Updates…` MUST look when chosen and say what it found -- the update, that the
+app is up to date, or why the look failed -- or, where an update is already downloaded, MUST ask
+again. While it looks, a window of 400 by 104 pixels apart from the one of Section 3.7.1 MUST show that it is
 looking, then how far the download is, and `Check for Updates…` MUST be off and read `Checking for
 Updates…`; the window MUST close before the app says what it found. Once `Restart` is chosen, the
 window MUST show the install until the app starts again.
@@ -408,6 +412,22 @@ installer put it for the user alone.
 
 **3.11.12** On Windows, the app MUST install an update by running the installer it downloaded,
 asking the user nothing.
+
+**3.11.13** The texts of Section 3.11.6 and Section 3.11.8 MUST be exactly these, where
+`<version>` is the version of the update and `<current>` the version running:
+
+| Where | Title | Text | Buttons |
+| --- | --- | --- | --- |
+| The window of Section 3.11.8 | `Software Update` | `Checking for Updates…`, then `Downloading Humanize Desktop <version>…`, then `Installing Humanize Desktop <version>…` | none |
+| The alert of Section 3.11.6 | `Humanize Desktop <version>` | `Humanize Desktop <version> is ready. Restart to use it now, or it installs as Humanize Desktop quits.` | `Restart`, `Later` |
+| No update was found | `Humanize Desktop is up to date` | `<current> is the newest version.` | `OK` |
+| The look failed | `Update failed` | the reason of Section 3.11.14 | `OK` |
+
+**3.11.14** Where the app cannot replace itself where it is, the reason MUST be `Humanize Desktop
+cannot replace itself where it is. Move it to Applications, and open it from there.` on macOS and
+`Humanize Desktop cannot replace itself where it is. Install it for yourself with its setup, and
+open it from there.` on Windows; any other reason MUST be the text of the error that stopped the
+look, as the operating system or the update server gave it.
 
 ### 3.12. Reaching daemons
 
@@ -572,7 +592,8 @@ browser.
 **4.6.1** On Windows, the **app** MUST install `hmz` in WSL by running `uv tool install --force
 --python '>=3.12' --refresh-package hmz hmz[<extras>]==<version>` there through `wsl.exe`, in
 `$HOME`, the home directory of the **user** in WSL, where `<version>` is the version of the **app**
-and `<extras>` the extras the installed `hmz` was installed with, read from its `uv-receipt.toml`.
+and `<extras>` the extras, comma-separated, the installed `hmz` was installed with, read from its
+`uv-receipt.toml`; where it has none, the requirement is `hmz==<version>`.
 
 **4.6.2** The **app** MUST NOT install `hmz` where its version is `0.0.0`, where the environment
 variable `HUMANIZE_HMZ` is set, or on macOS.
@@ -641,7 +662,7 @@ What the app runs and opens:
   profile (Section 3.4.7 and Section 4.6.3) and writes hmz's own directories only through hmz
   (Section 4.6.5).
 
-What the window shows and may do:
+What the window shows and lets the page do:
 
 - The window loads only the splash and the page the app carries; every other address opens in the
   default browser, and only with the scheme `http`, `https` or `mailto` (Section 3.7.2). A click on
@@ -664,9 +685,9 @@ WSL's temporary directory (Section 4.7.1).
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](core.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
-- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).
+- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](../runtime/network.md).
+- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](../runtime/processes.md).
+- **[WEB]** "The Humanize Protocol: Web Interface", [`web/web.md`](../web/web.md).
+- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](../runtime/settings.md).
+- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](../runtime/files.md).

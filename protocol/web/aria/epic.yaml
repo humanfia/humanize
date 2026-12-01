@@ -1,0 +1,24 @@
+# The structure of an epic of a flow (Section 3.6), normative under Section 3.4.7 of [WEB] (web.md): a Playwright ARIA
+# snapshot (Playwright 1.55), roles and accessible names only, matched partially: what is listed
+# MUST be there in this order, and what is not listed MAY be there too.
+- main:
+  - heading [level=1]
+  - link "Exomyth"
+  - button "Export"
+  - button "Upload"
+  - button "Copy link"
+  - button "Toggle panel"
+  - button "Ai-chan"
+  - group "The agents of the epic and who handed to whom"
+  - group "Zoom":
+    - button "Zoom out"
+    - button "Zoom in"
+    - button "Recenter"
+  - group "Shape":
+    - button "Graph"
+    - button "List"
+  - complementary "the epic":
+    - button "Close panel"
+    - tablist:
+      - tab "Epic"
+      - tab "Aside"

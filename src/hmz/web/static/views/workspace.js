@@ -1,6 +1,6 @@
 // What one folder keeps, in a dialog of its own, opened from that folder in the sidebar: what it
 // was last set up with, what ran there spent, and the chats archived there (Section 3.11.4 of
-// protocol/web.md). The folder is the one the address names, said over its pages and never
+// protocol/web/web.md). The folder is the one the address names, said over its pages and never
 // picked here; `No folder`, named by `scratch`, has only its archived chats. The daemon is the
 // one the page shows.
 

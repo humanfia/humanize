@@ -3,7 +3,7 @@
 // every nous: it offers the virtual nous there are, each by its name, and then a concrete one a
 // level at a time (chips/steps.js) -- the harness, the account it runs as, a model that account
 // runs and an effort that model takes -- each level offering only what the ones before it allow
-// (Section 3.8.19 of protocol/web.md). A new chat picks its agent from it under its box; a new
+// (Section 3.8.19 of protocol/web/web.md). A new chat picks its agent from it under its box; a new
 // epic the agent of each role of its flow, in the middle of the page, from the harnesses that can
 // fill that role alone (Section 3.8.8); Ai-chan her nous; and a node of a virtual nous the nous
 // it names, as a field of its form (Section 3.11.2.6). On a chat begun it says what the chat
@@ -311,7 +311,7 @@ export function modelChip(role, kept, changed = () => {}, { up = true, align = '
  *   harness and account; without it, nothing of the chat is picked.
  * @param {(error: Error) => void} [made.failed] Told why an agent picked was refused.
  * @param {() => boolean} [made.sure] Whether what `of` says is the daemon's word: while it is
- *   only what the page kept of the chat (Section 3.6.12.4 of protocol/web.md), its parts are
+ *   only what the page kept of the chat (Section 3.6.12.4 of protocol/web/web.md), its parts are
  *   said and none is picked, so that nothing is carried on from an agent it no longer runs.
  * @returns {{node: HTMLElement, again: () => void}} The chip, hidden while no agent is known, and
  *   a way to have it read the agent again.

@@ -10,7 +10,7 @@ is answered: what is asked is that the connection came from this machine, and th
 from anywhere else cannot open a bridge either: the browser says where a request came from, and
 only this server's own page is admitted -- `Sec-Fetch-Site: same-origin`, or, of a browser that
 sends none, an `Origin` over `http` or `https` whose host and port are the `Host` asked, a
-port left out being its scheme's own (Section 4.4 of web.md). So a reverse proxy on this
+port left out being its scheme's own (Section 4.4 of web/web.md). So a reverse proxy on this
 machine that serves the page over `https` and hands on the `Host` it was asked is answered as
 the page itself is. One that rewrites `Host` is not, there being nothing in such a request
 that says the page was this server's -- a header a proxy adds is one anything on this machine
@@ -175,7 +175,7 @@ class Site(_Bound):
     allow_reuse_address = True
 
     def __init__(self, port: int, origin: str = "") -> None:
-        #: The one origin beside its own a request is admitted from (Section 4.4.6 of web.md).
+        #: The one origin beside its own a request is admitted from (Section 4.4.6 of web/web.md).
         self.origin = _origin(origin) if origin else None
         if origin and self.origin is None:
             raise ValueError(f"{origin!r} is not an origin: https://<host>[:<port>]")
@@ -193,7 +193,7 @@ class Site(_Bound):
                 # next one picked may be free on both.
                 if port or not left:
                     raise
-        #: The directory the server started in, which `/here` answers (Section 4.6 of web.md).
+        #: The directory the server started in, which `/here` answers (Section 4.6 of web/web.md).
         self.here = Path.cwd()
         self._key = secrets.token_urlsafe(32)
 
@@ -287,10 +287,10 @@ class _Handler(BaseHTTPRequestHandler):
     """One connection from a browser."""
 
     protocol_version = "HTTP/1.1"
-    #: How long a connection may say nothing before it is let go (Section 4.3.5 of web.md); a
+    #: How long a connection may say nothing before it is let go (Section 4.3.5 of web/web.md); a
     #: WebSocket is let be quiet for as long as it likes once it is open.
     timeout = 60
-    #: What every answer says about itself, whatever it is (Section 4.5.1 of web.md).
+    #: What every answer says about itself, whatever it is (Section 4.5.1 of web/web.md).
     HEADERS: ClassVar[dict[str, str]] = {
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
@@ -339,12 +339,15 @@ class _Handler(BaseHTTPRequestHandler):
             self._refuses(f"Something went wrong here: {why}", 500)
 
     def _refuses(self, sentence: str, status: int) -> None:
-        """A refusal (Section 4.5.2 of web.md); what the request sent is not read as the next."""
+        """A refusal (Section 4.5.2 of web/web.md).
+
+        What the request sent is not read as the next.
+        """
         self.close_connection = True
         self._json({"error": sentence}, status)
 
     def _routes(self, method: str, path: str, query: dict[str, str]) -> None:
-        """Answers one request in the order Section 4.4 of web.md checks it."""
+        """Answers one request in the order Section 4.4 of web/web.md checks it."""
         if not ipaddress.ip_address(str(self.client_address[0])).is_loopback:
             raise _Refusal(
                 "Open the address hmz web printed, on the machine it runs on.", 403
@@ -442,7 +445,7 @@ class _Handler(BaseHTTPRequestHandler):
             dials(opened, query.get("route", ""), query.get("id", ""), self.site.dials)
 
     def _file(self, path: str) -> None:
-        """One of the files the page is made of (Section 4.5.3 and 4.5.4 of web.md)."""
+        """One of the files the page is made of (Section 4.5.3 and 4.5.4 of web/web.md)."""
         name = "index.html" if path == "/" else path.lstrip("/")
         if not _is_file(name):
             raise _Refusal("There is nothing here by that name.", 404)

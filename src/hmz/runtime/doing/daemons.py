@@ -1353,7 +1353,7 @@ class _Remote:
 
 
 class Dialing(_Remote):
-    """One route opened for a client of its own, `hmz web`'s `/dial` (Section 4.8 of web.md).
+    """One route opened for a client of its own, `hmz web`'s `/dial` (Section 4.8 of web/web.md).
 
     Opened as a remote daemon's route is -- hmz installed over `stdio:ssh`, EasyTier downloaded
     for `easytier:`, mutual TLS as this machine's device on an untrusted carrier, pinning the

@@ -1,0 +1,82 @@
+# The native menus and the window of the app, normative as Section 3.7.20 of [DESKTOP] states.
+#
+# window: the one window of Section 3.7.1, as it opens the first time (Section 3.7.8 keeps it
+#   from one launch to the next after that). Sizes are in logical pixels.
+#   title: the window's title until the splash or the page gives one (Section 3.7.7).
+#   size: {width, height} the window opens at where no size is kept (Section 4.3.8).
+#   minimum_size: {width, height} the window MUST NOT be made smaller than.
+#
+# macos: the menu bar on macOS (Section 3.7.9), menu by menu, left to right; each menu a
+#   {title, items} and each item, top to bottom, one of:
+#   - separator
+#   - {action, label, accelerator}: an item of the app's own; action is what the item does, by
+#     the closed set below; label the text it shows; accelerator the key it takes, in Tauri's
+#     accelerator syntax, or null for none.
+#   - {native, label}: an item macOS does itself, by the name Tauri gives it
+#     (`PredefinedMenuItem::<native>`), with the key and the text macOS gives it where label
+#     is null.
+#
+# windows_tray: the menu of the tray icon on Windows (Section 3.7.19), in the same shape, and
+#   tooltip, the text the tray icon shows on hover.
+#
+# Actions:
+#   reload             loads the page again.
+#   actual-size        sets the page's zoom to 1.
+#   zoom-in, zoom-out  multiply or divide the page's zoom by 1.1, kept between 0.5 and 3.
+#   check-for-updates  Section 3.11.8.
+#   docs               opens https://humanfia.ai/humanize/ in the default browser.
+#   show               shows the window (Section 3.7.12).
+#   quit               quits the app (Section 3.10.6).
+
+window:
+  title: Humanize Desktop
+  size: {width: 1280, height: 820}
+  minimum_size: {width: 640, height: 480}
+
+macos:
+  - title: Humanize
+    items:
+      - {native: about, label: About Humanize}
+      - {action: check-for-updates, label: "Check for Updates…", accelerator: null}
+      - separator
+      - {native: hide, label: Hide Humanize}
+      - {native: hide_others, label: null}
+      - {native: show_all, label: null}
+      - separator
+      - {native: quit, label: Quit Humanize}
+  - title: Edit
+    items:
+      - {native: undo, label: null}
+      - {native: redo, label: null}
+      - separator
+      - {native: cut, label: null}
+      - {native: copy, label: null}
+      - {native: paste, label: null}
+      - {native: select_all, label: null}
+  - title: View
+    items:
+      - {action: reload, label: Reload, accelerator: CmdOrCtrl+R}
+      - separator
+      - {action: actual-size, label: Actual Size, accelerator: CmdOrCtrl+0}
+      - {action: zoom-in, label: Zoom In, accelerator: CmdOrCtrl+=}
+      - {action: zoom-out, label: Zoom Out, accelerator: CmdOrCtrl+-}
+      - separator
+      - {native: fullscreen, label: null}
+  - title: Window
+    items:
+      - {native: minimize, label: null}
+      - {native: maximize, label: Zoom}
+      - separator
+      - {native: close_window, label: null}
+  - title: Help
+    items:
+      - {action: docs, label: Documentation, accelerator: null}
+
+windows_tray:
+  tooltip: Humanize Desktop
+  items:
+    - {action: show, label: Show Humanize Desktop, accelerator: null}
+    - {action: check-for-updates, label: "Check for Updates…", accelerator: null}
+    - {action: docs, label: Documentation, accelerator: null}
+    - separator
+    - {action: quit, label: Quit, accelerator: null}

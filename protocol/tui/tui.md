@@ -88,6 +88,7 @@ It is normative. It is cited by the tag [TUI].
   - [25.3. Colour and drawing](#253-colour-and-drawing)
   - [25.4. Order and removal](#254-order-and-removal)
   - [25.5. Texts](#255-texts)
+  - [25.6. Structure](#256-structure)
 - [26. Keys view](#26-keys-view)
 - [27. Navigator and Search](#27-navigator-and-search)
 - [28. New chat and the chat's chips](#28-new-chat-and-the-chats-chips)
@@ -115,7 +116,7 @@ It is normative. It is cited by the tag [TUI].
 
 ## 1. Introduction
 
-This document defines the terminal interface: the **frontend** that `hmz` opens when it is run with
+This document defines the terminal interface: the **interface** that `hmz` opens when it is run with
 no command. It states every screen, the prompt, every `/` command, `$` lines, the menus and sheets,
 the monitor, the settings pages, the update notices and every key, as the **user** sees and uses
 them. The terminal interface runs **flows** and reads **epics** back; it defines no flow and drives
@@ -126,9 +127,9 @@ This document does not define the following, each of which the document cited de
 - The command line that opens the interface and where its epics are held: Section 3.10 and Section
   3.11 of [HMZ].
 - What each setting means and where it is stored: [SETTINGS].
-- A chat's behaviour common to every frontend, its native input included: Section 8 of [CORE].
-- Side questions' behaviour common to every frontend: Section 9 of [CORE].
-- Ai-chan's behaviour common to every frontend: Section 14 of [CORE].
+- A chat's behaviour common to every interface, its native input included: Section 8 of [CORE].
+- Side questions' behaviour common to every interface: Section 9 of [CORE].
+- Ai-chan's behaviour common to every interface: Section 14 of [CORE].
 - Agents, harnesses, models and efforts: Section 4 of [CORE].
 - Accounts and nous: Sections 4 and 5 of [CORE].
 - Placements and runtimes: Section 6 of [CORE].
@@ -204,9 +205,9 @@ buttons.
 
 **2.22** **Held change**: a change a menu keeps without applying it until it is saved.
 
-**2.23** **Frontend name**: the name by which other frontends see this interface: the value of
+**2.23** **Interface name**: the name by which other interfaces see this interface: the value of
 `HUMANIZE_NAME`, else the login name, else `somebody`, followed by `@tui`, and followed by `#2`,
-`#3` and onward where another frontend of the same epic has the same name.
+`#3` and onward where another interface of the same epic has the same name.
 
 **2.24** **Idle**: the state in which no epic is going or stopping on the host this interface
 follows.
@@ -273,7 +274,7 @@ the user scrolls back to the bottom.
 rows.
 
 **4.4** The interface MUST show one agent line per agent role, right-aligned above the editor: the
-agent's name, its harness, model and effort, its account where it is not the local one, how many
+agent's name, its harness, model and effort, its account where it is not the local one, the count of
 sessions it holds with a mark where one has a turn open, and `reading` where it is the view read or
 `unread` where it has unread lines.
 
@@ -286,7 +287,7 @@ the agent lines.
 
 **4.7** Once the epic has spent any tokens, the interface MUST show a cost readout of two lines: the
 tokens of each kind, in a fixed order, each figure that is only a floor marked `+`; then the money
-spent where any model is priced, marked `+` where some models are not priced, and the output tokens
+spent where any model is priced, marked `+` where at least one model is not priced, and the output tokens
 per second over the last 300 seconds.
 
 **4.8** The interface MUST NOT show the tokens of an epic as one total over the kinds where the
@@ -301,7 +302,7 @@ each sub-agent started or done, and the harness's output.
 its environment's machine, or on a named runtime (Section 6 of [CORE]).
 
 **4.11** The interface MUST say when an epic ends: done, failed with why, stopped by its budget with
-why, or stopped by the user, naming the frontend that stopped it where another did.
+why, or stopped by the user, naming the interface that stopped it where another did.
 
 **4.12** Before the first turn of an epic whose cost limit no agent's price can enforce, the
 interface MUST warn, in yellow, which models no price list prices.
@@ -400,7 +401,7 @@ the next epic.
 **7.9.4** While an epic is going, `/flow <flow>` MUST be refused, saying a flow cannot be chosen
 while one is running.
 
-**7.9.5** `/flow <flow> <task>` MUST start an epic of that flow with that task at once where the
+**7.9.5** `/flow <flow> <task>` MUST start an epic of that flow with that task, opening no menu, where the
 flow is set up here (Section 8.8), and MUST otherwise open the flow menu on its roles holding the
 task, as Section 8.7 states for a `$` line.
 
@@ -450,7 +451,7 @@ first, and MUST carry on the one picked (Section 8.9.8 of [CORE]).
 
 **7.12.5.1** The pick list MUST be the chats of this directory that are not archived, as this
 machine's daemon lists them, each by its
-title, the chat of this frontend among them as the choice in force (Section 15.1.6); picking that
+title, the chat of this interface among them as the choice in force (Section 15.1.6); picking that
 one MUST leave it on the screen.
 
 **7.12.5.2** A chat picked that a host holds MUST be put on the screen as it stands, following that
@@ -477,9 +478,9 @@ backup of the chat to the targets it was started with, else the defaults, withou
 chat, and deletes on the other; and `copy id`. The row of a harness session
 (Section 7.12.5.4) MUST have no menu.
 
-**7.12.5.6** A chat archived or deleted MUST leave the pick list at once, and the list's message
+**7.12.5.6** A chat archived or deleted MUST leave the pick list once that is done, and the list's message
 line MUST say what became of each thing done from a menu, what the daemon refused included. Where
-the chat of this frontend was archived or deleted, closing the list MUST start a new chat as
+the chat of this interface was archived or deleted, closing the list MUST start a new chat as
 `/clear` does (Section 7.14.2).
 
 ### 7.13. `/settings [page]`
@@ -508,61 +509,61 @@ host (Section 8.8.4 of [CORE]), the next line typed starting the new one.
 ### 7.15. `/afk [on|off]`
 
 **7.15.1** `/afk on` MUST mark as away the outworlder whose view is read, or, in any other view,
-every outworlder this frontend answers for; `/afk off` MUST mark them here; `/afk` alone MUST
+every outworlder this interface answers for; `/afk off` MUST mark them here; `/afk` alone MUST
 toggle.
 
 **7.15.2** In a view other than an outworlder's, `/afk` alone MUST read the current state as away
 only where every outworlder is away.
 
-**7.15.3** `/afk` MUST NOT change an outworlder that another frontend holds, and MUST be refused on
+**7.15.3** `/afk` MUST NOT change an outworlder that another interface holds, and MUST be refused on
 the view of such an outworlder.
 
 **7.15.4** `/afk` MUST refuse an argument other than `on` or `off`.
 
 **7.15.5** Away MUST be held by the host and MUST outlive the interface.
 
-**7.15.6** While an outworlder is away, each question it is asked MUST be answered at once with
+**7.15.6** While an outworlder is away, each question it is asked MUST be answered immediately with
 nothing, and a question pending when away is set MUST be withdrawn.
 
 ### 7.16. `/claim [on|off]`
 
 **7.16.1** `/claim` MUST work only on an outworlder view.
 
-**7.16.2** `/claim on` MUST hold the outworlder for this frontend alone; `/claim off` MUST give it
+**7.16.2** `/claim on` MUST hold the outworlder for this interface alone; `/claim off` MUST give it
 back; `/claim` alone MUST toggle.
 
-**7.16.3** `/claim off` MUST be refused where this frontend does not hold the outworlder.
+**7.16.3** `/claim off` MUST be refused where this interface does not hold the outworlder.
 
-**7.16.4** `/claim` MUST be refused on an outworlder another frontend holds, naming it.
+**7.16.4** `/claim` MUST be refused on an outworlder another interface holds, naming it.
 
-**7.16.5** The interface MUST say when this frontend loses a claim, and to whom.
+**7.16.5** The interface MUST say when this interface loses a claim, and to whom.
 
 ### 7.17. `/stop`
 
-**7.17.1** `/stop` MUST stop the epic going for every frontend: the open turn is interrupted and the
+**7.17.1** `/stop` MUST stop the epic going for every interface: the open turn is interrupted and the
 flow unwinds.
 
 **7.17.2** Outside a chat, `/stop` MUST be refused where no epic is going and where the epic is
 already stopping; in a chat, Section 11.5 states it.
 
-**7.17.3** The interface MUST say that the flow is stopping, naming the frontend that stopped it
+**7.17.3** The interface MUST say that the flow is stopping, naming the interface that stopped it
 where another did.
 
 ### 7.18. `/exit`
 
 **7.18.1** `/exit` MUST do what `ctrl+q` does.
 
-**7.18.2** Where no epic is going, `/exit` MUST leave at once.
+**7.18.2** Where no epic is going, `/exit` MUST leave immediately, asking nothing.
 
-**7.18.3** Where an epic is stopping and a daemon holds it, `/exit` MUST force it and leave at once.
+**7.18.3** Where an epic is stopping and a daemon holds it, `/exit` MUST force it and leave immediately.
 
 **7.18.4** Where an epic other than a chat is going, `/exit` MUST open a box offering to stop the
 flow and leave, and, where a daemon holds the epic, to detach and leave, and otherwise to cancel.
 
-**7.18.5** Stopping and leaving MUST stop the epic for every frontend, waiting at most 10 seconds
+**7.18.5** Stopping and leaving MUST stop the epic for every interface, waiting at most 10 seconds
 for it to stop.
 
-**7.18.6** Detaching and leaving MUST leave the epic going, release this frontend's claims and keep
+**7.18.6** Detaching and leaving MUST leave the epic going, release this interface's claims and keep
 away as it is; `hmz` run again in the directory MUST read that epic from its start.
 
 **7.18.7** In a chat, `/exit` MUST leave without asking (Section 8.8.6 of [CORE]).
@@ -618,26 +619,40 @@ MUST open once its host lists its envs.
 **7.20.3** An env MUST open on its pages as Section 7.13.3 of [CORE] chooses them: `Files` where it
 serves files, `Changes` where it serves git, and `Shell` where it serves a shell; it MUST open on
 the first of them whose capability its role declares, else `Files`, and `tab` and `shift+tab` MUST
-step through them.
+step through them (entry 24.1.152).
 
 **7.20.4** `Files` MUST list one directory of the env at a time, directories first;
-`enter` MUST open a directory, and `backspace` the directory above.
+`enter` MUST open a directory, and `backspace` the directory above (entries 24.1.153 and
+24.1.154). `/` MUST search the rows of that list as Section 15.2.6 states. `n` MUST ask for a name
+and make an empty file of it in that directory and open it in the editor of Section 7.20.5, and
+`N` MUST ask for a name and make a directory of it there (entry 24.1.156); `r` MUST ask for a new
+name of the row under the cursor, and `d` MUST delete it after a box (entry 24.1.157). `ctrl+p`
+MUST list the env's files to be narrowed by typing and MUST open the one picked in that editor
+(entry 24.1.158). `?` and `ctrl+shift+f` MUST ask for a text, list the lines that hold it, and open
+the file of the one picked in that editor at that line (entry 24.1.159); `/` does not, being the
+list's search. These keys MUST do nothing while the search box has the keys.
 
 **7.20.5** `enter` on a file MUST open it in an editor of the interface's own that highlights its
 syntax by its name, and MUST write the file 1 second after the user stops typing and on leaving the
 editor, each time refused where the file changed since it was last read or written. A write refused
 because the file changed MUST keep the user's text and MUST open a box offering to keep the user's
 text, which writes it over the file, or to read the file again. A binary file, and a file larger
-than 5 MiB, MUST NOT open in that editor.
+than 5 MiB, MUST NOT open in that editor. In the editor, `ctrl+s` MUST write the file then
+(entry 24.1.163), and `esc` MUST write it and close the editor (entry 24.1.164): where that write
+is refused because the file changed, `esc` MUST open that box and keep the editor open, and where
+it fails for another reason, `esc` MUST ask in a box whether to close the editor without writing.
 
 **7.20.6** `e` on a file MUST open a copy of it in the editor `VISUAL` names, else `EDITOR`, else
 `vi`, handing it the terminal until it exits, and MUST then write the copy back as Section 7.20.5
-writes, where it changed.
+writes, where it changed (entry 24.1.155).
 
 **7.20.7** `Changes` MUST list the env's git status in the groups of Section
 3.17.4.1 of [WEB], and MUST show the change of the file selected highlighted as a
 diff; it MUST let the user stage, unstage and, after a box, discard a file, and commit with a
-message.
+message. `enter` on a file MUST open its diff on a page over `Changes`, which `esc` and `q` MUST
+close (entry 24.1.162); `s` MUST stage the file under the cursor, `u` unstage it, `x` discard it
+after a box, and `c` open the form of a commit (entry 24.1.160); `r` MUST read the list again
+(entry 24.1.161).
 
 **7.20.8** `Shell` MUST open a terminal in the env, or attach again to one this
 interface opened that is still alive, and MUST hand it the whole terminal: every key typed goes to
@@ -649,7 +664,7 @@ status.
 
 ### 7.21. `/chat`
 
-**7.21.1** `/chat` MUST put back on the screen the chat of this frontend, which went on on its own
+**7.21.1** `/chat` MUST put back on the screen the chat of this interface, which went on on its own
 host while a flow was on the screen; a chat that has folded away meanwhile MUST be drawn as Section
 8.7.4 of [CORE] states, and carried on when the next line is said.
 
@@ -682,7 +697,7 @@ question while btw mode is on.
 **8.5** A `$` line MUST be refused while an epic of a flow is going, leaving that epic untouched.
 
 **8.6** A `$` line naming a flow that is set up here MUST choose that flow and, with a task, start
-an epic of it at once; without a task, the interface MUST ask for one.
+an epic of it immediately; without a task, the interface MUST ask for one.
 
 **8.7** A `$` line naming a flow that is not set up here MUST open `/flow` on that flow's roles,
 holding the task, and MUST start the epic when the menu is saved; leaving the menu unsaved MUST say
@@ -700,19 +715,19 @@ MUST be a `$` line of this section.
 
 **9.1** A line said while a question is answerable here MUST answer that question (Section 10).
 
-**9.2** A line said on an outworlder view MUST be refused where another frontend holds that
+**9.2** A line said on an outworlder view MUST be refused where another interface holds that
 outworlder, and where that outworlder asks nothing.
 
 **9.3** A line said while an epic is going MUST be sent to the session read, or to whichever session
 of the agent read has a turn open, and MUST otherwise be held for that agent's next turn.
 
-**9.4** A line said while no epic of a flow is going MUST be said to the chat of this frontend,
+**9.4** A line said while no epic of a flow is going MUST be said to the chat of this interface,
 putting it on the screen: as its task where it has not started, and as its next turn otherwise,
 carrying it on where it has folded away.
 
 **9.5** The interface MUST pin each line said and not yet taken at the left above the editor, the
 ones put into a turn first, then the held ones oldest first, each with the agent it is with and the
-frontend that said it where another did, at most 5, followed by how many more wait.
+interface that said it where another did, at most 5, followed by the count of the others that wait.
 
 **9.6** A line taken MUST move from the pins into the transcript.
 
@@ -725,8 +740,8 @@ acknowledged, and discarded.
 **9.9** When an epic ends, every line not taken MUST be shown as never sent or as not acknowledged,
 with whether the flow stopped or ended.
 
-**9.10** The interface MUST attribute each line, answer and epic started by another frontend to that
-frontend by its frontend name.
+**9.10** The interface MUST attribute each line, answer and epic started by another interface to that
+interface by its interface name.
 
 ## 10. Questions
 
@@ -739,7 +754,7 @@ part of a session, in that session's view, and otherwise on the view read.
 question of any outworlder; on an outworlder view, the oldest of that outworlder; on a session view,
 the oldest that is part of that session, or of no session and shown on that view.
 
-**10.4** A question MUST be answerable here only where it is unclaimed or claimed by this frontend,
+**10.4** A question MUST be answerable here only where it is unclaimed or claimed by this interface,
 and is not already being answered.
 
 **10.5** The next line typed MUST answer the answerable question, a bare number that is not itself
@@ -751,17 +766,17 @@ its answer MUST be shown there too.
 **10.7** A flow's wait for what to say next after a session's answer MUST NOT be drawn as a
 question; the next line typed reading that session MUST answer it.
 
-**10.8** An answer that another frontend gave first MUST refuse this one, naming that frontend.
+**10.8** An answer that another interface gave first MUST refuse this one, naming that interface.
 
 **10.9** Every question pending MUST be withdrawn when its epic ends, stops, is forced or its host
 closes.
 
-**10.10** The monitor MUST list every frontend reading the epic where there is more than one.
+**10.10** The monitor MUST list every interface reading the epic where there is more than one.
 
 **10.11** A question with a schema MUST be shown on its outworlder view and on the view read, as
 the first line of its text, the rest of its text as Markdown, its context blocks (Section 10.15),
 then the line `form · <n> fields — press Enter to open`, or `Waiting for <name>` where another
-frontend, `<name>`, holds its role; it MUST NOT take the focus from the editor while a line is being
+interface, `<name>`, holds its role; it MUST NOT take the focus from the editor while a line is being
 typed.
 
 **10.12** Where a question with a schema is the answerable question, `enter` with nothing typed MUST
@@ -772,20 +787,21 @@ words or its number, else in the first empty text field, a required one first, e
 message line as answering none of the fields.
 
 **10.13** The sheet MUST be a form of Section 15 laid along the bottom of the screen over the view
-it was opened from, which stays readable above it and which `pageup` and `pagedown` MUST scroll. It
+it was opened from, which stays readable above it and which `pageup` and `pagedown` MUST scroll
+(entry 24.1.143). It
 MUST be headed with the first line of the question's text, and MUST hold one row per field of the
 whole schema, named by its `title`, else its name, with its `description` beneath: the required
 fields first, in the schema's order, then the others, filled with their defaults, marked `suggested`
-while they hold them, and folded under one row, `More options (<n>)`, `<n>` being how many, where
+while they hold them, and folded under one row, `More options (<n>)`, `<n>` being their count, where
 there are both. Beside the keys of Section 15.2.1, and in place of Section 15.2.4, a choice of at
 most 5 values and a boolean MUST show their values side by side in their row, the one picked marked,
 the digits `1` to `9` picking the value of that number and `←` and `→` moving the pick, a boolean's
 values being `Yes, <description>` where its `description` is one line of at most 40 characters, else
 `Yes`, and `No`; a choice of more values MUST be picked from a list under its row, by `1` to `9` as
 well, on a row of a choice. A `string` with `hmz:widget` `secret` MUST be hidden as it is typed; one
-with `hmz:widget` `markdown` or `code`, or `format` `textarea`, MUST take several lines; an array of
+with `hmz:widget` `markdown` or `code`, or `format` `textarea`, MUST take more than one line; an array of
 strings, integers or numbers MUST take one value a line; and anything else -- an object, any other
-array, a union of several types -- MUST take JSON. Its button MUST say `answer`, and `answer · <n>
+array, a union of two or more types -- MUST take JSON. Its button MUST say `answer`, and `answer · <n>
 required left` while `<n>` required fields are empty, and MUST send the whole form as `value`, or,
 where a field cannot be read, say what is wrong beside it and put the cursor on the first.
 
@@ -800,8 +816,8 @@ withdrawn; a question withdrawn while its sheet is open MUST close it, saying wh
 table, `json` indented, and `image` and `chart` as one line naming the block and saying that the web
 page shows it, with the address of the epic's page where it is known: where this machine runs the
 epic and `<state>/web-port` (Section 4.15 of [FILES]) holds a port. The first block MUST show at
-most 40 lines, and each after it at most 12, and a table at most 10 rows, followed by how many
-more there are and, where it is known, that address.
+most 40 lines, and each after it at most 12, and a table at most 10 rows, followed by the count of the
+rows left out and, where it is known, that address.
 
 **10.16** Blocks shown with no question (`shown`) MUST be written to the outworlder view of their
 role, under a line saying `<role> was shown`, with no means to answer.
@@ -811,7 +827,7 @@ address where it is known, and MUST be answered here by the sheet.
 
 **10.18** A question with a schema answered MUST be shown under it as one line of the answer, `❯
 <answer>`, `<answer>` being the values given joined by ` · `, a choice as its words, text quoted
-the rest as JSON and a `secret` value as `***`, followed by ` · by <name>` where another frontend, `<name>`, answered it; one
+the rest as JSON and a `secret` value as `***`, followed by ` · by <name>` where another interface, `<name>`, answered it; one
 withdrawn MUST be shown as `withdrawn: <why>`, `<why>` the reason the daemon gives.
 
 ## 11. Chat
@@ -880,7 +896,7 @@ refused, showing `hmz: btw is still answering the last question` in red.
 ## 13. Status line
 
 **13.1** The left of the status line MUST show, in order and where each holds: btw mode; `afk` where
-every outworlder is away, or `afk` and the roles away where some are, in yellow; `details` where
+every outworlder is away, or `afk` and the roles away where at least one is, in yellow; `details` where
 details are on; the state; and ` · copied` for 2 seconds after a copy.
 
 **13.2** The state MUST be the first of these that holds:
@@ -890,7 +906,7 @@ details are on; the state; and ` · copied` for 2 seconds after a copy.
 2. in a chat, `done` while between turns, and otherwise `running` with a spinner and the seconds
    since the turn began;
 3. with an epic going, no turn open and a question waiting for an answer, `waiting for` and `you`,
-   or the name of the frontend that holds it, and that `ctrl+c` twice stops it;
+   or the name of the interface that holds it, and that `ctrl+c` twice stops it;
 4. with a turn open or an epic going, a spinner, the agents working (or the flows running, innermost
    last, where no agent works), the seconds since the oldest open turn began (or since the epic
    began), and that `ctrl+c` twice stops it;
@@ -922,9 +938,9 @@ last press was more than 3 seconds ago.
 stop the epic as `/stop` does.
 
 **14.5** With an epic stopping, any press MUST force it, closing its sessions mid-turn and saying
-how many were closed.
+the count of sessions closed.
 
-**14.6** Idle, the first press MUST say to press again to leave, and the second MUST leave at once
+**14.6** Idle, the first press MUST say to press again to leave, and the second MUST leave immediately
 without a box.
 
 **14.7** `ctrl+c` MUST work over every screen and menu.
@@ -976,8 +992,12 @@ the first focused, and its keys.
 
 **15.2.1** Every menu MUST take the same keys, and only these: `↑`, `↓`, `←`, `→`, `enter`, `esc`,
 `tab`, `shift+tab`, `backspace`, `/` where its list is searchable, `m` on a row with a menu, typing
-on a form, and `shift+enter` or `ctrl+j` on a written row that takes several lines; the keys of each
-are those of Section 24.
+on a form, `shift+enter` or `ctrl+j` on a written row that takes more than one line, and the keys
+of its own that the section of one menu binds: on the list of `/epics`, `ctrl+t`, which turns the
+list between this directory and this machine (Section 17.1.2 and entry 24.1.38), and `i`, which
+opens the form of an import (Section 17.1.5 and entry 24.1.39); on the list of `/epics` of another
+daemon, `n`, which starts an epic there (Section 17.3.3 and entry 24.1.40). The keys of each are
+those of Section 24.
 
 **15.2.2** A written row MUST change only between an `enter`, or on a form a typed character, that
 begins it and an `enter` that keeps it; `esc` MUST put it back.
@@ -985,10 +1005,10 @@ begins it and an `enter` that keeps it; `esc` MUST put it back.
 **15.2.3** Keeping a row on a form MUST move the cursor to the next row still unanswered, and after
 the last to the button that answers the form.
 
-**15.2.4** A value taken from a fixed few MUST be picked from a dropdown of every value it takes,
+**15.2.4** A value taken from a fixed set MUST be picked from a dropdown of every value it takes,
 and MUST NOT be stepped with `←` or `→` or turned over in place.
 
-**15.2.5** A dropdown MUST be titled with the row's name, MUST show at most 12 values at once, each
+**15.2.5** A dropdown MUST be titled with the row's name, MUST show at most 12 values at a time, each
 with what it means and `✔` on the one in force, and an on/off dropdown MUST open on the value not in
 force.
 
@@ -1002,7 +1022,7 @@ right click (Section 3.4.4 of [WEB]) offers of it, limited to what is possible h
 and by the mouse: a click chooses, opens or presses it; the pointer marks what a click would take; a
 click off a box or a dropdown answers nothing.
 
-**15.2.9** A menu MUST act once on a key however many times the key is pressed while it opens.
+**15.2.9** A menu MUST act once on a key whatever the count of presses of the key while it opens.
 
 ### 15.3. Held changes
 
@@ -1014,15 +1034,15 @@ the top, MUST open the box `Save?` offering **Save** and **Discard**, `esc` goin
 with what it held; a walk back across the top MUST stop at that box.
 
 **15.3.3** Whatever runs an external command, installs, fetches, imports, exports, uploads or writes
-to the board MUST apply at once.
+to the board MUST apply immediately, held for no save.
 
 **15.3.4** A menu that holds nothing MUST have no saving button.
 
 ### 15.4. Paths
 
 **15.4.1** A written row that takes a path MUST complete as it is typed, as a shell does: `~` alone
-becoming the home directory, the files and directories the path could become listed under the list
-(the first 8, then how many more), dot-files only once a `.` is typed.
+becoming the home directory, the files and directories that complete the path listed under the list
+(the first 8, then the count of the rest), dot-files only once a `.` is typed.
 
 **15.4.2** `tab` on a path being written MUST complete it to what every candidate shares, or, where
 that adds nothing, to each candidate in turn.
@@ -1036,7 +1056,7 @@ Flowverses, and MUST open on Installed.
 
 **16.1.2** `/flow` MUST hold the flow chosen and its roles, params, budget, profiling switches and
 backup targets until **Save**, and MUST apply installing, updating, uninstalling, fetching, adding
-and removing at once.
+and removing immediately, held for no save.
 
 **16.1.3** One install, update, uninstall, fetch or removal MUST run at a time, saying under the
 list what is under way, refusing another until it is done, and saying the result under the list and,
@@ -1068,12 +1088,12 @@ any, and open its roles.
 
 **16.3.1** The Flowverses page MUST list each flowverse with a URL, `official` first, and each
 directory under the flowverses home that is not a clone, each with whether it is fetched, not
-fetched, edited, or has no origin, its URL with any credential hidden, how many flows it lists, how
-many are installed and how many have updates.
+fetched, edited, or has no origin, its URL with any credential hidden, the count of flows it lists, the
+count installed and the count with updates.
 
 **16.3.2** The Flowverses page MUST offer **Add flowverse**, a form taking a repository and an
 optional name; **Fetch**; **Remove**, except for `official`, asked first in a box
-that says how many installed flows go with it; and **Search…**.
+that says the count of installed flows that go with it; and **Search…**.
 
 **16.3.3** One flowverse's page MUST list each flow its index lists at its newest release, with what
 of it is installed, and MUST name each manifest it skipped and why.
@@ -1159,14 +1179,14 @@ value selected, so that the first character typed replaces it.
 ### 17.1. The list
 
 **17.1.1** `/epics` MUST list the epics of this directory, newest first, each with when it began,
-its flow, its task, its agents, what it spent, how long it took, the targets it is backed up to, how
-many sessions it opened, how it went or that it is going, and whether it can be picked up.
+its flow, its task, its agents, what it spent, how long it took, the targets it is backed up to, the
+count of sessions it opened, how it went or that it is going, and whether it can be picked up.
 
 **17.1.2** `ctrl+t` or a button MUST turn the list to the epics of every directory on this machine,
 each with its directory, and back; the choice MUST be remembered for this machine.
 
 **17.1.3** `/epics` MUST offer filters by status, flow and, on this machine, directory, each value
-with how many epics have it; **Search…** by flow, task, epic name and directory; and pages of 50
+with the count of epics that have it; **Search…** by flow, task, epic name and directory; and pages of 50
 epics where more are found.
 
 **17.1.4** `/epics` MUST mark with `●` each epic a notice was given of (Section 19.4) until it is
@@ -1174,7 +1194,7 @@ opened there; a notice of a chat marks nothing.
 
 **17.1.5** `i` or **Import…** MUST open a form taking the path of a `.hmzepic`, starting from the
 downloads directory, taking a file dropped onto the terminal as its path, and MUST import it in the
-background and put the cursor on it, or refuse the file in plain words.
+background and put the cursor on it, or refuse the file, saying why.
 
 **17.1.6** `/epics` MUST offer **Daemon…**, a pick list of this machine's daemon and every daemon on
 the Daemons page with how it stands, turning the list to the one picked.
@@ -1266,7 +1286,7 @@ return to the landing screen with the cursor on that page's card.
 
 **19.1.5** **Save** on the landing screen or a page MUST apply what every page holds.
 
-**19.1.6** Each saved setting MUST take effect at once where it can; otherwise the interface MUST
+**19.1.6** Each saved setting MUST take effect immediately where it can; otherwise the interface MUST
 say beside its row while held and in the transcript when it lands: account changes from the next
 agent session, forgetting a directory from the next launch.
 
@@ -1315,11 +1335,11 @@ stands -- `idle`, `connecting`, `asking`, `installing`, `up` or `failed` --, red
 changes.
 
 **19.5.2** The Daemons page MUST offer **Add daemon** and **edit…** on one form, which takes a name
-and either a pairing code, claimed at once ([NETWORK]), or routes in order;
+and either a pairing code, claimed immediately ([NETWORK]), or routes in order;
 **Import…** of the hosts of the ssh config not added yet, each as a `stdio:ssh` route; per daemon
 **connect**, **remove** and **copy name**; and, for each daemon that is `up`, **Pair a device…**,
 which shows a pairing code of it, and **Devices…**, which lists the devices paired with it and
-revokes one after confirmation; each written at once.
+revokes one after confirmation; each written immediately, held for no save.
 
 **19.5.3** The Daemons page MUST offer **Batch apply…**: this machine's settings of the pages
 picked, the accounts excluded, written to each daemon picked as the web interface's `Batch apply`
@@ -1338,12 +1358,12 @@ again a daemon that failed so.
 NOT draw a secret onto the screen.
 
 **19.6.2** Each account MUST offer **edit settings**, held until saved, a secret left blank keeping
-the one it has; **sign in again**, at once; and **Remove**, held until saved.
+the one it has; **sign in again**, applied immediately; and **Remove**, held until saved.
 
 **19.6.3** `as local` MUST offer nothing to edit, sign in or remove.
 
-**19.6.4** The Accounts page MUST offer **Add an account** and **Add a custom CLI**, each applied at
-once.
+**19.6.4** The Accounts page MUST offer **Add an account** and **Add a custom CLI**, each applied
+immediately, held for no save.
 
 ### 19.7. Account form
 
@@ -1384,7 +1404,7 @@ docker swarms, Apple containers and Slurm clusters, each with what it is saved w
 
 **19.9.2** The Runtimes page MUST offer adding each kind on one form wherever one is asked for,
 importing the hosts an ssh config names without writing to that config, and per runtime `edit`,
-`check` and **Remove**, all applied at once.
+`check` and **Remove**, all applied immediately, held for no save.
 
 **19.9.3** Each runtime form MUST take where the harness of work on it runs, in order, written as
 `self`, `local` and `<backend>:<name>`, and the saved runtimes it falls back to, in order.
@@ -1419,7 +1439,7 @@ offer **Forget**, which on save clears what this directory remembers from the ne
 
 **19.11.2** The Workspace page MUST offer **Archived chats**, which opens a pick list of the
 archived chats of this directory, newest first, each by its title. `enter` on one MUST put it back
-among the others at once, not held for the save, MUST say so, and the chat MUST leave the list.
+among the others immediately, not held for the save, MUST say so, and the chat MUST leave the list.
 
 ### 19.12. Usage
 
@@ -1454,8 +1474,8 @@ list, and MUST show the keys that work.
 
 ### 20.2. Nodes
 
-**20.2.1** The monitor MUST lead with a node for the epic, saying how it stands, how many agents
-work, how many turns were taken, how long it has gone and each budget limit against what is spent of
+**20.2.1** The monitor MUST lead with a node for the epic, saying how it stands, the count of agents
+working, the count of turns taken, how long it has gone and each budget limit against what is spent of
 it.
 
 **20.2.2** The monitor MUST then show one node per outworlder, saying whose it is and whether it is
@@ -1473,10 +1493,10 @@ without the handovers, the working nodes first, and back.
 turns, tokens, clock and environment, and shut it again.
 
 **20.2.6** Under each agent, or each session of an opened agent, the monitor MUST show the
-sub-agents started, the first 4 and how many more.
+sub-agents started, the first 4 and the count of the rest.
 
 **20.2.7** The monitor MUST then show the flows running, innermost last; the params not at their
-default; the frontends reading where more than one; the handovers between boxes that are not
+default; the interfaces reading where more than one; the handovers between boxes that are not
 neighbours; the tokens and money per model in the order first spent; and the tokens per kind, floors
 marked.
 
@@ -1501,8 +1521,9 @@ is spent of each limit; how it was set up; and the flows it called.
 **20.4.1** Where the epic keeps a board, the monitor MUST show each line of it as a node and a node
 to add one.
 
-**20.4.2** Editing a board line MUST ask its name then its value, MUST apply at once, and MUST
-remove the line when it is saved empty.
+**20.4.2** Editing a board line MUST ask its name then its value, MUST apply immediately, and MUST
+remove the line when it is saved empty. `esc` MUST leave the entry and write nothing (entry
+24.1.144).
 
 **20.4.3** A board line that the flow owns MUST be refused for editing, saying the flow owns it.
 
@@ -1566,153 +1587,14 @@ changes.
 
 ## 24. Keys
 
-**24.1** The interface MUST bind exactly the keys of the following table, each doing what its row
-states where its row's context holds.
-
-| No. | Context | Key | Action |
-| --- | --- | --- | --- |
-| 24.1.1 | app | `ctrl+c` | Section 14 |
-| 24.1.2 | app | `ctrl+q` | `/exit` |
-| 24.1.3 | log | `shift+tab` | next view of the round; nothing in a chat |
-| 24.1.4 | log, offers closed | `tab` | previous view of the round; nothing in a chat |
-| 24.1.5 | log, empty editor, offers closed, not a chat | `←` | open the monitor |
-| 24.1.6 | editor, offer highlighted | `enter` | take the offer |
-| 24.1.7 | editor | `enter` | send the line |
-| 24.1.8 | editor | `shift+enter`, `ctrl+j` | break the line |
-| 24.1.9 | editor, first or last row | `↑`, `↓` | older or newer history entry |
-| 24.1.10 | editor, btw mode, offers closed | `esc` | leave btw mode |
-| 24.1.11 | offers open | `↑`, `↓` | move the highlight |
-| 24.1.12 | offers open | `tab` | take the highlight |
-| 24.1.13 | offers open | `esc` | hide offers until the text changes |
-| 24.1.14 | menu list | `↑`, `↓` | previous or next row, wrapping |
-| 24.1.15 | menu list | `enter`, click | open, take, drop values, or begin and keep a written row |
-| 24.1.16 | menu list | `→` | into what the row opens |
-| 24.1.17 | menu list | `←`, `backspace` | up to the menu this one was opened from |
-| 24.1.18 | menu list, row with a menu | `m` | the row's menu |
-| 24.1.19 | menu list, searchable | `/` | open the search box |
-| 24.1.20 | menu | `esc` | put back the row written, else clear the search, else leave |
-| 24.1.21 | menu | `tab`, `shift+tab` | next or previous of search box, list, buttons |
-| 24.1.22 | menu search box | `enter`, `↓` | to the list, keeping the filter |
-| 24.1.23 | menu button | `←`, `→` | previous or next button, wrapping |
-| 24.1.24 | menu button | `↑` | to the list |
-| 24.1.25 | menu button | `enter`, click | press it |
-| 24.1.26 | form, written row | typing, paste | begin writing; first character replaces |
-| 24.1.27 | form, writing | `enter` | keep and move to the next unanswered row |
-| 24.1.28 | form, writing | `esc` | put the row back |
-| 24.1.29 | form, writing a multi-line row | `shift+enter`, `ctrl+j` | break the line |
-| 24.1.30 | form, writing a path | `tab` | complete the path |
-| 24.1.31 | dropdown | `↑`, `↓` | move |
-| 24.1.32 | dropdown | `enter`, click | pick the value |
-| 24.1.33 | dropdown | `esc`, click outside | pick nothing |
-| 24.1.34 | box | arrows, `tab`, `shift+tab` | next or previous button, wrapping |
-| 24.1.35 | box | `enter`, click | press the button |
-| 24.1.36 | box | `esc`, click outside | answer nothing |
-| 24.1.37 | `/settings`, `/flow` page | `←`, `backspace`, `esc` | out to the page above |
-| 24.1.38 | `/epics` | `ctrl+t` | this directory or this machine |
-| 24.1.39 | `/epics` | `i` | import an epic |
-| 24.1.40 | `/epics` of another daemon | `n` | new epic there |
-| 24.1.41 | following an epic there | `esc` | back to the list |
-| 24.1.42 | monitor, empty editor, offers closed | `↑`, `↓` | previous or next node |
-| 24.1.43 | monitor, empty editor | `enter`, click | read or open the node |
-| 24.1.44 | monitor, empty editor | `space` | open or shut an agent |
-| 24.1.45 | monitor, empty editor, offers closed | `→` | back to the view last read |
-| 24.1.46 | monitor | `ctrl+t` | graph or list |
-| 24.1.47 | monitor, empty editor, not a chat | `ctrl+e` | the epic going in Exomyth |
-| 24.1.48 | environment or epic page | `esc`, `←`, `backspace` | back to the monitor |
-| 24.1.49 | board entry | typing, `backspace` | write, delete |
-| 24.1.50 | board entry | `enter` | on to the value, then save |
-| 24.1.51 | Exomyth | `w`, `+`, `=` / `s`, `-` | zoom in / out |
-| 24.1.52 | Exomyth | `a`, `shift+←` / `d`, `shift+→` | pan back / on |
-| 24.1.53 | Exomyth | `↑`, `↓`, `pageup`, `pagedown` | row above or below |
-| 24.1.54 | Exomyth | `←`, `→` | span before or after |
-| 24.1.55 | Exomyth | `enter` | pane of the span, or shut it |
-| 24.1.56 | Exomyth | `p` | pane of the process, or shut it |
-| 24.1.57 | Exomyth | `v` | begin, hold or drop a range |
-| 24.1.58 | Exomyth | `f` | fit the range or the span |
-| 24.1.59 | Exomyth | `0` | the whole epic |
-| 24.1.60 | Exomyth | `space` | fold or open the process |
-| 24.1.61 | Exomyth | `/` | search spans by name |
-| 24.1.62 | Exomyth | `n`, `N` | next or previous found |
-| 24.1.63 | Exomyth | `tab`, `shift+tab` | next or previous of timeline, flame, slices |
-| 24.1.64 | Exomyth flame | `t` | next weight |
-| 24.1.65 | Exomyth flame | `m` | sessions merged or apart |
-| 24.1.66 | Exomyth slices | `o`, `O` | next sort column, reverse order |
-| 24.1.67 | Exomyth | `r` | read again |
-| 24.1.68 | Exomyth | `esc` | out of search, range, pane, then back |
-| 24.1.69 | anywhere | drag, double click, triple click | copy (Section 23) |
-| 24.1.70 | editor, empty, the answerable question has a schema | `enter` | open its sheet (Section 10.12) |
-| 24.1.71 | question sheet, a row of values side by side | `←`, `→` | previous or next value (Section 10.13) |
-| 24.1.72 | app | the key of a view | Section 25.1.4 |
-| 24.1.73 | app | `ctrl+b` | the navigator (Section 27.1) |
-| 24.1.74 | app | `ctrl+k` | Search (Section 27.5) |
-| 24.1.75 | navigator | `↑`, `↓` | move along the list |
-| 24.1.76 | navigator, a chat, an epic or a session | `enter` | open it (Section 27.3) |
-| 24.1.77 | navigator, a heading | `enter` | fold or unfold the group |
-| 24.1.78 | navigator | `n`, `N` | a new chat, a new epic (Section 27.4.1) |
-| 24.1.79 | navigator, a row | `p` | pin or unpin |
-| 24.1.80 | navigator, a row | `u` | mark unread or read |
-| 24.1.81 | navigator, a row or a folder | `.` | its menu (Sections 27.4.3 and 27.4.4) |
-| 24.1.82 | navigator | `g` | the next grouping (Section 27.2.3) |
-| 24.1.83 | Search | `↑`, `↓` | move along what was found, round the ends |
-| 24.1.84 | Search | `enter` | open the one moved to (Section 27.3) |
-| 24.1.85 | Search | `tab`, `shift+tab` | next or previous tab |
-| 24.1.86 | Search | `f2`, `f3`, `f4` | next of how it went, of the folders, of the flows |
-| 24.1.87 | Search | `f5` | clear what was typed and the filters |
-| 24.1.88 | Search | `pgdn`, `pgup` | an older page, a newer page |
-| 24.1.89 | Search | `esc` | close Search |
-| 24.1.90 | Flows page | `tab` | the other tab (Section 31.1.1) |
-| 24.1.91 | Flows page, installed flow | `enter`, `n`, `u`, `s`, `x` | open, new epic, update, switch release, uninstall (Section 31.1.3) |
-| 24.1.92 | Flows page, flowverse | `enter`, `a`, `f`, `x` | open, add, fetch, remove (Section 31.1.4) |
-| 24.1.93 | Flows page, flow of a flowverse | `enter`, `i`, `x`, `f` | releases, install, uninstall, fetch (Section 31.1.5) |
-| 24.1.94 | Flows page, release | `enter`, `x` | install or switch to, uninstall (Section 31.1.5) |
-| 24.1.95 | Download page | `enter`, `f`, `t` | download, fetch again, next target (Section 31.2.3) |
-| 24.1.96 | Import page | `enter` | ask for the file (Section 31.2.4) |
-| 24.1.97 | Export page | `enter` | export the epic (Section 31.2.5) |
-| 24.1.98 | a page | `esc` | back one list, then close (Section 25.1.5) |
-| 24.1.99 | environment pane | `ctrl+w` | widen the context (Section 30.1.7) |
-| 24.1.100 | environment pane, several envs | `tab` | turn to the next env (Section 30.1.3) |
-| 24.1.101 | Files pane, tree | `enter` | open or shut the directory, or show the file |
-| 24.1.102 | Files pane | `e` | open the file in the editor (Section 30.2.3) |
-| 24.1.103 | Files pane, tree | `n`, `shift+n` | new file, new directory |
-| 24.1.104 | Files pane, tree | `r`, `d` | rename, delete after a box |
-| 24.1.105 | Files pane | `ctrl+p`, `/` | show a file by name, search in files |
-| 24.1.106 | Files pane, file shown | `backspace` | back to the tree |
-| 24.1.107 | Changes pane, changes | `enter` | the keys to the diff |
-| 24.1.108 | Changes pane, changes | `s`, `u`, `x` | stage, unstage, discard after a box |
-| 24.1.109 | Changes pane, changes | `shift+s`, `shift+u` | stage all, unstage all |
-| 24.1.110 | Changes pane, changes | `c`, `l`, `p` | commit, the commits, the snapshots |
-| 24.1.111 | Changes pane | `r` | read again |
-| 24.1.112 | Changes pane, snapshots | `enter` | rewind after a box |
-| 24.1.113 | Changes pane, diff, commits or snapshots | `backspace` | back to the changes |
-| 24.1.114 | Terminal pane, tabs | `enter` | the keys to the terminal |
-| 24.1.115 | Terminal pane, tabs | `left`, `right` | previous or next terminal |
-| 24.1.116 | Terminal pane, tabs | `n`, `x` | new terminal, close after a box |
-| 24.1.117 | Terminal pane, terminal | `~.` at the start of a line | the keys to the tabs |
-| 24.1.118 | Terminal pane, terminal | any other key | typed into the terminal |
-| 24.1.119 | New chat page | `tab`, `shift+tab` | next or previous of chips, box, list (Section 28.2.5) |
-| 24.1.120 | New chat page, chip | `enter`, click | drop the list its value is picked from |
-| 24.1.121 | New chat page, box | `enter` | start the chat (Section 28.2.6) |
-| 24.1.122 | New chat page, list | `↑`, `↓`, `enter` | move; open the chat or the harness session |
-| 24.1.123 | Details view | `↑`, `↓` | previous or next chip or action |
-| 24.1.124 | Details view | `enter`, click | change the chip, or do the action (Section 28.3) |
-| 24.1.125 | Harness session page | `↑`, `↓`, `pageup`, `pagedown` | scroll what was said |
-| 24.1.126 | Harness session page | `enter` | `Continue in chat` (Section 28.4.2) |
-| 24.1.127 | New chat or Harness session page | `esc` | close the page |
-| 24.1.128 | log screen | `ctrl+e` | open the New epic page (Section 29.1) |
-| 24.1.129 | New epic page | `ctrl+e` | close the page, keeping what it holds |
-| 24.1.130 | New epic page | `ctrl+s` | Start (Section 29.4) |
-| 24.1.131 | log screen | `ctrl+o` | the Epic view (Section 29.5) |
-| 24.1.132 | Epic view | `←`, `→`, `1`–`4` | previous or next tab, wrapping; the tab of that number |
-| 24.1.133 | Epic view | `↑`, `↓` | row above or below |
-| 24.1.134 | Epic view, Board, a line | `enter` | change what the line says |
-| 24.1.135 | Epic view, Board | `a` | add a line |
-| 24.1.136 | Epic view, Board, a line | `d` | remove the line, once asked |
-| 24.1.137 | Epic view, People, a role | `enter` | claim, take over or release the role |
-| 24.1.138 | Epic view, People, a role | `w` | away or back for the role |
-| 24.1.139 | Epic view, People | `shift+w` | away or back for every role |
-| 24.1.140 | Epic view, Side questions, a side conversation | `enter` | ask in it |
-| 24.1.141 | Epic view, Side questions | `a` | ask in a new side conversation |
-| 24.1.142 | Epic view, Side questions, a side conversation | `d` | close it, once asked |
+**24.1** The interface MUST bind exactly the keys that [`keys.yaml`](keys.yaml) lists, each doing
+what its entry's `action` states in its entry's `context` while its entry's `when` holds. That file
+is normative and is part of this document: its `contexts` are the closed set of contexts, and each
+entry's `id` is the number of the clause that binds it, `24.1.<n>` for a key this section binds.
+A key is spelled by its key name in Textual 8.2.8 (`left`, `escape`, `slash`, `full_stop`, `N` for
+`shift+n`); a key named under `pseudo` stands for a mouse action or an input that is no single
+key. A sentence of this document that writes a key as an arrow (`←`) names the same key, and one
+that writes a capital letter (`N`) names that letter with `shift`.
 
 **24.2** `esc` MUST NOT open the monitor, and `←` MUST NOT stop anything.
 
@@ -1736,10 +1618,11 @@ colour of what has the keys while the keys are in it and dim otherwise.
 
 **25.1.4** A view with a key MUST, on that key: open with the keys where it is not open; take the
 keys where it is open and they are elsewhere; and close, the keys going to the editor, where the
-keys are in it. That key MUST do so whatever has the keys.
+keys are in it. That key MUST do so whatever has the keys. Entry 24.1.72 lists the key of each
+view that has one.
 
-**25.1.5** `esc` in a zone MUST give the keys to the editor and leave the zone open; `esc` on a
-page MUST close the page.
+**25.1.5** `esc` in a zone MUST give the keys to the editor and leave the zone open (entry
+24.1.145); `esc` on a page MUST close the page (entry 24.1.98).
 
 **25.1.6** A view open as the interface opens MUST NOT take the keys from the editor.
 
@@ -1792,6 +1675,17 @@ drawn.
 **25.5.2** The texts of a view MUST be drawn in the language of Section 32 where they have a
 translation in it, and in English otherwise.
 
+### 25.6. Structure
+
+**25.6.1** The files of [`tree/`](tree/) are normative and are part of this document. Each states
+the widgets one screen holds, as a tree in the shape of a Playwright 1.55 ARIA snapshot whose nodes
+are written `Type#id`: `Type` a widget type of Textual 8.2.8 and `id` the widget's id. The screen
+MUST hold every node its file lists, in the order listed, under the node it is listed under; a node
+the file does not list MAY be there. The files are `log.yaml` for the log screen (Section 4),
+`flow.yaml` for the flow menu on its Installed page (Section 16.2), `epics.yaml` for the list of
+`/epics` (Section 17.1), `settings.yaml` for the landing screen of `/settings` (Section 19.1) and
+`monitor.yaml` for the monitor (Section 20).
+
 ## 26. Keys view
 
 **26.1** `f1` MUST be the key of the _Keys_ view, which opens in the context and whose hint is
@@ -1835,7 +1729,7 @@ is going in first, then by their latest row, and the rows of no folder last unde
 folder whose directory is gone MUST say `missing`, and one that is gone and holds nothing MUST NOT
 be listed. By date: `Today`, `Yesterday`, `Last 7 days`, `Last 30 days`, `Older`. As none: one
 group, `All`. Grouped other than by folder, the folders MUST stand last as a group `Folders`, each
-with how many rows it has.
+with the count of rows it has.
 
 **27.2.4** A group MUST show at most 20 rows and then a row `Show {n} more`, on which `enter` shows
 them all.
@@ -1855,7 +1749,7 @@ its heading. The row under the cursor MUST be a cyan plane while the keys are in
 **27.2.7** While the keys are in the navigator, a list read again MUST be drawn without moving any
 row already listed: a row that changed is redrawn where it stands, a row that left is taken out,
 and a new row is put in after the row it would follow. The order of Sections 27.2.1 to 27.2.3 MUST
-be restored when the keys leave, and at once after a change the person made with a key of the
+be restored when the keys leave, and immediately after a change the person made with a key of the
 navigator, the cursor staying on the row it was on.
 
 **27.2.8** What is pinned, what is unread, the grouping and which groups are folded MUST be kept
@@ -1919,7 +1813,7 @@ close it.
 chosen one in cyan; the filters `How it went`, `Folder` and `Flow` with what each is set to; a
 heading, `Recents` where nothing narrows the list and `Results` otherwise; what was found, a line
 apiece as Section 27.2.5 draws a row, with its folder and its flow before how it stands; which rows
-are shown of how many; and its keys. The keys MUST stay in the field.
+are shown of the count matching; and its keys. The keys MUST stay in the field.
 
 **27.5.3** Search MUST ask this machine's daemon as Section 3.10 of [WEB] states: on `Chats`, for
 chats; on `Epics`, or on `All` with how it went or a flow chosen, for epics; otherwise for both,
@@ -2002,7 +1896,7 @@ for the folder; where no model is in force it MUST instead say `Pick a nous for 
 drop the list of `Model`.
 
 **28.2.7** A chat of the directory the interface was opened in MUST be started on a new chat host
-which the log screen then follows (Section 11), and the page MUST close at once. A chat of another
+which the log screen then follows (Section 11), and the page MUST close immediately. A chat of another
 folder MUST be started in that folder; once it has started the page MUST close and
 the log MUST say that it was started there and is read by opening hmz in that folder, and a start
 refused MUST be said on the page, which MUST stay open.
@@ -2123,7 +2017,7 @@ saved, as `<backend>@<name>`; and `More options`, which MUST open the environmen
 16 and hold what it answers.
 
 **29.2.6** A param MUST be asked as the form of Section 10 asks a field of that schema: a choice
-dropped under its row, a list or JSON written over several lines, a secret drawn as bullets, a
+dropped under its row, a list or JSON written over more than one line, a secret drawn as bullets, a
 default written as it opens.
 
 **29.2.7** A switch MUST be `on` or `off`, dropped under its row as Section 15 drops one.
@@ -2196,8 +2090,8 @@ the flow changes this line`. An epic with no board MUST say `This flow keeps no 
 empty board `Nothing is on the board yet.`
 
 **29.5.8** `People` MUST list each role a person fills with who holds it -- `You`, the name of the
-frontend holding it, or `Anyone` -- and `Away` where nobody is there for it. `enter` MUST claim a
-role nobody holds, take over one another frontend holds, and release one this interface holds; `w` MUST set the role away or back and `shift+w` every role. An epic with no such role MUST say `This flow has no role for a person.`
+interface holding it, or `Anyone` -- and `Away` where nobody is there for it. `enter` MUST claim a
+role nobody holds, take over one another interface holds, and release one this interface holds; `w` MUST set the role away or back and `W` every role. An epic with no such role MUST say `This flow has no role for a person.`
 
 **29.5.9** `Side questions` MUST list each side conversation the daemon holds about the epic
 (read again at least every two seconds while the tab is open) as
@@ -2274,7 +2168,7 @@ the screen, which writes as that section states; leaving the editor MUST return 
 MUST then show the file as written.
 
 **30.2.4** In the tree, `n` MUST ask for a name and make an empty file of it, refused where a file
-of that name is there, and open it in the editor; `shift+n` MUST ask for a name and make a
+of that name is there, and open it in the editor; `N` MUST ask for a name and make a
 directory; each in the open directory under the cursor, else beside the row under it. `r` MUST ask
 for a new name of the row under the cursor, and `d` MUST delete it after the box of Section
 30.1.8.
@@ -2295,7 +2189,7 @@ cursor, and MUST say so in place of a diff for a binary file and for a change th
 list.
 
 **30.3.3** `s` MUST stage the file under the cursor and `u` unstage it, a renamed file with the
-path it was renamed from; `shift+s` MUST stage every change and `shift+u` unstage every one
+path it was renamed from; `S` MUST stage every change and `U` unstage every one
 staged; `x` MUST discard the file under the cursor after the box of Section
 30.1.8. After each the list MUST be read again, the cursor staying with the file.
 
@@ -2347,8 +2241,8 @@ one cyan, and MUST open on `Installed`. `tab` MUST turn from one tab to the othe
 
 **31.1.2** `Installed` MUST list every flow there is to run here -- those installed from a
 flowverse and the user's own -- each with its release, and MUST list first, marked, each flow whose
-flowverse lists a newer release, with that release. Above the list it MUST say how many flows there
-are and, where any has a newer release, how many do: the count of Section 3.6.
+flowverse lists a newer release, with that release. Above the list it MUST say the count of flows
+and, where any has a newer release, the count that do: the count of Section 3.6.
 
 **31.1.3** On an installed flow: `enter` MUST open what it says of itself and what it declares --
 its agent roles, its environment roles and its params; `n` MUST start a new epic of it, on the New
@@ -2358,7 +2252,7 @@ of which `enter` installs or switches to one; `x` MUST uninstall it.
 
 **31.1.4** `Flowverses` MUST list every flowverse except the project's and the user's own, each
 with when its index was fetched or that it is not, where it is fetched from with any credential
-hidden, and how many flows it lists, has installed and has updates for. `a` MUST ask for a
+hidden, and the count of flows it lists, has installed and has updates for. `a` MUST ask for a
 repository and an optional name and add it; `f` MUST fetch the one under the cursor; `x` MUST
 remove it; `enter` MUST list the flows it lists, each at its newest release with what of it is
 installed, naming each manifest it skipped and why.
@@ -2368,7 +2262,7 @@ releases newest first, the installed one and prereleases marked, of which `enter
 switches to one; `x` MUST uninstall it.
 
 **31.1.6** The page MUST ask before it uninstalls a flow, naming the flow, and before it removes a
-flowverse, naming it and saying how many installed flows go with it (Section 25.4.2).
+flowverse, naming it and saying the count of installed flows that go with it (Section 25.4.2).
 
 **31.1.7** While an epic is going the page MUST say that flows are installed, updated and
 uninstalled once it ends, and MUST refuse to install, update or uninstall one, or to remove a
@@ -2411,7 +2305,7 @@ for an import, saying the folder it was imported into.
 **31.2.5** Export MUST list every epic recorded on this machine, newest first, each with when it
 began, its flow or `chat`, its task, how it ended and the folder it ran in; `enter` MUST ask where
 the archive goes as Section 17.2.6 states for an export and write it there, saying where it landed
-and how big it is. Opened for one epic, it MUST ask where that epic goes at once.
+and how big it is. Opened for one epic, it MUST ask where that epic goes, with no list first.
 
 ## 32. Settings: App and Daemon
 
@@ -2430,8 +2324,8 @@ the far edge.
 on its landing screen and whose hint is `settings`. `f2` pressed while `/settings` is open, or
 anything opened from it is, MUST NOT open it again.
 
-**32.1.5** The Themes and Language pages MUST hold nothing: what is chosen on them MUST be kept at
-once, MUST NOT mark a card `■ Unsaved`, and MUST NOT be asked about on leaving.
+**32.1.5** The Themes and Language pages MUST hold nothing: what is chosen on them MUST be kept
+immediately, MUST NOT mark a card `■ Unsaved`, and MUST NOT be asked about on leaving.
 
 ### 32.2. Themes
 
@@ -2591,7 +2485,8 @@ to the daemon.
 **33.4.4** In the view: `enter` on a conversation MUST follow it as Section 7.19.2 states and give
 the keys to the editor; `enter` on `New conversation`, and `n`, MUST open `/ai`; `r` MUST ask for a
 title and rename the conversation; `p` MUST pin it or let it go; `u` MUST mark it
-read or unread; `delete` MUST ask as Section 33.4.6 states and then delete it.
+read or unread; `delete` MUST ask as Section 33.4.6 states and then delete it (entries 24.1.146
+to 24.1.151).
 
 **33.4.5** The menu of a conversation in `/ai` (Section 7.19.5) MUST offer **Rename**, **Pin** or
 **Unpin**, **Mark as read** or **Mark as unread**, and **Delete**, each doing what its key of
@@ -2602,8 +2497,8 @@ first button is **Cancel** and whose second is **Delete**.
 
 ### 33.5. Texts
 
-**33.5.1** What a key does, on a keys line, MUST be said in the words of Section 25.5: `Open`,
-`Back`, `Close`, `Choose`, `Search`, `Actions`, `Menu` and so on. A sentence of this document that
+**33.5.1** What a key does, on a keys line, MUST be said in the words of Section 25.5; `Open`,
+`Back`, `Close`, `Choose`, `Search`, `Actions` and `Menu` are seven of them. A sentence of this document that
 quotes such a word in lower case is to be read with the word as it is here.
 
 **33.5.2** The texts below, which other sections quote, MUST be as the right column has them.
@@ -2719,11 +2614,11 @@ in this document that bear on security.
   brings in an epic from a saved backup target (Section 19.10.3). Exporting writes an archive of an
   epic where the user says (Section 17.2.6), and `upload` queues a backup of it to its targets
   (Section 17.2.7).
-- **Several frontends.** A frontend is named from `HUMANIZE_NAME`, else the login name (Section
-  2.23), and lines, answers and epics of another frontend are attributed by that name (Section
-  9.10). `/claim` holds an outworlder for one frontend (Section 7.16), `/afk` does not change an
-  outworlder another frontend holds (Section 7.15.3), and `/stop` and stopping on the way out stop
-  the epic for every frontend (Section 7.17.1 and Section 7.18.5).
+- **Two or more interfaces.** An interface is named from `HUMANIZE_NAME`, else the login name (Section
+  2.23), and lines, answers and epics of another interface are attributed by that name (Section
+  9.10). `/claim` holds an outworlder for one interface (Section 7.16), `/afk` does not change an
+  outworlder another interface holds (Section 7.15.3), and `/stop` and stopping on the way out stop
+  the epic for every interface (Section 7.17.1 and Section 7.18.5).
 - **Environments.** `/env` writes the files of an epic's envs and opens a shell in them, as the
   user the daemon runs as (Section 7.20); every change and every shell opened is written in the
   epic's history (Section 7.20).
@@ -2740,11 +2635,11 @@ in this document that bear on security.
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](core.md).
-- **[HMZ]** "The Humanize Protocol: the program `hmz`", [`cli/hmz.1.md`](cli/hmz.1.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
-- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](sdk/flows.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
-- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).
+- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[HMZ]** "The Humanize Protocol: the program `hmz`", [`cli/hmz.1.md`](../cli/hmz.1.md).
+- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](../runtime/network.md).
+- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](../runtime/processes.md).
+- **[WEB]** "The Humanize Protocol: Web Interface", [`web/web.md`](../web/web.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](../sdk/flows.md).
+- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](../runtime/settings.md).
+- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](../runtime/files.md).

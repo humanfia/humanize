@@ -319,7 +319,7 @@ export async function mount(el, ctx) {
         doc.image = `data:${L.imageType(doc.path)};base64,${L.toBase64(whole.bytes)}`
         return
       }
-      // A binary file, and a large one, open read-only, saying why (web.md 3.16.2.9).
+      // A binary file, and a large one, open read-only, saying why (web/web.md 3.16.2.9).
       const text = L.decode(whole.bytes)
       const shown = text.binary ? { text: new TextDecoder().decode(whole.bytes), eol: '\n', bom: false } : text
       Object.assign(doc, { eol: shown.eol, bom: shown.bom, readOnly: text.binary || how === 'large', why: text.binary ? 'binary' : how === 'large' ? 'large' : null })
@@ -810,7 +810,7 @@ export async function mount(el, ctx) {
 
   /** Looks at whether an open file changed on disk, and takes it in where it has no edits. */
   async function check(doc) {
-    // Each file is looked at no more than every 5 seconds (web.md 3.16.2.6).
+    // Each file is looked at no more than every 5 seconds (web/web.md 3.16.2.6).
     if (doc.checking || doc.kind === 'loading' || doc.kind === 'error' || doc.saver.busy || closed || Date.now() - doc.looked < POLL) return
     doc.checking = true
     doc.looked = Date.now()

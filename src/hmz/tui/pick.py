@@ -14607,7 +14607,7 @@ _AI_SCOPES = ("daemon", "workspace", "epic")
 _AI_PRESETS = ("read-only", "danger-full-access")
 
 #: The rows of the form a new conversation is asked on, in the order Section 7.19.3 of
-#: tui.md asks them.
+#: tui/tui.md asks them.
 _AI_SCOPE, _AI_NOUS, _AI_PRESET = "scope", "nous", "preset"
 
 #: How each state of a conversation is said on its row.
@@ -15068,7 +15068,7 @@ class AiAsked(NamedTuple):
 class AiChanNew(Form[AiAsked]):
     """A new Ai-chan conversation: its scope, its nous and its preset.
 
-    Asked as Section 7.19.3 of tui.md orders them, each defaulting as Section 14.3 of core.md
+    Asked as Section 7.19.3 of tui/tui.md orders them, each defaulting as Section 14.3 of core.md
     says; the task is the first line said once the form is done.
     """
 

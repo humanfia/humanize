@@ -175,7 +175,7 @@ specifies, and a foot (3.4.1.8).
 (Section 3.8.1); the two MUST be separate entries, `New chat` the first. The Humanize mark MUST open
 a new chat.
 
-**3.4.1.3** The `Flows` entry MUST show how many installed flows have a newer release, where at
+**3.4.1.3** The `Flows` entry MUST show the number of installed flows that have a newer release, where at
 least one has.
 
 **3.4.1.4** On a screen as narrow as a phone's, the sidebar MUST be a drawer opened by a button, and
@@ -201,8 +201,9 @@ MUST open the settings (Section 3.11).
 
 **3.4.1.9** On a screen wider than a phone's, the sidebar MUST be 275 CSS pixels wide until the user
 sizes it, and its right edge MUST be a splitter, `Resize sidebar`, that sizes it between 200 and 480
-CSS pixels where it is dragged or moved with the arrow keys, and makes it 275 wide again where it is
-double-clicked. Dragged, it MUST move by as far as the pointer went, and a press that moves nowhere
+CSS pixels where it is dragged or moved with the keys of 3.4.1.9 in [`keys.yaml`](keys.yaml) -- the left and right
+arrows 16 CSS pixels narrower or wider, `Home` 200 CSS pixels wide and `End` 480 -- and makes it 275
+wide again where it is double-clicked. Dragged, it MUST move by as far as the pointer went, and a press that moves nowhere
 MUST NOT size the sidebar. The page MUST remember the width in this browser.
 
 #### 3.4.2. Addresses
@@ -235,27 +236,44 @@ that view and MUST NOT open the dialog again; and a view opened from a dialog MU
 dialog's place among them. Closing a dialog MUST leave the page on the address of the view under
 it as that view stands, the chat or epic it shows marked in the sidebar.
 
+**3.4.2.7** The addresses of the page MUST be those [`routes.yaml`](routes.yaml) lists, which is
+normative: each a URI template of RFC 6570 [RFC6570] of the fragment of the page's URL, with
+its parameters, and the addresses the page MUST open as others. An address that is none of
+them MUST open as Section 3.4.2.1.1 states.
+
 > Informative: an address is held in the fragment of the page's URL, as `#/epics/<name>` is.
 
 #### 3.4.3. Keyboard
 
-**3.4.3.1** Cmd+K, or Ctrl+K, MUST open `Search`.
+**3.4.3.1** The keys of 3.4.3.1 in [`keys.yaml`](keys.yaml) MUST open `Search`.
 
-**3.4.3.2** Cmd+Shift+O, or Ctrl+Shift+O, MUST open a new chat.
+**3.4.3.2** The keys of 3.4.3.2 in [`keys.yaml`](keys.yaml) MUST open a new chat.
 
-**3.4.3.3** Cmd+., or Ctrl+., MUST hide or show the sidebar.
+**3.4.3.3** The keys of 3.4.3.3 in [`keys.yaml`](keys.yaml) MUST hide or show the sidebar.
 
-**3.4.3.4** Escape MUST close the dialog that is open, and MUST close the menu or picker that is
-open.
+**3.4.3.4** The keys of 3.4.3.4 in [`keys.yaml`](keys.yaml) MUST close, on the page, the dialog that is open;
+where none is, the drawer of the sidebar (Section 3.4.1.4.1); where that is closed, the panel over
+the view. In a menu or picker that is open they MUST close the one opened last, and no other.
 
-**3.4.3.4.1** A dialog MUST keep Tab within itself while it is open, and opening one MUST close
+**3.4.3.4.1** A dialog MUST keep the keys of 3.4.3.4.1 in [`keys.yaml`](keys.yaml) within itself while it is open,
+moving the focus past its last control to its first and back, and opening one MUST close
 the menu that is open. A dialog closed over the view it was opened over MUST give the focus back
 to what held it as the dialog opened, where that still stands.
 
 **3.4.3.5** In every box that sends text, Enter MUST send the text and Shift+Enter MUST start a new
-line; Enter MUST NOT send while an input method is composing.
+line (the keys of 3.4.3.5 in [`keys.yaml`](keys.yaml)); Enter MUST NOT send while an input method is composing.
 
-**3.4.3.6** Every control on the page MUST be reachable and operable by keyboard.
+**3.4.3.6** Every control on the page MUST be reachable and operable by keyboard. In a menu of
+the page, the keys of 3.4.3.6 in [`keys.yaml`](keys.yaml) MUST move the focus to the next item, the previous, the
+first and the last, past either end round to the other.
+
+**3.4.3.7** The keys the page binds MUST be those [`keys.yaml`](keys.yaml) lists, which is
+normative: each entry names the clause that states what the keys do, the context they are
+pressed in, the keys and what they do. A key is named by its `KeyboardEvent.key` value
+[UIEVENTS-KEY] as a US keyboard layout gives it; a combination is the modifiers held, in the
+order `Meta`, `Control`, `Alt` and `Shift`, then the key, joined by `+`. A key the file lists
+under a context MUST do what its entry says in that context, and the page MUST bind no other key
+in that context.
 
 #### 3.4.4. Menus, labels and text
 
@@ -317,8 +335,7 @@ wherever it says it, never in Latin script: a daemon 守护进程 or 常駐程�
 nous 虚拟心智 or 虛擬心智, a concrete nous 具体心智 or 具體心智, a harness 运行框架 or 執行框架, an
 agent 智能体 or 代理程式, an epic 史诗 or 史詩, a flow 流程, a flowverse 流程库 or 流程庫, an
 environment 环境 or 環境, a runtime 运行时 or 執行環境, a workspace 工作区 or 工作區 and a worktree
-工作树 or 工作樹, Simplified first. What is typed stays as it is typed: a command such as `/flow`,
-and an id.
+工作树 or 工作樹, Simplified first. What is typed stays as it is typed: a command, `/flow` among them, and an id.
 
 **3.4.4.14.2** A name the daemon gives out of a set this document closes -- a runtime's backend
 and how the runtime was made (Section 3.11.2.7), a permission's preset (Section 8.3.9 of
@@ -357,6 +374,16 @@ MUST clear what was typed and filtered for instead.
 
 **3.4.6.3** What such a button opens MUST be what the page offers elsewhere: it MUST NOT write
 anything by itself.
+
+#### 3.4.7. Structure of views
+
+**3.4.7.1** Each view and dialog that a file of [`aria/`](aria/) names MUST hold what that file
+lists, which is normative: a Playwright ARIA snapshot [PLAYWRIGHT-ARIA] of its roles and
+accessible names, matched partially, so that what the file lists is there in its order and
+what it does not list MAY be there too. The files are `epics-list.yaml` (the sidebar, Section
+3.5), `epic.yaml` (Section 3.6), `chat.yaml` (Section 3.6.6), `exomyth.yaml` (Section 3.7),
+`new-epic.yaml` (Section 3.8), `flows.yaml` (Section 3.9), `search.yaml` (Section 3.10),
+`settings.yaml` (Section 3.11) and `environments.yaml` (Section 3.17).
 
 ### 3.5. Workspaces and the epics list
 
@@ -572,7 +599,7 @@ name.
 **3.6.2.1** An epic other than a chat MUST open as a graph: one node per agent, in a frame for the
 flow it worked in, each saying what it runs, whether it is working or idle and for how long, and its
 tokens; one node per person, drawn apart from agents; one arrow for each direction in which the epic
-handed over from one agent to another, with how many times; the last handover and the working agent
+handed over from one agent to another, with the number of times; the last handover and the working agent
 marked.
 
 **3.6.2.2** Each node MUST show one lane per session the agent opened, with a mark for each turn
@@ -591,9 +618,9 @@ first; the page MUST remember the choice in this browser.
 **3.6.3.1** Beside the graph, the page MUST offer a panel that the user can hide and show, with the
 tabs `Epic`, `Aside`, `Board` where the epic has a board, and `People` where its flow has a person.
 
-**3.6.3.2** `Epic` MUST show: how long the epic has gone, what it has spent and how fast, one meter
+**3.6.3.2** `Epic` MUST show: how long the epic has gone, what it has spent and its output tokens per second, one meter
 for each limit of its budget, its task, who handed to whom, its spending by model and by kind of
-token, each session's environment and where its harness went, the frontends reading it, the flows
+token, each session's environment and where its harness went, the interfaces reading it, the flows
 going or that it called, how it was set up, and where it is written down.
 
 **3.6.3.3** The spending MUST NOT be summed over kinds of token into one figure, and a figure that
@@ -603,7 +630,7 @@ is only a lower bound MUST be marked as one.
 of [CORE] specifies. `Aside` MUST offer this also for an epic its host no longer holds and for that
 epic's sessions.
 
-**3.6.3.5** `Aside` MUST hold several side conversations, as Section 9.6 of [CORE] states, each
+**3.6.3.5** `Aside` MUST hold any number of side conversations, as Section 9.6 of [CORE] states, each
 picking the session it asks at its start with the control of Section 9.6 of [CORE] -- the epic's
 agents, each opening its sessions -- above the box its question is typed in, and MUST NOT offer a
 choice of any agent.
@@ -616,7 +643,7 @@ and MUST say that side questions never reach the epic.
 offer to change a line the flow owns.
 
 **3.6.3.8** `People` MUST, for each person the flow has, let the user claim the role for this
-browser, take it over from another frontend, release it, and set it away or back.
+browser, take it over from another interface, release it, and set it away or back.
 
 **3.6.3.9** While a host holds the epic, `Epic` MUST link each environment it shows to that env in
 the Environments view (Section 3.17).
@@ -626,14 +653,13 @@ the Environments view (Section 3.17).
 **3.6.4.1** Under the graph, while the epic waits on a person, the page MUST show each question as
 Section 3.6.9 states.
 
-**3.6.4.2** A question that another frontend holds MUST say whose it is (Section 3.6.9.2).
+**3.6.4.2** A question that another interface holds MUST say whose it is (Section 3.6.9.2).
 
 **3.6.4.3** The page MUST offer a box that sends a line to the epic, to one agent, to one session or
 to one person; a session MUST be marked as working while it
 has a turn open.
 
-**3.6.4.4** The page MUST offer `Stop`, which asks for confirmation and then stops the epic for
-every frontend; while the epic unwinds, the page MUST offer to force it, which closes every session
+**3.6.4.4** The page MUST offer `Stop`, which asks for confirmation and then stops the epic for every interface; while the epic unwinds, the page MUST offer to force it, which closes every session
 under its open turn.
 
 #### 3.6.5. Sessions and logs
@@ -646,7 +672,7 @@ session's open turn asks.
 **3.6.5.3** The page MUST offer one log per agent, across its sessions, and one log per person, of
 what the person was asked, was shown and answered; a line typed under one MUST go to whose it is.
 
-**3.6.5.4** The page MUST NOT offer a log of every session at once.
+**3.6.5.4** The page MUST NOT offer a log that holds every session of the epic together.
 
 #### 3.6.6. A chat
 
@@ -702,7 +728,7 @@ and the choice of Section 3.6.6.9. The bar MUST NOT say how the chat stands
 (Section 3.6.6.19) and headed by its name, and MUST NOT draw a row of tabs to pick it by, nor the
 tabs of the Environments view over the chat's `Environment`. It MUST call `Details` and `Side
 questions` what Section 3.6.3 calls `Epic` and `Aside`, MUST show under `Details` everything `Epic`
-shows that a chat has, each named in plain words, and MUST say that side questions never reach the
+shows that a chat has, each under the label `Epic` gives it, and MUST say that side questions never reach the
 chat. `Details` MUST NOT count the chat's sessions, MUST NOT name a session or the role of an
 agent, and MUST say where the chat works by the kind and the target of its environment, each said
 once. `Side questions` MUST NOT offer a session to pick (Section 3.6.3.5): a side question about a
@@ -726,7 +752,7 @@ MUST open nothing. On every chat that has begun, whether or not a host holds it,
 model MUST open the models known runnable as the agent's account, accepting a typed model, and the
 line of its effort the efforts its model takes and `Default`, where it takes any; picking one MUST
 give the chat that agent, an effort the model picked
-does not take being left out, MUST say it on the chip at once, MUST NOT load the page again or start
+does not take being left out, MUST say it on the chip as it is picked, MUST NOT load the page again or start
 a host, and, where the daemon refuses it, MUST say on the chip what the chat runs again and MUST say
 the daemon's reason in a toast. The page MUST NOT offer to change the
 harness or the account of a chat that has begun.
@@ -813,7 +839,7 @@ question about a chat (Section 3.6.3.4) MUST be asked of that chat.
 **3.6.6.23** Renaming a chat MUST put, in place of its title -- on the chat's bar, or in its row of
 the sidebar where `Rename` was chosen from that row's menu -- a field holding the title.
 <kbd>Enter</kbd> in the field, and leaving it, MUST record what it holds as the chat's title, unless that is the title it had or white space alone;
-<kbd>Escape</kbd> MUST leave the title as it was. The chat's bar and its row MUST then say the new
+<kbd>Escape</kbd> MUST leave the title as it was (the keys of 3.6.6.23 in [`keys.yaml`](keys.yaml)). The chat's bar and its row MUST then say the new
 title. The sidebar MUST NOT draw over the field while it is open.
 
 **3.6.6.24** `Fork` MUST fork the chat and MUST then open the new chat. A refusal to fork, rename,
@@ -840,7 +866,7 @@ is a runtime, the runtime before the directory.
 which says where the chat's assistant works as
 Section 3.8.22.2 states, and opens the menu of Section 3.8.22.3 with no `New worktree` and with
 `Choose directory…` whatever the env. Picking a place there MUST move the chat: a chat a host
-holds MUST be moved at once, and the chip MUST then say
+holds MUST be moved as the place is picked, and the chip MUST then say
 where it works as the daemon answers it; a chat no host holds MUST be carried on there by the next
 message said in it, the chip saying meanwhile where it is to go. A refusal
 MUST be said in the daemon's own sentence -- in the form of Section 3.8.22.4 where the directory
@@ -865,9 +891,8 @@ turns`, which reads them again.
 **3.6.7.3** The page MUST offer `Export`, which downloads the epic as one archive, as Section 3 of
 [CORE] specifies.
 
-**3.6.7.4** The page MUST offer `Upload` on every epic, which backs it up at once to the targets it
-was started with, else to the default targets, and MUST answer at once with the targets it was
-queued for, without waiting for the push.
+**3.6.7.4** The page MUST offer `Upload` on every epic, which backs it up as it is pressed to the targets it
+was started with, else to the default targets, and MUST answer with the targets it was queued for, without waiting for the push.
 
 **3.6.7.5** The page MUST say, on hover of `Upload`, how the last backup of the epic to each target
 went.
@@ -898,9 +923,9 @@ NOT offer to resume it.
 **3.6.9.1** A question MUST be drawn as one card, in reading order: the question's `text` as its
 headline; its context blocks beneath (Section 3.6.10); and the means to answer it last.
 
-**3.6.9.2** A question that another frontend holds MUST be drawn read-only, its form or options
+**3.6.9.2** A question that another interface holds MUST be drawn read-only, its form or options
 drawn but not to be filled, with `Waiting for <name> to answer: that frontend holds <role>.`,
-`<name>` being that frontend's name.
+`<name>` being that interface's name.
 
 **3.6.9.3** A question without a schema MUST offer its options as buttons, each numbered `1` to `9`
 in order, and a field for an answer of the user's own; a button MUST send its option's text, and
@@ -934,19 +959,18 @@ hint beneath it.
 default, then those with one, each in the schema's order. A field with a default MUST be filled
 with it and marked `suggested`. Where an object has more than 3 fields and not every one has a
 default and is optional, its optional fields with defaults MUST be folded under `More options
-(<n>)`, `<n>` being how many, opened where one of them holds other than its default or a problem.
+(<n>)`, `<n>` being their number, opened where one of them holds other than its default or a problem.
 
 **3.6.9.8** The button that sends the form MUST say `<n> required left` while `<n>` required fields
-are empty, and `Send answer` otherwise. A form every field of which has a default MUST be sendable
-at once with that button or `Enter`.
+are empty, and `Send answer` otherwise. A form every field of which has a default MUST be sendable, with no field filled, by that button or `Enter`.
 
 **3.6.9.9** Where the focus is not in a text field, the digits `1` to `9` MUST pick the option, or
 the value of the choice of the form holding the focus, else of its first, of that number; within a
 choice, the arrow keys MUST move the pick. `Cmd+Enter`, or `Ctrl+Enter`, MUST send the answer. The
-order of `Tab` MUST be the order of reading.
+order of `Tab` MUST be the order of reading. These are the keys of 3.6.9.9 in [`keys.yaml`](keys.yaml).
 
 **3.6.9.10** The page MUST check a field when it loses the focus and when the form is sent, and MUST
-NOT check it at each key. What is wrong MUST be said in plain words beside its field.
+NOT check it at each key. What is wrong MUST be said in one sentence beside its field.
 
 **3.6.9.11** Where the daemon refuses an answer that does not fit, the page MUST put each error
 of the refusal beside the field it names, or the nearest field holding it, else
@@ -960,7 +984,7 @@ and MUST restore it when the page is opened again; a `secret` field MUST NOT be 
 <role> went away` for `away`, `Withdrawn: the run ended` for `over`.
 
 **3.6.9.14** A question answered MUST fold to one line of the answer, `You answered: <answer>`, or
-`<name> answered: <answer>` where another frontend answered it: the values of a form in the order
+`<name> answered: <answer>` where another interface answered it: the values of a form in the order
 asked joined by ` · `, a choice as it is, text in quotes, and a `yes`, `no` or number after its
 field's label, as `approve · ‘LGTM’ · tests: no`; a `secret` value MUST be written `***`. A folded
 question MUST be dismissable.
@@ -1036,7 +1060,7 @@ let go of the frames of all but the 8 sessions it drew last.
 
 **3.6.11.9** A face that fails to load, that throws before it calls `hmz.on("ask", ...)`, or that
 has not called it within 5 seconds of its frame being loaded, MUST give way to the form, as for a
-question naming no face, under a note saying why the face could not be shown, beside `Try again`,
+question naming no face, under a note saying why the face was not shown, beside `Try again`,
 which loads the frame afresh and, where the face then calls `hmz.on("ask", ...)`, shows it again.
 
 **3.6.11.10** The page MUST draw, beside every face it shows, one switch: `Plain form`, which shows
@@ -1046,8 +1070,7 @@ else `the custom view`, which shows the face again as the person left it.
 #### 3.6.12. A conversation opened again
 
 **3.6.12.1** The page MUST keep what it last saw of each conversation it has drawn -- a chat, an
-epic, a conversation of Ai-chan's -- and MUST draw a conversation opened again from what it kept,
-at once, in the frame it is opened in: its record, what was said in it, and, of a chat or an
+epic, a conversation of Ai-chan's -- and MUST draw a conversation opened again from what it kept, before the daemon answers, in the frame it is opened in: its record, what was said in it, and, of a chat or an
 epic, its thread scrolled to where it was last read from. The page MUST then read the conversation
 again of the daemon, behind what is drawn, each time it is opened.
 
@@ -1084,9 +1107,9 @@ than 4 MiB it MUST keep the end alone. What
 was kept in an earlier format MUST be dropped, and where the browser will not keep it the page MUST
 go on keeping it in memory alone.
 
-**3.6.12.7** While the browser is idle and the page asks nothing else, the page SHOULD read ahead,
+**3.6.12.7** While the browser is idle and the page asks nothing else, the page MAY read ahead,
 one at a time, the 4 conversations of the sidebar's list last heard of that it has not kept as they
-stand, so that each is drawn at once the first time it is opened; it MUST NOT read ahead through a
+stand, so that each is drawn from what was kept the first time it is opened; it MUST NOT read ahead through a
 host, a conversation whose turn is open, or the conversation in front.
 
 ### 3.7. Exomyth
@@ -1102,19 +1125,17 @@ the process that started it, and MUST NOT draw an arrow between processes.
 **3.7.4** The user MUST be able to fold and open each process, and to fold or open all of them with
 `Collapse` and `Expand`.
 
-**3.7.5** The timeline MUST respond to these inputs:
+**3.7.5** The timeline MUST respond to the keys of 3.7.5 in [`keys.yaml`](keys.yaml), and to
+these inputs of the pointer:
 
 | Input | Effect |
 | --- | --- |
-| W, S, Ctrl+wheel, or a pinch | Zoom in or out about the pointer |
-| A, D, a sideways wheel, or Shift+wheel | Pan |
+| Ctrl+wheel, or a pinch | Zoom in or out about the pointer |
+| A sideways wheel, or Shift+wheel | Pan |
 | Wheel | Scroll through the processes |
 | Click on a span | Pick the span and show it whole with what it carried |
-| Double-click on a span, or F | Zoom to the span or process picked |
+| Double-click on a span | Zoom to the span or process picked |
 | Drag across the chart or ruler | Pick a stretch of time; sum its spans and tokens by category |
-| / | Find spans by their words; Enter or N the next, Shift+Enter or Shift+N the previous |
-| 0 or Home | Show the whole epic |
-| Escape | Let go of what is picked |
 
 **3.7.6** Pointing at a span MUST show it in brief.
 
@@ -1123,7 +1144,8 @@ none is picked: each agent a stack, its sessions merged or apart as the user cho
 as they nest.
 
 **3.7.8** The flame graph MUST be weighable by `Time`, `Tokens in`, `Tokens out` or `Count`, MUST be
-invertible bottom up, and MUST zoom to a frame on a click.
+invertible bottom up, and MUST zoom to a frame on a click; zoomed to a frame, with the focus in no
+field, the keys of 3.7.8 in [`keys.yaml`](keys.yaml) MUST zoom out to the frame above it.
 
 **3.7.9** Under the flame graph, the page MUST show every slice name summed in a table -- count,
 total and own time, average, median, 95th percentile, longest, and tokens -- sortable by any column.
@@ -1186,7 +1208,7 @@ installed here that can fill the role; the account it runs as, this machine's ow
 a way to make one; a model known runnable as that account, asking the harness where none is known
 yet and accepting a typed model where it cannot say; and an effort that model takes.
 
-**3.8.8.1** Each agent role MUST be one row of the form, a row a role however many the flow has:
+**3.8.8.1** Each agent role MUST be one row of the form, a row a role whatever the number of roles the flow has:
 the role's name at its left, saying `Optional` where the flow does not require it, and beside it
 the chip of Section 3.8.19, which MUST offer only the harnesses installed here that can fill that
 role and whose menu MUST open under the chip, aligned with its left edge. Where no harness
@@ -1230,17 +1252,20 @@ box starting the chat and the page going to its conversation.
 its right (Section 3.8.22), saying the harness, the model and the effort chosen -- `Default` where
 no effort is set -- each told from the next by the colour of its text; a virtual nous picked is
 said by its name. The chip MUST open the menu of Section 3.8.19.1. What is picked MUST
-come to what `-a` spells, as Section 3.8.10 states.
+come to what `-a` spells, as Section 3.8.10 states. The form MUST open with the chip on the agent
+its address names (`agent` of `/new/chat{?workspace,scratch,agent}` in [`routes.yaml`](routes.yaml)), as `-a`
+spells it; where the address names none, on the agent the workspace's settings name for a chat.
 
 **3.8.19.1** Wherever the page has a nous picked -- a new chat's agent, each role of a new epic
 (Section 3.8.8.1), Ai-chan's nous (Section 3.16.3), and the nous a node of a virtual nous names
-(Section 3.11.2.6) -- it MUST be picked from this one menu, which MUST NOT list every nous at once.
+(Section 3.11.2.6) -- it MUST be picked from this one menu, which MUST NOT list every nous in one list.
 The menu MUST hold, first and under the heading `Virtual`, every virtual nous of the daemon, each
 one row by its name, where there is any; and then, under the heading `Concrete` where a virtual
 nous is listed, one row for each of four levels in this order -- `Harness`, `Account`, `Model`,
 `Effort` -- each saying what is picked at it. A row MUST open, in the menu's place, the choices of
 its level alone with the one picked marked, under a row that says the level and goes back to the
-rows; the left arrow MUST go back as well. A level MUST offer only what the levels before it allow:
+rows; the left arrow MUST go back as well, where the focus is in no field (the keys of 3.8.19.1 in
+[`keys.yaml`](keys.yaml)). A level MUST offer only what the levels before it allow:
 `Harness`, the harnesses installed that can fill the role, one with no model known saying so and
 being asked as it is picked; `Account`, the accounts of the harness picked, with a way to make one;
 `Model`, the models known runnable as the account picked, two that would read alike each saying
@@ -1373,8 +1398,7 @@ machine.
 **3.10.1** `Search` MUST list every chat and every epic of the daemon shown, a page at a time, the
 chats and the epics as one list, newest first; a chat found
 MUST open at `#/chats/<id>`. Of a chat found it MUST say its workspace, its agent and what it
-spent, and of an epic found MUST say its workspace, flow, agents, what it spent, how long it took, how many
-sessions it opened, whether it can be resumed and where it is written down: of the one a key or the
+spent, and of an epic found MUST say its workspace, flow, agents, what it spent, how long it took, the number of sessions it opened, whether it can be resumed and where it is written down: of the one a key or the
 pointer has moved to (Section 3.10.8), in a line between what was found and the foot, which MUST NOT
 be drawn until then; and of each, under its own line, in a window the dialog fills or one whose
 pointer cannot hover. Neither MUST cut it short.
@@ -1398,27 +1422,37 @@ them is set. `Chats` MUST NOT offer the filter by flow nor the filter by how it 
 drop the flow and the ending chosen, pressed or named by the address: a chat has neither. With
 either set, `All` MUST list epics alone. The counts by how it went MUST be of the epics.
 
+**3.10.6.1** The address of `Search` is `/search{?kind,status,flow,workspace,q,offset}` of
+[`routes.yaml`](routes.yaml): the tab (`kind`: `chat` for `Chats`, `flow` for `Epics`, none for
+`All`), the filters by how it went (`status`), by flow (`flow`) and by workspace (`workspace`), what is typed (`q`), and the
+count of what was found before the page listed (`offset`). `Search` MUST open on what its address holds,
+a `kind` that names no tab being `All`, an `offset` that is no number being 0, and `status` and
+`flow` dropped where `kind` is `chat`. As any of them changes, `Search` MUST put them in its
+address in place of the address it was on, adding no step to the page's history, each left out
+where it is not set or is 0.
+
 **3.10.7** Each epic found MUST be one line: its task, then quietly how it stands, its workspace and
 when it began. How it stands MUST be said in the words its row in the sidebar says it in (Section
 3.5.15 for a chat, which says nothing between turns, and `Awaiting input` in words while it
 waits on the user), there and wherever else `Search` says it.
 What was found MUST stand under a quiet heading, `Recents` where nothing narrows the list and
-`Results` otherwise, with which of how many are listed; under it MUST stand `Actions`: `New chat`
-and `Import`, which MUST stay in sight however many were found.
+`Results` otherwise, with which of the number found are listed; under it MUST stand `Actions`: `New chat`
+and `Import`, which MUST stay in sight whatever the number found.
 
 **3.10.8** One line of what was found or of `Actions` MUST be the one moved to: the first as the
 list is drawn, and the same one while the list is read again. <kbd>↑</kbd> and <kbd>↓</kbd> MUST
 move it, going round at either end, wherever in the dialog they are pressed but in a menu of
 choices; <kbd>Enter</kbd> in the field or on a tab MUST open it; the pointer over a line MUST move
 to it. <kbd>←</kbd> and <kbd>→</kbd> MUST change the tab, and <kbd>/</kbd> open or close the
-filters, while the field is empty.
+filters, on a tab or in the field while it is empty. These are the keys of 3.10.8 in [`keys.yaml`](keys.yaml).
 
 **3.10.9** The foot MUST say what the keys do -- `Close`, `Change type`, `Filters`, `Actions`,
 `Move`, `Open` -- and, at its right, offer the page before and after where there is more than one
 page. A window the dialog fills MAY leave the keys unsaid, and a key the pages leave no room for
 MUST be left unsaid whole, the last first.
 
-**3.10.10** <kbd>Alt</kbd> and <kbd>Enter</kbd>, and the menu key, MUST open under the epic moved
+**3.10.10** The keys of 3.10.10 in [`keys.yaml`](keys.yaml) -- <kbd>Alt</kbd> and <kbd>Enter</kbd>, the menu key,
+and <kbd>Shift</kbd> and <kbd>F10</kbd> -- MUST open under the epic moved
 to the menu of what can be done with it, the one a secondary click on its line opens, and the focus
 MUST be the field's again as that menu closes.
 
@@ -1496,8 +1530,7 @@ Section 3.8.19.1, and what Section 19.8.4 of [TUI] refuses MUST be refused, as S
 
 **3.11.2.6.2** `Nous` MUST offer `Scan`, which has the daemon scan, says that it is scanning until
 the scan ends, and then lists what was found and says each harness
-that would not answer and why. Over the list the page MUST say how many concrete nous of how many
-harnesses there are, and, while the daemon says it is scanning, that the daemon is scanning,
+that would not answer and why. Over the list the page MUST say the number of concrete nous and the number of harnesses they are of, and, while the daemon says it is scanning, that the daemon is scanning,
 reading the list again until it is not.
 
 **3.11.2.6.3** A choice of a wait policy, or of a balance node's strategy, MUST name each by a short
@@ -1525,7 +1558,9 @@ specifies.
 **3.11.2.10** `Backup` MUST offer `Download`, which lists every epic and every chat a target holds
 -- by machine and then by workspace, those already present marked, a chat said as `chat` -- with
 the target picked where there is more than one, and downloads the one picked as an import does,
-opening it: a chat among the chats (Section 3.6.6), an epic among the epics.
+opening it: a chat among the chats (Section 3.6.6), an epic among the epics. `Download` MUST
+open on the target its address names (`target` of `/download{?target}` in [`routes.yaml`](routes.yaml)), else on the
+first target, and MUST put the target picked in its address in place of the address it was on.
 
 **3.11.2.11** `Setup`, of a workspace's settings (Section 3.11.4), MUST show what that workspace was
 last set up with -- the flow it opens on and every flow set up there -- and MUST let the
@@ -1546,6 +1581,10 @@ or 365 days: the epics and the chats of every workspace, those of a folderless o
 
 **3.11.2.12.1** `Usage`, of a workspace's settings, MUST show the same of that workspace alone, one whose directory is gone too. On either page each flow MUST
 open `Search` on what it counts -- the chats, for the flow `chat` -- in that workspace on this one.
+
+**3.11.2.12.2** Each `Usage` MUST open looking back the number of days its address names (`days`
+of `/settings/usage{?days}` and of `/workspace{/page}{?workspace,scratch,days}` in [`routes.yaml`](routes.yaml)),
+else 30, and MUST put the number picked in its address in place of the address it was on.
 
 **3.11.2.13** `General`, `Nous`, `Runtimes` and `Backup` MUST each offer `Batch apply`, which
 writes what that page holds to every daemon the user ticks, and MUST say of each daemon whether it
@@ -1578,7 +1617,7 @@ any daemon's settings.
 
 **3.11.3.6** `Language` MUST let the user choose `System`, `English`, `简体中文` or `繁體中文`, each
 language named in its own words whatever the page is written in. `System`, the default, MUST be no
-language chosen (Section 3.4.4.16). A choice MUST take effect at once, in every page the browser has
+language chosen (Section 3.4.4.16). A choice MUST take effect without the page being loaded again, in every page the browser has
 open, and each page MUST stay on the view it was on.
 
 #### 3.11.4. Workspace settings
@@ -1631,9 +1670,11 @@ make one.
 **3.12.6** Editing a theme MUST let the user set its name and, for each of its two sides, each of
 its colours and a picture -- still or moving -- behind the page, the sidebar, the panel and
 dialogs, each to cover, fit or tile its plane; a colour left blank MUST be `Humanize Green`'s for
-that side.
+that side. The address of editing a theme is `/settings/themes/{theme}` of [`routes.yaml`](routes.yaml), `theme` being
+the id of the side edited; an id that is no side of a theme of the user's own MUST say `No such
+theme` with the way back to `Themes`.
 
-**3.12.7** The page MUST show a theme as it is changed, and MUST keep each change at once.
+**3.12.7** The page MUST show a theme as it is changed, and MUST keep each change as it is made.
 
 **3.12.8** The user MUST be able to export a theme of the user's own, where it is edited, as a
 `.hmztheme` file, and to import one, as Section 3.12.13 specifies the file.
@@ -1681,11 +1722,9 @@ letters, digits, `.`, `_` and `-`.
 **3.13.4** The `New daemon` form MUST offer, side by side and with nothing under them, the
 carriers a daemon is reached over: `SSH`, `EasyTier`, `TCP`, `WebSocket`, `Relay` and `WebRTC`.
 `TCP`, `WebSocket`, `Relay` and `WebRTC` MUST ask a name, a pairing code and, optionally, an
-address of that carrier's kind of route; MUST refuse an address of another kind; MUST claim the code
-at once ([NETWORK]), over the address first, where given, and then the code's
+address of that carrier's kind of route; MUST refuse an address of another kind; MUST claim the code as the form is sent ([NETWORK]), over the address first, where given, and then the code's
 routes not of its kind, or over the code's routes alone; and MUST keep the daemon only where the
-claim succeeds, saying why otherwise. Beside the form, the page MUST say in a few sentences what
-the carrier chosen is and what the other machine needs for it.
+claim succeeds, saying why otherwise. Beside the form, the page MUST say, under a title naming the carrier, in one paragraph or two, what the carrier chosen is and what the other machine needs for it.
 
 **3.13.5** `SSH` MUST offer a dropdown of the hosts of Local's ssh config not yet added, which writes the daemon with the route
 `stdio:ssh://<Host>`, and in it `Custom`, which asks its host, user, port, identity file, proxy
@@ -1698,7 +1737,7 @@ uptime, to be checked, and nodes the user types; where that list cannot be read,
 so with the reason and take typed nodes alone. It MUST write the EasyTier
 entry of that name to Local's settings (Section 5.10 of [SETTINGS]) and keep the daemon with
 the route `easytier:<name>`. For a new daemon it MUST also ask a pairing code, MUST refuse one that
-is not a pairing code before it writes the entry, and MUST claim it at once as Section 3.13.4 does,
+is not a pairing code before it writes the entry, and MUST claim it as the form is sent, as Section 3.13.4 does,
 over `easytier:<name>` and then the code's routes that are not `easytier:` routes, keeping
 the daemon with the code's id and those routes, and only where the claim succeeds.
 
@@ -1723,8 +1762,7 @@ one MUST fail.
 view, every dialog, the `Daemon` pages of Settings and a workspace's settings MUST be of the daemon
 shown, which is chosen as Section 3.4.2.4.1 states.
 
-**3.13.13** The daemon bar MUST show the daemon shown, its host, whether it is reached, and how many
-epics are going on it, a chat (Section 3.5.10) and an Ai-chan conversation (Section 14 of [CORE])
+**3.13.13** The daemon bar MUST show the daemon shown, its host, whether it is reached, and the number of epics going on it, a chat (Section 3.5.10) and an Ai-chan conversation (Section 14 of [CORE])
 not counted.
 
 **3.13.14** A click on the daemon bar MUST open its menu: `Daemon`, which opens beside it every
@@ -1899,8 +1937,9 @@ on one line the user can open (Section 14.7.3 of [CORE]).
 **3.16.6** While Ai-chan's turn is open, the button of the drawer's box MUST be `Stop`, as a chat's
 is, which stops that turn without asking for confirmation (Section 14.8.3 of [CORE]).
 
-**3.16.7** On a screen as narrow as a phone's, the drawer MUST cover the view, and Escape and a
-button MUST close it.
+**3.16.7** The keys of 3.16.7 in [`keys.yaml`](keys.yaml), pressed with the focus in the drawer, MUST close it once
+nothing of the drawer floats over it. On a screen as narrow as a phone's, the drawer MUST cover the
+view, and those keys pressed anywhere on the page, and a button, MUST close it.
 
 ### 3.17. Environments
 
@@ -1934,8 +1973,7 @@ between them; on a screen as narrow as a phone's, the tree MUST fold into a pick
 **3.17.1.7** An env that closes MUST stay shown with what was last read of it, MUST say it has
 closed, and MUST offer nothing that changes it.
 
-**3.17.1.8** The page MUST draw each use of an env a frontend made where it draws the epic's
-history, as one dim line naming the frontend, what it did and the path.
+**3.17.1.8** The page MUST draw each use of an env an interface made where it draws the epic's history, as one dim line naming the interface, what it did and the path.
 
 #### 3.17.2. `Files`
 
@@ -1949,11 +1987,14 @@ its path.
 **3.17.2.3** Opening a file MUST show it in an editor tab that highlights its syntax by its name.
 A file opened from the tree with a single click MUST replace the previous tab so opened while that
 tab is unchanged and was not opened to keep; editing it, or opening it with a double click, MUST
-keep it. A tab with changes not yet written MUST be marked.
+keep it. A tab with changes not yet written MUST be marked. Cmd+W, or Ctrl+W, MUST close the tab
+open, and Alt+Z MUST wrap long lines in the editor or stop wrapping them (the keys of 3.17.2.3 in
+[`keys.yaml`](keys.yaml)).
 
 **3.17.2.4** The editor MUST write a tab's changes to the env 800 milliseconds after the user stops
 typing, when the editor loses focus, and when the user switches tab, each time refused where the
-file changed since it was last read or written; the user MUST NOT be asked to save.
+file changed since it was last read or written; the user MUST NOT be asked to save. Cmd+S, or
+Ctrl+S, MUST write the changes of the tab open then (the keys of 3.17.2.4 in [`keys.yaml`](keys.yaml)).
 
 **3.17.2.5** A write refused because the file changed MUST keep the user's text, and MUST show above
 the editor a banner offering `Compare`, which shows both texts side by side, `Keep mine`, which
@@ -1966,17 +2007,21 @@ show the banner of Section 3.17.2.5 for one whose tab does.
 
 **3.17.2.7** Cmd+P, or Ctrl+P, MUST open a picker of the env's files narrowed by a fuzzy
 match of what is typed; Cmd+Shift+F, or Ctrl+Shift+F, MUST open a search of the env's files
-whose results open the file at the line found.
+whose results open the file at the line found; and Cmd+Shift+E, or Ctrl+Shift+E, MUST show the
+tree of files with the file of the tab open marked in it. These are the keys of 3.17.2.7 in
+[`keys.yaml`](keys.yaml).
 
 **3.17.2.8** The editor MUST offer find and replace within the file and going to a line, and a
-status bar saying the line and column, the language, and whether the tab is written.
+status bar saying the line and column, the language, and whether the tab is written. Cmd+F, or
+Ctrl+F, MUST open find and replace, and Cmd+G, or Ctrl+G, going to a line; Escape with the focus in
+the editor MUST close going to a line (the keys of 3.17.2.8 in [`keys.yaml`](keys.yaml)).
 
 **3.17.2.9** An image MUST be shown as one; a binary file, and a file larger than 5 MiB, MUST open
 read-only, saying why.
 
 #### 3.17.3. `Terminal`
 
-**3.17.3.1** `Terminal` MUST offer several terminals of the env, each in a tab, and MUST let the
+**3.17.3.1** `Terminal` MUST offer any number of terminals of the env, each in a tab, and MUST let the
 user open a new one and close one, which kills it.
 
 **3.17.3.2** Shown, `Terminal` MUST show again every terminal of the env still alive, drawing
@@ -1995,23 +2040,24 @@ every 64 KiB drawn.
 #### 3.17.4. `Changes`
 
 **3.17.4.1** `Changes` MUST show the env's git status in the groups `Merge
-Changes` (conflicts), `Staged Changes`, `Changes` and `Untracked`, each with how many files it holds,
+Changes` (conflicts), `Staged Changes`, `Changes` and `Untracked`, each with the number of files it holds,
 and MUST show the branch and how far it is ahead of and behind its upstream.
 
 **3.17.4.2** Each file MUST offer to stage it, unstage it, discard its changes after confirmation,
 and open it in `Files`; each group MUST offer to stage or unstage all of it.
 
 **3.17.4.3** `Changes` MUST offer a box for a commit message, which Cmd+Enter, or Ctrl+Enter,
-commits, and a choice to amend the last commit.
+commits (the keys of 3.17.4.3 in [`keys.yaml`](keys.yaml)), and a choice to amend the last commit.
 
 **3.17.4.4** Choosing a file MUST show its change, read-only, side by side or
-inline as the user chooses, with a way to go to the next and the previous change.
+inline as the user chooses, with a way to go to the next and the previous change, which F7 and
+Shift+F7 MUST do too (the keys of 3.17.4.4 in [`keys.yaml`](keys.yaml)).
 
 **3.17.4.5** `Changes` MUST list the latest commits.
 
 **3.17.4.6** Where the env's `caps` holds `rewind`, `Changes` MUST list its snapshots, and MUST offer to rewind to each after confirmation.
 
-**3.17.4.7** `Changes` MUST read the status again on each use of its env a frontend makes, when a turn of
+**3.17.4.7** `Changes` MUST read the status again on each use of its env an interface makes, when a turn of
 a session ends, when the page regains focus, and every 5 seconds while it is visible.
 
 ## 4. The Server
@@ -2241,7 +2287,7 @@ requirement.
   EasyTier secret only as whether one is written (Section 3.3.6, Section 3.3.7, Section 3.11.2.3 and
   Section 3.13.9). The page never asks for a
   password or a host key (Section 3.13.11). A pairing code is a secret until it is claimed, and the
-  page claims it at once (Section 3.13.4).
+  page claims it as the form that takes it is sent (Section 3.13.4).
 - **Browser storage.** The remote daemons, where each daemon's notices are taken up, the page's
   own settings and what the page last saw of each conversation -- what was said in it among that
   -- are kept in the browser's storage for the server's origin (Section 3.13.1, Section 3.15.2.1
@@ -2259,17 +2305,23 @@ requirement.
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
+- **[RFC6570]** Gregorio, J., Fielding, R., Hadley, M., Nottingham, M. and D. Orchard, "URI
+  Template", RFC 6570, March 2012, <https://www.rfc-editor.org/info/rfc6570>.
+- **[UIEVENTS-KEY]** Travis Leithead and Gary Kacmarcik, "UI Events KeyboardEvent key Values", W3C
+  Recommendation, 1 June 2017, <https://www.w3.org/TR/2017/REC-uievents-key-20170601/>.
+- **[PLAYWRIGHT-ARIA]** Microsoft, "Snapshot testing", Playwright for Python 1.55,
+  <https://playwright.dev/python/docs/aria-snapshots>.
 - **[RFC6455]** Fette, I. and A. Melnikov, "The WebSocket Protocol", RFC 6455, December 2011,
   <https://www.rfc-editor.org/info/rfc6455>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](core.md).
+- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
 - **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
-  [`cli/hmz-exec.1.md`](cli/hmz-exec.1.md).
+  [`cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
 - **[HMZ-WEB]** "The Humanize Protocol: the command `hmz web`",
-  [`cli/hmz-web.1.md`](cli/hmz-web.1.md).
-- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](tui.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
-- **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](desktop.md).
-- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](sdk/flows.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
-- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).
+  [`cli/hmz-web.1.md`](../cli/hmz-web.1.md).
+- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui/tui.md`](../tui/tui.md).
+- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](../runtime/network.md).
+- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](../runtime/processes.md).
+- **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop/desktop.md`](../desktop/desktop.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](../sdk/flows.md).
+- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](../runtime/settings.md).
+- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](../runtime/files.md).

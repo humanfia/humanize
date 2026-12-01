@@ -1,4 +1,4 @@
-// Ai-chan's drawer (Section 3.16 of protocol/web.md): beside every view of the page, opened and
+// Ai-chan's drawer (Section 3.16 of protocol/web/web.md): beside every view of the page, opened and
 // closed by her avatar on the view's bar, and left as it was from view to view. It lists her
 // conversations with the daemon shown as a chat app lists its own -- a face, a title and the
 // start of what was last said, the pinned first and then the latest said in --, with a menu on
@@ -10,7 +10,7 @@
 // slot: her answers in bubbles beside the conversation's face, the person's at the right, each
 // tool she calls a line to open, a box that says the next line to her, which carries a
 // conversation folded away on, and beside its title a pencil that renames it. One opened before
-// is drawn at once as the page last saw it (logs.js; Section 3.6.12 of protocol/web.md), and
+// is drawn at once as the page last saw it (logs.js; Section 3.6.12 of protocol/web/web.md), and
 // what her host then tells is added to it.
 
 import { call, daemon, idOf, onDaemon, poll, refresh } from '../api.js'

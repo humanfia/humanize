@@ -21,9 +21,9 @@ free in everything the protocol does not state.
 | --- | --- | --- |
 | [CORE] | [`core.md`](core.md) | Conventions, shared terms, and the behaviour common to every interface |
 | [HMZ], [HMZ-<COMMAND>] | [`cli/hmz.1.md`](cli/hmz.1.md), [`cli/hmz-<command>.1.md`](cli/) | One man page per command, in the section order of man-pages(7) |
-| [TUI] | [`tui.md`](tui.md) | The terminal interface |
-| [WEB] | [`web.md`](web.md) | The web page and the server `hmz web` |
-| [DESKTOP] | [`desktop.md`](desktop.md) | The desktop application for macOS and Windows |
+| [TUI] | [`tui/tui.md`](tui/tui.md) | The terminal interface |
+| [WEB] | [`web/web.md`](web/web.md) | The web page and the server `hmz web` |
+| [DESKTOP] | [`desktop/desktop.md`](desktop/desktop.md) | The desktop application for macOS and Windows |
 | [FLOWS] | [`sdk/flows.md`](sdk/flows.md) | The behaviour of the flow API `hmz.flows` |
 | [SDK] | [`sdk/sdk.md`](sdk/sdk.md) | The behaviour of the software development kit `hmz.sdk` |
 | [STUBS] | [`sdk/hmz/**/*.pyi`](sdk/hmz/) | Every public signature of `hmz.flows` and `hmz.sdk` |
@@ -32,6 +32,7 @@ free in everything the protocol does not state.
 | [FILES] | [`runtime/files.md`](runtime/files.md) | Every file and directory hmz reads and writes |
 | [NETWORK] | [`runtime/network.md`](runtime/network.md) | The sockets hmz listens on and the connections hmz makes |
 | [PROCESSES] | [`runtime/processes.md`](runtime/processes.md) | The processes hmz starts, with their programs, arguments and environment |
+| [TEXTS] | [`texts/README.md`](texts/README.md), [`texts/<lang>.json`](texts/) | Every text an interface shows, in every language hmz is written in |
 
 Section 2.2 of [CORE] states the rules for numbering and citation.
 

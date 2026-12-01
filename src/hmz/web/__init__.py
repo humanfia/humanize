@@ -7,7 +7,7 @@ client of this machine's daemon and of every other the user adds, over JSON-RPC,
 and this process holds no epic itself. What it serves is the page's own files, the
 directory it started in (`/here`), the WebSocket `/rpc` carried to this machine's daemon's
 socket, and the WebSocket `/dial` carried to another machine's daemon over a carrier a browser
-cannot open (Section 4 of protocol/web.md).
+cannot open (Section 4 of protocol/web/web.md).
 """
 
 from __future__ import annotations
@@ -168,7 +168,7 @@ def serve(
       port: The port to listen on, 0 for any free one, or None for the one the last `hmz web`
         of this home listened on -- any free one where that cannot be listened on.
       origin: The origin a proxy that rewrites `Host` serves the page at, as
-        `<scheme>://<host>[:<port>]`, or "" for none (Section 4.4.6 of web.md).
+        `<scheme>://<host>[:<port>]`, or "" for none (Section 4.4.6 of web/web.md).
       shown: What the address is said through, once the server is listening. The address
         carries the key a browser is let in with.
       opened: What opens that address in a browser, or None to leave that to whoever reads it.

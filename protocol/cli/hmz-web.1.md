@@ -137,7 +137,7 @@ hmz web --origin https://hmz.example.org --attached
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`../web.md`](../web.md).
+- **[WEB]** "The Humanize Protocol: Web Interface", [`../web/web.md`](../web/web.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`../runtime/environment.md`](../runtime/environment.md).
 - **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`../runtime/processes.md`](../runtime/processes.md).

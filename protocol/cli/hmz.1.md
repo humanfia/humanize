@@ -473,8 +473,8 @@ hmz --help
 - **[RFC5234]** Crocker, D., Ed., and P. Overell, "Augmented BNF for Syntax Specifications: ABNF",
   STD 68, RFC 5234, January 2008, <https://www.rfc-editor.org/info/rfc5234>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../core.md`](../core.md).
-- **[TUI]** "The Humanize Protocol: Terminal Interface", [`../tui.md`](../tui.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`../web.md`](../web.md).
+- **[TUI]** "The Humanize Protocol: Terminal Interface", [`../tui/tui.md`](../tui/tui.md).
+- **[WEB]** "The Humanize Protocol: Web Interface", [`../web/web.md`](../web/web.md).
 - **[FLOWS]** "The Humanize Protocol: The Flow API", [`../sdk/flows.md`](../sdk/flows.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`../runtime/settings.md`](../runtime/settings.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment",

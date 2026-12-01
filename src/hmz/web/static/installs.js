@@ -1,5 +1,5 @@
 // Asking before hmz is installed on a remote daemon's machine (Section 3.13.22 of
-// protocol/web.md): while a daemon is `asking`, a dialog over whatever the page shows, one daemon
+// protocol/web/web.md): while a daemon is `asking`, a dialog over whatever the page shows, one daemon
 // at a time. `Install` answers yes; `Not now`, Escape and a press beside it answer no; and it
 // goes, unanswered, once the daemon is no longer asking.
 

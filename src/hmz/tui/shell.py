@@ -7,7 +7,7 @@ a :class:`View`, written in a module of `hmz.tui.views` and found by name, as a 
 `hmz.cli.commands` is. A view that needs the whole screen is a page instead.
 
 The rules a view is written to, which are what make the interface one place rather than a
-set of screens (Section 3 of tui.md):
+set of screens (Section 3 of tui/tui.md):
 
 - A zone is always where it is. Opening a view never moves another.
 - What waits on the person is first in any list it is in.

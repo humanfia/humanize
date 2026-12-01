@@ -1,0 +1,15 @@
+# The monitor (Section 20 of tui.md): the switch between graph and list and the way to Exomyth, the
+# nodes, and an editor of its own between two rules over its status line. Partial: a node not
+# listed MAY be there.
+- Horizontal#views:
+  - Static#as-graph
+  - Static#as-list
+  - Static#exomyth
+- OptionList#graph
+- OptionList#offers
+- Static#rule-above
+- Horizontal#prompt:
+  - Static#caret
+  - TextArea#editor
+- Static#rule-below
+- Static#status

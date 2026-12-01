@@ -2288,8 +2288,8 @@ document on which the security of a user's machine, credentials and work depends
 - **[TOML]** Preston-Werner, T., et al., "TOML: Tom's Obvious Minimal Language", version 1.0.0,
   January 2021, <https://toml.io/en/v1.0.0>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
-- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](../tui.md).
-- **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](../desktop.md).
+- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui/tui.md`](../tui/tui.md).
+- **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop/desktop.md`](../desktop/desktop.md).
 - **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](../sdk/flows.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](settings.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`environment.md`](environment.md).

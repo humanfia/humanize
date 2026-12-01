@@ -2,7 +2,7 @@
 // button with its menu right after it, and at the far right a button for each pane that opens
 // beside the conversation -- its details, and the terminal, the changes and the files of the
 // environment it works in -- then a menu of what else can be shown (Section 3.6.6.10 of
-// protocol/web.md). Which pane a button is of, and what pressing it does, is desk.js's.
+// protocol/web/web.md). Which pane a button is of, and what pressing it does, is desk.js's.
 
 import { PANES, paneSaid } from '../desk.js'
 import { h, svg } from '../dom.js'

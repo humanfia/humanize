@@ -4,7 +4,7 @@
 // works them out, or off the epic written down and, once read, the logs it kept.
 //
 // A chat is no epic: it is listed and read by `chat.*`, by its id (Section 3.5.20 of
-// protocol/web.md). Its row and its record are read here into the shape an epic's have
+// protocol/web/web.md). Its row and its record are read here into the shape an epic's have
 // (chats.js), marked a chat by their `kind`, so that every list and the view of a conversation
 // draw the two alike where they are alike.
 //
@@ -153,7 +153,7 @@ export function markOf(how, { chat = false, turn = '', asked = [], epic = '' } =
     if (waits.some((key) => !looked().has(lookedKey(epic, key)))) return 'asking'
     return ['failed', 'refused', 'crashed'].includes(how) ? how : 'stopped'
   }
-  // A question comes before the stopping of the epic that asks it (Section 3.5.8 of web.md).
+  // A question comes before the stopping of the epic that asks it (Section 3.5.8 of web/web.md).
   if ((how !== 'running' && how !== 'stopping') || !asked.length) return how
   return asked.some((key) => !looked().has(lookedKey(epic, key))) ? 'asking' : 'waiting'
 }
@@ -346,7 +346,7 @@ export function live(held, run, detail) {
   }
 }
 
-/** What an agent runs as the page names it (Section 3.4.4.11 of protocol/web.md): a nous that is no harness's model, as written. */
+/** What an agent runs as the page names it (Section 3.4.4.11 of protocol/web/web.md): a nous that is no harness's model, as written. */
 const runsSaid = (spec) => agentLabel(spec) || spec
 
 /** What each agent of a run written down was, from its epic and -- once read -- its logs. */

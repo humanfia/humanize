@@ -1,6 +1,6 @@
 // A chat and an epic as the page's lists and views read them, apart from how they are drawn. A
 // chat is no epic: it is listed and read by `chat.*`, by its id, and an epic by `runs.*`, by its
-// name (Section 3.5.20 of protocol/web.md). Each is read here into one shape of row, marked by
+// name (Section 3.5.20 of protocol/web/web.md). Each is read here into one shape of row, marked by
 // its `kind`, so that the sidebar, Search and the view of a conversation draw the two alike
 // where they are alike. A chat an earlier hmz recorded as an epic is a chat as any other: the
 // daemon moves it among the chats as it starts (Section 3.5.20.3). Nothing here touches the

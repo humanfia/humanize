@@ -1,7 +1,7 @@
 // What can be done to a chat besides talking in it, as a chat app's session offers it: renaming
 // it in place, forking it, archiving it and putting it back, and deleting it once that is
 // confirmed (Sections 3.5.12 and 3.6.6.23 to 3.6.6.26 of
-// protocol/web.md). Offered alike wherever a chat is listed or open; what the daemon refuses is
+// protocol/web/web.md). Offered alike wherever a chat is listed or open; what the daemon refuses is
 // said in the daemon's own words.
 
 import { call, hash, refresh } from './api.js'

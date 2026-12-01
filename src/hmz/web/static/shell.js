@@ -426,7 +426,7 @@ export function sidePanel(label, { key = 'hmz-panel', open: first = true, hmz = 
 
 /**
  * The button, drawn as Ai-chan's avatar, that opens and closes her drawer (Section 3.16 of
- * protocol/web.md): on every view's bar, saying whether the drawer is open.
+ * protocol/web/web.md): on every view's bar, saying whether the drawer is open.
  */
 export function aiChanButton() {
   const open = Boolean(app()?.classList.contains('aichan-open'))

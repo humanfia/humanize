@@ -1158,7 +1158,7 @@ class Humanize(App[None]):
         #: beside the flows and beside every other conversation.
         self._slot = ""
         #: The Ai-chan conversation the log screen follows, as `aichan.list` answers one, or
-        #: None while it follows a workspace's own host or a chat's (Section 7.19 of tui.md).
+        #: None while it follows a workspace's own host or a chat's (Section 7.19 of tui/tui.md).
         self._ai: dict[str, Any] | None = None
         #: A new Ai-chan conversation set up on `/ai` and waiting for the first line said,
         #: which is its task and makes it, or None.
@@ -3156,7 +3156,7 @@ class Humanize(App[None]):
         that is about a flow of several agents is left out of it. Told by the run's kind,
         never by what its flow is called: a flow named `chat` is a flow like any other.
         """
-        # And an Ai-chan conversation, which is drawn as one (Section 7.19.6 of tui.md).
+        # And an Ai-chan conversation, which is drawn as one (Section 7.19.6 of tui/tui.md).
         if self._ai is not None:
             return True
         # And the one stopping, where one is: what is unwinding is that epic.
@@ -3241,7 +3241,7 @@ class Humanize(App[None]):
         """
         if self._ai is not None:
             # Her open turn, which stopping interrupts and leaves the conversation between
-            # turns (Section 7.19.7 of tui.md).
+            # turns (Section 7.19.7 of tui/tui.md).
             return (
                 ""
                 if self._working
@@ -3875,14 +3875,14 @@ class Humanize(App[None]):
 
         Returns:
           Why there is no session to ask: an Ai-chan conversation followed, whose questions
-          are its own turns, or the session on the screen gone (Section 7.10 of tui.md).
+          are its own turns, or the session on the screen gone (Section 7.10 of tui/tui.md).
         """
         if self._btw is not None:
             return ""
         kind = self._view_kind()
         if self._ai is not None or kind != "session":
             # As a command is refused off the views it works in, and pointing at Ai-chan:
-            # the epic as a whole is hers to answer (Section 7.10.3 of tui.md).
+            # the epic as a whole is hers to answer (Section 7.10.3 of tui/tui.md).
             here = (
                 t("an Ai-chan conversation") if self._ai is not None else _viewed(kind)
             )
@@ -4045,7 +4045,7 @@ class Humanize(App[None]):
 
         A conversation chosen is followed in the log screen; New asks for a conversation's
         scope, nous and preset, and leaves the log screen waiting for the first line said,
-        which makes it (Section 7.19 of tui.md).
+        which makes it (Section 7.19 of tui/tui.md).
         """
         try:
             listed = await asyncio.to_thread(ai_chan, "list")
@@ -4227,7 +4227,7 @@ class Humanize(App[None]):
         """
         if self._ai is not None:
             # Left to its host, which folds it away in its own time: this interface follows
-            # this directory's own host again (Section 7.19.8 of tui.md).
+            # this directory's own host again (Section 7.19.8 of tui/tui.md).
             self._moves("", None)
             self._draw()
             return
@@ -4740,7 +4740,7 @@ class Humanize(App[None]):
         """Asks whether to install hmz where a daemon asks it, over whatever is on the screen.
 
         One daemon at a time, and the question goes, unanswered, once its daemon no longer
-        asks (Section 19.5.4 of tui.md).
+        asks (Section 19.5.4 of tui/tui.md).
         """
         names = asking()
         shown = self._installing
@@ -6318,7 +6318,7 @@ class Humanize(App[None]):
             )
         elif kind == "tool" and (self._details or self._ai is not None):
             # Every tool Ai-chan calls is shown, whatever the details say: what she did to
-            # hmz is the conversation (Section 7.19.6 of tui.md).
+            # hmz is the conversation (Section 7.19.6 of tui/tui.md).
             # The tool on the bullet, what it came back with under it -- Claude Code's shape.
             named, _, about = text.partition(" ")
             self._on_screen(

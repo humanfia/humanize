@@ -1766,7 +1766,7 @@ document on which the security of a user's machine, credentials and work depends
   [`../cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
 - **[HMZ-FLOWVERSES]** "The Humanize Protocol: the command `hmz flowverses`",
   [`../cli/hmz-flowverses.1.md`](../cli/hmz-flowverses.1.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](../web.md).
-- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](../tui.md).
+- **[WEB]** "The Humanize Protocol: Web Interface", [`web/web.md`](../web/web.md).
+- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui/tui.md`](../tui/tui.md).
 - **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](../runtime/files.md).
 - **[SDK]** "The Humanize Protocol: Software Development Kit", [`sdk.md`](sdk.md).

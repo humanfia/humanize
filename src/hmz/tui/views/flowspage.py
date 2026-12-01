@@ -9,7 +9,7 @@ flows it lists and their releases, any one of which is installed or switched to.
 
 What is read and what is done are `/flow`'s own (:mod:`hmz.tui.flows`), so the menu and the
 page list the same flows and say the same of what was done to them. Nothing is installed,
-updated or uninstalled while an epic is going (Section 3.9 of tui.md): the page says so where
+updated or uninstalled while an epic is going (Section 3.9 of tui/tui.md): the page says so where
 it would have been done. Taking anything away asks first, by name.
 """
 

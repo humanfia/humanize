@@ -296,7 +296,7 @@ export function mount(root, { query }) {
     )
 
   /**
-   * Nothing found, and what gets something there (Section 3.4.6 of protocol/web.md): what was
+   * Nothing found, and what gets something there (Section 3.4.6 of protocol/web/web.md): what was
    * typed and filtered for cleared, or a chat or an epic started. Pressed by the pointer, the
    * focus stays in the field.
    */

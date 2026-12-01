@@ -10,7 +10,7 @@
 // (`environmentChip`), as it starts and at any time between its turns: a chat going is moved
 // there (`chat.move`). In a runtime the directory is
 // chosen as a folder is on this computer: written, or browsed for where that machine's
-// directories can be listed (Sections 3.8.22 and 3.6.6.28 of protocol/web.md).
+// directories can be listed (Sections 3.8.22 and 3.6.6.28 of protocol/web/web.md).
 
 import { call, hash } from '../api.js'
 import { chipNamed } from '../desk.js'

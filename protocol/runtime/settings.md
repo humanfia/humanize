@@ -756,8 +756,8 @@ document on which the security of a user's machine and work depends.
   [`../cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
 - **[HMZ-SETTINGS]** "The Humanize Protocol: the command `hmz settings`",
   [`../cli/hmz-settings.1.md`](../cli/hmz-settings.1.md).
-- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](../tui.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](../web.md).
+- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui/tui.md`](../tui/tui.md).
+- **[WEB]** "The Humanize Protocol: Web Interface", [`web/web.md`](../web/web.md).
 - **[FILES]** "The Humanize Protocol: Files", [`files.md`](files.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`environment.md`](environment.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`network.md`](network.md).
