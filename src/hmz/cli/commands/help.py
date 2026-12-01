@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, NoReturn
 
 from hmz.cli import tree
 from hmz.cli.tree import Arg, Command, Example, Field
@@ -218,9 +218,13 @@ def _under(
         yield from _under((*path, one.name), one)
 
 
-def _refuses(call: Call, message: str) -> None:
-    """Ends on a line that named nothing there is, as a line that cannot be read does."""
-    tree.parser(call.path, COMMANDS[0]).error(message)
+def _refuses(message: str) -> NoReturn:
+    """Ends on a line that named nothing there is, as a line that cannot be read does.
+
+    Raises:
+      tree.Unread: Always, which is a usage error, or the error document under `--json`.
+    """
+    raise tree.Unread(message)
 
 
 def _reads(name: str) -> Callable[[list[str]], int] | None:
@@ -254,7 +258,6 @@ def _completes(call: Call, rest: list[str]) -> None:
 
     if len(rest) != 1 or rest[0] not in completions.SHELLS:
         _refuses(
-            call,
             t(
                 "`completions` needs the name of a shell, one of {shells}",
                 shells=", ".join(completions.SHELLS),
@@ -275,13 +278,13 @@ def _help(call: Call) -> int | None:
     found: tuple[tuple[str, ...], Command] | None = None
     if words:
         if words[0] not in names:
-            _refuses(call, t("no command named {name}", name=words[0]))
+            _refuses(t("no command named {name}", name=words[0]))
         rest = words[1:]
         if _reads(words[0]) is None:
             path, command, rest = tree.named(words)
             found = path, command
         if rest:
-            _refuses(call, t("no command named {name}", name=rest[0]))
+            _refuses(t("no command named {name}", name=rest[0]))
     if call.json:
         if found is not None:
             described = [tree.described(*found)]
