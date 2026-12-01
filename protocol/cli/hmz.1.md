@@ -40,20 +40,20 @@ cited:
 - The sockets, ports and outbound connections of hmz ([NETWORK]), and the processes it starts, the
   daemon of this machine among them ([PROCESSES]).
 - What a flow is and how its params are validated ([FLOWS]).
-- Which harnesses exist, their effort ladders and their accounts (Section 4 of [CORE], Section 5 of
-  [CORE]).
-- Envs, runtimes and fallback between runtimes (Section 7 of [CORE]).
-- Where a harness runs (Section 6 of [CORE]).
+- Which harnesses exist, their effort ladders and their accounts (Section 4 of [CONCEPTS], Section 5 of
+  [CONCEPTS]).
+- Envs, runtimes and fallback between runtimes (Section 7 of [CONCEPTS]).
+- Where a harness runs (Section 6 of [CONCEPTS]).
 - The record an epic leaves on disk (Section 6 of [FILES]).
-- Budgets, resuming and stopping an epic as features (Section 3 of [CORE]).
-- Backups as a feature (Section 11 of [CORE]) and updates as a feature (Section 13 of [CORE]).
+- Budgets, resuming and stopping an epic as features (Section 3 of [CONCEPTS]).
+- Backups as a feature (Section 11 of [CONCEPTS]) and updates as a feature (Section 13 of [CONCEPTS]).
 - The settings file ([SETTINGS]) and the environment variables hmz reads (Section 3 of
   [ENVIRONMENT]).
 
 **3.1.2** The key words "MUST", "MUST NOT" and "MAY" in the pages of protocol/cli/ are to be
 interpreted as described in BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all
 capitals, as shown here. The conventions for numbering and citation, and every term of the shared
-glossary, are those of Section 2 of [CORE].
+glossary, are those of Section 2 of [CONCEPTS].
 
 **3.1.3** Every page of protocol/cli/ states one program or command: `hmz.1.md`, tagged [HMZ],
 states `hmz` itself, and `hmz-<command>.1.md`, tagged `[HMZ-<COMMAND>]` with `<command>` in upper
@@ -76,7 +76,7 @@ summary exactly as `hmz --help` writes it (Section 3.4.3).
 clauses for its grammar; a grammar given in ABNF follows RFC 5234 [RFC5234].
 
 **3.1.8** DESCRIPTION is divided into subsections `### 3.N. <topic>`, each holding clauses numbered
-`**3.N.K**` under Section 2.2 of [CORE].
+`**3.N.K**` under Section 2.2 of [CONCEPTS].
 
 **3.1.9** OPTIONS holds one subsection per option, or per pair of a short and a long spelling of
 one option, headed `### 4.N.` followed by the short spelling, the long spelling and the placeholder
@@ -472,7 +472,7 @@ hmz --help
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[RFC5234]** Crocker, D., Ed., and P. Overell, "Augmented BNF for Syntax Specifications: ABNF",
   STD 68, RFC 5234, January 2008, <https://www.rfc-editor.org/info/rfc5234>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../concepts.md`](../concepts.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`../tui/tui.md`](../tui/tui.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`../web/web.md`](../web/web.md).
 - **[FLOWS]** "The Humanize Protocol: The Flow API", [`../sdk/flows.md`](../sdk/flows.md).

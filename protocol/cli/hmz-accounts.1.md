@@ -30,7 +30,7 @@ hmz accounts copy <cli> <name> <into>
 
 **3.1.1** `hmz accounts` MUST be a group of declared commands (Section 3.9.2 of [HMZ]) with the
 summary `list, add and remove the accounts agents run as`. An account is that of Section 5 of
-[CORE].
+[CONCEPTS].
 
 **3.1.2** A command of this page that finds, after its line was parsed, that the line cannot be read
 MUST end as the usage error that Section 3.9.9 of [HMZ] states, and MUST NOT have written anything
@@ -404,4 +404,4 @@ hmz accounts copy claude work pi
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
 - **[HMZ-NOUS]** "The Humanize Protocol: the command `hmz nous`", [`hmz-nous.1.md`](hmz-nous.1.md).
-- **[CORE]** "The Humanize Protocol: Core", [`../core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core", [`../concepts.md`](../concepts.md).

@@ -9,7 +9,7 @@ resolution of a flow ref, the sources flows are found in, and the exceptions the
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CORE] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
 It is normative. It is cited by the tag [FLOWS].
 
 ## Table of Contents
@@ -56,22 +56,22 @@ The following are out of scope of this document and are specified where cited:
   [FILES].
 - How a permission is enforced on a harness (the fence, and what the harness is told of it), the
   harness configuration layering, and each harness's accepted models and efforts: Section 4 of
-  [CORE].
-- Accounts a turn runs as: Section 5 of [CORE].
-- Where a session's harness runs (placements, harness settings, mirrors): Section 6 of [CORE].
-- Environment backends, runtimes, and how resources size a container or job: Section 7 of [CORE].
-- Which epic a resume picks up, and what an epic records: Section 3 of [CORE].
-- The behaviour of a chat, which is not a flow: Section 8 of [CORE].
+  [CONCEPTS].
+- Accounts a turn runs as: Section 5 of [CONCEPTS].
+- Where a session's harness runs (placements, harness settings, mirrors): Section 6 of [CONCEPTS].
+- Environment backends, runtimes, and how resources size a container or job: Section 7 of [CONCEPTS].
+- Which epic a resume picks up, and what an epic records: Section 3 of [CONCEPTS].
+- The behaviour of a chat, which is not a flow: Section 8 of [CONCEPTS].
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CORE].
+Section 2 of [CONCEPTS].
 
 ## 2. Terminology
 
-Terms defined in [CORE] (among them **hmz**, **user**, **machine**, **this machine**, **home**,
+Terms defined in [CONCEPTS] (among them **hmz**, **user**, **machine**, **this machine**, **home**,
 **workspace**, **flow**, **flow author**, **epic**, **role**, **agent**, **harness**, **harness
 machine**, **env**, **env machine**, **placement**, **mirror**, **runtime**, **account**,
 **session**, **side question**) are used with the meaning given there.
@@ -384,7 +384,7 @@ takes a turn MUST be written as the kept conversation it carries on, without cop
 
 **5.4.1** An epic MUST be resumable exactly where its top call is of a resumable flow. How a user
 asks for a resume, and which epic is picked up, is specified in Section 3.9 of [HMZ-EXEC] and
-Section 3 of [CORE]. **5.4.2** A resumed epic MUST be a new epic. The top call of a resumed epic
+Section 3 of [CONCEPTS]. **5.4.2** A resumed epic MUST be a new epic. The top call of a resumed epic
 MUST be a resumed call of the earlier epic's top call, unconditionally.
 
 **5.4.3** A nested call made under a resumed call MUST be a resumed call of the earlier epic's
@@ -672,7 +672,7 @@ either permission not anchored at itself, `/tmp` and `/var/tmp`.
 **7.2.9** hmz MUST NOT run a session with wider access than its permission, at any path or on the
 network. Where neither the harness nor the machine can hold a session to its permission, a rule
 narrower than one it lies beneath included, opening the session MUST raise `HarnessSandboxed`. How
-a permission is held is specified in Section 4 of [CORE].
+a permission is held is specified in Section 4 of [CONCEPTS].
 
 ### 7.3. `Agent.derive`
 
@@ -801,18 +801,18 @@ turns concurrently.
 
 ### 8.3. Project configuration across machines
 
-**8.3.1** Program-running configuration MUST be read as Section 6.2.9 of [CORE] defines it, found
-from the session directory (Section 6.2.1 of [CORE]) of the turn.
+**8.3.1** Program-running configuration MUST be read as Section 6.2.9 of [CONCEPTS] defines it, found
+from the session directory (Section 6.2.1 of [CONCEPTS]) of the turn.
 
 **8.3.2** Where a turn's session is mirrored and its harness machine is not its env machine,
 opening a session, forking it into a workdir, carrying it on, and every later turn MUST raise
-`UnsupportedOperation` where program-running configuration is present, as Section 6.7 of [CORE]
+`UnsupportedOperation` where program-running configuration is present, as Section 6.7 of [CONCEPTS]
 specifies.
 
 **8.3.3** The message of the exception of Section 8.3.2 MUST name each file and key responsible.
 
 **8.3.4** How project configuration is layered with hmz's own configuration is specified in
-Section 4.5 of [CORE].
+Section 4.5 of [CONCEPTS].
 
 ### 8.4. `SteeringAgentMixin.steer`
 
@@ -919,10 +919,10 @@ seconds MUST be answered as if no hook were hung. `ASK_USER` MUST have no such l
 
 **9.3.6** A hook hung during a turn MUST apply to that turn's later moments, except where the hook
 changes how the harness is started, in which case it MUST apply from the next turn. The hooks that
-change how a harness is started are specified in Section 4 of [CORE].
+change how a harness is started are specified in Section 4 of [CONCEPTS].
 
 **9.3.7** Which hooks refuse a session for where its harness runs is specified in Section 6 of
-[CORE].
+[CONCEPTS].
 
 ## 10. Outworlder
 
@@ -1088,7 +1088,7 @@ paths resolve. It MUST be absolute, or start with `~/` for a directory under the
 **11.2.2** `backend` MUST be the environment's `EnvBackendKind`.
 
 **11.2.3** `provider` MUST be `""` for `local`, and otherwise the name of the runtime, or for
-`ssh` the destination, the environment is on, as specified in Section 7 of [CORE].
+`ssh` the destination, the environment is on, as specified in Section 7 of [CONCEPTS].
 
 **11.2.4** `available` MUST be whether the env machine was reachable and the workdir existed when
 hmz last checked.
@@ -1113,7 +1113,7 @@ what the callee's role declares. Passing an environment on another machine MUST 
 ### 11.4. `EnvBackendKind` and `SequenceNotStr`
 
 **11.4.1** `EnvBackendKind` MUST have exactly the members and values of the stubs. Each backend is
-specified in Section 7 of [CORE].
+specified in Section 7 of [CONCEPTS].
 
 **11.4.2** `SequenceNotStr[T]` MUST be satisfied by lists and tuples of `T` and MUST NOT be
 satisfied by `str`.
@@ -1234,7 +1234,7 @@ container is started from, as `docker run` takes it, and `""` for the provider's
 
 **11.8.4** An environment given for a role that does not meet the role's declared resources MUST
 be refused with `ResourceUnmet` before any agent of the epic starts. How resources size a container
-or job is specified in Section 7 of [CORE].
+or job is specified in Section 7 of [CONCEPTS].
 
 **11.8.5** A flow that declares `GitEnvMixin` or `GitWorktreeEnvMixin` for an environment whose
 machine has no `git` on its `PATH`, or `BashEnvMixin` for one with no `bash`, MUST be refused with
@@ -1465,7 +1465,7 @@ its own class.
 **13.5.3** When an epic is stopped, hmz MUST cancel the flow at its current `await`, MUST close
 every session, and MUST remove every temporary copy and scratch directory except as Section 5.4.6
 specifies. How an epic is stopped is specified in Section 3.13 of [HMZ-EXEC] and Section 3 of
-[CORE].
+[CONCEPTS].
 
 ## 14. Flow sources
 
@@ -1503,7 +1503,7 @@ that an index lists and that is not installed MUST NOT be found, and naming it M
 of Section 14.2.1, and where none holds a flow hmz MUST offer no flow.
 
 **14.3.2** Every flow MUST be granted exactly what its roles declare. A chat is not a flow, and
-is specified in Section 8 of [CORE], as an Ai-chan conversation is in Section 14 of [CORE].
+is specified in Section 8 of [CONCEPTS], as an Ai-chan conversation is in Section 14 of [CONCEPTS].
 
 ### 14.4. Flowverses
 
@@ -1760,8 +1760,8 @@ document on which the security of a user's machine, credentials and work depends
   2014, <https://peps.python.org/pep-0484/>.
 - **[VEGALITE]** "Vega-Lite: A Grammar of Interactive Graphics", version 5,
   <https://vega.github.io/vega-lite/docs/spec.html>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
-  [`core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
+  [`concepts.md`](../concepts.md).
 - **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
   [`../cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
 - **[HMZ-FLOWVERSES]** "The Humanize Protocol: the command `hmz flowverses`",

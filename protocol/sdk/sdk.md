@@ -9,7 +9,7 @@ caller observes it, and what each raises. The signature of every member is state
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CORE] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
 It is normative. It is cited by the tag [SDK].
 
 ## Table of Contents
@@ -75,17 +75,17 @@ The following are out of scope of this document and are specified where cited:
   of [FILES]).
 - The `-a`, `-e`, `-f` and `-p` spellings and the `hmz exec` command line ([HMZ-EXEC]).
 - What an agent, account, runtime, placement and backup target are and how they behave (Section 4,
-  Section 5, Section 6, Section 7 and Section 11 of [CORE]).
+  Section 5, Section 6, Section 7 and Section 11 of [CONCEPTS]).
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CORE].
+Section 2 of [CONCEPTS].
 
 ## 2. Terminology
 
-**2.1** Every term of Section 2 of [CORE] MUST carry the meaning given there.
+**2.1** Every term of Section 2 of [CONCEPTS] MUST carry the meaning given there.
 
 **2.2** **Offered name**: a name listed in `hmz.sdk.__all__`.
 
@@ -93,7 +93,7 @@ Section 2 of [CORE].
 returns, accepts, or exposes as an attribute. The stubs declare each returned type with
 `@type_check_only`: it is not importable from `hmz.sdk`.
 
-**2.4** An agent spec MUST be as Section 4.2.2 of [CORE] defines it: the text an `-a` option takes
+**2.4** An agent spec MUST be as Section 4.2.2 of [CONCEPTS] defines it: the text an `-a` option takes
 after `<role>=`.
 
 **2.5** **Environment spec**: the text an `-e` option takes after `<role>=`, as Section 3.5 of
@@ -102,9 +102,9 @@ after `<role>=`.
 **2.6** **Flow name**: the text an `-f` option takes, as Section 3.3 of [HMZ-EXEC] defines it: a
 name a flow is offered under, a ref, or a path.
 
-**2.7** A place MUST be as Section 4.2.3 of [CORE] defines it.
+**2.7** A place MUST be as Section 4.2.3 of [CONCEPTS] defines it.
 
-**2.8** The term host MUST carry the meaning Section 2.6.6 of [CORE] gives it.
+**2.8** The term host MUST carry the meaning Section 2.6.6 of [CONCEPTS] gives it.
 
 **2.9** **Epic directory**: the directory one epic is written into, as Section 6 of [FILES] defines
 it. An epic is named by its epic directory's base name.
@@ -254,7 +254,7 @@ progress to resume from` for a `resume` path whose epic holds no journal entry.
 identical in effect to the one `Hmz.exec` makes of the same `argv`.
 
 **4.5.19** Where each agent's harness runs MUST NOT be a parameter of `Hmz.run`: it MUST follow from
-the runtime the work is placed on, as Section 6 of [CORE] states.
+the runtime the work is placed on, as Section 6 of [CONCEPTS] states.
 
 **4.5.20** An epic `Hmz.run` makes MUST be run by a daemon, never in the calling process: by this
 machine's daemon where every role is given as a spec, and by a private daemon of the calling
@@ -281,7 +281,7 @@ host that runs an epic is internal to hmz (Section 15).
 
 ## 5. `Run`
 
-One `Run` is one epic, run by a daemon on a host of its own (Section 2.6.6 of [CORE]) beside every
+One `Run` is one epic, run by a daemon on a host of its own (Section 2.6.6 of [CONCEPTS]) beside every
 other epic of the workspace, as an epic `hmz exec` starts is.
 
 ### 5.1. Properties
@@ -332,7 +332,7 @@ refused; it MUST raise `Refused` where the epic is refused, and `RuntimeError` o
 return whether it ended.
 
 **5.2.5** `Run.stop()` MUST be callable from any thread, MUST stop the epic (Section 3.3.5 of
-[CORE]), and MUST return without waiting for the flow to unwind.
+[CONCEPTS]), and MUST return without waiting for the flow to unwind.
 
 **5.2.6** `Run.close()` MUST do what `stop()` does, then force the epic where it is stopping, and
 MUST then let go of the epic without waiting.
@@ -350,7 +350,7 @@ and `event` the record; the call MAY come from any thread.
 opens, in order, before the `Run` delivers any event of that session.
 
 **5.3.3** `Run.noticed(callback)` MUST call `callback(text)` with the text of every notice of the
-epic, as Section 10.4.2 of [CORE] defines notices.
+epic, as Section 10.4.2 of [CONCEPTS] defines notices.
 
 **5.3.4** `Run.unreadable()` MUST return what the check of Section 4.5.1 answered as unreadable: in
 words, every limit of the budget that nothing the epic drives can enforce, or `""` where there is
@@ -575,7 +575,7 @@ answer, and return it, or `()` where the backend does not answer within `seconds
 ## 10. `Runtimes`
 
 **10.1** A `backend` argument MUST be one of `ssh`, `docker`, `swarm`, `apple-container` and
-`slurm`; the fields of a runtime of each backend are those Section 7 of [CORE] defines.
+`slurm`; the fields of a runtime of each backend are those Section 7 of [CONCEPTS] defines.
 
 **10.2** `Runtimes.kinds()` MUST return every backend an environment can be put on, as `-e` spells
 it, `local` first.
@@ -629,7 +629,7 @@ MUST NOT raise: a runtime that does not answer MUST be reported as unreached, wi
 `exponential`, `exponential-jitter` and `fibonacci`; `NousBook.named(policy)` MUST return one of
 them, or `None`.
 
-**11.3** `NousBook.strategies()` MUST return the strategies of Section 4.11.4.7 of [CORE], in that
+**11.3** `NousBook.strategies()` MUST return the strategies of Section 4.11.4.7 of [CONCEPTS], in that
 order, and then those added; `NousBook.strategy(name, about, picks)` MUST add one for this process,
 `picks` returning the name of the member to try next, and MUST raise `ValueError` for a built-in
 name or one that does not match `[A-Za-z][A-Za-z0-9_.-]*`.
@@ -651,7 +651,7 @@ return a graph as `{start, nodes}`, each node `id`, `use`, `balance`, `among` (e
 
 **11.8** `NousBook.put(nous)`, `NousBook.write(...)`, `NousBook.retrying(...)` and
 `NousBook.then(said, to)` MUST write the nous and return it as written, and MUST raise `ValueError`
-for a nous Section 7.2.3 of [SETTINGS] refuses or a graph Section 4.11.4.9 of [CORE] refuses.
+for a nous Section 7.2.3 of [SETTINGS] refuses or a graph Section 4.11.4.9 of [CONCEPTS] refuses.
 
 **11.9** `NousBook.check(nous, among)` MUST return the nous as `put` would write it beside `among`,
 or beside every nous written where `among` is `None`, and MUST raise as `put` would, writing
@@ -661,7 +661,7 @@ nothing; `NousBook.checked(name, graph)` MUST do the same for one graph of the n
 states, and MUST raise `ValueError` for a name that is no virtual nous or one already taken.
 
 **11.11** `NousBook.entry(said)` MUST return the concrete nous a walk of `said` starts at;
-`NousBook.faults()` MUST return every fault class (Section 4.2.12 of [CORE]) and then `*`.
+`NousBook.faults()` MUST return every fault class (Section 4.2.12 of [CONCEPTS]) and then `*`.
 
 **11.12** `NousBook.clear(said)` MUST remove the nous and return whether there was one, and MUST
 raise `ValueError` for a virtual nous another nous names.
@@ -695,14 +695,14 @@ or `""`.
 
 **12.10** `Epics.going(epic)` MUST return whether the epic is still going, in any process.
 
-**12.11** `Epics.ending(ran)` MUST return how the epic ended, as Section 3 of [CORE] names endings,
+**12.11** `Epics.ending(ran)` MUST return how the epic ended, as Section 3 of [CONCEPTS] names endings,
 and `running` while it is going.
 
 **12.12** `Epics.state(epic, flow)` MUST return the `ctx.state` a resumable flow kept: the epic's
 own flow's, or, where `flow` names a canonical ref, that flow's.
 
 **12.13** `Epics.traced(epic, ...)` MUST gather the epic's own sessions into a trace as Section 10
-of [CORE] defines it, written to `output`, or to the epic's `traces/` directory under a name of the
+of [CONCEPTS] defines it, written to `output`, or to the epic's `traces/` directory under a name of the
 moment, and MUST return the path written and the trace's summary.
 
 **12.14** `start` and `end` of `Epics.traced` and `Epics.trace` MUST accept any wording of a moment
@@ -715,7 +715,7 @@ the workspace, an empty iterable none; `kept=None` MUST read every place hmz kee
 from its logs, and MUST write nothing.
 
 **12.17** `Epics.timeline(epic)` MUST return the epic as an Exomyth timeline, as Section 10 of
-[CORE] defines it, and MUST write nothing.
+[CONCEPTS] defines it, and MUST write nothing.
 
 **12.18** `Epics.bundled(epic, output=..., transcript=...)` MUST write one `.hmzepic` archive of
 the whole epic, as Section 6 of [FILES] defines it, with credentials struck out, to `output` or into
@@ -749,7 +749,7 @@ target's repository.
 
 **13.7** `Backups.listed(name)` MUST fetch the target afresh and return every epic it holds, of
 every machine and workspace, oldest first; it MUST raise `ValueError` for an unknown target and
-`OSError` where git fails or exceeds its timeout. A chat the target holds (Section 8.3.14 of [CORE])
+`OSError` where git fails or exceeds its timeout. A chat the target holds (Section 8.3.14 of [CONCEPTS])
 MUST be returned among them, its `chat` true, which is false for an epic.
 
 **13.8** `Backups.pulled(name, key)` MUST download the epic at `key` into this machine's epics as an
@@ -786,7 +786,7 @@ the file written.
 
 ## 15. Hosts
 
-**15.1** `hmz.sdk` MUST NOT offer the host of Section 2.6.6 of [CORE], nor anything else that runs
+**15.1** `hmz.sdk` MUST NOT offer the host of Section 2.6.6 of [CONCEPTS], nor anything else that runs
 an epic in the calling process, save the private daemon of Section 16. A program reaches an epic
 only through `Hmz.run`, `Run` and `Hmz.exec`.
 
@@ -880,7 +880,7 @@ written before agents had names; `Drove.spec` MUST be its agent spec.
 
 ### 17.6. Runtimes
 
-**17.6.1** Each runtime type MUST carry the fields Section 7 of [CORE] defines for its backend, the
+**17.6.1** Each runtime type MUST carry the fields Section 7 of [CONCEPTS] defines for its backend, the
 property `at`, and the method `held()` returning its fields as a mapping.
 
 ### 17.7. Sessions of a `Run`
@@ -917,7 +917,7 @@ document on which the security of a user's machine, credentials and work depends
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[PEP484]** van Rossum, G., Lehtosalo, J., and Ł. Langa, "Type Hints", PEP 484, September 2014,
   <https://peps.python.org/pep-0484/>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
 - **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
   [`../cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
 - **[FLOWS]** "The Humanize Protocol: The Flow API", [`flows.md`](flows.md).

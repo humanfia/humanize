@@ -37,7 +37,7 @@ other `<id>` is a usage error (Section 3.9.9 of [HMZ]).
 
 ### 3.2. `hmz ai new`
 
-**3.2.1** `hmz ai new <task>` MUST make an Ai-chan conversation (Section 14 of [CORE]) with the
+**3.2.1** `hmz ai new <task>` MUST make an Ai-chan conversation (Section 14 of [CONCEPTS]) with the
 first line `<task>`, the nous `--nous` names and the preset `--preset` names, each left to the
 daemon where absent, and the scope `--scope` where given, else `epic` where `--epic` is given,
 else `workspace` where `--workspace` is given, else `daemon`.
@@ -453,5 +453,5 @@ hmz ai stop 3
 
 ## 11. REFERENCES
 
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).

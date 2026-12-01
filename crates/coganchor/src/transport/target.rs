@@ -1,5 +1,5 @@
 //! Target spellings. Port of `Target`, `Endpoint` and `describe` in
-//! `hmz.coganchor.transport` (protocol/core.md 6.9). [Unit 7]
+//! `hmz.coganchor.transport` (protocol/concepts.md 6.9). [Unit 7]
 //!
 //! What is read here is spelled back by [`Target::describe`] exactly as Python's
 //! `Target.describe` spells it, so a target logged by either half can be typed into the other.
@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-/// A target, as one of the spellings of protocol/core.md 6.9.
+/// A target, as one of the spellings of protocol/concepts.md 6.9.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     /// `local`, `ssh`, `docker`, `apple-container`, `slurm`, `tcp` or `peer`.

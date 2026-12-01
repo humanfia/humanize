@@ -36,7 +36,7 @@ ask nothing of the daemon.
 
 ### 3.2. `hmz btw ask`
 
-**3.2.1** `hmz btw ask <question>` MUST ask `<question>` as a side question (Section 9 of [CORE])
+**3.2.1** `hmz btw ask <question>` MUST ask `<question>` as a side question (Section 9 of [CONCEPTS])
 in the workspace of Section 4.2.3, of the session `--to` names, in the side conversation `--aside`
 names. Where `--aside` is absent it MUST open a new side conversation, whose name the daemon gives.
 
@@ -383,5 +383,5 @@ hmz btw leave --all -w ~/project
 
 ## 11. REFERENCES
 
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).

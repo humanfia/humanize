@@ -326,7 +326,7 @@ class Settings:
         """What `$<name>` in a chat means where it names both a native skill and a flow.
 
         This machine's rather than a workspace's, as `details` is, and overridden for one chat
-        by that chat's own preference (Section 8.9 of [CORE]). `native` unless somebody says
+        by that chat's own preference (Section 8.9 of [CONCEPTS]). `native` unless somebody says
         otherwise: a chat is meant to take what its harness takes, as its harness takes it.
         """
         raw = self._held.get("chat")

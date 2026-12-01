@@ -5,7 +5,7 @@
     hmz chat list
     hmz chat rename "$id" "the tests"
 
-A chat is one conversation with one assistant (Section 8 of core.md), written down by the
+A chat is one conversation with one assistant (Section 8 of concepts.md), written down by the
 daemon under an id and held, while anybody talks to it, by a host of its own. `start` and
 `say` each take one turn of one: the line is said, the host is followed as one more frontend
 until the chat is between turns again, and what the turn answered is printed -- drawn as
@@ -231,7 +231,7 @@ def _answers(call: Call, started: Started, turn: Turn | None) -> int | None:
     how, why = turn.ended or ("", "")
     if turn.failed or how in ("failed", "crashed", "gone"):
         # A turn that failed is said in the conversation and the chat goes on (Section
-        # 8.4.10 of core.md), but it is still the one turn this was asked for.
+        # 8.4.10 of concepts.md), but it is still the one turn this was asked for.
         message = turn.failed or why or t("The turn failed.")
         if call.json:
             error = {"code": 0, "message": message}
@@ -249,7 +249,7 @@ def _ends(call: Call, started: Started, turn: Turn) -> None:
     """Ends a host this command started, once its turn is done.
 
     The chat is between turns and nobody is here to say the next message, so the next
-    message is the empty one that ends it (Section 8.4.8 of core.md) -- waited on, so that
+    message is the empty one that ends it (Section 8.4.8 of concepts.md) -- waited on, so that
     the next command finds the chat at rest rather than on a host that is going. The turn
     is what was asked for, so a chat that folded away meanwhile is no failure.
     """

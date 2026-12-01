@@ -1,6 +1,6 @@
 """A session a harness had of its own, read and only read, with one way on.
 
-Humanize did not run it (Section 8.11 of [CORE]): what was said in it is read by
+Humanize did not run it (Section 8.11 of [CONCEPTS]): what was said in it is read by
 `chat.harness.get` and drawn as a transcript, and the one thing to press is the page's
 `Continue in chat`, which copies it into a chat of the folder by `chat.harness.adopt` and goes
 to that chat -- offered for a session its row says is `continuable`, and otherwise said not to

@@ -23,7 +23,7 @@ tests run are in `tests/integration/flows/`.
 
 | Document | States |
 | --- | --- |
-| `protocol/core.md` | the conventions and shared terms; epics, agents, accounts, placements, environments, chats, side questions, monitoring, backups, telemetry, updates |
+| `protocol/concepts.md` | the conventions and shared terms; epics, agents, accounts, placements, environments, chats, side questions, monitoring, backups, telemetry, updates |
 | `protocol/cli/hmz.1.md`, `protocol/cli/hmz-<command>.1.md` | one man page per command, in the section order of man-pages(7) |
 | `protocol/tui/tui.md` | the terminal interface |
 | `protocol/web/web.md` | the web page, and every path `hmz web` serves |

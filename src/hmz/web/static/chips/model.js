@@ -301,7 +301,7 @@ export function modelChip(role, kept, changed = () => {}, { up = true, align = '
  * harness and its account are said and not picked: a chat is carried on by the harness that had
  * it, as the account it ran as. Its model and its effort are picked, whether or not a host holds
  * the chat, from the models that account runs and the efforts the model takes (Section 8.3.18 of
- * protocol/core.md): one picked is said on the chip at once and asked of the daemon, and where
+ * protocol/concepts.md): one picked is said on the chip at once and asked of the daemon, and where
  * the daemon refuses it the chip says what the chat runs again, and why is told.
  *
  * @param {object} made

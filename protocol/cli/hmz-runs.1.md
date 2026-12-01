@@ -76,7 +76,7 @@ own and then as JSON indented by two spaces, each line of it indented by two spa
 ### 3.4. Export and import
 
 **3.4.1** `hmz runs export <name>` MUST have the daemon export the epic as one archive (Section 3 of
-[CORE], Section 6.10 of [FILES]) and copy that archive to this machine.
+[CONCEPTS], Section 6.10 of [FILES]) and copy that archive to this machine.
 
 **3.4.2** `hmz runs export` MUST write the absolute path of the file and a line feed to standard
 output.
@@ -212,7 +212,7 @@ status 0, as Section 3.4.1 of [HMZ] states, doing nothing else.
 #### 4.5.1. `--spans`
 
 **4.5.1.1** With `--spans`, `hmz runs timeline` MUST write after each track one line per span of it,
-indented by four spaces: its identifier (Section 10.6.2.9 of [CORE]), its start and its duration in
+indented by four spaces: its identifier (Section 10.6.2.9 of [CONCEPTS]), its start and its duration in
 seconds to three decimal places, its category and its name, in columns.
 
 #### 4.5.2. `--json`
@@ -446,7 +446,7 @@ An epic row, of `runs[]` of `hmz runs list` and of `hmz runs show`:
 | `sessions[].actions[].seconds` | number | how long the action took, in seconds |
 | `sessions[].actions[].args` | object | everything else the action carried |
 
-`hmz runs timeline`, the timeline (Section 10.6.2 of [CORE]):
+`hmz runs timeline`, the timeline (Section 10.6.2 of [CONCEPTS]):
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -461,7 +461,7 @@ An epic row, of `runs[]` of `hmz runs list` and of `hmz runs show`:
 | `spawns` | object | which span started which process, as two columns `span` and `process` |
 | `summary` | object | start and end, process, track and span counts, and count, time and tokens by category |
 
-`hmz runs span`, every field of the span (Section 10.6.2 of [CORE]):
+`hmz runs span`, every field of the span (Section 10.6.2 of [CONCEPTS]):
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -531,8 +531,8 @@ hmz runs usage --days 7 --workspace . --json | jq .whole.cost
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
-  [`../core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
+  [`../concepts.md`](../concepts.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment",
   [`../runtime/environment.md`](../runtime/environment.md).
 - **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).

@@ -1,6 +1,6 @@
 """Every chat on this machine as it wrote itself down: `chat.*` by name.
 
-A chat is no epic (Section 8 of core.md): it is listed, read, renamed, forked, archived,
+A chat is no epic (Section 8 of concepts.md): it is listed, read, renamed, forked, archived,
 backed up and deleted here, by its name, off its own record. What is said to a chat going on
 a host -- `chat.start`, `chat.say`, `chat.commands`, `chat.set` and `chat.stop` -- is the
 daemon's own to carry to that host (:mod:`hmz.daemon.methods`).
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 __all__ = ["CHATS", "METHODS", "detail", "hosted", "listed", "row", "state"]
 
-#: The permission of a chat whose record gives none (Section 8.3.9 of core.md).
+#: The permission of a chat whose record gives none (Section 8.3.9 of concepts.md).
 _PERMISSION = "workspace-write"
 
 #: How long a title is, at most.

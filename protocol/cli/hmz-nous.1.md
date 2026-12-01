@@ -26,7 +26,7 @@ hmz nous clear <name>
 ### 3.1. The group
 
 **3.1.1** `hmz nous` MUST be a group of declared commands (Section 3.9.2 of [HMZ]) with the summary
-`list, scan and write nous: models, tries and fallbacks`. A nous is that of Section 4 of [CORE],
+`list, scan and write nous: models, tries and fallbacks`. A nous is that of Section 4 of [CONCEPTS],
 written as Section 7 of [SETTINGS] states.
 
 **3.1.2** A command of this page that finds, after its line was parsed, that the line cannot be read
@@ -316,5 +316,5 @@ hmz nous clear careful
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[CORE]** "The Humanize Protocol: Core", [`../core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core", [`../concepts.md`](../concepts.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`../runtime/settings.md`](../runtime/settings.md).

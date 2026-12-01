@@ -484,7 +484,7 @@ class _Methods:
         if not checked["ok"]:
             raise _refused(int(checked["code"]), str(checked["why"]))
         # An Ai-chan conversation is carried on by attaching to its slot (Section 4.22.5.2),
-        # and is none of a workspace's chats (Section 14.7.4 of core.md).
+        # and is none of a workspace's chats (Section 14.7.4 of concepts.md).
         resumed = Path(checked["resume"] or "").name
         if resumed in self._router.links.kept.epics():
             raise _refused(404, f"{resumed} is not a chat of {named}.")

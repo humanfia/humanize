@@ -8,7 +8,7 @@ of this machine and to daemons of other machines.
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CORE] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
 It is normative. It is cited by the tag [WEB].
 
 ## Table of Contents
@@ -63,7 +63,7 @@ The key words "MUST", "MUST NOT" and "MAY" in this document are to be interprete
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CORE].
+Section 2 of [CONCEPTS].
 
 ## 3. The Page
 
@@ -82,14 +82,14 @@ Out of scope:
 - The server and the paths it serves: Section 4.
 - Routes, sockets, ports and outbound connections: [NETWORK].
 - The processes hmz starts, the daemon among them: [PROCESSES].
-- What a chat is and how it folds away: Section 8 of [CORE].
-- What a side question is: Section 9 of [CORE].
-- What Ai-chan is and does: Section 14 of [CORE].
-- What an epic records, its figures and its timeline: Section 3 of [CORE] and Section 10 of [CORE].
-- Backup targets and their policies: Section 11 of [CORE].
-- Release checks and `hmz update`: Section 13 of [CORE].
-- Agents, accounts, placements and environments: Section 4 of [CORE], Section 5 of [CORE], Section 6
-  of [CORE] and Section 7 of [CORE].
+- What a chat is and how it folds away: Section 8 of [CONCEPTS].
+- What a side question is: Section 9 of [CONCEPTS].
+- What Ai-chan is and does: Section 14 of [CONCEPTS].
+- What an epic records, its figures and its timeline: Section 3 of [CONCEPTS] and Section 10 of [CONCEPTS].
+- Backup targets and their policies: Section 11 of [CONCEPTS].
+- Release checks and `hmz update`: Section 13 of [CONCEPTS].
+- Agents, accounts, placements and environments: Section 4 of [CONCEPTS], Section 5 of [CONCEPTS], Section 6
+  of [CONCEPTS] and Section 7 of [CONCEPTS].
 - The terminal interface: [TUI].
 - The app that shows the page in a window: Section 3 of [DESKTOP].
 - The files the daemon's settings are kept in: [SETTINGS] and Section 4 of [FILES].
@@ -339,7 +339,7 @@ environment 环境 or 環境, a runtime 运行时 or 執行環境, a workspace �
 
 **3.4.4.14.2** A name the daemon gives out of a set this document closes -- a runtime's backend
 and how the runtime was made (Section 3.11.2.7), a permission's preset (Section 8.3.9 of
-[CORE]) -- and what a harness's way of signing in, and each thing that way asks for, say
+[CONCEPTS]) -- and what a harness's way of signing in, and each thing that way asks for, say
 of themselves MUST be said in the page's language;
 one the page does not know MUST be said as the daemon says it.
 
@@ -537,7 +537,7 @@ pinned in this browser.
 page next comes to that epic or `Mark as read` is chosen. The page MUST remember which epics are
 marked in this browser.
 
-**3.5.20** A chat is no epic (Section 8 of [CORE]). The sidebar MUST list the chats and the epics
+**3.5.20** A chat is no epic (Section 8 of [CONCEPTS]). The sidebar MUST list the chats and the epics
 of the daemon shown as one list: what Section 3.5 states of an epic of the list, it states of a chat
 too, unless it says otherwise.
 
@@ -553,17 +553,17 @@ by `Last updated` (3.5.17.2), a chat MUST stand by its `updated`, whether or not
 and a host holding a chat MUST NOT put its folder before another.
 
 **3.5.20.3** A chat an earlier hmz recorded as an epic is a chat as any other once the daemon has
-moved it (Section 8.7.10 of [CORE]), under the name that epic had: the page MUST list, find and
+moved it (Section 8.7.10 of [CONCEPTS]), under the name that epic had: the page MUST list, find and
 draw it as a chat, at `#/chats/<id>`, and MUST NOT draw any epic as of a flow `chat` for having
 been one. An address `#/epics/<name>` that names such a chat and no epic MUST become
 `#/chats/<name>`, without a step in the history.
 
-**3.5.20.4** The sidebar MUST leave out every archived chat (Section 8.10.3 of [CORE]), a pinned
+**3.5.20.4** The sidebar MUST leave out every archived chat (Section 8.10.3 of [CONCEPTS]), a pinned
 one included.
 
 **3.5.21** While the setting `harness_sessions` is `true` (Section 5.14 of [SETTINGS]), and only
 then, the sidebar, grouped by folder, MUST list in each workspace's group, after its chats and
-epics, the harness sessions of that workspace (Section 8.11 of [CORE]), newest first, at most 50
+epics, the harness sessions of that workspace (Section 8.11 of [CONCEPTS]), newest first, at most 50
 of a workspace. Grouped
 otherwise, the sidebar MUST NOT list them.
 
@@ -584,7 +584,7 @@ continued in a chat.`, `<harness>` being the harness as Section 3.4.4.11 names i
 #### 3.6.1. Common rules
 
 **3.6.1.1** An epic MUST be drawn from what its host tells the page while it is going, and from what
-was written down once it has ended, as Section 3 of [CORE] specifies.
+was written down once it has ended, as Section 3 of [CONCEPTS] specifies.
 
 **3.6.1.2** The page MUST name every agent by its own name: its node, its sessions `<agent>/<n>`,
 its log, its address and what is said to it. The role the agent fills MUST be shown only after the
@@ -627,11 +627,11 @@ going or that it called, how it was set up, and where it is written down.
 is only a lower bound MUST be marked as one.
 
 **3.6.3.4** `Aside` MUST let the user ask a side question of one session of the epic as Section 9
-of [CORE] specifies. `Aside` MUST offer this also for an epic its host no longer holds and for that
+of [CONCEPTS] specifies. `Aside` MUST offer this also for an epic its host no longer holds and for that
 epic's sessions.
 
-**3.6.3.5** `Aside` MUST hold any number of side conversations, as Section 9.6 of [CORE] states, each
-picking the session it asks at its start with the control of Section 9.6 of [CORE] -- the epic's
+**3.6.3.5** `Aside` MUST hold any number of side conversations, as Section 9.6 of [CONCEPTS] states, each
+picking the session it asks at its start with the control of Section 9.6 of [CONCEPTS] -- the epic's
 agents, each opening its sessions -- above the box its question is typed in, and MUST NOT offer a
 choice of any agent.
 
@@ -677,7 +677,7 @@ what the person was asked, was shown and answered; a line typed under one MUST g
 #### 3.6.6. A chat
 
 **3.6.6.1** A chat MUST be drawn as its conversation alone, wherever it is opened, as Section 8 of
-[CORE] specifies: the task and each line of the user's on one side, each answer of the agent's on
+[CONCEPTS] specifies: the task and each line of the user's on one side, each answer of the agent's on
 the other. The conversation MUST NOT name the chat's agent or any session it opened: the page MUST
 draw nothing as a turn of the agent's begins, and as it ends MUST say how long the turn worked,
 `Worked for <time>`, and no name.
@@ -707,7 +707,7 @@ own sentence.
 
 **3.6.6.7** The box under a chat MUST complete `/`, `$` and `@` from the chat's catalogue, the names
 hmz keeps and the flows, each tagged with where it comes
-from, and MUST serve each line as Section 8.9 of [CORE] states.
+from, and MUST serve each line as Section 8.9 of [CONCEPTS] states.
 
 **3.6.6.8** The page MUST draw a `!` line of a chat and its output in the style of a shell.
 
@@ -759,12 +759,12 @@ harness or the account of a chat that has begun.
 
 **3.6.6.14** The row under the box of a chat (Section 3.6.6.15) MUST hold a permission chip that
 names the chat's permission
-(Section 8.3.9 of [CORE]) and opens a menu of the three, each with one line saying what it lets the
+(Section 8.3.9 of [CONCEPTS]) and opens a menu of the three, each with one line saying what it lets the
 assistant do, the one in force checked: `Read only` for `read-only`, `Edit this folder` for
 `workspace-write` and `Full access` for `danger-full-access`. Picking one MUST set it for a chat a
 host holds, and MUST be what a chat that has folded away is
 carried on with. The page MUST NOT offer a permission that puts the assistant's actions to the
-user's approval, which no chat has (Section 8.3.9 of [CORE]), and MUST NOT draw the chip for an
+user's approval, which no chat has (Section 8.3.9 of [CONCEPTS]), and MUST NOT draw the chip for an
 Ai-chan conversation.
 
 **3.6.6.15** The box a chat is typed into -- under a chat, and on the form of a new chat -- MUST
@@ -827,7 +827,7 @@ knows whether a chat or an epic of a flow is in front.
 answering or asking mid-turn -- the button that sends MUST be `Stop` in its place: pressed, it MUST
 stop that turn, and the chat MUST stay, between turns. A refusal MUST be said over the box in the daemon's own
 sentence. Between turns the button MUST send. What is typed and sent by <kbd>Enter</kbd> while a
-turn is open MUST still be delivered as Section 8.4.4 of [CORE] states. The page MUST NOT offer
+turn is open MUST still be delivered as Section 8.4.4 of [CONCEPTS] states. The page MUST NOT offer
 any other way to stop a chat.
 
 **3.6.6.22** The page MUST draw a chat, and what was said before it was last carried on, by its
@@ -859,7 +859,7 @@ A refusal MUST be said in the dialog in the daemon's own sentence, and the dialo
 another dialog included.
 
 **3.6.6.27** `Details` MUST say where a chat's assistant works (`workdir`), beside the chat's
-workspace, where the two differ (Section 8.3.13 and Section 8.3.15 of [CORE]), and, where its env
+workspace, where the two differ (Section 8.3.13 and Section 8.3.15 of [CONCEPTS]), and, where its env
 is a runtime, the runtime before the directory.
 
 **3.6.6.28** The row under the box of a chat MUST hold, at its left, one chip, `Environment`,
@@ -889,7 +889,7 @@ of them (Section 3.6.12). Where the reading fails, the page MUST say why and MUS
 turns`, which reads them again.
 
 **3.6.7.3** The page MUST offer `Export`, which downloads the epic as one archive, as Section 3 of
-[CORE] specifies.
+[CONCEPTS] specifies.
 
 **3.6.7.4** The page MUST offer `Upload` on every epic, which backs it up as it is pressed to the targets it
 was started with, else to the default targets, and MUST answer with the targets it was queued for, without waiting for the push.
@@ -1203,7 +1203,7 @@ that shows or hides what the flow is set up with.
 **3.8.7** The form MUST NOT say what is set anywhere but where it is set: the row under the box
 MUST NOT name an agent, a role or the budget.
 
-**3.8.8** An agent MUST be set up a part at a time, as Section 4 of [CORE] specifies: a harness
+**3.8.8** An agent MUST be set up a part at a time, as Section 4 of [CONCEPTS] specifies: a harness
 installed here that can fill the role; the account it runs as, this machine's own or one made, with
 a way to make one; a model known runnable as that account, asking the harness where none is known
 yet and accepting a typed model where it cannot say; and an effort that model takes.
@@ -1214,7 +1214,7 @@ the chip of Section 3.8.19, which MUST offer only the harnesses installed here t
 role and whose menu MUST open under the chip, aligned with its left edge. Where no harness
 installed here can fill the role the menu MUST say so.
 
-**3.8.9** An environment MUST be set up a part at a time, as Section 7 of [CORE] specifies: its
+**3.8.9** An environment MUST be set up a part at a time, as Section 7 of [CONCEPTS] specifies: its
 backend, a runtime of that backend saved or made there, and its directory, completed as it is typed
 where it is on this machine.
 
@@ -1243,7 +1243,7 @@ state the form of a new epic of a flow, which MUST NOT offer a chat among its fl
 
 **3.8.18** The form of a new chat MUST take a workspace, or `No folder`, as Section 3.8.2 and
 Section 3.8.3 state; the assistant's agent, picked as Section 3.8.19 states, starting from the
-chat agent that workspace remembers (Section 8.3.8 of [CORE]); and the first message, Enter in its
+chat agent that workspace remembers (Section 8.3.8 of [CONCEPTS]); and the first message, Enter in its
 box starting the chat and the page going to its conversation.
 
 **3.8.18.1** The bar over the form of a new chat MUST NOT hold a control of the form's own.
@@ -1495,12 +1495,12 @@ what one workspace keeps is that workspace's own dialog (Section 3.11.4).
 
 **3.11.2.1** `General` MUST let the user set whether a turn's working is shown, `Harness
 sessions`, whether the sidebar lists them (Section 3.5.21; off until set), and whether errors are
-reported, as Section 12 of [CORE] specifies. It MUST NOT offer the nous of Ai-chan, which is picked
+reported, as Section 12 of [CONCEPTS] specifies. It MUST NOT offer the nous of Ai-chan, which is picked
 as each conversation is made (Section 3.16.3).
 
 **3.11.2.2** `Accounts` MUST list every account by its harness, way in and the names of the
 variables it sets, and MUST let the user ask again what it runs, correct it, copy it to another
-harness, remove it, and make one, as Section 5 of [CORE] specifies.
+harness, remove it, and make one, as Section 5 of [CONCEPTS] specifies.
 
 **3.11.2.3** Correcting an account MUST keep every value the user leaves blank, and MUST NOT show
 any value.
@@ -1526,7 +1526,7 @@ is written of a concrete nous -- its tries, wait policy, limit and `then` -- and
 NOT offer to make a concrete nous: one is found by a scan. A graph's nodes, start node and edges
 MUST be edited as Section 19.8.3 of [TUI] states, the nous a node names picked from the menu of
 Section 3.8.19.1, and what Section 19.8.4 of [TUI] refuses MUST be refused, as Section 4.11.4 of
-[CORE] specifies.
+[CONCEPTS] specifies.
 
 **3.11.2.6.2** `Nous` MUST offer `Scan`, which has the daemon scan, says that it is scanning until
 the scan ends, and then lists what was found and says each harness
@@ -1539,7 +1539,7 @@ language (Section 3.4.4).
 
 **3.11.2.7** `Runtimes` MUST list every runtime, and MUST let the user add one from its backend's
 fields, change it, check it, remove it after confirmation, and import hosts from the ssh config, as
-Section 7 of [CORE] specifies.
+Section 7 of [CONCEPTS] specifies.
 
 **3.11.2.7.1** `Runtimes` MUST show first, whatever is written down and where nothing is, the
 machine of the daemon shown: `This machine` of Local,
@@ -1552,7 +1552,7 @@ other runtime yet.` under it (Section 3.4.6), and MUST NOT say that there is non
 including a docker or swarm runtime's `Name prefix`, each labelled with the setting's name in words.
 
 **3.11.2.9** `Backup` MUST list every backup target with its repository, branch, policies and
-whether it is a default, and MUST let the user add, edit and remove one, as Section 11 of [CORE]
+whether it is a default, and MUST let the user add, edit and remove one, as Section 11 of [CONCEPTS]
 specifies.
 
 **3.11.2.10** `Backup` MUST offer `Download`, which lists every epic and every chat a target holds
@@ -1762,7 +1762,7 @@ one MUST fail.
 view, every dialog, the `Daemon` pages of Settings and a workspace's settings MUST be of the daemon
 shown, which is chosen as Section 3.4.2.4.1 states.
 
-**3.13.13** The daemon bar MUST show the daemon shown, its host, whether it is reached, and the number of epics going on it, a chat (Section 3.5.10) and an Ai-chan conversation (Section 14 of [CORE])
+**3.13.13** The daemon bar MUST show the daemon shown, its host, whether it is reached, and the number of epics going on it, a chat (Section 3.5.10) and an Ai-chan conversation (Section 14 of [CONCEPTS])
 not counted.
 
 **3.13.14** A click on the daemon bar MUST open its menu: `Daemon`, which opens beside it every
@@ -1821,7 +1821,7 @@ itself, showing no dialog and not `asking`.
 ### 3.14. Release notice
 
 **3.14.1** Where a newer release of hmz is out than the one serving the page, as Section 13 of
-[CORE] specifies, the page MUST mark the daemon bar and MUST offer `Update` in its menu.
+[CONCEPTS] specifies, the page MUST mark the daemon bar and MUST offer `Update` in its menu.
 
 **3.14.2** `Update` MUST copy the command `hmz update` for the user to run in a terminal, and MUST
 NOT update anything itself.
@@ -1900,11 +1900,11 @@ chat the drawer has seen end failed a mark of that.
 that is: a chat with nothing said in it, titled `New conversation`, and no form. Under its box, as
 under a new chat's (Section 3.8.19, Section 3.8.20), MUST stand two chips: the nous, picked from
 the chip a new chat picks its own from and set to begin with to the nous last used, the `ai_chan`
-setting (Section 14.3.2 of [CORE]); and the permission, the chip a chat's permission is picked from
+setting (Section 14.3.2 of [CONCEPTS]); and the permission, the chip a chat's permission is picked from
 (Section 3.6.6.14), which MUST offer the two presets, `Read only` (`read-only`, the default) and
 `Full access` (`danger-full-access`), and under them the scope -- `Daemon`, `Workspace`, of the
 workspace the view shows, else the first the daemon lists, or `Epic`, of the epic the view shows,
-defaulting as Section 14.3.4 of [CORE] states --, and MUST say the scope picked after the preset.
+defaulting as Section 14.3.4 of [CONCEPTS] states --, and MUST say the scope picked after the preset.
 A scope with nothing to name, an `Epic` while the view shows none, MUST be shown and MUST NOT be
 picked. The drawer MUST NOT ask for a title or for the network, and the page MUST NOT remember the
 preset or the scope from one conversation to the next.
@@ -1913,9 +1913,9 @@ preset or the scope from one conversation to the next.
 and the preset picked and that line as its first line, and the drawer MUST go on
 drawing it in the same view, as Section 3.16.4 states.
 
-**3.16.4** Opening a conversation MUST draw it in the drawer as a chat (Section 8.8 of [CORE]),
+**3.16.4** Opening a conversation MUST draw it in the drawer as a chat (Section 8.8 of [CONCEPTS]),
 carrying it on where it has folded away (Section 14.8.5 of
-[CORE]), as a chat app draws one: Ai-chan's answers in bubbles at the left, beside the face its row
+[CONCEPTS]), as a chat app draws one: Ai-chan's answers in bubbles at the left, beside the face its row
 has, the user's lines in bubbles at the right, a bubble of hers holding three dots at its foot
 while her turn is open and she asks the user nothing in it, and a box that says the next line to
 her, under which the two chips of Section 3.16.3 MUST say the nous, the preset and the scope it was
@@ -1923,7 +1923,7 @@ made with, and MUST NOT be picked from. The drawer MUST NOT name a session, MUST
 that the conversation waits on the user or has folded away, and MUST NOT show what it cost. Until
 the conversation's host has answered, the drawer MUST say that it is being opened, where it draws
 nothing kept of the conversation (Section 3.6.12), and, where opening it was refused, why; of a conversation carried on, what was said before MUST be drawn
-without what Ai-chan was told ahead of the user's first line (Section 14.6.4 of [CORE]).
+without what Ai-chan was told ahead of the user's first line (Section 14.6.4 of [CONCEPTS]).
 
 **3.16.4.1** Beside the conversation's title the drawer MUST offer a button drawn as a pencil,
 named `Rename`, quieter than the title. Pressing it, and nothing else, MUST put a field holding
@@ -1932,10 +1932,10 @@ title, Escape MUST leave the title as it was, and the list
 MUST show the title recorded.
 
 **3.16.5** The drawer MUST show each tool Ai-chan calls, with the method and how it was answered,
-on one line the user can open (Section 14.7.3 of [CORE]).
+on one line the user can open (Section 14.7.3 of [CONCEPTS]).
 
 **3.16.6** While Ai-chan's turn is open, the button of the drawer's box MUST be `Stop`, as a chat's
-is, which stops that turn without asking for confirmation (Section 14.8.3 of [CORE]).
+is, which stops that turn without asking for confirmation (Section 14.8.3 of [CONCEPTS]).
 
 **3.16.7** The keys of 3.16.7 in [`keys.yaml`](keys.yaml), pressed with the focus in the drawer, MUST close it once
 nothing of the drawer floats over it. On a screen as narrow as a phone's, the drawer MUST cover the
@@ -1946,7 +1946,7 @@ view, and those keys pressed anywhere on the page, and a button, MUST close it.
 #### 3.17.1. The view
 
 **3.17.1.1** The page MUST offer, for every epic a host holds, the Environments view of its envs, as
-Section 7.13 of [CORE] specifies, at the address of the epic's host, `#/live?workspace=…&slot=…`,
+Section 7.13 of [CONCEPTS] specifies, at the address of the epic's host, `#/live?workspace=…&slot=…`,
 with `envs/` before `live` and the query parameters `env`, the id of the env shown, and `tab`, the panel shown: `files`, `terminal` or `changes`. A chat's address
 MUST also carry `chat`, the chat's id: where the host it names has gone, the view MUST carry the
 chat on with nothing said (Section 3.6.6.4), MUST show its envs on the host that then holds it,
@@ -2079,7 +2079,7 @@ Out of scope:
 
 ### 4.2. Terminology
 
-**4.2.1** Every term of Section 2 of [CORE] MUST carry the meaning given there.
+**4.2.1** Every term of Section 2 of [CONCEPTS] MUST carry the meaning given there.
 
 **4.2.2** **Server**: one process of `hmz web` answering HTTP.
 
@@ -2313,7 +2313,7 @@ requirement.
   <https://playwright.dev/python/docs/aria-snapshots>.
 - **[RFC6455]** Fette, I. and A. Melnikov, "The WebSocket Protocol", RFC 6455, December 2011,
   <https://www.rfc-editor.org/info/rfc6455>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
 - **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
   [`cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
 - **[HMZ-WEB]** "The Humanize Protocol: the command `hmz web`",

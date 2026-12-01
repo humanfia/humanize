@@ -139,7 +139,7 @@ none.
 
 **3.4.8** An effort that is empty, absent or `auto` MUST mean the harness's own default.
 
-**3.4.9** Any other effort MUST be on the harness's ladder (Section 4 of [CORE]); an effort off the
+**3.4.9** Any other effort MUST be on the harness's ladder (Section 4 of [CONCEPTS]); an effort off the
 ladder MUST be refused under Section 3.7.
 
 **3.4.10** An `-a` item without `@<account>` MUST run the harness as the harness machine's own
@@ -150,7 +150,7 @@ login.
 **3.4.12** A `<role>` given twice across every `-a` MUST be a usage error.
 
 **3.4.13** The rest of an `-a` item that contains no `/` MUST be read as `<nous>`, the name of a
-virtual nous (Section 4.11.4 of [CORE]); a `<nous>` that names a harness, or no virtual nous written
+virtual nous (Section 4.11.4 of [CONCEPTS]); a `<nous>` that names a harness, or no virtual nous written
 in the settings file (Section 7 of [SETTINGS]), MUST be a usage error.
 
 > Informative: `coder=claude/claude-opus-5:high`, `rev=codex@work/gpt-5:medium`, `fast=smart` (the
@@ -284,11 +284,11 @@ lacks a capability its role requires.
 **3.7.10** `hmz exec` MUST refuse a `--backup` naming no backup target in the settings file.
 
 **3.7.11** `hmz exec` MUST refuse an env that cannot be reached, or whose machine has fewer
-resources than its role declares, naming the role, once every runtime fallback (Section 7 of [CORE])
+resources than its role declares, naming the role, once every runtime fallback (Section 7 of [CONCEPTS])
 has been tried.
 
 **3.7.12** `hmz exec` MUST refuse a line where an agent's harness cannot run where the harness
-setting of its env's runtime says (Section 6 of [CORE]).
+setting of its env's runtime says (Section 6 of [CONCEPTS]).
 
 **3.7.13** `hmz exec` MUST refuse a skill a role names that cannot be found or fetched.
 
@@ -300,7 +300,7 @@ setting of its env's runtime says (Section 6 of [CORE]).
 
 **3.8.1** An option of `hmz exec` MUST NOT say where a harness runs.
 
-**3.8.2** Where each harness runs MUST be decided as Section 6 of [CORE] specifies.
+**3.8.2** Where each harness runs MUST be decided as Section 6 of [CONCEPTS] specifies.
 
 **3.8.3** Where an env moves to a fallback runtime, `hmz exec` MUST write `hmz exec: <runtime>
 cannot hold '<role>': <reason>; using <runtime>` to standard error, each `<runtime>` written as
@@ -309,7 +309,7 @@ cannot hold '<role>': <reason>; using <runtime>` to standard error, each `<runti
 ### 3.9. Resuming
 
 **3.9.1** With `--resume`, `hmz exec` MUST pick up the newest epic of the same flow in this
-workspace that saved progress and is not still running (Section 3 of [CORE]).
+workspace that saved progress and is not still running (Section 3 of [CONCEPTS]).
 
 **3.9.2** With `--resume`, `hmz exec` MUST refuse a flow that cannot be resumed, and a flow with no
 epic in this workspace that can be picked up.
@@ -319,7 +319,7 @@ epic in this workspace that can be picked up.
 ### 3.10. Profiling
 
 **3.10.1** `--profile-flow` MUST profile the flow's own Python code for the epic (Section 10 of
-[CORE]).
+[CONCEPTS]).
 
 **3.10.2** `--profile-environment` MUST profile the programs the epic's agents start.
 
@@ -515,7 +515,7 @@ output, one object per `event` record of its epic, each flushed as it is written
 | `tokens` | object | on `result`, tokens by model where the harness reports them; else `{}` |
 | `spent` | object | on `result`, tokens by kind where the harness reports them; else `{}` |
 
-**8.2.4** The meaning of each `kind` MUST be as Section 4 of [CORE] defines it.
+**8.2.4** The meaning of each `kind` MUST be as Section 4 of [CONCEPTS] defines it.
 
 ## 9. EXAMPLES
 
@@ -544,7 +544,7 @@ hmz exec -f @local/review -a rev=codex@work/gpt-5:medium -e repo=ssh@gpu-box/~/r
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
 - **[HMZ-CHAT]** "The Humanize Protocol: the command `hmz chat`", [`hmz-chat.1.md`](hmz-chat.1.md).
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../concepts.md`](../concepts.md).
 - **[FLOWS]** "The Humanize Protocol: The Flow API", [`../sdk/flows.md`](../sdk/flows.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`../runtime/settings.md`](../runtime/settings.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`../runtime/environment.md`](../runtime/environment.md).

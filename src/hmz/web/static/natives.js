@@ -1,4 +1,4 @@
-// What a line typed in a chat is, read as Section 8.9 of protocol/core.md reads it, and what the
+// What a line typed in a chat is, read as Section 8.9 of protocol/concepts.md reads it, and what the
 // box under a chat offers to complete it with: the chat's catalogue (`chat.commands`)
 // -- its harness's native entries, the names hmz keeps and the
 // flows on offer -- each tagged with where it comes from. Kept apart from the page, as plain
@@ -6,7 +6,7 @@
 
 import { t } from './i18n.js'
 
-/** The `/` names every frontend keeps for hmz in a chat (Section 8.9.7 of protocol/core.md). */
+/** The `/` names every frontend keeps for hmz in a chat (Section 8.9.7 of protocol/concepts.md). */
 export const RESERVED = ['btw', 'chat', 'clear', 'epics', 'exit', 'flow', 'prefer', 'quit', 'resume', 'settings']
 
 /** The sigils a chat's native input starts with. */
@@ -117,7 +117,7 @@ function grouped(items, sigil) {
 }
 
 /**
- * What the page does with a line typed in a chat, as Section 8.9 of protocol/core.md reads it:
+ * What the page does with a line typed in a chat, as Section 8.9 of protocol/concepts.md reads it:
  * a name hmz keeps is the page's to serve (`reserved`); a `$` line naming a flow the preference
  * gives to it, and `/flow <name>`, start that flow (`flow`); everything else is said to the chat
  * (`say`), whose host serves the rest of the catalogue and refuses what it cannot take.

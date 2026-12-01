@@ -9,7 +9,7 @@ values an interface shows that are not in the catalog.
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CORE] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
 It is normative, and so are the files `en.json`, `zh-Hans.json` and `zh-Hant.json` beside it. It is
 cited by the tag [TEXTS].
 
@@ -42,7 +42,7 @@ The key words "MUST", "MUST NOT" and "MAY" in this document are to be interprete
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CORE].
+Section 2 of [CONCEPTS].
 
 ## 2. Terminology
 
@@ -161,7 +161,7 @@ tell the two apart by where they show each (Section 6.2).
 - **[CLDR]** Unicode Consortium, "Unicode Locale Data Markup Language (LDML) Part 3: Numbers,
   Language Plural Rules", Unicode Technical Standard #35, CLDR version 46, October 2024,
   <https://www.unicode.org/reports/tr35/tr35-73/tr35-numbers.html#Language_Plural_Rules>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
 - **[HMZ]** "The Humanize Protocol: the command `hmz`", [`hmz.1.md`](../cli/hmz.1.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui/tui.md`](../tui/tui.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web/web.md`](../web/web.md).

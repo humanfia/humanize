@@ -8,7 +8,7 @@ variables set or removed, and how long each lives.
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CORE] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
 It is normative. It is cited by the tag [PROCESSES].
 
 ## Table of Contents
@@ -66,14 +66,14 @@ The following are out of scope of this document and are specified where cited:
 - The sockets these processes listen on and the hosts they connect to ([NETWORK]).
 - The files and directories they read and write (Section 4 to Section 9 of [FILES]).
 - What each harness does with a turn, its effort ladder and its accounts (Section 4 and Section 5
-  of [CORE]).
+  of [CONCEPTS]).
 - The command lines a user types ([HMZ] and the page of each command).
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CORE].
+Section 2 of [CONCEPTS].
 
 ## 2. Terminology
 
@@ -89,7 +89,7 @@ the clause lists.
 **2.4** The **login shell** of a user is `$SHELL`, `/bin/sh` where `SHELL` is unset or empty.
 
 **2.5** The **harness machine**, the **env machine**, **mirrored session**, **target** and
-**harness runtime** carry the meanings of Section 6.2 of [CORE].
+**harness runtime** carry the meanings of Section 6.2 of [CONCEPTS].
 
 ## 3. The Programs
 
@@ -134,10 +134,10 @@ where this document names `/bin/sh`, a login shell or `$SHELL` as the program.
 **3.3.2** A secret MUST NOT appear in any argument vector hmz builds: a token MUST be passed as the
 name of a file only the user can read or in the environment, an account's variables in the
 environment, and a secret a program reads on standard input (Section 5.5.1.4 and
-Section 6.10.6 of [CORE]).
+Section 6.10.6 of [CONCEPTS]).
 
 **3.3.3** Every program a host starts for a session MUST end with that session, except one whose
-parent below the harness program exited before the harness did (Section 6.5.1.7 of [CORE]).
+parent below the harness program exited before the harness did (Section 6.5.1.7 of [CONCEPTS]).
 
 **3.3.4** A program the client started to reach a remote daemon -- `ssh`, `wsl.exe`,
 `easytier-core` -- MUST be stopped once the client lets go of that daemon; the epics on that machine
@@ -256,10 +256,10 @@ is answered or either end closes.
 
 **5.1.1** A host MUST find a harness's program on the `PATH` of the harness machine, else in
 `~/.local/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin` and `/bin`, in that order (Section
-4.3.2 of [CORE]); under harness location env, on the `PATH` of the login hmz reaches that machine as.
+4.3.2 of [CONCEPTS]); under harness location env, on the `PATH` of the login hmz reaches that machine as.
 
 **5.1.2** A host MUST build the argument vector of a harness as Section 5.2 states, MUST append the
-account's arguments (Section 5.6.1.3 of [CORE]) and, under a routed account, the gateway's, and
+account's arguments (Section 5.6.1.3 of [CONCEPTS]) and, under a routed account, the gateway's, and
 MUST then wrap it, outermost first:
 
 1. in `coganchor internal fence --policy=<json> --sandbox=<backend> --`, where the agent is
@@ -270,17 +270,17 @@ MUST then wrap it, outermost first:
    (Section 6.2.4).
 
 **5.1.3** A harness MUST run with the host's environment, from which hmz MUST remove every account
-variable of its harness kind that the account does not set (Section 5.6.1.2 of [CORE]), and to which
+variable of its harness kind that the account does not set (Section 5.6.1.2 of [CONCEPTS]), and to which
 hmz MUST add:
 
-- the account's variables (Section 5.6.1.1 of [CORE]);
+- the account's variables (Section 5.6.1.1 of [CONCEPTS]);
 - where it runs with a virtual config home, its home variable pointing at a directory
   `/tmp/hmz-home-<random>`: `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` for `claude`,
   `CODEX_HOME` for `codex`, `CURSOR_CONFIG_DIR` for `cursor-agent`, `DSH_HOME` for `dsh`,
   `GROK_HOME` for `grok`, `KIMI_CODE_HOME` for `kimi`, `PI_CODING_AGENT_DIR` for `pi`,
   `QWEN_HOME` for `qwen` and `XDG_DATA_HOME` for the others;
 - under env location standalone and harness location local or env, `HUMANIZE`, `HUMANIZE_TARGET`
-  and `HUMANIZE_WORKSPACE` (Section 6.5.5.1 of [CORE]);
+  and `HUMANIZE_WORKSPACE` (Section 6.5.5.1 of [CONCEPTS]);
 - under a routed account, the harness's own base-URL variable naming the gateway, the gateway's
   key, and `127.0.0.1,localhost` appended to `NO_PROXY` and `no_proxy`;
 - `COGANCHOR_BINARIES`, naming the directory of Section 6.1.1.
@@ -297,7 +297,7 @@ hook outside `coganchor anchor`, hmz MUST append its preload to `NODE_OPTIONS` a
 socket of Section 3.9.3 of [NETWORK].
 
 **5.1.6** A harness MUST NOT be started with a model, an effort, a mode or a tool list other than
-Section 4.4 and Section 4.6.2 of [CORE] give for the agent.
+Section 4.4 and Section 4.6.2 of [CONCEPTS] give for the agent.
 
 ### 5.2. Command lines
 
@@ -363,7 +363,7 @@ provider list --json`; `pi --list-models`; `omp models --json`; `agy models`; `g
 ### 5.4. Signing in
 
 **5.4.1** A way in that runs a command MUST run, on the user's terminal, with the account's
-credential files in place of the harness's own, exactly the command Section 5.5.2 of [CORE] names
+credential files in place of the harness's own, exactly the command Section 5.5.2 of [CONCEPTS] names
 for it: `claude auth login [--console]`; `agy`; `codex login [--device-auth]`, a key or token given
 on standard input; `cursor-agent login`; `grok login [--device-auth]`; `kimi login`; `mcode login`,
 `mcode provider set-minimax-key`, `mcode provider add`; `mimo auth login`; `opencode auth login`;
@@ -383,7 +383,7 @@ environment the host's with `LITELLM_LOCAL_MODEL_COST_MAP=True` added and `DATAB
 `LITELLM_MASTER_KEY` and `CONFIG_FILE_PATH` removed.
 
 **5.5.2** The gateway, and every process it starts, MUST be stopped when the agent stops, and its
-directory removed (Section 4.13.2 of [CORE]).
+directory removed (Section 4.13.2 of [CONCEPTS]).
 
 ## 6. `coganchor`
 
@@ -411,7 +411,7 @@ of hmz it was built with.
 
 **6.2.2** `--policy` MUST hold the grant's paths and hosts, and `--sandbox` the `sandbox.backend` of
 this machine (Section 5.11 of [SETTINGS]); it MUST then run the program confined as Section 4.6.4 of
-[CORE] states, applying Landlock to itself on Linux, or starting a program of Section 6.4.
+[CONCEPTS] states, applying Landlock to itself on Linux, or starting a program of Section 6.4.
 
 **6.2.3** `coganchor internal cred` MUST run the program with every access to `<from>` answered
 from `<to>`, by tracing it.
@@ -452,7 +452,7 @@ command line.
 `/usr/local/bin/bwrap` or `/bin/bwrap`, MUST ask once whether it starts by running `bwrap --ro-bind
 / / --die-with-parent [--unshare-net] -- <bwrap> --version`, and MUST run the program as `bwrap
 --die-with-parent --info-fd <fd> <mounts>… [--unshare-net] -- <program> <args>…`, the mounts those of
-Section 4.6.4.18 of [CORE]; with `--unshare-net`, the program it starts inside MUST be `coganchor
+Section 4.6.4.18 of [CONCEPTS]; with `--unshare-net`, the program it starts inside MUST be `coganchor
 internal fence --relay <dir> -- <program> <args>…`.
 
 **6.4.3** On Linux under Landlock, it MUST start no further program.
@@ -513,7 +513,7 @@ given whole where one is given (Section 14).
 <file> --name <name> --label <key>=<value>… --user <uid>[:<gid>] --workdir <workdir> --env
 <NAME>=<value>… --mount type=bind,source=<workdir>,target=<workdir> <run args>… [--cpus <n>]
 [--memory <bytes>] [--gpus <spec>] <image> /bin/sh -c 'exec sleep 2147483647'`, and MUST remove it
-with `docker rm --force <name>` when the env closes (Section 7.7 of [CORE]).
+with `docker rm --force <name>` when the env closes (Section 7.7 of [CONCEPTS]).
 
 **9.1.3** Every command in a container MUST be run as `docker exec -i [-u <uid>[:<gid>]] [-e
 <NAME>=<value>]… <container> [<wrapper words>…] <argv>…`.
@@ -524,7 +524,7 @@ with `docker rm --force <name>` when the env closes (Section 7.7 of [CORE]).
 --replicas 1 --restart-condition none --name <name> --label <key>=<value>… --user <user> --workdir
 <workdir> --env <NAME>=<value>… --mount type=bind,source=<workdir>,target=<workdir> [--cap-add
 SYS_PTRACE] <run args>… <resources>… <image> /bin/sh -c 'exec sleep 2147483647'`, and MUST remove
-it with `docker service rm <name>` (Section 7.8 of [CORE]).
+it with `docker service rm <name>` (Section 7.8 of [CONCEPTS]).
 
 ### 9.3. Apple's `container`
 
@@ -532,7 +532,7 @@ it with `docker service rm <name>` (Section 7.8 of [CORE]).
 none --cidfile <file> --name <name> --label <key>=<value>… --user <uid>:<gid> --workdir <workdir>
 <mounts>… <run args>… [--cpus <n>] [--memory <size>] <image> /bin/sh -c 'exec sleep 2147483647'`,
 MUST run each command as `container exec -i <container> <argv>…`, and MUST delete the container
-when the env closes (Section 7.9 of [CORE]).
+when the env closes (Section 7.9 of [CONCEPTS]).
 
 ### 9.4. Slurm
 
@@ -669,7 +669,7 @@ document on which the security of a user's machine and work depends.
   version (Section 12.2).
 - **Confinement.** A confined harness and every program it starts run inside `coganchor internal
   fence`, under Landlock, bubblewrap or Seatbelt (Section 6.2 and Section 6.4); a harness's own
-  sandbox is not relied on but where Section 4.6.4.19 of [CORE] says so.
+  sandbox is not relied on but where Section 4.6.4.19 of [CONCEPTS] says so.
 - **Lifetimes.** The daemon and its hosts outlive the terminal that started them, and the service
   of `hmz daemon install` starts the daemon at every login until `hmz daemon uninstall` (Section 4.1
   and Section 4.4). Programs started for a session end with it (Section 3.3.3).
@@ -685,7 +685,7 @@ document on which the security of a user's machine and work depends.
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`../cli/hmz.1.md`](../cli/hmz.1.md).
 - **[HMZ-DAEMON]** "The Humanize Protocol: the command `hmz daemon`",
   [`../cli/hmz-daemon.1.md`](../cli/hmz-daemon.1.md).

@@ -1,5 +1,5 @@
 // What a terminal panel works out without a page: bytes to and from base64, how much of what a
-// shell said has been drawn and so is acknowledged to the host (protocol/core.md, `env.term.ack`),
+// shell said has been drawn and so is acknowledged to the host (protocol/concepts.md, `env.term.ack`),
 // what is typed gathered and sent one call at a time in order, what a terminal missed while the
 // page was away, its colours from the page's tokens, and what its tab is called. views/envs/
 // terminal.js draws with these; tests/unit/web/js/envs_terminal.test.mjs reads them in node.

@@ -121,7 +121,7 @@ const SAME = 120
  * Whether what is read is a chat, read as a conversation rather than as a flow: by its kind -- a
  * row's as chats.js says it, a `started` record's `kind`, a host's `epic_kind` --
  * and, where none is given, as a host's run of before chats had a kind of their own, by its flow
- * named `chat` (Section 8.3.5 of protocol/core.md).
+ * named `chat` (Section 8.3.5 of protocol/concepts.md).
  *
  * @param {{kind?: string, epic_kind?: string, flow?: string}} epic
  */

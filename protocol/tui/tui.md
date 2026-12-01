@@ -7,7 +7,7 @@ accepts, and what each of them does.
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CORE] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
 It is normative. It is cited by the tag [TUI].
 
 ## Table of Contents
@@ -127,18 +127,18 @@ This document does not define the following, each of which the document cited de
 - The command line that opens the interface and where its epics are held: Section 3.10 and Section
   3.11 of [HMZ].
 - What each setting means and where it is stored: [SETTINGS].
-- A chat's behaviour common to every interface, its native input included: Section 8 of [CORE].
-- Side questions' behaviour common to every interface: Section 9 of [CORE].
-- Ai-chan's behaviour common to every interface: Section 14 of [CORE].
-- Agents, harnesses, models and efforts: Section 4 of [CORE].
-- Accounts and nous: Sections 4 and 5 of [CORE].
-- Placements and runtimes: Section 6 of [CORE].
-- Environments: Section 7 of [CORE].
-- Epics, export, import and resuming: Section 3 of [CORE].
-- Monitoring figures, notices and Exomyth's layout: Section 10 of [CORE].
-- Backups: Section 11 of [CORE].
-- Error reporting: Section 12 of [CORE].
-- Update checks for hmz and flows: Section 13 of [CORE].
+- A chat's behaviour common to every interface, its native input included: Section 8 of [CONCEPTS].
+- Side questions' behaviour common to every interface: Section 9 of [CONCEPTS].
+- Ai-chan's behaviour common to every interface: Section 14 of [CONCEPTS].
+- Agents, harnesses, models and efforts: Section 4 of [CONCEPTS].
+- Accounts and nous: Sections 4 and 5 of [CONCEPTS].
+- Placements and runtimes: Section 6 of [CONCEPTS].
+- Environments: Section 7 of [CONCEPTS].
+- Epics, export, import and resuming: Section 3 of [CONCEPTS].
+- Monitoring figures, notices and Exomyth's layout: Section 10 of [CONCEPTS].
+- Backups: Section 11 of [CONCEPTS].
+- Error reporting: Section 12 of [CONCEPTS].
+- Update checks for hmz and flows: Section 13 of [CONCEPTS].
 - Routes, sockets, ports and outbound connections, daemons of other machines among them: [NETWORK].
 - The processes hmz starts, the daemon among them: [PROCESSES].
 - The web interface: Section 3 of [WEB].
@@ -147,7 +147,7 @@ The key words "MUST", "MUST NOT" and "MAY" in this document are to be interprete
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CORE].
+Section 2 of [CONCEPTS].
 
 ## 2. Terminology
 
@@ -212,7 +212,7 @@ buttons.
 **2.24** **Idle**: the state in which no epic is going or stopping on the host this interface
 follows.
 
-**2.25** **Chat**: a chat (Section 8 of [CORE]), which is not an epic; its **id** is the name the
+**2.25** **Chat**: a chat (Section 8 of [CONCEPTS]), which is not an epic; its **id** is the name the
 daemon lists it by. The interface MUST NOT call a chat an
 epic.
 
@@ -222,7 +222,7 @@ taking input, neither of which waits for that work.
 ## 3. Launch
 
 **3.1** The interface MUST open on a new chat, its assistant the chat agent remembered for the
-working directory (Section 8.3.8 of [CORE]) or, where none is remembered, as Section 16.5.4 fills
+working directory (Section 8.3.8 of [CONCEPTS]) or, where none is remembered, as Section 16.5.4 fills
 it.
 
 **3.2** The interface MUST open set up, so that a line typed is enough to start the chat, and with
@@ -299,7 +299,7 @@ time a turn took, dim; and, only where details are on (Section 19.3), each tool 
 each sub-agent started or done, and the harness's output.
 
 **4.10** The interface MUST say once per agent per epic where that agent's harness runs: here, on
-its environment's machine, or on a named runtime (Section 6 of [CORE]).
+its environment's machine, or on a named runtime (Section 6 of [CONCEPTS]).
 
 **4.11** The interface MUST say when an epic ends: done, failed with why, stopped by its budget with
 why, or stopped by the user, naming the interface that stopped it where another did.
@@ -357,7 +357,7 @@ in this order:
 1. a line not starting with `/` while btw mode is on is a side question (Section 12);
 2. a line starting with `/` that names a command of Section 7.1 is that command (Section 7);
 3. in a chat on the screen, a line starting with `$`, `/`, `!` or `@` is served as Section 8.9 of
-   [CORE] states, a `$` line that names a flow starting it as Section 8 states;
+   [CONCEPTS] states, a `$` line that names a flow starting it as Section 8 states;
 4. a `$` line (Section 8) while no question is answerable here starts a flow;
 5. any other line starting with `/` is a command (Section 7);
 6. any other line is said (Section 9), to the chat where the chat is on the screen.
@@ -407,7 +407,7 @@ task, as Section 8.7 states for a `$` line.
 
 **7.9.6** The flow menu MUST NOT offer a chat, which is not a flow; the chat's agent is set on the
 Workspace page of `/settings` (Section 19.11) or by `/model` and `/effort` in the chat (Section
-8.9.5 of [CORE]).
+8.9.5 of [CONCEPTS]).
 
 ### 7.10. `/btw [question]`
 
@@ -416,12 +416,12 @@ Workspace page of `/settings` (Section 19.11) or by `/model` and `/effort` in th
 **7.10.2** In btw mode, `/btw` alone MUST leave btw mode, and `/btw <question>` MUST ask one more
 question.
 
-**7.10.3** `/btw` MUST work only in a session view and an agent view (Section 9.5.3 of [CORE]); in
+**7.10.3** `/btw` MUST work only in a session view and an agent view (Section 9.5.3 of [CONCEPTS]); in
 any other view it MUST be refused as Section 7.4 states, adding that `/ai` asks Ai-chan about the
 epic.
 
 **7.10.4** `/btw` MUST be refused where the session read no longer exists (Section 9.5.8 of
-[CORE]).
+[CONCEPTS]).
 
 ### 7.11. `/epics [@daemon]`
 
@@ -447,7 +447,7 @@ be picked up, as Section 18 states.
 and MUST look again for itself when typed.
 
 **7.12.5** In a chat, `/resume` MUST open a pick list of the earlier chats of this directory, newest
-first, and MUST carry on the one picked (Section 8.9.8 of [CORE]).
+first, and MUST carry on the one picked (Section 8.9.8 of [CONCEPTS]).
 
 **7.12.5.1** The pick list MUST be the chats of this directory that are not archived, as this
 machine's daemon lists them, each by its
@@ -458,12 +458,12 @@ one MUST leave it on the screen.
 host; any other MUST be carried on by the next line said, the interface saying so.
 
 **7.12.5.3** `/resume` MUST list and carry on a chat an earlier Humanize recorded as an epic as any
-other chat, once the daemon has moved it among the chats (Section 8.7.10 of [CORE]), and MUST NOT
+other chat, once the daemon has moved it among the chats (Section 8.7.10 of [CONCEPTS]), and MUST NOT
 list or carry on one not yet moved (Section 17.2.3).
 
 **7.12.5.4** While the setting `harness_sessions` is `true` (Section 5.14 of [SETTINGS]), and only
 then, the pick list MUST hold, after the chats, the harness sessions of this directory (Section
-8.11 of [CORE]) as this machine's daemon lists them, each by its title, or by its id where it has none, with a line that names its harness
+8.11 of [CONCEPTS]) as this machine's daemon lists them, each by its title, or by its id where it has none, with a line that names its harness
 and says it is read-only and, where its row is not `continuable`, that it cannot be continued in a
 chat. Picking one MUST continue it as a chat and MUST then go to that chat
 as Section 7.12.5.2 states for a chat no host holds; a refusal MUST be said, and MUST be all that
@@ -504,7 +504,7 @@ Flowverses page.
 **7.14.1** `/clear` MUST clear the view read, and only that view, and redraw the opening box.
 
 **7.14.2** In a chat, `/clear` MUST start a new chat and leave the previous one going on its own
-host (Section 8.8.4 of [CORE]), the next line typed starting the new one.
+host (Section 8.8.4 of [CONCEPTS]), the next line typed starting the new one.
 
 ### 7.15. `/afk [on|off]`
 
@@ -566,7 +566,7 @@ for it to stop.
 **7.18.6** Detaching and leaving MUST leave the epic going, release this interface's claims and keep
 away as it is; `hmz` run again in the directory MUST read that epic from its start.
 
-**7.18.7** In a chat, `/exit` MUST leave without asking (Section 8.8.6 of [CORE]).
+**7.18.7** In a chat, `/exit` MUST leave without asking (Section 8.8.6 of [CONCEPTS]).
 
 **7.18.8** Once the interface has closed, `hmz` MUST give the backups this process queued at most 15
 seconds to finish, saying so where it waits and where one was left unfinished.
@@ -580,13 +580,13 @@ conversation of the daemon, newest first, each with its title, its
 scope, its nous, its preset, and whether a turn is open, it is between turns or it has folded away.
 
 **7.19.2** Choosing a conversation MUST follow its host in the log screen, carrying it on where it
-has folded away (Section 14.8.5 of [CORE]), and MUST draw it as Section 7.19.6 states.
+has folded away (Section 14.8.5 of [CONCEPTS]), and MUST draw it as Section 7.19.6 states.
 
 **7.19.3** **New** MUST open a form (Section 2.17) asking, in order: the scope, `daemon`, `workspace`
 or `epic`, defaulting to `epic`, of the epic going or last on the host this interface follows, where
 there is one, and otherwise to `workspace`, of this directory; the nous, offering every nous
 the daemon knows and defaulting to the nous last used, the `ai_chan` setting (Section 14.3.2 of
-[CORE]); and the preset, `read-only` or `danger-full-access`, defaulting to `read-only`.
+[CONCEPTS]); and the preset, `read-only` or `danger-full-access`, defaulting to `read-only`.
 
 **7.19.4** **Done** on the form of Section 7.19.3 MUST leave the menu with the log screen waiting
 on a new conversation, and the first line said MUST make it, that line being its first line, and MUST then follow its host as Section 7.19.2 states.
@@ -596,10 +596,10 @@ forgets it.
 
 **7.19.6** While the log screen follows an Ai-chan conversation, the interface MUST draw it as a
 chat (Section 11), naming it `Ai-chan#<n>` on the status line with its scope, and MUST show each
-tool Ai-chan calls as a tool line of a turn is shown (Section 14.7.3 of [CORE]).
+tool Ai-chan calls as a tool line of a turn is shown (Section 14.7.3 of [CONCEPTS]).
 
 **7.19.7** While the log screen follows an Ai-chan conversation, a line said MUST be its next turn,
-`/stop` MUST stop Ai-chan's open turn (Section 14.8.3 of [CORE]), refused in her own words where
+`/stop` MUST stop Ai-chan's open turn (Section 14.8.3 of [CONCEPTS]), refused in her own words where
 she is not answering, and `/btw` MUST be refused as Section 7.10.3 states.
 
 **7.19.8** `/clear` while the log screen follows an Ai-chan conversation MUST leave that
@@ -616,7 +616,7 @@ refused, naming the roles it takes, for a role that has none.
 that no host holds (Section 7.12.5.2): `/env` MUST then carry that chat on with nothing said and
 MUST open once its host lists its envs.
 
-**7.20.3** An env MUST open on its pages as Section 7.13.3 of [CORE] chooses them: `Files` where it
+**7.20.3** An env MUST open on its pages as Section 7.13.3 of [CONCEPTS] chooses them: `Files` where it
 serves files, `Changes` where it serves git, and `Shell` where it serves a shell; it MUST open on
 the first of them whose capability its role declares, else `Files`, and `tab` and `shift+tab` MUST
 step through them (entry 24.1.152).
@@ -666,7 +666,7 @@ status.
 
 **7.21.1** `/chat` MUST put back on the screen the chat of this interface, which went on on its own
 host while a flow was on the screen; a chat that has folded away meanwhile MUST be drawn as Section
-8.7.4 of [CORE] states, and carried on when the next line is said.
+8.7.4 of [CONCEPTS] states, and carried on when the next line is said.
 
 **7.21.2** `/chat` MUST be refused where the chat is already on the screen, and with any argument.
 
@@ -674,7 +674,7 @@ host while a flow was on the screen; a chat that has folded away meanwhile MUST 
 
 **7.22.1** `/prefer` MUST work only in a chat.
 
-**7.22.2** `/prefer` alone MUST say the chat's preference (Section 8.9.10 of [CORE]) and whether it
+**7.22.2** `/prefer` alone MUST say the chat's preference (Section 8.9.10 of [CONCEPTS]) and whether it
 comes from the settings file or from this chat.
 
 **7.22.3** `/prefer native` and `/prefer flow` MUST set this chat's override, and `/prefer` MUST
@@ -707,7 +707,7 @@ that the flow was not set up and nothing was started.
 every environment role it requires has a remembered environment, its remembered params are valid,
 and it has a budget.
 
-**8.9** In a chat, a line starting with `$` MUST first be resolved as Section 8.9.9 of [CORE]
+**8.9** In a chat, a line starting with `$` MUST first be resolved as Section 8.9.9 of [CONCEPTS]
 states: a `$<name>` that names a native skill MUST be served by the chat, and one that names a flow
 MUST be a `$` line of this section.
 
@@ -858,7 +858,7 @@ to with `/resume` in a chat (Section 7.12.5) and with `/chat` (Section 7.21), by
 its own host; `/chat` MUST bring it back (Section 7.19).
 
 **11.10** In a chat, completion MUST offer, for the sigil typed, the entries of the chat's
-catalogue and the names Section 8.9.7 of [CORE] keeps, and, for `$`, the native skills and the
+catalogue and the names Section 8.9.7 of [CONCEPTS] keeps, and, for `$`, the native skills and the
 flows grouped apart, each tagged with where it comes from; where a `$` name is both, it MUST say
 which one the preference picks and that `/flow <name>` starts the flow.
 
@@ -874,14 +874,14 @@ question and `/btw` or `esc` leaves.
 **12.3** While btw mode is on, every line typed that does not start with `/` MUST be one more
 question of the same side conversation.
 
-**12.4** Who answers MUST be as Section 9.5 of [CORE] states, the view read deciding: a session view
+**12.4** Who answers MUST be as Section 9.5 of [CONCEPTS] states, the view read deciding: a session view
 or an agent view its session side copy.
 
 **12.5** Each answer MUST be shown in the view read: a cyan bullet, `btw · ` and the question, dim,
 then the answer in cyan.
 
 **12.6** Btw mode MUST offer no key or list that picks the agent that answers (Section 9.5.9 of
-[CORE]).
+[CONCEPTS]).
 
 **12.7** `/btw` alone or `esc` MUST leave btw mode, say `btw: exited`, and close every side
 conversation btw mode opened.
@@ -1116,7 +1116,7 @@ MUST open alone, with no page of `/flow` across the top, and MUST NOT ask params
 **16.4.3** `profile flow` and `profile environment` MUST each be a switch, off until switched on,
 remembered per flow; an epic started from the interface MUST profile its flow's own Python exactly
 where `profile flow` is on, and the programs its agents start exactly where `profile environment`
-is on (Section 10 of [CORE]).
+is on (Section 10 of [CONCEPTS]).
 
 **16.4.4** `backup` MUST open a switch per backup target, and MUST show the defaults until other
 targets are switched on and saved.
@@ -1159,7 +1159,7 @@ that has them, a runtime saved on the Runtimes page, one added there and then, o
 saved, then its working directory, starting from the one the runtime is saved with.
 
 **16.6.2** The environment form MUST compose what `-e` spells, MUST take that spelling typed whole,
-and MUST refuse what `-e` refuses in `-e`'s words (Section 7 of [CORE]).
+and MUST refuse what `-e` refuses in `-e`'s words (Section 7 of [CONCEPTS]).
 
 ### 16.7. Params and budget
 
@@ -1212,7 +1212,7 @@ another directory, saying where it ran; while an epic is going; and for an epic 
 resumable or that cannot be resumed here, saying why.
 
 **17.2.3** An epic an earlier Humanize recorded for a chat (kind `chat`) that the daemon has not
-yet moved among the chats (Section 8.7.10 of [CORE]) MUST be listed as an epic,
+yet moved among the chats (Section 8.7.10 of [CONCEPTS]) MUST be listed as an epic,
 named `chat` where another names its flow, MUST be read as any other, and MUST NOT be offered
 `resume epic` or any way to carry it on, saying that it cannot be carried on.
 
@@ -1296,7 +1296,7 @@ agent session, forgetting a directory from the next launch.
 
 **19.2.1** The General page MUST hold, for this machine: **Details**, whether turns show tool calls,
 thinking and harness output; **Chat prefers for `$`**, `native` or `flow`, the preference of every chat
-whose own is not overridden (Section 8.9.10 of [CORE]); **Harness sessions**, whether `/resume` in a
+whose own is not overridden (Section 8.9.10 of [CONCEPTS]); **Harness sessions**, whether `/resume` in a
 chat lists them (Section 7.12.5.4); **Error reports**, on or off; and **What is sent**, which says
 what error reports include and exclude.
 
@@ -1317,7 +1317,7 @@ kept in the settings file (Section 5.5 of [SETTINGS]); the page keeps its own (S
 [WEB]).
 
 **19.4.2** For every epic and every chat of Local and of every remote daemon that is `up`, the
-interface MUST show each notice of a kind turned on (Section 10 of [CORE]) as a card that goes after
+interface MUST show each notice of a kind turned on (Section 10 of [CONCEPTS]) as a card that goes after
 a while, and, with **System** on, MUST tell the system as Section 32.4 specifies.
 
 **19.4.3** The interface MUST NOT give a notice of an epic of this directory while its log or the
@@ -1393,7 +1393,7 @@ tries, the wait policy and the limit, and MUST offer editing a virtual nous's gr
 nous, concrete or virtual; a balance node naming a strategy, its nous each with a weight, and its
 spread -- choose the start node, and set each node's edges, by fault class or `*`, to another node.
 
-**19.8.4** The interface MUST refuse a nous or a graph that Section 4.11.4.9 of [CORE] or Section
+**19.8.4** The interface MUST refuse a nous or a graph that Section 4.11.4.9 of [CONCEPTS] or Section
 7.2 of [SETTINGS] refuses, saying why, MUST let the user rename a virtual nous, and MUST refuse
 removing one that another nous names, saying which.
 
@@ -1429,12 +1429,12 @@ download one as an import does, saying where it landed and, where it cannot be r
 
 **19.10.4** **Download…** MUST list the chats a saved target holds among its epics, each named
 `chat` where an epic names its flow, and `enter` on one MUST download it into this machine's chats
-(Section 8.3.14 of [CORE]), saying that it is carried on with `/resume` in a chat.
+(Section 8.3.14 of [CONCEPTS]), saying that it is carried on with `/resume` in a chat.
 
 ### 19.11. Workspace
 
 **19.11.1** The Workspace page MUST name this directory, show the flow last set up in it, offer
-**Chat agent**, the chat agent it remembers (Section 8.3.8 of [CORE]), set on the agent sheet, and
+**Chat agent**, the chat agent it remembers (Section 8.3.8 of [CONCEPTS]), set on the agent sheet, and
 offer **Forget**, which on save clears what this directory remembers from the next launch.
 
 **19.11.2** The Workspace page MUST offer **Archived chats**, which opens a pick list of the
@@ -1856,7 +1856,7 @@ model picked MUST keep the effort in force where that model takes it, and MUST o
 **28.1.3** `Effort` MUST offer `Default`, the model's own, then the efforts the model in force
 takes.
 
-**28.1.4** `Permissions` MUST offer the three permissions of Section 8.3.9 of [CORE], narrowest
+**28.1.4** `Permissions` MUST offer the three permissions of Section 8.3.9 of [CONCEPTS], narrowest
 first, as `Read only`, `Edit this folder` and `Full access`, each with the line the web interface
 gives it.
 
@@ -1928,7 +1928,7 @@ its folder spent over the last 7 days; and under `Actions`, `Rename…`, `Fork`,
 and `Effort` picked MUST give the chat that agent.
 
 **28.3.4** `Permissions` and `Skill or flow` -- `Use the skill` or `Start the flow`, the chat's
-preference of Section 8.9.10 of [CORE] -- picked MUST set it on the chat, and `Environment`
+preference of Section 8.9.10 of [CONCEPTS] -- picked MUST set it on the chat, and `Environment`
 picked MUST move the chat there, `This computer` being the chat's folder. Where no host holds the
 chat, the view MUST first carry the chat on with nothing said, MUST put the log screen on the host
 that holds it then, and MUST then set or move it.
@@ -2589,7 +2589,7 @@ in this document that bear on security.
   Section 8.7). A `$` line names a flow and is not a shell command; a `$` line naming a flow not
   offered is refused (Section 8.4), one typed while an epic is going leaves that epic untouched
   (Section 8.5), and a flow that is not set up starts only once its menu is saved (Section 8.7).
-  Agents and environments are defined by Section 4 of [CORE] and Section 7 of [CORE].
+  Agents and environments are defined by Section 4 of [CONCEPTS] and Section 7 of [CONCEPTS].
 - **Secrets on the screen.** The Accounts page draws no secret (Section 19.6.1), and a secret left
   blank on an edit keeps the one saved (Section 19.6.2). The URL of a flowverse and of a backup
   target is shown with any credential hidden (Section 16.3.1 and Section 19.10.1). The interface
@@ -2635,7 +2635,7 @@ in this document that bear on security.
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`cli/hmz.1.md`](../cli/hmz.1.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](../runtime/network.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](../runtime/processes.md).

@@ -9,7 +9,7 @@ import { t } from './i18n.js'
 
 /**
  * What the Add menu of a chat's box offers, in its order: each a prefix the box reads a line by
- * (Section 8.9 of protocol/core.md), under a name that says what it is for.
+ * (Section 8.9 of protocol/concepts.md), under a name that says what it is for.
  */
 export const ADDS = [
   { key: 'files', label: t('Add files'), sigil: '@', glyph: 'file' },

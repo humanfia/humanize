@@ -34,7 +34,7 @@ the name of an epic or a chat alone.
 ### 3.1. Backing an epic up
 
 **3.1.1** `hmz backup run <epic>` MUST have the daemon back `<epic>` up to each `--to`, where any
-is given, the daemon choosing the targets as Section 11.3.4.1 of [CORE] states.
+is given, the daemon choosing the targets as Section 11.3.4.1 of [CONCEPTS] states.
 
 **3.1.2** Without `--no-wait`, `hmz backup run` MUST then wait until the epic holds, for every
 target it was queued for, a record of this backup, for at most `--timeout` seconds. A `--timeout`
@@ -284,6 +284,6 @@ hmz backup pull 20261012T091500.123Z-1a2b3c --target lab --json
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
 - **[HMZ-RUNS]** "The Humanize Protocol: the command `hmz runs`", [`hmz-runs.1.md`](hmz-runs.1.md).
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../concepts.md`](../concepts.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`../runtime/settings.md`](../runtime/settings.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`../runtime/environment.md`](../runtime/environment.md).

@@ -6,7 +6,7 @@ read only at its head and its tail, so that listing a workspace's costs a bounde
 session and never a transcript; one is read whole only to be shown, by the readers a trace is
 gathered with (:mod:`hmz.runtime.tracing`). A harness that keeps its sessions as the rows of
 a database is listed by one query of that database, opened read-only. Adopting one copies
-its files into a chat of Humanize's own (Section 8.11 of core.md), for a harness that
+its files into a chat of Humanize's own (Section 8.11 of concepts.md), for a harness that
 carries a session on from such a copy: nothing here writes under a harness's home.
 """
 

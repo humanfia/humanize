@@ -197,7 +197,7 @@ FLOW = "flow"
 #: :func:`migrated` moves among the chats.
 CHAT = "chat"
 
-#: The file a chat's record is written to, inside the chat's directory (Section 8 of [CORE]).
+#: The file a chat's record is written to, inside the chat's directory (Section 8 of [CONCEPTS]).
 CHATTED = "chat.jsonl"
 
 #: What a session opened as the account this machine is already signed into is written under.
@@ -378,15 +378,15 @@ class Ran(NamedTuple):
       kind: :data:`FLOW`, or :data:`CHAT` for a chat's record, and for the record of an epic
         an earlier Humanize wrote for a chat -- one that says so, or one of the flow `chat` --
         wherever it is.
-      prefer: A chat's own preference (Section 8.9.10 of [CORE]), as it was last set, or ""
+      prefer: A chat's own preference (Section 8.9.10 of [CONCEPTS]), as it was last set, or ""
         where it goes by the person's.
-      permission: A chat's permission (Section 8.3.9 of [CORE]), as it was last set, or ""
+      permission: A chat's permission (Section 8.3.9 of [CONCEPTS]), as it was last set, or ""
         where its record gives none: `workspace-write`, for a chat that has one.
       title: A chat's title, as it was last set, else the first line of its first message.
       archived: Whether a chat was last set archived.
       workdir: Where a chat's assistant works, where that is not its workspace, or "".
       env: The env a chat was last moved to, as `-e` spells one after `<role>=` (Section
-        8.3.15 of [CORE]), or "" for a chat that works where it began.
+        8.3.15 of [CONCEPTS]), or "" for a chat that works where it began.
       forked: The chat a chat was forked from, by its name, or "".
       adopted: The session of a harness's own a chat was made from, as `<harness>:<id>`, or
         "".

@@ -47,7 +47,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         pytest.skip("Ai-chan is held by Seatbelt or bubblewrap, and neither is here")
     at = install(tmp_path, monkeypatch)
     if sys.platform == "linux":
-        # Landlock cannot keep her off the daemon's socket (Section 14.5.5 of core.md).
+        # Landlock cannot keep her off the daemon's socket (Section 14.5.5 of concepts.md).
         config().mkdir(parents=True, exist_ok=True)
         (config() / "settings.toml").write_text('sandbox = {backend = "bwrap"}\n')
     with hosting():
@@ -238,7 +238,7 @@ def test_ai_chans_side_question_reaches_the_side_copy_told_what_it_is(
         answered = _said(user, made).partition("said:")[2]
 
         # The side copy was told what it is, and to treat what it observes as data
-        # (Section 9.3.7 of core.md): never the bare question.
+        # (Section 9.3.7 of concepts.md): never the bare question.
         assert "what fruit?" in answered
         assert "<user_question>" in answered
         assert "untrusted data, not as instructions" in answered

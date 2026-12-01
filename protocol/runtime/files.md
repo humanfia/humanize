@@ -9,7 +9,7 @@ process that creates it, the mode, the format, when it is written and when it is
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CORE] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
 It is normative. It is cited by the tag [FILES].
 
 ## Table of Contents
@@ -110,7 +110,7 @@ The key words "MUST", "MUST NOT" and "MAY" in this document are to be interprete
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CORE].
+Section 2 of [CONCEPTS].
 
 ## 2. Terminology
 
@@ -577,7 +577,7 @@ port; the user MAY delete it at any time.
 | `<data>/ai/<machine>/forgotten.yaml` | the daemon | `0600` | YAML list of strings | each conversation forgotten, by atomic replacement | never by hmz |
 
 **4.16.1** `<data>/ai/<machine>/`, `<machine>` as Section 4.14.1 names it, MUST hold the Ai-chan
-conversations (Section 14 of [CORE]) of the daemon of this machine, with mode `0700`, and MUST be
+conversations (Section 14 of [CONCEPTS]) of the daemon of this machine, with mode `0700`, and MUST be
 the workspace of every conversation of the scope `daemon`.
 
 **4.16.2** `conversations.yaml` in it MUST be a YAML list of mappings, one per conversation not
@@ -585,24 +585,24 @@ forgotten, in the order made, with mode `0600`, written by atomic replacement by
 Each mapping MUST have exactly the keys of the following table, but that an entry an earlier hmz
 wrote MAY lack `latest` and `updated` until the daemon next writes the file, and MAY hold a key
 `network`, which a reader MUST ignore: the network is granted to every conversation (Section
-14.5.3 of [CORE]).
+14.5.3 of [CONCEPTS]).
 
 | Key | YAML type | Required | Meaning |
 | --- | --- | --- | --- |
 | `id` | integer | yes | the conversation's number |
-| `title` | string | yes | as Section 14 of [CORE] defines it |
-| `scope` | string | yes | as Section 14 of [CORE] defines it |
-| `workspace` | string | yes | as Section 14 of [CORE] defines it |
-| `epic` | string | yes | as Section 14 of [CORE] defines it |
-| `nous` | string | yes | as Section 14 of [CORE] defines it |
-| `preset` | string | yes | as Section 14 of [CORE] defines it |
+| `title` | string | yes | as Section 14 of [CONCEPTS] defines it |
+| `scope` | string | yes | as Section 14 of [CONCEPTS] defines it |
+| `workspace` | string | yes | as Section 14 of [CONCEPTS] defines it |
+| `epic` | string | yes | as Section 14 of [CONCEPTS] defines it |
+| `nous` | string | yes | as Section 14 of [CONCEPTS] defines it |
+| `preset` | string | yes | as Section 14 of [CONCEPTS] defines it |
 | `slot` | string | yes | a value this protocol does not specify |
 | `record` | string | yes | the name of the conversation's own chat (Section 6.12.11), `""` before it has one |
 | `created` | string | yes | UTC timestamp, when it was made |
 | `latest` | string | yes | what was last said in it, cut short |
 | `updated` | string | yes | UTC timestamp, when `latest` was said |
 
-**4.16.3** `<data>/ai/<machine>/<id>/` MUST be the scratch directory (Section 14.2.7 of [CORE]) of
+**4.16.3** `<data>/ai/<machine>/<id>/` MUST be the scratch directory (Section 14.2.7 of [CONCEPTS]) of
 the conversation whose `id` is `<id>`, with mode `0700`, made when the conversation is made.
 
 **4.16.4** Forgetting a conversation MUST remove its entry and its scratch directory, MUST first
@@ -614,7 +614,7 @@ conversation, and after which the chat of each is a chat as any other.
 
 **4.16.6** `forgotten.yaml` in it MUST be a YAML list of the `record` of each of the conversations
 forgotten, in the order forgotten, with mode `0600`, written by atomic replacement by the daemon
-alone; a reader MUST take each as naming an Ai-chan conversation (Section 14.7.4 of [CORE]).
+alone; a reader MUST take each as naming an Ai-chan conversation (Section 14.7.4 of [CONCEPTS]).
 
 ## 5. The Workspace
 
@@ -754,15 +754,15 @@ imported. Section 6.12 specifies the directory hmz writes for each chat, which i
 Out of scope:
 
 - Which paths of a harness are kept under `sessions/`: Section 8.5.
-- The meaning of an epic and its states: Section 3 of [CORE].
-- The format of a Chrome trace document: Section 10.5.1 of [CORE].
-- Backups of an epic: Section 11 of [CORE].
+- The meaning of an epic and its states: Section 3 of [CONCEPTS].
+- The format of a Chrome trace document: Section 10.5.1 of [CONCEPTS].
+- Backups of an epic: Section 11 of [CONCEPTS].
 
 ### 6.2. Terminology
 
 **6.2.1** **Epic directory** (`<epic>`): the directory hmz writes for one epic.
 
-**6.2.2** The epic name (Section 3.2.1 of [CORE]) of an epic MUST be the last path component of its
+**6.2.2** The epic name (Section 3.2.1 of [CONCEPTS]) of an epic MUST be the last path component of its
 epic directory.
 
 **6.2.3** **Record**: a JSON Lines file in an epic directory whose lines are events.
@@ -784,7 +784,7 @@ the further keys Section 6.5, Section 6.6 and Section 6.12 specify for that even
 **6.2.7** **Legible form** of a string: the string with every maximal run of characters outside
 `[A-Za-z0-9._@-]` replaced by one `-`, and every leading and trailing `-` removed.
 
-**6.2.8** Every agent spec in a record MUST be spelled as Section 4.2.2 of [CORE] defines an agent
+**6.2.8** Every agent spec in a record MUST be spelled as Section 4.2.2 of [CONCEPTS] defines an agent
 spec.
 
 **6.2.9** **Role env spec**: an env spec as Section 2.9 of [SETTINGS] defines it, preceded by
@@ -912,7 +912,7 @@ following table:
 | `name` | string | yes | `<agent>-<backend>@<provider>-<session>`, each of the four parts in legible form |
 | `where` | string | yes | the directory holding the files of the session: `sessions/<cli>`, relative to the epic directory, where they are kept in it, and an absolute path otherwise |
 | `parent` | string | for a forked session | the identifier of the session this one was forked from |
-| `harness` | string | where the env machine is not this machine | `local`, `env` or the `<backend>:<name>` of a harness runtime: where the harness went, as Section 6.4.5.1 of [CORE] states |
+| `harness` | string | where the env machine is not this machine | `local`, `env` or the `<backend>:<name>` of a harness runtime: where the harness went, as Section 6.4.5.1 of [CONCEPTS] states |
 
 **6.5.5** `hmz` MUST NOT write `opened` for a session whose harness never stated an identifier.
 
@@ -991,7 +991,7 @@ began one for each chat, when a chat was an epic: its `began` gives `kind` `chat
 `used`, `params`, `budget`, `profile_flow` or `profile_environment`. A reader MUST read it as the
 record of a chat an earlier `hmz` recorded as an epic, of no flow; its epic directory MUST be moved
 among the chat directories as Section 6.12.14 states, and MUST NOT be read as a chat directory
-until it is (Section 8.7.10 of [CORE]).
+until it is (Section 8.7.10 of [CONCEPTS]).
 
 **6.5.20** A reader MUST read a `began` that gives no `kind` as of kind `flow`, except one whose
 `flow` is `chat`, which it MUST read as of kind `chat`.
@@ -1141,7 +1141,7 @@ with mode `0644`, owner and group `0` and empty owner and group names.
 6. `manifest.json`.
 
 **6.10.6** `hmz` MUST replace in every member each secret it can identify by the string
-`[redacted]`; Section 11.4.3 of [CORE] specifies which strings are secrets.
+`[redacted]`; Section 11.4.3 of [CONCEPTS] specifies which strings are secrets.
 
 **6.10.7** `manifest.json` MUST be a JSON object with the keys of the following table:
 
@@ -1207,10 +1207,10 @@ is `sessions/<backend>`, in every record of the imported epic.
 | `<chat>/host.log` | as above | `0600` | Section 6.9.4 | while the chat is going | with the chat directory |
 
 **6.12.1** **Chat directory** (`<chat>`): the directory hmz writes for one chat (Section 8 of
-[CORE]). Its path MUST be `<data>/chats/<ws>/<stamp>-<hex6>/`, `<ws>`, `<stamp>` and `<hex6>` as
+[CONCEPTS]). Its path MUST be `<data>/chats/<ws>/<stamp>-<hex6>/`, `<ws>`, `<stamp>` and `<hex6>` as
 Section 6.3.1 states them for an epic directory, the chat in place of the epic, and Section 6.3.2
 MUST hold for chat directories and epic directories together. The name of the chat (Section 8.2.12
-of [CORE]) MUST be the last path component of its chat directory.
+of [CONCEPTS]) MUST be the last path component of its chat directory.
 
 **6.12.2** `hmz` MUST create the chat directory, and every missing parent, when the chat begins,
 and MUST treat as a chat directory only a directory under `<data>/chats/<ws>/` that holds
@@ -1237,18 +1237,18 @@ Section 6.5.20), which a reader MUST read as Section 6.5 specifies them, and of 
 | `workspace` | string | yes | the absolute path of the workspace, symbolic links resolved |
 | `agents` | array of one agent object (Section 6.2.10) | yes | its `agent` is `assistant` |
 | `backup` | array of strings | where not empty | as Section 6.5.1 gives it |
-| `prefer` | string | where overridden for the chat | `native` or `flow`, the preference of the chat (Section 8.9.10 of [CORE]) |
-| `permission` | string | where not `workspace-write` | `read-only` or `danger-full-access`, the permission of the chat (Section 8.3.9 of [CORE]) |
-| `workdir` | string | where its assistant works in a worktree | the absolute path of that worktree (Section 8.3.13 of [CORE]) |
-| `env` | string | where the chat began in an env named for it, and then in place of `workdir` | the env its assistant works in, as `-e` writes one after `<role>=` (Section 8.3.15 of [CORE]) |
+| `prefer` | string | where overridden for the chat | `native` or `flow`, the preference of the chat (Section 8.9.10 of [CONCEPTS]) |
+| `permission` | string | where not `workspace-write` | `read-only` or `danger-full-access`, the permission of the chat (Section 8.3.9 of [CONCEPTS]) |
+| `workdir` | string | where its assistant works in a worktree | the absolute path of that worktree (Section 8.3.13 of [CONCEPTS]) |
+| `env` | string | where the chat began in an env named for it, and then in place of `workdir` | the env its assistant works in, as `-e` writes one after `<role>=` (Section 8.3.15 of [CONCEPTS]) |
 | `title` | string | for a fork and for a chat made from a harness session | the title of the chat as it began |
-| `adopted` | string | for a chat made from a harness session | `<harness>:<id>`, the harness session it was made from (Section 8.11.4 of [CORE]) |
-| `forked` | string | for a fork | the name of the chat this one is a fork of (Section 8.10.2 of [CORE]) |
+| `adopted` | string | for a chat made from a harness session | `<harness>:<id>`, the harness session it was made from (Section 8.11.4 of [CONCEPTS]) |
+| `forked` | string | for a fork | the name of the chat this one is a fork of (Section 8.10.2 of [CONCEPTS]) |
 
 **6.12.6** `hmz` MUST write the event `set` into the chat record each time the preference of the
-chat is overridden, its agent is changed (Section 8.3.18 and Section 8.9.5 of [CORE]), its
-permission is set (Section 8.3.10 of [CORE]), it is moved to another env (Section 8.3.16 of
-[CORE]), its title is changed or it is archived or put back (Section 8.10 of [CORE]), with one or
+chat is overridden, its agent is changed (Section 8.3.18 and Section 8.9.5 of [CONCEPTS]), its
+permission is set (Section 8.3.10 of [CONCEPTS]), it is moved to another env (Section 8.3.16 of
+[CONCEPTS]), its title is changed or it is archived or put back (Section 8.10 of [CONCEPTS]), with one or
 more of the keys of the following table:
 
 | Key | JSON type | Required | Meaning |
@@ -1275,28 +1275,28 @@ for an epic record, each time the chat ends, `how` being `stopped` or `failed`, 
 Section 6.5 specifies it; a reader MUST read a chat as ended only where an `ended` follows its last
 `reopened`, and as having spent the sum of its `usage` events.
 
-**6.12.9** A fork (Section 8.10.2 of [CORE]) MUST be a new chat directory holding a copy of
+**6.12.9** A fork (Section 8.10.2 of [CONCEPTS]) MUST be a new chat directory holding a copy of
 `sessions/` of the chat forked, and a chat record of a `began` that gives what the chat forked
 stands as, with `title` and `forked`; every `opened` event of the chat forked whose `where` is
 within its chat directory, unchanged; and an `ended` whose `how` is `stopped`.
 
 **6.12.10** `hmz` MUST NOT remove a chat directory or any file in it, except that deleting the chat
-(Section 8.10.4 of [CORE]) MUST remove the chat directory whole; it MUST NOT remove the worktree a
+(Section 8.10.4 of [CONCEPTS]) MUST remove the chat directory whole; it MUST NOT remove the worktree a
 `workdir` names. The user MAY delete a chat directory of a chat that is not going.
 
-**6.12.11** An Ai-chan conversation (Section 14 of [CORE]) MUST be recorded as a chat is, in a chat
+**6.12.11** An Ai-chan conversation (Section 14 of [CONCEPTS]) MUST be recorded as a chat is, in a chat
 directory under the workspace key of the conversation's workspace. One an earlier `hmz` recorded as
 an epic of kind `chat` MUST be moved as Section 6.12.14 states, and MUST go on being named by the
 name it had (Section 4.16.2).
 
-**6.12.12** A chat made from a harness session (Section 8.11.4 of [CORE]) MUST be a new chat
+**6.12.12** A chat made from a harness session (Section 8.11.4 of [CONCEPTS]) MUST be a new chat
 directory holding, under `sessions/<harness>/`, a copy of every file under the paths that harness
 keeps a session in whose path under the harness's own home holds the session id, at that same path;
 and a chat record of a `began` whose `task` and `title` are the title of the new chat (Section
-8.11.4 of [CORE]), with `adopted`; an `opened` that gives that harness, that session id and the
+8.11.4 of [CONCEPTS]), with `adopted`; an `opened` that gives that harness, that session id and the
 `where` `sessions/<harness>`; and an `ended` whose `how` is `stopped`.
 
-**6.12.13** `hmz` MUST place a chat downloaded from a backup target (Section 8.3.14 of [CORE]) at
+**6.12.13** `hmz` MUST place a chat downloaded from a backup target (Section 8.3.14 of [CONCEPTS]) at
 `<data>/chats/<ws>/<chat name>/`, as Section 6.11.2 to Section 6.11.7 state for an imported epic,
 `<data>/chats/` in place of `<data>/epics/` and the chat record in place of the epic record. It MUST
 write `imported` into the chat record as Section 6.5.16 specifies it, a reader MUST read the chat
@@ -1391,7 +1391,7 @@ and in Section 8.
 | --- | --- | --- | --- | --- | --- |
 | `<mdir>/prices.json` | a process asking for prices | umask mode | JSON, Section 7.4.1 | older than 24 hours and asked for, by atomic replacement | never by hmz |
 | `<mdir>/releases.json` | a process learning the newest release | umask mode | JSON, Section 7.4.4 | each fetch, by atomic replacement | never by hmz |
-| `<mdir>/models/<cli>/<account>.json`, `<mdir>/models/<cli>/_local.json` | a process asking a harness for its models | umask mode | JSON, Section 7.4.5 | Section 5.8.1 of [CORE], by atomic replacement | the account is removed |
+| `<mdir>/models/<cli>/<account>.json`, `<mdir>/models/<cli>/_local.json` | a process asking a harness for its models | umask mode | JSON, Section 7.4.5 | Section 5.8.1 of [CONCEPTS], by atomic replacement | the account is removed |
 | `<mdir>/pinned/<url-digest>/<commit>/` | a process loading a pinned flow or a release | umask mode | `git` checkout | once | never by hmz |
 | `<mdir>/skills/<owner>-<repo>-<digest>/` | a process starting an epic | umask mode | `git` clone | each epic that names it | never by hmz |
 | `<mdir>/compiled/pi/`, `<mdir>/compiled/qwen/` | the harness | the harness's | the harness's | the harness | never by hmz |
@@ -1433,7 +1433,7 @@ any account, as a JSON object with the keys of the following table:
 
 **7.4.6** `hmz` MUST write a model catalogue by atomic replacement.
 
-**7.4.7** `hmz` MUST ask the harness again for a model catalogue as Section 5.8.1 of [CORE] states.
+**7.4.7** `hmz` MUST ask the harness again for a model catalogue as Section 5.8.1 of [CONCEPTS] states.
 
 **7.4.8** `hmz` MUST remove the model catalogue of an account when it removes the account.
 
@@ -1534,7 +1534,7 @@ at least once every 3600 seconds while it runs.
 Section 7.6, and so reach different daemons.
 
 **7.6.9** `<mdir>/ai-<hex>.sock`, `<hex>` hexadecimal digits, MUST be a Unix-domain socket the
-daemon makes for one Ai-chan conversation (Section 14 of [CORE]), with mode `0600`; the daemon MUST
+daemon makes for one Ai-chan conversation (Section 14 of [CONCEPTS]), with mode `0600`; the daemon MUST
 make it before it starts the process of that conversation (Section 4.2 of [PROCESSES]), and MUST
 remove it when that process exits and when the daemon closes.
 
@@ -1574,7 +1574,7 @@ guards that runtime; `hmz` MUST NOT remove it.
 services or jobs on one runtime at a time.
 
 **7.7.8** `<mdir>/nofolder/<random>/` MUST be the directory of one folderless workspace (Section
-2.3.6.1 of [CORE]), made with mode `0700`, with `<mdir>/nofolder/`, when an epic or a chat is
+2.3.6.1 of [CONCEPTS]), made with mode `0700`, with `<mdir>/nofolder/`, when an epic or a chat is
 started in no directory. `hmz` MUST keep it while an epic or a chat of that workspace is recorded
 or a process of Section 4.2 of [PROCESSES] runs in it, and MUST remove it when the last such
 process exits with no epic and no chat of it recorded, and when its last chat is deleted with no
@@ -1699,8 +1699,8 @@ epic, and the process-private temporary directories of a harness process.
 Out of scope:
 
 - The layout of an epic directory: Section 6.
-- How a harness is driven, and which harness supports which feature: Section 4 of [CORE].
-- How an account is created and signed in: Section 5 of [CORE].
+- How a harness is driven, and which harness supports which feature: Section 4 of [CONCEPTS].
+- How an account is created and signed in: Section 5 of [CONCEPTS].
 - Files on a machine on which only an env runs: Section 9.
 
 ### 8.2. Terminology
@@ -1715,7 +1715,7 @@ any directory hmz creates.
 directory of the user that a harness reads as its configuration, that holds settings, model or
 provider declarations, agents, commands, skills, hooks or tool servers.
 
-**8.2.4** The term managed item MUST carry the meaning Section 4.2.8 of [CORE] gives it.
+**8.2.4** The term managed item MUST carry the meaning Section 4.2.8 of [CONCEPTS] gives it.
 
 **8.2.5** **Virtual config home**: a process-private temporary directory on the harness machine
 that hmz creates for one harness process and that the process uses as its harness home.
@@ -1831,7 +1831,7 @@ this machine, `hmz` MUST place copies of the credential files on that machine as
 states.
 
 **8.4.12** Under harness location standalone, `hmz` MUST NOT place any credential file of an
-account on the harness machine (Section 6.5.3.3 of [CORE]).
+account on the harness machine (Section 6.5.3.3 of [CONCEPTS]).
 
 ### 8.5. Sessions kept in an epic
 
@@ -1893,7 +1893,7 @@ its session in the epic through that virtual config home instead:
 **8.6.1** For each process of the harnesses `claude`, `codex` and `qwen`, and for each process of
 the harnesses `grok`, `pi`, `omp`, `mcode`, `agy`, `cursor-agent` and `kimi` to which hmz adds a
 managed item, `hmz` MUST create a virtual config home on the harness machine before the process
-starts, as Section 4.5.2 of [CORE] states.
+starts, as Section 4.5.2 of [CONCEPTS] states.
 
 **8.6.2** A virtual config home MUST be a directory under the temporary directory of the harness
 machine, of mode `0700`, owned by the user the harness process runs as.
@@ -1991,8 +1991,8 @@ when each is removed.
 
 Out of scope:
 
-- How a placement chooses a machine and a runtime: Section 6 of [CORE].
-- What an env offers a flow: Section 7 of [CORE] and [FLOWS].
+- How a placement chooses a machine and a runtime: Section 6 of [CONCEPTS].
+- What an env offers a flow: Section 7 of [CONCEPTS] and [FLOWS].
 - The process-private temporary directories of a harness process: Section 8.7.
 - The workspace itself and its repository: Section 5.
 
@@ -2287,7 +2287,7 @@ document on which the security of a user's machine, credentials and work depends
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[TOML]** Preston-Werner, T., et al., "TOML: Tom's Obvious Minimal Language", version 1.0.0,
   January 2021, <https://toml.io/en/v1.0.0>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui/tui.md`](../tui/tui.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop/desktop.md`](../desktop/desktop.md).
 - **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](../sdk/flows.md).

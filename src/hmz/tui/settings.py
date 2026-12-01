@@ -237,7 +237,7 @@ _SWITCH, _PICK, _SAYS, _SETS, _READ = "switch", "pick", "says", "sets", "read"
 def _prefers() -> dict[Literal["native", "flow"], str]:
     """What a chat's `$<name>` can mean where a native skill and a flow are both called that.
 
-    Section 8.9.10 of [CORE]: each with what it comes to, said beside it on the list dropped
+    Section 8.9.10 of [CONCEPTS]: each with what it comes to, said beside it on the list dropped
     under the row.
     """
     return {

@@ -35,7 +35,7 @@ lands on another machine -- is refused with :class:`~hmz.flows.HarnessSandboxed`
 opens. Which CLI enforces what natively is in `docs/reference/flows.md`.
 
 What the CLI's own controls are told is each coganchor driver's to say, read off that same
-fence and nothing else (protocol/core.md Section 4.6.2): a fence that writes nothing withholds
+fence and nothing else (protocol/concepts.md Section 4.6.2): a fence that writes nothing withholds
 the file-writing tools where the CLI can withhold them and keeps the shell, whose writes the
 fence refuses; a fence that writes somewhere gives every tool; and either way nothing is
 asked, at the CLI's nothing-asked mode -- `bypassPermissions` on Claude Code, approval `never`

@@ -33,7 +33,7 @@ pub const FORMERLY: &str = "~/.cache/humanize/shadows";
 /// machine that keeps its caches elsewhere, and for a test suite (`SHADOWS`).
 pub const SHADOWS: &str = "HUMANIZE_SHADOWS";
 
-/// The words protocol/core.md 6.6.5.2 has a mirror that cannot be kept refused with
+/// The words protocol/concepts.md 6.6.5.2 has a mirror that cannot be kept refused with
 /// (`UNMIRRORED` in `hmz.coganchor.anchor`, whose caller added them in Python).
 pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 

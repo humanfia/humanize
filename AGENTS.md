@@ -19,7 +19,8 @@ For `protocol/`:
 
 - MUST strictly adhere to the protocol at `protocol/`.
 - MUST NOT modify any protocol document UNLESS explicitly instructed to do so.
-- MUST ensure code is minimal and any further simplification will lead to dissatisfaction of the protocol.
+- MUST keep code minimal: any further simplification would leave some protocol requirement unmet.
+- MUST keep `uv run vale` at 0 errors on every protocol document.
 - `protocol/` defines only external interfaces (CLI, TUI, web page, desktop app, `hmz.flows`, `hmz.sdk`) and runtime behaviour (environment variables, files, network, child processes); interaction between hmz's own components MUST NOT be in it.
 
 For version control:

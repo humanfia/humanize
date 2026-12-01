@@ -15,7 +15,7 @@ tool call, and nobody is at a prompt here -- so every request is granted, by the
 option rather than by its id, which is the agent's own to name. That is the whole of the
 permission there is, and it is the same whatever the agent's fence says: the protocol has no
 way of withholding a tool, so every request is granted and the fence holds the grant
-(protocol/core.md Section 4.6.2.2).
+(protocol/concepts.md Section 4.6.2.2).
 
 What a client offers the agent is the other half of the handshake, and this one offers nothing
 it was not asked for: the agent has a machine of its own to read files and run commands on,

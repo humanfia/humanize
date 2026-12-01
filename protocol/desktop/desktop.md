@@ -9,7 +9,7 @@ states only what the application adds to it or changes in it.
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CORE] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
 It is normative. It is cited by the tag [DESKTOP].
 
 ## Table of Contents
@@ -59,7 +59,7 @@ The key words "MUST", "MUST NOT" and "MAY" in this document are to be interprete
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CORE].
+Section 2 of [CONCEPTS].
 
 ## 3. The Application
 
@@ -80,7 +80,7 @@ Out of scope:
 - Routes, sockets, ports and outbound connections: [NETWORK].
 - The files the app keeps, and their locations: Section 4.
 - The processes hmz starts, the daemon among them: [PROCESSES].
-- `hmz update` and the release check of hmz: Section 13 of [CORE].
+- `hmz update` and the release check of hmz: Section 13 of [CONCEPTS].
 
 ### 3.2. Terminology
 
@@ -685,7 +685,7 @@ WSL's temporary directory (Section 4.7.1).
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](../runtime/network.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](../runtime/processes.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web/web.md`](../web/web.md).

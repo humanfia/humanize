@@ -476,7 +476,7 @@ def test_the_daemons_own_machine_is_first_of_the_runtimes_and_cannot_be_changed(
 def test_a_runtime_falls_back_to_one_picked_of_any_backend_and_is_saved(
     project: Path, engine: str
 ) -> None:
-    """Section 7.4.3.2 of protocol/core.md: what is picked is `<backend>:<name>`, and saved."""
+    """Section 7.4.3.2 of protocol/concepts.md: what is picked is `<backend>:<name>`, and saved."""
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         for backend, name, fields in (

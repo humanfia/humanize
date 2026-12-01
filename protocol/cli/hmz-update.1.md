@@ -74,7 +74,7 @@ installer (Section 13 of [PROCESSES]), letting it write to the same streams.
 status 0.
 
 **3.2.8** Where a daemon runs on this machine and answers within 1 second, `hmz update` MUST make
-the statement of Section 13.4.4.2 of [CORE] by writing `Epics held on this machine (pid <pid>) run
+the statement of Section 13.4.4.2 of [CONCEPTS] by writing `Epics held on this machine (pid <pid>) run
 hmz <old> until that daemon stops` to standard output after Section 3.2.7.
 
 ## 4. OPTIONS
@@ -131,7 +131,7 @@ Epics held on this machine (pid 4242) run hmz 1.4.0 until that daemon stops
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../concepts.md`](../concepts.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`../runtime/environment.md`](../runtime/environment.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`../runtime/network.md`](../runtime/network.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`../runtime/processes.md`](../runtime/processes.md).

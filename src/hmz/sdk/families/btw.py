@@ -1,7 +1,7 @@
 """Side questions asked beside an epic or a chat (`btw.*`).
 
 A side question is asked of one session of an epic or a chat, in a side conversation that
-copies the session and never reaches it (Section 9 of core.md). The daemon keeps each side
+copies the session and never reaches it (Section 9 of concepts.md). The daemon keeps each side
 conversation under the name its first question gave it, per workspace, until it is left.
 """
 

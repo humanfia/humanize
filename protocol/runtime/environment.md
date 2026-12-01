@@ -8,7 +8,7 @@ grammar, its default and its effect, and every variable hmz sets on the programs
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CORE] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
 It is normative. It is cited by the tag [ENVIRONMENT].
 
 ## Table of Contents
@@ -50,7 +50,7 @@ The key words "MUST", "MUST NOT" and "MAY" in this document are to be interprete
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CORE].
+Section 2 of [CONCEPTS].
 
 ## 2. Terminology
 
@@ -67,7 +67,7 @@ program. The **desktop application** is the program of [DESKTOP]. The **preload*
 loads into a Node harness program through `NODE_OPTIONS` (Section 5.1.5 of [PROCESSES]).
 
 **2.4** **This machine**, **harness machine** and **env machine** carry the meanings of Section 2 of
-[CORE].
+[CONCEPTS].
 
 ## 3. Variables hmz Reads
 
@@ -140,7 +140,7 @@ column names states:
 
 ### 3.4. hmz's own variables
 
-**3.4.1** `HUMANIZE_SENTRY` MUST act as the override of Section 12.3.1 of [CORE].
+**3.4.1** `HUMANIZE_SENTRY` MUST act as the override of Section 12.3.1 of [CONCEPTS].
 
 **3.4.2** `HUMANIZE_RELEASES` MUST name the URL, where it holds `://`, or else the file from which
 hmz learns the newest release; set to `off`, `0`, `no`, `none` or the empty string it MUST turn
@@ -156,7 +156,7 @@ a daemon makes of its installed harnesses as it starts (Section 5.3.1 of [PROCES
 **3.4.5** `HUMANIZE_SESSIONS` set to `off`, `0` or `no` MUST make every harness keep its sessions in
 its own home rather than in the epic (Section 8.5.6 of [FILES]).
 
-**3.4.6** `HUMANIZE_WATCHDOG` MUST act as Section 4.12.1.3 of [CORE] states.
+**3.4.6** `HUMANIZE_WATCHDOG` MUST act as Section 4.12.1.3 of [CONCEPTS] states.
 
 **3.4.7** `HUMANIZE_NAME` MUST name the user, in place of the login name, in the name by which the
 other interfaces of an epic show what an interface of this process did to it.
@@ -198,7 +198,7 @@ reported once on standard error and ignored.
 command line; their values are those of Section 4.3.
 
 **3.4.17** `hmz` MUST read `HUMANIZE_AICHAN_LINK` in a host of an Ai-chan conversation (Section 2.6.6
-of [CORE]) alone; its value is not specified by this protocol.
+of [CONCEPTS]) alone; its value is not specified by this protocol.
 
 **3.4.18** `COGANCHOR_BINARIES` MUST name the directory in which `coganchor` and `hmz` look for the
 `coganchor` builds they copy to other machines; where it is unset, `hmz` MUST set it in its own
@@ -261,14 +261,14 @@ macOS MUST take `/bin/zsh` where it is unset (Section 14.2 of [PROCESSES]).
 ### 3.8. Machines, environments and proxies
 
 **3.8.1** `CUDA_VISIBLE_DEVICES` MUST limit the GPUs a `local` or `ssh` env reports to those it lists
-(Section 7.3.1.4 of [CORE]).
+(Section 7.3.1.4 of [CONCEPTS]).
 
 **3.8.2** Where `WSL_DISTRO_NAME` is set, the daemon MUST report this machine as that WSL
 distribution, and MUST read a Windows path a user gives as WSL names it, translated by `wslpath -u`,
 keeping it as given where it cannot be translated.
 
 **3.8.3** `DOCKER_HOST` MUST decide the docker daemon of the `local` endpoint as Section 6.9.2.2 of
-[CORE] states.
+[CONCEPTS] states.
 
 **3.8.4** `GIT_SSH_COMMAND` and `GIT_SSH` MUST be read as Section 4.12.1 of [NETWORK] states.
 
@@ -286,7 +286,7 @@ default where it is unset.
 
 **3.9.2** Where hmz reads a file, an endpoint or a credential that a harness locates by a variable
 of its own, it MUST read that variable as the harness does: the variables of the accounts of that
-harness kind (Section 5.6.1 of [CORE]), the base-URL variables of Section 5.2.2 of [PROCESSES],
+harness kind (Section 5.6.1 of [CONCEPTS]), the base-URL variables of Section 5.2.2 of [PROCESSES],
 `OPENCODE_CONFIG`, `OPENCODE_CONFIG_CONTENT` and the variables `{env:<name>}` of `opencode`'s
 configuration names, `DSH_BUNDLED_SKILL_DIR`, `GROK_GATEWAY_API_BACKEND`, `GROK_XAI_API_BASE_URL`
 and `NODE_COMPILE_CACHE`.
@@ -324,9 +324,9 @@ second column names and as the clause the last column names states:
 | `PATH` | the daemon `hmz daemon serve` runs, and every program it starts | the login shell's, with the directories of that clause appended | Section 4.1.5 of [PROCESSES] |
 | `TEXTUAL_DISABLE_KITTY_KEY` | the terminal interface's own process | `1` | Section 3.10.5 of [HMZ] |
 | `HUMANIZE_AICHAN_LINK` | a host of an Ai-chan conversation | not specified by this protocol | 4.3.1 |
-| the account's variables; every other account variable of its kind removed | a harness | the account's | Section 5.6.1 of [CORE] |
+| the account's variables; every other account variable of its kind removed | a harness | the account's | Section 5.6.1 of [CONCEPTS] |
 | `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `DSH_HOME`, `GROK_HOME`, `KIMI_CODE_HOME`, `PI_CODING_AGENT_DIR`, `QWEN_HOME`, `XDG_DATA_HOME` | a harness with a virtual config home | `/tmp/hmz-home-<random>` | Section 5.1.3 of [PROCESSES] |
-| `HUMANIZE`, `HUMANIZE_TARGET`, `HUMANIZE_WORKSPACE` | a harness under env location standalone and harness location local or env | hmz's version, the target, the workspace | Section 6.5.5.1 of [CORE] |
+| `HUMANIZE`, `HUMANIZE_TARGET`, `HUMANIZE_WORKSPACE` | a harness under env location standalone and harness location local or env | hmz's version, the target, the workspace | Section 6.5.5.1 of [CONCEPTS] |
 | the harness's base-URL variable, the gateway's key, `NO_PROXY`, `no_proxy` | a harness under a routed account | the gateway's URL and key; `127.0.0.1,localhost` appended | Section 5.1.3 of [PROCESSES] |
 | `COGANCHOR_BINARIES` | a harness; every `coganchor` process | the directory of Section 6.1.1 of [PROCESSES] | Section 5.1.3 of [PROCESSES] |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `https_proxy`, `http_proxy`, `all_proxy`, `NO_PROXY`, `no_proxy`, `NODE_USE_ENV_PROXY` | a harness whose network is cut | the proxy's URL; the empty string; `1` | Section 5.1.4 of [PROCESSES] |
@@ -392,7 +392,7 @@ document on which the security of a user's machine and work depends.
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`../cli/hmz.1.md`](../cli/hmz.1.md).
 - **[HMZ-WEB]** "The Humanize Protocol: the command `hmz web`",
   [`../cli/hmz-web.1.md`](../cli/hmz-web.1.md).

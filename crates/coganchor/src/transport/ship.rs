@@ -258,7 +258,7 @@ pub fn digest(path: &Path) -> io::Result<String> {
 ///
 /// `cache` is spelled as that machine's shell reads it, `$HOME` and all. Where `owned`, the
 /// cache has to be a directory of the far side's user's alone before anything goes in it
-/// (protocol/core.md 6.9.1.8).
+/// (protocol/concepts.md 6.9.1.8).
 ///
 /// A name is only a promise, as `_INSTALL_SOURCE` has it: what arrived and what is already
 /// there are both checked against `size` and `digest` before they are believed (the digest

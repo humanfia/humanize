@@ -64,7 +64,7 @@ class Hmz:
 | Method | Returns | What it does |
 | --- | --- | --- |
 | `run(flow, task, *, ...)` | `Run` | Has the daemon check an epic without starting it. See [Hmz.run](#hmz-run). |
-| `runner(flow, *, ...)` | `Runner` | Runs the same check without `task` and `outworlder`. Returns the internal `Runner` with `workspace`, `started` (arguments to `epic.start`) and `checked` (response from `flows.check`). |
+| `runner(flow, *, ...)` | `Runner` | Runs the same check without `task` and `outworlder`. Returns a `Runner`, whose contents are internal. |
 | `read(argv)` | `Line` | Parses an `hmz exec` argument list (without `exec`). Loads no flow. Raises `SystemExit(2)` if argparse rejects the line or an `-a`, `-e` or `-p` value cannot be read. |
 | `exec(argv)` | what the flow returned | Calls `read(argv)`, `run(...)`, then `Run.run()`. Draws nothing and installs no signal handlers. |
 | `backends()` | tuple of `Profile` | Every coding agent CLI Humanize drives, installed or not. |

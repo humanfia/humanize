@@ -37,7 +37,7 @@ Section 3.9.12 of [HMZ] states of `-w`, and by `slot`, what `--slot` gives, or `
 absent.
 
 **3.1.3** An **attached interface** is a web page, a terminal interface or a command that follows a
-host (Section 2.6.6 of [CORE]) as one of its interfaces. A command of `hmz hosts` MUST NOT attach to
+host (Section 2.6.6 of [CONCEPTS]) as one of its interfaces. A command of `hmz hosts` MUST NOT attach to
 a host.
 
 **3.1.4** A refusal of the daemon MUST be written, and exited with, as Section 3.9.8 of [HMZ]
@@ -290,8 +290,8 @@ hmz hosts stop -w ~/work/app --slot exec:1f2e
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
-  [`../core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
+  [`../concepts.md`](../concepts.md).
 - **[HMZ-EPIC]** "The Humanize Protocol: the command `hmz epic`", [`hmz-epic.1.md`](hmz-epic.1.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes",
   [`../runtime/processes.md`](../runtime/processes.md).

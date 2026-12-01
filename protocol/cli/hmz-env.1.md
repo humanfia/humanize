@@ -60,7 +60,7 @@ this order; `hmz env git`, holding `status`, `diff`, `log`, `stage`, `unstage`, 
 under it.
 
 **3.1.2** Every command of `hmz env` MUST take `-w`/`--workspace <dir>`, `--slot <slot>` and
-`--chat <id>`, which name a host (Section 2.6.6 of [CORE]): the host of `--slot` in the workspace
+`--chat <id>`, which name a host (Section 2.6.6 of [CONCEPTS]): the host of `--slot` in the workspace
 `--workspace`, the working directory where `--workspace` is absent and the workspace's own host
 where `--slot` is absent; or, with `--chat`, the host that chat is going on, whatever `--workspace`
 and `--slot` say. `--workspace` MUST be read as Section 3.9.12 of [HMZ] states of `-w`.
@@ -74,14 +74,10 @@ where the host lists none.
 
 ### 3.2. Reaching an environment
 
-**3.2.1** A command of `hmz env` other than `exec` MUST attach to its host as one more interface
-following it (Section 2.6.2 of [CORE]), without the history kept, and MUST let go of it before it
-exits.
-
 **3.2.2** Such a command MUST NOT start a host: where the daemon holds no such host it MUST fail
 with the daemon's refusal, and for a chat no host holds with `This chat has folded away.`
 
-**3.2.3** A command that finds the host listing no environment once attached MUST wait up to 2
+**3.2.3** A command that finds the host listing no environment MUST wait up to 2
 seconds for the host to list one, before it reads the list as empty.
 
 ### 3.3. Environments and files
@@ -133,7 +129,7 @@ to see them.` where `truncated` is `true`.
 
 **3.4.1** `hmz env exec -- <argv>...` MUST run `<argv>` in the environment of the host whose role
 `--env` names, or where it is absent in that of the first role of the host, for at most `--seconds`
-seconds, as its flow would run it. It MUST NOT attach to the host. Where the host lists no role it
+seconds, as its flow would run it. Where the host lists no role it
 MUST fail with `No environment is open here yet.`, and with `--chat` for a chat no host holds with
 `This chat has folded away.`
 
@@ -1509,8 +1505,8 @@ printf 'make test\nexit\n' | hmz env term open
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
-  [`../core.md`](../core.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
+  [`../concepts.md`](../concepts.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment",
   [`../runtime/environment.md`](../runtime/environment.md).
 - **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).

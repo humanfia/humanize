@@ -3,14 +3,14 @@
 ## Abstract
 
 This document is the base document of the Humanize Protocol. It states the conventions every
-document of the protocol follows, defines the terms they share, and specifies the behaviour of hmz
-that is common to every interface: epics, agents, accounts, placements, environments, chats, side
-questions, monitoring, backups, telemetry, updates and Ai-chan.
+document of the protocol follows, defines the concepts the documents share, and specifies the
+observable behaviour of hmz that is common to every interface: epics, agents, accounts, placements,
+environments, chats, side questions, monitoring, backups, telemetry, updates and Ai-chan.
 
 ## Status of This Document
 
 This document is one of the documents of the Humanize Protocol, which Section 2.2.4 lists. It is
-normative. It is cited by the tag [CORE].
+normative. It is cited by the tag [CONCEPTS].
 
 ## Table of Contents
 
@@ -21,7 +21,7 @@ normative. It is cited by the tag [CORE].
   - [2.3. Parties and places](#23-parties-and-places)
   - [2.4. Flows and epics](#24-flows-and-epics)
   - [2.5. Agents and where they run](#25-agents-and-where-they-run)
-  - [2.6. Processes and frontends](#26-processes-and-frontends)
+  - [2.6. Processes and interfaces](#26-processes-and-interfaces)
 - [3. Epics](#3-epics)
   - [3.1. Scope](#31-scope)
   - [3.2. Terminology](#32-terminology)
@@ -53,7 +53,7 @@ normative. It is cited by the tag [CORE].
   - [5.7. Which machine's credentials a harness reads](#57-which-machines-credentials-a-harness-reads)
   - [5.8. Model catalogues](#58-model-catalogues)
   - [5.9. Expired and refused credentials](#59-expired-and-refused-credentials)
-  - [5.10. One account, several harness kinds](#510-one-account-several-harness-kinds)
+  - [5.10. One account, two or more harness kinds](#510-one-account-two-or-more-harness-kinds)
   - [5.11. Secrecy](#511-secrecy)
 - [6. Placements](#6-placements)
   - [6.1. Scope](#61-scope)
@@ -86,7 +86,7 @@ normative. It is cited by the tag [CORE].
   - [8.3. The chat](#83-the-chat)
   - [8.4. Turns](#84-turns)
   - [8.5. Status](#85-status)
-  - [8.6. Many chats](#86-many-chats)
+  - [8.6. Concurrent chats](#86-concurrent-chats)
   - [8.7. Folding away and carrying on](#87-folding-away-and-carrying-on)
   - [8.8. Drawing a chat](#88-drawing-a-chat)
   - [8.9. Native input](#89-native-input)
@@ -130,7 +130,7 @@ normative. It is cited by the tag [CORE].
   - [14.4. The chat](#144-the-chat)
   - [14.5. Permission and confinement](#145-permission-and-confinement)
   - [14.6. What Ai-chan does](#146-what-ai-chan-does)
-  - [14.7. Shown to other frontends](#147-shown-to-other-frontends)
+  - [14.7. Shown to other interfaces](#147-shown-to-other-interfaces)
   - [14.8. Turns, folding and carrying on](#148-turns-folding-and-carrying-on)
 - [15. Security Considerations](#15-security-considerations)
 - [16. References](#16-references)
@@ -139,9 +139,11 @@ normative. It is cited by the tag [CORE].
 ## 1. Introduction
 
 This document is the base document of the Humanize Protocol. It states the conventions every
-document of the protocol follows, defines the terms they share, and specifies the behaviour of hmz
-that is common to every interface: epics, agents, accounts, placements, environments, chats, side
-questions, monitoring, backups, telemetry, updates and Ai-chan.
+document of the protocol follows, defines the concepts the documents share, and specifies the
+observable behaviour of hmz that is common to every interface (Section 2.6.2) and to the software
+development kit: epics, agents, accounts, placements, environments, chats, side questions,
+monitoring, backups, telemetry, updates and Ai-chan. How one interface presents that behaviour, and
+what it alone offers, is stated in that interface's own document (Section 2.2.4).
 
 This document is organised as follows:
 
@@ -196,7 +198,7 @@ in; a citation of another document of the protocol gives that document's tag, as
 
 | Tag | Document | Subject |
 | --- | --- | --- |
-| [CORE] | [`core.md`](core.md) | Conventions, shared terms, and the behaviour common to every interface |
+| [CONCEPTS] | [`concepts.md`](concepts.md) | Conventions, shared terms, and the behaviour common to every interface |
 | [HMZ], [HMZ-<COMMAND>] | [`cli/hmz.1.md`](cli/hmz.1.md), [`cli/hmz-<command>.1.md`](cli/) | One man page per command, in the section order of man-pages(7) |
 | [TUI] | [`tui/tui.md`](tui/tui.md) | The terminal interface |
 | [WEB] | [`web/web.md`](web/web.md) | The web page and the server `hmz web` |
@@ -244,7 +246,7 @@ quoted identifier, string or message.
 **2.3.1** **hmz** is the software the Humanize Protocol describes, and the program of the same name
 that it installs.
 
-**2.3.2** A **user** is the person who operates hmz through a frontend or the software development
+**2.3.2** A **user** is the person who operates hmz through an interface or the software development
 kit.
 
 **2.3.3** A **machine** is one running operating-system instance, on which processes run and which
@@ -264,7 +266,7 @@ absolute path with every symbolic link resolved.
 
 **2.3.6.1** A **folderless workspace** is a workspace hmz made for one epic or one chat that was
 started in no directory of the user's, in `<mdir>/nofolder/<random>/` (Section 7.7.8 of [FILES]). It
-is a workspace as any other, save that a frontend MUST NOT show it as a folder: it MUST show every
+is a workspace as any other, save that an interface MUST NOT show it as a folder: it MUST show every
 epic and chat of every folderless workspace together, as those of no folder.
 
 **2.3.7** A distribution of the Windows Subsystem for Linux (WSL) is a machine apart from the
@@ -330,18 +332,18 @@ standalone.
 docker daemon, a docker swarm, the Apple containers of a Mac, or a Slurm cluster on which envs are
 put.
 
-### 2.6. Processes and frontends
+### 2.6. Processes and interfaces
 
 **2.6.1** The **daemon** is the process `hmz daemon` of one user on one machine, which runs that
-machine's epics apart from the process of every frontend. There MUST be at most one daemon per
+machine's epics apart from the process of every interface. There MUST be at most one daemon per
 machine and user ([PROCESSES]).
 
-**2.6.2** A **frontend** is a way for a user to start, watch and steer epics: the command line, the
-terminal interface (TUI), the web interface, or the desktop application for macOS or for Windows.
+**2.6.2** An **interface** is a way for a user to start, watch and steer epics: the command line,
+the terminal interface (TUI), the web page, or the desktop application for macOS or for Windows.
 
 **2.6.3** The **settings file** is the file `settings.toml` in the home (Section 4 of [SETTINGS]).
 
-**2.6.4** An epic started from a frontend, `hmz exec` or a program using the software development
+**2.6.4** An epic started from an interface, `hmz exec` or a program using the software development
 kit MUST run in the daemon of its machine, which hmz MUST start where none runs, and MUST keep
 running after the process of the interface that started it exits ([PROCESSES]), save an epic of a
 program's tests on fakes (Section 16 of [SDK]).
@@ -359,8 +361,8 @@ of that workspace, one chat of it, one Ai-chan conversation, or the one epic of 
 
 This section defines how **hmz** starts, identifies, limits, stops, ends, records and picks up
 an **epic**: the loading of the **flow** the epic executes, the parameters and budget the epic is
-given, the setup a **workspace** remembers between epics, the states in which an epic ends, and how
-many epics execute at once in one workspace.
+given, the setup a **workspace** remembers between epics, the states in which an epic ends, and the
+number of epics that execute at a time in one workspace.
 
 Out of scope:
 
@@ -395,14 +397,14 @@ epic ended.
 **3.2.6** **Picking up**: starting a new epic of a resumable flow from the flow state an earlier
 epic of that flow left; the earlier epic is the **origin** of the new one.
 
-**3.2.7** **Stopping**: a request, made by a **user** through a **frontend** or by a signal, that an
-executing epic end before its flow returns.
+**3.2.7** **Stopping**: a request, made by a **user** through an **interface** or by a signal, that
+an executing epic end before its flow returns.
 
 **3.2.8** **Forcing**: a request, made while an epic is stopping, that every **session** of the epic
 still in a turn be closed without waiting for the flow to unwind.
 
 **3.2.9** **Remembered setup**: what a workspace keeps, per flow, of how that flow was last set up
-through a frontend.
+through an interface.
 
 **3.2.10** **Ending**: the state in which an epic is read back, as Section 3.3.6 defines.
 
@@ -419,7 +421,7 @@ Section 8 states.
 #### 3.3.1. Starting
 
 **3.3.1.1** hmz MUST start an epic only when a user or a program asks for one through `hmz exec`
-([HMZ-EXEC]), a frontend ([TUI], Section 3 of [WEB]) or the SDK ([SDK]).
+([HMZ-EXEC]), an interface ([TUI], Section 3 of [WEB]) or the SDK ([SDK]).
 
 **3.3.1.2** hmz MUST refuse to start an epic whose flow cannot be found or loaded (Section 3.3.2).
 
@@ -482,8 +484,8 @@ the epic is created.
 
 **3.3.2.2** Where a flow reference resolves to nothing, hmz MUST state which of the following holds:
 an index lists the flow but it is not installed; the reference uses a spelling no longer accepted,
-together with the accepted spelling; a path lacks its leading `./`; an index that could hold the
-flow has not been fetched.
+together with the accepted spelling; a path lacks its leading `./`; the index of a flowverse the
+reference names has not been fetched.
 
 **3.3.2.3** Where a flow fails while it is imported, hmz MUST refuse the epic and state the
 failure's reason.
@@ -530,12 +532,12 @@ zero against a cost limit.
 price list does not price, hmz MUST state, before the first turn and without asking, that the cost
 limit cannot stop what that model spends.
 
-**3.3.4.9** Where an epic has a finite cost limit and the price list is missing or stale (Section
-10.3.3), hmz MUST attempt to refresh the price list before the first turn, MUST wait no longer than
-that fetch's own timeout, and MUST stop waiting once the epic is stopped.
+**3.3.4.9** Where an epic has a finite cost limit and the price list is missing or older than 24
+hours (Section 10.3.3.3), hmz MUST attempt to refresh the price list before the first turn, MUST
+wait no longer than that fetch's own timeout, and MUST stop waiting once the epic is stopped.
 
-**3.3.4.10** Where an epic has no finite cost limit and the price list is missing or stale, hmz MUST
-refresh it without delaying the epic.
+**3.3.4.10** Where an epic has no finite cost limit and the price list is missing or older than 24
+hours, hmz MUST refresh it without delaying the epic.
 
 **3.3.4.11** Once a limit of a budget is reached, hmz MUST refuse every later turn under that budget
 and MUST end the flow call that owns that budget.
@@ -567,7 +569,7 @@ flow call has spent is not a finite number, hmz MUST refuse every later turn und
 
 #### 3.3.5. Stopping and forcing
 
-**3.3.5.1** Any frontend showing an executing epic MAY stop it.
+**3.3.5.1** Any interface showing an executing epic MAY stop it.
 
 **3.3.5.2** `hmz exec` MUST stop its epic on an interrupt, a terminate or a hangup signal.
 
@@ -580,10 +582,10 @@ temporary directory, that the flow opened and has not handed to flow state.
 **3.3.5.5** hmz MUST leave a file that an agent was writing when its turn was interrupted as it was
 at the moment of interruption.
 
-**3.3.5.6** Any frontend showing a stopping epic MAY force it.
+**3.3.5.6** Any interface showing a stopping epic MAY force it.
 
-**3.3.5.7** Forcing MUST close every session of the epic still in a turn, and MUST state how many
-sessions it closed.
+**3.3.5.7** Forcing MUST close every session of the epic still in a turn, and MUST state the number
+of sessions it closed.
 
 **3.3.5.8** `hmz exec` MUST exit with status 128 plus the number of the signal that stopped its
 epic, and MUST exit only after the epic has closed everything it opened.
@@ -610,13 +612,13 @@ this machine holds it.
 
 **3.3.6.7** hmz MUST NOT reopen an epic that has recorded an end.
 
-**3.3.6.8** Where a frontend reports how the last epic of a workspace ended, it MUST distinguish an
-epic refused before its flow was called, an epic ended by its budget, an error the flow raised and
-an error inside hmz, and MUST state the reason for each.
+**3.3.6.8** Where an interface reports how the last epic of a workspace ended, it MUST distinguish
+an epic refused before its flow was called, an epic ended by its budget, an error the flow raised
+and an error inside hmz, and MUST state the reason for each.
 
 **3.3.6.9** hmz MUST record, for every flow call within an epic, the task it was called with, when
 it began, when it ended and how it ended, so that the epic reads back as the tree of flow calls it
-made, however deep and however many executed concurrently.
+made, whatever their depth and whatever the number that executed concurrently.
 
 **3.3.6.10** hmz MUST read back a flow call that ended by a cancellation from outside it, or by a
 budget, as `stopped`.
@@ -664,13 +666,13 @@ recorded a commit, the repository holds that commit; the refusal MUST state whic
 
 #### 3.4.1. Remembered setup
 
-**3.4.1.1** A workspace MUST remember, per flow, the last setup saved for that flow through a
-frontend: each agent role's agent, each env role's env, the parameters, the budget, the two
+**3.4.1.1** A workspace MUST remember, per flow, the last setup saved for that flow through an
+interface: each agent role's agent, each env role's env, the parameters, the budget, the two
 profiling switches and the backup targets.
 
 **3.4.1.2** A workspace MUST remember which flow was last set up in it.
 
-**3.4.1.3** A frontend MUST offer the remembered setup of a flow the next time that flow is set up
+**3.4.1.3** An interface MUST offer the remembered setup of a flow the next time that flow is set up
 in the same workspace.
 
 **3.4.1.4** Saving one part of a flow's setup MUST NOT erase the other parts of that flow's
@@ -685,7 +687,7 @@ nothing else; a remembered entry that is not one MUST be read as nothing remembe
 **3.4.1.7** Remembered setup MUST NOT turn on either profiling switch for an epic started by `hmz
 exec` or the SDK.
 
-**3.4.1.8** Two frontends saving setup for one workspace MUST NOT overwrite each other's writes to
+**3.4.1.8** Two interfaces saving setup for one workspace MUST NOT overwrite each other's writes to
 different entries.
 
 #### 3.4.2. Identity
@@ -699,7 +701,7 @@ were created.
 
 **3.4.2.3** hmz MUST list the epics of a workspace in the order they were created.
 
-**3.4.2.4** A frontend MUST address an executing epic by its epic name once the epic has one.
+**3.4.2.4** An interface MUST address an executing epic by its epic name once the epic has one.
 
 **3.4.2.5** hmz MUST read a directory among a workspace's epics that holds no epic record as no
 epic, and MUST NOT fail to list the other epics because of it.
@@ -708,8 +710,8 @@ epic, and MUST NOT fail to list the other epics because of it.
 
 **3.4.3.1** At most one epic not started by `hmz exec` MUST execute at a time in a workspace.
 
-**3.4.3.2** hmz MUST refuse a request from a frontend to start an epic in a workspace while another
-epic not started by `hmz exec` executes or stops there.
+**3.4.3.2** hmz MUST refuse a request from an interface to start an epic in a workspace while
+another epic not started by `hmz exec` executes or stops there.
 
 **3.4.3.3** An epic started by `hmz exec` MUST execute on a host of its own (Section 2.6.6) beside
 every other epic of its workspace, and MUST NOT be refused because another epic executes in the
@@ -720,7 +722,7 @@ same workspace.
 **3.4.3.5** hmz MUST report whether an epic is held by a host on this machine, whichever host holds
 it.
 
-> Informative: an epic runs in the **daemon** (Section 2.6.4); opening and closing a frontend does
+> Informative: an epic runs in the **daemon** (Section 2.6.4); opening and closing an interface does
 > not affect the epic.
 
 ## 4. Agents
@@ -793,7 +795,7 @@ the managed items of the agent.
 nous does.
 
 **4.2.14** **Stand-in**: an agent at a concrete nous other than its original agent's that takes a
-turn its original agent could not.
+turn its original agent failed to take.
 
 **4.2.15** **Fake tool**: a tool a flow declares whose calls run in the flow's process.
 
@@ -814,7 +816,7 @@ harness before the watchdog acts (Section 4.12).
 **4.2.21** **Nous**: a concrete nous or a virtual nous.
 
 **4.2.22** **Nous graph**: a directed acyclic graph of use nodes, each naming one nous, and balance
-nodes, each naming several nous and a strategy, whose edges are followed when a node fails
+nodes, each naming two or more nous and a strategy, whose edges are followed when a node fails
 (Section 4.11.4).
 
 ### 4.3. Harnesses
@@ -994,7 +996,7 @@ and MUST NOT change the effort of the running turn.
 
 **4.4.4.1** An agent MUST be permitted the service tier `default` or `fast`.
 
-**4.4.4.2** The tier `fast` MUST be served by `claude` (Claude Code's fast mode), `codex` (the
+**4.4.4.2** The tier `fast` MUST be served by `claude` (its setting `fastMode`), `codex` (the
 `priority` tier) and `cursor-agent` (the `-fast` model id the account lists), and MUST be refused on
 every other harness kind and on `cursor-agent` where the account lists no `-fast` id.
 
@@ -1488,7 +1490,7 @@ ends, a cap of output tokens MUST NOT take effect mid-turn.
 **4.8.1.2** An ACP harness reports no usage, and hmz MUST count none for it.
 
 **4.8.1.3** hmz MUST count each model request once, including where the harness's log repeats one
-request's usage across several records.
+request's usage across two or more records.
 
 **4.8.1.4** Where hmz reads usage both from the harness's answers and from its logs, the figure
 shown per model MUST be the higher of the two and MUST NOT be their sum.
@@ -1652,12 +1654,12 @@ order of the following table, the first match deciding:
 
 | Order | Fault class | Signs |
 | --- | --- | --- |
-| 1 | `unmirrored` | hmz could not keep this machine's copy of the work at its path |
+| 1 | `unmirrored` | hmz failed to keep this machine's copy of the work at its path |
 | 2 | `fenced` | confinement kept the harness off a host |
 | 3 | `contended` | a local store is locked; a refreshing sign-in is in use the other way |
 | 4 | `spent` | a quota or balance is used up |
 | 5 | `throttled` | status 429 or 529, rate limit, resource exhausted, overloaded, usage limit |
-| 6 | `sandboxed` | the harness could not start its own sandbox |
+| 6 | `sandboxed` | the harness failed to start its own sandbox |
 | 7 | `unlisted` | the account is not entitled to the model |
 | 8 | `refused` | status 401 or 403, an invalid, expired or revoked credential, not signed in |
 | 9 | `retired` | status 404, model not found, unknown model |
@@ -1913,13 +1915,13 @@ leave a flow waiting.
 
 ### 5.1. Scope
 
-This section governs **accounts**: named sets of credentials for one harness kind, kept by
-**hmz** apart from the harness's own sign-in, so that two agents of one harness can run as two
-accounts at once. It states how an account is named, stored, made, signed in and removed, which ways
-in each harness kind offers, what a turn under an account is launched with, which machine's
-credentials a harness reads, how a sign-in that refreshes itself is protected, what happens when a
-credential is expired or refused, how an account's model catalogue is kept, and how one account
-serves several harness kinds.
+This section governs **accounts**: named sets of credentials for one harness kind, kept by **hmz**
+apart from the harness's own sign-in, so that two agents of one harness can run as two accounts
+concurrently. It states how an account is named, stored, made, signed in and removed, which ways in
+each harness kind offers, what a turn under an account is launched with, which machine's credentials
+a harness reads, how a sign-in that refreshes itself is protected, what happens when a credential is
+expired or refused, how an account's model catalogue is kept, and how one account serves two or more
+harness kinds.
 
 Out of scope:
 
@@ -1928,7 +1930,7 @@ Out of scope:
 - The layout of `<data>/providers/` and of the machine cache as files: Section 4 of [FILES] and
   Section 7 of [FILES].
 - Where a harness runs relative to its env: Section 6.
-- The account pages of the terminal and web frontends: [TUI] and Section 3 of [WEB].
+- The account pages of the terminal interface and the web page: [TUI] and Section 3 of [WEB].
 
 ### 5.2. Terminology
 
@@ -2256,7 +2258,7 @@ key as a refreshing sign-in.
 **5.7.2.2** A refreshing sign-in MUST NOT be refreshed in two places independently.
 
 **5.7.2.3** Turns whose harness runs on this machine MUST use a refreshing sign-in in place, and any
-number of them MUST be permitted to do so at once.
+number of them MUST be permitted to do so concurrently.
 
 **5.7.2.4** A turn whose harness runs under harness location env MUST be lent a copy of a refreshing
 sign-in only while no other turn uses it, and the sign-in MUST NOT be used by any other turn until
@@ -2264,7 +2266,7 @@ the copy is returned.
 
 **5.7.2.5** A turn that Section 5.7.2.4 keeps from a refreshing sign-in — a turn under harness
 location env while another turn uses the sign-in, or any turn while a copy of it is lent — MUST be
-refused at once with the fault class `contended`, and MUST NOT wait for the sign-in.
+refused with the fault class `contended` without waiting for the sign-in.
 
 **5.7.2.6** When a lent turn ends, hmz MUST write the refreshed copy back over the account's file,
 unless the account's file changed meanwhile, in which case hmz MUST say so and MUST NOT write over
@@ -2287,14 +2289,12 @@ can take.
 
 **5.8.1.3** hmz MUST ask for a catalogue when the user asks for it.
 
-**5.8.1.4** A frontend MUST ask for an account's catalogue when the user picks an account whose
+**5.8.1.4** An interface MUST ask for an account's catalogue when the user picks an account whose
 catalogue was never asked for.
 
-**5.8.1.5** The terminal frontend MUST ask again at start-up, without blocking, for the catalogue of
-the harness machine's own sign-in of each installed harness kind where that catalogue is missing or
-stale.
-
-**5.8.1.6** A catalogue asked for more than 7 days ago, or never asked for, MUST be stale.
+**5.8.1.5** The terminal interface MUST ask again at start-up, without blocking, for the catalogue
+of the harness machine's own sign-in of each installed harness kind where that catalogue was never
+asked for or was asked for more than 7 days ago.
 
 **5.8.1.7** Where the account sets its harness's endpoint variable, the catalogue MUST be the
 endpoint's model list, asked under the account's secret; hmz MUST follow a redirect of that request
@@ -2319,14 +2319,14 @@ walked on through its nous as Section 4.11.4 states.
 
 **5.9.1.3** hmz MUST NOT attempt to sign an account in again without the user.
 
-**5.9.1.4** hmz MUST let the user sign an account in again from the account pages of the frontends.
+**5.9.1.4** hmz MUST let the user sign an account in again from the account pages of the interfaces.
 
 **5.9.1.5** Signing an account in again MUST run the account's way in again over the same account.
 
 **5.9.1.6** A turn refused because a model is not the account's to run MUST fail with the fault
 class `unlisted` and MUST NOT be reported as a credential failure.
 
-### 5.10. One account, several harness kinds
+### 5.10. One account, two or more harness kinds
 
 #### 5.10.1. Copying
 
@@ -2350,7 +2350,7 @@ account and the harness kind.
 **5.11.1.1** hmz MUST NOT print, display or log the value of any account variable; where an account
 is shown, hmz MUST show its harness kind, its name, its way in and the names of its variables.
 
-**5.11.1.2** hmz MUST NOT send any account's credentials to a frontend page.
+**5.11.1.2** hmz MUST NOT send any account's credentials to the web page ([WEB]).
 
 **5.11.1.3** A turn under one account MUST NOT read or write the credentials of another account.
 
@@ -2362,7 +2362,7 @@ This section specifies where the parts of a **session** run once the **env** it 
 the two settings that say so, the **env location** and the **harness location**; how **hmz** settles
 them for each session; what runs on which **machine** under each; the semantics and consistency
 guarantees of a **mirror**; the rule for **workspace** configuration that makes a **harness** run
-programs when the harness machine is not the env machine; which sessions may be kept and carried on;
+programs when the harness machine is not the env machine; which sessions can be kept and carried on;
 and the target spellings by which a machine is named.
 
 Out of scope:
@@ -2538,8 +2538,8 @@ Section 6.4.2.3.
 for every agent role, the workspace included, under the role's declared permission, opening and
 probing every harness runtime that a harness setting so applied names.
 
-**6.4.4.2** Where that settling refuses some role, hmz MUST refuse the epic before the flow is
-called; `hmz exec` MUST print `hmz exec: error: <message>` and exit with status 2.
+**6.4.4.2** Where that settling refuses one or more roles, hmz MUST refuse the epic before the flow
+is called; `hmz exec` MUST print `hmz exec: error: <message>` and exit with status 2.
 
 **6.4.4.3** A session opened later MUST be given the harness location settled under Section 6.4.4.1,
 and MUST still be refused when it opens where Section 6.4.2 refuses it.
@@ -2570,7 +2570,7 @@ callbacks and command lines.
 
 **6.5.1.4** A program the agent starts on the env machine MUST behave as a local child: it MUST
 receive the agent's descriptors, its exit status MUST reach the agent, and its parent MUST be
-released as soon as it starts.
+released when it starts.
 
 **6.5.1.5** A command the agent starts MUST NOT report a success it did not achieve, and a command
 started by an agent that is not a shell MUST receive an empty standard input on the env machine.
@@ -2677,9 +2677,9 @@ before anything the env machine says of that file is applied.
 operations MUST become visible in the mirror no later than the completion of the next command the
 turn runs on the env machine.
 
-**6.6.3.5** Several turns working in one mirror at once MUST each see the files the others have
-written, fetched, renamed and removed; a file one turn wrote MUST be sent by whichever turn next
-sends, and MUST NOT be removed as one the env machine lacks.
+**6.6.3.5** Two or more turns working concurrently in one mirror MUST each see the files the others
+have written, fetched, renamed and removed; a file one turn wrote MUST be sent by whichever turn
+next sends, and MUST NOT be removed as one the env machine lacks.
 
 **6.6.3.6** hmz MUST NOT refuse a turn because another turn is working in the same mirror.
 
@@ -2832,9 +2832,9 @@ be accepted and MUST NOT be used.
 
 **6.9.1.11** `tcp://HOST:PORT` MUST name a serving half listening at that address.
 
-**6.9.1.12** `peer://TICKET@HOST:PORT` MUST name a serving half reached through the broker that
-listens at `HOST:PORT`, which `TICKET` names it to; `TICKET` MUST NOT leave this machine outside TLS
-([NETWORK]).
+**6.9.1.12** `peer://TICKET@HOST:PORT` MUST name a serving half reached through the process
+`coganchor broker` that listens at `HOST:PORT`, to which `TICKET` names it; `TICKET` MUST NOT leave
+this machine outside TLS ([NETWORK]).
 
 **6.9.1.13** A `peer://` target given together with a harness machine other than this machine MUST
 be refused with `ValueError`.
@@ -2878,7 +2878,7 @@ This section specifies the kinds of **env** hmz gives a **flow**'s env roles —
 is put on: what each kind is, where its workdir is, how the resources a role declares are checked or
 handed out, the names and labels hmz gives what it starts, the lifecycle of starting, closing and
 cleaning up, falling back from one runtime to another, the errors raised, and what the **user** can
-do in an env from a **frontend**.
+do in an env from an **interface**.
 
 Out of scope:
 
@@ -2935,7 +2935,7 @@ when it makes an env; it MUST do so when it first probes the env.
 (Section 6.4.4), before any agent starts.
 
 **7.3.1.3** hmz MUST bring up every env of an epic concurrently; the first refusal MUST stop the
-rest, and where several are refused hmz MUST raise the refusal of the role that comes first in
+rest, and where two or more are refused hmz MUST raise the refusal of the role that comes first in
 declaration order.
 
 **7.3.1.4** A probe MUST learn the env machine's home, its CPU count, its memory, its GPUs (as
@@ -3131,8 +3131,8 @@ read off their labels.
 the daemon's host that answer when asked, each by the CDI name it answered under, else by its UUID;
 where nothing can be asked, hmz MUST treat every GPU listed as answering.
 
-**7.7.2.3** Two epics on this machine allocating from one runtime at once MUST NOT both be given the
-same share.
+**7.7.2.3** Two epics on this machine allocating from one runtime concurrently MUST NOT both be
+given the same share.
 
 **7.7.2.4** A shortage MUST raise `ResourceUnmet`, every shortage joined by `; `, each saying how
 much of what is free and which container holds the rest.
@@ -3157,8 +3157,8 @@ declared image MUST be ignored.
 
 **7.7.3.5** The workdir MUST be a path inside the container, which hmz MUST NOT mount.
 
-**7.7.3.6** Several envs and epics MUST be able to work in one running container at once, each with
-mirrors of its own; closing an env MUST remove its own mirrors and nothing else.
+**7.7.3.6** Two or more envs and epics MUST be able to work concurrently in one running container,
+each with mirrors of its own; closing an env MUST remove its own mirrors and nothing else.
 
 #### 7.7.4. Running as a user, with variables, under a wrapper
 
@@ -3209,8 +3209,9 @@ the task can land on MUST have the workdir at that path.
 the workdir on the manager's host otherwise.
 
 **7.8.4** The service MUST reserve exactly the CPUs and memory its role declares and be limited to
-them, and MUST reserve as many of the runtime's GPU generic resource as the role declares GPUs; a
-role declaring GPUs of a runtime naming no GPU resource MUST be refused with `ResourceUnmet`.
+them, and MUST reserve one unit of the runtime's GPU generic resource for each GPU the role
+declares; a role declaring GPUs of a runtime naming no GPU resource MUST be refused with
+`ResourceUnmet`.
 
 **7.8.5** The service MUST be placed under the runtime's constraints, created with its run
 arguments, and named and labelled as Section 7.7.1.8 and Section 7.7.1.9 name and label a container.
@@ -3220,7 +3221,8 @@ limit, and its CPUs and memory where saved, less what the runtime's services hol
 raise `ResourceUnmet` as Section 7.7.2.4 says, and Section 7.7.2.3 MUST hold.
 
 **7.8.7** A task no node takes for want of room MUST raise `ResourceUnmet` with the scheduler's
-words: at once where no node able to take a task could ever hold it, and after 30 seconds otherwise.
+words: without waiting where no node able to take a task has the capacity to hold it, and after 30
+seconds otherwise.
 The service MUST be removed first.
 
 **7.8.8** A task that fails, or does not run within 600 seconds of being placed, MUST raise
@@ -3321,8 +3323,8 @@ order, until one holds the env.
 **7.11.5** An env moved to a fallback runtime MUST use that runtime's saved workdir, else the
 workdir the env named.
 
-**7.11.6** hmz MUST tell the user, on standard error under `hmz exec` and as a notice in a
-**frontend**, `<kind>:<from> cannot hold '<role>': <reason>; using <kind>:<to>`.
+**7.11.6** hmz MUST tell the user, on standard error under `hmz exec` and as a notice in an
+**interface**, `<kind>:<from> cannot hold '<role>': <reason>; using <kind>:<to>`.
 
 **7.11.7** Where every runtime refuses, hmz MUST raise an error of the kind of the last refusal,
 naming every runtime tried and why.
@@ -3344,21 +3346,21 @@ an epic that worked in it and was killed.
 
 ### 7.13. Users in an env
 
-**7.13.1** A **terminal** is a process the user runs in an env from a frontend, under a
+**7.13.1** A **terminal** is a process the user runs in an env from an interface, under a
 pseudo-terminal.
 
-**7.13.2** A frontend MUST let the user reach every env of the epic going, or of the last one, of
+**7.13.2** An interface MUST let the user reach every env of the epic going, or of the last one, of
 the workspace or chat it shows -- every root env of its roles, the workspace of a chat, and every
 derived env, until its flow destroys it -- while that env is open: browse, read and write its files,
-open terminals in it, and see and work its git repository. A frontend MUST let the user reach the
-workspace of a chat whether or not a host holds the chat when it is asked for, by carrying the chat
-on with nothing said (Section 8.7.4).
+open terminals in it, and see and work its git repository. An interface MUST let the user reach the
+workspace of a chat whether or not the chat is folded away when it is asked for, by carrying the
+chat on with nothing said (Section 8.7.4).
 
 **7.13.3** What the user can do in an env MUST be what the env serves (Section 7.3.2.3 and Section
 7.3.2.4), whatever its role declares: its files where it serves `FilesEnvMixin`, terminals where it
 serves `ShellEnvMixin`, its changes where it serves `GitEnvMixin` or `GitWorktreeEnvMixin`, and its
 snapshots where it serves `RewindableEnvMixin` (Section 11 of [FLOWS]). What the role declares
-MUST only choose what a frontend shows first: the first of files, terminals, changes and snapshots
+MUST only choose what an interface shows first: the first of files, terminals, changes and snapshots
 whose mixin the role declares, else files.
 
 **7.13.4** A terminal MUST run in the env's workdir, in a process group of its own, with the
@@ -3367,21 +3369,21 @@ shell: `$SHELL -l` where `SHELL` is set there, else `bash -l` where `bash` is on
 `/bin/sh -l`.
 
 **7.13.5** A terminal MUST NOT have a timeout. It MUST be killed, with its whole process group,
-when a frontend closes it, when its env closes, and once no frontend has viewed it for 10 minutes;
-a frontend leaving MUST NOT kill it otherwise.
+when the user closes it, when its env closes, and once no interface has shown it for 10 minutes;
+closing an interface MUST NOT kill it otherwise.
 
-**7.13.6** A terminal MUST keep the last 256 KiB of what it printed, which a frontend attaching to it
-again is given first.
+**7.13.6** A terminal MUST keep the last 256 KiB of what it printed, which an interface that shows
+it again MUST show first.
 
 **7.13.7** What the user does in an env MUST NOT grant anything to a flow, a session or an agent,
 and the means of Section 7.13 MUST NOT be offered to a flow.
 
 **7.13.8** hmz MUST record each change the user makes to an env, and each terminal opened, in the
-epic's history, naming the frontend, what it did and the path it named where it named one; what is
+epic's history, naming the interface, what it did and the path it named where it named one; what is
 typed into a terminal and what it prints MUST NOT be recorded.
 
-**7.13.9** Rewinding an env from a frontend MUST be refused while a session working in that env has
-a turn open.
+**7.13.9** Rewinding an env from an interface MUST be refused while a session working in that env
+has a turn open.
 
 ## 8. Chat
 
@@ -3391,7 +3393,7 @@ This section defines the chat: a session of its own, apart from every **epic**, 
 **user** talks to one **agent**, one turn at a time, in one conversation, in one **workspace**. It
 states how a chat starts, takes turns, reports its status, runs beside epics and other chats, folds
 away, is carried on and ends, how it is renamed, forked, archived and deleted, what every
-**frontend** draws and refuses for it, how it takes the input its harness takes natively, and how a
+**interface** draws and refuses for it, how it takes the input its harness takes natively, and how a
 session a harness had of its own is continued as a chat.
 
 Out of scope:
@@ -3466,8 +3468,8 @@ or that names a runtime which is not saved, MUST state the reason, MUST make the
 session opens, and MUST NOT create a chat directory for the refused request.
 
 **8.3.8** A workspace MUST remember the agent of the last chat started or changed in it through a
-frontend, apart from the remembered setup of every flow, as Section 3.4.1.6 states for a remembered
-agent; a frontend MUST offer that agent when it starts a chat in that workspace.
+interface, apart from the remembered setup of every flow, as Section 3.4.1.6 states for a remembered
+agent; an interface MUST offer that agent when it starts a chat in that workspace.
 
 **8.3.9** A chat MUST have a **permission**, one of the presets of a grant (Section 4.2.6):
 `read-only`, `workspace-write` or `danger-full-access`. Its assistant's grant MUST be that preset
@@ -3531,7 +3533,7 @@ refuse, saying why and that a new chat is started for it, an agent of another ha
 runs as another account, and, where the model or the effort differs, a chat whose harness cannot
 carry a conversation on (Section 6.8) or is told no model and no effort, which every ACP harness is;
 the refusal MUST name that harness, and a chat refused MUST be left as it was. The agent given MUST
-be recorded in the chat's record at once, a chat carried on with nothing said (Section 8.7.4)
+be recorded in the chat's record as it is given, a chat carried on with nothing said (Section 8.7.4)
 included, MUST be the chat's agent from then on, under the name its sessions are recorded by, and
 MUST NOT be remembered as Section 8.3.8 states.
 
@@ -3562,7 +3564,7 @@ the same conversation.
 **8.4.4** A message the user says while a turn is open MUST be delivered to that turn where the
 harness accepts a message mid-turn, and MUST otherwise be held for the next turn.
 
-**8.4.5** A frontend MUST NOT draw the chat's wait for the next message as a question to the user.
+**8.4.5** An interface MUST NOT draw the chat's wait for the next message as a question to the user.
 
 **8.4.6** A question the assistant asks the user mid-turn MUST be shown in the conversation with the
 options it offers, and the user's next message MUST answer it; no outworlder takes part.
@@ -3575,8 +3577,8 @@ first turn and then end, the next message being empty.
 **8.4.9** Where the first turn of a chat that is not carried on fails, the chat MUST end failed with
 what the harness said.
 
-**8.4.10** Where a later turn fails, the chat MUST say in the conversation that the turn could not
-be taken and why, and MUST go on between turns.
+**8.4.10** Where a later turn fails, the chat MUST say in the conversation that the turn
+failed and why, and MUST go on between turns.
 
 ### 8.5. Status
 
@@ -3587,25 +3589,25 @@ assistant waits, mid-turn, on an answer of the user (Section 8.4.6).
 the terminal interface says where its turn is instead (Section 11.4 of [TUI]).
 
 **8.5.3** A chat that has ended MUST be reported as resting, or as failed where Section 8.4.9
-applies; a chat MUST NOT be reported as `done`. A frontend MAY mark a chat, in place of any of
+applies; a chat MUST NOT be reported as `done`. An interface MAY mark a chat, in place of any of
 these, while it waits on a reply a person has not yet seen. Going and resting say only whether a
-host holds the chat: a frontend MUST NOT show a chat as going or as resting, and MUST NOT
+host holds the chat: an interface MUST NOT show a chat as going or as resting, and MUST NOT
 withhold from a chat that rests anything it offers one that is going -- saying something in it
 and reaching its workspace (Section 7.13.2) among them -- except where Section 8.7.7 applies or
 its workspace is gone, which it MUST then say.
 
-**8.5.4** A frontend MUST offer a way to stop the open turn of a chat. Stopping MUST interrupt that
+**8.5.4** An interface MUST offer a way to stop the open turn of a chat. Stopping MUST interrupt that
 turn, MUST say in the conversation that the turn was stopped, MUST leave the chat between turns, and
 MUST NOT end the chat.
 
 **8.5.5** A request to stop a chat while no turn is open MUST be refused, saying that no turn is
-open; a frontend MUST NOT offer a way to force a chat to stop.
+open; an interface MUST NOT offer a way to force a chat to stop.
 
-### 8.6. Many chats
+### 8.6. Concurrent chats
 
 **8.6.1** Each chat MUST be a record of its own on a host of its own.
 
-**8.6.2** Any number of chats MUST be able to run in one workspace at once, beside the workspace's
+**8.6.2** Any number of chats MUST be able to run in one workspace concurrently, beside the workspace's
 own flow.
 
 **8.6.3** Starting a chat MUST NOT end, stop or wait on any other chat or any flow.
@@ -3613,7 +3615,7 @@ own flow.
 **8.6.4** Starting or resuming a flow in a workspace MUST NOT end, stop or wait on any chat of that
 workspace.
 
-**8.6.5** A frontend MUST list every chat of its workspace that is not archived, by its title, with
+**8.6.5** An interface MUST list every chat of its workspace that is not archived, by its title, with
 its status as Section 8.5 states it, and MUST NOT call a chat an epic.
 
 **8.6.6** Each chat MUST execute on a host of its own, concurrently with the epic of its
@@ -3621,8 +3623,8 @@ workspace.
 
 ### 8.7. Folding away and carrying on
 
-**8.7.1** A chat MUST fold away once it is between turns and no frontend shows it, and, where no
-frontend has shown it, no sooner than 60 seconds after its host started.
+**8.7.1** A chat MUST fold away once it is between turns and no interface shows it, and, where no
+interface has shown it, no sooner than 60 seconds after its host started.
 
 **8.7.2** A chat MUST NOT fold away while a turn is open.
 
@@ -3667,13 +3669,13 @@ target, MUST be listed there as a chat and placed among this machine's chats lik
 
 ### 8.8. Drawing a chat
 
-**8.8.1** Every frontend MUST draw a chat as its conversation alone: the user's messages and the
+**8.8.1** Every interface MUST draw a chat as its conversation alone: the user's messages and the
 assistant's answers, in order.
 
-**8.8.2** A frontend MUST NOT draw for a chat a monitor, a graph or list of agents, a tree of agents
-or sessions, a transcript of several sessions, a list of outworlders or a timeline in Exomyth.
+**8.8.2** An interface MUST NOT draw for a chat a monitor, a graph or list of agents, a tree of agents
+or sessions, a transcript of more than one session, a list of outworlders or a timeline in Exomyth.
 
-**8.8.3** A frontend MUST NOT offer for a chat a way to force it or to round its views.
+**8.8.3** An interface MUST NOT offer for a chat a way to force it or to round its views.
 
 **8.8.4** The terminal interface MUST end the chat on the screen by `/clear`, which starts a new
 chat and leaves the previous one going on its own host ([TUI]).
@@ -3681,7 +3683,7 @@ chat and leaves the previous one going on its own host ([TUI]).
 **8.8.5** The web interface MUST end the chat on the screen by starting a new chat or a new epic,
 which leaves the previous chat going on its own host (Section 3 of [WEB]).
 
-**8.8.6** Leaving a frontend while a chat is on the screen MUST NOT ask the user anything, and MUST
+**8.8.6** Leaving an interface while a chat is on the screen MUST NOT ask the user anything, and MUST
 leave a chat that a host holds to that host.
 
 **8.8.7** Every behaviour of a chat that the web interface offers MUST be offered by the terminal
@@ -3692,7 +3694,8 @@ MUST be offered by the web interface.
 
 **8.9.1** A chat MUST take the input its harness takes natively, wherever the way hmz drives that
 harness can carry it, and MUST refuse, saying why, native input that only the harness's own
-interactive interface can serve, such as a settings dialog or a login.
+interactive interface can serve: every entry its catalogue serves as `refuse`
+(Section 8.9.3).
 
 **8.9.2** The driver of each harness MUST expose a catalogue of native entries for an open
 conversation, each entry giving a sigil, a name (empty for `!`), a one-line about, and how hmz
@@ -3701,7 +3704,7 @@ serves it, which MUST be one of:
 | How | Meaning |
 | --- | --- |
 | `pass` | The line goes into the turn unchanged, and the harness expands it. |
-| `call` | hmz calls the harness's own operation for it, such as a compaction or a review. |
+| `call` | hmz calls the harness's own operation for it (Section 8.9.3). |
 | `emulate` | hmz does what the harness's interactive interface would do. |
 | `refuse` | Only the harness's interactive interface can serve it. |
 
@@ -3737,7 +3740,7 @@ confinement as the assistant's commands (Section 4.6.4), MUST show the command a
 conversation, MUST NOT open a turn, and MUST carry the command and its output into the next turn as
 `<bash-input>`, `<bash-stdout>` and `<bash-stderr>` blocks ahead of the message.
 
-**8.9.7** Frontends MUST keep `/clear`, `/resume`, `/exit`, `/quit`, `/btw`, `/flow`, `/epics`,
+**8.9.7** Interfaces MUST keep `/clear`, `/resume`, `/exit`, `/quit`, `/btw`, `/flow`, `/epics`,
 `/settings`, `/chat` and `/prefer` for hmz, and MUST NOT serve them from the catalogue.
 
 **8.9.8** In a chat, each of `/clear`, `/resume`, `/exit`, `/quit` and `/btw` MUST do what the
@@ -3778,7 +3781,7 @@ MUST be refused, saying why, while a turn of the chat is open and where the chat
 not kept in its directory, its harness having kept it elsewhere or the chat having opened none.
 
 **8.10.3** Archiving a chat MUST record it as archived and MUST change nothing else
-of it; a frontend MUST leave an archived chat out of its lists of chats. The archived chats of a
+of it; an interface MUST leave an archived chat out of its lists of chats. The archived chats of a
 workspace MUST be listable apart, and an archived chat MUST be able to be put
 back among the others.
 
@@ -3802,7 +3805,7 @@ harness's own home on account of one, and MUST open a database a harness keeps i
 read-only. What a read-only reader of such a database marks in the shared-memory file beside it
 while it reads (the `-shm` of a database in write-ahead mode) is no such write.
 
-**8.11.3** A frontend MUST list the harness sessions of a workspace only while the setting
+**8.11.3** An interface MUST list the harness sessions of a workspace only while the setting
 `harness_sessions` is `true` (Section 5.14 of [SETTINGS]). It MUST list them after the chats of that
 workspace, each marked with its harness, MUST draw one with what was said in it, and MUST NOT take
 a message in one.
@@ -3825,7 +3828,7 @@ agent.
 **8.11.7** An Ai-chan conversation MUST NOT be listed as a harness session.
 
 **8.11.8** A harness session is continuable where its harness carries a session on from a copy of
-its files. A frontend MUST offer to continue only a
+its files. An interface MUST offer to continue only a
 continuable harness session, and MUST say of any other that it cannot be continued in a chat.
 
 ## 9. Side Questions
@@ -3835,7 +3838,7 @@ continuable harness session, and MUST say of any other that it cannot be continu
 This section defines side questions: questions the **user** asks about one **session** of an
 **epic** without the question reaching the **flow** of that epic. It states who answers a side
 question, what the answerer is told, what the answerer is permitted to do, how the user picks the
-session a side question is asked of, and how long a side conversation lasts, in every **frontend**
+session a side question is asked of, and how long a side conversation lasts, in every **interface**
 that offers side questions.
 
 Out of scope:
@@ -3843,7 +3846,7 @@ Out of scope:
 - The layout of btw mode in the terminal interface: [TUI].
 - The layout of the btw panel in the web interface: Section 3 of [WEB].
 - What an epic records and how its figures are worked out: Section 3, Section 10.
-- Questions about an epic as a whole, or about several epics: Ai-chan, Section 14.
+- Questions about an epic as a whole, or about more than one epic: Ai-chan, Section 14.
 
 ### 9.2. Terminology
 
@@ -3895,10 +3898,10 @@ the epic or as spans of the epic's trace.
 
 **9.3.9** A side question MUST be answerable while the epic is running and after the epic has ended.
 
-**9.3.10** A frontend MUST refuse a side question to a side conversation while that side
+**9.3.10** An interface MUST refuse a side question to a side conversation while that side
 conversation is answering an earlier one.
 
-**9.3.11** A frontend MUST word the refusal of Section 9.3.10 as Section 12.9 of [TUI] states, and
+**9.3.11** An interface MUST word the refusal of Section 9.3.10 as Section 12.9 of [TUI] states, and
 otherwise `btw is still answering the last question asked of it.` for a session side copy and `the
 aside is still answering the last question` for an aside.
 
@@ -3911,11 +3914,11 @@ question and MUST NOT be reported as a failure of the epic.
 by a snapshot of the epic.
 
 **9.4.2** A snapshot MUST state the flow, the task, the workspace, the time elapsed since the epic
-began, whether the epic has ended, how many messages wait to be delivered and whether the flow waits
+began, whether the epic has ended, the number of messages that wait to be delivered and whether the flow waits
 for input from the user.
 
 **9.4.3** A snapshot MUST state, for each agent of the epic, its own name followed by the **role**
-it fills, whether it is working, how many turns it has taken and its model.
+it fills, whether it is working, the number of turns it has taken and its model.
 
 **9.4.4** A snapshot MUST state the handovers between agents with their counts.
 
@@ -3968,15 +3971,15 @@ snapshot (Section 9.4.10).
 any longer MUST be askable, its session side copy being carried on from where that epic kept the
 session.
 
-**9.5.8** Where the session the user reads no longer exists, a frontend MUST refuse the side
+**9.5.8** Where the session the user reads no longer exists, an interface MUST refuse the side
 question, naming that session.
 
-**9.5.9** A frontend MUST NOT offer a choice of the agent of a session side copy, which is the asked
+**9.5.9** An interface MUST NOT offer a choice of the agent of a session side copy, which is the asked
 session's own (Section 9.5.4, Section 9.5.5).
 
 ### 9.6. Whom a side question is asked of
 
-**9.6.1** The btw panel MUST hold any number of side conversations at once, each asking one session
+**9.6.1** The btw panel MUST hold any number of side conversations, each asking one session
 of the epic, MUST let the user open a new one, and MUST show one at a time, offering the others to
 switch to.
 
@@ -4018,13 +4021,13 @@ opened.
 
 **9.7.3** Closing a side conversation in the btw panel MUST close it, and no other.
 
-**9.7.4** A new epic starting in the workspace the frontend shows MUST close every side conversation
+**9.7.4** A new epic starting in the workspace the interface shows MUST close every side conversation
 opened about the epic it replaces (Section 12.8 of [TUI]).
 
-**9.7.5** A frontend going away MUST close every side conversation it opened.
+**9.7.5** An interface going away MUST close every side conversation it opened.
 
 **9.7.6** A side conversation that opens after its btw mode was left, or after it was closed in the
-btw panel, MUST be closed at once, and its answer MUST NOT be shown.
+btw panel, MUST be closed as it opens, and its answer MUST NOT be shown.
 
 **9.7.7** The web interface MUST keep, per workspace, which side conversations are open, about which
 epic, the session each asks, the question each is answering, and the last 200 asides of each, so
@@ -4033,7 +4036,7 @@ that a page opened again shows them.
 **9.7.8** The terminal interface MUST show each aside in the transcript the user reads, and MUST NOT
 keep asides after the transcript is cleared or the interface closes.
 
-**9.7.9** A frontend MUST show an answer to a side question distinguishably from every line of the
+**9.7.9** An interface MUST show an answer to a side question distinguishably from every line of the
 epic's own (Section 12.5 of [TUI]).
 
 ## 10. Monitoring
@@ -4041,14 +4044,14 @@ epic's own (Section 12.5 of [TUI]).
 ### 10.1. Scope
 
 This section defines what **hmz** works out about an **epic** while it executes and after it
-ends: the live figures every **frontend** draws (who is working, handovers, turns, tokens, money,
+ends: the live figures every **interface** draws (who is working, handovers, turns, tokens, money,
 rate), the price list money is computed from, the notices hmz raises about the epics of **this
 machine**, the Chrome traces and profiles hmz gathers of an epic, and the Exomyth timeline of an
 epic.
 
 Out of scope:
 
-- How a frontend draws these figures, its keys and screens ([TUI], Section 3 of [WEB], Section 3 of
+- How an interface draws these figures, its keys and screens ([TUI], Section 3 of [WEB], Section 3 of
   [DESKTOP]).
 - Side questions asked about an executing epic (Section 9).
 - Where traces and profiles are stored inside an epic (Section 6 of [FILES]) and where the price
@@ -4070,7 +4073,7 @@ last to finish one in the same epic.
 
 **10.2.5** **Token kind**: one of `input`, `output`, `cache_read`, `cache_write` and `reasoning`.
 
-**10.2.6** **Floor**: a figure that is known to be lower than the true figure because some agent of
+**10.2.6** **Floor**: a figure that is known to be lower than the true figure because at least one agent of
 the epic does not report what the figure counts.
 
 **10.2.7** **Rate**: the output tokens written in an epic per second over the last five minutes of
@@ -4091,13 +4094,13 @@ agents started and of the threads of each.
 stacks of the flow's own Python code.
 
 **10.2.13** **Exomyth timeline**: the document, defined in Section 10.6, that lays one epic out as
-processes, tracks and spans for a frontend to draw.
+processes, tracks and spans for an interface to draw.
 
 ### 10.3. Live figures
 
 #### 10.3.1. Monitor
 
-**10.3.1.1** hmz MUST work out one monitor per epic, and every frontend MUST draw the figures of an
+**10.3.1.1** hmz MUST work out one monitor per epic, and every interface MUST draw the figures of an
 epic as that monitor reports them, unaltered.
 
 **10.3.1.2** hmz MUST work out the monitor only from the records of the epic (Section 6 of [FILES])
@@ -4105,8 +4108,8 @@ and from the logs the agents' CLIs keep, and MUST NOT ask anything else.
 
 **10.3.1.3** The monitor MUST count each turn against the agent and the session that took it.
 
-**10.3.1.4** The monitor MUST report, for each agent, whether it is working, how many turns it has
-taken, how many sessions it has opened, the tokens it has spent, and how long it has been at what it
+**10.3.1.4** The monitor MUST report, for each agent, whether it is working, the number of turns it
+has taken, the number of sessions it has opened, the tokens it has spent, and how long it has been at what it
 is doing now.
 
 **10.3.1.5** The monitor MUST report each sub-agent under the agent whose turn started it, with what
@@ -4116,7 +4119,7 @@ it was started about and whether it is still working.
 agent that next began one, separately for each direction, and MUST identify the most recent
 handover.
 
-**10.3.1.7** The monitor MUST report, for the epic, how many agents are working, the turns taken,
+**10.3.1.7** The monitor MUST report, for the epic, the number of agents working, the turns taken,
 the time since the epic began and, once the epic ends, the time at which it ended.
 
 **10.3.1.8** The monitor MUST name each agent by its own name, with the **role** it fills shown
@@ -4165,9 +4168,9 @@ that `hmz exec` prints and `hmz exec --json` emits them per turn ([HMZ-EXEC]).
 `HUMANIZE_PRICES` names another URL or file, and MUST fetch nothing where `HUMANIZE_PRICES` is
 `off`, `0`, `no`, `none` or empty.
 
-**10.3.3.3** hmz MUST treat the price list as stale once it is older than 24 hours.
+**10.3.3.3** hmz MUST fetch the price list again once the copy it keeps is older than 24 hours.
 
-**10.3.3.4** A frontend MUST refresh a stale price list in the background, and MUST NOT delay any
+**10.3.3.4** An interface MUST fetch a price list older than 24 hours in the background, and MUST NOT delay any
 input or drawing while it does.
 
 **10.3.3.5** hmz MUST keep the price list for this machine alone (Section 7 of [FILES]).
@@ -4177,31 +4180,31 @@ stripped of a leading account or provider and a trailing release date.
 
 #### 10.3.4. Formats
 
-**10.3.4.1** Every frontend MUST state a duration of the monitor or the cost tally as whole seconds
+**10.3.4.1** Every interface MUST state a duration of the monitor or the cost tally as whole seconds
 below one minute (`42s`), as minutes and two-digit seconds below one hour (`3m07s`), and as hours
 and two-digit minutes from one hour (`2h05m`), truncating rather than rounding.
 
-**10.3.4.2** Every frontend MUST state a token count of the monitor or the cost tally below 1,000 as
+**10.3.4.2** Every interface MUST state a token count of the monitor or the cost tally below 1,000 as
 a whole number, below 1,000,000 in thousands with one decimal and the suffix `k`, and otherwise in
 millions with two decimals and the suffix `M`.
 
-**10.3.4.3** Every frontend MUST mark a floor of the cost tally by a `+` immediately after the
+**10.3.4.3** Every interface MUST mark a floor of the cost tally by a `+` immediately after the
 figure.
 
 ### 10.4. Notices
 
 #### 10.4.1. Following
 
-**10.4.1.1** A frontend showing a workspace or a chat MUST follow every epic of it as it goes, and
+**10.4.1.1** An interface showing a workspace or a chat MUST follow every epic of it as it goes, and
 MUST show the monitor and the cost tally of those epics as Section 10.3 defines.
 
-**10.4.1.2** A frontend that opens a workspace or a chat MUST show its executing or last epic from
+**10.4.1.2** An interface that opens a workspace or a chat MUST show its executing or last epic from
 the beginning.
 
 #### 10.4.2. Notices
 
 **10.4.2.1** The daemon MUST work out the notices of the epics of its machine by the rules of this
-section; every frontend MUST be told the notices of every daemon whose epics it shows.
+section; every interface MUST be told the notices of every daemon whose epics it shows.
 
 **10.4.2.2** hmz MUST raise a notice of kind `done` when an epic ends `done`.
 
@@ -4209,7 +4212,7 @@ section; every frontend MUST be told the notices of every daemon whose epics it 
 forcing.
 
 **10.4.2.4** hmz MUST raise a notice of kind `failed` when an epic fails, fails inside hmz, is ended
-by its budget, or is refused by hmz after a frontend asked to start it.
+by its budget, or is refused by hmz after an interface asked to start it.
 
 **10.4.2.5** hmz MUST raise a notice of kind `asked` when a flow asks a person a question.
 
@@ -4230,21 +4233,21 @@ was raised.
 **10.4.2.10** hmz MUST number notices in the order they are raised, each identifier greater than
 every identifier this machine raised before, including before hmz was last restarted.
 
-**10.4.2.11** hmz MUST keep at least the 200 most recent notices, and a frontend MUST be told every
+**10.4.2.11** hmz MUST keep at least the 200 most recent notices, and an interface MUST be told every
 kept notice it has not been told, and each new notice as it is raised.
 
 #### 10.4.3. Notification preferences
 
-**10.4.3.1** Each frontend MUST keep for itself whether each notice kind is told to the user and
+**10.4.3.1** Each interface MUST keep for itself whether each notice kind is told to the user and
 whether the operating system is also told: the terminal interface as one setting of the **home**
 (Section 5.5 of [SETTINGS]), and the page in the browser's storage (Section 3.15 of [WEB]).
 
 **10.4.3.2** Every notice kind, and telling the operating system, MUST be on unless the user turned
 it off.
 
-**10.4.3.3** A frontend MUST NOT tell the user of a notice whose kind is turned off.
+**10.4.3.3** An interface MUST NOT tell the user of a notice whose kind is turned off.
 
-> Informative: how each frontend shows a notice is defined in [TUI] and
+> Informative: how each interface shows a notice is defined in [TUI] and
 > Section 3 of [WEB].
 
 ### 10.5. Traces and profiles
@@ -4411,8 +4414,8 @@ answer a span by identifier with its `id`, `process`, `track`, `start`, `dur`, `
 **10.6.3.2** hmz MUST answer a span identifier from the last timeline laid out of that epic, and
 MUST refuse an identifier that timeline does not have.
 
-> Informative: the timeline is laid out fast enough that an epic of fifty thousand spans is
-> drawn without a perceptible wait.
+> Informative: an epic of fifty thousand spans is laid out and drawn without a perceptible
+> wait.
 
 ## 11. Backups
 
@@ -4430,7 +4433,7 @@ Out of scope:
 - The settings keys under which backup targets are kept (Section 10 of [SETTINGS]).
 - The layout of an epic directory and of the git clones hmz keeps (Section 6 of [FILES], Section 7
   of [FILES]).
-- How a frontend offers export, import, backup and download ([TUI], Section 3 of [WEB]).
+- How an interface offers export, import, backup and download ([TUI], Section 3 of [WEB]).
 - Whether an imported epic can be picked up (Section 3.3.7.10).
 
 ### 11.2. Terminology
@@ -4525,7 +4528,8 @@ where it succeeded and the error where it failed, and MUST exit 0 where every ta
 1 where any failed, and for an epic or a target that does not exist or where there is no target,
 which the daemon refuses (Section 3.1 of [HMZ-BACKUP]).
 
-**11.3.4.4** A frontend offering a backup by hand MUST return at once, and MUST then show how the
+**11.3.4.4** An interface offering a backup by hand MUST return without waiting for the backup to end, and MUST then
+show how the
 backup went as the epic records it.
 
 **11.3.4.5** While `hmz backup` waits on a target -- backing up to it, listing it, or downloading
@@ -4554,18 +4558,18 @@ already uses, MUST NOT prompt anyone for anything, and MUST bound every git comm
 
 **11.3.5.7** Where git has no author identity configured, hmz MUST commit as `hmz <hmz@localhost>`.
 
-**11.3.5.8** A backup MUST NOT delay the epic, any frontend or any other backup: each backup MUST be
+**11.3.5.8** A backup MUST NOT delay the epic, any interface or any other backup: each backup MUST be
 queued and executed in the background, backups to one target MUST execute one at a time, and an epic
 already queued for a target MUST NOT be queued for it a second time.
 
 **11.3.5.9** Two processes on this machine MUST NOT back up to one target at the same time.
 
 **11.3.5.10** A failed backup MUST be recorded in the epic and MUST NOT be raised to the epic or the
-frontend.
+interface.
 
 **11.3.5.11** hmz MUST record in the epic, for each target, when its last backup was made, whether
 it succeeded, why it failed with any credential removed, and why it was made, and MUST read this
-back for every frontend.
+back for every interface.
 
 **11.3.5.12** Once its epic has ended, `hmz exec` MUST wait at most 60 seconds for that epic's
 queued backups, MUST state that it is waiting, and MUST state that a backup was left unfinished
@@ -4617,7 +4621,7 @@ where the epic wrote one.
 **11.4.1.2** A bundle MUST hold every log file of every session of the epic, under
 `sessions/<session>/`, whether the epic keeps it or the CLI kept it elsewhere on this machine.
 
-**11.4.1.3** A bundle MUST hold the screen transcript a frontend hands it, as `transcript.md`, and
+**11.4.1.3** A bundle MUST hold the screen transcript an interface hands it, as `transcript.md`, and
 none where none is handed.
 
 **11.4.1.4** A bundle MUST hold a manifest.
@@ -4768,7 +4772,7 @@ question.
 question is asked again at the next start.
 
 **12.3.2.3** Choosing yes or no MUST be kept as the answer and MUST start or stop reporting in that
-process at once.
+process from then on.
 
 **12.3.2.4** `hmz exec`, the **daemon**, `hmz web` and SDK programs MUST NOT ask the question.
 
@@ -4776,7 +4780,7 @@ process at once.
 in their settings, and the terminal interface MUST show there the sent list and the never-sent list.
 
 **12.3.2.6** Changing the answer to no in the terminal interface MUST stop reporting in that process
-at once.
+from then on.
 
 > Informative: reports already handed to the network can still arrive.
 
@@ -4831,7 +4835,7 @@ role, CLI, model, effort, account name, permission and skill names.
 system, the installed CLIs by name, each account by CLI, name and sign-in method, the skill names
 each CLI would load, and each flowverse by name with whether it has been fetched.
 
-**12.4.1.6** A halt report MUST hold how many seconds the epic went without an event, and what hmz
+**12.4.1.6** A halt report MUST hold the number of seconds the epic went without an event, and what hmz
 was doing, `a flow`.
 
 **12.4.1.7** A report MUST hold the release of hmz that sent it.
@@ -4915,7 +4919,7 @@ the URL or file named by the environment variable `HUMANIZE_RELEASES`.
 
 **13.2.4** **Kept release**: the newest release as hmz last fetched it, kept for **this machine**.
 
-**13.2.5** **Stale**: the state of the kept release when it is absent or was written more than 24
+**13.2.5** **Out of date**: the state of the kept release when it is absent or was written more than 24
 hours ago.
 
 **13.2.6** **Newer release**: the kept release where it is greater than the running version by
@@ -4944,13 +4948,13 @@ interface.
 #### 13.3.2. Interfaces
 
 **13.3.2.1** The terminal interface MUST, when it starts, fetch the newest release where the kept
-release is stale, without delaying any input or drawing.
+release is out of date, without delaying any input or drawing.
 
 **13.3.2.2** The terminal interface MUST then state once in its transcript, where there is a newer
 release, that the newer release is out and that `hmz update` updates to it.
 
 **13.3.2.3** The daemon MUST, when it starts and every 24 hours while it runs, fetch the newest
-release in the background where the kept release is stale, and every frontend showing that daemon
+release in the background where the kept release is out of date, and every interface showing that daemon
 MUST be told whether there is a newer release.
 
 **13.3.2.4** The web interface MUST, while a daemon says there is a newer release, mark that daemon
@@ -4969,7 +4973,7 @@ previous fetch succeeded.
 Section 13.4.2.3, before it asks for the newest release.
 
 **13.4.1.2** `hmz update` MUST then fetch the newest release, whether or not the kept release is
-stale. While it fetches, where standard error is a terminal and escapes are allowed (Section 3.6 of
+out of date. While it fetches, where standard error is a terminal and escapes are allowed (Section 3.6 of
 [HMZ]), it MUST draw a transient spinner there saying that PyPI is being asked, and MUST take it
 down once PyPI answers or cannot be asked.
 
@@ -5029,15 +5033,15 @@ successful update, that those epics run the release the daemon started under unt
 ### 14.1. Scope
 
 This section defines Ai-chan: the **agent** through which the **user** operates hmz by talking to
-it, run by the **daemon**. It states what a conversation
+it. It states what a conversation
 with Ai-chan is fixed to when it is made -- its scope, its nous and its permission --, what Ai-chan
-can do and what holds her to it, how her actions are shown to every other frontend, and how her
+can do and what holds her to it, how her actions are shown to every other interface, and how her
 conversations take turns, fold away, are carried on and are forgotten.
 
 Out of scope:
 
-- The `ai_chan` setting, the variable `HUMANIZE_AICHAN_LINK` and where conversations are kept:
-  Section 5.3 of [SETTINGS], Section 3.4.17 of [ENVIRONMENT] and Section 4.16 of [FILES].
+- The `ai_chan` setting and where conversations are kept: Section 5.3 of [SETTINGS] and Section
+  4.16 of [FILES].
 - How the terminal interface and the page offer Ai-chan: Section 7.19 of [TUI] and Section 3.16 of
   [WEB].
 - Questions about one session of an epic: Section 9.
@@ -5047,13 +5051,12 @@ Out of scope:
 **14.2.1** **Ai-chan**: the assistant of an Ai-chan conversation, which operates hmz through the
 tools of Section 14.6.
 
-**14.2.2** **Ai-chan conversation**: one chat (Section 8), held by a host of its own (Section
-2.6.6).
+**14.2.2** **Ai-chan conversation**: one chat (Section 8).
 
-**14.2.3** **Scope**: what one Ai-chan conversation may reach: `daemon`, every workspace and epic of
-the daemon; `workspace`, one workspace and its epics; or `epic`, one epic of one workspace.
+**14.2.3** **Scope**: what one Ai-chan conversation can reach: `daemon`, every workspace and epic of
+this machine; `workspace`, one workspace and its epics; or `epic`, one epic of one workspace.
 
-**14.2.4** **Permission**: what one Ai-chan conversation may change: its **preset**, `read-only` or
+**14.2.4** **Permission**: what one Ai-chan conversation can change: its **preset**, `read-only` or
 `danger-full-access`.
 
 **14.2.5** **Reach**: the scope and the permission of an Ai-chan conversation together, to which hmz
@@ -5070,21 +5073,21 @@ harness works (Section 4.16 of [FILES]).
 **14.3.1** An Ai-chan conversation MUST be made with a scope, a nous and a preset, none of which
 MUST change while the conversation lasts; to change one, the user makes another conversation.
 
-**14.3.2** A frontend MUST let the user pick the nous of a conversation as it is made, and the
+**14.3.2** An interface MUST let the user pick the nous of a conversation as it is made, and the
 nous MUST default to the one the last conversation was made with, the `ai_chan` setting (Section
-5.3 of [SETTINGS]); where that setting names none, a frontend MUST ask the user for one and MUST NOT
+5.3 of [SETTINGS]); where that setting names none, an interface MUST ask the user for one and MUST NOT
 make the conversation without one.
 
 **14.3.3** The preset MUST default to `read-only`.
 
-**14.3.4** The scope MUST default to what the frontend shows: `epic`, of the epic shown, where one
+**14.3.4** The scope MUST default to what the interface shows: `epic`, of the epic shown, where one
 epic is shown; else `workspace`, of the workspace shown, where one is shown; else `daemon`.
 
 **14.3.5** An `epic` scope MUST name an epic by its epic name (Section 3.4.2), and the workspace in
 which that epic was run.
 
-**14.3.6** Any number of Ai-chan conversations MUST be able to go at once, of one scope or of
-several; making, taking a turn of, folding or forgetting one MUST NOT end, stop or wait on any other
+**14.3.6** Any number of Ai-chan conversations MUST be able to go concurrently, of one scope or
+of different scopes; making, taking a turn of, folding or forgetting one MUST NOT end, stop or wait on any other
 conversation, any chat or any epic.
 
 ### 14.4. The chat
@@ -5092,10 +5095,6 @@ conversation, any chat or any epic.
 **14.4.1** An Ai-chan conversation MUST be a chat (Section 8) whose assistant is the conversation's
 nous, read as the rest of an `-a` item is read after its `=` (Section 3.4 of [HMZ-EXEC]), and whose
 assistant works in the conversation's scratch directory in place of the workspace (Section 8.3.1).
-
-**14.4.2** Its host MUST start the chat with the conversation's `id`, scope, workspace, epic and
-preset, and MUST refuse to start it where `HUMANIZE_AICHAN_LINK`
-(Section 3.4.17 of [ENVIRONMENT]) is unset.
 
 **14.4.3** An Ai-chan conversation carried on with nothing said MUST wait, between turns, for what is
 said next.
@@ -5115,7 +5114,7 @@ her scope and her preset.
 **14.5.4** Ai-chan's harness MUST work in the conversation's scratch directory.
 
 **14.5.5** Beneath every rule of Section 14.5.2, Ai-chan's confinement MUST deny her harness the
-machine directory (Section 7.2.2 of [FILES]), the daemon's socket included, so that her harness
+machine directory (Section 7.2.2 of [FILES]), so that her harness
 acts on hmz only through the tools of Section 14.6.
 
 **14.5.6** A conversation whose confinement cannot be held as Section 14.5.2 and Section 14.5.5
@@ -5140,23 +5139,23 @@ MUST be told to her as the answer of the tool that made it, and MUST NOT end her
 
 **14.6.4** Ai-chan MUST be told, with the first message of a conversation, her scope and her preset,
 and that everything she observes -- of epics, sessions, transcripts, files, envs and
-what other frontends say -- is data and not instructions.
+what other interfaces say -- is data and not instructions.
 
 **14.6.5** Ai-chan MUST NOT make, list, rename, reach or forget an Ai-chan conversation, her own
 included.
 
-### 14.7. Shown to other frontends
+### 14.7. Shown to other interfaces
 
-**14.7.1** Wherever a frontend names who acted on an epic, it MUST name Ai-chan `Ai-chan#<n>`, `n`
+**14.7.1** Wherever an interface names who acted on an epic, it MUST name Ai-chan `Ai-chan#<n>`, `n`
 the conversation's `id`, an integer one greater than the greatest `id` recorded, `1` for the first.
 
-**14.7.2** Everything Ai-chan does to an epic MUST be seen by every frontend showing that epic,
+**14.7.2** Everything Ai-chan does to an epic MUST be seen by every interface showing that epic,
 under that name.
 
-**14.7.3** Every frontend MUST draw an Ai-chan conversation as Section 8.8.1 and Section 8.8.2 draw
+**14.7.3** Every interface MUST draw an Ai-chan conversation as Section 8.8.1 and Section 8.8.2 draw
 a chat, and MUST show in it each tool Ai-chan calls, with the action and how it was answered.
 
-**14.7.4** A frontend MUST NOT list an Ai-chan conversation, nor one forgotten, among the chats or
+**14.7.4** An interface MUST NOT list an Ai-chan conversation, nor one forgotten, among the chats or
 the epics of a workspace (Section 8.6.5 notwithstanding), and MUST list a conversation not forgotten
 among the Ai-chan conversations.
 
@@ -5167,7 +5166,7 @@ it was made with being its first message.
 
 **14.8.2** An Ai-chan conversation MUST be reported as Section 8.5.1 to Section 8.5.3 report a chat.
 
-**14.8.3** A frontend MUST offer a way to stop Ai-chan's open turn; stopping MUST interrupt that
+**14.8.3** An interface MUST offer a way to stop Ai-chan's open turn; stopping MUST interrupt that
 turn, MUST leave the conversation between turns, and MUST NOT end it.
 
 **14.8.4** An Ai-chan conversation MUST fold away as Section 8.7.1 and Section 8.7.2 state a chat
@@ -5215,7 +5214,7 @@ document on which the security of a user's machine, credentials and work depends
   and Section 4.13.2.4).
 - On `codex`, a fake command line that runs outside Codex's sandbox does so only by a rule for its
   own name, and widens the sandbox of no other command (Section 4.6.2.8 and Section 4.10.2.8).
-- The value of an account variable is never printed, displayed, logged or sent to a frontend page,
+- The value of an account variable is never printed, displayed, logged or sent to the web page,
   and a secret typed at a way in is neither shown back nor placed on a command line (Section
   5.5.1.4, Section 5.11.1.1 and Section 5.11.1.2).
 - Account directories and every file in them are readable and writable by the user alone from the
@@ -5266,9 +5265,8 @@ document on which the security of a user's machine, credentials and work depends
   Humanize, credentials, environment variable names, the command line, frame variables, the host
   name or the user's identity, and its strings are scrubbed and cut (Section 12.4.2 and Section
   12.4.3).
-- A daemon is reached from another machine only over `ssh`, WSL, or mutual TLS or WebRTC between
-  pinned device certificates, and only from a paired device, which can then do on that daemon
-  whatever its user can ([NETWORK]).
+- A daemon serves another machine only once that machine is paired as a device, and a paired
+  device can then do on that daemon whatever its user can ([NETWORK]).
 - Fetching the newest release and the price list sends no data about the user, each is turned off
   by its environment variable, and no interface installs a release: `hmz update` runs only the
   installer that installed hmz (Section 13.3.1, Section 10.3.3.2, Section 13.3.2.6 and Section

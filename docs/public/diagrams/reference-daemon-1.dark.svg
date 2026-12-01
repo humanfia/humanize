@@ -33,6 +33,5 @@
 <text x="568" y="94" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="#b3c3c8">4-byte length, one JSON</text>
 <line x1="568" y1="160" x2="720" y2="160" stroke="#4fd8ea" stroke-width="1.5" stroke-dasharray="4 4"/>
 <text x="568" y="192" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="14" font-weight="600" fill="#e8f0f2">JSON-RPC 2.0</text>
-<text x="568" y="216" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#4fd8ea">session.hello</text>
-<text x="568" y="234" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="#b3c3c8">first, then any method</text>
+<text x="568" y="216" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="#b3c3c8">internal to Humanize</text>
 </svg>

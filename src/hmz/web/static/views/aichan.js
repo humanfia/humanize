@@ -423,7 +423,7 @@ export function mount(app, where) {
       desk: { right: [permission.node] },
       submit: async (text) => {
         if (!made) return makes(text)
-        // Her chat failed: no line carries it on (Section 8.4.9 of protocol/core.md).
+        // Her chat failed: no line carries it on (Section 8.4.9 of protocol/concepts.md).
         if (failed) throw new Error(t('This conversation failed. Start a new one.'))
         // Folded away: attached again, which carries her on, and what she then waits on answered.
         let now = held
@@ -482,7 +482,7 @@ export function mount(app, where) {
     /** What a conversation there is has that one not made yet has not: its face, what it was made with, and its host. */
     function begun() {
       for (const each of [log, earlier]) each.style.setProperty('--aichan-face', `url("${faceUrl(made.id)}")`)
-      // Neither changes while it lasts (Section 14.3.1 of protocol/core.md): said, and picked no more.
+      // Neither changes while it lasts (Section 14.3.1 of protocol/concepts.md): said, and picked no more.
       const fixed = t('Set when the conversation was made')
       permission.fixed(fixed)
       const nous = nousSaidChip(made.nous || '', fixed).node
@@ -608,7 +608,7 @@ export function mount(app, where) {
       // How it stands is said by no word: the dots while she answers, the failure in the log.
       whole.dataset.state = stands.state
       // Her turn open: the box's button stops it at once, without asking (Section 14.8.3 of
-      // protocol/core.md), as a chat's does.
+      // protocol/concepts.md), as a chat's does.
       const answering = held.connected && turn === 'running' && !failed
       rested = held.connected && Boolean(turn) && turn !== 'running'
       box.stops(answering ? () => ask(host(), 'stop') : null)
