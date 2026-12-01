@@ -1,10 +1,11 @@
 """Every variable the code names, and every host it connects to, the protocol names too.
 
-`protocol/runtime/environment.md` states every environment variable hmz reads and sets, and
-`protocol/runtime/network.md` every destination hmz connects to. Read here against the sources
-of `hmz`, `coganchor` and the desktop application: a `HUMANIZE_*` or `HMZ_*` name the code spells
-is one the environment document states, and one the document states is one the code spells; a
-host an `http://` or `https://` literal of the code names is one the network document names, but
+Each component's directory of `protocol/` states the environment variables that component reads
+and sets, and the destinations it connects to. Read here against the sources of each program hmz
+ships -- `hmz` (the daemon, the command line, the terminal interface, `hmz web` and the SDK),
+`coganchor` and the desktop application: a `HUMANIZE_*` or `HMZ_*` name a program's code spells is
+one its components' documents state, and one the documents state is one some code spells; a host
+an `http://` or `https://` literal of the code names is one its components' documents name, but
 for the few written down here, each with why nothing connects to it.
 """
 
@@ -17,15 +18,16 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
-ENVIRONMENT = ROOT / "protocol" / "runtime" / "environment.md"
-NETWORK = ROOT / "protocol" / "runtime" / "network.md"
+PROTOCOL = ROOT / "protocol"
 
-#: The sources of every program hmz ships, as source files of each language they are in.
-SOURCES = (
-    ROOT / "src" / "hmz",
-    ROOT / "crates" / "coganchor" / "src",
-    ROOT / "desktop" / "src-tauri" / "src",
-)
+#: The sources of every program hmz ships, as source files of each language they are in, each
+#: with the components of the protocol that program is.
+PROGRAMS = {
+    ROOT / "src" / "hmz": ("daemon", "cli", "tui", "web", "sdk", "relay"),
+    ROOT / "crates" / "coganchor" / "src": ("coganchor",),
+    ROOT / "desktop" / "src-tauri" / "src": ("desktop",),
+}
+SOURCES = tuple(PROGRAMS)
 SUFFIXES = {".py", ".rs", ".cjs", ".js"}
 
 #: What is not a program's code: libraries vendored as they are, and the page's text translated.
@@ -46,8 +48,8 @@ TESTS_ONLY = {
     "HUMANIZE_QUIT_TEST": "marks the desktop application's test process that a test runs apart",
 }
 
-#: The sources whose URL literals are held to the network document: hmz's and `coganchor`'s. The
-#: desktop application's destinations are stated in Section 4.15 of [NETWORK] by hand.
+#: The sources whose URL literals are held to their documents: hmz's and `coganchor`'s. The
+#: desktop application's destinations are stated in [DESKTOP-RUNTIME] by hand.
 CONNECTING = SOURCES[:2]
 
 #: The host of a URL literal: after any user information, a name of at least two labels.
@@ -64,7 +66,7 @@ NOT_CONNECTED = {
     "api.example.com": "an example in a docstring",
     "gw.example": "an example in a docstring",
     # The base URL a way in fills into an account's variable: the harness connects to it, on
-    # its own account (Section 4.13.1 of [NETWORK]), and hmz does not.
+    # its own account ([DAEMON-NETWORK]), and hmz does not.
     "api.kimi.com": "a base URL a way in names for the `kimi` harness",
     "api.moonshot.ai": "a base URL a way in names for the `kimi` harness",
     "coding.dashscope.aliyuncs.com": "a base URL a way in names for a harness",
@@ -74,6 +76,20 @@ NOT_CONNECTED = {
     "omp.sh": "the install command of `omp`, shown to the user",
     "cursor.com": "the install command of `cursor-agent`, shown to the user",
 }
+
+
+def _stated(top: Path) -> str:
+    """What the documents of a program's components say, as one text."""
+    return "\n".join(
+        path.read_text()
+        for component in PROGRAMS[top]
+        for path in sorted((PROTOCOL / component).rglob("*.md"))
+    )
+
+
+def _program(path: Path) -> Path:
+    """The source tree of the program a source file is of."""
+    return next(top for top in SOURCES if path.is_relative_to(top))
 
 
 def _sources() -> list[Path]:
@@ -102,27 +118,31 @@ def _hosts() -> dict[str, Path]:
     return {
         host.lower().rstrip("."): path
         for path in _sources()
-        if any(path.is_relative_to(top) for top in CONNECTING)
+        if _program(path) in CONNECTING
         for host in HOST.findall(path.read_text(errors="replace"))
     }
 
 
 def test_every_variable_the_code_spells_is_stated() -> None:
-    stated = set(VARIABLE.findall(ENVIRONMENT.read_text()))
+    stated = {top: set(VARIABLE.findall(_stated(top))) for top in SOURCES}
 
     missing = {
         name: str(path.relative_to(ROOT))
-        for name, path in _spelled().items()
-        if name not in stated and name not in TESTS_ONLY
+        for path in _sources()
+        for name in VARIABLE.findall(path.read_text(errors="replace"))
+        if name not in stated[_program(path)] and name not in TESTS_ONLY
     }
 
-    assert not missing, f"protocol/runtime/environment.md does not state {missing}"
+    assert not missing, (
+        f"the documents of the program that spells each do not state {missing}"
+    )
 
 
 def test_every_variable_stated_is_one_the_code_spells() -> None:
     spelled = _spelled()
+    every = "\n".join(path.read_text() for path in sorted(PROTOCOL.rglob("*.md")))
 
-    unspelled = sorted(set(VARIABLE.findall(ENVIRONMENT.read_text())) - set(spelled))
+    unspelled = sorted(set(VARIABLE.findall(every)) - set(spelled))
 
     assert not unspelled, f"no program spells {unspelled}"
 
@@ -133,15 +153,22 @@ def test_a_name_only_tests_spell_is_still_spelled(name: str) -> None:
 
 
 def test_every_host_the_code_connects_to_is_named() -> None:
-    named = NETWORK.read_text().lower()
+    named = {top: _stated(top).lower() for top in CONNECTING}
 
     missing = {
         host: str(path.relative_to(ROOT))
-        for host, path in _hosts().items()
-        if host not in NOT_CONNECTED and host not in named
+        for path in _sources()
+        if _program(path) in CONNECTING
+        for host in {
+            found.lower().rstrip(".")
+            for found in HOST.findall(path.read_text(errors="replace"))
+        }
+        if host not in NOT_CONNECTED and host not in named[_program(path)]
     }
 
-    assert not missing, f"protocol/runtime/network.md does not name {missing}"
+    assert not missing, (
+        f"the documents of the program that connects do not name {missing}"
+    )
 
 
 @pytest.mark.parametrize("host", sorted(NOT_CONNECTED))

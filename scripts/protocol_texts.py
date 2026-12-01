@@ -1,4 +1,4 @@
-"""Writes the catalog of texts the protocol holds every interface to: `protocol/texts/<lang>.json`.
+"""Writes each interface's catalog of texts the protocol holds it to: `protocol/<c>/texts/`.
 
 Every text the command line, the terminal interface and the page show is kept in `hmz.words`:
 the page's, with what each is in every language (`gui/`), and the ones only the command line and
@@ -6,6 +6,10 @@ the terminal interface say, in English only (`argon/`). The catalog is one more 
 one file a language, each English text (with its `@@note`) to what is shown in that language --
 a string, or for a text that counts an object of CLDR plural categories. A text with no
 translation is shown in English, so that is what its value is.
+
+Each interface's directory holds its own catalog, as no part of the protocol is shared between
+components: the command line's and the terminal interface's hold every text, as either says any
+of them, and the page's holds the page's own (the desktop application shows the page).
 
     uv run python scripts/protocol_texts.py            # write
     uv run python scripts/protocol_texts.py --check    # exit 1 where a file is stale
@@ -25,7 +29,10 @@ from typing import Any, cast
 from hmz.words import LANGUAGES, texts
 
 ROOT = Path(__file__).resolve().parent.parent
-CATALOG = ROOT / "protocol/texts"
+PROTOCOL = ROOT / "protocol"
+
+#: The interfaces that keep a catalog, each with whether it holds every text or the page's only.
+INTERFACES = {"cli": True, "tui": True, "web": False}
 
 #: What tells two English homographs apart, which is no part of what is shown.
 _NOTE = re.compile(r"@@.*$", re.DOTALL)
@@ -78,11 +85,17 @@ def catalogs() -> dict[str, dict[str, Value]]:
 
 
 def written() -> dict[Path, str]:
-    """Each file of the catalog and what it holds."""
-    return {
-        CATALOG / f"{lang}.json": json.dumps(held, ensure_ascii=False, indent=2) + "\n"
-        for lang, held in catalogs().items()
-    }
+    """Each file of each interface's catalog and what it holds."""
+    out: dict[Path, str] = {}
+    page = frozenset(_page("en"))
+    for interface, every in INTERFACES.items():
+        for lang, held in catalogs().items():
+            kept = (
+                held if every else {text: v for text, v in held.items() if text in page}
+            )
+            body = json.dumps(kept, ensure_ascii=False, indent=2) + "\n"
+            out[PROTOCOL / interface / "texts" / f"{lang}.json"] = body
+    return out
 
 
 def main(argv: list[str]) -> int:

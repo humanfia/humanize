@@ -28,7 +28,7 @@ __all__ = ["Bundle", "Exported", "Imported", "Listing", "Runs"]
 #: What `Runs.trace` returns, named here since `list` is a method where it is said.
 type _Sessions = list[dict[str, Any]]
 
-#: What a backup made by hand is written down as made for (Section 11.3 of concepts.md).
+#: What a backup made by hand is written down as made for (Section 8 of daemon/daemon.md).
 _BY_HAND: Final = "manual"
 
 #: How often an epic is read again while its backups are waited for.
@@ -169,7 +169,7 @@ class Runs(Family):
         return list(self._call("runs.trace", name=name)["sessions"])
 
     def timeline(self, name: str) -> dict[str, Any]:
-        """An epic's Exomyth timeline, as Section 10.6 of concepts.md defines the document.
+        """An epic's Exomyth timeline, as Section 12.21 of sdk/sdk.md defines the document.
 
         Laid out afresh on every call while the epic is going.
 

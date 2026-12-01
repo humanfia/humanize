@@ -79,7 +79,7 @@ async def test_with_no_agent_installed_a_line_is_answered_with_why_it_cannot_run
 
 async def test_a_command_that_is_not_one_is_said_so(workspace: Path) -> None:
     async with Humanize().run_test(size=SIZE) as pilot:
-        # Past the chat's first turn: before it, such a line is said as text (8.9.13 of [CONCEPTS]).
+        # Past the chat's first turn: before it, such a line is said as text (11.16 of [TUI]).
         await opened(pilot)
         await typed(pilot, "hello")
         await shows(pilot, "heard hello", "◉ Done")

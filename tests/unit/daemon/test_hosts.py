@@ -218,7 +218,7 @@ def test_an_epic_scoped_ai_chan_is_let_go_once_another_epic_starts() -> None:
 def test_a_folderless_workspace_is_removed_once_nothing_is_left_of_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Section 7.7.8 of [FILES].
+    # Section 7.7.8 of [DAEMON-FILES].
     import hmz.runtime.epic
     from hmz.daemon import where
 

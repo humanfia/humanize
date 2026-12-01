@@ -313,7 +313,7 @@ class TurnRequest:
       output_schema: The model the answer must be an instance of, or None for text.
       limits: What the turn may spend.
       native: Whether the prompt is a line a person typed in a chat, read as the harness's
-        own prompt reads it (Section 8.9 of [CONCEPTS]); a flow's prompts never are.
+        own prompt reads it (Section 17.10 of [DAEMON-AGENTS]); a flow's prompts never are.
     """
 
     prompt: str

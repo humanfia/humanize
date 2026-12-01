@@ -700,7 +700,7 @@ class Run:
         return Epics(client).of(sub)
 
     def _follows(self) -> None:
-        """Attaches again where the session ends before the `ended` record (Section 3.6)."""
+        """Attaches again where the session ends before the `ended` record (3.6 of [RPC])."""
         while not self._ended.wait(_LOOKING):
             with self._lock:
                 client = self._client

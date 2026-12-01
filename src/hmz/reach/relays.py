@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 
 
 def join(url: str, daemon: str, timeout: float = OPENING) -> WebSocketPipe:
-    """Joins the daemon registered at a relay under an id, natively (Section 5.5).
+    """Joins the daemon registered at a relay under an id, natively (Section 5 of [RELAY]).
 
     Args:
       url: The relay's WebSocket URL.
@@ -76,8 +76,8 @@ class RelayListener:
     """A daemon's registration at a relay, and the clients that join it there natively.
 
     Registered as long as it is open: a control connection that drops, or a relay that cannot
-    be reached, is tried again as Section 3.6.4 says, after 1 second and doubling to 60, and
-    never stops the daemon serving anything else. A WebRTC join, and every signal, is
+    be reached, is tried again as Section 3.6.5 of [RPC] says, after 1 second and doubling to 60,
+    and never stops the daemon serving anything else. A WebRTC join, and every signal, is
     `hmz.rtc`'s, and is let pass.
     """
 
@@ -91,7 +91,7 @@ class RelayListener:
           daemon: This daemon's id.
           prove: What answers the relay's challenge with its nonce: the daemon's device
             certificate in base64 of its DER, and the base64url of its 64-byte signature over
-            `hmz-relay/1`, a line feed and the nonce (Section 5.4.2).
+            `hmz-relay/1`, a line feed and the nonce (Section 4.1 of [RELAY]).
         """
         self.url = url
         self._daemon = daemon
@@ -176,7 +176,7 @@ class RelayListener:
             log.warning("%s", why)
 
     def _registers(self, control: ClientConnection) -> None:
-        """Registers this daemon's id over a control connection (Section 5.4).
+        """Registers this daemon's id over a control connection (Section 4 of [RELAY]).
 
         Raises:
           ConnectionError: Saying why the relay would not have it.

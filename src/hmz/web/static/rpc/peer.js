@@ -7,7 +7,10 @@ import { encode, Frames, FrameError } from './frames.js'
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
-/** What a frame that is JSON but no JSON-RPC 2.0 message is refused with (Section 6.4.1). */
+/**
+ * What a frame that is JSON but no JSON-RPC 2.0 message is refused with (Section 5.4.1 of
+ * protocol/daemon/rpc.md).
+ */
 const NOT_REQUEST = 'That is not a JSON-RPC 2.0 request.'
 
 /** The error codes a daemon answers with. */
@@ -165,7 +168,10 @@ export class Peer {
     if (this.#frames.broken !== null) this.close(this.#frames.broken)
   }
 
-  /** Takes one message (Section 6.4.1 and 6.4.3): a call, a notification or a response. */
+  /**
+   * Takes one message (Sections 5.4.1 and 5.4.3 of protocol/daemon/rpc.md): a call, a notification
+   * or a response.
+   */
   #take(message) {
     if (Array.isArray(message)) return this.#refuse(null, 'Send one request a frame.')
     if (message === null || typeof message !== 'object' || message.jsonrpc !== '2.0') return this.#refuse(null, NOT_REQUEST)
@@ -180,7 +186,8 @@ export class Peer {
       }
       const id = message.id
       if (typeof id !== 'string' && !Number.isInteger(id)) return this.#refuse(null, NOT_REQUEST)
-      // A refusal with the id of a call still unanswered would answer it (Section 6.4.3).
+      // A refusal with the id of a call still unanswered would answer it (Section 5.4.3 of
+      // protocol/daemon/rpc.md).
       if (this.#answering.has(id)) return this.#refuse(null, 'That id is in use by another call.')
       if (!formed) return this.#refuse(id, NOT_REQUEST)
       return this.#answer(id, message.method, params)
@@ -194,7 +201,10 @@ export class Peer {
     else pending.resolve(message.result)
   }
 
-  /** Refuses a frame -32600 (Section 6.4.1). @param {string | number | null} id @param {string} why */
+  /**
+   * Refuses a frame -32600 (Section 5.4.1 of protocol/daemon/rpc.md).
+   * @param {string | number | null} id @param {string} why
+   */
   #refuse(id, why) {
     this.#write({ jsonrpc: '2.0', id, error: { code: ERRORS.INVALID_REQUEST, message: why } })
   }

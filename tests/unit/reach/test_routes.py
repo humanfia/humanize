@@ -80,7 +80,7 @@ def test_a_route_is_read_into_its_parts_and_written_back_as_it_was(
         "relay:",
         "webrtc:tcp://relay:1",
         "unix:/%ff",
-        # Section 3.3.4: a port from 1 to 65535, and a host that is not empty.
+        # Section 3.3.4 of [RPC]: a port from 1 to 65535, and a host that is not empty.
         "tcp://box:",
         "tcp://box:0",
         "tcp://box:65536",

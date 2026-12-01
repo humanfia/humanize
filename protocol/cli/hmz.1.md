@@ -35,25 +35,25 @@ command writes to its standard output and standard error, the rules for colour a
 output, and every exit status. The following are out of scope of these pages and are stated where
 cited:
 
-- What the terminal interface does once it is open ([TUI]).
-- What the web interface serves (Section 3 of [WEB], Section 4 of [WEB]).
-- The sockets, ports and outbound connections of hmz ([NETWORK]), and the processes it starts, the
-  daemon of this machine among them ([PROCESSES]).
+- What the terminal interface does once it is open, and what the server `hmz web` runs serves,
+  which the documents of those components state.
+- The sockets, ports and outbound connections of hmz ([RPC]), and the processes it starts, the
+  daemon of this machine among them ([CLI-RUNTIME]).
 - What a flow is and how its params are validated ([FLOWS]).
-- Which harnesses exist, their effort ladders and their accounts (Section 4 of [CONCEPTS], Section 5 of
-  [CONCEPTS]).
-- Envs, runtimes and fallback between runtimes (Section 7 of [CONCEPTS]).
-- Where a harness runs (Section 6 of [CONCEPTS]).
-- The record an epic leaves on disk (Section 6 of [FILES]).
-- Budgets, resuming and stopping an epic as features (Section 3 of [CONCEPTS]).
-- Backups as a feature (Section 11 of [CONCEPTS]) and updates as a feature (Section 13 of [CONCEPTS]).
-- The settings file ([SETTINGS]) and the environment variables hmz reads (Section 3 of
-  [ENVIRONMENT]).
+- Which harnesses exist, their effort ladders and their accounts (Section 4 of [CONCEPTS], Section 16 of
+  [DAEMON-AGENTS]).
+- Envs, runtimes and fallback between runtimes (Section 7 of [DAEMON]).
+- Where a harness runs (Section 6 of [DAEMON]).
+- The record an epic leaves on disk (Section 6 of [DAEMON-FILES]).
+- Budgets, resuming and stopping an epic as features (Section 5 of [DAEMON]).
+- Backups as a feature (Section 8 of [DAEMON]) and updates as a feature (Section 10 of [DAEMON]).
+- The settings file ([DAEMON-SETTINGS]) and the environment variables hmz reads (Section 3 of
+  [DAEMON-ENVIRONMENT]).
 
 **3.1.2** The key words "MUST", "MUST NOT" and "MAY" in the pages of protocol/cli/ are to be
 interpreted as described in BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all
 capitals, as shown here. The conventions for numbering and citation, and every term of the shared
-glossary, are those of Section 2 of [CONCEPTS].
+glossary, are those of Section 3 of the README.
 
 **3.1.3** Every page of protocol/cli/ states one program or command: `hmz.1.md`, tagged [HMZ],
 states `hmz` itself, and `hmz-<command>.1.md`, tagged `[HMZ-<COMMAND>]` with `<command>` in upper
@@ -76,7 +76,7 @@ summary exactly as `hmz --help` writes it (Section 3.4.3).
 clauses for its grammar; a grammar given in ABNF follows RFC 5234 [RFC5234].
 
 **3.1.8** DESCRIPTION is divided into subsections `### 3.N. <topic>`, each holding clauses numbered
-`**3.N.K**` under Section 2.2 of [CONCEPTS].
+`**3.N.K**` under Section 3.2 of the README.
 
 **3.1.9** OPTIONS holds one subsection per option, or per pair of a short and a long spelling of
 one option, headed `### 4.N.` followed by the short spelling, the long spelling and the placeholder
@@ -90,10 +90,10 @@ parser accepts, `-h` and `--help` among them, and for no other.
 with, followed by clauses.
 
 **3.1.11** ENVIRONMENT holds a table `| Variable | Effect |` of the variables the command reads,
-each citing its clause of [ENVIRONMENT], or `None.`
+each citing its clause of [CLI-RUNTIME], or `None.`
 
 **3.1.12** FILES holds a table `| Path | Read or written | Clause |` of the files the command reads
-or writes, each citing [FILES], or `None.`
+or writes, each citing [DAEMON-FILES], or `None.`
 
 **3.1.13** STANDARD STREAMS states what the command writes to standard output and standard error,
 each exact text in a code span, and the document of `--json` as tables of its fields.
@@ -104,6 +104,11 @@ each exact text in a code span, and the document of `--json` as tables of its fi
 
 **3.1.16** REFERENCES lists the normative references of the page, each document of the protocol by
 its path relative to protocol/cli/.
+
+**3.1.17** Beside the pages, protocol/cli/ holds `runtime.md`, tagged [CLI-RUNTIME], which states
+the environment variables, settings, files, connections and programs of `hmz` as it runs a command,
+and `texts.md`, tagged [CLI-TEXTS], which states the catalog of every text `hmz` writes; neither is
+a page, and Section 3.1.3 to Section 3.1.16 do not hold of them.
 
 ### 3.2. Terminology
 
@@ -268,7 +273,7 @@ absent.
 standard output and nothing else to it, and MUST write nothing to standard error. Where it did what
 it was asked the document MUST hold the fields its help states. Otherwise the document MUST be
 `{"error": {"code": <code>, "message": <message>}}`, `code` being the error's code where a daemon
-answered one ([NETWORK]), `503` where the daemon cannot be reached, `504` where it did not answer in
+answered one ([RPC]), `503` where the daemon cannot be reached, `504` where it did not answer in
 time, `400` for a usage error (Section 3.9.9), and `0` where the command itself refused.
 
 **3.9.7** Without `--json`, a declared command that did not do what it was asked MUST write
@@ -291,10 +296,10 @@ that is not what its option takes, options that cannot be given together -- MUST
 error before it writes anything to a daemon; under `--json` it MUST instead write the document of
 Section 3.9.6 with `code` `400`, and nothing to standard error.
 
-**3.9.10** Every text a declared command writes that is not data MUST be a text the web interface
-writes ([WEB]) wherever that interface has a text saying the same thing, word for word in its
-English, and MUST otherwise be a text kept with hmz for that purpose; a declared command MUST NOT
-compose such a text where it is written.
+**3.9.10** Every text a declared command writes that is not data MUST be a text of the catalog of
+[CLI-TEXTS], which holds every text any interface of hmz shows: the text that says the same thing
+wherever the catalog has one, word for word in its English, and otherwise a text the catalog holds
+for that purpose; a declared command MUST NOT compose such a text where it is written.
 
 **3.9.11** A declared command that removes or discards something that cannot be brought back MUST
 ask first, and MUST take `-y`/`--yes`: with it, it MUST NOT ask and MUST go on as though answered
@@ -322,11 +327,11 @@ exit as that page states.
 
 ### 3.10. Opening the terminal interface
 
-**3.10.1** `hmz` with an empty command line MUST open the terminal interface ([TUI]) in the calling
+**3.10.1** `hmz` with an empty command line MUST open the terminal interface in the calling
 process on the current directory as its workspace, and MUST NOT start an epic.
 
 **3.10.2** `hmz` MUST open the terminal interface on this machine's daemon, reached over its socket
-([NETWORK]), starting the daemon where none runs ([PROCESSES]). Where standard error is a terminal
+([RPC]), starting the daemon where none runs ([CLI-RUNTIME]). Where standard error is a terminal
 and escapes are allowed (Section 3.6), `hmz` MUST draw a spinner on standard error while it reaches
 or starts the daemon, and MUST take it down before the interface starts.
 
@@ -386,7 +391,7 @@ protocol/cli/ state.
   listeners ([HMZ-DAEMON]).
 - **Programs hmz runs.** `hmz update` runs `uv`, `pipx` or pip as found on `PATH` or in the running
   interpreter, and asks PyPI, or the source `HUMANIZE_RELEASES` names, for the newest release
-  ([HMZ-UPDATE]). A daemon with an `easytier:` listener can download EasyTier ([NETWORK]).
+  ([HMZ-UPDATE]). A daemon with an `easytier:` listener can download EasyTier ([RPC]).
   `hmz web` opens a browser unless `--no-open` is given ([HMZ-WEB]).
 
 ## 4. OPTIONS
@@ -417,10 +422,10 @@ command exits with, as Section 3.8 and that command's page state.
 
 | Variable | Effect |
 | --- | --- |
-| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.6.1 of [ENVIRONMENT]) |
-| `TMUX`, `TERM_PROGRAM`, `LC_TERMINAL`, `TEXTUAL_DISABLE_KITTY_KEY` | the keyboard protocol of the terminal interface (Section 3.6.3 of [ENVIRONMENT], Section 4.2 of [ENVIRONMENT]) |
+| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.5.1 of [CLI-RUNTIME]) |
+| `TMUX`, `TERM_PROGRAM`, `LC_TERMINAL`, `TEXTUAL_DISABLE_KITTY_KEY` | the keyboard protocol of the terminal interface (Section 3.5.2 of [CLI-RUNTIME], Section 3.7 of [CLI-RUNTIME]) |
 
-**6.1** The commands MUST read the environment variables Section 3 of [ENVIRONMENT] lists, with the
+**6.1** The commands MUST read the environment variables Section 3 of [DAEMON-ENVIRONMENT] lists, with the
 meanings given there.
 
 ## 7. FILES
@@ -472,18 +477,26 @@ hmz --help
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[RFC5234]** Crocker, D., Ed., and P. Overell, "Augmented BNF for Syntax Specifications: ABNF",
   STD 68, RFC 5234, January 2008, <https://www.rfc-editor.org/info/rfc5234>.
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../concepts.md`](../concepts.md).
-- **[TUI]** "The Humanize Protocol: Terminal Interface", [`../tui/tui.md`](../tui/tui.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`../web/web.md`](../web/web.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
+- **[CLI-TEXTS]** "The Humanize Protocol: Command-Line Texts", [`texts.md`](texts.md).
 - **[FLOWS]** "The Humanize Protocol: The Flow API", [`../sdk/flows.md`](../sdk/flows.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`../runtime/settings.md`](../runtime/settings.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment",
-  [`../runtime/environment.md`](../runtime/environment.md).
-- **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`../runtime/network.md`](../runtime/network.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes",
-  [`../runtime/processes.md`](../runtime/processes.md).
 - **[HMZ-HELP]** "The Humanize Protocol: the command `hmz help`", [`hmz-help.1.md`](hmz-help.1.md).
 - **[HMZ-EXEC]**, **[HMZ-WEB]**, **[HMZ-DAEMON]**, **[HMZ-RELAY]**, **[HMZ-UPDATE]**,
   **[HMZ-CHAT]**, **[HMZ-DAEMONS]**, **[HMZ-DEVICES]**, **[HMZ-ENV]**, **[HMZ-RUNTIMES]**: the pages
   of those commands, listed in Section 10.
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[DAEMON]** "The Humanize Protocol: Daemon", [`../daemon/daemon.md`](../daemon/daemon.md).
+- **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).
+- **[DAEMON-ENVIRONMENT]** "The Humanize Protocol: Daemon Environment", [`../daemon/environment.md`](../daemon/environment.md).
+- **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).
+- **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).
+- **[HMZ-CHAT]** "hmz-chat(1)", [`hmz-chat.1.md`](hmz-chat.1.md).
+- **[HMZ-DAEMON]** "hmz-daemon(1)", [`hmz-daemon.1.md`](hmz-daemon.1.md).
+- **[HMZ-DAEMONS]** "hmz-daemons(1)", [`hmz-daemons.1.md`](hmz-daemons.1.md).
+- **[HMZ-DEVICES]** "hmz-devices(1)", [`hmz-devices.1.md`](hmz-devices.1.md).
+- **[HMZ-ENV]** "hmz-env(1)", [`hmz-env.1.md`](hmz-env.1.md).
+- **[HMZ-RELAY]** "hmz-relay(1)", [`hmz-relay.1.md`](hmz-relay.1.md).
+- **[HMZ-RUNTIMES]** "hmz-runtimes(1)", [`hmz-runtimes.1.md`](hmz-runtimes.1.md).
+- **[HMZ-UPDATE]** "hmz-update(1)", [`hmz-update.1.md`](hmz-update.1.md).
+- **[HMZ-WEB]** "hmz-web(1)", [`hmz-web.1.md`](hmz-web.1.md).
+- **[RPC]** "The Humanize Protocol: Daemon RPC", [`../daemon/rpc.md`](../daemon/rpc.md).

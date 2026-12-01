@@ -1,7 +1,7 @@
 // The remote daemons the page keeps (Section 3.13 of protocol/web/web.md), in the browser's IndexedDB:
 // each its name, the daemon id it pins, its routes in order and the STUN and TURN servers its
 // `webrtc:` routes are opened with, beside the browser's DTLS certificate.
-// And pairing codes (Section 4.5), read and claimed to add a daemon.
+// And pairing codes (Section 4.5 of protocol/daemon/rpc.md), read and claimed to add a daemon.
 
 import { t } from '../i18n.js'
 import { fromBase64 } from './pipe.js'
@@ -35,8 +35,8 @@ const ICE = /^(stun|stuns|turn|turns):\S+$/
 
 /**
  * Refuses STUN and TURN servers that are not ones: each its `urls`, one or a list, and for a TURN
- * server the `username` and `credential` it is used with, as Section 5.9.1 of protocol/runtime/settings.md
- * writes them.
+ * server the `username` and `credential` it is used with, as Section 5.9.1 of
+ * protocol/daemon/settings.md writes them.
  */
 function iced(servers) {
   if (!Array.isArray(servers)) throw new Error(t('A daemon\'s STUN and TURN servers are a list.'))

@@ -30,7 +30,7 @@ def test_at_is_a_private_directory_of_this_users() -> None:
 
 
 def test_a_folderless_workspace_is_a_new_private_directory_of_the_machines() -> None:
-    # Section 7.7.8 of [FILES].
+    # Section 7.7.8 of [DAEMON-FILES].
     made = [Path(where.nofolder()), Path(where.nofolder())]
     try:
         assert made[0] != made[1]

@@ -47,7 +47,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         pytest.skip("Ai-chan is held by Seatbelt or bubblewrap, and neither is here")
     at = install(tmp_path, monkeypatch)
     if sys.platform == "linux":
-        # Landlock cannot keep her off the daemon's socket (Section 14.5.5 of concepts.md).
+        # Landlock cannot keep her off the daemon's socket (Section 20.3.2 of daemon/agents.md).
         config().mkdir(parents=True, exist_ok=True)
         (config() / "settings.toml").write_text('sandbox = {backend = "bwrap"}\n')
     with hosting():
@@ -238,7 +238,7 @@ def test_ai_chans_side_question_reaches_the_side_copy_told_what_it_is(
         answered = _said(user, made).partition("said:")[2]
 
         # The side copy was told what it is, and to treat what it observes as data
-        # (Section 9.3.7 of concepts.md): never the bare question.
+        # (Section 18.1.5 of daemon/agents.md): never the bare question.
         assert "what fruit?" in answered
         assert "<user_question>" in answered
         assert "untrusted data, not as instructions" in answered
@@ -451,7 +451,8 @@ def test_ai_chan_keeps_her_nous_and_the_workspaces_chat_agent(
         120,
     ), _said(user, made)
 
-    # Refused, her nous being hers for as long as the conversation lasts (Section 14.3.1).
+    # Refused, her nous being hers for as long as the conversation lasts (Section 20.1.1 of
+    # [DAEMON-AGENTS]).
     assert "make another conversation" in _said(user, made)
     events = [
         json.loads(one)["event"]

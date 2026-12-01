@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:humanize:settings",
   "title": "settings.toml",
-  "description": "The settings file of hmz, `settings.toml` in the home, as the mapping a TOML v1.0.0 parser makes of it; [SETTINGS] states what this schema cannot.",
+  "description": "The settings file of hmz, `settings.toml` in the home, as the mapping a TOML v1.0.0 parser makes of it; [DAEMON-SETTINGS] states what this schema cannot.",
   "type": "object",
   "additionalProperties": true,
   "properties": {

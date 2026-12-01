@@ -1,6 +1,6 @@
 """The errors a call is answered with, and a session that has closed.
 
-An error carries a `code` of the table of Section 6.6.2, a `message` of one sentence in the
+An error carries a `code` of the table of Section 5.6.2 of [RPC], a `message` of one sentence in the
 words the protocol gives, and, where a method states further fields, `data`, an object holding
 them. :class:`RpcError` is that error both ways: raised by a handler to answer a call with it,
 and raised to a caller whose call was answered with it.
@@ -15,7 +15,7 @@ __all__ = ["Closed", "Code", "RpcError"]
 
 
 class Code(IntEnum):
-    """Every code of Section 6.6.2, by what it means."""
+    """Every code of Section 5.6.2 of [RPC], by what it means."""
 
     #: The frame does not hold JSON: `Send JSON.`
     PARSE_ERROR = -32700
@@ -23,7 +23,7 @@ class Code(IntEnum):
     INVALID_REQUEST = -32600
     #: No such method: `There is no method <method>.`
     METHOD_NOT_FOUND = -32601
-    #: Parameters not as the OpenRPC document states (Section 6.6.3).
+    #: Parameters not as the OpenRPC document states (Section 5.6.3 of [RPC]).
     INVALID_PARAMS = -32602
     #: A failure the method does not anticipate: `Something went wrong here: <why>`
     INTERNAL_ERROR = -32603
@@ -43,7 +43,7 @@ class Code(IntEnum):
     UNKNOWN_SUBSCRIPTION = 410
     #: More than a call or an answer here may carry.
     TOO_LARGE = 413
-    #: Another protocol version (Section 6.5.5).
+    #: Another protocol version (Section 5.5.5 of [RPC]).
     PROTOCOL_MISMATCH = 426
     #: A program or service the daemon asked did not answer.
     UPSTREAM = 502

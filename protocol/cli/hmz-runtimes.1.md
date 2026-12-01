@@ -30,7 +30,7 @@ hmz runtimes import [<host>]... [--update]
 summary `list, write, check and remove the runtimes environments are put on`.
 
 **3.1.2** `<backend>` MUST name the backend of a runtime and `<name>` the name the runtime is written
-under (Section 9 of [SETTINGS]); a runtime is named by both.
+under (Section 9 of [DAEMON-SETTINGS]); a runtime is named by both.
 
 ### 3.2. `hmz runtimes list` and `hmz runtimes show`
 
@@ -417,4 +417,4 @@ hmz runtimes import gpu-box --update
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](../runtime/settings.md).
+- **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).

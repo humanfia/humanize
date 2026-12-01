@@ -24,7 +24,7 @@ KINDS = frozenset(
 )
 
 #: The kinds whose carrier is trusted: reaching the far end of one already took the operating
-#: system, `ssh` or WSL admitting the client as the daemon's user (Section 3.5.1).
+#: system, `ssh` or WSL admitting the client as the daemon's user (Section 3.5.1 of [RPC]).
 TRUSTED = frozenset({"unix", "local", "ssh", "wsl"})
 
 # The pieces of RFC 3986 the grammar is made of.
@@ -108,8 +108,8 @@ class Route:
           It.
 
         Raises:
-          ValueError: `<route> is not a route.`, for text the grammar of Section 3.3 does not
-            match, a port not from 1 to 65535 or an empty host (Section 3.3.4), or a
+          ValueError: `<route> is not a route.`, for text the grammar of Section 3.3 of [RPC] does
+            not match, a port not from 1 to 65535 or an empty host (Section 3.3.4 of [RPC]), or a
             `stdio:ssh` parameter that is no ssh option once decoded.
         """
         try:

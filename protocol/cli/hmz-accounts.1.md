@@ -29,8 +29,8 @@ hmz accounts copy <cli> <name> <into>
 ### 3.1. The group
 
 **3.1.1** `hmz accounts` MUST be a group of declared commands (Section 3.9.2 of [HMZ]) with the
-summary `list, add and remove the accounts agents run as`. An account is that of Section 5 of
-[CONCEPTS].
+summary `list, add and remove the accounts agents run as`. An account is that of Section 16 of
+[DAEMON-AGENTS].
 
 **3.1.2** A command of this page that finds, after its line was parsed, that the line cannot be read
 MUST end as the usage error that Section 3.9.9 of [HMZ] states, and MUST NOT have written anything
@@ -69,6 +69,11 @@ empty MUST be usage errors (3.1.2), and what is written of the first MUST NOT re
 **3.4.3** `hmz accounts remove <cli> <name>` MUST remove the account.
 
 **3.4.4** `hmz accounts copy <cli> <name> <into>` MUST copy the account into the harness `<into>`.
+
+**3.4.5** A command of `hmz accounts` MUST NOT run any program: a way whose `terminal` is true (Section
+8.2) is one that runs the harness's own login command on the user's terminal, with the account's
+credential files in place of the harness's own (Section 3.4.5 of [HMZ-ACCOUNTS]), and no command
+of `hmz accounts` runs that command.
 
 ### 3.5. `hmz accounts models`
 
@@ -404,4 +409,4 @@ hmz accounts copy claude work pi
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
 - **[HMZ-NOUS]** "The Humanize Protocol: the command `hmz nous`", [`hmz-nous.1.md`](hmz-nous.1.md).
-- **[CONCEPTS]** "The Humanize Protocol: Core", [`../concepts.md`](../concepts.md).
+- **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).

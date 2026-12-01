@@ -1,6 +1,6 @@
 """The scoped link of an Ai-chan conversation under a machine directory too long for an address.
 
-The daemon listens on `<mdir>/ai-<hex>.sock` (Section 7.6.9 of [FILES]) and her host connects
+The daemon listens on `<mdir>/ai-<hex>.sock` (Section 7.6.9 of [DAEMON-FILES]) and her host connects
 to the path `HUMANIZE_AICHAN_LINK` names, wherever the temporary directory is: one nested deep
 enough that the socket's whole path is longer than a Unix socket address holds is still one the
 link is made and reached under.

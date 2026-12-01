@@ -1,4 +1,4 @@
-"""The private daemon a program runs an epic of driver objects through (Section 4.19).
+"""The private daemon a program runs an epic of driver objects through (6.4 of [SDK-RUNTIME]).
 
 Driver objects are the program's own -- a scripted agent, a dictionary filesystem -- and no
 daemon of this machine can be handed one. So the SDK starts a daemon of the program's own, in

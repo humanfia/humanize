@@ -1,10 +1,10 @@
 """What a session's frames are carried over: a byte pipe, shaped like a connected socket.
 
 A carrier is an ordered, reliable stream of bytes in each direction
-which either side may close, and the mutual TLS of Section 4.4 over an untrusted one is another
-such stream. Frames go over whichever is the top of the two (Section 3.5.3), so both are a
-:class:`Pipe`: each carrier of `hmz.reach`, the TLS session of `hmz.trust`, and a WebRTC data
-channel of `hmz.rtc` implement these three methods, and a :class:`hmz.rpc.Peer` runs over any
+which either side may close, and the mutual TLS of Section 4.4 of [RPC] over an untrusted one is
+another such stream. Frames go over whichever is the top of the two (Section 3.5.3 of [RPC]), so
+both are a :class:`Pipe`: each carrier of `hmz.reach`, the TLS session of `hmz.trust`, and a WebRTC
+data channel of `hmz.rtc` implement these three methods, and a :class:`hmz.rpc.Peer` runs over any
 of them. This is the one definition of it; the others import it from here.
 
 The three are a connected socket's own, so a stream socket is a pipe as it is -- but for

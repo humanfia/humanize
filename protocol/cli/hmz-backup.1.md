@@ -27,14 +27,14 @@ of declared commands MUST hold of each of `run`, `list` and `pull`.
 the name of an epic or a chat alone.
 
 **2.4** `<target>` MUST be the name of a backup target of the settings file (Section 10 of
-[SETTINGS]), as `hmz backup list` prints it.
+[DAEMON-SETTINGS]), as `hmz backup list` prints it.
 
 ## 3. DESCRIPTION
 
 ### 3.1. Backing an epic up
 
 **3.1.1** `hmz backup run <epic>` MUST have the daemon back `<epic>` up to each `--to`, where any
-is given, the daemon choosing the targets as Section 11.3.4.1 of [CONCEPTS] states.
+is given, the daemon choosing the targets as Section 3.1.8 of [HMZ-BACKUP] states.
 
 **3.1.2** Without `--no-wait`, `hmz backup run` MUST then wait until the epic holds, for every
 target it was queued for, a record of this backup, for at most `--timeout` seconds. A `--timeout`
@@ -59,10 +59,22 @@ MUST NOT stop the backup.
 
 **3.1.7** Interrupting `hmz backup run` MUST NOT stop the backup.
 
+**3.1.8** The targets of `hmz backup run <epic>` MUST be the targets `--to` names, else, where no
+`--to` is given, the targets the epic was started with, else the default targets (`backup.defaults`,
+Section 10 of [DAEMON-SETTINGS]).
+
+**3.1.9** A `--to` naming a target the settings do not hold, and an epic with no target to go to
+under Section 3.1.8, MUST be refused by the daemon, and `hmz backup run` MUST then end as a declared
+command the daemon refused (Section 3.9.8 of [HMZ]), with nothing backed up.
+
+**3.1.10** While a command of `hmz backup` waits on a target -- backing up to it, listing it or
+downloading from it -- it MUST write nothing; what it states it MUST write once the daemon has
+answered, as a declared command does (Section 3.9 of [HMZ]).
+
 ### 3.2. Listing
 
 **3.2.1** `hmz backup list` without `--target` MUST write one line per backup target of the
-settings (Section 10 of [SETTINGS]), in their order: its name, its URL, its branch, its policies
+settings (Section 10 of [DAEMON-SETTINGS]), in their order: its name, its URL, its branch, its policies
 joined by `,`, and `default` where `backup.defaults` names it, in columns.
 
 **3.2.2** Where there is no target, `hmz backup list` without `--target` and without `--json` MUST
@@ -201,7 +213,7 @@ commands, and with no status the table does not list.
 
 | Variable | Effect |
 | --- | --- |
-| `NO_COLOR`, `FORCE_COLOR`, `TERM` | Whether escapes are written (Section 3.6.1 of [ENVIRONMENT]) |
+| `NO_COLOR`, `FORCE_COLOR`, `TERM` | Whether escapes are written (Section 3.5.1 of [CLI-RUNTIME]) |
 
 ## 7. FILES
 
@@ -284,6 +296,5 @@ hmz backup pull 20261012T091500.123Z-1a2b3c --target lab --json
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
 - **[HMZ-RUNS]** "The Humanize Protocol: the command `hmz runs`", [`hmz-runs.1.md`](hmz-runs.1.md).
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../concepts.md`](../concepts.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`../runtime/settings.md`](../runtime/settings.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`../runtime/environment.md`](../runtime/environment.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
+- **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).

@@ -44,7 +44,7 @@ to the daemon.
 
 ### 3.2. `hmz settings get`
 
-**3.2.1** `hmz settings get` MUST read the settings ([SETTINGS]), of the workspace where `-w` is
+**3.2.1** `hmz settings get` MUST read the settings ([DAEMON-SETTINGS]), of the workspace where `-w` is
 given.
 
 **3.2.2** `hmz settings get <key>` MUST read the one setting `<key>`. A `<key>` that is none of the
@@ -57,7 +57,7 @@ names of Section 3.2.3 MUST be a usage error (3.1.3), and the settings MUST NOT 
 ### 3.3. `hmz settings set`
 
 **3.3.1** Each command of `hmz settings set` MUST set the one setting this section names for it
-([SETTINGS]).
+([DAEMON-SETTINGS]).
 
 **3.3.2** `details`, `reports` and `harness_sessions` MUST take `on` or `true` for `true` and `off`
 or `false` for `false`, and MUST set it as the setting of the same name.
@@ -65,7 +65,7 @@ or `false` for `false`, and MUST set it as the setting of the same name.
 **3.3.3** `chat <agent>` MUST set `chat` to `<agent>`, for the workspace of `-w`. `prefer` MUST
 take `native` or `flow` and set `prefer` to it.
 
-**3.3.4** `listen` MUST set `listen` to a list of its arguments, each a listener spec ([NETWORK]);
+**3.3.4** `listen` MUST set `listen` to a list of its arguments, each a listener spec ([CONCEPTS]);
 given one argument that begins with `[`, it MUST set it to that argument read as a JSON list; given
 the one argument `-`, the JSON list read from standard input; given none, an empty list. JSON read
 so that is not a list MUST be a usage error (3.1.3), here and in 3.3.5.
@@ -95,10 +95,16 @@ given none.
 
 **3.3.10** A value that is to be read as JSON and is not JSON MUST be a usage error (3.1.3).
 
+**3.3.11** A command of protocol/cli/ MUST NOT add or remove a harness under `clis`, and
+`hmz settings set` MUST NOT set `clis`. A command speaking the Agent Client Protocol that is added
+there (Section 14 of [DAEMON-AGENTS]) MUST be named on the command line of every command that
+takes a harness as a built-in harness is, by the name of the program it runs (Section 3.4 of
+[HMZ-EXEC]).
+
 ### 3.4. `hmz settings forget`
 
 **3.4.1** `hmz settings forget -w <path>` MUST forget the settings kept for that workspace (Section
-6 of [SETTINGS]).
+6 of [DAEMON-SETTINGS]).
 
 ## 4. OPTIONS
 
@@ -567,5 +573,7 @@ hmz settings forget -w ~/project
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`../runtime/network.md`](../runtime/network.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`../runtime/settings.md`](../runtime/settings.md).
+- **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`", [`hmz-exec.1.md`](hmz-exec.1.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).
+- **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).

@@ -195,9 +195,9 @@ dev = [
     # The web interface's page is driven in a real browser by `tests/system/web`: what it
     # draws and what it sends are only seen there.
     "playwright>=1.55",
-    # src/hmz/rpc/openrpc.json, the internal description of the daemon's methods, is held to
-    # the OpenRPC meta-schema, which is a JSON Schema; the meta-schema it refers to is
-    # registered with jsonschema's own reference resolver.
+    # src/hmz/rpc/openrpc.json, the daemon's methods as protocol/daemon/openrpc.json states
+    # them, is held to the OpenRPC meta-schema, which is a JSON Schema; the meta-schema it
+    # refers to is registered with jsonschema's own reference resolver.
     "jsonschema>=4.26",
     # stubtest holds the runtime of `hmz.flows` and `hmz.sdk` to the stubs under protocol/sdk/,
     # which are the protocol's statement of every public signature.

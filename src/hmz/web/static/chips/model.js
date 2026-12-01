@@ -300,9 +300,9 @@ export function modelChip(role, kept, changed = () => {}, { up = true, align = '
  * line as a new chat's picks them, and offers a new chat, where every part is picked. Its
  * harness and its account are said and not picked: a chat is carried on by the harness that had
  * it, as the account it ran as. Its model and its effort are picked, whether or not a host holds
- * the chat, from the models that account runs and the efforts the model takes (Section 8.3.18 of
- * protocol/concepts.md): one picked is said on the chip at once and asked of the daemon, and where
- * the daemon refuses it the chip says what the chat runs again, and why is told.
+ * the chat, from the models that account runs and the efforts the model takes (Section 17.4.1 of
+ * protocol/daemon/agents.md): one picked is said on the chip at once and asked of the daemon, and
+ * where the daemon refuses it the chip says what the chat runs again, and why is told.
  *
  * @param {object} made
  * @param {() => string} made.of The chat's agent now, as `-a` spells it, or '' where none is known.

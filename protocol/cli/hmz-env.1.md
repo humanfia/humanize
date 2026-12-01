@@ -60,7 +60,7 @@ this order; `hmz env git`, holding `status`, `diff`, `log`, `stage`, `unstage`, 
 under it.
 
 **3.1.2** Every command of `hmz env` MUST take `-w`/`--workspace <dir>`, `--slot <slot>` and
-`--chat <id>`, which name a host (Section 2.6.6 of [CONCEPTS]): the host of `--slot` in the workspace
+`--chat <id>`, which name a host (Section 2.8 of [SDK]): the host of `--slot` in the workspace
 `--workspace`, the working directory where `--workspace` is absent and the workspace's own host
 where `--slot` is absent; or, with `--chat`, the host that chat is going on, whatever `--workspace`
 and `--slot` say. `--workspace` MUST be read as Section 3.9.12 of [HMZ] states of `-w`.
@@ -1299,14 +1299,14 @@ command, with no other status but 5, which `hmz env exec` alone exits with (Sect
 
 | Variable | Effect |
 | --- | --- |
-| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.6.1 of [ENVIRONMENT]) |
+| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.5.1 of [CLI-RUNTIME]) |
 
 ## 7. FILES
 
 | Path | Read or written | Clause |
 | --- | --- | --- |
-| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 7.6.1 of [FILES] |
-| the file `--from` names, of `hmz env write` | read | none of [FILES]; Section 4 of this page |
+| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 6.1.1 of [CLI-RUNTIME] |
+| the file `--from` names, of `hmz env write` | read | none of [DAEMON-FILES]; Section 4 of this page |
 
 ## 8. STANDARD STREAMS
 
@@ -1505,8 +1505,6 @@ printf 'make test\nexit\n' | hmz env term open
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
-  [`../concepts.md`](../concepts.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment",
-  [`../runtime/environment.md`](../runtime/environment.md).
-- **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
+- **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).
+- **[SDK]** "The Humanize Protocol: Software Development Kit", [`../sdk/sdk.md`](../sdk/sdk.md).

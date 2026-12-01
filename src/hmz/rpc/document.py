@@ -1,7 +1,8 @@
 """The OpenRPC document every method of a session is listed in.
 
-`openrpc.json` beside this module is the internal description of the daemon's methods, not part
-of `protocol/`: what an install reads, and what the suite holds the daemon and its clients to.
+`openrpc.json` beside this module is `protocol/daemon/openrpc.json`, the daemon's methods as the
+protocol states them, packaged so that an install reads it; the suite holds the two to the same
+bytes, and the daemon and its clients to it.
 """
 
 from __future__ import annotations

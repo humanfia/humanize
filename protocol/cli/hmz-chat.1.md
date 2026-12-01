@@ -37,7 +37,7 @@ hmz chat harness adopt <harness> <session> [-w <dir>] [-a <agent>] [<common>]
 **2.1** `<common>` MUST stand for the options every declared command takes, `--json`,
 `--daemon <name>` and `--no-color`, and for `-h` and `--help` (Section 3.9.5 of [HMZ]).
 
-**2.2** `<chat>` MUST be a chat's id, which is the name of its directory (Section 8.2.12 of [CONCEPTS])
+**2.2** `<chat>` MUST be a chat's id, which is the name of its directory (Section 8.1.12 of [CONCEPTS])
 and what `hmz chat list` writes as its id; `hmz chat` MUST NOT name a chat an epic.
 
 **2.3** `<agent>` MUST be one agent written as the text of an `-a` item of `hmz exec` after
@@ -68,13 +68,13 @@ the chat on with nothing said.
 
 ### 3.2. A turn: `start` and `say`
 
-**3.2.1** `hmz chat start` MUST start a new chat (Section 8 of [CONCEPTS]) in the workspace, `<message>`
+**3.2.1** `hmz chat start` MUST start a new chat (Section 17 of [DAEMON-AGENTS]) in the workspace, `<message>`
 being its first message, with the agent `-a` names, the env `-e` names, the permission
 `--permission` names and the preference `--prefer` names, in a new worktree under `--worktree`, and
 remembering its setup for the workspace under `--remember`, each where it is given.
 
 **3.2.2** Without `-a`, `hmz chat start` MUST use the chat agent the workspace remembers (Section
-6.1.9 of [SETTINGS]), and MUST refuse where none is remembered, and with `--no-folder`, saying `No
+6.1.9 of [DAEMON-SETTINGS]), and MUST refuse where none is remembered, and with `--no-folder`, saying `No
 agent is remembered for this folder; name one with `-a`.` Without `--remember` it MUST NOT change
 the remembered setup of any workspace.
 
@@ -83,13 +83,13 @@ the remembered setup of any workspace.
 message is empty; a turn starts with something said.`
 
 **3.2.4** Unless `--detach` is given, `start` and `say` MUST then follow the chat as one more
-interface following its host (Section 2.6.2 of [CONCEPTS]) until the turn is done, the chat has ended or
+interface following its host (Section 2.2.4 of [CONCEPTS]) until the turn is done, the chat has ended or
 its host has gone. The turn is done once the line has been taken -- a turn opened or answered after
 it, or the chat asked for its next line -- and the chat is between turns. `say` MUST NOT take for
 the turn anything the chat said before the line was taken.
 
 **3.2.5** Once the turn is done, a command that started the chat's host -- `start`, and `say` to a
-chat no host held -- MUST end the chat there with an empty next message (Section 8.4.8 of [CONCEPTS])
+chat no host held -- MUST end the chat there with an empty next message (Section 17.5.4 of [DAEMON-AGENTS])
 and MUST wait, for at most 10 seconds, until no host holds the chat. `say` to a chat a host held
 already MUST leave that host as it is.
 
@@ -112,7 +112,7 @@ failing.
 that went -- they MUST exit with status 1 and MUST write what the harness said, else why the chat
 ended, else `The turn failed.`: as Section 3.9.7 of [HMZ] states of a refusal without `--json`, and
 with it as the document `{"error": {"code": 0, "message"}, "chat", "workspace", "slot"}` (Section
-8.4.9 of [CONCEPTS]).
+17.5.5 of [DAEMON-AGENTS]).
 
 **3.3.3** What the daemon refuses MUST be written and exit as Section 3.9.8 of [HMZ] states; where
 the session with the daemon ends while the turn is followed, or while they wait on the daemon, they
@@ -121,7 +121,7 @@ MUST exit with status 3 as Section 3.9.8 of [HMZ] states for a daemon that canno
 **3.3.4** `start` and `say` MUST NOT stop a turn: `hmz chat stop` does.
 
 **3.3.5** On `SIGINT`, `SIGTERM` or `SIGHUP`, `start` and `say` MUST leave the chat to its host
-(Section 8.8.6 of [CONCEPTS]), ending no host, and exit with status 128 plus the number of the signal:
+(Section 11.13 of [TUI]), ending no host, and exit with status 128 plus the number of the signal:
 129 for `SIGHUP`, 130 for `SIGINT` and 143 for `SIGTERM`; a signal ignored when the command started
 MUST stay ignored.
 
@@ -172,13 +172,13 @@ where no host holds it MUST carry the chat on in that env with nothing said; it 
 env the chat works in.
 
 **3.5.4** `hmz chat commands <chat>` MUST write one line per entry of the chat's catalogue (Section
-8.9 of [CONCEPTS]): its sigil and name, its `source` and its `about` with white space runs collapsed, in
+17.10 of [DAEMON-AGENTS]): its sigil and name, its `source` and its `about` with white space runs collapsed, in
 columns.
 
 ### 3.6. Harness sessions
 
-**3.6.1** `hmz chat harness list` MUST list the harness sessions of the workspace (Section 8.11 of
-[CONCEPTS]), last written first, at most `--limit` of them after skipping `--offset`, and MUST write one
+**3.6.1** `hmz chat harness list` MUST list the harness sessions of the workspace (Section 17.12 of
+[DAEMON-AGENTS]), last written first, at most `--limit` of them after skipping `--offset`, and MUST write one
 line per session: its harness, its id, when it was last written and its title, collapsed and cut as
 a chat's is, in columns.
 
@@ -744,13 +744,13 @@ and they alone MUST exit with status 129 or 143.
 
 | Variable | Effect |
 | --- | --- |
-| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.6.1 of [ENVIRONMENT]) |
+| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.5.1 of [CLI-RUNTIME]) |
 
 ## 7. FILES
 
 | Path | Read or written | Clause |
 | --- | --- | --- |
-| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 7.6.1 of [FILES] |
+| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 6.1.1 of [CLI-RUNTIME] |
 
 ## 8. STANDARD STREAMS
 
@@ -883,10 +883,8 @@ hmz chat harness adopt claude 7c1d0f5e
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
 - **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`", [`hmz-exec.1.md`](hmz-exec.1.md).
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
-  [`../concepts.md`](../concepts.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings",
-  [`../runtime/settings.md`](../runtime/settings.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment",
-  [`../runtime/environment.md`](../runtime/environment.md).
-- **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).
+- **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).
+- **[TUI]** "The Humanize Protocol: Terminal Interface", [`../tui/tui.md`](../tui/tui.md).

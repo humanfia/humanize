@@ -23,8 +23,9 @@ hmz relay serve [--listen <host>:<port>]
 
 ### 3.1. Serving
 
-**3.1.1** `hmz relay serve` MUST serve the relay (Section 3.7 of [NETWORK]) on plain WebSockets at
-the address `--listen` names, until it receives `SIGINT` or `SIGTERM`.
+**3.1.1** `hmz relay serve` MUST run, in its own process, the relay of hmz, which relays daemons and
+the devices that reach them, on plain WebSockets at the address `--listen` names, until it receives
+`SIGINT` or `SIGTERM`.
 
 **3.1.2** `hmz relay serve` MUST NOT read the settings file, the home or the identity of this
 machine, and MUST NOT start or reach a daemon.
@@ -92,7 +93,7 @@ hmz relay: listening on ws://0.0.0.0:8765
 ```
 
 > Informative: a relay on every IPv4 address of this machine; a TLS terminator in front of it
-> serves it as `wss:` (Section 3.7.2 of [NETWORK]).
+> serves it as `wss:`.
 
 ## 10. SEE ALSO
 
@@ -101,4 +102,3 @@ hmz relay: listening on ws://0.0.0.0:8765
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`../runtime/network.md`](../runtime/network.md).

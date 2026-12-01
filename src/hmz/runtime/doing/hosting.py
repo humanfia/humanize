@@ -16,11 +16,11 @@ ways and hands a frontend the same :class:`hmz.daemon.link.Link` either way.
 
 A workspace's flows are one host's, run one at a time; each chat is a host of its own beside it
 (its slot, `chat:<hex>`), so that a conversation never waits on a flow nor a flow on one. A chat
-is no flow (Section 8 of concepts.md): its host has a :class:`hmz.runtime.chatting.Chat` rather than
-a run, and is the person it is had with -- what it says is asked of every frontend as what to
-say next, and what is said to it (`chat` requests, which the daemon's `chat.*` carries) answers
-that. A chat's host that nobody reads, between turns, for :data:`FOLD` seconds folds the chat
-away: it ends as an empty next message ends it, keeping its conversation, and saying something
+is no flow (Section 17 of daemon/agents.md): its host has a :class:`hmz.runtime.chatting.Chat`
+rather than a run, and is the person it is had with -- what it says is asked of every frontend as
+what to say next, and what is said to it (`chat` requests, which the daemon's `chat.*` carries)
+answers that. A chat's host that nobody reads, between turns, for :data:`FOLD` seconds folds the
+chat away: it ends as an empty next message ends it, keeping its conversation, and saying something
 in it again carries it on in the same chat.
 
 What is held for them:
@@ -1519,7 +1519,7 @@ class Host:
         )
         try:
             # An Ai-chan conversation: a chat whose assistant plays her role, held to the
-            # reach it was made with (Section 14 of concepts.md).
+            # reach it was made with (Section 20 of daemon/agents.md).
             role = _her(said) if ai else None
             run = self._hmz.chat(
                 agent,
@@ -1573,7 +1573,7 @@ class Host:
         """A chat started, answered with its name once it has one, or how it ended without.
 
         A chat that is refused -- an agent it cannot open -- ends before its record is made,
-        and its start is refused with why (Section 8.3.7 of concepts.md).
+        and its start is refused with why (Section 17.1.4 of daemon/agents.md).
         """
         deadline = time.monotonic() + (_NAMING if run.names_epic else 0.0)
         with self._lock:
@@ -1778,7 +1778,7 @@ class Host:
         except ValueError as why:
             return _no(str(why), 400)
         with self._lock:
-            # What a message that carries it on is told against (Section 4.25.1.9).
+            # What a message that carries it on is told against (Section 21.1.9 of [METHODS]).
             current.started["agents"] = {"assistant": run.chat.spec.agent}
         return _ok()
 
@@ -1820,14 +1820,14 @@ class Host:
         return _ok(env=where)
 
     def _chat_stop(self, by: str, client: str, said: dict[str, Any]) -> dict[str, Any]:
-        """Stops the chat's open turn, leaving it between turns (Section 8.5.4 of concepts.md)."""
+        """Stops the chat's open turn, leaving it between turns (17.6.3 of [DAEMON-AGENTS])."""
         del by, client, said
         with self._lock:
             going = self._chatting()
         if isinstance(going, dict):
             return going
         if not going[1].interrupt():
-            # Her conversation's, as its own frontends word it (Section 4.22.5.3).
+            # Her conversation's, as its own frontends word it (Section 18.5.3 of [METHODS]).
             ai = self._slot.startswith("ai:")
             return _no(
                 "Ai-chan is not answering, so there is nothing to stop"
@@ -1889,8 +1889,8 @@ class Host:
     def _drives(self, current: _Run) -> None:
         """Runs one flow -- or has one chat -- to its end, and says how it ended.
 
-        A chat ends `stopped` however it is left, short of failing (Section 8.5.3 of
-        concepts.md): what it returns says which.
+        A chat ends `stopped` however it is left, short of failing (Section 17.6.1 of
+        daemon/agents.md): what it returns says which.
         """
         import asyncio
         import traceback
@@ -1985,8 +1985,8 @@ class Host:
         with self._lock:
             current = self._current
             if current is not None and current.run.kind == "chat":
-                # A chat's open turn alone: the chat goes on between turns (Section 8.5.4 of
-                # concepts.md), as `chat.stop` leaves it.
+                # A chat's open turn alone: the chat goes on between turns (Section 17.6.3 of
+                # daemon/agents.md), as `chat.stop` leaves it.
                 return self._chat_stop(frontend.name, frontend.client, {})
             if current is None:
                 if self._stopping is not None:
@@ -2981,7 +2981,7 @@ def assistant(agent: str) -> Runs:
       It, as settings keep an agent.
 
     Raises:
-      ValueError: Saying why, for one that is not an agent (Section 8.3.7 of concepts.md).
+      ValueError: Saying why, for one that is not an agent (Section 17.1.4 of daemon/agents.md).
     """
     from hmz.runtime.flowing.specs import parse_agents
     from hmz.runtime.kept import read_back
@@ -3101,7 +3101,7 @@ def chat_checked(hmz: Hmz, said: Mapping[str, Any]) -> dict[str, Any]:
         from hmz.runtime.flowing.specs import parse_agents
 
         (named,) = parse_agents([f"assistant={agent}"])
-        # A nous by name is no agent a setting keeps (Section 3.4.1.6 of concepts.md): hers is
+        # A nous by name is no agent a setting keeps (Section 5.8.5 of daemon/daemon.md): hers is
         # not kept, and a chat's is kept as the concrete nous it starts at.
         runs = None if ai else assistant(nous.entry(agent) if named.nous else agent)
     except ValueError as why:

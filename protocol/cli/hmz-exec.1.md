@@ -30,7 +30,7 @@ hmz exec -h
 
 **3.1.1** `hmz exec` MUST run the flow `<ref>` names, in the current directory as its workspace, to
 its return, as one new epic, with no interface: it MUST start the epic in the daemon of this
-machine, starting that daemon where none runs ([PROCESSES]), with every role away, and follow the
+machine, starting that daemon where none runs ([CLI-RUNTIME]), with every role away, and follow the
 epic until it has ended.
 
 **3.1.2** Where the daemon cannot be reached or started, `hmz exec` MUST write `hmz: the daemon
@@ -82,7 +82,7 @@ where it begins with `.`, `/` or `~`, and as a `name` otherwise.
 **3.3.3** A `name` with a `<flowverse>` of `local` or `user` MUST NOT have an `<owner>`.
 
 **3.3.4** `@local/<flow>` MUST name the flow `<flow>` in the directory `.hmz/flows` of the
-workspace, and `@user/<flow>` the flow `<flow>` in `<data>/flows` (Section 4.9 of [FILES]).
+workspace, and `@user/<flow>` the flow `<flow>` in `<data>/flows` (Section 4.9 of [DAEMON-FILES]).
 
 **3.3.5** A bare `<flow>` MUST resolve to the first flow of that name found by looking, in order, in
 `local`, `user`, `official` and then every other flowverse ([FLOWS]).
@@ -150,8 +150,8 @@ login.
 **3.4.12** A `<role>` given twice across every `-a` MUST be a usage error.
 
 **3.4.13** The rest of an `-a` item that contains no `/` MUST be read as `<nous>`, the name of a
-virtual nous (Section 4.11.4 of [CONCEPTS]); a `<nous>` that names a harness, or no virtual nous written
-in the settings file (Section 7 of [SETTINGS]), MUST be a usage error.
+virtual nous (Section 11.3 of [DAEMON-AGENTS]); a `<nous>` that names a harness, or no virtual nous written
+in the settings file (Section 7 of [DAEMON-SETTINGS]), MUST be a usage error.
 
 > Informative: `coder=claude/claude-opus-5:high`, `rev=codex@work/gpt-5:medium`, `fast=smart` (the
 > virtual nous `smart`), `m=opencode/openrouter/qwen3:8b` (the model is `openrouter/qwen3:8b`, no
@@ -183,7 +183,7 @@ item that cannot be read so MUST be a usage error.
 **3.5.5** `ssh` MUST take a provider.
 
 **3.5.6** A `<runtime>` MUST name a runtime written in the settings file for that backend (Section
-9 of [SETTINGS]); a name no runtime of that backend is written under MUST be refused.
+9 of [DAEMON-SETTINGS]); a name no runtime of that backend is written under MUST be refused.
 
 **3.5.7** A bracketed `<host>` MUST be accepted for `ssh` alone, MUST be handed to `ssh` as written,
 and MUST NOT name a written runtime.
@@ -284,11 +284,11 @@ lacks a capability its role requires.
 **3.7.10** `hmz exec` MUST refuse a `--backup` naming no backup target in the settings file.
 
 **3.7.11** `hmz exec` MUST refuse an env that cannot be reached, or whose machine has fewer
-resources than its role declares, naming the role, once every runtime fallback (Section 7 of [CONCEPTS])
+resources than its role declares, naming the role, once every runtime fallback (Section 7 of [DAEMON])
 has been tried.
 
 **3.7.12** `hmz exec` MUST refuse a line where an agent's harness cannot run where the harness
-setting of its env's runtime says (Section 6 of [CONCEPTS]).
+setting of its env's runtime says (Section 6 of [DAEMON]).
 
 **3.7.13** `hmz exec` MUST refuse a skill a role names that cannot be found or fetched.
 
@@ -300,7 +300,7 @@ setting of its env's runtime says (Section 6 of [CONCEPTS]).
 
 **3.8.1** An option of `hmz exec` MUST NOT say where a harness runs.
 
-**3.8.2** Where each harness runs MUST be decided as Section 6 of [CONCEPTS] specifies.
+**3.8.2** Where each harness runs MUST be decided as Section 6 of [DAEMON] specifies.
 
 **3.8.3** Where an env moves to a fallback runtime, `hmz exec` MUST write `hmz exec: <runtime>
 cannot hold '<role>': <reason>; using <runtime>` to standard error, each `<runtime>` written as
@@ -309,17 +309,20 @@ cannot hold '<role>': <reason>; using <runtime>` to standard error, each `<runti
 ### 3.9. Resuming
 
 **3.9.1** With `--resume`, `hmz exec` MUST pick up the newest epic of the same flow in this
-workspace that saved progress and is not still running (Section 3 of [CONCEPTS]).
+workspace that saved progress and is not still running (Section 5 of [DAEMON]).
 
 **3.9.2** With `--resume`, `hmz exec` MUST refuse a flow that cannot be resumed, and a flow with no
 epic in this workspace that can be picked up.
 
 **3.9.3** Without `--resume`, every epic MUST start from the beginning.
 
+**3.9.4** An epic `--resume` picks up MUST run with the agents, envs, params and budget its own
+command line gives, and with none of the epic it picks up from.
+
 ### 3.10. Profiling
 
-**3.10.1** `--profile-flow` MUST profile the flow's own Python code for the epic (Section 10 of
-[CONCEPTS]).
+**3.10.1** `--profile-flow` MUST profile the flow's own Python code for the epic (Section 19 of
+[DAEMON-AGENTS]).
 
 **3.10.2** `--profile-environment` MUST profile the programs the epic's agents start.
 
@@ -335,7 +338,7 @@ one, the epic MUST go to each.
 a usage error, whose reason is `--backup none backs up nowhere, so it names no target beside`.
 
 **3.11.3** Without `--backup`, the epic MUST go to the default targets of the settings file (Section
-10 of [SETTINGS]).
+10 of [DAEMON-SETTINGS]).
 
 **3.11.4** Once the epic has ended and its backups have not all finished, `hmz exec` MUST write
 `hmz exec: backing the epic up` to standard error and wait for them for at most 60 seconds.
@@ -366,6 +369,14 @@ epic has ended, and MUST then exit with status 128 plus the number of the first 
 
 **3.13.5** An interrupt that arrives before the epic has started or after it has ended MUST exit
 with status 130 without writing a traceback.
+
+### 3.14. Error reports
+
+**3.14.1** `hmz exec` MUST start reporting errors as it starts, where the effective answer whether
+error reports are sent is yes (Section 3.3.1 and Section 7.3 of [CLI-RUNTIME]), and MUST NOT
+report otherwise.
+
+**3.14.2** `hmz exec` MUST NOT ask whether error reports are sent, and MUST NOT write the answer.
 
 ## 4. OPTIONS
 
@@ -443,7 +454,8 @@ command.
 
 | Variable | Effect |
 | --- | --- |
-| `NO_COLOR`, `FORCE_COLOR`, `TERM` | Whether escapes, the clock of Section 8.1.6 among them, are written (Section 3.6.1 of [ENVIRONMENT]) |
+| `NO_COLOR`, `FORCE_COLOR`, `TERM` | Whether escapes, the clock of Section 8.1.6 among them, are written (Section 3.5.1 of [CLI-RUNTIME]) |
+| `HUMANIZE_SENTRY` | Whether error reports are sent (Section 3.14, Section 3.3.1 of [CLI-RUNTIME]) |
 
 **6.1** An option of `hmz exec` MUST NOT have an equivalent environment variable.
 
@@ -451,16 +463,18 @@ command.
 
 | Path | Read or written | Clause |
 | --- | --- | --- |
-| `<workspace>/.hmz/flows/` | read, for a flow of the flowverse `local` | Section 5.3.4 of [FILES] |
-| `<data>/flows/` | read, for a flow of the flowverse `user` | Section 4.9.1 of [FILES] |
-| the epic directory and its records | read, for what Section 8 writes | Section 6 of [FILES] |
+| `<workspace>/.hmz/flows/` | read, for a flow of the flowverse `local` | Section 5.3.4 of [DAEMON-FILES] |
+| `<data>/flows/` | read, for a flow of the flowverse `user` | Section 4.9.1 of [DAEMON-FILES] |
+| the epic directory and its records | read, for what Section 8 writes | Section 6 of [DAEMON-FILES] |
+| `<config>/settings.toml` | read, for `enable_sentry` alone | Section 4.2 of [CLI-RUNTIME] |
+| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 6.1 of [CLI-RUNTIME] |
 
 ## 8. STANDARD STREAMS
 
 ### 8.1. Without `--json`
 
 **8.1.1** Without `--json`, `hmz exec` MUST draw the epic from the `event` records of its epic
-(Section 6 of [FILES]) on standard error, one line or block per event, and MUST write each `printed`
+(Section 6 of [DAEMON-FILES]) on standard error, one line or block per event, and MUST write each `printed`
 record to standard output and each `notice` record to standard error as `hmz exec: <text>`.
 
 **8.1.2** Each event line MUST say which agent it is about, and, where that agent holds two or more
@@ -491,6 +505,9 @@ record -- the exception, or the traceback -- to standard error and exit with sta
 
 **8.1.10** The diagnostics of Section 3.1.2, Section 3.7.1, Section 3.8.3, Section 3.11.4 and
 Section 3.11.5 MUST be written to standard error with or without `--json`.
+
+**8.1.11** The `<reason>` of Section 8.1.8 MUST name the limit of the budget that stopped the epic,
+and the line of Section 8.1.8 MUST be written to standard error with or without `--json`.
 
 ### 8.2. With `--json`
 
@@ -544,9 +561,10 @@ hmz exec -f @local/review -a rev=codex@work/gpt-5:medium -e repo=ssh@gpu-box/~/r
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
 - **[HMZ-CHAT]** "The Humanize Protocol: the command `hmz chat`", [`hmz-chat.1.md`](hmz-chat.1.md).
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`../concepts.md`](../concepts.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
 - **[FLOWS]** "The Humanize Protocol: The Flow API", [`../sdk/flows.md`](../sdk/flows.md).
-- **[SETTINGS]** "The Humanize Protocol: Settings", [`../runtime/settings.md`](../runtime/settings.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`../runtime/environment.md`](../runtime/environment.md).
-- **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes", [`../runtime/processes.md`](../runtime/processes.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[DAEMON]** "The Humanize Protocol: Daemon", [`../daemon/daemon.md`](../daemon/daemon.md).
+- **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).
+- **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).
+- **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).

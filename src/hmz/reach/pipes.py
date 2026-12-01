@@ -34,7 +34,7 @@ __all__ = [
     "stdio",
 ]
 
-#: The most one WebSocket message carries: what the relay lets through (Section 5.6.1).
+#: The most one WebSocket message carries: what the relay lets through (Section 6.1 of [RELAY]).
 MESSAGE = 1 << 20
 
 #: What `hmz daemon connect --stdio` writes before the daemon's first byte, and what the carrier
@@ -279,9 +279,9 @@ class Messages(Protocol):
 
 
 class WebSocketPipe:
-    """A WebSocket whose binary messages carry the bytes (Section 3.4.6), and the relay's splice.
+    """A WebSocket whose binary messages carry the bytes (3.4.6 of [RPC]), and the relay's splice.
 
-    A text message closes it, as Section 3.4.6 says, and is read as its end.
+    A text message closes it, as Section 3.4.6 of [RPC] says, and is read as its end.
     """
 
     def __init__(self, connection: Messages, *, trusted: bool = False) -> None:
@@ -289,7 +289,7 @@ class WebSocketPipe:
 
         Args:
           connection: It, open, with nothing more of a handshake to come over it.
-          trusted: Whether its carrier is trusted, which no WebSocket is (Section 3.5.2).
+          trusted: Whether its carrier is trusted, which no WebSocket is (Section 3.5.2 of [RPC]).
         """
         self._connection = connection
         self._trusted = trusted

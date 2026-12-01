@@ -21,7 +21,9 @@ For `protocol/`:
 - MUST NOT modify any protocol document UNLESS explicitly instructed to do so.
 - MUST keep code minimal: any further simplification would leave some protocol requirement unmet.
 - MUST keep `uv run vale` at 0 errors on every protocol document.
-- `protocol/` defines only external interfaces (CLI, TUI, web page, desktop app, `hmz.flows`, `hmz.sdk`) and runtime behaviour (environment variables, files, network, child processes); interaction between hmz's own components MUST NOT be in it.
+- `protocol/` has one directory per independently working component (`daemon`, `coganchor`, `relay`, `cli`, `tui`, `web`, `desktop`, `sdk`), each defining that component's whole external interface, including the interfaces other hmz components call, and its runtime behaviour (environment variables, files, network, child processes); what happens inside one component MUST NOT be in it.
+- `protocol/concepts.md` holds definitions only; there is no other shared layer.
+- `protocol/` is static: behaviour is stated as states, transitions, invariants and mappings, never as a sequence of steps.
 
 For version control:
 

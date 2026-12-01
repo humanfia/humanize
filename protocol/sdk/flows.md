@@ -9,8 +9,8 @@ resolution of a flow ref, the sources flows are found in, and the exceptions the
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
-It is normative. It is cited by the tag [FLOWS].
+This document is one of the documents of the Humanize Protocol, which README lists. It is
+normative. It is cited by the tag [FLOWS].
 
 ## Table of Contents
 
@@ -48,26 +48,26 @@ Where a clause of this document says `protocol`, it means a class that the stubs
 
 The following are out of scope of this document and are specified where cited:
 
-- The `hmz exec` command line, including the `-a`, `-e` and `-p` grammars, `--resume` and exit
-  statuses: [HMZ-EXEC].
+- How an epic is started, with its roles, params and budget, and how it is resumed and stopped:
+  [DAEMON] and [METHODS]; the command line `hmz.sdk.Hmz.read` reads: Section 18 of [SDK].
 - The `hmz.sdk` package, including the in-memory fakes for testing a flow: [SDK].
 - The layout and format of files hmz writes, including the progress record of a resumable epic, kept
   conversations, flowverse clones and installed flows: Section 4, Section 6 and Section 7 of
-  [FILES].
+  [DAEMON-FILES].
 - How a permission is enforced on a harness (the fence, and what the harness is told of it), the
   harness configuration layering, and each harness's accepted models and efforts: Section 4 of
   [CONCEPTS].
-- Accounts a turn runs as: Section 5 of [CONCEPTS].
-- Where a session's harness runs (placements, harness settings, mirrors): Section 6 of [CONCEPTS].
-- Environment backends, runtimes, and how resources size a container or job: Section 7 of [CONCEPTS].
-- Which epic a resume picks up, and what an epic records: Section 3 of [CONCEPTS].
-- The behaviour of a chat, which is not a flow: Section 8 of [CONCEPTS].
+- Accounts a turn runs as: Section 16 of [DAEMON-AGENTS].
+- Where a session's harness runs (placements, harness settings, mirrors): Section 6 of [DAEMON].
+- Environment backends, runtimes, and how resources size a container or job: Section 7 of [DAEMON].
+- Which epic a resume picks up, and what an epic records: Section 5 of [DAEMON].
+- The behaviour of a chat, which is not a flow: Section 17 of [DAEMON-AGENTS].
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CONCEPTS].
+Section 3 of the README.
 
 ## 2. Terminology
 
@@ -382,9 +382,9 @@ takes a turn MUST be written as the kept conversation it carries on, without cop
 
 ### 5.4. Resumption
 
-**5.4.1** An epic MUST be resumable exactly where its top call is of a resumable flow. How a user
-asks for a resume, and which epic is picked up, is specified in Section 3.9 of [HMZ-EXEC] and
-Section 3 of [CONCEPTS]. **5.4.2** A resumed epic MUST be a new epic. The top call of a resumed epic
+**5.4.1** An epic MUST be resumable exactly where its top call is of a resumable flow. How a resume
+is asked for, and which epic is picked up, is specified in Section 4.5.11 of [SDK] and Section 5 of
+[DAEMON]. **5.4.2** A resumed epic MUST be a new epic. The top call of a resumed epic
 MUST be a resumed call of the earlier epic's top call, unconditionally.
 
 **5.4.3** A nested call made under a resumed call MUST be a resumed call of the earlier epic's
@@ -496,8 +496,8 @@ The columns are, in order, `GoalCommandAgentMixin`, `LoopCommandAgentMixin`, `St
 | none | `cursor-agent`, `mcode`, `agy`, `dsh` |
 
 **6.4.4** A role typed as a harness protocol asks for that harness and every mixin marked for it.
-Where such a role is given an agent of another harness, hmz MUST refuse: before an epic starts as
-specified in Section 3.7 of [HMZ-EXEC], and in a nested call with `HarnessMismatch`.
+Where such a role is given an agent of another harness, hmz MUST refuse: before an epic starts, as
+the daemon's refusal to start it ([METHODS]), and in a nested call with `HarnessMismatch`.
 
 **6.4.5** A role typed as `Agent` with mixins MAY be filled by any harness that serves every mixin
 it declares.
@@ -573,6 +573,14 @@ specified in Section 6.6.9 produces for `argv`, the words after the program's na
 
 **6.6.11** Every harness other than `litellm` MUST serve `_clis` without a mixin. A `run` of a
 `litellm` agent whose grant includes any fake command line MUST raise `UnsupportedOperation`.
+
+**6.6.12** Where `call` of a `FakeCommand` raises an exception other than `SystemExit`, the program
+MUST write `<name>: <type>: <message>` and a newline to stderr, `<type>` the exception's class name,
+and exit 1. A returned `str` that does not end in a newline MUST be printed followed by one, and a
+returned value that is neither a `str` nor `None` MUST be printed as JSON indented by 2 spaces.
+
+**6.6.13** A fake command line run under a name the agent's session no longer offers MUST write
+`<name>: command not found` and a newline to stderr and exit 127.
 
 ### 6.7. Skills
 
@@ -801,18 +809,18 @@ turns concurrently.
 
 ### 8.3. Project configuration across machines
 
-**8.3.1** Program-running configuration MUST be read as Section 6.2.9 of [CONCEPTS] defines it, found
-from the session directory (Section 6.2.1 of [CONCEPTS]) of the turn.
+**8.3.1** Program-running configuration MUST be read as Section 4.8.3 of [CONCEPTS] defines it, found
+from the session directory (Section 6.1.4 of [CONCEPTS]) of the turn.
 
 **8.3.2** Where a turn's session is mirrored and its harness machine is not its env machine,
 opening a session, forking it into a workdir, carrying it on, and every later turn MUST raise
-`UnsupportedOperation` where program-running configuration is present, as Section 6.7 of [CONCEPTS]
+`UnsupportedOperation` where program-running configuration is present, as Section 6.9 of [DAEMON]
 specifies.
 
 **8.3.3** The message of the exception of Section 8.3.2 MUST name each file and key responsible.
 
 **8.3.4** How project configuration is layered with hmz's own configuration is specified in
-Section 4.5 of [CONCEPTS].
+Section 5 of [DAEMON-AGENTS].
 
 ### 8.4. `SteeringAgentMixin.steer`
 
@@ -922,7 +930,7 @@ changes how the harness is started, in which case it MUST apply from the next tu
 change how a harness is started are specified in Section 4 of [CONCEPTS].
 
 **9.3.7** Which hooks refuse a session for where its harness runs is specified in Section 6 of
-[CONCEPTS].
+[DAEMON].
 
 ## 10. Outworlder
 
@@ -952,8 +960,8 @@ hook hung with `on_outworlder_run`. Until such a hook is hung, it MUST be away.
 
 ### 10.2. Away
 
-**10.2.1** `away` MUST be `True` where the epic was started by `hmz exec`, or where `/afk` is on
-for the role, and `False` otherwise.
+**10.2.1** `away` MUST be `True` where the role is set away by the daemon's method `epic.afk`
+([METHODS]), as every role of an epic started with nobody to answer is, and `False` otherwise.
 
 **10.2.2** While an outworlder is away, `run` MUST return without asking anyone: `""` for text; the
 schema built from its defaults where every field of `output_schema` has a default; and otherwise
@@ -1037,7 +1045,7 @@ asking nothing and awaiting no answer, and MUST return without waiting for anyon
 **10.7.1** A **face** is one self-contained HTML document a flow ships to draw its outworlder's asks
 for a person, in place of the form an interface draws from the schema. A face changes only how an
 ask is drawn: what it submits MUST be validated as every other answer is (Section 10.4.3), and it
-MUST reach nothing but the bridge of Section 3.6.11 of [WEB].
+MUST reach nothing but the bridge `window.hmz` the interface drawing it gives it.
 
 **10.7.2** `Face.hash` MUST be the SHA-256 of `html`, encoded as UTF-8, in lowercase hexadecimal.
 `Face` MUST be a slotted class that is not a dataclass, and frozen: setting or deleting an attribute
@@ -1056,7 +1064,7 @@ MUST raise `ValueError` where what it would make a face of does not start with H
 letter or `!`).
 
 **10.7.5** `FACE_GUIDE` MUST tell an agent that writes a face: that a face is one self-contained
-HTML file that reaches no network; the bridge `window.hmz` of Section 3.6.11 of [WEB]; and the
+HTML file that reaches no network; the bridge `window.hmz` an interface gives it; and the
 theme's CSS variables it is drawn in.
 
 **10.7.6** A face mounted on a session MUST be made known to hmz before any ask of that
@@ -1066,7 +1074,7 @@ with `Outworlder.new()`, MUST hand the face to its driver's `mount(face)` where 
 ([SDK]).
 
 **10.7.7** A face MUST NOT be needed to answer: every interface MUST be able to answer an ask that
-names a face without it (Section 3.6.11 of [WEB], Section 10 of [TUI]), and an `OUTWORLDER_RUN` hook
+names a face without it, and an `OUTWORLDER_RUN` hook
 and an SDK outworlder MUST be able to answer it from its schema alone.
 
 ## 11. Environments
@@ -1088,7 +1096,7 @@ paths resolve. It MUST be absolute, or start with `~/` for a directory under the
 **11.2.2** `backend` MUST be the environment's `EnvBackendKind`.
 
 **11.2.3** `provider` MUST be `""` for `local`, and otherwise the name of the runtime, or for
-`ssh` the destination, the environment is on, as specified in Section 7 of [CONCEPTS].
+`ssh` the destination, the environment is on, as specified in Section 7 of [DAEMON].
 
 **11.2.4** `available` MUST be whether the env machine was reachable and the workdir existed when
 hmz last checked.
@@ -1113,7 +1121,7 @@ what the callee's role declares. Passing an environment on another machine MUST 
 ### 11.4. `EnvBackendKind` and `SequenceNotStr`
 
 **11.4.1** `EnvBackendKind` MUST have exactly the members and values of the stubs. Each backend is
-specified in Section 7 of [CONCEPTS].
+specified in Section 7 of [DAEMON].
 
 **11.4.2** `SequenceNotStr[T]` MUST be satisfied by lists and tuples of `T` and MUST NOT be
 satisfied by `str`.
@@ -1234,7 +1242,7 @@ container is started from, as `docker run` takes it, and `""` for the provider's
 
 **11.8.4** An environment given for a role that does not meet the role's declared resources MUST
 be refused with `ResourceUnmet` before any agent of the epic starts. How resources size a container
-or job is specified in Section 7 of [CONCEPTS].
+or job is specified in Section 7 of [DAEMON].
 
 **11.8.5** A flow that declares `GitEnvMixin` or `GitWorktreeEnvMixin` for an environment whose
 machine has no `git` on its `PATH`, or `BashEnvMixin` for one with no `bash`, MUST be refused with
@@ -1264,8 +1272,8 @@ agree on. `Budget.graces` MUST be whether each limit is graceful, as a `Graceful
 turns each counting. `Usage.cost` MUST be in US dollars. `Usage.output_tokens` MUST be the tokens
 agents wrote.
 
-**12.1.6** hmz MUST require a budget for the top call of every epic, given as specified in Section
-3.6 of [HMZ-EXEC].
+**12.1.6** hmz MUST require a budget for the top call of every epic, given with the epic as it is
+started ([METHODS]; Section 4.5.9 of [SDK]).
 
 **12.1.7** `Graceful`, `Budget` and `Usage` MUST be frozen: setting a field of an instance MUST
 raise `pydantic.ValidationError`. Their validation MUST refuse a key the model does not declare.
@@ -1309,7 +1317,7 @@ MUST raise `DurationExceeded`. A cancellation from anywhere else MUST remain
 
 **12.3.5** A budget once spent MUST remain spent: every later turn under it MUST raise again.
 
-**12.3.6** hmz MUST price spending with its price table (Section 7.4 of [FILES]). A model absent
+**12.3.6** hmz MUST price spending with its price table (Section 7.4 of [DAEMON-FILES]). A model absent
 from the price table MUST cost 0.
 
 ## 13. Calling another flow
@@ -1413,6 +1421,12 @@ running epic shares it. An epic MUST import a module at most once.
 **13.3.11** Two flow directories of one directory name MUST NOT both be loaded by one running
 epic; the second MUST raise `FlowLoadConflict`.
 
+**13.3.12** A flow named by a `vcs-ref` MUST be fixed, for the whole epic, to the commit the ref
+resolved to when the epic first fetched it.
+
+**13.3.13** An epic MUST load a flow as its files are when the epic starts: a change to those files
+after the epic started MUST NOT affect that epic.
+
 ### 13.4. Calling a `Flow`
 
 **13.4.1** `await flow_object(task, agents=..., envs=..., params=..., budget=...)` MUST run the
@@ -1464,8 +1478,7 @@ its own class.
 
 **13.5.3** When an epic is stopped, hmz MUST cancel the flow at its current `await`, MUST close
 every session, and MUST remove every temporary copy and scratch directory except as Section 5.4.6
-specifies. How an epic is stopped is specified in Section 3.13 of [HMZ-EXEC] and Section 3 of
-[CONCEPTS].
+specifies. How an epic is stopped is specified in Section 5 of [DAEMON].
 
 ## 14. Flow sources
 
@@ -1484,11 +1497,11 @@ module.
 | Source | Holds |
 | --- | --- |
 | `local` | `.hmz/flows/` under the current directory |
-| `user` | `<data>/flows/` (Section 4.9 of [FILES]) |
+| `user` | `<data>/flows/` (Section 4.9 of [DAEMON-FILES]) |
 | `official` | the flows installed from the official index |
 | any other flowverse | the flows installed from its index |
 
-The directories holding installed flows are specified in Section 4.8 of [FILES].
+The directories holding installed flows are specified in Section 4.8 of [DAEMON-FILES].
 
 **14.2.2** A bare flow name MUST be looked up in `local`, then `user`, then `official`, then every
 other flowverse in alphabetical order, and the first match MUST be used.
@@ -1503,7 +1516,7 @@ that an index lists and that is not installed MUST NOT be found, and naming it M
 of Section 14.2.1, and where none holds a flow hmz MUST offer no flow.
 
 **14.3.2** Every flow MUST be granted exactly what its roles declare. A chat is not a flow, and
-is specified in Section 8 of [CONCEPTS], as an Ai-chan conversation is in Section 14 of [CONCEPTS].
+is specified in Section 17 of [DAEMON-AGENTS], as an Ai-chan conversation is in Section 20 of [DAEMON-AGENTS].
 
 ### 14.4. Flowverses
 
@@ -1542,7 +1555,7 @@ MUST NOT execute any of it.
 the same flowverse lists it among its `dependencies`.
 
 **14.4.7** The `official`, `local` and `user` flowverses MUST NOT be removable. How flowverses are
-added, fetched and removed by a user is specified in [HMZ-FLOWVERSES] and [SDK].
+added, fetched and removed is specified in Section 8 of [SDK].
 
 ## 15. Exceptions
 
@@ -1680,6 +1693,24 @@ was asked at all: the conditions of Section 5.3.5, Section 6.6.5, Section 6.6.11
 **15.3.15** hmz MUST classify each failed turn into exactly one subclass of `HarnessError` by the
 conditions of Section 15.3.2 to Section 15.3.14.
 
+**15.3.16** A turn that fails after its retries and fallbacks are exhausted MUST raise in the flow
+the subclass the following table names for its fault class (Section 4.10 of [CONCEPTS]):
+
+| Fault class | Error |
+| --- | --- |
+| `contended` | `HarnessContended` |
+| `spent`, `throttled` | `HarnessThrottled` |
+| `refused` | `HarnessRefused` |
+| `unlisted`, `retired` | `ModelUnavailable` |
+| `missing` | `HarnessNotInstalled` for exit status 127, `HarnessMissing` otherwise |
+| `sandboxed` | `HarnessSandboxed` |
+| `killed` | `HarnessKilled` |
+| `dropped` | `HarnessDropped` |
+| `fenced`, `unmirrored`, unclassified | `HarnessUnrecoverable` |
+
+**15.3.17** The message of the error of Section 15.3.16 MUST carry what the harness said and, for a
+classified failure, the fault class and what the user can do about it.
+
 ### 15.4. Environment exceptions
 
 **15.4.1** `EnvError(FlowException)` MUST be raised, as itself or one of its subclasses, where an
@@ -1712,6 +1743,12 @@ removed.
 **15.4.10** `RewindError(EnvError)` MUST be raised where `snapshot`, `rewind` or `snapshots` fails
 (Section 11.7.7).
 
+**15.4.11** `EnvError` MUST be raised, as itself, for every failure of an environment that Section
+15.4.2 to Section 15.4.10 do not name.
+
+**15.4.12** The message of an `EnvError` about an environment on a saved runtime MUST name it
+`<backend>@<runtime>`, and one about an environment on a default provider `<backend>` alone.
+
 ## 16. Security Considerations
 
 This section states no requirement of its own. It names the properties stated elsewhere in this
@@ -1743,7 +1780,7 @@ document on which the security of a user's machine, credentials and work depends
   13.1.3, Section 13.3 and Section 14.4.5).
 - A face is HTML the flow, or an agent of it, wrote, and it is put before a person: it changes only
   how an ask is drawn, its answer is validated as any other is, and it reaches nothing but the
-  bridge of the page (Section 10.7.1); an answer to an ask with a schema is taken only where the
+  bridge `window.hmz` (Section 10.7.1); an answer to an ask with a schema is taken only where the
   hmz finds it fits (Section 10.4.3).
 
 ## 17. References
@@ -1760,13 +1797,9 @@ document on which the security of a user's machine, credentials and work depends
   2014, <https://peps.python.org/pep-0484/>.
 - **[VEGALITE]** "Vega-Lite: A Grammar of Interactive Graphics", version 5,
   <https://vega.github.io/vega-lite/docs/spec.html>.
-- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour",
-  [`concepts.md`](../concepts.md).
-- **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
-  [`../cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
-- **[HMZ-FLOWVERSES]** "The Humanize Protocol: the command `hmz flowverses`",
-  [`../cli/hmz-flowverses.1.md`](../cli/hmz-flowverses.1.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`web/web.md`](../web/web.md).
-- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui/tui.md`](../tui/tui.md).
-- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](../runtime/files.md).
+- **[DAEMON]** "The Humanize Protocol: The Daemon", [`daemon.md`](../daemon/daemon.md).
+- **[METHODS]** "The Humanize Protocol: The Daemon's Methods", [`methods.md`](../daemon/methods.md).
 - **[SDK]** "The Humanize Protocol: Software Development Kit", [`sdk.md`](sdk.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
+- **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).
+- **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).

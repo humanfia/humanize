@@ -27,7 +27,7 @@ _GOING = ("running", "stopping")
 
 
 def place(workspace: str, *, made: bool = False) -> Path:
-    """The workspace a call names, as its whole path, every link followed (Section 4.5.2).
+    """The workspace a call names, as its whole path, every link followed (3.2 of [METHODS]).
 
     Args:
       workspace: As the call says it, `~` and all.
@@ -127,7 +127,7 @@ def listed(
     Returns:
       Each once: `here`, then those going, then those where epics ran or chats were had,
       newest first, then those only written down. Never a folderless one, which is nobody's
-      folder to pick (Section 4.17.5.6).
+      folder to pick (Section 14.5.6 of [METHODS]).
     """
     mine: dict[str, list[Any]] = {}
     for one in sorted((*ran, *chats), key=lambda one: one.began, reverse=True):
@@ -164,8 +164,8 @@ def _answer(call: Call) -> dict[str, Any]:
     from hmz.runtime.epic import chats, every, read
 
     here = _whole(call.params.get("here", ""))
-    # Nothing of Ai-chan's is a workspace's (Section 4.17.5.5): neither her hosts, nor her
-    # conversations, the one a host of hers has named and no file has yet among them.
+    # Nothing of Ai-chan's is a workspace's (Section 14.5.5 of [METHODS]): neither her hosts, nor
+    # her conversations, the one a host of hers has named and no file has yet among them.
     hosts = list(statuses().values())
     hers = conversations().epics() | {
         status.get("chat") or status.get("epic")

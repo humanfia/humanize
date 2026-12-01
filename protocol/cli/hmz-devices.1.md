@@ -43,7 +43,7 @@ it, and write the number of connections it closed.
 
 ### 3.4. Pairing
 
-**3.4.1** `hmz devices pair` MUST make a pairing code ([NETWORK]) carrying each `--route`, where any
+**3.4.1** `hmz devices pair` MUST make a pairing code ([CONCEPTS]) carrying each `--route`, where any
 is given, and lasting `--seconds` seconds, where it is given; it MUST write the code and a line feed
 to standard output, and to standard error when the code expires, in local time.
 
@@ -147,13 +147,13 @@ command, with no other status.
 
 | Variable | Effect |
 | --- | --- |
-| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.6.1 of [ENVIRONMENT]) |
+| `NO_COLOR`, `FORCE_COLOR`, `TERM` | whether escapes are written (Section 3.5.1 of [CLI-RUNTIME]) |
 
 ## 7. FILES
 
 | Path | Read or written | Clause |
 | --- | --- | --- |
-| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 7.6.1 of [FILES] |
+| `<mdir>/daemon.sock` | connected to, to reach this machine's daemon | Section 6.1.1 of [CLI-RUNTIME] |
 
 ## 8. STANDARD STREAMS
 
@@ -206,7 +206,5 @@ hmz devices pair --seconds 600
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[NETWORK]** "The Humanize Protocol: Network", [`../runtime/network.md`](../runtime/network.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment",
-  [`../runtime/environment.md`](../runtime/environment.md).
-- **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
+- **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).

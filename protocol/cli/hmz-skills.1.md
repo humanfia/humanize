@@ -250,9 +250,9 @@ every skill asked of was answered other than yes.
 
 | Variable | Effect |
 | --- | --- |
-| `HOME` | The user's home, under which the skills directories of the harnesses are found (Section 3.5.4 of [ENVIRONMENT]). |
-| `XDG_CONFIG_HOME` | The directory programs keep their configuration in (Section 3.5.1 of [ENVIRONMENT]). |
-| The variable that moves each harness's home | The harness's own home, under which its skills directory is found (Section 3.9.1 of [ENVIRONMENT]). |
+| `HOME` | The user's home, under which the skills directories of the harnesses are found (Section 3.4.4 of [CLI-RUNTIME]). |
+| `XDG_CONFIG_HOME` | The directory programs keep their configuration in (Section 3.4.1 of [CLI-RUNTIME]). |
+| The variable that moves each harness's home | The harness's own home, under which its skills directory is found (Section 3.4.5 of [CLI-RUNTIME]). |
 
 **6.1** The commands of `hmz skills` MUST locate the skills directories of Section 3.1.3 by the
 variables of the table.
@@ -266,7 +266,7 @@ variables of the table.
 | `<skills directory>/hmz/` | made by `add`; removed by `remove` where empty | Section 3.3 |
 
 **7.1** The skills directories are the user's harnesses' own and are not among the files of
-[FILES]; the commands of `hmz skills` MUST touch no other file.
+[DAEMON-FILES]; the commands of `hmz skills` MUST touch no other file.
 
 ## 8. STANDARD STREAMS
 
@@ -372,8 +372,8 @@ hmz skills show --json | jq -r '.files[].name'
 
 ## 11. REFERENCES
 
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`environment.md`](../runtime/environment.md).
-- **[FILES]** "The Humanize Protocol: Files", [`files.md`](../runtime/files.md).
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
 - **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`", [`hmz-exec.1.md`](hmz-exec.1.md).
 - **[HMZ-HELP]** "The Humanize Protocol: the command `hmz help`", [`hmz-help.1.md`](hmz-help.1.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
+- **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).

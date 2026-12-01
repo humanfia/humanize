@@ -24,17 +24,17 @@ hmz web -h
 
 ### 3.1. Serving
 
-**3.1.1** `hmz web` MUST serve the page (Section 3 of [WEB]) and the paths of Section 4 of [WEB]
-until it is stopped, offering the current directory first for a new epic.
+**3.1.1** `hmz web` MUST run, in its own process, the server of the web interface of hmz, which
+serves the page and its paths, until it is stopped, offering the current directory first for a new
+epic.
 
 **3.1.2** `hmz web` MUST listen on `127.0.0.1` and, where this machine has IPv6, on `::1`, on the
 same port, and on no other address.
 
-**3.1.3** `hmz web` MUST reach this machine's daemon, starting it where none runs ([PROCESSES]),
+**3.1.3** `hmz web` MUST reach this machine's daemon, starting it where none runs ([CLI-RUNTIME]),
 before it listens, and MUST hold no epic in its own process.
 
-**3.1.4** Unless `--no-open` is given, `hmz web` MUST open a browser on its address, as Section 4.5
-of [PROCESSES] states, where this machine is a Mac or `DISPLAY` or `WAYLAND_DISPLAY` is set, and
+**3.1.4** Unless `--no-open` is given, `hmz web` MUST open a browser on its address, as Section 7.4 of [WEB-RUNTIME] states, where this machine is a Mac or `DISPLAY` or `WAYLAND_DISPLAY` is set, and
 MUST NOT open a browser otherwise.
 
 ### 3.2. Stopping
@@ -57,15 +57,15 @@ standard input reaches its end or cannot be read.
 reason ends `<value> is not a port: 0 to 65535`.
 
 **4.2.2** `--port` MUST default to the port the last `hmz web` of this home listened on (Section
-4.15 of [FILES]), or 0 where none is kept; 0 MUST mean any free port. Where the port kept cannot be
+5.3 of [WEB-RUNTIME]), or 0 where none is kept; 0 MUST mean any free port. Where the port kept cannot be
 listened on, `hmz web` MUST listen on any free port.
 
 ### 4.3. `--origin` `<origin>`
 
-**4.3.1** `--origin` MUST take the origin a reverse proxy that rewrites `Host` serves the page at
-(Section 4.4.6 of [WEB]); any value that is not `<scheme>://<host>[:<port>]` with the scheme `http`
-or `https` MUST be a usage error whose reason ends `<value> is not an origin:
-http://<host>[:<port>] or https://<host>[:<port>]`.
+**4.3.1** `--origin` MUST take the origin a reverse proxy that rewrites `Host` serves the page at;
+any value that is not `<scheme>://<host>[:<port>]` with the scheme `http` or `https` MUST be a
+usage error whose reason ends `<value> is not an origin: http://<host>[:<port>] or
+https://<host>[:<port>]`.
 
 ### 4.4. `--no-open`
 
@@ -97,14 +97,14 @@ MUST write a diagnostic beginning `hmz: ` and exit with status 1.
 
 | Variable | Effect |
 | --- | --- |
-| `DISPLAY`, `WAYLAND_DISPLAY` | Whether `hmz web` opens a browser off a Mac (Section 3.7.5 of [ENVIRONMENT]) |
+| `DISPLAY`, `WAYLAND_DISPLAY` | Whether `hmz web` opens a browser off a Mac (Section 3.3.5 of [WEB-RUNTIME]) |
 
 ## 7. FILES
 
 | Path | Read or written | Clause |
 | --- | --- | --- |
-| `<state>/web-port` | read for the default of `--port`; written when the port listened on changes | Section 4.15 of [FILES] |
-| `<mdir>/web-<port>.html` | written as `hmz web` starts serving with a browser to open, removed when it stops | Section 7.7.1 of [FILES] |
+| `<state>/web-port` | read for the default of `--port`; written when the port listened on changes | Section 5.3 of [WEB-RUNTIME] |
+| `<mdir>/web-<port>.html` | written as `hmz web` starts serving with a browser to open, removed when it stops | Section 5.4.1 of [WEB-RUNTIME] |
 
 ## 8. STANDARD STREAMS
 
@@ -137,7 +137,5 @@ hmz web --origin https://hmz.example.org --attached
 ## 11. REFERENCES
 
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`../web/web.md`](../web/web.md).
-- **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`../runtime/environment.md`](../runtime/environment.md).
-- **[FILES]** "The Humanize Protocol: Files", [`../runtime/files.md`](../runtime/files.md).
-- **[PROCESSES]** "The Humanize Protocol: Processes", [`../runtime/processes.md`](../runtime/processes.md).
+- **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
+- **[WEB-RUNTIME]** "The Humanize Protocol: Web Runtime", [`../web/runtime.md`](../web/runtime.md).

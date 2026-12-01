@@ -25,7 +25,7 @@ use crate::transport;
 pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 
 /// What a harness on a machine other than Linux on x86-64 or aarch64 is refused with
-/// (protocol/concepts.md 6.3.2.1).
+/// (protocol/coganchor/coganchor.md 8.1.1).
 pub const UNSUPERVISABLE: &str = "a mirrored session needs Linux on x86-64 or aarch64";
 
 /// Runs `coganchor cog`.
