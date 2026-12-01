@@ -165,7 +165,7 @@ def _connect() -> int:
 
 
 def _service(*, install: bool) -> int:
-    """`hmz daemon install` and `uninstall`: the service of Section 3.9.6 of daemon.md.
+    """`hmz daemon install` and `uninstall`: the daemon as a service of the user's.
 
     A unit an earlier hmz wrote under `~/.config` while `XDG_CONFIG_HOME` names elsewhere goes
     once the service is installed or uninstalled, never before, so that two are never left and a

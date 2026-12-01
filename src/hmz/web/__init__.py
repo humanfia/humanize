@@ -3,8 +3,8 @@
     hmz web
 
 One more client of the daemons, as the terminal interface is: the page `hmz web` serves is a
-client of this machine's daemon and of every other the user adds, over JSON-RPC (protocol/
-wire.md), and this process holds no epic itself. What it serves is the page's own files, the
+client of this machine's daemon and of every other the user adds, over JSON-RPC,
+and this process holds no epic itself. What it serves is the page's own files, the
 directory it started in (`/here`), the WebSocket `/rpc` carried to this machine's daemon's
 socket, and the WebSocket `/dial` carried to another machine's daemon over a carrier a browser
 cannot open (Section 4 of protocol/web.md).

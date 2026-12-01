@@ -1,4 +1,4 @@
-//! Mutual TLS on an untrusted carrier (Section 4.4 of [WIRE]): TLS 1.3 alone, ALPN `hmz`, the
+//! Mutual TLS on an untrusted carrier: TLS 1.3 alone, ALPN `hmz`, the
 //! app's device certificate presented, and the daemon's taken for its SPKI fingerprint alone,
 //! which must be the daemon id the page pins.
 
@@ -127,8 +127,8 @@ pub(crate) mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
-    /// A daemon's side: admits every client certificate, as Section 4.4.5 of [WIRE] has it
-    /// before pairing is asked, and keeps the client's fingerprint.
+    /// A daemon's side: admits every client certificate before pairing is asked,
+    /// and keeps the client's fingerprint.
     #[derive(Debug)]
     pub struct Anyone(WebPkiSupportedAlgorithms);
 

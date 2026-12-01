@@ -3,8 +3,8 @@
 ## Abstract
 
 This document specifies the web interface of hmz: the page a browser shows and what a user does on
-it, and the server `hmz web` that serves the page, bridges it to the daemon of this machine and
-opens for it the carriers to daemons of other machines.
+it, and the server `hmz web` that serves the page and opens for it the connections to the daemon
+of this machine and to daemons of other machines.
 
 ## Status of This Document
 
@@ -42,7 +42,6 @@ It is normative. It is cited by the tag [WEB].
   - [4.6. `/here`](#46-here)
   - [4.7. `/rpc`](#47-rpc)
   - [4.8. `/dial`](#48-dial)
-  - [4.9. Pipe providers](#49-pipe-providers)
 - [5. Security Considerations](#5-security-considerations)
 - [6. References](#6-references)
   - [6.1. Normative References](#61-normative-references)
@@ -50,9 +49,8 @@ It is normative. It is cited by the tag [WEB].
 ## 1. Introduction
 
 This document specifies the web interface of hmz: the page a browser shows and what a user does on
-it, and the server `hmz web` that serves the page, bridges it to the daemon of this machine and
-opens for it the carriers to daemons of other machines. The page is a client of every daemon it
-shows, over [WIRE], and calls the methods of Section 4 of [DAEMON].
+it, and the server `hmz web` that serves the page and opens for it the connections to the daemon
+of this machine and to daemons of other machines.
 
 This document is organised as follows:
 
@@ -81,10 +79,9 @@ does on the page.
 Out of scope:
 
 - The command line of `hmz web` and its exit statuses: [CLI].
-- The server, its bridge and its dialing: Section 4.
-- Every method the page calls, its results and refusals: Section 4 of [DAEMON].
-- The daemon, hosts, attaching and the lifetime of epics: Section 3 of [DAEMON] and Section 4 of
-  [DAEMON].
+- The server and the paths it serves: Section 4.
+- Routes, sockets, ports and outbound connections: [NETWORK].
+- The processes hmz starts, the daemon among them: [PROCESSES].
 - What a chat is and how it folds away: Section 8 of [CORE].
 - What a side question is: Section 9 of [CORE].
 - What Ai-chan is and does: Section 14 of [CORE].
@@ -108,7 +105,7 @@ there is one. Where the daemon runs in WSL, Local's host is the WSL distribution
 (WSL)`.
 
 **3.2.3** A **remote daemon** is the daemon of another machine that the user has added to the page,
-and that the page reaches over its routes as Section 3.8 of [DAEMON] specifies.
+and that the page reaches over its routes ([NETWORK]).
 
 **3.2.4** The **daemon shown** is the daemon whose workspaces, epics, flows and settings the page
 draws at a given moment.
@@ -153,8 +150,7 @@ web` printed.
 wherever it offers a workspace of Local for a new epic, where that directory is still there.
 
 **3.3.5.1** The page MUST NOT open a form on, nor offer in a menu of workspaces, a workspace whose
-directory `workspaces.list` says is not there (`there`), and MUST NOT send one to a method that
-needs no workspace; a form the address names no workspace for MUST open on the first workspace
+directory the daemon says is not there; a form the address names no workspace for MUST open on the first workspace
 listed that is there, or on the user's home where none is.
 
 **3.3.6** The page MUST NOT show a secret: an account MUST be shown by its harness, its name, its
@@ -327,7 +323,7 @@ and an id.
 **3.4.4.14.2** A name the daemon gives out of a set this document closes -- a runtime's backend
 and how the runtime was made (Section 3.11.2.7), a permission's preset (Section 8.3.9 of
 protocol/core.md) -- and what a harness's way of signing in, and each thing that way asks for, say
-of themselves (the `about` of Section 4.18.2.1 of [DAEMON]) MUST be said in the page's language;
+of themselves MUST be said in the page's language;
 one the page does not know MUST be said as the daemon says it.
 
 **3.4.4.15** The page MUST write a date and a time of day as its language writes them, and as the
@@ -375,7 +371,7 @@ rows of a last group, `Folders`: each row MUST open a new chat in its workspace 
 menu of a folder (3.5.7), bar folding it, by a right click and by `More options` at its end.
 
 **3.5.1.2** The epics and chats of no workspace, and those of every folderless workspace (the
-`folderless` of a row, Section 4.16.2 and Section 4.25.5.2 of [DAEMON]) together, MUST be listed as
+the daemon names folderless) together, MUST be listed as
 the last folder, `No folder`, which has no menu of a folder, whose `Group and sort` MUST offer
 `Workspace settings` as a folder's does (3.5.17) and whose `+` MUST open a new chat on
 `No folder`; no folderless workspace MUST be shown as a folder of its own, by its name or its path,
@@ -449,7 +445,7 @@ epics are expanded.
 can be resumed, a new epic like it, copying its link, its task and its name, exporting it once it is
 no longer going (not for a chat), uploading it, and stopping it while a host is going with it (not
 for a chat). The menu of a chat MUST offer a new chat like it in place of a new epic, MUST call its
-task its first message and its name its ID, MUST upload it with `chat.backup`, and MUST NOT say
+task its first message and its name its ID, and MUST NOT say
 `epic`, `flow` or `task`.
 
 **3.5.12.1** The menu of a chat MUST also offer, in the order of Section 3.5.12: `Rename` after
@@ -514,10 +510,9 @@ pinned in this browser.
 page next comes to that epic or `Mark as read` is chosen. The page MUST remember which epics are
 marked in this browser.
 
-**3.5.20** A chat is no epic (Section 8 of [CORE]). The sidebar MUST read the chats of the daemon
-shown with `chat.list` and its epics with `runs.list` (Sections 4.25 and 4.16 of [DAEMON]), and
-MUST list both as one list: what Section 3.5 states of an epic of the list, it states of a chat
-too, unless it says otherwise. The page MUST NOT ask `runs.*` for a chat.
+**3.5.20** A chat is no epic (Section 8 of [CORE]). The sidebar MUST list the chats and the epics
+of the daemon shown as one list: what Section 3.5 states of an epic of the list, it states of a chat
+too, unless it says otherwise.
 
 **3.5.20.1** A chat MUST be named by its id and told by its title, and its address MUST be
 `#/chats/<id>`. Every link the page makes to a chat MUST be that address, and MUST NOT be an
@@ -525,24 +520,24 @@ epic's.
 
 **3.5.20.2** A chat's row MUST be marked (3.5.10) from its `state`: a turn open while it is `turn`
 or `asking`, `failed` where it is `failed`, and `stopped` otherwise, `going` and `resting` alike.
-What a chat a host holds waits on MUST be read from `hosts.running`, by the chat's id,
-so that what it waits on between turns is marked `asking` until this browser has seen it. Sorted
+What a chat a host holds waits on between turns MUST be marked `asking` until this browser has
+seen it. Sorted
 by `Last updated` (3.5.17.2), a chat MUST stand by its `updated`, whether or not a host holds it,
 and a host holding a chat MUST NOT put its folder before another.
 
 **3.5.20.3** A chat an earlier hmz recorded as an epic is a chat as any other once the daemon has
 moved it (Section 8.7.10 of [CORE]), under the name that epic had: the page MUST list, find and
 draw it as a chat, at `#/chats/<id>`, and MUST NOT draw any epic as of a flow `chat` for having
-been one. An address `#/epics/<name>` whose name `runs.get` refuses and `chat.get` answers MUST
-become `#/chats/<name>`, without a step in the history.
+been one. An address `#/epics/<name>` that names such a chat and no epic MUST become
+`#/chats/<name>`, without a step in the history.
 
 **3.5.20.4** The sidebar MUST leave out every archived chat (Section 8.10.3 of [CORE]), a pinned
 one included.
 
 **3.5.21** While the setting `harness_sessions` is `true` (Section 3.4.14 of [FILES]), and only
 then, the sidebar, grouped by folder, MUST list in each workspace's group, after its chats and
-epics, the harness sessions of that workspace (Section 8.11 of [CORE]) as `chat.harness.list`
-answers them (Section 4.25.8 of [DAEMON]), newest first, at most 50 of a workspace. Grouped
+epics, the harness sessions of that workspace (Section 8.11 of [CORE]), newest first, at most 50
+of a workspace. Grouped
 otherwise, the sidebar MUST NOT list them.
 
 **3.5.21.1** A harness session's row MUST be told by its title, or by its id where it has none,
@@ -551,9 +546,9 @@ rows its group shows before `Show N more` (3.5.17). It MUST NOT be pinned, marke
 archived or deleted, and MUST NOT be among what Search finds.
 
 **3.5.21.2** A harness session's address MUST be `#/harness/<harness>/<id>?workspace=<path>`. Its
-view MUST draw what was said in it, read with `chat.harness.get` and `trace`, MUST say that it is
+view MUST draw what was said in it, MUST say that it is
 only read, MUST NOT offer anything to type in, and, for a session whose row is `continuable`, MUST
-offer `Continue in chat`, which MUST call `chat.harness.adopt` and open the chat it answers. For any
+offer `Continue in chat`, which MUST continue it as a chat and open the chat made. For any
 other session it MUST NOT offer `Continue in chat` and MUST say `A session of <harness> cannot be
 continued in a chat.`, `<harness>` being the harness as Section 3.4.4.11 names it.
 
@@ -570,8 +565,7 @@ name.
 
 **3.6.1.3** The page MUST name a person by the role the person answers.
 
-**3.6.1.4** While an epic goes, the page MUST offer every action a frontend can take on it, as
-Section 3.6 of [DAEMON] lists them.
+**3.6.1.4** While an epic goes, the page MUST offer every action Section 3.6 states on it.
 
 #### 3.6.2. Graph and list
 
@@ -607,7 +601,7 @@ is only a lower bound MUST be marked as one.
 
 **3.6.3.4** `Aside` MUST let the user ask a side question of one session of the epic as Section 9
 of [CORE] specifies. `Aside` MUST offer this also for an epic its host no longer holds and for that
-epic's sessions, as Section 4.15.3.3 of [DAEMON] specifies.
+epic's sessions.
 
 **3.6.3.5** `Aside` MUST hold several side conversations, as Section 9.6 of [CORE] states, each
 picking the session it asks at its start with the control of Section 9.6 of [CORE] -- the epic's
@@ -635,7 +629,7 @@ Section 3.6.9 states.
 **3.6.4.2** A question that another frontend holds MUST say whose it is (Section 3.6.9.2).
 
 **3.6.4.3** The page MUST offer a box that sends a line to the epic, to one agent, to one session or
-to one person, as Section 3.6 of [DAEMON] specifies; a session MUST be marked as working while it
+to one person; a session MUST be marked as working while it
 has a turn open.
 
 **3.6.4.4** The page MUST offer `Stop`, which asks for confirmation and then stops the epic for
@@ -672,8 +666,7 @@ conversation.
 people, or a way to end it; its open turn is stopped as Section 3.6.6.21 states. It MUST offer, beside the conversation of every chat, whether or not a host holds it, a side
 panel `Environment` that the user can hide and show, holding the Environments view of the chat's
 envs (Section 3.17) and a link to that view on its own. Shown for a chat no host holds, the panel
-MUST carry the chat on with nothing said (`chat.start` with `resume` the chat's id and an empty
-`task`, Section 4.25.1.9 of [DAEMON]), saying nothing of it but that it is opening, and MUST then
+MUST carry the chat on with nothing said, saying nothing of it but that it is opening, and MUST then
 show the chat's envs as that host lists them; where the daemon refuses -- the chat's folder is
 gone, say -- the panel MUST say why, and MUST ask again when a pane of it is next asked for.
 
@@ -682,13 +675,12 @@ workspace; starting a chat or an epic MUST NOT end another.
 
 **3.6.6.6** The page MUST offer the box of every chat, whatever its `state`, and MUST NOT say of a
 chat that it is going, at rest, or cannot be continued. A chat no host holds MUST be carried on,
-the same chat, when the user says something in it -- by `chat.start` with `resume` the chat's id
--- with what was said before drawn above; one a host holds, the one Section 3.6.6.4 brought up
-among them, MUST be said it by `chat.say`. What the daemon refuses MUST be said in the daemon's
+the same chat, when the user says something in it, with what was said before drawn above; one a
+host holds, the one Section 3.6.6.4 brought up among them, MUST be said it. What the daemon refuses MUST be said in the daemon's
 own sentence.
 
 **3.6.6.7** The box under a chat MUST complete `/`, `$` and `@` from the chat's catalogue, the names
-hmz keeps and the flows (`chat.commands`, Section 4 of [DAEMON]), each tagged with where it comes
+hmz keeps and the flows, each tagged with where it comes
 from, and MUST serve each line as Section 8.9 of [CORE] states.
 
 **3.6.6.8** The page MUST draw a `!` line of a chat and its output in the style of a shell.
@@ -696,7 +688,7 @@ from, and MUST serve each line as Section 8.9 of [CORE] states.
 **3.6.6.9** The page MUST offer, for each chat, in the menu of the chat's bar (Section 3.6.6.10),
 the choice of its preference between `native` and `flow`, worded as what a `$` name that is both a
 skill and a flow does -- `Use the skill` or `Start the flow` -- with a mark on the one in force,
-showing whether it comes from the settings file or the chat (`chat.set`, Section 4 of [DAEMON]).
+showing whether it comes from the settings file or the chat.
 The page MUST NOT draw that choice on the bar itself.
 
 **3.6.6.10** The bar of a chat MUST hold, at its left, the chat's title as a button that renames
@@ -733,7 +725,7 @@ drawn, and offering a new chat in the chat's workspace. The lines of its harness
 MUST open nothing. On every chat that has begun, whether or not a host holds it, the line of its
 model MUST open the models known runnable as the agent's account, accepting a typed model, and the
 line of its effort the efforts its model takes and `Default`, where it takes any; picking one MUST
-give the chat that agent (`chat.agent`, Section 4.25.7.7 of [DAEMON]), an effort the model picked
+give the chat that agent, an effort the model picked
 does not take being left out, MUST say it on the chip at once, MUST NOT load the page again or start
 a host, and, where the daemon refuses it, MUST say on the chip what the chat runs again and MUST say
 the daemon's reason in a toast. The page MUST NOT offer to change the
@@ -743,8 +735,8 @@ harness or the account of a chat that has begun.
 names the chat's permission
 (Section 8.3.9 of [CORE]) and opens a menu of the three, each with one line saying what it lets the
 assistant do, the one in force checked: `Read only` for `read-only`, `Edit this folder` for
-`workspace-write` and `Full access` for `danger-full-access`. Picking one MUST set it (`chat.set`,
-Section 4 of [DAEMON]) for a chat a host holds, and MUST be what a chat that has folded away is
+`workspace-write` and `Full access` for `danger-full-access`. Picking one MUST set it for a chat a
+host holds, and MUST be what a chat that has folded away is
 carried on with. The page MUST NOT offer a permission that puts the assistant's actions to the
 user's approval, which no chat has (Section 8.3.9 of [CORE]), and MUST NOT draw the chip for an
 Ai-chan conversation.
@@ -779,7 +771,7 @@ Settings. That row MUST NOT hold where the chat runs.
 **3.6.6.17.1** The popup of `Usage` MUST say what the chat has spent, the tokens it has gone
 through and how long it has run, where the page knows them, and while the chat runs each kind of
 token with its share of them all; then what the chat's workspace has spent today and over the
-last 7 days (`runs.usage`), read as the popup opens; and MUST end with a link `Usage settings`,
+last 7 days, read as the popup opens; and MUST end with a link `Usage settings`,
 which opens the `Usage` of that workspace's settings (Sections 3.11.4 and 3.11.2.12.1), and the
 `Usage` of `Daemon`, in Settings (Section 3.11.2.12), where the chat is of none. It MUST be 308 CSS pixels wide where
 the window has the room, and MUST be one of the page's popups (Section 3.4.3.4): Escape MUST
@@ -807,39 +799,34 @@ knows whether a chat or an epic of a flow is in front.
 
 **3.6.6.21** While a turn of a chat is open -- its host says its turn is `running`, the agent
 answering or asking mid-turn -- the button that sends MUST be `Stop` in its place: pressed, it MUST
-stop that turn with `chat.stop` of the chat's workspace and slot (Section 4.25 of [DAEMON]), and
-the chat MUST stay, between turns. A refusal MUST be said over the box in the daemon's own
+stop that turn, and the chat MUST stay, between turns. A refusal MUST be said over the box in the daemon's own
 sentence. Between turns the button MUST send. What is typed and sent by <kbd>Enter</kbd> while a
 turn is open MUST still be delivered as Section 8.4.4 of [CORE] states. The page MUST NOT offer
 any other way to stop a chat.
 
-**3.6.6.22** The page MUST read a chat with `chat.get`, by its id, and what was said before it was
-last carried on with `chat.get` and `trace`; it MUST NOT read a chat with `runs.get` or
-`runs.trace`. The bar of a chat MUST say the chat's title. The address of a chat MUST be
+**3.6.6.22** The page MUST draw a chat, and what was said before it was last carried on, by its
+id. The bar of a chat MUST say the chat's title. The address of a chat MUST be
 `#/chats/<id>` and MUST name none of its sessions; the address of a chat's host,
 `#/live?workspace=…&slot=…`, MUST become `#/chats/<id>` once the host names the chat. A side
-question about a chat (Section 3.6.3.4) MUST name it to `btw.list` and `btw.ask` as `chat`.
+question about a chat (Section 3.6.3.4) MUST be asked of that chat.
 
 **3.6.6.23** Renaming a chat MUST put, in place of its title -- on the chat's bar, or in its row of
 the sidebar where `Rename` was chosen from that row's menu -- a field holding the title.
-<kbd>Enter</kbd> in the field, and leaving it, MUST record what it holds as the chat's title
-(`chat.rename`, Section 4.25.7 of [DAEMON]), unless that is the title it had or white space alone;
+<kbd>Enter</kbd> in the field, and leaving it, MUST record what it holds as the chat's title, unless that is the title it had or white space alone;
 <kbd>Escape</kbd> MUST leave the title as it was. The chat's bar and its row MUST then say the new
 title. The sidebar MUST NOT draw over the field while it is open.
 
-**3.6.6.24** `Fork` MUST fork the chat (`chat.fork`) and MUST then open the new chat. A refusal of
-`chat.fork`, of `chat.rename`, of `chat.archive` or of `chat.unarchive` MUST be said in the
-daemon's own sentence, and MUST leave the page where it was.
+**3.6.6.24** `Fork` MUST fork the chat and MUST then open the new chat. A refusal to fork, rename,
+archive or unarchive a chat MUST be said in the daemon's own sentence, and MUST leave the page where it was.
 
-**3.6.6.25** `Archive` MUST archive the chat (`chat.archive`) and `Unarchive` put it back
-(`chat.unarchive`). An archived chat MUST still open at its address and be read there, and its bar
+**3.6.6.25** `Archive` MUST archive the chat and `Unarchive` put it back. An archived chat MUST still open at its address and be read there, and its bar
 MUST then hold `Unarchive`, before the buttons of Section 3.6.6.19; a page 860 pixels wide or
 narrower MAY leave it to the chat's menu.
 
 **3.6.6.26** `Delete` MUST open a dialog (Section 3.4.2.1) that names the chat by its title, says
 that deleting it permanently removes the chat's record and the sessions kept with it, that this
 cannot be undone, and that a worktree the chat worked in is left on disk, and offers `Cancel` and
-`Delete`, the focus on `Cancel`. `Delete` there MUST delete the chat (`chat.delete`) and close the
+`Delete`, the focus on `Cancel`. `Delete` there MUST delete the chat and close the
 dialog; where the chat deleted is the one in view, the page MUST then open a new chat in its place.
 A refusal MUST be said in the dialog in the daemon's own sentence, and the dialog MUST stay open.
 `Cancel`, <kbd>Escape</kbd> and a deletion done MUST go back to what the dialog was opened over,
@@ -850,12 +837,12 @@ workspace, where the two differ (Section 8.3.13 and Section 8.3.15 of [CORE]), a
 is a runtime, the runtime before the directory.
 
 **3.6.6.28** The row under the box of a chat MUST hold, at its left, one chip, `Environment`,
-which says where the chat's assistant works (`env` of its row, Section 4.25.5.2 of [DAEMON]) as
+which says where the chat's assistant works as
 Section 3.8.22.2 states, and opens the menu of Section 3.8.22.3 with no `New worktree` and with
 `Choose directory…` whatever the env. Picking a place there MUST move the chat: a chat a host
-holds MUST be moved at once (`chat.move`, Section 4.25.9 of [DAEMON]), and the chip MUST then say
+holds MUST be moved at once, and the chip MUST then say
 where it works as the daemon answers it; a chat no host holds MUST be carried on there by the next
-message said in it (`env` of `chat.start`), the chip saying meanwhile where it is to go. A refusal
+message said in it, the chip saying meanwhile where it is to go. A refusal
 MUST be said in the daemon's own sentence -- in the form of Section 3.8.22.4 where the directory
 was picked there, and in a toast otherwise -- and MUST leave the chip as it was. While a turn of
 the chat is open, every place of the menu MUST be drawn as switched off, MUST pick nothing, and the
@@ -876,8 +863,7 @@ of them (Section 3.6.12). Where the reading fails, the page MUST say why and MUS
 turns`, which reads them again.
 
 **3.6.7.3** The page MUST offer `Export`, which downloads the epic as one archive, as Section 3 of
-[CORE] specifies, reading it in chunks (`runs.bundle` and `files.read`, Section 4.16.4.4 of
-[DAEMON]).
+[CORE] specifies.
 
 **3.6.7.4** The page MUST offer `Upload` on every epic, which backs it up at once to the targets it
 was started with, else to the default targets, and MUST answer at once with the targets it was
@@ -892,8 +878,7 @@ open a new epic set up as that epic was started, in that epic's workspace.
 #### 3.6.8. Importing
 
 **3.6.8.1** The page MUST let the user import an exported epic by picking the file or dropping it
-anywhere on the window, sending it in chunks (`files.create`, `files.write` and `runs.import`,
-Section 4.16.6 of [DAEMON]), or by opening the import address that names its path on Local's
+anywhere on the window, or by opening the import address that names its path on Local's
 machine; where Local runs in WSL, that path MAY be a Windows path, read as WSL names it.
 
 **3.6.8.2** In a browser, the import address MUST import only once the user presses `Import`.
@@ -919,10 +904,10 @@ drawn but not to be filled, with `Waiting for <name> to answer: that frontend ho
 
 **3.6.9.3** A question without a schema MUST offer its options as buttons, each numbered `1` to `9`
 in order, and a field for an answer of the user's own; a button MUST send its option's text, and
-the field what is typed, as `text` of `epic.answer`.
+the field what is typed, as the answer.
 
 **3.6.9.4** A question with a schema MUST be answered by one form drawn from the whole schema, sent
-whole as `value` of `epic.answer` (Section 4.8.4 of [DAEMON]); the page MUST NOT ask it a field at a
+whole as one answer; the page MUST NOT ask it a field at a
 time.
 
 **3.6.9.5** The form MUST draw each field of the schema by its type as follows, and MUST draw one
@@ -963,8 +948,8 @@ order of `Tab` MUST be the order of reading.
 **3.6.9.10** The page MUST check a field when it loses the focus and when the form is sent, and MUST
 NOT check it at each key. What is wrong MUST be said in plain words beside its field.
 
-**3.6.9.11** Where `epic.answer` is refused as an answer that does not fit, the page MUST put each
-of the refusal's `errors` beside the field its `path` names, or the nearest field holding it, else
+**3.6.9.11** Where the daemon refuses an answer that does not fit, the page MUST put each error
+of the refusal beside the field it names, or the nearest field holding it, else
 above the button, and MUST move the focus to the first.
 
 **3.6.9.12** The page MUST keep what the user has typed into a question in this browser, keyed by
@@ -1009,7 +994,7 @@ when the user picks that line.
 
 **3.6.10.3** A block of a kind the page does not know MUST be drawn as its `title` and its JSON.
 
-**3.6.10.4** Blocks shown with no question (`shown`, Section 4.9.2.4 of [DAEMON]) MUST be drawn in
+**3.6.10.4** Blocks shown with no question (Section 3.10.6 of [PYTHON]) MUST be drawn in
 the person's log (Section 3.6.5.3), where they came, with no means to answer.
 
 #### 3.6.11. Faces
@@ -1017,11 +1002,11 @@ the person's log (Section 3.6.5.3), where they came, with no means to answer.
 **3.6.11.1** A question naming a face (Section 3.10.7 of [PYTHON]) MUST be drawn by that face, in
 place of its context blocks and its form; its `text` MUST stay its headline.
 
-**3.6.11.2** The page MUST read a face's HTML with `epic.face`, once per hash.
+**3.6.11.2** The page MUST read a face's HTML from the daemon once per hash.
 
 **3.6.11.3** A face MUST run in an `<iframe sandbox="allow-scripts allow-forms">` loading
 `faces/frame.html`, and the sandbox MUST NOT allow the same origin: a face has an opaque origin, no
-cookie and no `/rpc`.
+cookie and reaches no path of Section 4 but the page's files.
 
 **3.6.11.4** The page and a face MUST talk only over a `MessageChannel`, one port of which the page
 hands the frame once, as it loads, with a token made afresh for each frame. The page MUST ignore
@@ -1037,8 +1022,8 @@ every other message from the frame, and every message that does not come from it
 | `hmz.submit(value)` | Answers the question the face holds with `value`, and resolves to `{ok: true}`, or to `{ok: false, errors}` where it is refused |
 | `hmz.resize(height)` | Makes the frame `height` pixels high |
 
-**3.6.11.6** `hmz.submit(value)` MUST send `epic.answer` with `value` (Section 4.8.4 of [DAEMON]):
-`errors` MUST be the refusal's, for an answer that does not fit, and otherwise one error of `path`
+**3.6.11.6** `hmz.submit(value)` MUST answer the question with `value`: `errors` MUST be the
+refusal's, for an answer that does not fit, and otherwise one error of `path`
 `[]` whose `message` is the refusal's.
 
 **3.6.11.7** The CSS variables of the page's theme MUST be set on the face's `:root` before the face
@@ -1046,7 +1031,7 @@ loads.
 
 **3.6.11.8** The page MUST mount one frame for each outworlder session (`session`), MUST keep it,
 and what the face holds, across that session's questions, MUST hand it each of them with `ask`,
-and MUST hand it, with `show`, the context of every `shown` record of that session. The page MAY
+and MUST hand it, with `show`, the context of every block of that session shown with no question. The page MAY
 let go of the frames of all but the 8 sessions it drew last.
 
 **3.6.11.9** A face that fails to load, that throws before it calls `hmz.on("ask", ...)`, or that
@@ -1082,7 +1067,7 @@ MUST keep nothing of a conversation it deleted, nor of a daemon it removed.
 
 **3.6.12.4** What is kept MUST only ever be what is drawn first. How a conversation stands, its
 marks, what it waits on a person for, what its box does -- `Stop` among it -- and which host holds
-it MUST be the daemon's word alone, and the page MUST NOT attach to a host, nor mark anything read,
+it MUST be the daemon's word alone, and the page MUST NOT open a host's conversation, nor mark anything read,
 on the word of what it kept.
 
 **3.6.12.5** A conversation the page has kept nothing of MUST say that it is being read only once
@@ -1169,14 +1154,13 @@ before them `No folder`, and after them `Open folder…`.
 picked whose directory is not there -- named by the address, or gone since -- MUST stay picked,
 MUST be said to be missing on the control and as a row of its menu, and MUST be said over the box:
 `The folder <name> is no longer on this machine. Pick another folder.` Starting MUST then be
-refused with that sentence without calling the daemon, and a start the daemon refuses 404 because
-its directory is not there (Section 4.5.2 of [DAEMON]) MUST be said with it too. The form MUST
+refused with that sentence without asking the daemon, and a start the daemon refuses because its
+directory is not there MUST be said with it too. The form MUST
 read the workspace again once its directory is back.
 
 **3.8.3** With `No folder` picked, the form MUST offer the flows and the set-up of the
 workspace `hmz web` was started in, and starting MUST start the epic in a new folderless workspace
-made for it alone (`scratch`, Section 4.7.1.3 of [DAEMON]), whose set-up MUST NOT be written down
-(`remember` `false`).
+made for it alone, whose set-up MUST NOT be written down.
 
 **3.8.4** The user MUST be able to pick any flow on offer in that workspace.
 
@@ -1221,8 +1205,7 @@ another choice.
 **3.8.12** The form MUST NOT offer to write down what it holds without starting an epic: it MUST
 NOT hold a `Save` button.
 
-**3.8.13** Starting an epic MUST write down what the form holds for that workspace (`remember`,
-Section 4.8.2.3 of [DAEMON]), which is what the form next opens on there.
+**3.8.13** Starting an epic MUST write down what the form holds for that workspace, which is what the form next opens on there.
 
 **3.8.14** The form MUST refuse to start where a required role has no agent, or where no limit
 bounds what the epic spends, and MUST then put the focus where what is missing is set.
@@ -1239,7 +1222,7 @@ state the form of a new epic of a flow, which MUST NOT offer a chat among its fl
 **3.8.18** The form of a new chat MUST take a workspace, or `No folder`, as Section 3.8.2 and
 Section 3.8.3 state; the assistant's agent, picked as Section 3.8.19 states, starting from the
 chat agent that workspace remembers (Section 8.3.8 of [CORE]); and the first message, Enter in its
-box starting the chat (`chat.start`, Section 4 of [DAEMON]) and the page going to its conversation.
+box starting the chat and the page going to its conversation.
 
 **3.8.18.1** The bar over the form of a new chat MUST NOT hold a control of the form's own.
 
@@ -1294,9 +1277,8 @@ or offer a daemon: which hmz serves the page is the whole page's, picked at the 
 sidebar (Section 3.4.2.4.1).
 
 **3.8.22.1** `New worktree` MUST be one of the places of the menu of `Environment` (Section
-3.8.22.3), after `This computer`; picked, the chat MUST be started with `worktree` `true` (Section
-4.25.1.8 of [DAEMON]). It MUST be drawn as switched off, MUST pick nothing, and MUST say why where
-it is pointed at, under `No folder` and where `paths.list` finds `.git` neither in the workspace
+3.8.22.3), after `This computer`; picked, the chat MUST be started in a new worktree. It MUST be drawn as switched off, MUST pick nothing, and MUST say why where
+it is pointed at, under `No folder` and where the daemon finds `.git` neither in the workspace
 picked nor in any directory over it; where that cannot be told it MUST stay on offer, and a
 refusal of the start MUST be said as any other is (Section 3.4.4.9).
 
@@ -1310,24 +1292,24 @@ assistive technology, `Environment:` and then what it says.
 **3.8.22.3** The menu of `Environment` MUST hold, in this order: one line that is no choice, `Where
 this chat’s commands run and its files live.`; the places, of which exactly one is marked --
 `This computer`, saying the folder it works in, `New worktree` where the form offers one, and,
-under the heading `Runtimes`, every runtime saved on the daemon shown (`runtimes.list`), each named
+under the heading `Runtimes`, every runtime saved on the daemon shown, each named
 by its name and saying its kind (`SSH host`, `Docker container`, `Docker swarm`, `Apple container`,
 `Slurm cluster`) and its directory; `Choose directory…`, wherever the place picked is a runtime;
 and `Add runtime…`, which opens the runtimes' settings (Section 3.13). Picking a runtime saved
 with a directory MUST pick it there; one saved with none MUST open the form of Section 3.8.22.4
-first. The chat MUST be started with `env` naming the runtime and the directory picked (Section
-4.25.1.10 of [DAEMON]), and with no `env` on this computer.
+first. The chat MUST be started on the runtime and in the directory picked, and on this computer
+where `This computer` is picked.
 
 **3.8.22.4** `Choose directory…` MUST open, in place of the menu, a form headed `Directory on
 <runtime>` -- `Directory on this computer` for this machine -- holding the control a folder is
 opened by (Section 3.8.2): a field the directory is written in, and beside it a button that
-browses that machine's directories (`paths.list` with `env`, Section 4.17.7.1.1 of [DAEMON]), with
+browses that machine's directories, with
 `Use this directory` and `Cancel`. A machine whose directories cannot be listed MUST say so in the
 browser in the daemon's own sentence, and the directory MUST still be taken as written.
 
 **3.8.23** The form of a new chat MUST list, in the middle of the page, in a list named `Next
 steps` under no heading, each chat marked `asking` (Section 3.5.10) among the 200 newest chats of
-the daemon shown (`chat.list`), in rows 32 CSS pixels high and at most 320 wide: a row MUST say `Asked a
+the daemon shown, in rows 32 CSS pixels high and at most 320 wide: a row MUST say `Asked a
 question` after the chat's title, MUST open its chat, and MUST hold, inside it at its right, a
 button that dismisses it from the list in this browser until that chat asks something else,
 whether or not a host still holds the chat. Where no chat is listed the page MUST NOT draw the
@@ -1381,7 +1363,7 @@ and remove a flowverse; removing a flowverse MUST remove what was installed from
 for confirmation first.
 
 **3.9.7** The page MUST NOT fetch a flowverse's index unasked: each daemon fetches every index once
-as it starts (Section 3.9.8 of [DAEMON]).
+as it starts.
 
 **3.9.8** The page MUST refuse to install, update or uninstall a flow while an epic runs on the
 machine.
@@ -1389,7 +1371,7 @@ machine.
 ### 3.10. Search
 
 **3.10.1** `Search` MUST list every chat and every epic of the daemon shown, a page at a time, the
-chats read with `chat.list` and the epics with `runs.list`, as one list, newest first; a chat found
+chats and the epics as one list, newest first; a chat found
 MUST open at `#/chats/<id>`. Of a chat found it MUST say its workspace, its agent and what it
 spent, and of an epic found MUST say its workspace, flow, agents, what it spent, how long it took, how many
 sessions it opened, whether it can be resumed and where it is written down: of the one a key or the
@@ -1407,15 +1389,14 @@ tall where the window has the room, laid out top to bottom as: the search field 
 right; a row of tabs; what was found; a foot. A window too narrow for that it MUST fill.
 
 **3.10.5** The tabs MUST be `All`, `Chats` and `Epics`, in that order, each 29 pixels tall: `Chats`
-MUST list only chats (`chat.list`) and `Epics` only epics (`runs.list`, which takes no `kind`). A
+MUST list only chats and `Epics` only epics. A
 chat MUST NOT be listed under `Epics`, nor named an epic.
 
 **3.10.6** The filters by how it went, by workspace and by flow MUST be one row under the tabs,
 opened and closed by `Filters` at the right of the tabs, and open as `Search` opens where one of
 them is set. `Chats` MUST NOT offer the filter by flow nor the filter by how it went, and MUST
 drop the flow and the ending chosen, pressed or named by the address: a chat has neither. With
-either set, `All` MUST list epics alone. The counts by how it went MUST be of the epics (Section
-4.16.1.2 of [DAEMON]).
+either set, `All` MUST list epics alone. The counts by how it went MUST be of the epics.
 
 **3.10.7** Each epic found MUST be one line: its task, then quietly how it stands, its workspace and
 when it began. How it stands MUST be said in the words its row in the sidebar says it in (Section
@@ -1499,7 +1480,7 @@ groups them, with the command that adds the `litellm` extra where it is missing.
 **3.11.2.6** `Nous` MUST list every nous in two parts, `Virtual` and `Concrete`. `Virtual` MUST
 list each virtual nous by its name with its retries, its wait policy, its limit, and its graph and
 `then` as Section 19.8.1 of [TUI] shows them, and MUST say that there is none yet where there is
-none. `Concrete` MUST list every concrete nous `nous.list` answers as `concrete` and every one
+none. `Concrete` MUST list every concrete nous the daemon knows and every one
 written down, a group a harness installed, each by its model and, where it names them, its account
 and its effort, with what is written of it; a harness with more than twelve, nothing written of
 any, MUST open folded, and over more than twelve in all a field MUST narrow them to what is typed
@@ -1513,10 +1494,10 @@ MUST be edited as Section 19.8.3 of [TUI] states, the nous a node names picked f
 Section 3.8.19.1, and what Section 19.8.4 of [TUI] refuses MUST be refused, as Section 4.11.4 of
 [CORE] specifies.
 
-**3.11.2.6.2** `Nous` MUST offer `Scan`, which calls `nous.scan` (Section 4.18.3.6 of [DAEMON]),
-says that it is scanning until that answers, and then lists what was found and says each harness
+**3.11.2.6.2** `Nous` MUST offer `Scan`, which has the daemon scan, says that it is scanning until
+the scan ends, and then lists what was found and says each harness
 that would not answer and why. Over the list the page MUST say how many concrete nous of how many
-harnesses there are, and, while `nous.list` answers `scanning` true, that the daemon is scanning,
+harnesses there are, and, while the daemon says it is scanning, that the daemon is scanning,
 reading the list again until it is not.
 
 **3.11.2.6.3** A choice of a wait policy, or of a balance node's strategy, MUST name each by a short
@@ -1528,7 +1509,7 @@ fields, change it, check it, remove it after confirmation, and import hosts from
 Section 7 of [CORE] specifies.
 
 **3.11.2.7.1** `Runtimes` MUST show first, whatever is written down and where nothing is, the
-machine of the daemon shown (`local` of Section 4.18.4.1.1 of [DAEMON]): `This machine` of Local,
+machine of the daemon shown: `This machine` of Local,
 its host name, system and architecture, its processors and memory, and that chats and epics run
 there unless a runtime is picked. It is no runtime: the page MUST NOT offer to change, check or
 remove it, and `Batch apply` MUST NOT carry it. With no runtime written down the page MUST say `No
@@ -1551,21 +1532,19 @@ last set up with -- the flow it opens on and every flow set up there -- and MUST
 user forget it; forgetting a workspace where no epic ran MUST remove it from the sidebar.
 
 **3.11.2.11.1** `Archived chats`, of a workspace's settings, MUST list the archived chats of that
-workspace (`chat.list`
-with `archived`), newest first, each by its title and when it was last written, with `Unarchive`,
-which MUST put it back among the others (`chat.unarchive`) and take it off this list, and `Delete`,
+workspace, newest first, each by its title and when it was last written, with `Unarchive`,
+which MUST put it back among the others and take it off this list, and `Delete`,
 which MUST open the dialog of Section 3.6.6.26. Under them, whichever workspace the dialog is of
 and where it is of `No folder`, it MUST list likewise, under `No folder`, the archived chats of every
 folderless workspace (Section 3.5.1.2), which no workspace names. It MUST say so where there
 is none of either.
 
 **3.11.2.12** `Usage`, of `Daemon` and at `#/settings/usage`, MUST show what everything the daemon
-shown ran has spent (`runs.usage` with no `workspace`), by day and by flow, looking back 7, 30, 90
+shown ran has spent, by day and by flow, looking back 7, 30, 90
 or 365 days: the epics and the chats of every workspace, those of a folderless one (Section
 3.5.1.2) among them. It MUST NOT offer a workspace to pick.
 
-**3.11.2.12.1** `Usage`, of a workspace's settings, MUST show the same of that workspace alone
-(`runs.usage` with `workspace`), one whose directory is gone too. On either page each flow MUST
+**3.11.2.12.1** `Usage`, of a workspace's settings, MUST show the same of that workspace alone, one whose directory is gone too. On either page each flow MUST
 open `Search` on what it counts -- the chats, for the flow `chat` -- in that workspace on this one.
 
 **3.11.2.13** `General`, `Nous`, `Runtimes` and `Backup` MUST each offer `Batch apply`, which
@@ -1687,8 +1666,8 @@ token, a value that is not a colour, and a picture that is not an image.
 
 ### 3.13. Remote daemons
 
-**3.13.1** The page MUST keep the remote daemons in the browser's IndexedDB, each as Section 3.8.1
-of [DAEMON] states -- its name, the daemon id it pins and its routes in order -- together with the
+**3.13.1** The page MUST keep the remote daemons in the browser's IndexedDB, each by its name, the
+daemon id it pins and its routes in order ([NETWORK]), together with the
 STUN and TURN servers it uses to reach that daemon over WebRTC, and MUST NOT keep them in any
 daemon's settings. STUN and TURN servers an earlier version of the page kept for every daemon
 together MUST be kept, from the first time the page is opened, for each remote daemon that has a
@@ -1703,22 +1682,21 @@ letters, digits, `.`, `_` and `-`.
 carriers a daemon is reached over: `SSH`, `EasyTier`, `TCP`, `WebSocket`, `Relay` and `WebRTC`.
 `TCP`, `WebSocket`, `Relay` and `WebRTC` MUST ask a name, a pairing code and, optionally, an
 address of that carrier's kind of route; MUST refuse an address of another kind; MUST claim the code
-at once as Section 4.5.7 of [WIRE] states, over the address first, where given, and then the code's
+at once ([NETWORK]), over the address first, where given, and then the code's
 routes not of its kind, or over the code's routes alone; and MUST keep the daemon only where the
 claim succeeds, saying why otherwise. Beside the form, the page MUST say in a few sentences what
 the carrier chosen is and what the other machine needs for it.
 
-**3.13.5** `SSH` MUST offer a dropdown of the hosts of Local's ssh config (`runtimes.hosts`,
-Section 4.18.4.4 of [DAEMON]) not yet added, which writes the daemon with the route
+**3.13.5** `SSH` MUST offer a dropdown of the hosts of Local's ssh config not yet added, which writes the daemon with the route
 `stdio:ssh://<Host>`, and in it `Custom`, which asks its host, user, port, identity file, proxy
 jump and ssh options, as an ssh runtime is set up, and writes them as one `stdio:ssh` route. The
 page MUST NOT write to the ssh config.
 
 **3.13.6** `EasyTier` MUST ask its name, its secret, the secret masked, and its nodes: the shared
-nodes of Section 3.8.5.8 of [DAEMON], each with its name and, where known, whether it is up and its
+nodes hmz knows ([NETWORK]), each with its name and, where known, whether it is up and its
 uptime, to be checked, and nodes the user types; where that list cannot be read, the form MUST say
 so with the reason and take typed nodes alone. It MUST write the EasyTier
-entry of that name to Local (`easytier.set`, Section 4.18.5 of [DAEMON]) and keep the daemon with
+entry of that name to Local's settings (Section 3.4.10 of [FILES]) and keep the daemon with
 the route `easytier:<name>`. For a new daemon it MUST also ask a pairing code, MUST refuse one that
 is not a pairing code before it writes the entry, and MUST claim it at once as Section 3.13.4 does,
 over `easytier:<name>` and then the code's routes that are not `easytier:` routes, keeping
@@ -1762,21 +1740,24 @@ Settings open on `Daemons`, of that daemon; closing Settings then MUST leave the
 daemon, and MUST NOT go back to the daemon left.
 
 **3.13.16** The page MUST show each remote daemon's state as one of `idle`, `connecting`, `asking`,
-`installing`, `up` and `failed`, with what was said last, as Section 3.8.2 of [DAEMON] specifies.
+`installing`, `up` and `failed`, with what was said last.
 
 **3.13.17** A remote daemon that is not `up` MUST be said to be unavailable where the page asks it
 something, with its state.
 
 **3.13.18** Wherever the page names a remote daemon's kind, it MUST name the kind of its first
-route as Section 3.2.6 of [DAEMON] does.
+route.
 
-**3.13.19** The page MUST offer a carrier only where one of its pipe providers can open its routes
-(Section 4.9).
+**3.13.19** The page MUST offer a carrier only where it can open its routes: the page `hmz web`
+serves opens `stdio:ssh`, `stdio:wsl`, `tcp`, `ws`, `wss`, `easytier` and `relay` routes through
+`/dial` (Section 4.8) and `webrtc` routes through the browser's own WebRTC, and keeps Local as the
+route `unix:`, reached through `/rpc` (Section 4.7); the page the desktop application shows opens
+its routes as Section 3.12 of [DESKTOP] states, and keeps Local as the route `stdio:local` on macOS
+and `stdio:wsl` on Windows (Section 3.5 of [DESKTOP]).
 
 **3.13.20** `Settings` › `Daemons` MUST offer, with each daemon that is `up` and where that daemon
 is listed, `Devices`, which lists the devices paired with that daemon and revokes one after
-confirmation (`devices.*`, Section 4.14.3 of [DAEMON]); the page is a client of its daemons, and
-MUST NOT make a pairing code. The page MUST say what a daemon's devices are, and, of a daemon that is not `up`, that
+confirmation; the page MUST NOT make a pairing code. The page MUST say what a daemon's devices are, and, of a daemon that is not `up`, that
 its devices are shown once it is reached.
 
 **3.13.21** `Settings` › `Daemons` MUST let the user set, with each remote daemon and where that
@@ -1784,20 +1765,19 @@ daemon is listed, that daemon's own STUN and TURN servers, each the URLs of one 
 TURN server, its username and credential, as Section 3.4.9.1 of [FILES] writes one; the page MUST
 refuse what is not a STUN or TURN server, MUST NOT show a credential once written, and MUST keep a
 credential left as it is shown. The page MUST open a daemon's `webrtc:` routes with that daemon's
-servers alone, and with none where it has none (Section 4.7.8 of [WIRE]). For a new `WebRTC` daemon
+servers alone, and with none where it has none ([NETWORK]). For a new `WebRTC` daemon
 the form MUST ask them, and MUST claim the code with them.
 
-**3.13.22** While a remote daemon is `asking` (Section 3.8.3.7 of [DAEMON]), the page MUST show,
+**3.13.22** While a remote daemon is `asking`, because no hmz is on its machine, the page MUST show,
 over whatever it shows, a dialog saying `hmz is not installed on <name>. Install it?`, `<name>` the
 daemon's name, with `Install` and `Not now`, one daemon at a time. `Install` MUST answer yes, and
 `Not now`, as closing the dialog any other way does, no, to every route of that daemon that waits
-for the answer (Section 3.12.12 of [DESKTOP] and Section 4.8.8); the dialog MUST go once the daemon
+for the answer (Section 3.12.12 of [DESKTOP]); the dialog MUST go once the daemon
 is no longer `asking`. For a daemon the user has answered `Install` for since the page was loaded,
-and whose routes are those it had then (Section 3.8.3.8 of [DAEMON]), the page MUST answer yes by
+and whose routes are those it had then, the page MUST answer yes by
 itself, showing no dialog and not `asking`.
 
-**3.13.23** A remote daemon that is `failed` after `Not now` MUST NOT be reached again by itself
-(Section 3.8.3.9 of [DAEMON]); `Connect`, in the menu of Section 3.13.15 and in `Settings` ›
+**3.13.23** A remote daemon that is `failed` after `Not now` MUST NOT be reached again by itself; `Connect`, in the menu of Section 3.13.15 and in `Settings` ›
 `Daemons`, MUST reach it again, and the page MUST then ask again.
 
 ### 3.14. Release notice
@@ -1813,10 +1793,8 @@ NOT update anything itself.
 #### 3.15.1. Notices
 
 **3.15.1.1** The page MUST follow the notices of Local and of every remote daemon while it is `up`,
-as each daemon makes them (Section 4.19 of [DAEMON]), through `notices.subscribe`, resuming after
-the last notice heard of that daemon: with `after` the `id` of that notice, which grows with each
-notice (Section 4.19.1.2 of [DAEMON]), or, where none was heard, the `last` the first
-`notices.subscribe` of that daemon answered.
+as each daemon makes them, resuming after the last notice heard of that daemon, or, where none was
+heard, after the last notice that daemon had made when the page first followed it.
 
 **3.15.1.2** Each notice MUST name its workspace, its epic or -- of a chat, whose `epic` is empty --
 its chat, its flow and its task, and, where it is a question, the role asking and the question.
@@ -1857,8 +1835,7 @@ among the page's files (Section 4.5.3), that opens and closes the **Ai-chan draw
 view. The drawer MUST stay open, as it was, while the user goes from view to view of one daemon,
 until it is closed.
 
-**3.16.2** The drawer MUST list every Ai-chan conversation of the daemon shown (Section 4.22.3 of
-[DAEMON]) as a chat app lists its conversations, each a row of: one of Ai-chan's sixteen faces, the
+**3.16.2** The drawer MUST list every Ai-chan conversation of the daemon shown as a chat app lists its conversations, each a row of: one of Ai-chan's sixteen faces, the
 files `ai-chan/face-01.webp` to `ai-chan/face-16.webp` among the page's files, the same face for a
 conversation wherever and whenever it is drawn; its title; and under the title, on one line cut
 short with an ellipsis, its `latest`, or `typing…` while its turn is open. A row MUST NOT say the
@@ -1869,7 +1846,7 @@ conversation to list MUST say so and offer to make one.
 **3.16.2.1** Each row MUST offer a menu -- opened by the pointer's secondary button, by the menu key
 and by a finger resting on the row -- of `Pin` or `Unpin`, `Mark as read` or `Mark as unread`, and
 `Delete`; and a row swiped to the left by a finger MUST show the same three beside it. `Delete`
-MUST ask for confirmation and then call `aichan.forget`.
+MUST ask for confirmation and then delete the conversation.
 
 **3.16.2.2** The page MUST remember in this browser, by daemon, which conversations are pinned,
 which are marked unread, and up to when each was read, and MUST forget what it remembers of a
@@ -1894,12 +1871,12 @@ A scope with nothing to name, an `Epic` while the view shows none, MUST be shown
 picked. The drawer MUST NOT ask for a title or for the network, and the page MUST NOT remember the
 preset or the scope from one conversation to the next.
 
-**3.16.3.1** The first line said in that box MUST make the conversation by `aichan.create`, with
-the scope, the nous and the preset picked and that line as its `task`, and the drawer MUST go on
+**3.16.3.1** The first line said in that box MUST make the conversation, with the scope, the nous
+and the preset picked and that line as its first line, and the drawer MUST go on
 drawing it in the same view, as Section 3.16.4 states.
 
 **3.16.4** Opening a conversation MUST draw it in the drawer as a chat (Section 8.8 of [CORE]),
-attached to its slot by `epic.attach`, carrying it on where it has folded away (Section 14.8.5 of
+carrying it on where it has folded away (Section 14.8.5 of
 [CORE]), as a chat app draws one: Ai-chan's answers in bubbles at the left, beside the face its row
 has, the user's lines in bubbles at the right, a bubble of hers holding three dots at its foot
 while her turn is open and she asks the user nothing in it, and a box that says the next line to
@@ -1907,13 +1884,13 @@ her, under which the two chips of Section 3.16.3 MUST say the nous, the preset a
 made with, and MUST NOT be picked from. The drawer MUST NOT name a session, MUST NOT say in words
 that the conversation waits on the user or has folded away, and MUST NOT show what it cost. Until
 the conversation's host has answered, the drawer MUST say that it is being opened, where it draws
-nothing kept of the conversation (Section 3.6.12), and, where attaching to it was refused, why; of a conversation carried on, what was said before MUST be drawn
+nothing kept of the conversation (Section 3.6.12), and, where opening it was refused, why; of a conversation carried on, what was said before MUST be drawn
 without what Ai-chan was told ahead of the user's first line (Section 14.6.4 of [CORE]).
 
 **3.16.4.1** Beside the conversation's title the drawer MUST offer a button drawn as a pencil,
 named `Rename`, quieter than the title. Pressing it, and nothing else, MUST put a field holding
-the title in the title's place: Enter and leaving the field MUST record what it holds by
-`aichan.rename` (Section 4.22.7 of [DAEMON]), Escape MUST leave the title as it was, and the list
+the title in the title's place: Enter and leaving the field MUST record what it holds as the
+title, Escape MUST leave the title as it was, and the list
 MUST show the title recorded.
 
 **3.16.5** The drawer MUST show each tool Ai-chan calls, with the method and how it was answered,
@@ -1931,8 +1908,7 @@ button MUST close it.
 
 **3.17.1.1** The page MUST offer, for every epic a host holds, the Environments view of its envs, as
 Section 7.13 of [CORE] specifies, at the address of the epic's host, `#/live?workspace=…&slot=…`,
-with `envs/` before `live` and the query parameters `env`, the `id` of the env shown (Section
-4.24.2 of [DAEMON]), and `tab`, the panel shown: `files`, `terminal` or `changes`. A chat's address
+with `envs/` before `live` and the query parameters `env`, the id of the env shown, and `tab`, the panel shown: `files`, `terminal` or `changes`. A chat's address
 MUST also carry `chat`, the chat's id: where the host it names has gone, the view MUST carry the
 chat on with nothing said (Section 3.6.6.4), MUST show its envs on the host that then holds it,
 and MUST put that host in the address.
@@ -1958,8 +1934,8 @@ between them; on a screen as narrow as a phone's, the tree MUST fold into a pick
 **3.17.1.7** An env that closes MUST stay shown with what was last read of it, MUST say it has
 closed, and MUST offer nothing that changes it.
 
-**3.17.1.8** The page MUST draw each `env_used` record (Section 4.9.2.4 of [DAEMON]) where it
-draws the epic's history, as one dim line naming the frontend, what it did and the path.
+**3.17.1.8** The page MUST draw each use of an env a frontend made where it draws the epic's
+history, as one dim line naming the frontend, what it did and the path.
 
 #### 3.17.2. `Files`
 
@@ -1976,8 +1952,8 @@ tab is unchanged and was not opened to keep; editing it, or opening it with a do
 keep it. A tab with changes not yet written MUST be marked.
 
 **3.17.2.4** The editor MUST write a tab's changes to the env 800 milliseconds after the user stops
-typing, when the editor loses focus, and when the user switches tab, each time as `env.write` with
-`if_match` the `etag` last read or written; the user MUST NOT be asked to save.
+typing, when the editor loses focus, and when the user switches tab, each time refused where the
+file changed since it was last read or written; the user MUST NOT be asked to save.
 
 **3.17.2.5** A write refused because the file changed MUST keep the user's text, and MUST show above
 the editor a banner offering `Compare`, which shows both texts side by side, `Keep mine`, which
@@ -1988,9 +1964,9 @@ file.
 MUST read again, without saying so, a file changed in the env whose tab holds no changes, and MUST
 show the banner of Section 3.17.2.5 for one whose tab does.
 
-**3.17.2.7** Cmd+P, or Ctrl+P, MUST open a picker of the env's files (`env.find`) narrowed by a fuzzy
+**3.17.2.7** Cmd+P, or Ctrl+P, MUST open a picker of the env's files narrowed by a fuzzy
 match of what is typed; Cmd+Shift+F, or Ctrl+Shift+F, MUST open a search of the env's files
-(`env.search`) whose results open the file at the line found.
+whose results open the file at the line found.
 
 **3.17.2.8** The editor MUST offer find and replace within the file and going to a line, and a
 status bar saying the line and column, the language, and whether the tab is written.
@@ -2001,24 +1977,24 @@ read-only, saying why.
 #### 3.17.3. `Terminal`
 
 **3.17.3.1** `Terminal` MUST offer several terminals of the env, each in a tab, and MUST let the
-user open a new one (`env.term.open`) and close one, which kills it (`env.term.close`).
+user open a new one and close one, which kills it.
 
-**3.17.3.2** Shown, `Terminal` MUST attach again to every terminal of the env still alive
-(`env.term.list`), drawing what each kept before what it prints next; and so MUST it once the page's
-session is up again after it dropped.
+**3.17.3.2** Shown, `Terminal` MUST show again every terminal of the env still alive, drawing
+what each kept before what it prints next; and so MUST it once the page reaches the daemon again
+after losing it.
 
-**3.17.3.3** A terminal MUST fill its panel, MUST be resized with it (`env.term.resize`), MUST be
+**3.17.3.3** A terminal MUST fill its panel, MUST be resized with it, MUST be
 drawn in the colours of the page's theme, and MUST offer search within what it shows, links that
 open, and copying and pasting.
 
-**3.17.3.4** The page MUST acknowledge a terminal's output (`env.term.ack`) only once it has drawn
-it, at least every 64 KiB drawn.
+**3.17.3.4** The page MUST acknowledge a terminal's output only once it has drawn it, at least
+every 64 KiB drawn.
 
 **3.17.3.5** A terminal that ended MUST say so with its exit status, and MUST take no more input.
 
 #### 3.17.4. `Changes`
 
-**3.17.4.1** `Changes` MUST show the env's git status (`env.git.status`) in the groups `Merge
+**3.17.4.1** `Changes` MUST show the env's git status in the groups `Merge
 Changes` (conflicts), `Staged Changes`, `Changes` and `Untracked`, each with how many files it holds,
 and MUST show the branch and how far it is ahead of and behind its upstream.
 
@@ -2026,17 +2002,16 @@ and MUST show the branch and how far it is ahead of and behind its upstream.
 and open it in `Files`; each group MUST offer to stage or unstage all of it.
 
 **3.17.4.3** `Changes` MUST offer a box for a commit message, which Cmd+Enter, or Ctrl+Enter,
-commits (`env.git.commit`), and a choice to amend the last commit.
+commits, and a choice to amend the last commit.
 
-**3.17.4.4** Choosing a file MUST show its change (`env.git.diff`), read-only, side by side or
+**3.17.4.4** Choosing a file MUST show its change, read-only, side by side or
 inline as the user chooses, with a way to go to the next and the previous change.
 
-**3.17.4.5** `Changes` MUST list the latest commits (`env.git.log`).
+**3.17.4.5** `Changes` MUST list the latest commits.
 
-**3.17.4.6** Where the env's `caps` holds `rewind`, `Changes` MUST list its snapshots
-(`env.git.snapshots`), and MUST offer to rewind to each after confirmation (`env.git.rewind`).
+**3.17.4.6** Where the env's `caps` holds `rewind`, `Changes` MUST list its snapshots, and MUST offer to rewind to each after confirmation.
 
-**3.17.4.7** `Changes` MUST read the status again on an `env_used` record of its env, when a turn of
+**3.17.4.7** `Changes` MUST read the status again on each use of its env a frontend makes, when a turn of
 a session ends, when the page regains focus, and every 5 seconds while it is visible.
 
 ## 4. The Server
@@ -2044,23 +2019,21 @@ a session ends, when the page regains focus, and every 5 seconds while it is vis
 ### 4.1. Scope
 
 Section 4 governs the HTTP server `hmz web` runs: where it listens, how a browser is admitted, the
-page's files it serves, `/here`, the WebSocket bridge `/rpc` to the daemon of this machine, and the
-WebSocket `/dial` through which the page reaches the daemons of other machines over carriers a
-browser cannot open; and how the page chooses among them. Every path the server serves is listed in
+page's files it serves, `/here`, and the WebSocket paths `/rpc`, to the daemon of this machine,
+and `/dial`, to the daemons of other machines over routes a browser cannot open. Every path the server serves is listed in
 this section; a method and path not listed here is not served.
 
 Out of scope:
 
 - The `hmz web` command line, its options and exit statuses: [CLI].
 - The page itself, its views and what it draws: Section 3.
-- Carriers, routes, sessions, frames and the RPC session the page speaks over `/rpc` and `/dial`:
-  [WIRE].
-- Every method the page calls, its parameters, results and refusals: Section 4 of [DAEMON].
-- Installing hmz on the machine of a `stdio:ssh` route: Section 3.8.3 of [DAEMON].
+- Routes, sockets, ports and outbound connections: [NETWORK].
+- The processes the server starts, `ssh` and EasyTier among them, and installing hmz on the machine
+  of a `stdio:ssh` route: [PROCESSES].
 
 ### 4.2. Terminology
 
-**4.2.1** Every term of Section 2 of [CORE] and of [WIRE] MUST carry the meaning given there.
+**4.2.1** Every term of Section 2 of [CORE] MUST carry the meaning given there.
 
 **4.2.2** **Server**: one process of `hmz web` answering HTTP.
 
@@ -2071,9 +2044,6 @@ Out of scope:
 **4.2.5** **Admission cookie**: the cookie named `hmz-<port>` whose value is the key.
 
 **4.2.6** **Admitted request**: a request to `/here`, `/rpc` or `/dial`.
-
-**4.2.7** **Pipe provider**: what gives the page a carrier to one daemon: the server's `/rpc` or
-`/dial`, the browser's WebRTC, or the pipes of the desktop application (Section 3.12 of [DESKTOP]).
 
 **4.2.8** **Refusal**: an answer whose status is 400 or above, whose body is a JSON object carrying
 `error`, one sentence saying why.
@@ -2184,78 +2154,46 @@ files hold nothing of the user's. No other answer MUST carry `Access-Control-All
 
 ### 4.7. `/rpc`
 
-**4.7.1** `GET /rpc` MUST open a WebSocket and a connection to the socket of this machine's daemon,
-starting it where none runs (Section 3.4 of [DAEMON]), and MUST carry every binary message of the
-WebSocket to the socket as bytes, and every byte of the socket to the WebSocket in binary messages,
-unchanged and in order.
+**4.7.1** `GET /rpc` MUST accept a WebSocket upgrade [RFC6455] admitted as Section 4.4 states,
+MUST open a connection to the daemon of this machine, starting that daemon where none runs
+([PROCESSES]), and MUST carry over the WebSocket, in binary messages, an opaque byte stream whose
+content this protocol does not specify.
 
 **4.7.2** The WebSocket and the connection MUST each be closed when the other closes; a text message
 on the WebSocket MUST close both.
-
-**4.7.3** The session over `/rpc` MUST be trusted, as one over the socket is (Section 3.5 of
-[WIRE]).
 
 **4.7.4** Where the daemon cannot be reached, the server MUST close the WebSocket with the code 1011
 and the reason `The daemon cannot be reached: <why>`, cut to 120 bytes.
 
 ### 4.8. `/dial`
 
-**4.8.1** `GET /dial` MUST take the query parameters `route`, a route of [WIRE], and `id`, the
-daemon id the page pins, and MUST open a WebSocket.
+**4.8.1** `GET /dial` MUST take the query parameters `route`, a route ([NETWORK]), and `id`, the
+daemon id the page pins, and MUST accept a WebSocket upgrade [RFC6455] admitted as Section 4.4
+states.
 
 **4.8.2** The server MUST refuse, by closing the WebSocket with the code 1008 and a reason of one
 sentence, a `route` that is not a route, a `unix:`, `stdio:local` or `webrtc:` route, and an
 untrusted route without `id`, the last with `<route> needs the id of the daemon it reaches.`
-(Section 3.5.6 of [WIRE]).
 
-**4.8.3** The server MUST open the carrier the route names as Section 3.4 of [WIRE] states, and,
-where it is untrusted, MUST open mutual TLS over it as this machine's device (Section 4.4 of
-[WIRE]), pinning `id`.
+**4.8.3** The server MUST open the connection the route names ([NETWORK]), and, where the route is
+untrusted, MUST secure it with mutual TLS as this machine's device, pinning `id` ([NETWORK]).
 
-**4.8.4** Until the carrier is open, the server MUST send the page text messages
-`{"state": <state>, "detail": <what was said last>}`, `state` one of `connecting`, `asking`,
-`installing`, `up` and `failed` of Section 3.8.2.2 of [DAEMON], `up` once the carrier is open and
-`failed` before it closes the WebSocket for a carrier that did not open.
-
-**4.8.5** From `up` on, the server MUST carry every binary message of the WebSocket to the carrier
-as bytes, inside its mutual TLS where there is one, and every byte the carrier carries back to the
-WebSocket in binary messages, unchanged and in order; the WebSocket and the carrier MUST each be
-closed when the other closes, and a text message from the page MUST close both.
+**4.8.5** Once the connection is open, the server MUST carry over the WebSocket, in binary messages,
+an opaque byte stream to the daemon the route reaches, whose content this protocol does not
+specify; the WebSocket and the connection MUST each be closed when the other closes, and a text
+message from the page MUST close both.
 
 **4.8.6** The server MUST stop the `ssh`, `wsl.exe` and EasyTier processes it started for a
-`/dial` once that WebSocket has closed and no other `/dial` of the same route is open.
+`/dial` ([PROCESSES]) once that WebSocket has closed and no other `/dial` of the same route is open.
 
 **4.8.7** An `easytier:` route MUST be opened with the EasyTier entry of that name in the settings
-of this machine (Section 3.4.10 of [FILES]), which the page writes through Local's `easytier.set`.
+of this machine (Section 3.4.10 of [FILES]).
 
-**4.8.8** Where no hmz is on the machine of a `stdio:ssh` route, the server MUST send the state
-`asking` with `hmz is not installed on <host>.`, `<host>` the host the route names, since `/dial`
-names no daemon, and MUST then wait, for as long as the WebSocket is open, for a text message
-`{"install": <boolean>}` from the page, `true` the yes and `false` the no of Section 3.8.3.8 of
-[DAEMON]. Such a message sent before `up` while the state is not `asking` MUST do nothing, and any
-other message from the page before `up` MUST close the WebSocket. The server MUST ask so of every
-such `/dial` and MUST remember no answer: the page remembers a yes (Section 3.13.22) and does not
-dial again by itself after a no (Section 3.13.23).
-
-### 4.9. Pipe providers
-
-**4.9.1** The page served by the server MUST keep Local as the route `unix:` and reach it through
-`/rpc`, the routes `stdio:ssh`, `stdio:wsl`, `tcp`, `ws`, `wss`, `easytier` and `relay` through
-`/dial`, and `webrtc` through the browser's own WebRTC (Section 4.7 of [WIRE]).
-
-**4.9.2** The page shown by the desktop application MUST reach every daemon through the
-application's pipes (Section 3.12 of [DESKTOP]), and `webrtc` routes through the web view's own
-WebRTC; it MUST keep Local as the route `stdio:local` on macOS and `stdio:wsl` on Windows (Section
-3.5 of [DESKTOP]).
-
-**4.9.3** The page MUST speak one RPC session per daemon it reaches, over whichever pipe provider,
-as [WIRE] states: racing the routes, pinning the daemon id, saying `session.hello` with `kind` `web`
-or `desktop`, and attaching again with `since` after a reconnection; it MUST say a route it has no
-provider for as Section 3.3.2 of [WIRE] states, a route not open in time as Section 3.4.9 of [WIRE]
-states, and a daemon with no route as Section 3.6.3 of [WIRE] states.
-
-**4.9.4** The page MUST check that the `daemon_id` `session.hello` answers over `/dial` is the id it
-pins, and MUST close the session where it is not.
+**4.8.8** Where no hmz is on the machine of a `stdio:ssh` route, the server MUST NOT install hmz
+there until the user has answered yes to the page's question of Section 3.13.22 for that `/dial`,
+and MUST NOT install it after a no. The server MUST ask so of every such `/dial` and MUST remember
+no answer: the page remembers a yes (Section 3.13.22) and does not dial again by itself after a no
+(Section 3.13.23).
 
 ## 5. Security Considerations
 
@@ -2286,14 +2224,13 @@ requirement.
   cookie, reaches neither `/rpc` nor any network, and talks to the page only over one channel,
   through which it is handed its session's questions and blocks and can do no more than answer the
   question it holds (Section 3.6.11 and Section 4.5.8).
-  What a face submits is validated by the host as any other answer is (Section 4.8.4 of
-  [DAEMON]). Markdown is made safe before it is drawn, and a chart runs no `eval` (Section 4.5.7).
+  What a face submits is validated as any other answer is (Section 3.6.11.6). Markdown is made safe before it is drawn, and a chart runs no `eval` (Section 4.5.7).
 - **Environments.** The page reads and writes the files of an epic's envs and opens terminals in
   them as the daemon's user (Section 3.17); every change and every terminal opened is written in the
-  epic's history (Section 4.24.1.8 of [DAEMON]).
-- **The bridge.** `/rpc` is the daemon's own socket carried to the page, and is trusted as the
-  socket is (Section 4.7.3): admission to the server is therefore equivalent to acting as the user
-  who runs `hmz web` on this machine, with every method of [DAEMON], as it was before this version.
+  epic's history (Section 3.17.1.8).
+- **The bridge.** `/rpc` carries the page to the daemon of this machine (Section 4.7): admission
+  to the server is therefore equivalent to acting, on that daemon, as the user who runs `hmz web` on
+  this machine.
 - **Dialing.** `/dial` opens ssh, WSL, TCP, WebSocket, EasyTier and relay carriers from this machine
   for the page (Section 4.8.3), runs `ssh` and EasyTier as this user, installs hmz on an ssh host
   that has none only once the page says to (Section 4.8.8), and secures untrusted carriers
@@ -2302,14 +2239,14 @@ requirement.
   as this machine's device on every daemon that device is paired with.
 - **Secrets.** The page shows no secret: accounts by their names, URLs without credentials, and an
   EasyTier secret only as whether one is written (Section 3.3.6, Section 3.3.7, Section 3.11.2.3 and
-  Section 3.13.9); the daemon answers none (Section 5 of [DAEMON]). The page never asks for a
+  Section 3.13.9). The page never asks for a
   password or a host key (Section 3.13.11). A pairing code is a secret until it is claimed, and the
   page claims it at once (Section 3.13.4).
 - **Browser storage.** The remote daemons, where each daemon's notices are taken up, the page's
   own settings and what the page last saw of each conversation -- what was said in it among that
   -- are kept in the browser's storage for the server's origin (Section 3.13.1, Section 3.15.2.1
-  and Section 3.6.12.6), which any page of that origin can read; the page's WebRTC certificate is kept there too (Section 4.7.2 of
-  [WIRE]), so that whoever can read that storage can act as this browser on the daemons it paired
+  and Section 3.6.12.6), which any page of that origin can read; the page's WebRTC certificate is kept there too
+  ([NETWORK]), so that whoever can read that storage can act as this browser on the daemons it paired
   with.
 - **Failures.** An unanticipated failure is answered with its reason in one sentence and its
   traceback goes to the server's standard error, not into the answer (Section 4.5.6).
@@ -2327,8 +2264,8 @@ requirement.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](core.md).
 - **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](cli.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](tui.md).
-- **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
-- **[WIRE]** "The Humanize Protocol: Carriers, Sessions and RPC", [`wire.md`](wire.md).
+- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
+- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](desktop.md).
 - **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
 - **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](files.md).

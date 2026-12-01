@@ -1,5 +1,5 @@
 //! Pipes the app opens for the page (Section 3.12 of [DESKTOP]): one carrier to one daemon per
-//! pipe, opened as its route says (Section 3.4 of [WIRE]), inside mutual TLS as the app's own
+//! pipe, opened as its route says, inside mutual TLS as the app's own
 //! device where the carrier is untrusted, and its bytes carried both ways unchanged and in
 //! order. The page opens, writes and closes one with `pipe_open`, `pipe_send` and
 //! `pipe_close`, answers what one asks with `pipe_answer`, and is told how it stands and what
@@ -37,7 +37,7 @@ pub trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 pub type Stream = Box<dyn Io>;
 
-/// How long a carrier and its TLS may take to open (Section 3.4.9 of [WIRE]); installing is
+/// How long a carrier and its TLS may take to open; installing is
 /// not counted, nor is asking.
 const OPENING: Duration = Duration::from_secs(30);
 
@@ -505,7 +505,7 @@ impl Carried {
         .await
     }
 
-    /// `opening`, given up at `deadline` (Section 3.4.9 of [WIRE]).
+    /// `opening`, given up at `deadline`.
     async fn within<T>(
         &self,
         deadline: Instant,

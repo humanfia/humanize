@@ -3,8 +3,8 @@
 A program that runs an epic on driver objects -- which only that program holds -- runs it
 through a daemon of its own in its own process (Section 4.19 of python.md), reached over a
 socket pair; a test stands this machine's daemon in with one listening on the test's own
-socket. Either is this machine's daemon in every other way: every session is a session of
-`protocol/wire.md`, every method is served as :class:`hmz.daemon.routing.Router` serves it,
+socket. Either is this machine's daemon in every other way: every session is a JSON-RPC
+session as any other, every method is served as :class:`hmz.daemon.routing.Router` serves it,
 and every host is a :class:`hmz.runtime.Host` carried over a socket pair as a host process is
 (:mod:`hmz.daemon.carrying`) -- on a thread of this process instead, standing in no directory
 of its own, and holding its workspace as `holding` makes it.

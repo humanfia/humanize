@@ -86,7 +86,7 @@ class Host:
         said = dict(said)
         do = str(said.pop("do"))
         self.calls.append((do, said))
-        # A terminal is named by itself alone (Section 4.24.4 of daemon.md).
+        # A terminal is named by itself alone.
         alone = ("env.term.input", "env.term.resize", "env.term.ack", "env.term.close")
         if do in alone and "env" in said:
             raise LookupError(f"{do} takes no env.")

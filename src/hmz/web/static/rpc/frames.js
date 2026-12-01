@@ -1,4 +1,4 @@
-// Frames (Section 6.3 of protocol/wire.md): each the length of its payload as an unsigned 32-bit
+// Frames: each the length of its payload as an unsigned 32-bit
 // big-endian integer, then the payload, one JSON object in UTF-8. A reader is fed bytes as they
 // come, however they are cut, and hands out each whole frame once, in order.
 

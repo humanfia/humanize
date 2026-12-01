@@ -982,7 +982,7 @@ class Chips(OptionList):
         """The slot of the host holding the chat, having one take it up where none does.
 
         `chat.set` and `chat.move` are asked of a host. A chat that has folded away is
-        carried on with nothing said (Section 4.25.1.9 of [DAEMON]): its host then stands
+        carried on with nothing said: its host then stands
         by, and the interface goes to it.
         """
         if slot := str(row.get("slot") or ""):

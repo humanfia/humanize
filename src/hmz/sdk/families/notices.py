@@ -1,7 +1,7 @@
 """What a daemon tells its person: listed and subscribed to (`notices.*`).
 
 A daemon makes a notice of each epic or chat that ends, fails, is stopped, asks a person
-something or waits for what to say next (Section 4.19 of daemon.md), numbers them, and keeps
+something or waits for what to say next, numbers them, and keeps
 the latest. They are read after a number (`notices.list`) or heard as they are made
 (`notices.subscribe`); which kinds a person is told of is the client's choice.
 """

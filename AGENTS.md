@@ -15,11 +15,12 @@ For tests:
 - `uv run pytest` runs unit and integration, which is what CI runs.
 - `tests/system/` is OPTIONAL: real agents on real tasks, 5–30 minutes and real tokens per test, and in `tests/system/web/` the web page driven in real browsers (Playwright), never in CI. Unit and integration tests MUST NOT drive a browser. Do NOT run it on every change; run only the file that covers an end-to-end path you changed, e.g. `uv run pytest tests/system/test_flows_ralph.py`.
 
-For `protocol/*.md`:
+For `protocol/`:
 
 - MUST strictly adhere to the protocol at `protocol/`.
 - MUST NOT modify any protocol document UNLESS explicitly instructed to do so.
 - MUST ensure code is minimal and any further simplification will lead to dissatisfaction of the protocol.
+- `protocol/` defines only external interfaces (CLI, TUI, web page, desktop app, `hmz.flows`, `hmz.sdk`) and runtime behaviour (environment variables, files, network, child processes); interaction between hmz's own components MUST NOT be in it.
 
 For version control:
 

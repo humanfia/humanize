@@ -1,4 +1,4 @@
-"""One end of a JSON-RPC 2.0 session over an in-memory pipe (Section 6.4 of wire.md)."""
+"""One end of a JSON-RPC 2.0 session over an in-memory pipe."""
 
 import errno
 import json

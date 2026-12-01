@@ -18,7 +18,7 @@ A workspace's flows are one host's, run one at a time; each chat is a host of it
 (its slot, `chat:<hex>`), so that a conversation never waits on a flow nor a flow on one. A chat
 is no flow (Section 8 of core.md): its host has a :class:`hmz.runtime.chatting.Chat` rather than
 a run, and is the person it is had with -- what it says is asked of every frontend as what to
-say next, and what is said to it (`chat` requests, which `chat.*` of daemon.md carries) answers
+say next, and what is said to it (`chat` requests, which the daemon's `chat.*` carries) answers
 that. A chat's host that nobody reads, between turns, for :data:`FOLD` seconds folds the chat
 away: it ends as an empty next message ends it, keeping its conversation, and saying something
 in it again carries it on in the same chat.
@@ -130,19 +130,19 @@ _NATIVE = "native:"
 #: How long a chat started waits to be told its name before the start is answered without it.
 _NAMING = 30.0
 
-#: Why a chat that has folded away takes nothing more (Section 4.13.8 of daemon.md).
+#: Why a chat that has folded away takes nothing more.
 _FOLDED = "this chat has folded away; carry it on with chat.start"
 
 #: Why a chat that has ended takes nothing more.
 _ENDED = "this chat has ended; carry it on with chat.start"
 
-#: Why a chat with no turn open is not stopped (Section 4.25.6.2 of daemon.md).
+#: Why a chat with no turn open is not stopped.
 _NO_TURN = "no turn is open, so there is nothing to stop"
 
 #: How long, in seconds, an env a chat is moved to is waited for before the move is refused.
 _MOVING = 120.0
 
-#: Why a chat's host takes no line nor answer of `epic.say` (Section 4.10.1.3 of daemon.md).
+#: Why a chat's host takes no line nor answer of `epic.say`.
 _TO_CHAT = "say it to the chat with chat.say"
 
 #: How long closing waits for the runs it stopped to let go of what they made -- a container
@@ -893,7 +893,7 @@ class Host:
         """Does one `hosts.env.*` on an env of the epic going here, which no frontend asks.
 
         Carried out through the env's own driver, on the run's loop, as the flow would, and
-        neither attaching anybody nor telling the run (Section 4.23 of daemon.md).
+        neither attaching anybody nor telling the run.
 
         Args:
           said: The call: `do`, its method's whole name, and its params.
@@ -1450,7 +1450,7 @@ class Host:
     def chatted(self, said: dict[str, Any]) -> dict[str, Any]:
         """Does what was asked of the chat here from outside every frontend, and answers it.
 
-        What `chat.*` of daemon.md asks, through the daemon: nobody attached says it, so it is
+        What the daemon's `chat.*` asks: nobody attached says it, so it is
         said by whoever the daemon names.
 
         Args:
@@ -1621,7 +1621,7 @@ class Host:
         first = said.get("first")
         if isinstance(first, dict):
             # The message that carries on a chat standing by with nothing said, handed here
-            # by `chat.start` (Section 4.25.1.9 of daemon.md): once, and as that start set it.
+            # by `chat.start`: once, and as that start set it.
             first = cast("dict[str, Any]", first)
             with self._lock:
                 if current.started["task"] or current.spoken or current.ending:
@@ -1758,7 +1758,7 @@ class Host:
         return _ok()
 
     def _chat_agent(self, by: str, client: str, said: dict[str, Any]) -> dict[str, Any]:
-        """Carries the chat on with another model or effort (Section 4.25.7.7 of daemon.md).
+        """Carries the chat on with another model or effort.
 
         The daemon's to ask, for the chat this host holds: recorded at once, and taken up
         ahead of the chat's next turn.
@@ -1783,7 +1783,7 @@ class Host:
         return _ok()
 
     def _chat_move(self, by: str, client: str, said: dict[str, Any]) -> dict[str, Any]:
-        """Moves the chat to another env, between turns (Section 4.25.9 of daemon.md)."""
+        """Moves the chat to another env, between turns."""
         del by, client
         from hmz.runtime.chatting import TURN_OPEN, Busy, env_spec
 
@@ -3023,8 +3023,7 @@ def chat_set_refused(said: Mapping[str, Any]) -> str:
     """Why `chat.set` cannot take what it was given, or "" where it can.
 
     Args:
-      said: `prefer`, `permission` or both, as `chat.set` takes them (Section 4.25.4 of
-        daemon.md).
+      said: `prefer`, `permission` or both, as `chat.set` takes them.
     """
     prefer, permission = said.get("prefer"), said.get("permission")
     if prefer is None and permission is None:
@@ -3037,7 +3036,7 @@ def chat_set_refused(said: Mapping[str, Any]) -> str:
 def chat_checked(hmz: Hmz, said: Mapping[str, Any]) -> dict[str, Any]:
     """What a chat is to be started with, checked before anything is started for it.
 
-    What `chat.start` refuses before a host is asked (Section 4.25.1.6 of daemon.md), the same
+    What `chat.start` refuses before a host is asked, the same
     whoever asks: no task for a chat that is not carried on, no agent and no chat carried on
     to take one from, an agent that is
     not one, a preference that is neither, a permission that is no preset, a chat to carry

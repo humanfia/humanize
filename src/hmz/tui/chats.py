@@ -5,7 +5,7 @@ are on `/resume` in a chat, each with a menu of what `chat.*` does to one that i
 -- renaming it, forking it, archiving it, backing it up, deleting it (Section 7.12.5 of [TUI])
 -- and the ones archived are on the Workspace page of `/settings`, where one picked is put back
 (Section 19.11 of [TUI]). Everything here is asked of this machine's daemon, whose chats they
-are (Section 4.25 of [DAEMON]); nothing is read off a chat's files.
+are; nothing is read off a chat's files.
 """
 
 # The sheets are one piece of code laid out over several files, and the names one borrows

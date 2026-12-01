@@ -7,14 +7,14 @@
 
 One daemon per machine and user, reached through one socket in the machine's temporary
 directory, and on whatever it listens on beside it, and holding the runs of every workspace
-there (`protocol/daemon.md`). Each workspace's are held by hosts of their own --
+there. Each workspace's are held by hosts of their own --
 :class:`hmz.runtime.Host`, the runs and who is outside them, in a process standing in the
 workspace -- the way `screen` holds a shell: a process of its own, in a session of its own,
 that a terminal closing cannot reach. A workspace has its own host, which runs its flows one at
 a time, and a host per chat and per `hmz exec` beside it, each named by its slot (see
 :func:`hmz.daemon.where.slot`); a chat, which is no flow, is started and said to by `chat.*`
 (:meth:`Link.chat`). Every client speaks JSON-RPC to the daemon over a session of
-`protocol/wire.md` (:mod:`hmz.daemon.routing`), and the daemon speaks for it to the host; any
+its own (:mod:`hmz.daemon.routing`), and the daemon speaks for it to the host; any
 number of frontends read one host at once, each a :class:`Link` of its own. Letting go of one is
 not stopping the run: the flow goes on taking its turns, and the next frontend to arrive is told
 it from the top.

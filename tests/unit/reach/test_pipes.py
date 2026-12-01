@@ -227,7 +227,7 @@ def _all(pipe: ProcessPipe) -> bytes:
 
 
 def test_a_child_s_carrier_begins_after_the_first_sync_line(tmp_path: Path) -> None:
-    """What a shell printed before `hmz` ran is no byte of it (Section 3.4.11 of wire.md)."""
+    """What a shell printed before `hmz` ran is no byte of it."""
     said = b"Welcome!\nlast login\n" + SYNC + b"\x00\x00\x00\x02{}" + SYNC
     assert _all(_saying(tmp_path, said)) == b"\x00\x00\x00\x02{}" + SYNC
     assert _all(_saying(tmp_path, b"x" * 65_524 + SYNC + b"frames")) == b"frames"

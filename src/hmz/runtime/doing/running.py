@@ -354,7 +354,7 @@ class Chatting:
     handed through here. A chat has no flow, no ref, no params and no budget.
     """
 
-    #: What it is, where a run is of a flow (Section 4.6.4 of daemon.md).
+    #: What it is, where a run is of a flow.
     kind: Literal["chat"] = "chat"
     #: The flow and its ref, which a chat has neither of.
     flow = ""

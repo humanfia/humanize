@@ -1,4 +1,4 @@
-"""Where this machine's daemon listens beside its socket (Section 3.9 of daemon.md).
+"""Where this machine's daemon listens beside its socket.
 
 Each listener spec of the setting `listen`, and of `hmz daemon serve --listen`, is one carrier
 end: `tcp://<address>:<port>` and `ws://<address>:<port>` accept clients directly,
@@ -51,8 +51,8 @@ _KINDS = frozenset({"tcp", "ws", "relay", "webrtc", "easytier"})
 def spec(text: str) -> Route:
     """Reads one listener spec: a route of a kind a daemon listens on, or one of port `0`.
 
-    A spec is not a route: port `0` names any free port (Section 3.9.2 of daemon.md), which no
-    route names (Section 3.3.4 of wire.md), and the route of the listener is the port taken.
+    A spec is not a route: port `0` names any free port, which no
+    route names, and the route of the listener is the port taken.
     So a `tcp` or `ws` spec of port `0` is read as a route of another port, and then given `0`.
 
     A `ws` spec is `ws://<address>:<port>` alone: a daemon serves no `wss`, takes a port only
@@ -348,7 +348,7 @@ class Registration:
 
     Native joins, where a spec is `relay:`, are spliced and carry mutual TLS; WebRTC joins,
     where a spec is `webrtc:` and the optional dependency is installed, are answered as a data
-    channel whose DTLS holds the browser to its own fingerprint (Section 4.7 of wire.md). A
+    channel whose DTLS holds the browser to its own fingerprint. A
     join this registration does not take is refused with why. One control connection for
     every listener at the relay (Section 5.4.1), opened again as Section 3.6.4 says where it
     drops.

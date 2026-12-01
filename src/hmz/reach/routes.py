@@ -2,7 +2,7 @@
 
 A client keeps, for each daemon, the routes it may be reached by, in the order they are tried,
 and a pairing code carries a daemon's routes to a client that has never reached it. Both keep
-them as text, so the text is the contract: Section 3.3 of the wire protocol gives it as a
+them as text, so the text is the contract: it is written in a
 grammar, and a route that does not match it is refused whole rather than read as far as it
 goes. What is read is a :class:`Route`, its parts percent-decoded; written back, it is the same
 route, spelled the one way this module spells it.

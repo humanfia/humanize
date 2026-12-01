@@ -1,4 +1,4 @@
-"""One session of `protocol/wire.md` with one daemon, as a program of the SDK holds it.
+"""One JSON-RPC session with one daemon, as a program of the SDK holds it.
 
 The client is the runtime's own (:class:`hmz.runtime.doing.daemons.Client`, what the registry
 of other machines' daemons hands out too): this adds only reaching this machine's daemon,

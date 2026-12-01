@@ -1,4 +1,4 @@
-"""Files carried in chunks over a session: `files.*` (Section 6.9 of wire.md).
+"""Files carried in chunks over a session: `files.*`.
 
 A file too big for one frame goes as a handle and the chunks read or written through it, each
 at most 1 MiB, base64 in the JSON. A read handle is made by the method that answers one --

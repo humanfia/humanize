@@ -1,4 +1,4 @@
-"""Frames and JSON-RPC 2.0 over any pipe: layers L2 and L3 of protocol/wire.md.
+"""Frames and JSON-RPC 2.0 over any pipe: the layers above a carrier and its TLS.
 
 A session is a :class:`Pipe` -- a carrier, or the mutual TLS over one -- carrying frames, each
 one JSON object behind its length (:mod:`hmz.rpc.frames`), each frame one JSON-RPC 2.0 call,

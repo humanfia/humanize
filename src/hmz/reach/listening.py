@@ -1,7 +1,7 @@
 """A daemon's side of a carrier: a TCP listener, and the clients it accepts.
 
 The daemon always answers on its socket; beside it, it may listen where the setting `listen`
-says (Section 3.9 of the daemon protocol). A `tcp://` listener is a socket bound where the spec
+says. A `tcp://` listener is a socket bound where the spec
 says, and every connection it accepts is untrusted, carrying mutual TLS before any frame. A
 `relay:` listener is :class:`hmz.reach.relays.RelayListener`, which accepts the same way.
 """

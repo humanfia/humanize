@@ -1,4 +1,4 @@
-"""Routes are read by the grammar of Section 3.3 of wire.md, and written back as read."""
+"""Routes are read by their grammar, and written back as read."""
 
 import pytest
 

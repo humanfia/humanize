@@ -1,4 +1,4 @@
-"""Racing routes as Section 3.6 of wire.md says, and spacing the tries of a session lost."""
+"""Racing routes, and spacing the tries of a session lost."""
 
 from __future__ import annotations
 

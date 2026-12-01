@@ -1,4 +1,4 @@
-// The page's RPC client: how the page speaks to a daemon over protocol/wire.md, whichever pipe
+// The page's RPC client: how the page speaks JSON-RPC to a daemon, whichever pipe
 // provider carries it. Layers, bottom up: a pipe (`pipe.js`), frames (`frames.js`), a JSON-RPC 2.0
 // session (`peer.js`), and a daemon reached and kept reached (`client.js`).
 //

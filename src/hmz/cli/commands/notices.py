@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 __all__ = ["COMMANDS"]
 
-#: Every kind of notice (Section 4.19.1.1 of daemon.md), and what the page calls each.
+#: Every kind of notice, and what the page calls each.
 _KINDS: Final = {
     "done": "Done",
     "failed": "Failed",

@@ -569,7 +569,7 @@ function shownState({ state, detail = '' }) {
 }
 
 /**
- * A `stdio:ssh` route's parts (Section 3.3 of protocol/wire.md), percent-decoded; for any other
+ * A `stdio:ssh` route's parts, percent-decoded; for any other
  * route, an EasyTier one's name.
  */
 function parsed(route) {

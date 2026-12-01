@@ -140,7 +140,7 @@ Out of scope:
 - What a walk of a turn through its nous does at run time (Section 4 of [CORE]).
 - Backups as a feature (Section 11 of [CORE]), notifications (Section 10 of [CORE]), side questions
   (Section 9 of [CORE]), error reports (Section 12 of [CORE]), and the daemons of other machines
-  (Section 3 of [DAEMON]).
+  ([NETWORK]).
 - Environment variables hmz sets for the processes it starts (Section 8, Section 9).
 
 ### 3.2. Terminology
@@ -253,7 +253,7 @@ call and all reasoning of a turn rather than its responses alone.
 
 **3.4.3.2** `ai_chan` MUST name the nous the last Ai-chan conversation made on this machine was
 made with, which a new one defaults to (Section 14.3.2 of [CORE]); the daemon MUST write it as it
-makes a conversation (Section 4.22.2.2 of [DAEMON]), no setting of a frontend's MUST set it, and a
+makes a conversation, no setting of a frontend's MUST set it, and a
 change of it MUST NOT change a conversation already made.
 
 **3.4.3.3** An absent, empty or non-string `ai_chan` MUST mean that no conversation was made yet,
@@ -287,7 +287,7 @@ system to show each notice.
 #### 3.4.6. `daemons`
 
 **3.4.6.1** `daemons` MUST be a list of mappings, each naming the daemon of one other machine as the
-terminal interface, `hmz exec` and the SDK of this machine keep it (Section 3.8.1 of [DAEMON]); the
+terminal interface, `hmz exec` and the SDK of this machine keep it; the
 page and the desktop application keep their own (Section 3.13 of [WEB]).
 
 **3.4.6.2** Each entry MUST have the keys `name`, `id` and `routes`, and no other.
@@ -295,14 +295,14 @@ page and the desktop application keep their own (Section 3.13 of [WEB]).
 **3.4.6.3** `name` MUST begin with a letter or a digit, MUST consist of letters, digits, `.`, `_`
 and `-`, and MUST NOT be `local` in any case.
 
-**3.4.6.4** `id` MUST be the daemon id the client pins (Section 4.2.4 of [WIRE]), 52 base32
-characters, or `""` until the daemon is first reached over a trusted carrier.
+**3.4.6.4** `id` MUST be the daemon id this machine pins for that daemon ([NETWORK]), 52 base32
+characters, or `""` until the daemon is first reached over a trusted route.
 
-**3.4.6.5** `routes` MUST be a non-empty list of routes (Section 3.3 of [WIRE]), in the order they
+**3.4.6.5** `routes` MUST be a non-empty list of routes ([NETWORK]), in the order they
 are tried; an entry whose `id` is `""` MUST have a trusted route first, except an entry of `id` `""`
 and an `easytier:` route first, as Section 3.4.6.8 reads an earlier release's and writes it again,
-which MUST be kept, which a client MUST refuse to dial as Section 3.5.6 of [WIRE] states until it
-is paired or reached over a trusted carrier (Section 3.4.6.4), and which MUST NOT be written
+which MUST be kept, which hmz MUST NOT dial until it is paired or reached over a trusted route
+(Section 3.4.6.4), and which MUST NOT be written
 otherwise.
 
 **3.4.6.6** An entry with a key outside Section 3.4.6.2, with an invalid value, or with a `name` an
@@ -335,8 +335,8 @@ the runtimes it names.
 
 #### 3.4.8. `listen`
 
-**3.4.8.1** `listen` MUST be a list of listener specs (Section 3.9.2 of [DAEMON]), each a listener
-the daemon of this machine opens beside its socket; absent or empty, the daemon MUST listen on its
+**3.4.8.1** `listen` MUST be a list of listener specs ([NETWORK]), each a listener the daemon of
+this machine opens beside its socket; absent or empty, the daemon MUST listen on its
 socket alone.
 
 **3.4.8.2** A writer given a spec that is not a listener spec MUST refuse it with `<spec> is not a
@@ -347,20 +347,20 @@ EasyTier entry <name>.`
 
 **3.4.9.1** `ice_servers` MUST be a list of mappings, each `urls` (a `stun:`, `turn:` or `turns:`
 URL, or a list of them) and, for a TURN server, `username` and `credential`, as WebRTC names them;
-it MUST name the STUN and TURN servers the daemon of this machine uses to answer WebRTC (Section
-4.7.8 of [WIRE]).
+it MUST name the STUN and TURN servers the daemon of this machine uses to answer WebRTC
+([NETWORK]).
 
 #### 3.4.10. `easytier`
 
 **3.4.10.1** `easytier` MUST be a mapping from a name, of the grammar of Section 3.4.6.3, to an
-EasyTier entry: a mapping with exactly the keys `secret` and `nodes` (Section 3.8.5 of [DAEMON]),
+EasyTier entry: a mapping with exactly the keys `secret` and `nodes` ([NETWORK]),
 which the daemon of this machine listens on and the clients of this machine dial with.
 
 **3.4.10.2** `secret` MUST be a string of at least 16 bytes in UTF-8; a writer given a shorter one
 MUST refuse it with `A secret must be at least 16 bytes.`
 
 **3.4.10.3** `nodes` MUST be a non-empty list of strings, each the URL of a shared EasyTier node
-(Section 3.8.5.7 of [DAEMON]); a writer given none MUST refuse it with `An EasyTier daemon needs at
+([NETWORK]); a writer given none MUST refuse it with `An EasyTier daemon needs at
 least one node.`
 
 #### 3.4.11. `sandbox`
@@ -380,10 +380,9 @@ not a kind name MUST be ignored.
 **3.4.12.1** `envs` MUST be a mapping with the key `paired_terminals`, which says how the daemon of
 this machine lets frontends reach environments (Section 7.13 of [CORE]); hmz MUST NOT write it.
 
-**3.4.12.2** `envs.paired_terminals` MUST be a boolean: `true` lets a session over an untrusted
-carrier -- a paired device's, or one over EasyTier -- open a terminal in an environment and type into
-it (Section 4.24.4.10 of [DAEMON]); an absent value, or any value but `true`, MUST be read as
-`false`.
+**3.4.12.2** `envs.paired_terminals` MUST be a boolean: `true` lets a paired device, or a frontend
+reaching the daemon over EasyTier, open a terminal in an environment and type into it; an absent
+value, or any value but `true`, MUST be read as `false`.
 
 #### 3.4.13. `chat`
 
@@ -402,7 +401,7 @@ of a workspace, the harness sessions of that workspace (Section 8.11 of [CORE]).
 
 **3.4.15.1** `tui` MUST be a table holding what the terminal interface keeps of its own (Section
 32.5 of [TUI]): how it is drawn and the language its texts are said in. It is this machine's user's
-and no daemon's: `settings.get` and `settings.set` (Section 4.18 of [DAEMON]) do not carry it.
+and no daemon's: a frontend that reads or writes the settings of a daemon MUST NOT read or write it.
 
 **3.4.15.2** `tui.theme` MUST be the key of the theme preset the interface is drawn in (Section 32.2
 of [TUI]); an absent value, or one that is the key of no preset, MUST be read as `humanize`.
@@ -819,11 +818,11 @@ removing surrounding white space and lower-casing letters.
 the home as Section 4.2.1 states; a value that is not an absolute path MUST be treated as unset.
 `HUMANIZE_HOME` MUST NOT be read on **this machine**.
 
-**3.11.2.2** `HUMANIZE_DAEMON` MUST NOT be read: every frontend holds its epics through a daemon
-(Section 3.3.8 of [DAEMON]).
+**3.11.2.2** `HUMANIZE_DAEMON` MUST NOT be read: every epic runs in a daemon (Section 2.6.4 of
+[CORE]).
 
-**3.11.2.3** `HUMANIZE_NAME` MUST name the user part of a frontend's name (Section 4.7.1.5 of
-[DAEMON]).
+**3.11.2.3** `HUMANIZE_NAME` MUST name the user, in place of the login name, in the name by which
+the frontends show what a frontend of this process did to an epic.
 
 **3.11.2.4** `HUMANIZE_SENTRY` MUST act as the override of Section 12.3.1 of [CORE].
 
@@ -839,7 +838,8 @@ hmz refreshes model prices; `off`, `0`, `no`, `none` or the empty string MUST tu
 hmz learns the newest release; `off`, `0`, `no`, `none` or the empty string MUST turn asking off.
 
 **3.11.2.8.1** `HUMANIZE_SCAN` set to `off`, `0`, `no`, `none` or the empty string MUST turn off the
-scan a daemon makes of its installed harnesses as it starts (Section 3.9.8.1 of [DAEMON]).
+scan a daemon makes of its installed harnesses as it starts, asking each the models it runs
+(Section 5.8 of [CORE]).
 
 **3.11.2.9** `HUMANIZE_SHADOWS` MUST name the directory in which hmz keeps the records of mirrors,
 defaulting to `shadows/` in the state directory (Section 7.9.1).
@@ -848,28 +848,30 @@ defaulting to `shadows/` in the state directory (Section 7.9.1).
 hmz from sharing one ssh connection between the ssh commands it runs to one destination.
 
 **3.11.2.11** `HUMANIZE_RENDEZVOUS` MUST name the host or address of the rendezvous broker, and
-`HUMANIZE_RENDEZVOUS_PORT` the port of the broker a process starts, 0 meaning any free port.
+`HUMANIZE_RENDEZVOUS_PORT` the port of the broker a process starts, 0 meaning any free port
+([NETWORK]).
 
-**3.11.2.12** `HUMANIZE_TARGET`, `HUMANIZE_HARNESS`, `HUMANIZE_SHADOW`, `HUMANIZE_TOKEN` and
-`HUMANIZE_LOG` MUST be the defaults of the options of `hmz internal anchor` that Section 11.2.3 of
-[CLI] names.
+**3.11.2.12** hmz MUST set `HUMANIZE_TARGET`, `HUMANIZE_HARNESS`, `HUMANIZE_SHADOW` and
+`HUMANIZE_TOKEN` on the `coganchor` processes it starts ([PROCESSES]); their values are not
+specified by this protocol, save `HUMANIZE_TARGET` in a harness's environment, which Section
+6.5.5.1 of [CORE] states. `HUMANIZE_LOG` MUST be the default log level of a `coganchor` process.
 
 **3.11.2.13** `HUMANIZE_EASYTIER` MUST name an EasyTier binary for hmz to use in place of the one it
-downloads (Section 3.8.5.6 of [DAEMON]); one that does not exist MUST be ignored.
+downloads ([NETWORK]); one that does not exist MUST be ignored.
 
 **3.11.2.14** `HUMANIZE_EASYTIER_NODES` MUST name the Uptime Kuma server whose status page
-`easytier` hmz reads the community's shared EasyTier nodes from (Section 3.8.5.8 of [DAEMON]), in
+`easytier` hmz reads the community's shared EasyTier nodes from ([NETWORK]), in
 place of EasyTier's own.
 
 **3.11.2.15** `HUMANIZE_COGANCHOR` MUST name a `coganchor` binary for hmz to run on this machine in
 place of the build its installation carries (Section 7.5); one that does not exist MUST be ignored.
 
-**3.11.2.16** `COGANCHOR_BINARIES` MUST name, to a `coganchor` that hmz starts, the directory holding
-the builds of Section 7.5.1 from which it copies one to another machine; hmz MUST set it to that
-directory.
+**3.11.2.16** hmz MUST set `COGANCHOR_BINARIES` on the `coganchor` processes it starts
+([PROCESSES]); its value is not specified by this protocol.
 
-**3.11.2.17** `HUMANIZE_AICHAN_LINK` MUST name, to the host of an `ai:` slot, the socket of that conversation's scoped link (Section 7.6.9, Section 4.22.6 of
-[DAEMON]); the daemon MUST set it for that host alone, and no other process MUST read it.
+**3.11.2.17** The daemon MUST set `HUMANIZE_AICHAN_LINK` on the host of an Ai-chan conversation
+(Section 2.6.6 of [CORE]) alone ([PROCESSES]); its value is not specified by this protocol.
+
 #### 3.11.3. Other variables
 
 **3.11.3.1** `NO_COLOR`, `TERM` and `FORCE_COLOR` MUST decide escapes as Section 4.2 of [CLI]
@@ -907,7 +909,7 @@ Out of scope:
 - Directories outside the **home** on **this machine**: Section 7.
 - The state directory of **hmz** on a **machine** other than **this machine**: Section 9.
 - The directory `<workspace>/.hmz/`: Section 5.
-- The daemon's listeners and pairing: Section 3.9 of [DAEMON] and Section 4 of [WIRE].
+- The daemon's listeners and pairing: [NETWORK].
 
 ### 4.2. Terminology
 
@@ -1204,19 +1206,19 @@ wrote; the **user** MAY delete it.
 ### 4.13. EasyTier
 
 **4.13.1** `<cache>/easytier/<version>/` MUST hold the binaries of the release `<version>` of
-EasyTier that **hmz** downloaded (Section 3.8.5.6 of [DAEMON]), each binary executable by the
+EasyTier that **hmz** downloaded ([NETWORK]), each binary executable by the
 **user**.
 
 **4.13.2** `hmz` MUST NOT leave in `<cache>/easytier/<version>/` a binary that has not passed the
-check of Section 3.8.5.6 of [DAEMON], and MUST NOT download again a binary present there.
+SHA-256 check of [NETWORK], and MUST NOT download again a binary present there.
 
 **4.13.3** The **user** MAY delete `<cache>/easytier/` or any directory in it while no process of
 **hmz** uses EasyTier; `hmz` downloads it again when next needed.
 
 ### 4.14. Device identity and paired devices
 
-**4.14.1** `<data>/identity/<machine>/` MUST hold the device identity of this machine (Section 4.3
-of [WIRE]), with mode `0700`, `<machine>` being the content of `/etc/machine-id` on Linux, the
+**4.14.1** `<data>/identity/<machine>/` MUST hold the device identity of this machine ([NETWORK]),
+with mode `0700`, `<machine>` being the content of `/etc/machine-id` on Linux, the
 `IOPlatformUUID` on macOS, and the host name up to its first `.` elsewhere and wherever that content
 is missing, unreadable or empty, as in a container given no machine id, so that machines that mount
 one home hold one identity each.
@@ -1229,15 +1231,15 @@ atomic replacement together with `key.pem`.
 
 **4.14.4** `devices.yaml` in it MUST be a YAML list of mappings, one per device paired with the
 daemon of this machine, each with exactly the keys `name`, `fingerprint` (its device fingerprint,
-Section 4.2.5 of [WIRE]), `added` and `seen` (UTC timestamps; `seen` `null` before a session of it
-was seen), with mode `0600`, written by atomic replacement by the daemon alone.
+[NETWORK]), `added` and `seen` (UTC timestamps; `seen` `null` before the device was first seen),
+with mode `0600`, written by atomic replacement by the daemon alone.
 
-**4.14.5** The daemon MUST write `seen` when a session of the device opens, and at most once a
-minute for one device.
+**4.14.5** The daemon MUST write `seen` when the device reaches it, and at most once a minute for
+one device.
 
 **4.14.6** The **user** MAY delete `devices.yaml` while **hmz** is not running, which unpairs every
 device; and MAY delete `<data>/identity/<machine>/` while **hmz** is not running, which gives this
-machine a new daemon id that every client pinning the old one refuses.
+machine a new device identity.
 
 ### 4.15. The web port
 
@@ -1255,13 +1257,13 @@ the workspace of the host of every conversation of the scope `daemon`.
 
 **4.16.2** `conversations.yaml` in it MUST be a YAML list of mappings, one per conversation not
 forgotten, in the order made, each with exactly the keys `id` (integer), `title`, `scope`,
-`workspace`, `epic`, `nous`, `preset`, `slot`, `record` (the name of the conversation's own chat,
-Section 6.12.11, `""` before it has one), `created` (a UTC timestamp),
-`latest` (what was last said in it, cut short) and `updated` (a UTC timestamp, when that was said),
-the others as `aichan.list` answers them (Section 4.22.3 of [DAEMON]), with mode `0600`, written by
+`workspace`, `epic`, `nous`, `preset`, `slot` (a text this protocol does not specify), `record`
+(the name of the conversation's own chat, Section 6.12.11, `""` before it has one), `created` (a UTC
+timestamp), `latest` (what was last said in it, cut short) and `updated` (a UTC timestamp, when
+that was said), the others as Section 14 of [CORE] defines them, with mode `0600`, written by
 atomic replacement by the daemon alone. An entry an earlier hmz wrote MAY lack `latest` and
-`updated` until `aichan.list` writes them (Section 4.22.3.1.2 of [DAEMON]), and MAY hold a key
-`network`, which a reader MUST ignore: the network is granted to every conversation (Section
+`updated` until the daemon next writes the file, and MAY hold a key `network`, which a reader MUST
+ignore: the network is granted to every conversation (Section
 14.5.3 of [CORE]).
 
 **4.16.3** `<data>/ai/<machine>/<id>/` MUST be the scratch directory (Section 14.2.7 of [CORE]) of
@@ -1880,8 +1882,8 @@ last `reopened`, and as having spent the sum of its `usage` events.
 forked stands as, with `title` and `forked`; every `opened` event of the **chat** forked whose
 `where` is within its chat directory, unchanged; and an `ended` whose `how` is `stopped`.
 
-**6.12.10** `hmz` MUST NOT remove a chat directory or any file in it, except that `chat.delete`
-(Section 4.25.7.6 of [DAEMON]) MUST remove the chat directory whole; it MUST NOT remove the
+**6.12.10** `hmz` MUST NOT remove a chat directory or any file in it, except that deleting the chat
+(Section 8.10.4 of [CORE]) MUST remove the chat directory whole; it MUST NOT remove the
 worktree a `workdir` names. The **user** MAY delete a chat directory of a **chat** that is not
 going.
 
@@ -1939,7 +1941,6 @@ Out of scope:
 - Files of the macOS app: Section 4 of [DESKTOP].
 - The EasyTier binaries, the device identity and the paired devices, all in the **home**: Section
   4.13 and Section 4.14.
-- The messages carried over the socket of the **daemon**: Section 4 of [DAEMON].
 
 ### 7.2. Terminology
 
@@ -2072,12 +2073,12 @@ earlier release of **hmz** left.
 ### 7.6. The daemon
 
 **7.6.1** `<mdir>/daemon.sock` MUST be the Unix-domain socket on which the **daemon** of the
-**user** on **this machine** accepts **frontends**, with mode `0600`.
+**user** on **this machine** listens ([NETWORK]), with mode `0600`.
 
 **7.6.2** `<mdir>/daemon.json` MUST be a JSON object with exactly the keys `pid` (integer, the
 process identifier of the **daemon**), `started` (string, `YYYY-MM-DDTHH:MM:SSZ`), `kind` (the
-string `daemon`) and `protocol` (string, the protocol version of Section 6.5.1 of [WIRE]),
-with mode `0600`, written by atomic replacement.
+string `daemon`) and `protocol` (a string this protocol does not specify), with mode `0600`, written
+by atomic replacement.
 
 **7.6.3** The **daemon** MUST remove a stale `<mdir>/daemon.sock` before it binds the socket, and
 MUST remove `<mdir>/daemon.sock` and `<mdir>/daemon.json` when it closes.
@@ -2098,10 +2099,10 @@ its whole life; `hmz` MUST NOT remove it.
 **7.6.8** Two processes of **hmz** whose temporary directories differ MUST reach different
 **daemons**.
 
-**7.6.9** `<mdir>/ai-<hex>.sock` MUST be the Unix-domain socket of the scoped link of the Ai-chan
-conversation of the slot `ai:<hex>` (Section 4.22.6 of [DAEMON]), with mode `0600`; the **daemon**
-MUST make it before it starts that conversation's host, and MUST remove it when that host goes and
-when the **daemon** closes.
+**7.6.9** `<mdir>/ai-<hex>.sock`, `<hex>` hexadecimal digits, MUST be a Unix-domain socket the
+**daemon** makes for one Ai-chan conversation (Section 14 of [CORE]), with mode `0600`; the
+**daemon** MUST make it before it starts that conversation's host, and MUST remove it when that host
+goes and when the **daemon** closes.
 
 ### 7.7. Scratch directories in the machine directory
 
@@ -2132,11 +2133,11 @@ services or jobs on one **runtime** at a time.
 
 **7.7.8** `<mdir>/nofolder/<random>/` MUST be the directory of one folderless workspace (Section
 2.3.6.1 of [CORE]), made with mode `0700`, with `<mdir>/nofolder/`, when an epic or a chat is
-started in no directory (Section 4.7.1.3 of [DAEMON]). `hmz` MUST keep it while an epic or a chat
+started in no directory. `hmz` MUST keep it while an epic or a chat
 of that workspace is recorded or a host stands in it, and MUST remove it when its last host goes
 with no epic and no chat of it recorded, and when its last chat is deleted with no epic of it
 recorded and no host standing in it; `hmz` MUST do the same for a folderless workspace an earlier
-hmz made in the system's temporary directory (Section 4.2.5.1 of [DAEMON]).
+hmz made in the system's temporary directory.
 
 ### 7.8. Other process-private temporary directories
 
@@ -2711,14 +2712,14 @@ document on which the security of a user's machine, credentials and work depends
   (Section 3.3.3.4, Section 4.5.2 and Section 4.5.6).
 - The `secret` of an EasyTier entry is stored in the settings file and is at least 16 bytes long
   (Section 3.4.10.2), and so is a TURN `credential` of `ice_servers` (Section 3.4.9.1).
-- A remote daemon is kept with the daemon id the client pins (Section 3.4.6.4).
+- A remote daemon is kept with the daemon id this machine pins for it (Section 3.4.6.4).
 - `<data>/providers/`, each `<data>/providers/<cli>/` and each account directory are created with
   mode `0700` (Section 4.7.2).
 - The device key is kept in a directory of mode `0700` in a file of mode `0600`, is written once and
   never rewritten, and the paired devices are kept in a file of mode `0600` written by the daemon
   alone (Section 4.14).
-- `HUMANIZE_TOKEN` carries the default of a token option of `hmz internal anchor` in the environment
-  of a process (Section 3.11.2.12).
+- A token reaches a `coganchor` process in its environment, as `HUMANIZE_TOKEN`, and never on its
+  command line (Section 3.11.2.12).
 - hmz places no skill, hook, tool server configuration or instruction file for a harness in a
   workspace, and no record of an epic or session there unless the user names such a destination
   (Section 5.4.1 and Section 5.4.2).
@@ -2758,8 +2759,8 @@ document on which the security of a user's machine, credentials and work depends
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](core.md).
 - **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](cli.md).
-- **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
-- **[WIRE]** "The Humanize Protocol: Carriers, Sessions and RPC", [`wire.md`](wire.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](desktop.md).
 - **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
+- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
+- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).

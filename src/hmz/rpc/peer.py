@@ -1,4 +1,4 @@
-"""One end of a JSON-RPC 2.0 session (Section 6.4 of wire.md), over any :class:`Pipe`.
+"""One end of a JSON-RPC 2.0 session, over any :class:`Pipe`.
 
 Either end may make calls and send notifications, and either answers what the other makes:
 the protocol has the daemon make no calls (Section 6.4.2), which is the daemon's to keep to,

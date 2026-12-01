@@ -41,7 +41,7 @@ def _connect(path: str) -> tuple[str, ...]:
     """What a child reaching the daemon runs there: `hmz daemon connect --stdio`.
 
     Run through the login shell of the user there, `/bin/sh` where `$SHELL` is not set, with
-    the `PATH` it gives as `path` changes it (Section 3.2.5 of wire.md). The login shell is
+    the `PATH` it gives as `path` changes it. The login shell is
     asked only to run `/bin/sh`, which any shell can, and `/bin/sh` the rest. What its profile
     prints goes to standard error, and what it reads is nothing, so that no byte of it is
     taken for a frame or eats one: the carrier is handed on to `hmz` as descriptors 3 and 4.
@@ -65,14 +65,14 @@ def _connect(path: str) -> tuple[str, ...]:
 
 
 #: `stdio:local`'s: where `uv tool` puts `hmz` added behind the `PATH` the login shell gives,
-#: where that lacks it (Section 3.4.2 of wire.md).
+#: where that lacks it.
 _LOCALLY = _connect(
     'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; '
     '*) PATH="$PATH:$HOME/.local/bin"; export PATH ;; esac; '
 )
 
 #: `stdio:ssh`'s and `stdio:wsl`'s: where `uv tool` puts `hmz` in front of the `PATH` the login
-#: shell gives, which that shell may not have (Section 3.4.3 and Section 3.4.4 of wire.md).
+#: shell gives, which that shell may not have.
 _THERE = _connect('PATH="$HOME/.local/bin:$PATH"; export PATH; ')
 
 #: What every `ssh` a route opens is told before anything the route says, since ssh keeps the
@@ -81,7 +81,7 @@ _THERE = _connect('PATH="$HOME/.local/bin:$PATH"; export PATH; ')
 _BATCH = (("BatchMode", "yes"), ("ConnectTimeout", str(int(OPENING))))
 
 #: The kinds of route a native client opens untrusted, and so only to a daemon it pins: every
-#: untrusted kind but `webrtc`, which it does not open at all (Section 4.7.11 of wire.md).
+#: untrusted kind but `webrtc`, which it does not open at all.
 _PINNED = KINDS - TRUSTED - {"webrtc"}
 
 #: What no destination handed to `ssh` may hold: a space, a second line or a NUL.
@@ -149,8 +149,8 @@ def dial(
 
     Args:
       route: It.
-      daemon: The daemon id the client pins, without which an untrusted route is not opened
-        (Section 3.5.6 of wire.md), and which a `relay:` route joins.
+      daemon: The daemon id the client pins, without which an untrusted route is not opened,
+        and which a `relay:` route joins.
       easytier: This machine's EasyTier entries, by name, which an `easytier:` route names one
         of.
       start: What starts the daemon of this machine where `unix:` finds none running.

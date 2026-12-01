@@ -1,4 +1,4 @@
-"""`session.hello` and the protocol versions a daemon admits (Section 6.5 of wire.md)."""
+"""`session.hello` and the protocol versions a daemon admits."""
 
 from collections.abc import Callable, Iterator
 from typing import Any

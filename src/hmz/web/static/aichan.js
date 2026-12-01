@@ -88,7 +88,7 @@ export function missing({ nous, task }) {
   return ''
 }
 
-/** How much of the first line said a conversation is titled by (Section 4.22.2.1 of protocol/daemon.md). */
+/** How much of the first line said a conversation is titled by. */
 export const TITLED = 80
 
 /** How many faces she has: `ai-chan/face-01.webp` to `face-16.webp` among the page's files. */

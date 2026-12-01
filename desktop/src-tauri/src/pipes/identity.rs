@@ -1,4 +1,4 @@
-//! The app's device identity (Section 4.3 of [WIRE], Section 4.3.3 of [DESKTOP]): one P-256 key
+//! The app's device identity (Section 4.3.3 of [DESKTOP]): one P-256 key
 //! and its self-signed certificate in `identity/` of the data directory, made the first time a
 //! pipe needs them and never made again while the key is there.
 
@@ -55,7 +55,7 @@ pub fn load(dir: &Path) -> io::Result<Identity> {
     })
 }
 
-/// The device certificate of a key, in PEM (Section 4.3.2 of [WIRE]).
+/// The device certificate of a key, in PEM.
 fn certificate(key: &KeyPair) -> io::Result<String> {
     let mut params = CertificateParams::default();
     let mut name = DistinguishedName::new();
@@ -89,14 +89,14 @@ fn host() -> String {
     name.unwrap_or_default()
 }
 
-/// The common name of a device certificate (Section 4.3.2 of [WIRE]): `hmz` and the host name
+/// The common name of a device certificate: `hmz` and the host name
 /// up to its first `.`, cut to its first 60 characters, so that it is at most 64.
 fn common_name(host: &str) -> String {
     let label = host.split('.').next().unwrap_or_default();
     format!("hmz {}", label.chars().take(60).collect::<String>())
 }
 
-/// The SPKI fingerprint of a certificate (Section 4.2.3 of [WIRE]): the SHA-256 of its
+/// The SPKI fingerprint of a certificate: the SHA-256 of its
 /// `SubjectPublicKeyInfo`, in lowercase base32 without padding.
 pub fn fingerprint(cert: &CertificateDer<'_>) -> Option<String> {
     let digest = Sha256::digest(spki(cert)?);

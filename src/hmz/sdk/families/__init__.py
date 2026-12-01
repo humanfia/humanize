@@ -3,7 +3,7 @@
 A :class:`hmz.sdk.Client` makes any call there is (`client.call("chat.list", {...})`), and what
 it is answered is whatever JSON the daemon said. A family is the same calls with names and
 types: `client.chats.list(workspace=...)`. There is one family for each group of methods in
-`protocol/openrpc.json`, each in a module of its own here and reached as an attribute of the
+`src/hmz/rpc/openrpc.json`, each in a module of its own here and reached as an attribute of the
 client, and between them they cover every method a daemon serves -- which is what makes
 anything the web page does something a program can do.
 
@@ -28,7 +28,7 @@ __all__ = ["Family", "Subscription"]
 class Family:
     """One group of a daemon's methods, asked through one client."""
 
-    #: Every method of `protocol/openrpc.json` this family makes, each by a method of its own.
+    #: Every method of `src/hmz/rpc/openrpc.json` this family makes, each by a method of its own.
     METHODS: ClassVar[tuple[str, ...]] = ()
 
     def __init__(self, client: Client) -> None:

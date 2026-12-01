@@ -77,8 +77,7 @@ def answer(
     DTLS holds it to; the answer carries the daemon's certificate and its signature over both
     fingerprints, so that the offering side can tell the answer is the daemon's own. Where
     aiortc is not installed, or the offer or its data channel is refused, the join is refused
-    through `signals`, saying why, so that the browser need not wait out its own deadline
-    (Section 4.7.10 of wire.md).
+    through `signals`, saying why, so that the browser need not wait out its own deadline.
 
     Args:
       signals: The signals of the join, the offer first.

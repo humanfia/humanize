@@ -1,4 +1,4 @@
-"""Frames: a big-endian length, then one JSON object in UTF-8 (Section 6.3 of wire.md)."""
+"""Frames: a big-endian length, then one JSON object in UTF-8."""
 
 import json
 import struct

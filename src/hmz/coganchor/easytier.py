@@ -89,7 +89,7 @@ VERSION = "2.6.4"
 WHICH = "HUMANIZE_EASYTIER"
 
 #: The port a daemon keeps its EasyTier listener on, on its loopback and so at the network's
-#: address (Section 3.8.5.3 of daemon.md).
+#: address.
 PORT = 41817
 
 #: The shared nodes hmz names of its own: none, so every caller names those the user chose.

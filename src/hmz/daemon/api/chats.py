@@ -1,4 +1,4 @@
-"""Every chat on this machine as it wrote itself down: `chat.*` by name (Section 4.25 of daemon.md).
+"""Every chat on this machine as it wrote itself down: `chat.*` by name.
 
 A chat is no epic (Section 8 of core.md): it is listed, read, renamed, forked, archived,
 backed up and deleted here, by its name, off its own record. What is said to a chat going on
@@ -52,7 +52,7 @@ def hosted() -> dict[str, dict[str, Any]]:
 
 
 def state(ran: Ran, status: Mapping[str, Any] | None, *, going: bool = False) -> str:
-    """How one chat stands (Section 4.25.5.3 of daemon.md).
+    """How one chat stands.
 
     Args:
       ran: The chat.
@@ -83,7 +83,7 @@ def _asking(status: Mapping[str, Any]) -> list[str]:
 def row(
     ran: Ran, status: Mapping[str, Any] | None = None, *, going: bool = False
 ) -> dict[str, Any]:
-    """One chat as a chat row (Section 4.25.5.2 of daemon.md).
+    """One chat as a chat row.
 
     Args:
       ran: The chat.
@@ -163,8 +163,8 @@ def listed(
       q: Only those whose title, first message or name holds this, or "" for every one.
       offset: How many of those found to pass over.
       limit: How many to answer at most.
-      kept: Whether a chat is there at all, by its name and workspace: Ai-chan's reach
-        (Section 4.21.4 of daemon.md); None for every one.
+      kept: Whether a chat is there at all, by its name and workspace: Ai-chan's reach;
+        None for every one.
       hers: Every Ai-chan conversation, by its name, which is left out.
     """
     wanted = q.casefold()
@@ -358,7 +358,7 @@ def _harnessed(call: Call) -> tuple[Path, list[Found]]:
 
 
 def _harness_row(one: Found, workspace: Path) -> dict[str, Any]:
-    """One harness session as a harness session row (Section 4.25.8.3 of daemon.md)."""
+    """One harness session as a harness session row."""
     from hmz.runtime.doing import adopting
 
     return {

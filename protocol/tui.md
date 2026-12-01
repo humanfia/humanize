@@ -137,7 +137,8 @@ This document does not define the following, each of which the document cited de
 - Backups: Section 11 of [CORE].
 - Error reporting: Section 12 of [CORE].
 - Update checks for hmz and flows: Section 13 of [CORE].
-- Daemons of other machines: Section 3 of [DAEMON].
+- Routes, sockets, ports and outbound connections, daemons of other machines among them: [NETWORK].
+- The processes hmz starts, the daemon among them: [PROCESSES].
 - The web interface: Section 3 of [WEB].
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
@@ -210,7 +211,7 @@ buttons.
 follows.
 
 **2.25** **Chat**: a chat (Section 8 of [CORE]), which is not an epic; its **id** is the name the
-daemon lists it by (`chat.list`, Section 4.25 of [DAEMON]). The interface MUST NOT call a chat an
+daemon lists it by. The interface MUST NOT call a chat an
 epic.
 
 **2.26** **In the background**: said of work the interface does while it goes on drawing and
@@ -447,13 +448,12 @@ and MUST look again for itself when typed.
 first, and MUST carry on the one picked (Section 8.9.8 of [CORE]).
 
 **7.12.5.1** The pick list MUST be the chats of this directory that are not archived, as this
-machine's daemon lists them (`chat.list` with `workspace`, Section 4.25 of [DAEMON]), each by its
+machine's daemon lists them, each by its
 title, the chat of this frontend among them as the choice in force (Section 15.1.6); picking that
 one MUST leave it on the screen.
 
-**7.12.5.2** A chat picked that a host holds (the `slot` of its row) MUST be put on the screen as it
-stands, by attaching to that host; any other MUST be carried on by the next line said (`chat.start`
-with `resume` the chat's id), the interface saying so.
+**7.12.5.2** A chat picked that a host holds MUST be put on the screen as it stands, following that
+host; any other MUST be carried on by the next line said, the interface saying so.
 
 **7.12.5.3** `/resume` MUST list and carry on a chat an earlier Humanize recorded as an epic as any
 other chat, once the daemon has moved it among the chats (Section 8.7.10 of [CORE]), and MUST NOT
@@ -461,21 +461,19 @@ list or carry on one not yet moved (Section 17.2.3).
 
 **7.12.5.4** While the setting `harness_sessions` is `true` (Section 3.4.14 of [FILES]), and only
 then, the pick list MUST hold, after the chats, the harness sessions of this directory (Section
-8.11 of [CORE]) as this machine's daemon lists them (`chat.harness.list`, Section 4.25.8 of
-[DAEMON]), each by its title, or by its id where it has none, with a line that names its harness
+8.11 of [CORE]) as this machine's daemon lists them, each by its title, or by its id where it has none, with a line that names its harness
 and says it is read-only and, where its row is not `continuable`, that it cannot be continued in a
-chat. Picking one MUST continue it as a chat (`chat.harness.adopt`) and MUST then go to that chat
+chat. Picking one MUST continue it as a chat and MUST then go to that chat
 as Section 7.12.5.2 states for a chat no host holds; a refusal MUST be said, and MUST be all that
 picking a session that is not `continuable` does.
 
 **7.12.5.5** `m` on a chat of the pick list MUST open its menu (Section 15.2.7) with these rows,
-each done by this machine's daemon (Section 4.25.7 of [DAEMON]): `rename`, which asks for a title
-on a form that opens on the chat's own (`chat.rename`); `fork` (`chat.fork`), which closes the list
-and goes on with the new chat as Section 7.12.5.2 states for a chat no host holds; `archive`
-(`chat.archive`); `upload`, offered where a backup target exists, which queues a backup of the chat
-to the targets it was started with, else the defaults, without waiting for it (`chat.backup`);
+each done by this machine's daemon: `rename`, which asks for a title on a form that opens on the
+chat's own; `fork`, which closes the list and goes on with the new chat as Section 7.12.5.2 states
+for a chat no host holds; `archive`; `upload`, offered where a backup target exists, which queues a
+backup of the chat to the targets it was started with, else the defaults, without waiting for it;
 `delete`, which asks in a box saying that the deletion is permanent, whose first answer keeps the
-chat, and deletes on the other (`chat.delete`); and `copy id`. The row of a harness session
+chat, and deletes on the other; and `copy id`. The row of a harness session
 (Section 7.12.5.4) MUST have no menu.
 
 **7.12.5.6** A chat archived or deleted MUST leave the pick list at once, and the list's message
@@ -576,7 +574,7 @@ seconds to finish, saying so where it waits and where one was left unfinished.
 ### 7.19. `/ai`
 
 **7.19.1** `/ai` MUST open a menu (Section 15) listing, under an entry **New**, every Ai-chan
-conversation of the daemon (Section 4.22.3 of [DAEMON]), newest first, each with its title, its
+conversation of the daemon, newest first, each with its title, its
 scope, its nous, its preset, and whether a turn is open, it is between turns or it has folded away.
 
 **7.19.2** Choosing a conversation MUST follow its host in the log screen, carrying it on where it
@@ -585,15 +583,14 @@ has folded away (Section 14.8.5 of [CORE]), and MUST draw it as Section 7.19.6 s
 **7.19.3** **New** MUST open a form (Section 2.17) asking, in order: the scope, `daemon`, `workspace`
 or `epic`, defaulting to `epic`, of the epic going or last on the host this interface follows, where
 there is one, and otherwise to `workspace`, of this directory; the nous, offering every nous
-`nous.list` answers and defaulting to the nous last used, the `ai_chan` setting (Section 14.3.2 of
+the daemon knows and defaulting to the nous last used, the `ai_chan` setting (Section 14.3.2 of
 [CORE]); and the preset, `read-only` or `danger-full-access`, defaulting to `read-only`.
 
 **7.19.4** **Done** on the form of Section 7.19.3 MUST leave the menu with the log screen waiting
-on a new conversation, and the first line said MUST make it by `aichan.create`, that line being its
-task, and MUST then follow its host as Section 7.19.2 states.
+on a new conversation, and the first line said MUST make it, that line being its first line, and MUST then follow its host as Section 7.19.2 states.
 
 **7.19.5** The menu MUST offer **Forget** on a conversation, which asks for confirmation and then
-forgets it by `aichan.forget`.
+forgets it.
 
 **7.19.6** While the log screen follows an Ai-chan conversation, the interface MUST draw it as a
 chat (Section 11), naming it `Ai-chan#<n>` on the status line with its scope, and MUST show each
@@ -609,14 +606,12 @@ conversation to its host and follow this directory's own host again.
 ### 7.20. `/env [role]`
 
 **7.20.1** `/env` MUST open a sheet of the envs of the epic going, or of the last one, of the host
-this interface follows -- a chat's workspace among them -- as the snapshot `envs` holds them
-(Section 4.24.2 of [DAEMON]), each derived env under the env it was derived from, each named by its
+this interface follows -- a chat's workspace among them -- as the host lists them, each derived env under the env it was derived from, each named by its
 chain and marked where it is closed; `/env <role>` MUST open the first env of that role, and MUST be
 refused, naming the roles it takes, for a role that has none.
 
 **7.20.2** `/env` MUST be refused while the host holds no env, except for a chat to be carried on
-that no host holds (Section 7.12.5.2): `/env` MUST then carry that chat on with nothing said
-(`chat.start` with `resume` the chat's id and an empty `task`, Section 4.25.1.9 of [DAEMON]) and
+that no host holds (Section 7.12.5.2): `/env` MUST then carry that chat on with nothing said and
 MUST open once its host lists its envs.
 
 **7.20.3** An env MUST open on its pages as Section 7.13.3 of [CORE] chooses them: `Files` where it
@@ -624,12 +619,12 @@ serves files, `Changes` where it serves git, and `Shell` where it serves a shell
 the first of them whose capability its role declares, else `Files`, and `tab` and `shift+tab` MUST
 step through them.
 
-**7.20.4** `Files` MUST list one directory of the env at a time (`env.list`), directories first;
+**7.20.4** `Files` MUST list one directory of the env at a time, directories first;
 `enter` MUST open a directory, and `backspace` the directory above.
 
 **7.20.5** `enter` on a file MUST open it in an editor of the interface's own that highlights its
 syntax by its name, and MUST write the file 1 second after the user stops typing and on leaving the
-editor, each time as `env.write` with `if_match` the `etag` last read or written. A write refused
+editor, each time refused where the file changed since it was last read or written. A write refused
 because the file changed MUST keep the user's text and MUST open a box offering to keep the user's
 text, which writes it over the file, or to read the file again. A binary file, and a file larger
 than 5 MiB, MUST NOT open in that editor.
@@ -638,15 +633,14 @@ than 5 MiB, MUST NOT open in that editor.
 `vi`, handing it the terminal until it exits, and MUST then write the copy back as Section 7.20.5
 writes, where it changed.
 
-**7.20.7** `Changes` MUST list the env's git status (`env.git.status`) in the groups of Section
-3.17.4.1 of [WEB], and MUST show the change of the file selected (`env.git.diff`) highlighted as a
+**7.20.7** `Changes` MUST list the env's git status in the groups of Section
+3.17.4.1 of [WEB], and MUST show the change of the file selected highlighted as a
 diff; it MUST let the user stage, unstage and, after a box, discard a file, and commit with a
-message (`env.git.commit`).
+message.
 
-**7.20.8** `Shell` MUST open a terminal in the env (`env.term.open`), or attach again to one this
+**7.20.8** `Shell` MUST open a terminal in the env, or attach again to one this
 interface opened that is still alive, and MUST hand it the whole terminal: every key typed goes to
-it (`env.term.input`), what it prints is drawn as it comes and acknowledged as drawn
-(`env.term.ack`), and a change of the terminal's size is passed on (`env.term.resize`).
+it, what it prints is drawn as it comes and acknowledged as drawn, and a change of the terminal's size is passed on.
 
 **7.20.9** In `Shell`, `~.` typed at the start of a line MUST give the terminal back to the
 interface and leave the terminal running; the terminal ending MUST give it back too, saying its exit
@@ -771,7 +765,7 @@ typed.
 
 **10.12** Where a question with a schema is the answerable question, `enter` with nothing typed MUST
 open its sheet. A line typed that is a JSON object, or any JSON value for a schema that is not an
-object, MUST be sent as `value` (Section 4.8.4 of [DAEMON]); any other line MUST open the sheet with
+object, MUST be sent as the answer; any other line MUST open the sheet with
 the line put where it fits: in the first unanswered choice one of whose values it names, by its
 words or its number, else in the first empty text field, a required one first, else said on the
 message line as answering none of the fields.
@@ -817,8 +811,7 @@ address where it is known, and MUST be answered here by the sheet.
 **10.18** A question with a schema answered MUST be shown under it as one line of the answer, `❯
 <answer>`, `<answer>` being the values given joined by ` · `, a choice as its words, text quoted
 the rest as JSON and a `secret` value as `***`, followed by ` · by <name>` where another frontend, `<name>`, answered it; one
-withdrawn MUST be shown as `withdrawn: <why>`, `<why>` the record's (Section 4.9.2.4 of
-[DAEMON]).
+withdrawn MUST be shown as `withdrawn: <why>`, `<why>` the reason the daemon gives.
 
 ## 11. Chat
 
@@ -833,8 +826,7 @@ view, no round, no outworlder line, and no `reading` or `unread` mark on the age
 **11.4** In a chat, the status line MUST say `running` while a turn is open and `done` while the
 chat is between turns.
 
-**11.5** In a chat, `/stop` MUST interrupt the open turn (`chat.stop`, Section 4.25 of [DAEMON]),
-leaving the chat between turns on its host, and MUST be refused where no turn is open, saying `no
+**11.5** In a chat, `/stop` MUST interrupt the open turn, leaving the chat between turns on its host, and MUST be refused where no turn is open, saying `no
 turn is open, so there is nothing to stop`. The interface MUST NOT offer a way to end a chat or to
 force its turn to stop.
 
@@ -844,10 +836,6 @@ force its turn to stop.
 
 **11.8** `/epics` MUST NOT list a chat of this machine, which is no epic; a chat MUST be gone back
 to with `/resume` in a chat (Section 7.12.5) and with `/chat` (Section 7.21), by its id.
-
-**11.8.1** The interface MUST read which chat a host holds from `chat` of that host's status, of its
-`run` snapshot and of the answer of `chat.start`, where `epic` is empty for a chat (Section 4.6 and
-Section 4.25 of [DAEMON]).
 
 **11.9** Starting a flow from the chat MUST put the flow on the screen and leave the chat going on
 its own host; `/chat` MUST bring it back (Section 7.19).
@@ -1228,24 +1216,22 @@ epic of kind `chat`.
 ### 17.3. Another daemon's epics
 
 **17.3.1** On a daemon of another machine, `/epics` MUST list the epics that daemon holds, read
-over a session to it (Section 3.8 of [DAEMON]) in the background, and MUST say why where it cannot
+from it over its routes ([NETWORK]) in the background, and MUST say why where it cannot
 be reached.
 
-**17.3.1.1** A row of that list whose workspace is folderless (the `folderless` of its row, Section
-4.16.2 and Section 4.25.5.2 of [DAEMON]) MUST say `no folder` in place of its workspace.
+**17.3.1.1** A row of that list whose workspace is folderless MUST say `no folder` in place of its workspace.
 
 **17.3.2** `enter`, `m` or a click on such an epic MUST offer `follow` for one a host there holds,
 `export` for one not going, `upload`, `copy name`, `copy task` and `copy workspace`.
 
-**17.3.2.1** The list of a daemon of another machine MUST also hold each chat a host there holds
-(`chat.list`, the rows with a `slot`), named `chat` and never an epic, with its title and how it
+**17.3.2.1** The list of a daemon of another machine MUST also hold each chat a host there holds, named `chat` and never an epic, with its title and how it
 stands; such a row MUST offer `follow` and `copy id` and nothing else.
 
 **17.3.3** `n` or **New epic…** MUST start an epic there from a directory, a flow, a task and its
 agents, set up otherwise as that directory last ran the flow, and MUST follow it.
 
-**17.3.4** Following an epic there MUST attach to its host there and show it as an epic of Local
-is shown, with every command that steers it (Section 3.8.4 of [DAEMON]); `esc` MUST go back to the
+**17.3.4** Following an epic there MUST follow its host there and show it as an epic of Local
+is shown, with every command that steers it; `esc` MUST go back to the
 list, leaving the epic going there.
 
 ## 18. `/resume`
@@ -1317,17 +1303,17 @@ a while, and, with **System** on, MUST tell the system as Section 32.4 specifies
 monitor is on the screen, nor of the chat on the screen, which a notice names by `chat` where
 `epic` is empty.
 
-**19.4.4** The interface MUST be told notices by each daemon (`notices.subscribe`, Section 4.19 of
-[DAEMON]), resuming after the last notice heard of it.
+**19.4.4** The interface MUST be told notices by each daemon, resuming after the last notice heard
+of it.
 
 ### 19.5. Daemons
 
 **19.5.1** The Daemons page MUST list this machine's daemon, `Local`, and every daemon of another
 machine kept in the settings file (Section 3.4.6 of [FILES]), each with its routes and how it stands
-(Section 3.8.2 of [DAEMON]), redrawn as that changes.
+-- `idle`, `connecting`, `asking`, `installing`, `up` or `failed` --, redrawn as that changes.
 
 **19.5.2** The Daemons page MUST offer **Add daemon** and **edit…** on one form, which takes a name
-and either a pairing code, claimed at once (Section 4.5.7 of [WIRE]), or routes in order;
+and either a pairing code, claimed at once ([NETWORK]), or routes in order;
 **Import…** of the hosts of the ssh config not added yet, each as a `stdio:ssh` route; per daemon
 **connect**, **remove** and **copy name**; and, for each daemon that is `up`, **Pair a device…**,
 which shows a pairing code of it, and **Devices…**, which lists the devices paired with it and
@@ -1337,12 +1323,12 @@ revokes one after confirmation; each written at once.
 picked, the accounts excluded, written to each daemon picked as the web interface's `Batch apply`
 writes them (Section 3.11.2.13 of [WEB] to Section 3.11.2.15 of [WEB]), saying how each went.
 
-**19.5.4** While a daemon of another machine is `asking` (Section 3.8.3.7 of [DAEMON]), the
+**19.5.4** While a daemon of another machine is `asking`, because no hmz is on its machine, the
 interface MUST ask, over whatever is on the screen, `hmz is not installed on <name>. Install it?`,
-offering **install** and **not now**, and MUST give that daemon the answer chosen (Section 3.8.3.8
-of [DAEMON]); `esc` MUST answer **not now**, and the question MUST go once the daemon is no longer
-`asking`. **connect** (Section 19.5.2) MUST reach again a daemon that failed so (Section 3.8.3.9 of
-[DAEMON]).
+offering **install** and **not now**, MUST install hmz there ([PROCESSES]) only on **install**, and
+MUST NOT reach that daemon again by itself after **not now**; `esc` MUST answer **not now**, and the
+question MUST go once the daemon is no longer `asking`. **connect** (Section 19.5.2) MUST reach
+again a daemon that failed so.
 
 ### 19.6. Accounts
 
@@ -1430,9 +1416,8 @@ download one as an import does, saying where it landed and, where it cannot be r
 offer **Forget**, which on save clears what this directory remembers from the next launch.
 
 **19.11.2** The Workspace page MUST offer **Archived chats**, which opens a pick list of the
-archived chats of this directory, newest first, each by its title (`chat.list` with `workspace` and
-`archived`, Section 4.25 of [DAEMON]). `enter` on one MUST put it back among the others at once
-(`chat.unarchive`), not held for the save, MUST say so, and the chat MUST leave the list.
+archived chats of this directory, newest first, each by its title. `enter` on one MUST put it back
+among the others at once, not held for the save, MUST say so, and the chat MUST leave the list.
 
 ### 19.12. Usage
 
@@ -1824,10 +1809,10 @@ whose title is `Sidebar` and whose hint is `Sidebar`.
 columns wide, and closed otherwise.
 
 **27.1.3** The navigator MUST list what the sidebar of the web interface lists (Section 3.5 of
-[WEB]) of this machine's daemon: every chat `chat.list` answers, every epic `runs.list` answers,
-and, where `settings.get` answers `harness_sessions` true, the sessions `chat.harness.list` answers
-of each folder not folded, after that folder's chats and epics. It MUST give every workspace
-`workspaces.list` answers a heading, and MUST read nothing off the files of a chat or an epic.
+[WEB]) of this machine's daemon: every chat and every epic it lists, and, where the setting
+`harness_sessions` is `true` (Section 3.4.14 of [FILES]), the harness sessions it lists of each
+folder not folded, after that folder's chats and epics. It MUST give every workspace it lists a
+heading, and MUST read nothing off the files of a chat or an epic.
 
 **27.1.4** The navigator MUST read the list again when the interface hears a notice of an epic or
 a chat, and otherwise every 5 seconds, and MUST ask the daemon off the thread that draws.
@@ -1881,13 +1866,13 @@ unread, and opening a row MUST mark it read.
 **27.3.1** Opening a chat of the workspace the interface is of MUST do what choosing it on
 `/resume` in a chat does, and MUST then give the keys to the editor.
 
-**27.3.2** Opening an epic that a host of the workspace the interface is of goes with MUST attach
-the log to that host. Opening any other epic of this machine MUST open the sheet `/epics` opens on
+**27.3.2** Opening an epic that a host of the workspace the interface is of goes with MUST put
+that host on the log screen. Opening any other epic of this machine MUST open the sheet `/epics` opens on
 entering it, wherever it ran; `esc` on that sheet with nothing said MUST return to where the epic
 was opened from.
 
 **27.3.3** Opening a harness session of the workspace the interface is of whose harness carries a
-copy on MUST adopt it (`chat.harness.adopt`) and open the chat made; one that does not MUST say
+copy on MUST continue it as a chat and open the chat made; one that does not MUST say
 `Read-only. A session of {harness} cannot be continued in a chat.`
 
 **27.3.4** Opening a chat or a harness session of another workspace MUST open nothing and MUST
@@ -1910,14 +1895,14 @@ list's word.
 ID`, `Upload`, `Archive` and `Delete`; of an epic `Copy task`, `Copy name`, `Upload` and, where a
 host goes with it, `Stop`; of a harness session `Copy session ID`. `Rename`, `Fork`, `Archive` and
 `Delete` MUST ask the daemon what the same row of `/resume` asks it, `Delete` asking the person
-first; `Upload` MUST ask `chat.backup` or `runs.backup`; `Stop` MUST ask the epic's host to stop
+first; `Upload` MUST back the chat or the epic up as `upload` of Section 7.12.5.5 does; `Stop` MUST ask the epic's host to stop
 it.
 
 **27.4.4** `.` on a folder MUST open its menu: `New chat here` and `New epic here`, which MUST
 open the New chat page and the New epic page on that folder (a folder that is still there only),
 `Search here`, `Copy path`, `Collapse` or `Expand`, and, for a folder
-in which `workspaces.list` counts no chat and no epic and says nothing is going, and of which no
-row is listed, `Forget`, which MUST ask first, naming the folder, and then ask `workspaces.forget`.
+in which the daemon counts no chat and no epic and says nothing is going, and of which no row is
+listed, `Forget`, which MUST ask first, naming the folder, and then have the daemon forget it.
 
 **27.4.5** What a menu's action came to MUST be said in one line under the list, a refusal in the
 colour of failure.
@@ -1934,11 +1919,10 @@ heading, `Recents` where nothing narrows the list and `Results` otherwise; what 
 apiece as Section 27.2.5 draws a row, with its folder and its flow before how it stands; which rows
 are shown of how many; and its keys. The keys MUST stay in the field.
 
-**27.5.3** Search MUST ask this machine's daemon as Section 3.10 of [WEB] states: on `Chats`,
-`chat.list`; on `Epics`, or on `All` with how it went or a flow chosen, `runs.list`; otherwise
-both, read from their first row and cut to the page as one list, newest first. Each call MUST carry
-what was typed as `q`, the folder as `workspace`, and of `runs.list` how it went as `status` and
-the flow as `flow`; a page is 50 rows. Where both are asked, Search MUST NOT turn to a page that
+**27.5.3** Search MUST ask this machine's daemon as Section 3.10 of [WEB] states: on `Chats`, for
+chats; on `Epics`, or on `All` with how it went or a flow chosen, for epics; otherwise for both,
+read from their first row and cut to the page as one list, newest first. Each ask MUST carry what
+was typed, the folder, and, for epics, how it went and the flow; a page is 50 rows. Where both are asked, Search MUST NOT turn to a page that
 ends past the 200th row.
 
 **27.5.4** What is typed MUST narrow the list once nothing has been typed for 0.2 seconds, asked
@@ -1969,9 +1953,8 @@ list its value is picked from (Section 15), the value in force ticked, and picki
 leave the value as it was.
 
 **28.1.2** `Model` MUST offer the models each harness installed on the daemon's machine lists, as
-`flows.backends` answers them, a group a harness, and MUST answer with an agent spec. A harness
-nobody has asked what it runs MUST be offered as one row which, picked, asks it (`accounts.models`)
-and offers the list again; a harness that lists none MUST say so in a row that cannot be picked. A
+the daemon lists them, a group a harness, and MUST answer with an agent spec. A harness
+nobody has asked what it runs MUST be offered as one row which, picked, asks it and offers the list again; a harness that lists none MUST say so in a row that cannot be picked. A
 model picked MUST keep the effort in force where that model takes it, and MUST otherwise have none.
 
 **28.1.3** `Effort` MUST offer `Default`, the model's own, then the efforts the model in force
@@ -1981,13 +1964,12 @@ takes.
 first, as `Read only`, `Edit this folder` and `Full access`, each with the line the web interface
 gives it.
 
-**28.1.5** `Environment` MUST offer `This computer`, then each runtime `runtimes.list` answers
-under `Runtimes`. A runtime picked MUST then offer the directories of its machine (`paths.list`
-with `env`) to pick one from; picking none, or a machine whose directories cannot be listed, MUST
+**28.1.5** `Environment` MUST offer `This computer`, then each runtime the daemon lists under
+`Runtimes`. A runtime picked MUST then offer the directories of its machine to pick one from; picking none, or a machine whose directories cannot be listed, MUST
 come to the runtime named alone.
 
-**28.1.6** `Folder` MUST offer the workspaces `workspaces.list` answers whose directory exists,
-then `Open folder…`, which MUST walk the directories of the daemon's machine (`paths.list`) and
+**28.1.6** `Folder` MUST offer the workspaces the daemon lists whose directory exists, then `Open
+folder…`, which MUST walk the directories of the daemon's machine and
 answer with the one `Use this directory` is picked in.
 
 ### 28.2. New chat
@@ -2000,7 +1982,7 @@ a chat started now would have; the box the first message is typed into; and a li
 open with the keys in the box.
 
 **28.2.3** The chips MUST open on: the directory the interface was opened in; `This computer`; the
-chat agent that folder remembers (`settings.get`), else the first model `flows.backends` lists;
+chat agent that folder remembers, else the first model the daemon lists;
 that agent's effort; and `Edit this folder`. Picking another folder MUST read what that folder
 remembers, and MUST put the environment back to `This computer`.
 
@@ -2012,21 +1994,21 @@ holds `.git`.
 box and the list, wrapping; a list with no row MUST be passed over.
 
 **28.2.6** `enter` in the box with nothing typed MUST do nothing. With something typed it MUST start
-a chat (`chat.start`) with that as `task`, the agent of `Model` and `Effort` as `agent`, the
-permission picked, `worktree` where `New worktree` is picked, `env` where a runtime is, and
-`remember` `true`; where no model is in force it MUST instead say `Pick a nous for the chat.` and
+a chat with that as its first line, the agent of `Model` and `Effort`, the permission picked, in a
+new worktree where `New worktree` is picked, on the runtime picked where one is, and written down
+for the folder; where no model is in force it MUST instead say `Pick a nous for the chat.` and
 drop the list of `Model`.
 
 **28.2.7** A chat of the directory the interface was opened in MUST be started on a new chat host
 which the log screen then follows (Section 11), and the page MUST close at once. A chat of another
-folder MUST be started with that folder as `workspace`; once it has started the page MUST close and
+folder MUST be started in that folder; once it has started the page MUST close and
 the log MUST say that it was started there and is read by opening hmz in that folder, and a start
 refused MUST be said on the page, which MUST stay open.
 
 **28.2.8** The list MUST hold, first, under `Waiting for you`, each chat of the directory the
-interface was opened in whose state is `asking` (`chat.list`), each saying `Asked a question`; then,
+interface was opened in whose state is `asking`, each saying `Asked a question`; then,
 under `Harness sessions`, where the setting `harness_sessions` is on, the harness sessions of that
-directory (`chat.harness.list`), each naming its harness. The list MUST be read again every 4
+directory, each naming its harness. The list MUST be read again every 4
 seconds. `enter` on a chat MUST close the page and put that chat on the log screen; `enter` on a
 harness session MUST open it as Section 28.4 states.
 
@@ -2036,28 +2018,28 @@ pink; a chip with the keys MUST be cyan.
 ### 28.3. Details
 
 **28.3.1** `ctrl+g` MUST be the key of the _Details_ view, which opens in the context and whose
-hint is `Details`. It MUST be about the chat on the log screen, read by `chat.get` as it opens and
-every 4 seconds after, and MUST say `No chat here` where the log screen shows none.
+hint is `Details`. It MUST be about the chat on the log screen, read from the daemon as it opens
+and every 4 seconds after, and MUST say `No chat here` where the log screen shows none.
 
 **28.3.2** The view MUST draw the chat's title; that it waits on its person or that it failed,
 where it does; `Harness` and `Account`, which cannot be changed; the chips `Model`, `Effort`,
 `Permissions`, `Skill or flow` and `Environment`; the directory it works in; under `Usage`, what
 the chat has spent, its output tokens and the time it has worked, or `Nothing used yet`, and what
-its folder spent over the last 7 days (`runs.usage`); and under `Actions`, `Rename…`, `Fork`,
+its folder spent over the last 7 days; and under `Actions`, `Rename…`, `Fork`,
 `Archive` and `Delete chat`. `↑` and `↓` MUST move between the chips and the actions.
 
 **28.3.3** `Model` MUST offer only the models of the chat's own harness and account, and `Model`
-and `Effort` picked MUST be asked as `chat.agent`.
+and `Effort` picked MUST give the chat that agent.
 
 **28.3.4** `Permissions` and `Skill or flow` -- `Use the skill` or `Start the flow`, the chat's
-preference of Section 8.9.10 of [CORE] -- picked MUST be asked as `chat.set`, and `Environment`
-picked as `chat.move`, `This computer` being the chat's folder. Where no host holds the chat, the
-view MUST first carry the chat on with nothing said (`chat.start` with `resume` and an empty
-`task`), MUST put the log screen on the host that answers, and MUST ask that host.
+preference of Section 8.9.10 of [CORE] -- picked MUST set it on the chat, and `Environment`
+picked MUST move the chat there, `This computer` being the chat's folder. Where no host holds the
+chat, the view MUST first carry the chat on with nothing said, MUST put the log screen on the host
+that holds it then, and MUST then set or move it.
 
-**28.3.5** `Rename…` MUST ask for the title on the form of Section 18 and ask `chat.rename`; `Fork`
-MUST ask `chat.fork` and put the fork on the log screen; `Archive` MUST ask `chat.archive` and
-`Delete chat` MUST ask `chat.delete`, each then leaving the log screen on a new chat as `/clear`
+**28.3.5** `Rename…` MUST ask for the title on the form of Section 18 and rename the chat; `Fork`
+MUST fork it and put the fork on the log screen; `Archive` MUST archive it and `Delete chat` MUST
+delete it, each then leaving the log screen on a new chat as `/clear`
 does. `Delete chat` MUST first ask, in a box naming the chat by its title, whether to delete it,
 and MUST delete nothing unless that is answered yes.
 
@@ -2067,14 +2049,14 @@ A refusal MUST be said in the view, in the daemon's words, and MUST change nothi
 ### 28.4. Harness session
 
 **28.4.1** The _Harness session_ view MUST be a page with no key, opened for one harness session
-of one workspace. It MUST read the session by `chat.harness.get` with `trace` `true` and draw what
+of one workspace. It MUST read the session and draw what
 was said in it in the order it was said: each line the user said behind the mark of Section 9, what
 the harness said, and the name of whatever else it did, dim. A session whose logs hold nothing MUST
 say `Its logs held nothing said.` Opened for no session, it MUST read the workspace's newest.
 
 **28.4.2** The page MUST change nothing of the session. For a session whose row says `continuable`
-it MUST draw `Continue in chat`, the one thing on the page drawn pink, and `enter` MUST ask
-`chat.harness.adopt`, close the page, and put the chat that answers on the log screen; where that
+it MUST draw `Continue in chat`, the one thing on the page drawn pink, and `enter` MUST
+continue it as a chat, close the page, and put the chat made on the log screen; where that
 was opened from the New chat page, that page MUST close too. For any other session it MUST say that
 a session of that harness cannot be continued in a chat, and `enter` MUST do nothing.
 
@@ -2104,14 +2086,12 @@ cursor is for MUST be said under the list.
 
 **29.1.4** The page MUST read what it offers of the daemon and, but for the sheets `More options`
 opens (Section 16), MUST NOT load a flow itself: the
-flows of the folder and the one it last set up (`flows.list`), what the flow declares and what the
-folder last set it up with (`flows.get`), the harnesses and their models (`flows.backends`), every
-virtual nous (`nous.list`), the runtimes (`runtimes.list`), and the backup targets and their
-defaults (`settings.get`).
+flows of the folder and the one it last set up, what the flow declares and what the folder last set
+it up with, the harnesses and their models, every virtual nous, the runtimes, and the backup
+targets and their defaults.
 
 **29.1.5** The page MUST open on the folder the interface is open in, on the flow that folder last
-set up -- else the first on offer -- with every row holding what `remembered` of `flows.get` holds
-for it: the agents, the environments, the params, the limits of the budget with the time in whole
+set up -- else the first on offer -- with every row holding what the folder last set it up with: the agents, the environments, the params, the limits of the budget with the time in whole
 minutes, each grace, each profiling switch, and the backup targets, those being the defaults where
 none was remembered. The task MUST open empty, with the cursor on it.
 
@@ -2125,7 +2105,7 @@ is for; picking one MUST set every row below as Section 29.1.5 states for that f
 
 **29.2.2** `Folder` MUST be written as a path, completed as Section 15 completes one. Kept, it MUST
 read the page again for that folder as Section 29.1.4 and 29.1.5 state. Left empty it MUST read `No
-folder`, and the epic MUST start in a folderless workspace (Section 4.7.1.3 of [DAEMON]).
+folder`, and the epic MUST start in a new folderless workspace made for it alone.
 
 **29.2.3** An agent role's row MUST drop, in this order: what it holds, where the list has it not;
 every virtual nous under `Virtual`; under each harness that can fill the role, up to six models of
@@ -2134,8 +2114,7 @@ agent sheet of Section 16 on what the row holds and hold what it is saved with. 
 installed can fill MUST say `No harness installed here can fill it.` An empty row MUST read `Pick
 a nous`.
 
-**29.2.4** A harness that can fill a role and has never been asked what it runs MUST be asked
-(`accounts.models`) once the page has drawn, without the page waiting for it.
+**29.2.4** A harness that can fill a role and has never been asked what it runs MUST be asked once the page has drawn, without the page waiting for it.
 
 **29.2.5** An environment role's row MUST drop `Folder`, which is the row left empty; each runtime
 saved, as `<backend>@<name>`; and `More options`, which MUST open the environment sheet of Section
@@ -2148,7 +2127,7 @@ default written as it opens.
 **29.2.7** A switch MUST be `on` or `off`, dropped under its row as Section 15 drops one.
 
 **29.2.8** `Resume` MUST drop `None` and up to twelve of the folder's latest epics of the flow that
-can be picked up and are not going. Picking one MUST set the rows as that epic ran (`runs.get`),
+can be picked up and are not going. Picking one MUST set the rows as that epic ran,
 put its task in an empty `Task`, and have Start pick it up.
 
 ### 29.3. Leaving
@@ -2168,7 +2147,7 @@ agent for <role>.`), a param the form of Section 10 refuses, a limit that is not
 limit at all (`Set at least one limit of the budget.`). Each MUST be said in red under the row it
 is about, and the cursor MUST go to the first of them.
 
-**29.4.3** Start MUST then have the daemon check the set-up (`flows.check`) and MUST start nothing
+**29.4.3** Start MUST then have the daemon check the set-up and MUST start nothing
 it refuses. A refusal that names a role, a param, the budget or the epic picked up MUST be said
 under that row, the cursor going to it; any other MUST be said under the list.
 
@@ -2177,8 +2156,8 @@ a `$` line do (Sections 16 and 8): the set-up written down for the folder, and t
 the log screen. It MUST be refused under the list while an epic is going there, and while an epic
 of another daemon is followed.
 
-**29.4.5** In any other folder, and in none, Start MUST start the epic on that folder's own host
-(`epic.attach`, `epic.start` with `remember`), let go of it, and say in the transcript where it
+**29.4.5** In any other folder, and in none, Start MUST start the epic on that folder's own host,
+the set-up written down for that folder, let go of it, and say in the transcript where it
 started and that `/epics` lists it.
 
 **29.4.6** `backup` MUST be sent absent while the folder remembered none and no switch was moved,
@@ -2216,19 +2195,17 @@ empty board `Nothing is on the board yet.`
 
 **29.5.8** `People` MUST list each role a person fills with who holds it -- `You`, the name of the
 frontend holding it, or `Anyone` -- and `Away` where nobody is there for it. `enter` MUST claim a
-role nobody holds, take over one another frontend holds, and release one this interface holds
-(`epic.claim`, `epic.release`); `w` MUST set the role away or back and `shift+w` every role
-(`epic.afk`). An epic with no such role MUST say `This flow has no role for a person.`
+role nobody holds, take over one another frontend holds, and release one this interface holds; `w` MUST set the role away or back and `shift+w` every role. An epic with no such role MUST say `This flow has no role for a person.`
 
 **29.5.9** `Side questions` MUST list each side conversation the daemon holds about the epic
-(`btw.list` of the epic by name, read again at least every two seconds while the tab is open) as
+(read again at least every two seconds while the tab is open) as
 `btw · <agent>/<n>`,
 with each question asked in it and its answer, and `Answering…` under one not answered yet.
 
-**29.5.10** `a` MUST ask in a new side conversation and `enter` in the one under the cursor
-(`btw.ask`): on a form of two rows, `Ask it of` -- every session of the epic, newest first, absent
+**29.5.10** `a` MUST ask in a new side conversation and `enter` in the one under the cursor:
+on a form of two rows, `Ask it of` -- every session of the epic, newest first, absent
 for a side conversation already open -- and `Side question`. A refusal MUST be said under the
-list. `d` MUST close the side conversation under the cursor (`btw.leave`), first asking.
+list. `d` MUST close the side conversation under the cursor, first asking.
 
 **29.5.11** A side question asked here MUST NOT enter btw mode (Section 12), and MUST NOT reach
 the epic.
@@ -2280,7 +2257,7 @@ discards a change, rewinds an env or closes a terminal that is running.
 
 ### 30.2. Files
 
-**30.2.1** Files MUST draw the env's workdir as a tree (`env.list`), directories first: `enter` on
+**30.2.1** Files MUST draw the env's workdir as a tree, directories first: `enter` on
 a directory MUST open it under its row, a step in, or shut it; `enter` on a symbolic link MUST do
 what it would to what the link leads to.
 
@@ -2294,63 +2271,61 @@ NOT write it.
 the screen, which writes as that section states; leaving the editor MUST return to the pane, which
 MUST then show the file as written.
 
-**30.2.4** In the tree, `n` MUST ask for a name and make an empty file of it (`env.write` with
-`if_match` `""`) and open it in the editor; `shift+n` MUST ask for a name and make a directory
-(`env.mkdir`); each in the open directory under the cursor, else beside the row under it. `r` MUST
-ask for a new name of the row under the cursor (`env.rename`), and `d` MUST delete it
-(`env.remove`) after the box of Section 30.1.8.
+**30.2.4** In the tree, `n` MUST ask for a name and make an empty file of it, refused where a file
+of that name is there, and open it in the editor; `shift+n` MUST ask for a name and make a
+directory; each in the open directory under the cursor, else beside the row under it. `r` MUST ask
+for a new name of the row under the cursor, and `d` MUST delete it after the box of Section
+30.1.8.
 
-**30.2.5** `ctrl+p` MUST list the env's files (`env.find`) to be narrowed by typing and MUST show
-the one picked; `/` MUST ask for a text, list the lines that hold it (`env.search`), and show the
+**30.2.5** `ctrl+p` MUST list the env's files to be narrowed by typing and MUST show
+the one picked; `/` MUST ask for a text, list the lines that hold it, and show the
 file of the one picked at that line.
 
 ### 30.3. Changes
 
 **30.3.1** Changes MUST say where the repository stands -- its branch, or its commit where none is
-checked out, and its upstream with how far ahead and behind -- and MUST list the env's git status
-(`env.git.status`) in the groups of Section 7.20.7, each headed by its name and count.
+checked out, and its upstream with how far ahead and behind -- and MUST list the env's git status in the groups of Section 7.20.7, each headed by its name and count.
 
 **30.3.2** Under the list the pane MUST draw the change of the file under the cursor
-(`env.git.diff`, `staged` for one under Staged Changes) highlighted as a diff, following the
+(the staged change for one under Staged Changes) highlighted as a diff, following the
 cursor, and MUST say so in place of a diff for a binary file and for a change that is empty.
 `enter` MUST give the keys to the diff, to scroll it, and `backspace` MUST give them back to the
 list.
 
 **30.3.3** `s` MUST stage the file under the cursor and `u` unstage it, a renamed file with the
 path it was renamed from; `shift+s` MUST stage every change and `shift+u` unstage every one
-staged; `x` MUST discard the file under the cursor (`env.git.discard`) after the box of Section
+staged; `x` MUST discard the file under the cursor after the box of Section
 30.1.8. After each the list MUST be read again, the cursor staying with the file.
 
 **30.3.4** `c` MUST open the form of Section 7.20.7, with a message and whether to amend the last
-commit, and MUST commit as it is answered (`env.git.commit`); a refusal MUST be said in the pane
+commit, and MUST commit as it is answered; a refusal MUST be said in the pane
 in the host's words.
 
-**30.3.5** `l` MUST list the commits (`env.git.log`), newest first, each by its short hash,
-subject, author and date; `p` MUST list the env's snapshots (`env.git.snapshots`), where `enter`
-MUST rewind the env to the one under the cursor (`env.git.rewind`) after the box of Section 30.1.8.
+**30.3.5** `l` MUST list the commits, newest first, each by its short hash,
+subject, author and date; `p` MUST list the env's snapshots, where `enter`
+MUST rewind the env to the one under the cursor after the box of Section 30.1.8.
 `backspace` MUST return from either to the changes, and `r` MUST read again whichever is listed.
 
 ### 30.4. Terminal
 
-**30.4.1** Terminal MUST show the terminals alive in the env (`env.term.list`) as a row of tabs,
+**30.4.1** Terminal MUST show the terminals alive in the env as a row of tabs,
 each by its place and title, the one shown marked. Opening the pane where none is alive MUST
-start one (`env.term.open`).
+start one.
 
-**30.4.2** The terminal shown MUST be drawn in the pane as its screen is: what it prints
-(`term`), read as a terminal reads it -- cursor movement, colours, erasing -- at the size of the
-pane, which MUST be passed on when it changes (`env.term.resize`); what is drawn MUST be
-acknowledged (`env.term.ack`). A terminal come back to MUST first be drawn with what it kept
-(`replay`). A terminal MUST go on being drawn while the keys are elsewhere.
+**30.4.2** The terminal shown MUST be drawn in the pane as its screen is: what it prints,
+read as a terminal reads it -- cursor movement, colours, erasing -- at the size of the
+pane, which MUST be passed on when it changes; what is drawn MUST be
+acknowledged. A terminal come back to MUST first be drawn with what it kept. A terminal MUST go on being drawn while the keys are elsewhere.
 
 **30.4.3** While a terminal has the keys, every key the interface is given, `esc` among them, MUST
-be typed into it (`env.term.input`), in order, and MUST do nothing else -- except the keys bound
+be typed into it, in order, and MUST do nothing else -- except the keys bound
 over everything (Section 24.1.1, 24.1.2 and 24.1.72), and `~.` typed at the start of a line,
 which MUST give the keys to the row of tabs and leave the terminal running; `~~` there MUST type
 one `~` (Section 7.20.9).
 
 **30.4.4** On the row of tabs, `enter` MUST give the keys to the terminal shown; `left` and
 `right` MUST show the terminal before and after it; `n` MUST start another and give it the keys;
-`x` MUST close the one shown (`env.term.close`) after the box of Section 30.1.8, and without one
+`x` MUST close the one shown after the box of Section 30.1.8, and without one
 where it has ended.
 
 **30.4.5** A terminal that ends MUST say `[exited]`, with its status where the host gave one, where
@@ -2358,7 +2333,7 @@ it would have printed and on its tab, and MUST give the keys to the row of tabs 
 A terminal that cannot be opened, and input that is refused, MUST be said there in the host's
 words.
 
-**30.4.6** Closing the pane MUST leave its terminals running (Section 4.24.4.9 of [DAEMON]).
+**30.4.6** Closing the pane MUST leave its terminals running.
 
 ## 31. Flows page and transfers
 
@@ -2600,7 +2575,7 @@ list.
 `Ai-chan`.
 
 **33.4.2** The view MUST list `New conversation` and under it every Ai-chan conversation of the
-daemon (`aichan.list`): those pinned first, then by when each was last said in, the latest first.
+daemon: those pinned first, then by when each was last said in, the latest first.
 Each MUST show `Ai-chan#<n>`, its title, its scope, its preset, `typing…` while a turn of hers is
 open, a square where it is pinned and a dot where it is unread.
 
@@ -2612,8 +2587,8 @@ to the daemon.
 
 **33.4.4** In the view: `enter` on a conversation MUST follow it as Section 7.19.2 states and give
 the keys to the editor; `enter` on `New conversation`, and `n`, MUST open `/ai`; `r` MUST ask for a
-title and rename the conversation by `aichan.rename`; `p` MUST pin it or let it go; `u` MUST mark it
-read or unread; `delete` MUST ask as Section 33.4.6 states and then forget it by `aichan.forget`.
+title and rename the conversation; `p` MUST pin it or let it go; `u` MUST mark it
+read or unread; `delete` MUST ask as Section 33.4.6 states and then delete it.
 
 **33.4.5** The menu of a conversation in `/ai` (Section 7.19.5) MUST offer **Rename**, **Pin** or
 **Unpin**, **Mark as read** or **Mark as unread**, and **Delete**, each doing what its key of
@@ -2748,7 +2723,7 @@ in this document that bear on security.
   the epic for every frontend (Section 7.17.1 and Section 7.18.5).
 - **Environments.** `/env` writes the files of an epic's envs and opens a shell in them, as the
   user the daemon runs as (Section 7.20); every change and every shell opened is written in the
-  epic's history (Section 4.24.1.8 of [DAEMON]).
+  epic's history (Section 7.20).
 - **Error reports.** The interface asks once whether hmz can report its own failures, saying what
   would be sent and what would not, and leaving the box leaves the question unanswered (Section
   19.13.1); the General page holds the answer and says where `HUMANIZE_SENTRY` overrides it
@@ -2764,8 +2739,8 @@ in this document that bear on security.
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](core.md).
 - **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](cli.md).
-- **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
-- **[WIRE]** "The Humanize Protocol: Carriers, Sessions and RPC", [`wire.md`](wire.md).
+- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
+- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
 - **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
 - **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](files.md).

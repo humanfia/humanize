@@ -5,7 +5,7 @@ description: Look up the routes, listeners, session rules, error codes and JSON-
 
 # Daemon and wire
 
-Every Humanize client connects to a daemon. This page lists the route syntax, session rules, error codes, and JSON-RPC methods of the daemon. For the normative specification, see `protocol/wire.md` and `protocol/daemon.md` in the repository.
+Every Humanize client connects to a daemon. This page lists the route syntax, session rules, error codes, and JSON-RPC methods of the daemon. The daemon's methods are internal to Humanize.
 
 ![A session in layers: a carrier, its security layer, then frames that carry JSON-RPC](/diagrams/reference-daemon-1.svg)
 
@@ -466,7 +466,7 @@ Call `aichan.create` to get `id`, `workspace`, and `slot`. Each row in `aichan.l
 
 ## The OpenRPC document
 
-The OpenRPC 1.3 specification at `protocol/openrpc.json` in the repository defines every method the daemon serves. Methods outside this document are rejected.
+The OpenRPC 1.3 document at `src/hmz/rpc/openrpc.json` in the repository defines every method the daemon serves, and `rpc.discover` returns it. Methods outside this document are rejected.
 
 - Every method entry lists its named parameters, the JSON Schema for each parameter and result, and its error codes.
 - `x-hmz-reach` defines the method's scope and which parameters carry the workspace, slot, epic, or `sub`.

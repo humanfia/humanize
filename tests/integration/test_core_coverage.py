@@ -1,6 +1,6 @@
 """Whatever a daemon does, a program can ask for and a command line can type.
 
-`protocol/openrpc.json` says every method a daemon serves. Each is named by exactly one family
+`src/hmz/rpc/openrpc.json` says every method a daemon serves. Each is named by exactly one family
 of the SDK, which is what makes it something a program can do with names and types; and each is
 called by at least one declared command, which is what makes it something a person, a script
 or an agent can do from a shell -- but for the few written down here, each with why no command
@@ -58,8 +58,10 @@ UNTYPED = {
 
 
 def _served() -> set[str]:
-    """Every method of the wire protocol but the session's own."""
-    document = json.loads((ROOT / "protocol" / "openrpc.json").read_text("utf-8"))
+    """Every method a daemon serves but the session's own."""
+    document = json.loads(
+        (ROOT / "src" / "hmz" / "rpc" / "openrpc.json").read_text("utf-8")
+    )
     return {method["name"] for method in document["methods"]} - SESSION
 
 
@@ -140,7 +142,8 @@ def test_every_command_has_its_section_of_the_protocol() -> None:
         for name in re.findall(r"`hmz (\S+?)`", heading)
     }
 
-    assert not set(cli.summaries()) - headed
+    # `hmz internal` is hmz calling itself, and so no interface of the protocol's.
+    assert not set(cli.summaries()) - headed - {"internal"}
 
 
 def test_every_command_is_in_the_reference() -> None:

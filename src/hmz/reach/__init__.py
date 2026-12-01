@@ -1,7 +1,7 @@
 """Reaching a daemon: the carriers between a client and a daemon, and the routes that name them.
 
-The lowest layer of the wire protocol, L0: any ordered, reliable stream of bytes each way
-(Section 3 of `protocol/wire.md`). A route is the text that names one; :func:`dial` opens it
+The lowest layer of the wire protocol, L0: any ordered, reliable stream of bytes each way.
+A route is the text that names one; :func:`dial` opens it
 from a client's side and :class:`TcpListener` and :class:`RelayListener` accept one on a
 daemon's; and what each gives is a :class:`hmz.rpc.Pipe`, trusted where the operating system,
 `ssh` or WSL already admitted the client as the daemon's user, and untrusted otherwise. What

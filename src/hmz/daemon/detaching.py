@@ -10,8 +10,7 @@ and whoever started it waits for that.
 What it runs in is the environment of whatever started it -- a host the daemon's, the daemon its
 first client's -- but for a daemon `hmz daemon serve` runs without a terminal, as the service
 `hmz daemon install` writes does: a service manager hands it a bare one, which misses the CLIs
-and keys a shell profile adds, so it takes its user's login shell's once as it starts
-(Section 3.4.6 of daemon.md).
+and keys a shell profile adds, so it takes its user's login shell's once as it starts.
 """
 
 from __future__ import annotations
@@ -140,7 +139,7 @@ def settles() -> None:
 
 
 def _environment() -> dict[str, str]:
-    """The environment a daemon `hmz daemon serve` runs takes (Section 3.4.6 of daemon.md).
+    """The environment a daemon `hmz daemon serve` runs takes.
 
     This process's own where it has a terminal. Where it has none, the one its user's login
     shell gives, or this process's own where that shell does not answer in time, with each

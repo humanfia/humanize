@@ -182,7 +182,7 @@ def test_a_line_checks_as_hmz_exec_would_without_starting_anything(
     )
 
     assert checked["flow"] == "goal"
-    # A check says nothing of chats, which are no flows (Section 4.17.8.2 of daemon.md).
+    # A check says nothing of chats, which are no flows.
     assert "chats" not in checked
     assert checked["names"]["worker"]
     assert checked["declared"]["name"] == "goal"
@@ -193,8 +193,8 @@ def test_a_line_checks_as_hmz_exec_would_without_starting_anything(
 def test_a_relative_path_names_a_flow_of_the_workspace_the_call_names(
     client: Client, project: Path
 ) -> None:
-    # The daemon is run in one directory and holds every workspace of its machine
-    # (Section 3.3.2 of daemon.md), so `./done` is the workspace's and not the daemon's.
+    # The daemon is run in one directory and holds every workspace of its machine,
+    # so `./done` is the workspace's and not the daemon's.
     (project / "done").mkdir()
     (project / "done" / "__init__.py").write_text(
         "from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow\n\n\n"

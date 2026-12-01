@@ -8,7 +8,7 @@
 // folder itself on the daemon's machine, a new worktree of it, or a runtime saved there (an SSH
 // host, a container, a cluster). It is one chat's, picked under that chat's box
 // (`environmentChip`), as it starts and at any time between its turns: a chat going is moved
-// there (`chat.move`, Section 4.25.9 of protocol/daemon.md). In a runtime the directory is
+// there (`chat.move`). In a runtime the directory is
 // chosen as a folder is on this computer: written, or browsed for where that machine's
 // directories can be listed (Sections 3.8.22 and 3.6.6.28 of protocol/web.md).
 

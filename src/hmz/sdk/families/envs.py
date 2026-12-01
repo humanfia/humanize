@@ -71,7 +71,7 @@ __all__ = [
 ]
 
 #: How many bytes of a terminal's output are read before the host is told they were: it sends
-#: no more while a mebibyte is unacknowledged (Section 4.24.4.6 of daemon.md).
+#: no more while a mebibyte is unacknowledged.
 ACK_EVERY = 64 * 1024
 
 #: The most one `env.read` answers, which is what a file is read whole in pieces of.

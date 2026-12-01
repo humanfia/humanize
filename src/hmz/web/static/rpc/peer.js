@@ -1,4 +1,4 @@
-// One JSON-RPC 2.0 session over a pipe (Section 6.4 of protocol/wire.md), either side of it: the
+// One JSON-RPC 2.0 session over a pipe, either side of it: the
 // calls it makes and their answers, the notifications it sends, and the calls and notifications
 // the other side sends it. A session that closes fails every call still unanswered with `Dropped`.
 
@@ -10,7 +10,7 @@ const decoder = new TextDecoder('utf-8', { fatal: true })
 /** What a frame that is JSON but no JSON-RPC 2.0 message is refused with (Section 6.4.1). */
 const NOT_REQUEST = 'That is not a JSON-RPC 2.0 request.'
 
-/** The error codes of Section 6.6.2 of protocol/wire.md. */
+/** The error codes a daemon answers with. */
 export const ERRORS = Object.freeze({
   PARSE: -32700,
   INVALID_REQUEST: -32600,

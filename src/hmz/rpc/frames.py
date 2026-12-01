@@ -1,4 +1,4 @@
-"""The frames a session carries (Section 6.3 of wire.md): a length, then one JSON object.
+"""The frames a session carries: a length, then one JSON object.
 
 Every byte after a session's security layer, if it has one, belongs to a frame: the length of
 its payload as an unsigned 32-bit big-endian integer, then the payload, one JSON object in

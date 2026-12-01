@@ -439,8 +439,8 @@ def paired(page: Page, name: str, code: str) -> None:
 def chatted(page: Session, workspace: Path, task: str, *, stopped: bool = True) -> str:
     """Starts a chat in a workspace as a page starts one, until its agent has answered.
 
-    A chat is of no flow: it starts on a host of its own (`chat.start`, Section 4.25 of
-    protocol/daemon.md), which is then followed as the page follows it.
+    A chat is of no flow: it starts on a host of its own (`chat.start`),
+    which is then followed as the page follows it.
 
     Args:
       page: A session with the daemon.

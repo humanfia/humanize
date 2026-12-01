@@ -1,7 +1,7 @@
 """This machine's one daemon: one JSON-RPC endpoint, on its socket and on every listener.
 
 Every client -- the terminal interface, `hmz exec`, the page, the desktop application, a
-program of the SDK -- reaches the daemon over a session of `protocol/wire.md` and nothing else:
+program of the SDK -- reaches the daemon over a JSON-RPC session and nothing else:
 on the socket, trusted and paired as the device `local` from its start; on a listener, only
 through mutual TLS or a WebRTC data channel, and paired only once its device has claimed a
 code. A session that is not paired may say hello, claim a code and ask what there is to call,
@@ -194,7 +194,7 @@ class Router:
     def start(self) -> None:
         """Starts taking sessions on the socket, and opens every listener.
 
-        Notices are watched for from the start (Section 4.19.1.3 of daemon.md), where the
+        Notices are watched for from the start, where the
         family that serves them is there.
         """
         import importlib
@@ -563,8 +563,8 @@ def _fetches(*, verses: bool = True) -> None:
     """Fetches what the daemon tells its clients of, in the background, telling none of them.
 
     The newest release of hmz, where what is kept has got old, which `session.hello` reads,
-    every flowverse's index, which `flowverses.list` reads (Section 3.9.8 of daemon.md), and
-    what each harness installed runs, which `nous.list` reads (Section 4.18.3.6 of daemon.md).
+    every flowverse's index, which `flowverses.list` reads, and
+    what each harness installed runs, which `nous.list` reads.
 
     Args:
       verses: Whether the flowverses' indexes are fetched and the harnesses scanned as well,

@@ -3,7 +3,7 @@
 A session is a pipe -- the daemon's socket, or the mutual TLS or the WebRTC data channel over a
 listener's carrier -- carrying the frames and the JSON-RPC of `hmz.rpc`. What the daemon keeps
 of it besides is here: who the client is, whether its device is paired, the epic
-subscriptions it holds, and the one queue of everything sent it (Section 6.10.1 of wire.md).
+subscriptions it holds, and the one queue of everything sent it.
 
 The daemon never waits on a session. What it sends is queued and written by a thread of the
 session's own; once more than 64 MiB wait in the queue the notifications among them are
@@ -123,7 +123,7 @@ class Outgoing:
         """Queues again what ended a subscription and was dropped as the session fell behind.
 
         A subscription ended for an earlier fall behind is still one its client follows until
-        it hears so, and is ended again with the same words (Section 6.10.1 of wire.md).
+        it hears so, and is ended again with the same words.
         """
         with self._lock:
             lost, self._lost = self._lost, []
@@ -218,8 +218,7 @@ class Session:
       kind: What the client is, as `session.hello` said it.
       subs: Its epic subscriptions, by `sub`.
       notices: The notices subscriptions it opened, by `sub`.
-      reach: The reach of the Ai-chan conversation whose scoped link it came over, or None
-        (Section 4.21.1.1 of daemon.md).
+      reach: The reach of the Ai-chan conversation whose scoped link it came over, or None.
     """
 
     def __init__(

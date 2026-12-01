@@ -65,7 +65,7 @@ def _call(page: Page, method: str, params: dict[str, Any] | None = None) -> Any:
 def _chatted(site: Site, task: str, *, stopped: bool = True) -> str:
     """A chat that said one thing and, unless asked otherwise, rests; its id.
 
-    Started as a page starts one (`chat.start`, Section 4.25 of protocol/daemon.md), and
+    Started as a page starts one (`chat.start`), and
     waited for until its first turn is over.
     """
     browser = Browser(site)

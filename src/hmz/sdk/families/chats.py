@@ -76,7 +76,7 @@ _BEHIND = "too far behind"
 
 @dataclass(frozen=True)
 class Chat:
-    """One chat as it is written down: a chat row (Section 4.25.5.2 of daemon.md)."""
+    """One chat as it is written down: a chat row."""
 
     id: str
     """Its name, which every method that takes `chat` takes."""
@@ -95,7 +95,7 @@ class Chat:
     began: str
     updated: str
     state: str
-    """`asking`, `turn`, `going`, `failed` or `resting` (Section 4.25.5.3 of daemon.md)."""
+    """`asking`, `turn`, `going`, `failed` or `resting`."""
     slot: str
     """The slot of the host holding it, "" for none."""
     asking: tuple[str, ...]
@@ -165,7 +165,7 @@ class Catalogue:
 
 @dataclass(frozen=True)
 class HarnessSession:
-    """One session a harness ran on its own in a workspace (Section 4.25.8.3 of daemon.md)."""
+    """One session a harness ran on its own in a workspace."""
 
     id: str
     harness: str
@@ -253,7 +253,7 @@ def _taken(message: Mapping[str, Any]) -> list[str]:
 class Turn(_Attached):
     """One turn of a chat, as its host tells it: iterated until the turn is done.
 
-    Iterating yields each message the host sends (Section 4.9 of daemon.md) -- a history
+    Iterating yields each message the host sends -- a history
     record, which carries `seq`, or a snapshot -- and ends once the chat is between turns
     again, or has ended, or its host has gone. What the turn came to is kept here as it is
     heard, so that it can be read while iterating and after. Closing it lets the host go as a
@@ -567,7 +567,7 @@ class Chats(_Attached):
           idem: The key this is done once under.
 
         Raises:
-          hmz.sdk.Refused: As Section 4.25.1 of daemon.md states.
+          hmz.sdk.Refused: Where the daemon refuses the start, in its words.
         """
         sub = None
         if workspace is None:

@@ -3,8 +3,7 @@
 A host is attached to (`epic.attach`), which opens an epic subscription: everything after is
 asked of that subscription, and what the host says of its epic is told to it. So the family
 makes one call of its own, :meth:`Epics.attach`, and hands back the subscription as an
-:class:`Attached` -- the calls made on it, and the messages told to it (Section 4.7 to
-Section 4.9 of daemon.md).
+:class:`Attached` -- the calls made on it, and the messages told to it.
 """
 
 from __future__ import annotations
@@ -54,7 +53,7 @@ class Frontend:
     """The calls of one epic subscription, each a method of `epic.*` asked with its `sub`.
 
     What a host refuses is raised as :class:`hmz.sdk.Refused` with the host's own words, 409
-    but where Section 4.8 of daemon.md states another code, and 410 once the subscription
+    but where the daemon answers another code, and 410 once the subscription
     has ended.
     """
 
@@ -360,7 +359,7 @@ class Frontend:
         self._asks("epic.unaside", side=side, wait=wait)
 
     def status(self, *, wait: float | None = None) -> dict[str, Any]:
-        """The host's status: every key of Section 4.6.4.1 of daemon.md."""
+        """The host's status: every key the host says of itself."""
         return dict(self._asks("epic.status", wait=wait))
 
     def detach(self, *, wait: float | None = None) -> None:
@@ -428,7 +427,7 @@ class Attached(Frontend):
     def __iter__(self) -> Iterator[dict[str, Any]]:
         """Each message of the host from here on, until `gone`, or the session's end.
 
-        A message is one of Section 4.9 of daemon.md, told apart by its `type`: `welcome`,
+        A message is one a host sends, told apart by its `type`: `welcome`,
         the history records, the snapshots, `live`, and `gone`, after which nothing follows.
         """
         while (message := self.next()) is not None:

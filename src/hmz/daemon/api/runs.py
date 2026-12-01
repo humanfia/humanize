@@ -1,4 +1,4 @@
-"""Every epic on this machine as it wrote itself down: `runs.*` (Section 4.16 of daemon.md).
+"""Every epic on this machine as it wrote itself down: `runs.*`.
 
 What a client reads of an epic that is over, or of the one going, as far as the epic says it:
 which flow, on what, with which agents, how it ended and what it spent, the tree of flows it
@@ -399,7 +399,7 @@ def row(
     slot: str = "",
     asking: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """One run as an epic row (Section 4.16.2 of daemon.md).
+    """One run as an epic row.
 
     Args:
       ran: The run.
@@ -560,7 +560,7 @@ def listed(
       offset: How many of those found to pass over.
       limit: How many to answer at most.
       kept: Whether a run is there at all, by its epic name and workspace, as though no
-        other were: Ai-chan's reach (Section 4.21.4 of daemon.md); None for every one.
+        other were: Ai-chan's reach; None for every one.
       hers: The epic of every Ai-chan conversation, by its name, which is left out, as is
         one a host of an `ai:` slot says it holds (Section 4.16.1.3).
     """

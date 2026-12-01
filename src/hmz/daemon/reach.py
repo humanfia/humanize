@@ -3,7 +3,7 @@
 Every Ai-chan conversation is fixed, when it is made, to a scope -- the daemon, one workspace or
 one epic -- and a permission: a preset, `read-only` or `danger-full-access` (Section 14 of
 core.md). Its host is told the socket of a link of its own, its scoped link, and
-every session over it carries the conversation's reach (Section 4.21 of daemon.md): each call is
+every session over it carries the conversation's reach: each call is
 held to it by the method's `x-hmz-reach` and `x-hmz-writes` in the OpenRPC document, refused 403
 by the first of four rules that holds, and the lists it is answered are cut to what it reaches.
 
@@ -84,8 +84,8 @@ _NAMING = 0.2
 #: seconds.
 _FOLLOWING = 1.0
 
-#: The first question a host asks in its life, as a host numbers them (`q<n>`, Section 4.9.2
-#: of daemon.md): what a chat carried on with nothing said waits on as it comes up.
+#: The first question a host asks in its life, as a host numbers them (`q<n>`):
+#: what a chat carried on with nothing said waits on as it comes up.
 _FIRST = "q1"
 
 #: How much of what was last said in a conversation is kept as its `latest`, in characters.
@@ -202,7 +202,7 @@ class Held:
         """The epics of every Ai-chan conversation, read once for the call."""
         return self._kept.epics()
 
-    # -- refusals (Section 4.21.3 of daemon.md)
+    # -- refusals
 
     def refusal(self, method: str, params: Mapping[str, Any]) -> str | None:
         """Why a call is refused 403, by the first rule that holds, or None where it is not."""
@@ -280,7 +280,7 @@ class Held:
         if scope != "epic":
             return ""
         if "epic" in annotated and "sub" not in annotated:
-            # Or the chat a side question names in its place (Section 4.15.1 of daemon.md).
+            # Or the chat a side question names in its place.
             epic = str(params.get(annotated["epic"]) or params.get("chat") or "")
             if not epic and workspace:
                 hosted = self._hosts.get(workspace, slot)
@@ -296,7 +296,7 @@ class Held:
             return ""
         return f"the host {slot} of {workspace}" if slot else f"the host of {workspace}"
 
-    # -- what it reaches (Section 4.21.1 of daemon.md)
+    # -- what it reaches
 
     def workspace(self, workspace: str) -> bool:
         """Whether it reaches a workspace."""
@@ -336,7 +336,7 @@ class Held:
             _held(notice),
         )
 
-    # -- answers cut to it (Section 4.21.4 of daemon.md)
+    # -- answers cut to it
 
     def answered(self, method: str, answer: Any) -> Any:
         """An answer with every entry it does not reach left out."""
@@ -412,8 +412,7 @@ def _left(name: str) -> bool:
 def preview(text: object) -> str:
     """What a conversation's `latest` is of something said in it: one line, cut short.
 
-    Its whitespace made single spaces, and cut at 120 characters (Section 4.22.3.1 of
-    daemon.md).
+    Its whitespace made single spaces, and cut at 120 characters.
     """
     return " ".join(str(text or "").split())[:_LATEST]
 
@@ -436,7 +435,7 @@ def heard(status: Mapping[str, Any]) -> tuple[str, str]:
 
 
 def turning(status: Mapping[str, Any]) -> bool:
-    """Whether Ai-chan's turn is open, as her host says it (Section 4.22.3.2 of daemon.md)."""
+    """Whether Ai-chan's turn is open, as her host says it."""
     if "turn" in status:
         return status["turn"] == "running"
     # Her turn is open while her epic runs and asks nobody what to say next.

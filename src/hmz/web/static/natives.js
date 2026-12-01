@@ -1,6 +1,6 @@
 // What a line typed in a chat is, read as Section 8.9 of protocol/core.md reads it, and what the
-// box under a chat offers to complete it with: the chat's catalogue (`chat.commands`, Section
-// 4.21.3 of protocol/daemon.md) -- its harness's native entries, the names hmz keeps and the
+// box under a chat offers to complete it with: the chat's catalogue (`chat.commands`)
+// -- its harness's native entries, the names hmz keeps and the
 // flows on offer -- each tagged with where it comes from. Kept apart from the page, as plain
 // functions of what they are given, so that they are read the same everywhere and tested alone.
 
@@ -158,8 +158,8 @@ export function pathItems(dir, base, listed) {
 }
 
 /**
- * A `!` command run in a chat and what it printed, read off the host's `shell` record (Section
- * 4.9.2.4 of daemon.md), or null for a record that is not one.
+ * A `!` command run in a chat and what it printed, read off the host's `shell` record,
+ * or null for a record that is not one.
  *
  * @returns {{command: string, out: string, err: string, status: number|null} | null}
  */

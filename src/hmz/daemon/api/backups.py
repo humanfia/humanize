@@ -1,4 +1,4 @@
-"""The epics a backup target holds, and one fetched back: `backups.*` (Section 4.16.8 of daemon.md).
+"""The epics a backup target holds, and one fetched back: `backups.*`.
 
 And the chats it holds, each said to be one, which are fetched back among this machine's chats.
 

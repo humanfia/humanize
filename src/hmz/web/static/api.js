@@ -132,7 +132,7 @@ export async function client(name = daemon()) {
   if (clients.has(name)) return clients.get(name)
   const made = connect(entry, providers, {
     client: CLIENT,
-    // An id answered over a trusted route is pinned from then on (Section 3.8.2.7 of protocol/daemon.md).
+    // An id answered over a trusted route is pinned from then on.
     pinned: (id) => name !== 'local' && daemons.update(name, { id }).catch(() => {}),
     install: installs.get(name) === entry.routes.join(' '),
   })
@@ -409,7 +409,7 @@ function admitted() {
   )
 }
 
-/** The most a chunk of a file carries (Section 6.9 of protocol/wire.md). */
+/** The most a chunk of a file carries. */
 const CHUNK = 1 << 20
 
 /**

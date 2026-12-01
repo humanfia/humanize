@@ -1,7 +1,7 @@
 // The remote daemons the page keeps (Section 3.13 of protocol/web.md), in the browser's IndexedDB:
 // each its name, the daemon id it pins, its routes in order and the STUN and TURN servers its
-// `webrtc:` routes are opened with, beside the browser's DTLS certificate (Section 4.7.2 of
-// protocol/wire.md). And pairing codes (Section 4.5), read and claimed to add a daemon.
+// `webrtc:` routes are opened with, beside the browser's DTLS certificate.
+// And pairing codes (Section 4.5), read and claimed to add a daemon.
 
 import { t } from '../i18n.js'
 import { fromBase64 } from './pipe.js'
@@ -213,7 +213,7 @@ export function registry(indexedDB = globalThis.indexedDB) {
 
     /**
      * The browser's DTLS certificate: the one kept until it expires, else one made with `make`
-     * and kept (Section 4.7.2 of protocol/wire.md).
+     * and kept.
      *
      * @param {() => Promise<RTCCertificate>} [make]
      * @returns {Promise<RTCCertificate>}
@@ -242,7 +242,7 @@ function dtls() {
 }
 
 /**
- * Reads a pairing code (Section 4.5.2 of protocol/wire.md).
+ * Reads a pairing code.
  *
  * @param {string} code
  * @returns {{v: 1, id: string, routes: string[], token: string, expires: number}}
@@ -265,7 +265,7 @@ export function parsePairing(code) {
 }
 
 /**
- * Adds a daemon from a pairing code (Section 4.5.7 of protocol/wire.md): reaches it over the
+ * Adds a daemon from a pairing code: reaches it over the
  * code's routes pinning the code's id, claims the code as `device`, and keeps the daemon as
  * `name` only once the claim succeeds. Where `first` is given -- an address typed, or an EasyTier
  * daemon's `easytier:` route as this machine names it -- it is tried first, in place of the code's

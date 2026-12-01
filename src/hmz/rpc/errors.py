@@ -1,4 +1,4 @@
-"""The errors a call is answered with (Section 6.6 of wire.md), and a session that has closed.
+"""The errors a call is answered with, and a session that has closed.
 
 An error carries a `code` of the table of Section 6.6.2, a `message` of one sentence in the
 words the protocol gives, and, where a method states further fields, `data`, an object holding

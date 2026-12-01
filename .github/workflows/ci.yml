@@ -85,16 +85,15 @@ jobs:
               - tests/unit/conftest.py
             unit-cli: [*unit, src/hmz/cli/**, tests/unit/cli/**]
             unit-coganchor: [*unit, src/hmz/coganchor/**, tests/unit/coganchor/**]
-            # The daemon's tests hold what it serves to the methods of protocol/openrpc.json.
-            unit-daemon: [*unit, src/hmz/daemon/**, tests/unit/daemon/**, protocol/openrpc.json]
+            # The daemon's tests hold what it serves to the methods of src/hmz/rpc/openrpc.json.
+            unit-daemon: [*unit, src/hmz/daemon/**, tests/unit/daemon/**, src/hmz/rpc/openrpc.json]
             unit-flows: [*unit, src/hmz/flows/**, tests/unit/flows/**]
             unit-runtime: [*unit, src/hmz/runtime/**, tests/unit/runtime/**]
             unit-sdk: [*unit, src/hmz/sdk/**, tests/unit/sdk/**]
             unit-tui: [*unit, src/hmz/tui/**, tests/unit/tui/**]
             unit-web: [*unit, src/hmz/web/**, tests/unit/web/**]
             unit-words: [*unit, tests/unit/words/**]
-            # The RPC package holds protocol/openrpc.json to the protocol's text.
-            unit-rpc: [*unit, src/hmz/rpc/**, tests/unit/rpc/**, protocol/**]
+            unit-rpc: [*unit, src/hmz/rpc/**, tests/unit/rpc/**]
             unit-trust: [*unit, src/hmz/trust/**, tests/unit/trust/**]
             unit-reach: [*unit, src/hmz/reach/**, tests/unit/reach/**]
             unit-relay: [*unit, src/hmz/relay/**, tests/unit/relay/**]
@@ -124,11 +123,9 @@ jobs:
               - src/hmz/**
               - tests/integration/*_core*.py
               - tests/integration/doubles_daemon.py
-              # tests/integration/test_core_cli_help.py holds the methods a command names to
-              # the protocol's, test_core_cli_reference.py the reference to what the script
-              # writes from the commands, and test_core_coverage.py every command to its
+              # tests/integration/test_core_cli_reference.py holds the reference to what the
+              # script writes from the commands, and test_core_coverage.py every command to its
               # section of protocol/cli.md.
-              - protocol/openrpc.json
               - protocol/cli.md
               - scripts/cli_reference.py
               - docs/reference/cli.md
@@ -165,12 +162,12 @@ jobs:
               - tests/integration/*_relay*.py
               - tests/unit/relay/doubles_relay.py
             # The page's own modules, tested by node alone, its writes against the methods of
-            # protocol/openrpc.json.
+            # src/hmz/rpc/openrpc.json.
             js:
               - .github/workflows/ci.yml
               - src/hmz/web/static/**
               - tests/unit/web/js/**
-              - protocol/openrpc.json
+              - src/hmz/rpc/openrpc.json
             # The page's third-party code, and what builds it.
             vendor:
               - src/hmz/web/vendor/**

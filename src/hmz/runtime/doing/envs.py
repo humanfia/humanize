@@ -1,7 +1,7 @@
 """The envs of an epic, as a client of the daemon reads, writes, searches and runs commands in them.
 
-`hosts.env.list`, `hosts.env.read`, `hosts.env.write`, `hosts.env.exec` and `hosts.env.grep`
-(Section 4.23 of daemon.md): each carried out by the host going with the epic, through the env's
+`hosts.env.list`, `hosts.env.read`, `hosts.env.write`, `hosts.env.exec` and `hosts.env.grep`:
+each carried out by the host going with the epic, through the env's
 own driver on the run's own loop, as the epic's flow would carry it out, without the flow
 hearing of it and without attaching. Each env is one the run holds at its root -- a role's,
 two roles of one driver each an env of its own, or the workspace no role took; what is here is

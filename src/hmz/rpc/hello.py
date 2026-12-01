@@ -1,6 +1,6 @@
 """`session.hello`, the first call of every session, and which protocol versions it admits.
 
-A client says its protocol version and who it is (Section 6.5.3 of wire.md); the daemon admits
+A client says its protocol version and who it is; the daemon admits
 a client of its own major version and a minor version no greater than its own, and refuses
 every other with 426, its `data` holding the daemon's own version and its message saying which
 of the two is the older (Section 6.5.5 and Section 6.5.6).

@@ -2,7 +2,7 @@
 
 A concrete nous is `HARNESS[@ACCOUNT]/MODEL[:EFFORT]`, a virtual one a name standing for a
 graph of other nous; each has its tries, its wait, its limit and the graph a turn goes to once
-those are spent (Section 4.18.3 of the daemon protocol). The nous page `/settings` opens in the
+those are spent. The nous page `/settings` opens in the
 terminal interface writes through the same object and into the same file.
 """
 

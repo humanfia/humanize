@@ -1,8 +1,8 @@
 """The methods one end serves, each refused unless the OpenRPC document lists it.
 
 A :class:`Dispatcher` is the `serve` of a :class:`hmz.rpc.Peer`, and may be that of many: it
-holds a handler for each method by name, answers `rpc.discover` with the document itself
-(Section 6.11.4 of wire.md), refuses a method it holds no handler for with -32601, and refuses
+holds a handler for each method by name, answers `rpc.discover` with the document itself,
+refuses a method it holds no handler for with -32601, and refuses
 parameters the document does not give the method with -32602 in the words of Section 6.6.3 --
 a name it does not take, a required one absent, or one of another JSON type. Where the document
 lists `session.hello`, a session's first call must be that and no later one may be (Section

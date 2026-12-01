@@ -1,6 +1,6 @@
-"""A client joining a daemon registered at a relay, through a relay written here from wire.md.
+"""A client joining a daemon registered at a relay, through a relay written here.
 
-The relay below is Section 5 of wire.md and no more: a daemon registers under its id and
+The relay below is `hmz relay serve`'s part and no more: a daemon registers under its id and
 proves it holds the key of that id, a client joins by the id, the daemon accepts the join over
 a WebSocket of its own, and the two are spliced, binary message for binary message. The proof
 is made here as `hmz.trust` will make it, with a key and a certificate of the test's own.
@@ -115,7 +115,7 @@ def proven(said: dict[str, Any], daemon: str, nonce: str) -> bool:
 
 
 class Relay:
-    """`hmz relay serve` as Section 5 of wire.md says it behaves, for native joins."""
+    """`hmz relay serve` as it behaves for native joins."""
 
     def __init__(self) -> None:
         self.rooms: dict[str, ServerConnection] = {}

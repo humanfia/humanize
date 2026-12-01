@@ -1,0 +1,15 @@
+# A list the reader cannot close. Name every member.
+extends: existence
+message: "'%s' leaves the list open: name every member."
+level: error
+ignorecase: true
+nonword: true
+tokens:
+  - '\betc\b\.?'
+  - '\be\.g\.'
+  - '\band so on\b'
+  - '\band so forth\b'
+  - '\bsuch as\b'
+  - '\bamong others\b'
+  - '\bincluding but not limited to\b'
+  - '\band the like\b'
