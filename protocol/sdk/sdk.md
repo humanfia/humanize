@@ -1184,7 +1184,7 @@ document on which the security of a user's machine, credentials and work depends
 - **[RPC]** "The Humanize Protocol: The Daemon's RPC", [`rpc.md`](../daemon/rpc.md).
 - **[METHODS]** "The Humanize Protocol: The Daemon's Methods", [`methods.md`](../daemon/methods.md).
 - **[SDK-RUNTIME]** "The Humanize Protocol: The SDK at Run Time", [`runtime.md`](runtime.md).
-- **[FLOWS]** "The Humanize Protocol: The Flow API", [`flows.md`](flows.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`../flow/flows.md`](../flow/flows.md).
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
 - **[DAEMON]** "The Humanize Protocol: Daemon", [`../daemon/daemon.md`](../daemon/daemon.md).
 - **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).

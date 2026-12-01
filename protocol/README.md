@@ -5,7 +5,7 @@ inside a component.
 
 ## 1. Scope
 
-**1.1** hmz consists of the following eight components, each of which works independently of the
+**1.1** hmz consists of the following nine components, each of which works independently of the
 others and has a directory of its own in the protocol:
 
 | Component | Directory | What it is |
@@ -17,23 +17,28 @@ others and has a directory of its own in the protocol:
 | tui | [`tui/`](tui/) | the terminal interface |
 | web | [`web/`](web/) | the web page and the server `hmz web` that serves it |
 | desktop | [`desktop/`](desktop/) | the desktop application for macOS and for Windows |
-| sdk | [`sdk/`](sdk/) | the software development kit `hmz.sdk` and the flow API `hmz.flows` |
+| flow | [`flow/`](flow/) | the flow API `hmz.flows`, which a flow is written against |
+| sdk | [`sdk/`](sdk/) | the software development kit `hmz.sdk`, a client of the daemon |
 
 **1.2** A component **depends on** another where it calls an interface of that other component.
 The components depend on one another exactly as follows, and on no other component:
 
 | Component | Depends on |
 | --- | --- |
-| cli | daemon |
+| cli | daemon, flow, sdk, tui, web, relay |
 | tui | daemon |
 | web | daemon, relay |
 | desktop | daemon, relay, web |
-| sdk | daemon |
+| flow | daemon |
+| sdk | daemon, flow |
 | daemon | coganchor, relay |
 | coganchor | none |
 | relay | none |
 
-> Informative: the desktop application depends on web because it shows the web page.
+> Informative: the desktop application depends on web because it shows the web page; the
+> command line depends on the components it starts or runs (`hmz` with no command starts the
+> terminal interface, `hmz web` the web server, `hmz relay serve` the relay, and `hmz exec` runs a
+> flow through the SDK); the SDK depends on flow because it runs flows and fakes their drivers.
 
 **1.3** An **external interface** of a component is every interface the component offers outside
 its own processes and code: to the user, to the runtime, and to every other component of hmz. It
@@ -85,9 +90,10 @@ behaviour.
 | [WEB-TEXTS] | [`web/texts.md`](web/texts.md), [`web/texts/<lang>.json`](web/texts/) | Every text the web page shows, in every language |
 | [DESKTOP] | [`desktop/desktop.md`](desktop/desktop.md), [`desktop/menus.yaml`](desktop/menus.yaml) | The desktop application and its menus |
 | [DESKTOP-RUNTIME] | [`desktop/runtime.md`](desktop/runtime.md) | The variables, files, sockets and processes of the desktop application |
+| [FLOWS] | [`flow/flows.md`](flow/flows.md) | The behaviour of the flow API `hmz.flows` |
+| [FLOW-STUBS] | [`flow/hmz/**/*.pyi`](flow/hmz/) | Every public signature of `hmz.flows` |
 | [SDK] | [`sdk/sdk.md`](sdk/sdk.md) | The behaviour of the software development kit `hmz.sdk` |
-| [FLOWS] | [`sdk/flows.md`](sdk/flows.md) | The behaviour of the flow API `hmz.flows` |
-| [STUBS] | [`sdk/hmz/**/*.pyi`](sdk/hmz/) | Every public signature of `hmz.flows` and `hmz.sdk` |
+| [SDK-STUBS] | [`sdk/hmz/**/*.pyi`](sdk/hmz/) | Every public signature of `hmz.sdk` |
 | [SDK-RUNTIME] | [`sdk/runtime.md`](sdk/runtime.md) | The variables, files, sockets and processes of the software development kit |
 
 **2.2** A document of the protocol MUST cite only the following: [CONCEPTS]; README; the documents
@@ -96,10 +102,10 @@ documents outside the protocol.
 
 **2.3** [CONCEPTS] MUST cite no other document of the protocol.
 
-**2.4** [STUBS] states every public Python name of `hmz.flows` and `hmz.sdk` and its signature;
-[FLOWS] and [SDK] state their behaviour.
+**2.4** [FLOW-STUBS] and [SDK-STUBS] state every public Python name of `hmz.flows` and of `hmz.sdk`
+and its signature; [FLOWS] and [SDK] state their behaviour.
 
-**2.5** The underscore-prefixed class attributes that [STUBS] declares on the role types of
+**2.5** The underscore-prefixed class attributes that [FLOW-STUBS] declares on the role types of
 `hmz.flows` (`_permission`, `_skills`, `_tools`, `_clis`, `_cpu_count`, `_memory`, `_gpu_count`,
 `_gpu_memory` and `_image`) are public names of the flow API.
 
@@ -177,6 +183,7 @@ identifier, string or message.
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`concepts.md`](concepts.md).
 - **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
   [`cli/hmz-exec.1.md`](cli/hmz-exec.1.md).
-- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](sdk/flows.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`flow/flows.md`](flow/flows.md).
+- **[FLOW-STUBS]** The stub files under [`flow/hmz/`](flow/hmz/).
 - **[SDK]** "The Humanize Protocol: Software Development Kit", [`sdk/sdk.md`](sdk/sdk.md).
-- **[STUBS]** The stub files under [`sdk/hmz/`](sdk/hmz/).
+- **[SDK-STUBS]** The stub files under [`sdk/hmz/`](sdk/hmz/).

@@ -562,7 +562,7 @@ hmz exec -f @local/review -a rev=codex@work/gpt-5:medium -e repo=ssh@gpu-box/~/r
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
 - **[HMZ-CHAT]** "The Humanize Protocol: the command `hmz chat`", [`hmz-chat.1.md`](hmz-chat.1.md).
 - **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
-- **[FLOWS]** "The Humanize Protocol: The Flow API", [`../sdk/flows.md`](../sdk/flows.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`../flow/flows.md`](../flow/flows.md).
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
 - **[DAEMON]** "The Humanize Protocol: Daemon", [`../daemon/daemon.md`](../daemon/daemon.md).
 - **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).

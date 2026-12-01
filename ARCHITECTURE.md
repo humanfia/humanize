@@ -35,7 +35,8 @@ components, what each may cite, and the writing rules.
 | `protocol/tui/` | the terminal interface, its keys and screens; its runtime; its texts |
 | `protocol/web/` | the web page and every path `hmz web` serves; its runtime; its texts |
 | `protocol/desktop/` | Humanize Desktop and its menus; its runtime |
-| `protocol/sdk/` | the flow API `hmz.flows` and the SDK `hmz.sdk`, every public signature in `hmz/**/*.pyi`; their runtime |
+| `protocol/flow/` | the flow API `hmz.flows`, which a flow is written against, every public signature in `hmz/**/*.pyi` |
+| `protocol/sdk/` | the SDK `hmz.sdk`, a client of the daemon that runs flows, every public signature in `hmz/**/*.pyi`; its runtime |
 
 `protocol/daemon/openrpc.json` is the daemon's methods as the protocol states them;
 `src/hmz/rpc/openrpc.json` is the same file, packaged so that `rpc.discover` can return it, and

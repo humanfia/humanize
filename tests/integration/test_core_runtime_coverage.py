@@ -2,11 +2,11 @@
 
 Each component's directory of `protocol/` states the environment variables that component reads
 and sets, and the destinations it connects to. Read here against the sources of each program hmz
-ships -- `hmz` (the daemon, the command line, the terminal interface, `hmz web` and the SDK),
-`coganchor` and the desktop application: a `HUMANIZE_*` or `HMZ_*` name a program's code spells is
-one its components' documents state, and one the documents state is one some code spells; a host
-an `http://` or `https://` literal of the code names is one its components' documents name, but
-for the few written down here, each with why nothing connects to it.
+ships -- `hmz` (the daemon, the command line, the terminal interface, `hmz web`, the flow API
+and the SDK), `coganchor` and the desktop application: a `HUMANIZE_*` or `HMZ_*` name a program's
+code spells is one its components' documents state, and one the documents state is one some code
+spells; a host an `http://` or `https://` literal of the code names is one its components'
+documents name, but for the few written down here, each with why nothing connects to it.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ PROTOCOL = ROOT / "protocol"
 #: The sources of every program hmz ships, as source files of each language they are in, each
 #: with the components of the protocol that program is.
 PROGRAMS = {
-    ROOT / "src" / "hmz": ("daemon", "cli", "tui", "web", "sdk", "relay"),
+    ROOT / "src" / "hmz": ("daemon", "cli", "tui", "web", "flow", "sdk", "relay"),
     ROOT / "crates" / "coganchor" / "src": ("coganchor",),
     ROOT / "desktop" / "src-tauri" / "src": ("desktop",),
 }

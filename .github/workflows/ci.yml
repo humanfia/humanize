@@ -139,6 +139,7 @@ jobs:
               - protocol/**/*.md
               # test_core_stubs.py holds hmz.flows and hmz.sdk to their stubs, less what
               # each allowlist names.
+              - protocol/flow/**
               - protocol/sdk/**
               - tests/integration/stubtest_allowlist_*.txt
               - crates/coganchor/src/**

@@ -36,8 +36,8 @@ normative. It is cited by the tag [FLOWS].
 ## 1. Introduction
 
 This document specifies the behaviour of the Python module `hmz.flows`. The signature of every
-name the module exports is stated by the stub files under `protocol/sdk/hmz/`: the empty
-`protocol/sdk/hmz/__init__.pyi` and `protocol/sdk/hmz/flows/__init__.pyi`. The stubs follow
+name the module exports is stated by the stub files under `protocol/flow/hmz/` [FLOW-STUBS]: the
+empty `protocol/flow/hmz/__init__.pyi` and `protocol/flow/hmz/flows/__init__.pyi`. The stubs follow
 PEP 484 [PEP484] and are normative for every signature: every exported name, every class with its
 bases, every method, property and attribute, every parameter with its name, kind and default, every
 return type, and `__all__`. This document cites a name of the stubs by its dotted path, as
@@ -49,8 +49,12 @@ Where a clause of this document says `protocol`, it means a class that the stubs
 The following are out of scope of this document and are specified where cited:
 
 - How an epic is started, with its roles, params and budget, and how it is resumed and stopped:
-  [DAEMON] and [METHODS]; the command line `hmz.sdk.Hmz.read` reads: Section 18 of [SDK].
-- The `hmz.sdk` package, including the in-memory fakes for testing a flow: [SDK].
+  [DAEMON] and [METHODS].
+- The `hmz.sdk` package, which runs flows as a client of the daemon and holds the in-memory fakes
+  for testing a flow: it is a component of its own, which depends on this one.
+- The processes a flow runs in, and what they read, write and start: those of the daemon, which
+  runs every epic ([DAEMON-PROCESSES]); the flow API reads and writes nothing beyond what this
+  document states.
 - The layout and format of files hmz writes, including the progress record of a resumable epic, kept
   conversations, flowverse clones and installed flows: Section 4, Section 6 and Section 7 of
   [DAEMON-FILES].
@@ -383,8 +387,8 @@ takes a turn MUST be written as the kept conversation it carries on, without cop
 ### 5.4. Resumption
 
 **5.4.1** An epic MUST be resumable exactly where its top call is of a resumable flow. How a resume
-is asked for, and which epic is picked up, is specified in Section 4.5.11 of [SDK] and Section 5 of
-[DAEMON]. **5.4.2** A resumed epic MUST be a new epic. The top call of a resumed epic
+is asked for, and which epic is picked up, is specified in Section 5 of [DAEMON] and by the method
+`epic.start` ([METHODS]). **5.4.2** A resumed epic MUST be a new epic. The top call of a resumed epic
 MUST be a resumed call of the earlier epic's top call, unconditionally.
 
 **5.4.3** A nested call made under a resumed call MUST be a resumed call of the earlier epic's
@@ -1002,7 +1006,7 @@ Section 9.2.8 states.
 **10.4.4** `run` MUST return the instance the fitting answer validated as.
 
 **10.4.5** Everyone who answers an outworlder -- a person through any interface, an
-`OUTWORLDER_RUN` hook (Section 9.2), and an SDK outworlder ([SDK]) -- MUST be given the
+`OUTWORLDER_RUN` hook (Section 9.2), and an outworlder of a client of the daemon -- MUST be given the
 same prompt, context and schema.
 
 ### 10.5. Context blocks
@@ -1037,8 +1041,8 @@ asking nothing and awaiting no answer, and MUST return without waiting for anyon
 
 **10.6.2** `show` MUST do nothing on an outworlder made with `Outworlder.new()`.
 
-**10.6.3** What is shown MUST be kept in the epic's history and given to an SDK outworlder's
-`show` ([SDK]).
+**10.6.3** What is shown MUST be kept in the epic's history and given to every outworlder of a client of
+the daemon that is shown it.
 
 ### 10.7. Faces
 
@@ -1070,8 +1074,7 @@ theme's CSS variables it is drawn in.
 **10.7.6** A face mounted on a session MUST be made known to hmz before any ask of that
 session names it, and every ask of the session MUST name it by `hash` and `title`. `spawn` MUST
 raise `TypeError` for a `face` without `html`, `title` and `hash`, and, on an outworlder not made
-with `Outworlder.new()`, MUST hand the face to its driver's `mount(face)` where the driver has one
-([SDK]).
+with `Outworlder.new()`, MUST hand the face to its driver's `mount(face)` where the driver has one.
 
 **10.7.7** A face MUST NOT be needed to answer: every interface MUST be able to answer an ask that
 names a face without it, and an `OUTWORLDER_RUN` hook
@@ -1273,7 +1276,7 @@ turns each counting. `Usage.cost` MUST be in US dollars. `Usage.output_tokens` M
 agents wrote.
 
 **12.1.6** hmz MUST require a budget for the top call of every epic, given with the epic as it is
-started ([METHODS]; Section 4.5.9 of [SDK]).
+started ([METHODS]).
 
 **12.1.7** `Graceful`, `Budget` and `Usage` MUST be frozen: setting a field of an instance MUST
 raise `pydantic.ValidationError`. Their validation MUST refuse a key the model does not declare.
@@ -1555,7 +1558,7 @@ MUST NOT execute any of it.
 the same flowverse lists it among its `dependencies`.
 
 **14.4.7** The `official`, `local` and `user` flowverses MUST NOT be removable. How flowverses are
-added, fetched and removed is specified in Section 8 of [SDK].
+added, fetched and removed is specified by the `flowverses.*` methods of [METHODS].
 
 ## 15. Exceptions
 
@@ -1799,7 +1802,8 @@ document on which the security of a user's machine, credentials and work depends
   <https://vega.github.io/vega-lite/docs/spec.html>.
 - **[DAEMON]** "The Humanize Protocol: The Daemon", [`daemon.md`](../daemon/daemon.md).
 - **[METHODS]** "The Humanize Protocol: The Daemon's Methods", [`methods.md`](../daemon/methods.md).
-- **[SDK]** "The Humanize Protocol: Software Development Kit", [`sdk.md`](sdk.md).
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
 - **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).
 - **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).
+- **[DAEMON-PROCESSES]** "The Humanize Protocol: Daemon Processes", [`../daemon/processes.md`](../daemon/processes.md).
+- **[FLOW-STUBS]** "The stub files of hmz.flows", [`hmz`](hmz).

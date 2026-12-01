@@ -51,7 +51,7 @@ holds (Section 16 of [SDK]).
 
 Out of scope:
 
-- The names the modules offer and their behaviour: [SDK], [FLOWS] and [STUBS].
+- The names the modules offer and their behaviour: [SDK], [SDK-STUBS] and, for `hmz.flows`, [FLOWS].
 - The daemon's carrier, its frames and its methods: [RPC] and [METHODS].
 - The daemon's settings file, its format and its lock: [DAEMON-SETTINGS].
 - What a daemon does on its machine, the daemon the SDK starts among them: [DAEMON].
@@ -367,8 +367,8 @@ document on which the security of a user's machine, credentials and work depends
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`concepts.md`](../concepts.md).
 - **[SDK]** "The Humanize Protocol: Software Development Kit", [`sdk.md`](sdk.md).
-- **[FLOWS]** "The Humanize Protocol: The Flow API", [`flows.md`](flows.md).
-- **[STUBS]** The stub files of `hmz.sdk` and `hmz.flows`, [`hmz/`](hmz/).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`../flow/flows.md`](../flow/flows.md).
+- **[SDK-STUBS]** The stub files of `hmz.sdk`, [`hmz/`](hmz/).
 - **[DAEMON]** "The Humanize Protocol: The Daemon", [`daemon.md`](../daemon/daemon.md).
 - **[RPC]** "The Humanize Protocol: The Daemon's RPC", [`rpc.md`](../daemon/rpc.md).
 - **[METHODS]** "The Humanize Protocol: The Daemon's Methods", [`methods.md`](../daemon/methods.md).

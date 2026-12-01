@@ -479,7 +479,7 @@ hmz --help
   STD 68, RFC 5234, January 2008, <https://www.rfc-editor.org/info/rfc5234>.
 - **[CLI-RUNTIME]** "The Humanize Protocol: Command-Line Runtime", [`runtime.md`](runtime.md).
 - **[CLI-TEXTS]** "The Humanize Protocol: Command-Line Texts", [`texts.md`](texts.md).
-- **[FLOWS]** "The Humanize Protocol: The Flow API", [`../sdk/flows.md`](../sdk/flows.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`../flow/flows.md`](../flow/flows.md).
 - **[HMZ-HELP]** "The Humanize Protocol: the command `hmz help`", [`hmz-help.1.md`](hmz-help.1.md).
 - **[HMZ-EXEC]**, **[HMZ-WEB]**, **[HMZ-DAEMON]**, **[HMZ-RELAY]**, **[HMZ-UPDATE]**,
   **[HMZ-CHAT]**, **[HMZ-DAEMONS]**, **[HMZ-DEVICES]**, **[HMZ-ENV]**, **[HMZ-RUNTIMES]**: the pages
