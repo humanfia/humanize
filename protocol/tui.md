@@ -124,7 +124,7 @@ no **agent** itself.
 This document does not define the following, each of which the document cited defines:
 
 - The command line that opens the interface and where its epics are held: Section 6 of [CLI].
-- What each setting means and where it is stored: Section 3 of [FILES].
+- What each setting means and where it is stored: [SETTINGS].
 - A chat's behaviour common to every frontend, its native input included: Section 8 of [CORE].
 - Side questions' behaviour common to every frontend: Section 9 of [CORE].
 - Ai-chan's behaviour common to every frontend: Section 14 of [CORE].
@@ -459,7 +459,7 @@ host; any other MUST be carried on by the next line said, the interface saying s
 other chat, once the daemon has moved it among the chats (Section 8.7.10 of [CORE]), and MUST NOT
 list or carry on one not yet moved (Section 17.2.3).
 
-**7.12.5.4** While the setting `harness_sessions` is `true` (Section 3.4.14 of [FILES]), and only
+**7.12.5.4** While the setting `harness_sessions` is `true` (Section 5.14 of [SETTINGS]), and only
 then, the pick list MUST hold, after the chats, the harness sessions of this directory (Section
 8.11 of [CORE]) as this machine's daemon lists them, each by its title, or by its id where it has none, with a line that names its harness
 and says it is read-only and, where its row is not `continuable`, that it cannot be continued in a
@@ -1292,7 +1292,7 @@ transcript; details off MUST show the agents' answers only.
 
 **19.4.1** The Notifications page MUST offer, each on or off, the kinds Done, Failed, Stopped,
 Questions and Waiting, and **System**, whether the system is told of a notice too (Section 32.4),
-kept in the settings file (Section 3.4.5 of [FILES]); the page keeps its own (Section 3.15 of
+kept in the settings file (Section 5.5 of [SETTINGS]); the page keeps its own (Section 3.15 of
 [WEB]).
 
 **19.4.2** For every epic and every chat of Local and of every remote daemon that is `up`, the
@@ -1309,8 +1309,9 @@ of it.
 ### 19.5. Daemons
 
 **19.5.1** The Daemons page MUST list this machine's daemon, `Local`, and every daemon of another
-machine kept in the settings file (Section 3.4.6 of [FILES]), each with its routes and how it stands
--- `idle`, `connecting`, `asking`, `installing`, `up` or `failed` --, redrawn as that changes.
+machine kept in the settings file (Section 5.6 of [SETTINGS]), each with its routes and how it
+stands -- `idle`, `connecting`, `asking`, `installing`, `up` or `failed` --, redrawn as that
+changes.
 
 **19.5.2** The Daemons page MUST offer **Add daemon** and **edit…** on one form, which takes a name
 and either a pairing code, claimed at once ([NETWORK]), or routes in order;
@@ -1372,7 +1373,7 @@ nous, concrete or virtual; a balance node naming a strategy, its nous each with 
 spread -- choose the start node, and set each node's edges, by fault class or `*`, to another node.
 
 **19.8.4** The interface MUST refuse a nous or a graph that Section 4.11.4.9 of [CORE] or Section
-3.6.2 of [FILES] refuses, saying why, MUST let the user rename a virtual nous, and MUST refuse
+7.2 of [SETTINGS] refuses, saying why, MUST let the user rename a virtual nous, and MUST refuse
 removing one that another nous names, saying which.
 
 ### 19.9. Runtimes
@@ -1810,7 +1811,7 @@ columns wide, and closed otherwise.
 
 **27.1.3** The navigator MUST list what the sidebar of the web interface lists (Section 3.5 of
 [WEB]) of this machine's daemon: every chat and every epic it lists, and, where the setting
-`harness_sessions` is `true` (Section 3.4.14 of [FILES]), the harness sessions it lists of each
+`harness_sessions` is `true` (Section 5.14 of [SETTINGS]), the harness sessions it lists of each
 folder not folded, after that folder's chats and epics. It MUST give every workspace it lists a
 heading, and MUST read nothing off the files of a chat or an epic.
 
@@ -2499,7 +2500,8 @@ terminator MUST be replaced by a space.
 **32.5.1** The preset, the appearance and the language MUST be kept under `tui` in the settings
 file, as `theme` (a preset's key, `humanize` by default), `appearance` (`auto`, `light`, `dark` or
 `terminal`; `auto` by default) and `language` (`en`, `zh-Hans`, `zh-Hant`, or empty for System, the
-default), which every other key of that file, and of `tui`, is left beside (Section 3.3.2.4 of [FILES]).
+default), which every other key of that file, and of `tui`, is left beside (Section 4.2.4 of
+[SETTINGS]).
 
 **32.5.2** A value of any of the three that is none of those MUST be read as its default.
 
@@ -2743,4 +2745,5 @@ in this document that bear on security.
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
 - **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
-- **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](files.md).
+- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
+- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).

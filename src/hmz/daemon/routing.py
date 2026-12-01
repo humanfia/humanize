@@ -57,7 +57,7 @@ _LINGER = 2.0
 #: from ever going.
 serving: Router | None = None
 
-#: How often the daemon's own files are marked as used (Section 7.6.6 of files.md).
+#: How often the daemon's own files are marked as used (Section 7.6.6 of [FILES]).
 _RETOUCH = 3600.0
 
 #: How often the daemon asks again which release of hmz is the newest (Section 13.3.2.3 of

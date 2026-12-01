@@ -35,7 +35,7 @@ const ICE = /^(stun|stuns|turn|turns):\S+$/
 
 /**
  * Refuses STUN and TURN servers that are not ones: each its `urls`, one or a list, and for a TURN
- * server the `username` and `credential` it is used with, as Section 3.4.9.1 of protocol/files.md
+ * server the `username` and `credential` it is used with, as Section 5.9.1 of protocol/runtime/settings.md
  * writes them.
  */
 function iced(servers) {

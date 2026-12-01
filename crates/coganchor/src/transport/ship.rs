@@ -268,7 +268,7 @@ pub fn digest(path: &Path) -> io::Result<String> {
 /// `touch -c -h`, which sets the time by name, where a plain `touch`, and uutils' with `-c`
 /// alone, opens the file for writing and Linux refuses to run a file anybody has open so
 /// (`Text file busy`); otherwise
-/// it is written under a name of its own, `<file>.humanize-<pid>-1.tmp` (protocol/files.md
+/// it is written under a name of its own, `<file>.humanize-<pid>-1.tmp` (protocol/runtime/files.md
 /// 9.3.4: a fleet coming up installs on one machine by the hundred), and moved into place, so
 /// whoever runs it finds the whole binary or none. Then every `coganchor-*` nothing has
 /// touched in [`KEPT_DAYS`] days goes.

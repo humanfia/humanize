@@ -92,7 +92,7 @@ Out of scope:
   of [CORE] and Section 7 of [CORE].
 - The terminal interface: [TUI].
 - The app that shows the page in a window: Section 3 of [DESKTOP].
-- The files the daemon's settings are kept in: Section 3 of [FILES] and Section 4 of [FILES].
+- The files the daemon's settings are kept in: [SETTINGS] and Section 4 of [FILES].
 
 ### 3.2. Terminology
 
@@ -534,7 +534,7 @@ been one. An address `#/epics/<name>` that names such a chat and no epic MUST be
 **3.5.20.4** The sidebar MUST leave out every archived chat (Section 8.10.3 of [CORE]), a pinned
 one included.
 
-**3.5.21** While the setting `harness_sessions` is `true` (Section 3.4.14 of [FILES]), and only
+**3.5.21** While the setting `harness_sessions` is `true` (Section 5.14 of [SETTINGS]), and only
 then, the sidebar, grouped by folder, MUST list in each workspace's group, after its chats and
 epics, the harness sessions of that workspace (Section 8.11 of [CORE]), newest first, at most 50
 of a workspace. Grouped
@@ -1696,7 +1696,7 @@ page MUST NOT write to the ssh config.
 nodes hmz knows ([NETWORK]), each with its name and, where known, whether it is up and its
 uptime, to be checked, and nodes the user types; where that list cannot be read, the form MUST say
 so with the reason and take typed nodes alone. It MUST write the EasyTier
-entry of that name to Local's settings (Section 3.4.10 of [FILES]) and keep the daemon with
+entry of that name to Local's settings (Section 5.10 of [SETTINGS]) and keep the daemon with
 the route `easytier:<name>`. For a new daemon it MUST also ask a pairing code, MUST refuse one that
 is not a pairing code before it writes the entry, and MUST claim it at once as Section 3.13.4 does,
 over `easytier:<name>` and then the code's routes that are not `easytier:` routes, keeping
@@ -1762,7 +1762,7 @@ its devices are shown once it is reached.
 
 **3.13.21** `Settings` › `Daemons` MUST let the user set, with each remote daemon and where that
 daemon is listed, that daemon's own STUN and TURN servers, each the URLs of one server and, for a
-TURN server, its username and credential, as Section 3.4.9.1 of [FILES] writes one; the page MUST
+TURN server, its username and credential, as Section 5.9.1 of [SETTINGS] writes one; the page MUST
 refuse what is not a STUN or TURN server, MUST NOT show a credential once written, and MUST keep a
 credential left as it is shown. The page MUST open a daemon's `webrtc:` routes with that daemon's
 servers alone, and with none where it has none ([NETWORK]). For a new `WebRTC` daemon
@@ -2187,7 +2187,7 @@ message from the page MUST close both.
 `/dial` ([PROCESSES]) once that WebSocket has closed and no other `/dial` of the same route is open.
 
 **4.8.7** An `easytier:` route MUST be opened with the EasyTier entry of that name in the settings
-of this machine (Section 3.4.10 of [FILES]).
+of this machine (Section 5.10 of [SETTINGS]).
 
 **4.8.8** Where no hmz is on the machine of a `stdio:ssh` route, the server MUST NOT install hmz
 there until the user has answered yes to the page's question of Section 3.13.22 for that `/dial`,
@@ -2268,4 +2268,5 @@ requirement.
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](desktop.md).
 - **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
-- **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](files.md).
+- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
+- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).

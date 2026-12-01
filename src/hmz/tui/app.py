@@ -6824,7 +6824,7 @@ class Humanize(App[None]):
 
         from hmz import state
 
-        # `<state>/web-port`, as the last `hmz web` here wrote it (Section 4.15 of files.md).
+        # `<state>/web-port`, as the last `hmz web` here wrote it (Section 4.15 of [FILES]).
         try:
             said = (state() / "web-port").read_text(encoding="ascii").strip()
         except (OSError, UnicodeDecodeError):

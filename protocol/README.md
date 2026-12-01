@@ -25,7 +25,9 @@ free in everything the protocol does not state.
 | [WEB] | [`web.md`](web.md) | The web page and the server `hmz web` |
 | [DESKTOP] | [`desktop.md`](desktop.md) | The desktop application for macOS and Windows |
 | [PYTHON] | [`python.md`](python.md) | The flow API `hmz.flows` and the software development kit `hmz.sdk` |
-| [FILES] | [`files.md`](files.md) | The settings file, environment variables, and files on disk |
+| [SETTINGS] | [`runtime/settings.md`](runtime/settings.md) | The settings file `settings.toml` and its JSON Schema |
+| [ENVIRONMENT] | [`runtime/environment.md`](runtime/environment.md) | Every environment variable hmz reads and sets |
+| [FILES] | [`runtime/files.md`](runtime/files.md) | Every file and directory hmz reads and writes |
 | [NETWORK] | [`runtime/network.md`](runtime/network.md) | The sockets hmz listens on and the connections hmz makes |
 | [PROCESSES] | [`runtime/processes.md`](runtime/processes.md) | The processes hmz starts, with their programs, arguments and environment |
 

@@ -152,7 +152,8 @@ The following are out of scope of this document and are specified where cited:
 - The record an epic leaves on disk (Section 6 of [FILES]).
 - Budgets, resuming and stopping an epic as features (Section 3 of [CORE]).
 - Backups as a feature (Section 11 of [CORE]) and updates as a feature (Section 13 of [CORE]).
-- The settings file and the environment variables hmz reads (Section 3 of [FILES]).
+- The settings file ([SETTINGS]) and the environment variables hmz reads (Section 3 of
+  [ENVIRONMENT]).
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
@@ -502,7 +503,7 @@ login.
 
 **7.4.13** The rest of an `-a` item that contains no `/` MUST be read as `<nous>`, the name of a
 virtual nous (Section 4.11.4 of [CORE]); a `<nous>` that names a harness, or no virtual nous written
-in the settings file (Section 3.6 of [FILES]), MUST be a usage error.
+in the settings file (Section 7 of [SETTINGS]), MUST be a usage error.
 
 > Informative: `coder=claude/claude-opus-5:high`, `rev=codex@work/gpt-5:medium`, `fast=smart` (the
 > virtual nous `smart`),
@@ -535,7 +536,7 @@ item that cannot be read so MUST be a usage error.
 **7.5.5** `ssh` MUST take a provider.
 
 **7.5.6** A `<runtime>` MUST name a runtime written in the settings file for that backend (Section
-3.8 of [FILES]); a name no runtime of that backend is written under MUST be refused.
+9 of [SETTINGS]); a name no runtime of that backend is written under MUST be refused.
 
 **7.5.7** A bracketed `<host>` MUST be accepted for `ssh` alone, MUST be handed to `ssh` as written,
 and MUST NOT name a written runtime.
@@ -687,7 +688,7 @@ epic MUST go to each.
 a usage error.
 
 **7.11.3** Without `--backup`, the epic MUST go to the default targets of the settings file (Section
-3.9 of [FILES]).
+10 of [SETTINGS]).
 
 **7.11.4** Once the epic has ended and its backups have not all finished, `hmz exec` MUST write
 `hmz exec: backing the epic up` to standard error and wait for them for at most 60 seconds.
@@ -936,8 +937,8 @@ the backup.
 ### 10.3. Listing
 
 **10.3.1** `hmz backup list` without `--target` MUST write one line per backup target of the
-settings (Section 3.9 of [FILES]), in their order: its name, its URL, its branch, its policies joined
-by `,`, and `default` where `backup.defaults` names it, in columns. Its JSON document MUST be
+settings (Section 10 of [SETTINGS]), in their order: its name, its URL, its branch, its policies
+joined by `,`, and `default` where `backup.defaults` names it, in columns. Its JSON document MUST be
 `{"targets": [{"name", "url", "branch", "policies", "every"}], "defaults": [<target>...]}`.
 
 **10.3.2** Where there is no target, `hmz backup list` without `--target` and without `--json` MUST
@@ -967,8 +968,8 @@ or chat downloaded and a line feed to standard output. Its JSON document MUST be
 
 ### 12.1. Variables
 
-**12.1.1** The commands MUST read the environment variables Section 3.11 of [FILES] lists, with the
-meanings given there.
+**12.1.1** The commands MUST read the environment variables Section 3 of [ENVIRONMENT] lists, with
+the meanings given there.
 
 ## 13. `hmz daemon`
 
@@ -993,7 +994,7 @@ another value MUST be a usage error saying `<spec> is not a listener.`
 ### 13.2. Behaviour
 
 **13.2.1** `hmz daemon serve` MUST run this machine's daemon in its own process, in the foreground,
-listening on its socket, on every listener `listen` names (Section 3.4.8 of [FILES]) and on every
+listening on its socket, on every listener `listen` names (Section 5.8 of [SETTINGS]) and on every
 `--listen` ([NETWORK]), until it receives `SIGINT` or `SIGTERM`.
 
 **13.2.2** `hmz daemon serve` MUST write `hmz daemon: listening on <route>` and a line feed to
@@ -1102,7 +1103,7 @@ carry the chat on with nothing said.
 remembering its setup for the workspace under `--remember`, each where it is given.
 
 **15.2.2** Without `-a`, `hmz chat start` MUST use the chat agent the workspace remembers
-(Section 3.5.1.9 of [FILES]), and MUST refuse where none is remembered, and with
+(Section 6.1.9 of [SETTINGS]), and MUST refuse where none is remembered, and with
 `--no-folder`, saying to name one with `-a`. Without `--remember` it MUST NOT change the remembered
 setup of any workspace.
 
@@ -2047,7 +2048,7 @@ end as the usage error of Section 16.10, and MUST NOT have written anything to t
 **22.2.1** `-w <path>` MUST name a workspace of the daemon's machine, sent as Section 16.13 states.
 Where `-w` is absent the command MUST be about the daemon's settings, of no workspace.
 
-**22.2.2** `hmz settings get` MUST read the settings (Section 3 of [FILES]), of the workspace where
+**22.2.2** `hmz settings get` MUST read the settings ([SETTINGS]), of the workspace where
 `-w` is given. Its JSON document MUST be every setting so read. Without `--json` it MUST write one line for each of `workspace`, `flow`,
 `flows`, `chat`, `prefer`, `ai_chan`, `details`, `harness_sessions`, `reports`, `backup`, `listen`
 and `ice_servers`, in that order: its name and its value in columns, a value that is text as it is
@@ -2058,7 +2059,7 @@ and its JSON document MUST be `{<key>: <value>}`. A `<key>` that is none of the 
 be a usage error (22.1.2), and the settings MUST NOT be read.
 
 **22.2.4** Each command of `hmz settings set` MUST set the one setting this section names for it
-(Section 3 of [FILES]), MUST write `Saved.`, and its JSON document MUST be every setting as it then
+([SETTINGS]), MUST write `Saved.`, and its JSON document MUST be every setting as it then
 is.
 
 **22.2.5** `details`, `reports` and `harness_sessions` MUST take `on` or `true` for `true` and `off`
@@ -2252,7 +2253,7 @@ MUST hold those hosts.
 ### 23.3. `hmz easytier`
 
 **23.3.1** `hmz easytier list` MUST write one line per EasyTier entry of the settings (Section
-3.4.10 of [FILES]): its name,
+5.10 of [SETTINGS]): its name,
 `true` or `false` as a secret is written, and its nodes separated by spaces. Its JSON document MUST
 be `{"networks": [{"name", "nodes", "keyed"}]}`, `keyed` a boolean.
 
@@ -2276,7 +2277,7 @@ version and its name. Its JSON document MUST be `{"nodes": [{"url", "name", "ver
 ### 23.4. `hmz daemons`
 
 **23.4.1** `hmz daemons` MUST read and write, in the calling process, the registry: the `daemons`
-list of Section 3.4.6 of [FILES], which no daemon keeps. `list`, `add` and `remove` MUST reach no
+list of Section 5.6 of [SETTINGS], which no daemon keeps. `list`, `add` and `remove` MUST reach no
 daemon, and `--daemon` MUST change nothing any command of the group does.
 
 **23.4.2** `hmz daemons list` MUST write one line per daemon: its name, the id pinned for it and its
@@ -2748,4 +2749,6 @@ document states.
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
 - **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
-- **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](files.md).
+- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
+- **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`runtime/environment.md`](runtime/environment.md).
+- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).

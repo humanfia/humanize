@@ -465,8 +465,8 @@ it reads.
 
 Out of scope:
 
-- The definitions and rules common to Section 4 to Section 9 of [FILES]: Section 4.2 of [FILES]
-  and Section 4.3 of [FILES], and Section 7.2 of [FILES].
+- The definitions and rules common to every path of [FILES]: Section 2 of [FILES] and
+  Section 3 of [FILES], and Section 7.2 of [FILES].
 - The behaviour of the app: Section 3.
 - The files the **daemons** the app reaches create: Section 7 of [FILES] and Section 4 of [FILES].
 
@@ -506,7 +506,7 @@ downloaded (Section 3.12.6), only once they pass their check.
 download `uv` at all.
 
 **4.3.6** `easytier.json` in the data directory MUST be a JSON object mapping the name of each
-EasyTier entry to `{secret, nodes}` (Section 3.4.10 of [FILES]), with mode `0600` on macOS and
+EasyTier entry to `{secret, nodes}` (Section 5.10 of [SETTINGS]), with mode `0600` on macOS and
 readable by the Windows user alone on Windows, written by atomic replacement.
 
 **4.3.7** The **app** MUST NOT create in the data directory any entry other than those of Section
@@ -669,4 +669,5 @@ WSL's temporary directory (Section 4.7.1).
 - **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
-- **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](files.md).
+- **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
+- **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).

@@ -8,7 +8,7 @@ held to it by the method's `x-hmz-reach` and `x-hmz-writes` in the OpenRPC docum
 by the first of four rules that holds, and the lists it is answered are cut to what it reaches.
 
 The conversations themselves are kept here too, in `<data>/ai/<machine>/conversations.yaml`
-(Section 4.16 of files.md), together with what starts the host of an `ai:` slot and listens on
+(Section 4.16 of [FILES]), together with what starts the host of an `ai:` slot and listens on
 its scoped link while that host is up.
 """
 
@@ -66,8 +66,8 @@ ROLE = "ai_chan"
 #: What Ai-chan's session says it is in `session.hello`.
 KIND = "ai-chan"
 
-#: The variable that names the scoped link to the host of an `ai:` slot (Section 3.11.2.17 of
-#: files.md).
+#: The variable that names the scoped link to the host of an `ai:` slot (Section 4.3.1 of
+#: [ENVIRONMENT]).
 LINK = "HUMANIZE_AICHAN_LINK"
 
 #: What a conversation may reach, widest first.
@@ -393,7 +393,7 @@ def epic_at(name: str) -> Path | None:
     """The directory of a chat or an epic, by its name, or None where there is none.
 
     An Ai-chan conversation is kept as a chat is, one an earlier hmz began as an epic among
-    them once the daemon has moved it (Section 6.12.14 of files.md): until then it is
+    them once the daemon has moved it (Section 6.12.14 of [FILES]): until then it is
     neither, and is not read or carried on (Section 8.7.10 of core.md).
     """
     from hmz.runtime.epic import chats, chatted, every
@@ -575,7 +575,7 @@ class Links:
 
     @staticmethod
     def path(slot: str) -> Path:
-        """The socket of the scoped link of a slot (Section 7.6.9 of files.md)."""
+        """The socket of the scoped link of a slot (Section 7.6.9 of [FILES])."""
         return where.at() / f"ai-{slot.removeprefix('ai:')}.sock"
 
     def before(self, workspace: str, slot: str) -> dict[str, str]:
@@ -699,7 +699,7 @@ class Links:
         """Writes down what a conversation's host says of it, until that host goes.
 
         What it writes it in, once it has named it, and what Ai-chan last answered with when
-        she did, each time she has (Section 4.16.2 of files.md): what `aichan.list` says of a
+        she did, each time she has (Section 4.16.2 of [FILES]): what `aichan.list` says of a
         conversation no host holds.
 
         Args:

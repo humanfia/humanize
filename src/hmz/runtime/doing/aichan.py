@@ -48,8 +48,8 @@ __all__ = [
     "role",
 ]
 
-#: The variable naming the socket of her conversation's scoped link (Section 3.11.2.17 of
-#: files.md).
+#: The variable naming the socket of her conversation's scoped link (Section 4.3.1 of
+#: [ENVIRONMENT]).
 LINK = "HUMANIZE_AICHAN_LINK"
 
 #: The most of one answer she reads back, in characters: a transcript can be far longer than
@@ -715,7 +715,7 @@ def role(reach: Reach, scratch: Path) -> Role:
 
     Args:
       reach: What the conversation was made with.
-      scratch: Its scratch directory, as the daemon keeps it (Section 4.16.3 of files.md).
+      scratch: Its scratch directory, as the daemon keeps it (Section 4.16.3 of [FILES]).
 
     Raises:
       OSError: Where no scoped link is named (Section 14.4.2 of core.md).

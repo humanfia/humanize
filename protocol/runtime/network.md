@@ -66,8 +66,7 @@ The following are out of scope of this document and are specified where cited:
 - The payload of any connection between two hmz processes, which this protocol does not specify.
 - The programs that open these sockets, their arguments and environment ([PROCESSES]).
 - The files these sockets and their keys are kept in (Section 4 and Section 7 of [FILES]).
-- The settings `listen`, `ice_servers`, `easytier` and `backup` that configure them (Section 3 of
-  [FILES]).
+- The settings `listen`, `ice_servers`, `easytier` and `backup` that configure them ([SETTINGS]).
 - What the page served by `hmz web` shows (Section 3 of [WEB]).
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
@@ -164,7 +163,7 @@ as present on the strength of the socket file alone.
 ### 3.4. The daemon's listeners
 
 **3.4.1** The daemon MUST open a listener for each listener spec of the setting `listen` (Section
-3.4.8 of [FILES]) and each `--listen` of `hmz daemon serve` (Section 13 of [CLI]), and no other
+5.8 of [SETTINGS]) and each `--listen` of `hmz daemon serve` (Section 13 of [CLI]), and no other
 beside its socket and the sockets of Section 3.9.2. With neither, the daemon MUST listen on its
 socket alone.
 
@@ -220,7 +219,7 @@ UDP from the network, and MUST forward a free TCP port of `127.0.0.1` to `10.144
 
 **3.5.5** Each MUST join the network whose name is the lowercase hexadecimal SHA-256 of
 `hmz-easytier-name`, a NUL and the user's secret, and whose network secret is that of
-`hmz-easytier-secret`, a NUL and the secret, as Section 3.4.10 of [FILES] keeps it; the user's
+`hmz-easytier-secret`, a NUL and the secret, as Section 5.10 of [SETTINGS] keeps it; the user's
 secret MUST NOT leave the machine, and the derived secret MUST reach `easytier-core` in its
 environment alone ([PROCESSES]).
 
@@ -431,7 +430,7 @@ fetch; set to a path it MUST make hmz read that file and connect to nothing.
 `o4511914126344192.ingest.us.sentry.io` alone, over HTTPS, and only where the effective answer of
 Section 12.3.1 of [CORE] is yes.
 
-**4.6.2** No setting MUST change the destination; `enable_sentry` (Section 3.4.1 of [FILES]) and
+**4.6.2** No setting MUST change the destination; `enable_sentry` (Section 5.1 of [SETTINGS]) and
 `HUMANIZE_SENTRY` MUST only switch reporting on and off.
 
 **4.6.3** A report MUST hold what Section 12.4 of [CORE] lists and nothing that section forbids; the
@@ -460,7 +459,7 @@ of the network directly where it can, and MUST NOT connect to a node of hmz's ow
 ### 4.8. WebRTC, STUN and TURN
 
 **4.8.1** The daemon MUST use as STUN and TURN servers exactly those of the setting `ice_servers`
-(Section 3.4.9 of [FILES]), and the page exactly those it keeps for that daemon (Section 3.13 of
+(Section 5.9 of [SETTINGS]), and the page exactly those it keeps for that daemon (Section 3.13 of
 [WEB]); hmz MUST name no STUN or TURN server of its own, and MUST serve none.
 
 **4.8.2** With no server named, which is the default, a WebRTC connection MUST gather host
@@ -703,7 +702,7 @@ node-scheme    = "tcp" / "udp" / "ws" / "wss" / "quic" / "wg"
 ```
 
 **6.4.2** An EasyTier entry MUST name at least one node, and its secret MUST be at least 16 bytes
-in UTF-8 (Section 3.4.10 of [FILES]).
+in UTF-8 (Section 5.10 of [SETTINGS]).
 
 ## 7. Security Considerations
 
@@ -770,5 +769,6 @@ document on which the security of a user's machine and work depends.
 - **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](../cli.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](../web.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](../desktop.md).
-- **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](../files.md).
+- **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](settings.md).
+- **[FILES]** "The Humanize Protocol: Files", [`files.md`](files.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`processes.md`](processes.md).

@@ -163,7 +163,7 @@ impl Road {
         Ok(words.into_iter().map(OsString::from).collect())
     }
 
-    /// The directory coganchor keeps its binaries in on the target (protocol/files.md 9.2.3).
+    /// The directory coganchor keeps its binaries in on the target (protocol/runtime/files.md 9.2.3).
     pub fn cache(&self) -> String {
         match self.target.scheme.as_str() {
             "ssh" | SLURM => REMOTE_CACHE.to_owned(),
@@ -173,7 +173,7 @@ impl Road {
         }
     }
 
-    /// The directory mirrors are kept in on the target (protocol/files.md 9.2.4).
+    /// The directory mirrors are kept in on the target (protocol/runtime/files.md 9.2.4).
     pub fn mirrors(&self) -> String {
         match self.target.scheme.as_str() {
             "ssh" | SLURM => REMOTE_MIRRORS.to_owned(),
