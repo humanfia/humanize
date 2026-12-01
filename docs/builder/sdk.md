@@ -258,53 +258,9 @@ Use `hmz.backups` to manage git backup repositories:
 
 See [Trace a run](/user/tracing), [Export and import](/user/export), and [Backups](/user/backups).
 
-## Talk to the daemon yourself
+## Remote daemons
 
-Use `Client` to call daemon methods directly, `Daemons` to find hosts running a workspace's epics, and `Link` to attach to a host like the app does.
-
-```python
-from pathlib import Path
-
-from hmz.sdk import Client, Daemons
-
-with Client.local(name="ci") as client:
-    print("protocol", client.protocol, "as", client.device)
-    listed = client.call("runs.list", {"workspace": str(Path.cwd())})
-    for one in listed["runs"]:
-        print(one["name"], one["flow"], one["how"])
-
-with Daemons().host().link(name="ci", replay=False) as link:
-    link.start(
-        "goal",
-        "Add a coupon code to checkout",
-        agents={"worker": "claude/claude-haiku-4-5"},
-        budget={"output_tokens": 20000},
-    )
-    for said in link:
-        if said["type"] == "event":
-            print(said["kind"], said["text"][:50])
-        if said["type"] == "ended":
-            print("ended:", said["how"])
-            break
-```
-
-![A terminal runs python daemon.py, which prints the daemon's protocol, one epic from its list, then each event of an epic started over a link and how it ended](/shots/builder-sdk-daemon.svg)
-
-| Object | What it offers |
-| --- | --- |
-| `Client.local(name="", kind="sdk")` | Opens a session with the local daemon, starting it if needed. Raises `OSError` if unreachable. |
-| `client.call(method, params, idem=None, seconds=None)` | Sends one request. Raises `Refused` (with message, `code`, and `data`) or `TimeoutError`. |
-| `client.heard(fn)` | Calls `fn(method, params)` on each notification. `client.wait()` waits for the session to close; `client.close()` closes it. |
-| `client.daemon_id`, `version`, `protocol`, `capabilities`, `device` | Daemon metadata. |
-| `Daemons().here(workspace=None)` | Returns the host holding the workspace's runs, or `None`. `all()` lists local hosts; `host(workspace=None)` starts one if needed. |
-| A host | `link(name="", kind="sdk", replay=True)` attaches a frontend. `status()` returns running epics, `detach()` disconnects frontends, `stop()` closes runs, `kill()` terminates the process, and `alive` checks if it is running. |
-| A link | Iterate over it or pass a callback to `heard(fn)` to receive messages. Sends `start`, `say`, `answer`, `stop`, `force`, `afk`, `claim`, `release`, `board`, chat calls (`chat`, `chat_say`, `chat_stop`, `chat_commands`, `chat_set`, `chat_move`), `aside`, and arbitrary requests via `asked`. |
-
-Manage remote daemons with `hmz.daemons`: `all`, `find`, `write`, `remove`, `offered`, `imported`, and `remotes()`, which provides `connect(name)`, `state(name)`, `pair(name, code)` to add a daemon from a pairing code, `client(name)` to obtain a `Client`, and `close()`.
-
-Reaching a daemon over SSH replaces another release of hmz on its machine unasked, unless that release holds running epics. On a machine that has no hmz, the SDK installs nothing and the daemon is `failed` with `hmz is not installed on <name>.`, because nobody is there to ask. Pass `remotes(install=True)` to install it unasked. With `remotes(install=None)` the daemon is `asking` until you call `answer(name, True)` or `answer(name, False)`; while it is asking, `client(name)` raises `Unreached` at once. A yes holds until the returned object is closed or the daemon's routes change. After a no, the daemon stays `failed` until the next `connect(name)`.
-
-See [Daemon and wire](/reference/daemon) for methods and [Events and records](/reference/events) for message formats.
+`hmz.daemons` holds the daemons of other machines that this one knows: `all()`, `find(name)`, `write(name, fields, replace=False)`, `remove(name)`, `offered()` for the SSH hosts not yet written, and `imported(wanted)` to write some of them. See [Daemons](/user/daemons).
 
 ## Run on objects of your own
 

@@ -4,13 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-import hmz.daemon
 import hmz.runtime
 import hmz.runtime.flowing.fakes
 import hmz.runtime.flowing.spi
 import hmz.sdk
-import hmz.sdk.client
-import hmz.sdk.daemons
 import hmz.sdk.running
 
 
@@ -27,28 +24,20 @@ import hmz.sdk.running
         ("Refused", hmz.runtime),
         ("Run", hmz.sdk.running),
         ("Runtimes", hmz.runtime),
-        ("Daemon", hmz.daemon),
-        ("Link", hmz.daemon),
-        ("Daemons", hmz.sdk.daemons),
-        ("Client", hmz.sdk.client),
     ],
 )
 def test_each_name_is_the_object_its_layer_holds(name: str, layer: object) -> None:
     assert getattr(hmz.sdk, name) is getattr(layer, name)
 
 
-def test_all_is_exactly_the_fifteen_names() -> None:
+def test_all_is_exactly_the_eleven_names() -> None:
     assert hmz.sdk.__all__ == [
         "Accounts",
         "Ask",
-        "Client",
-        "Daemon",
-        "Daemons",
         "Epics",
         "Flows",
         "Flowverses",
         "Hmz",
-        "Link",
         "NousBook",
         "Refused",
         "Run",
@@ -100,7 +89,19 @@ def test_from_import_takes_every_name() -> None:
     assert set(hmz.sdk.__all__) <= set(namespace)
 
 
-@pytest.mark.parametrize("name", ["Nothing", "_WRITTEN_NOT", "daemons_", "Host"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Nothing",
+        "_WRITTEN_NOT",
+        "daemons_",
+        "Host",
+        "Client",
+        "Daemons",
+        "Daemon",
+        "Link",
+    ],
+)
 def test_a_name_nobody_has_is_an_attribute_error(name: str) -> None:
     with pytest.raises(AttributeError, match=f"no attribute {name!r}"):
         getattr(hmz.sdk, name)

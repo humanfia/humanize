@@ -28,7 +28,9 @@ tests run are in `tests/integration/flows/`.
 | `protocol/tui.md` | the terminal interface |
 | `protocol/web.md` | the web page, and every path `hmz web` serves |
 | `protocol/desktop.md` | Humanize Desktop |
-| `protocol/python.md` | the flow API, and `hmz.sdk` |
+| `protocol/sdk/flows.md` | the behaviour of the flow API `hmz.flows` |
+| `protocol/sdk/sdk.md` | the behaviour of the software development kit `hmz.sdk` |
+| `protocol/sdk/hmz/**/*.pyi` | every public signature of `hmz.flows` and `hmz.sdk` |
 | `protocol/runtime/settings.md` | every key of `settings.toml`, and its JSON Schema `settings.schema.json` |
 | `protocol/runtime/environment.md` | every environment variable hmz reads and sets |
 | `protocol/runtime/files.md` | every file and directory hmz reads and writes |

@@ -1,7 +1,7 @@
 """A workspace's runs held by a host of their own, reached through the machine's one daemon.
 
 `hmz.daemon.host()` starts them for real: a daemon per machine, a host per workspace, each
-found again by `running()`, `daemons()` and `hmz.sdk.Daemons`, and each gone once nothing is
+found again by `running()`, `daemons()` and `hmz.sdk.daemons.Daemons`, and each gone once nothing is
 left for it to hold.
 """
 
@@ -14,7 +14,7 @@ import pytest
 from hmz import daemon
 from hmz.daemon import where
 from hmz.rpc import PROTOCOL
-from hmz.sdk import Daemons
+from hmz.sdk.daemons import Daemons
 from tests.integration.doubles_daemon import (
     SAYS,
     WAITS,

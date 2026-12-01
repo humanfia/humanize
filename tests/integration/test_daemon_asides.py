@@ -16,7 +16,8 @@ import pytest
 from hmz import daemon
 from hmz.daemon import where
 from hmz.runtime.epic import chats, every, read
-from hmz.sdk import Client, Refused
+from hmz.sdk import Refused
+from hmz.sdk.client import Client
 from tests.integration.doubles_core import AGENT, install
 from tests.integration.doubles_daemon import (
     WAITS,

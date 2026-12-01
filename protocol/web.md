@@ -130,7 +130,7 @@ is drawn in, kept together under one name. A **preset** is a theme that comes wi
 **3.2.11** **App settings** are the settings pages that belong to the page in this browser alone.
 **Daemon settings** are the settings pages that each daemon keeps for itself.
 
-**3.2.12** A **flowverse** is an index of installable flows, as Section 3 of [PYTHON] defines it.
+**3.2.12** A **flowverse** is an index of installable flows, as [FLOWS] defines it.
 
 ### 3.3. Reaching the page
 
@@ -322,7 +322,7 @@ and an id.
 
 **3.4.4.14.2** A name the daemon gives out of a set this document closes -- a runtime's backend
 and how the runtime was made (Section 3.11.2.7), a permission's preset (Section 8.3.9 of
-protocol/core.md) -- and what a harness's way of signing in, and each thing that way asks for, say
+[CORE]) -- and what a harness's way of signing in, and each thing that way asks for, say
 of themselves MUST be said in the page's language;
 one the page does not know MUST be said as the daemon says it.
 
@@ -975,7 +975,7 @@ contrast in every theme.
 
 #### 3.6.10. Context blocks
 
-**3.6.10.1** The page MUST draw each context block (Section 3.10.5 of [PYTHON]) of a question in
+**3.6.10.1** The page MUST draw each context block (Section 10.5 of [FLOWS]) of a question in
 the order given, under its `title`, as follows:
 
 | Kind | Drawn as |
@@ -994,12 +994,12 @@ when the user picks that line.
 
 **3.6.10.3** A block of a kind the page does not know MUST be drawn as its `title` and its JSON.
 
-**3.6.10.4** Blocks shown with no question (Section 3.10.6 of [PYTHON]) MUST be drawn in
+**3.6.10.4** Blocks shown with no question (Section 10.6 of [FLOWS]) MUST be drawn in
 the person's log (Section 3.6.5.3), where they came, with no means to answer.
 
 #### 3.6.11. Faces
 
-**3.6.11.1** A question naming a face (Section 3.10.7 of [PYTHON]) MUST be drawn by that face, in
+**3.6.11.1** A question naming a face (Section 10.7 of [FLOWS]) MUST be drawn by that face, in
 place of its context blocks and its form; its `text` MUST stay its headline.
 
 **3.6.11.2** The page MUST read a face's HTML from the daemon once per hash.
@@ -1017,7 +1017,7 @@ every other message from the frame, and every message that does not come from it
 | Call | What it does |
 | --- | --- |
 | `hmz.on("ask", ({prompt, context, schema, errors}) => ...)` | Hands the face each new question of its session, and the `errors` of its answer last refused, `[]` for none |
-| `hmz.on("show", (context) => ...)` | Hands the face the blocks its session is shown (Section 3.10.6 of [PYTHON]) |
+| `hmz.on("show", (context) => ...)` | Hands the face the blocks its session is shown (Section 10.6 of [FLOWS]) |
 | `hmz.on("theme", (tokens) => ...)` | Hands the face the CSS variables of the page's theme, whenever the theme changes |
 | `hmz.submit(value)` | Answers the question the face holds with `value`, and resolves to `{ok: true}`, or to `{ok: false, errors}` where it is refused |
 | `hmz.resize(height)` | Makes the frame `height` pixels high |
@@ -2267,6 +2267,6 @@ requirement.
 - **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](desktop.md).
-- **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](sdk/flows.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
 - **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).

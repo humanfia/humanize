@@ -473,21 +473,4 @@ The OpenRPC 1.3 document at `src/hmz/rpc/openrpc.json` in the repository defines
 - `x-hmz-writes` is `true` for write methods.
 - Daemon notifications are defined under `x-notifications` at the root.
 
-Call `rpc.discover` from any session, paired or unpaired, to fetch the document:
-
-```python
-from hmz.sdk import Client
-
-client = Client.local(name="docs")
-print(client.protocol, client.device)
-document = client.call("rpc.discover")
-print(document["info"]["version"], len(document["methods"]))
-client.close()
-```
-
-```text
-3.0.0 local
-3.0.0 142
-```
-
-`Client.local` connects to this machine's daemon over its Unix socket and starts the daemon if needed. See [The Python SDK](/builder/sdk) for the full `Client` API.
+Any session, paired or unpaired, can call `rpc.discover` to fetch the document.

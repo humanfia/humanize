@@ -19,6 +19,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import hmz.sdk.client
 import hmz.sdk.families
 from hmz import cli
 from hmz.cli import tree
@@ -112,8 +113,8 @@ def test_every_method_is_named_by_exactly_one_family() -> None:
 
 def test_every_family_is_one_a_client_has() -> None:
     reached = {
-        type(getattr(hmz.sdk.Client, name).func(None)).__name__
-        for name, held in vars(hmz.sdk.Client).items()
+        type(getattr(hmz.sdk.client.Client, name).func(None)).__name__
+        for name, held in vars(hmz.sdk.client.Client).items()
         if hasattr(held, "func")
     }
 

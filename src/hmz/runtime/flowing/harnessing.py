@@ -3,7 +3,7 @@
 Everything here is a table or a pure function, so that what a harness driver decides can be
 read -- and tested -- without starting a CLI: the fence a :class:`~hmz.flows.Permission` comes
 to, how a hook hung on a session changes how its CLI is started, what a hook's result tells a
-turn, and which :class:`~hmz.flows.errors.HarnessError` a failed turn is. The drivers
+turn, and which :class:`~hmz.flows.HarnessError` a failed turn is. The drivers
 themselves are :mod:`hmz.runtime.flowing.harnesses`.
 
 **Permission.** A :class:`~hmz.flows.Permission` is a preset, the network and rules path by
@@ -31,7 +31,7 @@ by ``hmz internal fence``: Landlock for the paths and TCP, a seccomp filter for 
 kind of socket, and a proxy on loopback that is the one way out. Nothing is ever run wider
 than the permission: a session whose fence neither its CLI nor this machine can hold -- no
 Landlock, a kernel too old to cut the network, a carve-out its sandbox cannot draw, work that
-lands on another machine -- is refused with :class:`~hmz.flows.errors.HarnessSandboxed` as it
+lands on another machine -- is refused with :class:`~hmz.flows.HarnessSandboxed` as it
 opens. Which CLI enforces what natively is in `docs/reference/flows.md`.
 
 What the CLI's own controls are told is each coganchor driver's to say, read off that same

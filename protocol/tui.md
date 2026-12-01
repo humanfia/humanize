@@ -170,7 +170,7 @@ agent's own name and `<n>` counts that agent's sessions from 1 in opening order.
 **2.8** **Outworlder view**: the transcript of what the flow asks through one outworlder role and
 the answers given.
 
-**2.9** **Outworlder**: a role of a flow that the user fills (Section 3 of [PYTHON]).
+**2.9** **Outworlder**: a role of a flow that the user fills ([FLOWS]).
 
 **2.10** **Round**: the ordered set of views that `shift+tab` and `tab` step through.
 
@@ -794,7 +794,7 @@ before its message, else on the message line, the cursor on the first. `esc` MUS
 and keep what it holds for the next time it is opened, until the question is answered or
 withdrawn; a question withdrawn while its sheet is open MUST close it, saying why.
 
-**10.15** Context blocks (Section 3.10.5 of [PYTHON]) MUST be written under their `title`:
+**10.15** Context blocks (Section 10.5 of [FLOWS]) MUST be written under their `title`:
 `markdown` as Markdown, `code` and `diff` highlighted as their language and as a diff, `table` as a
 table, `json` indented, and `image` and `chart` as one line naming the block and saying that the web
 page shows it, with the address of the epic's page where it is known: where this machine runs the
@@ -2744,6 +2744,6 @@ in this document that bear on security.
 - **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
-- **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](sdk/flows.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
 - **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).

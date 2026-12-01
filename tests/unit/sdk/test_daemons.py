@@ -1,4 +1,4 @@
-"""`hmz.sdk.Daemons`: the daemon's runs, asked through one object."""
+"""`hmz.sdk.daemons.Daemons`: the daemon's runs, asked through one object."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from unittest import mock
 import pytest
 
 import hmz.daemon
-from hmz.sdk import Daemons
+from hmz.sdk.daemons import Daemons
 
 
 @pytest.fixture

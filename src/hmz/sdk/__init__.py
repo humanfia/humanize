@@ -15,20 +15,12 @@ the epic outlives the program that asked for it. An epic given driver objects --
 agents and dictionary filesystems of :mod:`fakes` -- is run by a private daemon of the
 program's own, in its own process, since nothing else can hold them.
 
-:class:`Client` is one session with a daemon, for a tool that wants the methods themselves;
-:class:`Daemons`, :class:`Daemon` and :class:`Link` are a workspace's hosts, reached the way an
-interface reaches them, claiming the roles a tool answers for and saying what the others type:
-
-    with (Daemons().here() or Daemons().host()).link(name="ci") as link:
-        link.claim("reviewer")
-        for said in link:
-            ...
-
 An `Outworlder` role is answered by an :class:`hmz.runtime.flowing.OutworlderDriver` given to
 :meth:`Hmz.run`, asked each question as one :class:`Ask`: its prompt, the JSON Schema its answer
 is a value of, and the context shown with it -- the same question a person is shown.
 
-What runs an epic in a host is internal to Humanize, and is not offered here.
+What runs an epic in a host, and the daemon's own methods, are internal to Humanize, and are not
+offered here.
 
 Everything here is fetched when it is named, for the reason a workspace's own layers are: a
 tool that only lists the places flows come from must not pay for the runs, the accounts and
@@ -40,7 +32,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hmz.daemon import Daemon, Link
     from hmz.runtime import (
         Accounts,
         Epics,
@@ -52,21 +43,15 @@ if TYPE_CHECKING:
     )
     from hmz.runtime.flowing.spi import Ask
     from hmz.sdk import faking as fakes
-    from hmz.sdk.client import Client
-    from hmz.sdk.daemons import Daemons
     from hmz.sdk.running import Hmz, Run
 
 __all__ = [
     "Accounts",
     "Ask",
-    "Client",
-    "Daemon",
-    "Daemons",
     "Epics",
     "Flows",
     "Flowverses",
     "Hmz",
-    "Link",
     "NousBook",
     "Refused",
     "Run",
@@ -74,20 +59,16 @@ __all__ = [
     "fakes",
 ]
 
-#: Where each of them is written: the runtime's settings of this machine, the daemon's hosts,
-#: and the clients of a daemon written here. One entry apiece, so that `from hmz.sdk import
-#: Hmz` costs the modules `Hmz` needs rather than every layer Humanize has.
+#: Where each of them is written: the runtime's settings of this machine, and the epics run
+#: through a daemon. One entry apiece, so that `from hmz.sdk import Hmz` costs the modules
+#: `Hmz` needs rather than every layer Humanize has.
 _WRITTEN = {
     "Accounts": "hmz.runtime",
     "Ask": "hmz.runtime.flowing.spi",
-    "Client": "hmz.sdk.client",
-    "Daemon": "hmz.daemon",
-    "Daemons": "hmz.sdk.daemons",
     "Epics": "hmz.runtime",
     "Flows": "hmz.runtime",
     "Flowverses": "hmz.runtime",
     "Hmz": "hmz.sdk.running",
-    "Link": "hmz.daemon",
     "NousBook": "hmz.runtime",
     "Refused": "hmz.runtime",
     "Run": "hmz.sdk.running",

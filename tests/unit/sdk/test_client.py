@@ -1,4 +1,4 @@
-"""`hmz.sdk.Client`: the runtime's client, with this machine's daemon reached, mocked."""
+"""`hmz.sdk.client.Client`: the runtime's client, with this machine's daemon reached, mocked."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import hmz.daemon
 import hmz.reach.pipes
 import hmz.runtime.doing.daemons
 from hmz.daemon import where
-from hmz.sdk import Client
+from hmz.sdk.client import Client
 
 
 def test_the_client_is_the_runtimes() -> None:

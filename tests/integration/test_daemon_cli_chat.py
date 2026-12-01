@@ -3,7 +3,7 @@
 Every line here is the command itself (`hmz.cli.main`) reaching this machine's daemon over its
 socket: the chat started on a host of its own, its turn followed and its answer printed, and
 the chat then written down for `list`, `show`, `rename`, `fork`, `archive` and `delete` to
-find by its id. The same is then asked through `hmz.sdk.Client.chats`.
+find by its id. The same is then asked through `hmz.sdk.client.Client.chats`.
 """
 
 from __future__ import annotations
@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz import cli
-from hmz.sdk import Client, Refused
+from hmz.sdk import Refused
+from hmz.sdk.client import Client
 from tests.integration.doubles_core import AGENT, MODEL, install, started
 
 if TYPE_CHECKING:

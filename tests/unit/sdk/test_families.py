@@ -8,7 +8,7 @@ from unittest import mock
 
 import pytest
 
-from hmz.sdk import Client
+from hmz.sdk.client import Client
 from hmz.sdk.families import Family, Subscription
 from hmz.sdk.families.devices import Code, Device, Devices
 

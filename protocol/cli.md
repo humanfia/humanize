@@ -144,7 +144,7 @@ The following are out of scope of this document and are specified where cited:
 - What the web interface serves (Section 3 of [WEB], Section 4 of [WEB]).
 - The sockets, ports and outbound connections of hmz ([NETWORK]), and the processes it starts, the
   daemon of this machine among them ([PROCESSES]).
-- What a flow is and how its params are validated (Section 3 of [PYTHON]).
+- What a flow is and how its params are validated ([FLOWS]).
 - Which harnesses exist, their effort ladders and their accounts (Section 4 of [CORE], Section 5 of
   [CORE]).
 - Envs, runtimes and fallback between runtimes (Section 7 of [CORE]).
@@ -437,7 +437,7 @@ where it begins with `.`, `/` or `~`, and as a `name` otherwise.
 workspace, and `@user/<flow>` the flow `<flow>` in `<data>/flows` (Section 4.9 of [FILES]).
 
 **7.3.5** A bare `<flow>` MUST resolve to the first flow of that name found by looking, in order, in
-`local`, `user`, `official` and then every other flowverse (Section 3 of [PYTHON]).
+`local`, `user`, `official` and then every other flowverse ([FLOWS]).
 
 **7.3.6** `:<inner>` MUST name another flow defined in the same module as the flow before it.
 
@@ -582,7 +582,7 @@ name     = "duration" / "cost" / "output_tokens"
 **7.6.3** `<value>` MUST be everything after the first `=`, unchanged.
 
 **7.6.4** `hmz exec` MUST hand every param that is not a `budget.` limit to the flow's params model
-(Section 3 of [PYTHON]); a param the model refuses MUST be refused under Section 7.7.
+([FLOWS]); a param the model refuses MUST be refused under Section 7.7.
 
 **7.6.5** `budget` with no limit MUST be a usage error.
 
@@ -759,8 +759,8 @@ spent    object  on result, tokens by kind where the harness reports them; else 
 
 ### 7.14. Nobody at the prompt
 
-**7.14.1** An epic `hmz exec` starts MUST have its outworlder away for its whole length (Section 3
-of [PYTHON]): a question the flow asks MUST be answered at once as the flow API specifies for an
+**7.14.1** An epic `hmz exec` starts MUST have its outworlder away for its whole length ([FLOWS]):
+a question the flow asks MUST be answered at once as the flow API specifies for an
 away outworlder.
 
 **7.14.2** An `asks` event MUST still be written.
@@ -1939,7 +1939,7 @@ any case, a whole number, or a number; every other param MUST be kept as its tex
 `--profile-environment` and `--backup` as `hmz exec` reads them: items as Section 7.2, an `-a` or
 `-e` item split at its first `=` into the role and what is given to it, params and a budget as
 Section 7.6, and backups as Section 7.11.2; each agent and env MUST be given to its role as it was
-written, each param as text, and the budget as a `Budget` (Section 3 of [PYTHON]). An agent and an
+written, each param as text, and the budget as a `Budget` ([FLOWS]). An agent and an
 environment MUST be passed on unread: whether each names one is the daemon's to say.
 
 **21.2.10** An `-a` or `-e` item with no `=`, an empty role or nothing after the `=`, a role given
@@ -2748,7 +2748,7 @@ document states.
 - **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
-- **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](sdk/flows.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`runtime/environment.md`](runtime/environment.md).
 - **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).

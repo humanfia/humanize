@@ -18,7 +18,8 @@ import pytest
 from hmz import cli, config, daemon
 from hmz.coganchor.fence import BWRAP, able
 from hmz.daemon import where
-from hmz.sdk import Client, Refused
+from hmz.sdk import Refused
+from hmz.sdk.client import Client
 from tests.integration.doubles_core import AGENT, install
 from tests.integration.doubles_daemon import Heard, hosting, until
 

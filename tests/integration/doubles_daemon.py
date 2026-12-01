@@ -147,7 +147,7 @@ async def reviews(task, *, agents, envs, params, ctx):
 ANSWERS = """
 import sys
 
-from hmz.sdk import Daemons
+from hmz.sdk.daemons import Daemons
 
 role = sys.argv[1]
 with Daemons().here().link(name=role, replay=False) as link:

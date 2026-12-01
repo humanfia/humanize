@@ -1,7 +1,7 @@
 """`hmz daemons`: the daemons of other machines this machine keeps, which `--daemon` names.
 
 The one group of commands that asks no daemon anything to do its work: what it lists and
-writes is the registry of Section 4.14 of python.md, kept on this machine by whoever reaches
+writes is the registry of Section 14 of protocol/sdk/sdk.md, kept on this machine by whoever reaches
 other daemons from it -- this command line, the terminal interface, the SDK -- and not by any
 daemon. `show --connect` and `pair` reach the daemon they name
 over its routes, as `--daemon` does.

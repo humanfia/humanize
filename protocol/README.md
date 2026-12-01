@@ -24,7 +24,9 @@ free in everything the protocol does not state.
 | [TUI] | [`tui.md`](tui.md) | The terminal interface |
 | [WEB] | [`web.md`](web.md) | The web page and the server `hmz web` |
 | [DESKTOP] | [`desktop.md`](desktop.md) | The desktop application for macOS and Windows |
-| [PYTHON] | [`python.md`](python.md) | The flow API `hmz.flows` and the software development kit `hmz.sdk` |
+| [FLOWS] | [`sdk/flows.md`](sdk/flows.md) | The behaviour of the flow API `hmz.flows` |
+| [SDK] | [`sdk/sdk.md`](sdk/sdk.md) | The behaviour of the software development kit `hmz.sdk` |
+| [STUBS] | [`sdk/hmz/**/*.pyi`](sdk/hmz/) | Every public signature of `hmz.flows` and `hmz.sdk` |
 | [SETTINGS] | [`runtime/settings.md`](runtime/settings.md) | The settings file `settings.toml` and its JSON Schema |
 | [ENVIRONMENT] | [`runtime/environment.md`](runtime/environment.md) | Every environment variable hmz reads and sets |
 | [FILES] | [`runtime/files.md`](runtime/files.md) | Every file and directory hmz reads and writes |

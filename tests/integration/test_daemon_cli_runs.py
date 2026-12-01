@@ -18,7 +18,8 @@ import tomlkit
 
 from hmz import cli, config
 from hmz.runtime.epic import Epic
-from hmz.sdk import Client, Refused
+from hmz.sdk import Refused
+from hmz.sdk.client import Client
 from tests.integration.doubles_daemon import hosting, project
 
 if TYPE_CHECKING:

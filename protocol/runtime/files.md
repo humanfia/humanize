@@ -1992,7 +1992,7 @@ when each is removed.
 Out of scope:
 
 - How a placement chooses a machine and a runtime: Section 6 of [CORE].
-- What an env offers a flow: Section 7 of [CORE] and Section 3 of [PYTHON].
+- What an env offers a flow: Section 7 of [CORE] and [FLOWS].
 - The process-private temporary directories of a harness process: Section 8.7.
 - The workspace itself and its repository: Section 5.
 
@@ -2290,7 +2290,7 @@ document on which the security of a user's machine, credentials and work depends
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](../tui.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](../desktop.md).
-- **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](../python.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](../sdk/flows.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](settings.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`environment.md`](environment.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`network.md`](network.md).

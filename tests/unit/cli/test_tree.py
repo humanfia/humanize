@@ -10,6 +10,7 @@ from unittest import mock
 import pytest
 
 import hmz.sdk
+import hmz.sdk.client
 from hmz.cli import main, tree
 from hmz.cli.tree import Arg, Call, Command, Example, Exit, Field
 
@@ -433,7 +434,7 @@ def test_this_machines_daemon_is_asked_as_the_command_line(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     local = mock.Mock()
-    monkeypatch.setattr(hmz.sdk.Client, "local", local)
+    monkeypatch.setattr(hmz.sdk.client.Client, "local", local)
 
     assert tree.reach("") is local.return_value
     assert tree.reach("local") is local.return_value
@@ -444,7 +445,7 @@ def test_another_machines_daemon_is_asked_by_the_name_it_is_kept_under(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     named = mock.Mock()
-    monkeypatch.setattr(hmz.sdk.Client, "named", named)
+    monkeypatch.setattr(hmz.sdk.client.Client, "named", named)
 
     assert tree.reach("gpu") is named.return_value
     named.assert_called_once_with("gpu", kind="cli")
@@ -454,7 +455,7 @@ def test_a_name_no_daemon_is_kept_under_is_refused(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(
-        hmz.sdk.Client, "named", mock.Mock(side_effect=LookupError("none"))
+        hmz.sdk.client.Client, "named", mock.Mock(side_effect=LookupError("none"))
     )
 
     with pytest.raises(
@@ -473,7 +474,9 @@ def test_a_daemon_kept_that_cannot_be_reached_ends_as_one_that_cannot(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(
-        hmz.sdk.Client, "named", mock.Mock(side_effect=ConnectionError("no route"))
+        hmz.sdk.client.Client,
+        "named",
+        mock.Mock(side_effect=ConnectionError("no route")),
     )
 
     assert main(["devices", "list", "--daemon", "gpu", "--json"]) == tree.UNREACHED

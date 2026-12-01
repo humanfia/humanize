@@ -201,7 +201,9 @@ appears in; a citation of another document of the protocol gives that document's
 | [TUI] | [`tui.md`](tui.md) | The terminal interface |
 | [WEB] | [`web.md`](web.md) | The web page and the server `hmz web` |
 | [DESKTOP] | [`desktop.md`](desktop.md) | The desktop application for macOS and Windows |
-| [PYTHON] | [`python.md`](python.md) | The flow API `hmz.flows` and the software development kit `hmz.sdk` |
+| [FLOWS] | [`sdk/flows.md`](sdk/flows.md) | The behaviour of the flow API `hmz.flows` |
+| [SDK] | [`sdk/sdk.md`](sdk/sdk.md) | The behaviour of the software development kit `hmz.sdk` |
+| [STUBS] | [`sdk/hmz/**/*.pyi`](sdk/hmz/) | Every public signature of `hmz.flows` and `hmz.sdk` |
 | [SETTINGS] | [`runtime/settings.md`](runtime/settings.md) | The settings file `settings.toml` and its JSON Schema |
 | [ENVIRONMENT] | [`runtime/environment.md`](runtime/environment.md) | Every environment variable hmz reads and sets |
 | [FILES] | [`runtime/files.md`](runtime/files.md) | Every file and directory hmz reads and writes |
@@ -220,6 +222,9 @@ a process it starts with its program, arguments and environment.
 between hmz's own processes, nor any other exchange between hmz's own components; those are free to
 the implementation under Section 2.2.6.
 
+**2.2.5.2** [STUBS] states every public Python name of `hmz.flows` and `hmz.sdk` and its signature;
+[FLOWS] and [SDK] state their behaviour.
+
 **2.2.6** The protocol constrains nothing that is not externally observable; an implementation is
 free in everything the protocol does not state.
 
@@ -229,8 +234,8 @@ behaviour.
 **2.2.8** The protocol never calls an epic a run; the word run appears as a name only inside a
 quoted identifier, string or message.
 
-**2.2.9** The underscore-prefixed class attributes that Section 3 of [PYTHON] lists
-(`_permission`, `_skills`, `_tools`, `_clis`, `_cpu_count`, `_memory`, `_gpu_count`,
+**2.2.9** The underscore-prefixed class attributes that [STUBS] declares on the role types of
+`hmz.flows` (`_permission`, `_skills`, `_tools`, `_clis`, `_cpu_count`, `_memory`, `_gpu_count`,
 `_gpu_memory` and `_image`) are public names of the flow API.
 
 ### 2.3. Parties and places
@@ -269,7 +274,7 @@ distribution in which it runs hmz, and not the Windows that runs the application
 
 ### 2.4. Flows and epics
 
-**2.4.1** A **flow** is a Python function, declared through the flow API (Section 3 of [PYTHON]),
+**2.4.1** A **flow** is a Python function, declared through the flow API ([FLOWS]),
 that directs agents and envs to carry out a task.
 
 **2.4.2** A **flow author** is a person who writes a flow.
@@ -338,7 +343,7 @@ terminal interface (TUI), the web interface, or the desktop application for macO
 **2.6.4** An epic started from a frontend, `hmz exec` or a program using the software development
 kit MUST run in the daemon of its machine, which hmz MUST start where none runs, and MUST keep
 running after the process of the interface that started it exits ([PROCESSES]), save an epic of a
-program's tests on fakes (Section 4.19 of [PYTHON]).
+program's tests on fakes (Section 16 of [SDK]).
 
 **2.6.5** **Ai-chan** is the agent through which the user operates hmz by talking to it, run by the
 daemon and limited to a scope and a permission (Section 14).
@@ -359,7 +364,7 @@ many epics execute at once in one workspace.
 Out of scope:
 
 - The grammar of flow references, of agent and environment specifications and of the budget flags
-  ([CLI], Section 3 of [PYTHON]).
+  ([CLI], [FLOWS]).
 - The layout and record format of an epic directory (Section 6 of [FILES]).
 - The settings file in which remembered setup is kept ([SETTINGS]).
 - Where an agent's harness and an environment are placed, and fallback between runtimes (Section 6,
@@ -381,10 +386,10 @@ and a **duration limit** (wall-clock time), together with a **graceful** flag fo
 epic ended.
 
 **3.2.4** **Resumable flow**: a flow whose declaration states that an epic of it can be picked up
-(Section 3 of [PYTHON]).
+([FLOWS]).
 
 **3.2.5** **Flow state**: the values a resumable flow writes for itself while an epic of it executes
-(Section 3 of [PYTHON]).
+([FLOWS]).
 
 **3.2.6** **Picking up**: starting a new epic of a resumable flow from the flow state an earlier
 epic of that flow left; the earlier epic is the **origin** of the new one.
@@ -413,7 +418,7 @@ Section 8 states.
 #### 3.3.1. Starting
 
 **3.3.1.1** hmz MUST start an epic only when a user or a program asks for one through `hmz exec`
-([CLI]), a frontend ([TUI], Section 3 of [WEB]) or the SDK (Section 4 of [PYTHON]).
+([CLI]), a frontend ([TUI], Section 3 of [WEB]) or the SDK ([SDK]).
 
 **3.3.1.2** hmz MUST refuse to start an epic whose flow cannot be found or loaded (Section 3.3.2).
 
@@ -425,7 +430,7 @@ Section 8 states.
 itself.
 
 **3.3.1.6** hmz MUST refuse to start an epic that is given a role which hmz fills itself: an
-outworlder role or a local-environment role (Section 3 of [PYTHON]).
+outworlder role or a local-environment role ([FLOWS]).
 
 **3.3.1.7** hmz MUST refuse to start an epic that is given an **agent** whose **harness** differs
 from the harness its role names, or whose harness does not serve the capabilities its role declares.
@@ -464,14 +469,14 @@ picks up, its origin (Section 6 of [FILES]).
 every local-environment role left out, and the epic's outworlder for every outworlder role left out.
 
 **3.3.1.18** An epic started by `hmz exec` MUST have an outworlder that is away, so that every
-question its flow asks a person is answered as Section 3 of [PYTHON] defines for an away outworlder.
+question its flow asks a person is answered as [FLOWS] defines for an away outworlder.
 
 **3.3.1.19** Starting an epic through `hmz exec` or the SDK MUST NOT change the remembered setup of
 any workspace.
 
 #### 3.3.2. Loading the flow
 
-**3.3.2.1** hmz MUST resolve the flow reference of an epic as Section 3 of [PYTHON] defines, before
+**3.3.2.1** hmz MUST resolve the flow reference of an epic as [FLOWS] defines, before
 the epic is created.
 
 **3.3.2.2** Where a flow reference resolves to nothing, hmz MUST state which of the following holds:
@@ -645,7 +650,7 @@ call MUST continue from the earlier call that had the same callee, task, agents,
 parameters, and MUST start afresh where there is none.
 
 **3.3.7.8** A session written into flow state MUST be carried on, in the epic that picks up, from
-its conversation as it was when it was written, subject to the conditions Section 3 of [PYTHON]
+its conversation as it was when it was written, subject to the conditions [FLOWS]
 defines; every other session MUST start fresh.
 
 **3.3.7.9** What the origin spent MUST NOT count against the budget of the epic that picks up.
@@ -736,7 +741,7 @@ Out of scope:
   machines: Section 6.
 - What an env is and how it is opened: Section 7.
 - The flow-facing API through which a flow declares roles, permissions, hooks, tools and budgets:
-  Section 3 of [PYTHON].
+  [FLOWS].
 - The `-a` command-line option and exit statuses: [CLI].
 - The `nous` and `clis` keys of `settings.toml`: Sections 7 and 8 of [SETTINGS].
 - Where an epic keeps the sessions of its agents: Section 3.
@@ -758,7 +763,7 @@ ladder (Section 4.4.3).
 
 **4.2.5** **Effort ladder**: the ordered list of efforts a harness kind accepts.
 
-**4.2.6** **Grant**: the permission a flow declares for a role, as Section 3 of [PYTHON] defines
+**4.2.6** **Grant**: the permission a flow declares for a role, as [FLOWS] defines
 it: a `preset` (`read-only`, `workspace-write` or `danger-full-access`), a `network` flag, and
 `granular` rules, each a path and an access `none`, `read` or `write`; its **rules** are the
 preset's rules followed by the granular ones, and the last rule matching a path, which a rule does
@@ -1758,7 +1763,7 @@ stand-in configured as the original agent was (grant, skills, fake tools) at tha
 account and model, and at its effort where it names one or else at the original agent's.
 
 **4.11.4.7** A balance node MUST pick by one of the following strategies, or by one a program
-added (Section 4.11 of [PYTHON]), counting the turns of this process only:
+added (Section 11 of [SDK]), counting the turns of this process only:
 
 | Strategy | Picks |
 | --- | --- |
@@ -1894,8 +1899,8 @@ are.
 budget.
 
 **4.15.1.3** Where a turn of the human agent asks for a schema, hmz MUST ask the user the whole
-schema as one question, with its context, and MUST NOT ask it a field at a time (Section 3.10.4 of
-[PYTHON]).
+schema as one question, with its context, and MUST NOT ask it a field at a time (Section 10.4
+of [FLOWS]).
 
 **4.15.1.4** A value the schema refuses MUST be refused with what is wrong with it, field by field,
 and the question MUST stay open for another answer.
@@ -2367,7 +2372,7 @@ Out of scope:
   Section 5.
 - The files hmz writes on a target machine and under the **home**: Section 9 of [FILES], Section 4
   of [FILES].
-- How a flow declares envs and opens sessions: Section 3 of [PYTHON].
+- How a flow declares envs and opens sessions: [FLOWS].
 - The `-e` command-line grammar: [CLI].
 
 ### 6.2. Terminology
@@ -2397,13 +2402,13 @@ a session whose env is on that runtime runs: `local`, `env`, or `<backend>:<name
 saved runtime of that backend.
 
 **6.2.8** **Gating hook**: a hook hung on a flow agent at the `PreToolUse` or `PermissionRequest`
-moment (Section 3 of [PYTHON]). A hook at the `AskUser` moment is not a gating hook.
+moment ([FLOWS]). A hook at the `AskUser` moment is not a gating hook.
 
 **6.2.9** **Program-running configuration**: the files and keys that Section 4.5.5.1 lists for a
 harness, found from the session directory.
 
 **6.2.10** **Keep**: writing a session into a flow's state, which copies the session's conversation
-(Section 3 of [PYTHON]).
+([FLOWS]).
 
 **6.2.11** **Carry on**: opening a session whose first turn continues a kept conversation.
 
@@ -2880,7 +2885,7 @@ Out of scope:
   6.
 - The settings keys under which runtimes are saved, and their types: Section 4 of [SETTINGS].
 - The `-e` command-line grammar and its parse errors: [CLI].
-- The env protocol and mixins a flow writes against: Section 3 of [PYTHON].
+- The env protocol and mixins a flow writes against: [FLOWS].
 - The files hmz writes under the **home** and on a target machine: Section 4 of [FILES], Section 9
   of [FILES].
 - How the page and the terminal interface draw an env: Section 3.17 of [WEB] and Section 7.20 of
@@ -2903,7 +2908,7 @@ machine submits to, with its defaults, for `slurm`. A label naming a default pro
 **7.2.4** **Workdir**: the directory, as the env machine names it, that an env works in.
 
 **7.2.5** **Declared resources**: the CPU count, memory, GPU count, GPU memory and image that an env
-role declares through its mixins (Section 3 of [PYTHON]).
+role declares through its mixins ([FLOWS]).
 
 **7.2.6** **Brought-up env**: an env of kind `docker`, `swarm`, `apple-container` or `slurm`, for
 which hmz starts a container, a service or a job of its own.
@@ -2911,7 +2916,7 @@ which hmz starts a container, a service or a job of its own.
 **7.2.7** **Allocation**: the share of a runtime's resources that a brought-up env holds.
 
 **7.2.8** **Derived env**: an env made from another one by a flow — a subdirectory, a temporary
-copy, a scratch directory or a worktree (Section 3 of [PYTHON]).
+copy, a scratch directory or a worktree ([FLOWS]).
 
 **7.2.9** **Owning process**: the hmz process that brought up a container, service or job.
 
@@ -3351,7 +3356,7 @@ on with nothing said (Section 8.7.4).
 **7.13.3** What the user can do in an env MUST be what the env serves (Section 7.3.2.3 and Section
 7.3.2.4), whatever its role declares: its files where it serves `FilesEnvMixin`, terminals where it
 serves `ShellEnvMixin`, its changes where it serves `GitEnvMixin` or `GitWorktreeEnvMixin`, and its
-snapshots where it serves `RewindableEnvMixin` (Section 3.11 of [PYTHON]). What the role declares
+snapshots where it serves `RewindableEnvMixin` (Section 11 of [FLOWS]). What the role declares
 MUST only choose what a frontend shows first: the first of files, terminals, changes and snapshots
 whose mixin the role declares, else files.
 
@@ -4264,7 +4269,7 @@ named after the UTC moment it was gathered, so that gathering twice keeps both (
 [FILES]).
 
 **10.5.1.6** hmz MAY gather a Chrome trace of sessions named by identifier, whole or as a prefix,
-without an epic (Section 4 of [PYTHON]); naming no session MUST NOT be read as naming every session.
+without an epic ([SDK]); naming no session MUST NOT be read as naming every session.
 
 **10.5.1.7** hmz MUST accept a start and an end bounding a trace in any natural-language wording of
 a time, MUST default them to the earliest and latest record, and MUST cut every session, program and
@@ -4780,7 +4785,7 @@ at once.
 where the effective answer is yes.
 
 **12.3.3.2** Any other hmz process, an SDK program included, MUST start reporting no earlier than
-the first report it makes or the moment the program asks for reporting (Section 4 of [PYTHON]), and
+the first report it makes or the moment the program asks for reporting ([SDK]), and
 only where the effective answer is yes.
 
 **12.3.3.3** A reporter that cannot start, information that cannot be gathered, and a report that
@@ -4795,7 +4800,7 @@ error that nothing in hmz catches.
 of the same file as one already reported by that process.
 
 **12.3.4.3** Where something in the reporting process is told the events of an epic's agents
-(Section 4.5.3 of [PYTHON]), hmz MUST send a halt report once that epic has gone the halt time with
+(Section 5.3 of [SDK]), hmz MUST send a halt report once that epic has gone the halt time with
 no such event, not counting time spent waiting on the **outworlder**, and MUST send at most one halt
 report per epic.
 
@@ -5284,7 +5289,9 @@ document on which the security of a user's machine, credentials and work depends
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](tui.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](desktop.md).
-- **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
+- **[FLOWS]** "The Humanize Protocol: The Flow API", [`sdk/flows.md`](sdk/flows.md).
+- **[SDK]** "The Humanize Protocol: Software Development Kit", [`sdk/sdk.md`](sdk/sdk.md).
+- **[STUBS]** The stub files under [`sdk/hmz/`](sdk/hmz/).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`runtime/settings.md`](runtime/settings.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`runtime/environment.md`](runtime/environment.md).
 - **[FILES]** "The Humanize Protocol: Files", [`runtime/files.md`](runtime/files.md).

@@ -199,6 +199,9 @@ dev = [
     # the OpenRPC meta-schema, which is a JSON Schema; the meta-schema it refers to is
     # registered with jsonschema's own reference resolver.
     "jsonschema>=4.26",
+    # stubtest holds the runtime of `hmz.flows` and `hmz.sdk` to the stubs under protocol/sdk/,
+    # which are the protocol's statement of every public signature.
+    "mypy>=2.4.1",
     "pre-commit>=4.6.2",
     # The docs' pictures are SVG made from the real interfaces by `tests/system/docs`: the
     # page is printed by the browser to a PDF, which this reads back as vector paths. Under
