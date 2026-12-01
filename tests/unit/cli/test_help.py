@@ -182,32 +182,43 @@ def test_a_declared_command_that_reads_its_own_line_is_asked_as_one(
 @pytest.mark.parametrize(
     ("argv", "said"),
     [
-        (["help", "nope"], "hmz help: no command named nope\n"),
-        (["help", "greet", "shout"], "hmz help: no command named shout\n"),
-        (["help", "--json", "nope"], "hmz help: no command named nope\n"),
+        (["help", "nope"], "no command named nope"),
+        (["help", "greet", "shout"], "no command named shout"),
         # A word after one that reads its own line is never handed to it: it might run it.
-        (["help", "old", "deeper"], "hmz help: no command named deeper\n"),
-        (["help", "--json", "old", "deeper"], "hmz help: no command named deeper\n"),
+        (["help", "old", "deeper"], "no command named deeper"),
         (
             ["help", "completions"],
-            "hmz help: `completions` needs the name of a shell, one of bash, zsh, fish\n",
+            "`completions` needs the name of a shell, one of bash, zsh, fish",
         ),
         (
             ["help", "completions", "tcsh"],
-            "hmz help: `completions` needs the name of a shell, one of bash, zsh, fish\n",
+            "`completions` needs the name of a shell, one of bash, zsh, fish",
         ),
     ],
 )
 def test_a_command_there_is_not_is_a_line_that_cannot_be_read(
     argv: list[str], said: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with pytest.raises(SystemExit) as raised:
-        main(argv)
-
-    assert raised.value.code == tree.UNREAD
+    assert main(argv) == tree.UNREAD
     out = capsys.readouterr()
     assert out.out == ""
-    assert out.err == said + "Run `hmz help --help` for help.\n"
+    assert out.err == f"hmz help: {said}\nRun `hmz help --help` for help.\n"
+
+
+@pytest.mark.parametrize(
+    ("argv", "said"),
+    [
+        (["help", "--json", "nope"], "no command named nope"),
+        (["help", "--json", "old", "deeper"], "no command named deeper"),
+    ],
+)
+def test_under_json_a_command_there_is_not_is_the_error_document(
+    argv: list[str], said: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(argv) == tree.UNREAD
+    out = capsys.readouterr()
+    assert json.loads(out.out) == {"error": {"code": 400, "message": said}}
+    assert out.err == ""
 
 
 def test_all_is_the_top_and_every_help_in_one_stream(

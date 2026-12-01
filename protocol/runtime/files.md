@@ -346,7 +346,14 @@ following table:
 | `text` | string | yes | the submitted line |
 
 **4.6.3** The terminal interface MUST append one line to `<state>/history.jsonl` for each submitted
-prompt line, except a blank line and a line equal to the line submitted immediately before it.
+prompt line, except a line that consists only of white space and a line equal to the newest line of
+its history list.
+
+**4.6.3.1** The history list of a terminal interface MUST be, as it opens, the `text` of every line of
+`<state>/history.jsonl` whose `workdir` is the directory it runs in, oldest first, or of every line
+of the file where no line has that `workdir`; leaving out each line that consists only of white
+space and each line equal to the line before it in the list. Every line the interface then appends
+MUST be added to the end of the list.
 
 **4.6.4** `hmz` MUST NOT truncate, rewrite or remove `<state>/history.jsonl`.
 
