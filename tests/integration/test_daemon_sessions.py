@@ -148,7 +148,7 @@ def test_a_family_of_methods_is_served_beside_the_daemons_own(workspace: Path) -
 def test_a_host_is_still_reached_once_its_directory_is_removed(
     workspace: Path, tmp_path: Path
 ) -> None:
-    # Section 4.5.2 of daemon.md: a host is looked up, not a directory.
+    # A host is looked up, not a directory.
     import shutil
 
     del workspace
@@ -191,8 +191,8 @@ def test_a_code_claimed_pairs_every_session_its_device_holds_open(
         held.call("hosts.list")
     assert unpaired.value.code == Code.NOT_PAIRED
 
-    # Paired is the device's fingerprint among the paired devices (Section 4.2.7 of
-    # wire.md), so the claim of one session pairs the other one too.
+    # Paired is the device's fingerprint among the paired devices,
+    # so the claim of one session pairs the other one too.
     secured(route, me, paired.id).call("pair.claim", token=paired.token, name="afar")
     assert held.call("hosts.list") == {"held": []}
     (listed,) = local().call("devices.list")["devices"]
@@ -254,7 +254,7 @@ def test_a_device_pairs_over_tcp_and_attaches_and_is_dropped_once_revoked(
 def test_a_device_reaches_a_websocket_listener_on_an_ipv6_address(
     workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Section 3.9.2 of daemon.md: `ws://<address>:<port>`, an IPv6 address as much as any.
+    # `ws://<address>:<port>`, an IPv6 address as much as any.
     listens("ws://[::1]:0")
     daemon.start()
     near = local()
@@ -349,7 +349,7 @@ def test_a_device_reaches_the_daemon_through_a_relay(
 def test_one_relay_takes_native_joins_beside_webrtc_ones(
     workspace: Path, relay: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # One control connection for both listeners (Section 5.4.1 of wire.md): two would take
+    # One control connection for both listeners: two would take
     # the room from each other every second, each refusing the other's kind of join.
     routes = {f"relay:{relay}", f"webrtc:{relay}"}
     listens(*sorted(routes))

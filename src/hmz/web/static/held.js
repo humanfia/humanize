@@ -1,8 +1,8 @@
 // The runs held for each workspace, as subscriptions the views of the page share: per host of a
 // workspace -- its own, which runs its flows one at a time, and each chat's beside it, by its
 // slot -- the records of the run in front of it, how everything stands, and the figures the
-// daemon works out -- the same the terminal interface draws (`epic.attach` with `figures`,
-// Section 4.7 of protocol/daemon.md). A host is followed only while a view of it is open. What a
+// daemon works out -- the same the terminal interface draws (`epic.attach` with `figures`).
+// A host is followed only while a view of it is open. What a
 // view asks of a host's runs goes through `ask`, as a call to the epic on its subscription; what
 // it asks of a chat -- starting one, saying its next line, its catalogue, stopping its turn --
 // through `chatAsk`.
@@ -21,7 +21,7 @@ const WEIGHED = 32 * 1024 * 1024
 /** What a record weighs besides what it says, as the daemon weighs one. */
 const FRAME = 256
 
-/** The snapshots a host sends, each kept by its type (Section 4.9.3 of protocol/daemon.md). */
+/** The snapshots a host sends, each kept by its type. */
 const STANDING = new Set(['clients', 'claims', 'away', 'run', 'sessions', 'calls', 'waiting', 'pending', 'usage', 'board', 'envs'])
 
 /** Every host followed, by its workspace's path and its slot. */
@@ -97,8 +97,7 @@ export async function hosted(where, method, params = {}) {
  * does not, such as a terminal's output sent to this page alone -- while something follows it.
  * A terminal's output (`term`) is `fn`'s to acknowledge only where it answers `true`, as one that
  * draws it does: what nobody takes is acknowledged here, since a terminal left running is still
- * one this page views, and its host stops reading it once its output goes unacknowledged
- * (Section 4.24.4.6 of protocol/daemon.md).
+ * one this page views, and its host stops reading it once its output goes unacknowledged.
  *
  * @returns {() => void} What stops telling it.
  */
@@ -130,7 +129,7 @@ async function starts(workspace, slot, { scratch = false, ...said }) {
 
 /**
  * Asks a chat going one thing: `start`, `say`, `commands`, `set`, `stop` -- the call
- * `chat.<what>` (Section 4.25 of protocol/daemon.md), which names the chat by its workspace and
+ * `chat.<what>`, which names the chat by its workspace and
  * slot rather than by a subscription. A chat started at a workspace alone is a new chat's, on a
  * host of its own beside every epic there, which the answer names; one started with `scratch`
  * is started in a directory made for it alone; one carried on is started with `resume`, its id.
@@ -213,8 +212,8 @@ export function shownTo(where, session) {
 }
 
 function following(workspace, slot) {
-  // `caught`: whether the host has told everything it kept (`live`, Section 4.9.1.1 of
-  // protocol/daemon.md), so that what it holds is whole and no longer being told again.
+  // `caught`: whether the host has told everything it kept (`live`),
+  // so that what it holds is whole and no longer being told again.
   const state = { workspace, slot, connected: false, caught: false, gone: '', me: '', epoch: '', standing: {}, records: [], figures: null }
   const listeners = new Set()
   let weights = []

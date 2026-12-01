@@ -47,22 +47,8 @@ It is normative. It is cited by the tag [PYTHON].
   - [4.13. `Backups`](#413-backups)
   - [4.14. The daemon registry](#414-the-daemon-registry)
   - [4.15. Hosts](#415-hosts)
-  - [4.16. `Daemons`](#416-daemons)
-  - [4.17. `Daemon`](#417-daemon)
-  - [4.18. `Link`](#418-link)
   - [4.19. `fakes`](#419-fakes)
   - [4.20. Returned types](#420-returned-types)
-  - [4.21. `Client`](#421-client)
-  - [4.22. Families](#422-families)
-  - [4.23. `Client.devices`](#423-clientdevices)
-  - [4.24. `Client.chats`](#424-clientchats)
-  - [4.25. `Client.epics` and `Client.hosts`](#425-clientepics-and-clienthosts)
-  - [4.26. `Client.runs`, `Client.backups` and `Client.files`](#426-clientruns-clientbackups-and-clientfiles)
-  - [4.27. `Client.envs`](#427-clientenvs)
-  - [4.28. `Client.flows`, `Client.flowverses`, `Client.workspaces` and `Client.paths`](#428-clientflows-clientflowverses-clientworkspaces-and-clientpaths)
-  - [4.29. `Client.settings`, `Client.accounts` and `Client.nous`](#429-clientsettings-clientaccounts-and-clientnous)
-  - [4.30. `Client.runtimes` and `Client.easytier`](#430-clientruntimes-and-clienteasytier)
-  - [4.31. `Client.btw`, `Client.aichan` and `Client.notices`](#431-clientbtw-clientaichan-and-clientnotices)
 - [5. Security Considerations](#5-security-considerations)
 - [6. References](#6-references)
   - [6.1. Normative References](#61-normative-references)
@@ -185,8 +171,9 @@ epic was started in, on this machine.
 
 #### 3.3.1. Importing
 
-**3.3.1.1** `hmz.flows` MUST be importable without importing any module of hmz other than
-`hmz.flows`, its submodules and `hmz.coganchor.faking`.
+**3.3.1.1** `hmz.flows` MUST be importable without importing any module of hmz outside `hmz.flows`
+and its submodules, save the modules that define `FakeTool`, `FakeCli` and `FakeCommand` (Section
+3.3.2.2).
 
 **3.3.1.2** `hmz.flows.__all__` MUST list exactly the names in Section 3.3.2, and each MUST be
 importable from `hmz.flows`.
@@ -221,8 +208,8 @@ document constrains the wording of such a message unless the paragraph quotes th
 | Hooks | `HookKind`, `HookFn`, `HookParams`, `HookResult`, `HOOK_TYPES`, and `<Moment>HookParams`, `<Moment>HookResult` for each of the eleven moments | Section 3.9 |
 | Exceptions | `FlowException` and every class under it | Section 3.15 |
 
-**3.3.2.2** `FakeTool`, `FakeCli` and `FakeCommand` exported by `hmz.flows` MUST be the same class
-objects as those exported by `hmz.coganchor.faking`.
+**3.3.2.2** `FakeTool`, `FakeCli` and `FakeCommand` MUST be importable from `hmz.flows` alone; this
+protocol states no other import path for them.
 
 ### 3.4. Defining a flow
 
@@ -1317,7 +1304,7 @@ ask it a field at a time.
 outworlder gives by `output_schema.model_validate`, and alone decide whether it fits. An answer that
 does not fit MUST be refused to whoever gave it with one error `{"path": [...], "message": ...}` per
 error the validation reports, `path` its `loc` and `message` its `msg`, and the ask MUST stay open
-for another answer (Section 4.8.4 of [DAEMON]). What an `OUTWORLDER_RUN` hook answers MUST be as
+for another answer. What an `OUTWORLDER_RUN` hook answers MUST be as
 Section 3.9.2.8 states.
 
 **3.10.4.4** `run` MUST return the instance the fitting answer validated as.
@@ -1408,8 +1395,8 @@ asking nothing and awaiting no answer, and MUST return without waiting for anyon
 
 **3.10.6.2** `show` MUST do nothing on an outworlder made with `Outworlder.new()`.
 
-**3.10.6.3** What is shown MUST be kept in the epic's history (`shown`, Section 4.9.2.4 of
-[DAEMON]) and given to an SDK outworlder's `show` (Section 4.5.4).
+**3.10.6.3** What is shown MUST be kept in the epic's history and given to an SDK outworlder's
+`show` (Section 4.5.4).
 
 #### 3.10.7. Faces
 
@@ -2275,17 +2262,13 @@ removed.
 Section 4 governs the Python module `hmz.sdk`: every name it offers, the signature of every public
 member of each, what each member does as observed by its caller, and what each raises. The module is
 the supported way for a program that is not **hmz** to drive **hmz**: the settings of **this
-machine** (`Flows`, `Accounts`, `Runtimes` and the rest), and the client of a **daemon**, through
-which a program makes, runs and steers its **epics** as every **frontend** does (`Hmz.run`, `Run`,
-`Hmz.exec`, `Daemons`, `Daemon`, `Link`, `Client`), a flow's tests included (`fakes`). No member of
-it runs an epic in the calling process but through a daemon; what runs an epic in a host is internal
-to hmz.
+machine** (`Flows`, `Accounts`, `Runtimes`, `NousBook`, `Epics` and `Backups`), and the epics a
+program makes, runs and steers in the **daemon** (`Hmz.run`, `Run`, `Hmz.exec`), a flow's tests
+included (`fakes`). No member of it runs an epic in the calling process but through a daemon.
 
 Out of scope:
 
 - The flow API a **flow author** writes against, and the in-memory drivers of `fakes`: Section 3.
-- The sessions between a client and a daemon: [WIRE]; the methods a daemon serves: Section 4 of
-  [DAEMON].
 - The settings files and every other file on disk: Section 3 of [FILES], Section 4 of [FILES],
   Section 6 of [FILES], Section 7 of [FILES].
 - The `-a`, `-e`, `-f` and `-p` spellings and the `hmz exec` command line: [CLI].
@@ -2312,11 +2295,7 @@ offered under, a ref, or a path.
 
 **4.2.7** A place MUST be as Section 4.2.3 of [CORE] defines it.
 
-**4.2.8** The term host MUST carry the meaning Section 3.2.1 of [DAEMON] gives it.
-
-**4.2.9** **Slot**: the text naming one of a workspace's hosts, as Section 4.2.6 of [DAEMON] defines
-it: `""` for the workspace's own host, `chat:<hex>` for one chat's, `exec:<hex>` for one `hmz
-exec`'s.
+**4.2.8** The term host MUST carry the meaning Section 2.6.6 of [CORE] gives it.
 
 **4.2.10** **Epic directory**: the directory one epic is written into, as Section 6 of [FILES]
 defines it. An epic is named by its epic directory's base name.
@@ -2324,12 +2303,12 @@ defines it. An epic is named by its epic directory's base name.
 ### 4.3. The module
 
 ```python
-__all__ = ["Accounts", "Ask", "Client", "Daemon", "Daemons", "Epics", "Flows", "Flowverses", "Hmz",
-           "Link", "NousBook", "Refused", "Run", "Runtimes", "fakes"]
+__all__ = ["Accounts", "Ask", "Epics", "Flows", "Flowverses", "Hmz", "NousBook", "Refused", "Run",
+           "Runtimes", "fakes"]
 def __getattr__(name: str) -> object: ...
 ```
 
-**4.3.1** `hmz.sdk.__all__` MUST be exactly the fifteen names listed above.
+**4.3.1** `hmz.sdk.__all__` MUST be exactly the eleven names listed above.
 
 **4.3.2** Importing `hmz.sdk` MUST NOT import any other module of the `hmz` package.
 
@@ -2364,7 +2343,7 @@ class Hmz:
     nous: NousBook       # property
     epics: Epics         # property
     backups: Backups     # property
-    daemons: Registry    # property; the type of Section 4.14, not hmz.sdk.Daemons
+    daemons: Registry    # property; the type of Section 4.14
     def backends(self) -> tuple[Profile, ...]: ...
     def installed(self) -> dict[str, tuple[Model, ...]]: ...
     def installable(self) -> dict[str, tuple[Model, ...]]: ...
@@ -2372,7 +2351,6 @@ class Hmz:
     def serves(self, backend: str, role: AgentRole | None) -> bool: ...
     def ready_to_open(self, backend: str) -> bool: ...
     def reports(self) -> bool: ...
-    def carried(self, pages: Sequence[str]) -> list[tuple[str, dict[str, Any]]]: ...
     def read(self, argv: list[str]) -> Line: ...
     def runner(self, flow: str | os.PathLike[str], *,
                agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
@@ -2436,19 +2414,13 @@ MUST be answered for an agent that fills no declared role.
 as a fallback agent without the user choosing it: never for `litellm`, and for `dsh` only once its
 local account in this workspace is configured.
 
-#### 4.4.3. Reporting and settings carried to another daemon
+#### 4.4.3. Reporting
 
 **4.4.3.1** `Hmz.reports()` MUST start reporting **hmz**'s own failures where, and only where, the
 user has answered yes to reporting or `HUMANIZE_SENTRY` is `on`, and MUST return whether failures
 are being reported.
 
 **4.4.3.2** `Hmz.reports()` MUST NOT ask the user anything.
-
-**4.4.3.3** `Hmz.carried(pages)` MUST return, for each page named out of `general`, `fallback`,
-`runtimes` and `backup`, the RPC methods and their parameters that write that page's settings of
-this machine to another daemon, as Section 4.18 of [DAEMON] defines those methods.
-
-**4.4.3.4** `Hmz.carried(pages)` MUST NOT include any value that only a secret sets.
 
 #### 4.4.4. Reading a command line
 
@@ -2465,8 +2437,8 @@ raise `SystemExit(0)`.
 
 #### 4.4.5. Making an epic
 
-**4.4.5.1** `Hmz.runner(flow, ...)` MUST ask this machine's daemon to check the epic those arguments
-make, as `flows.check` does (Section 4.17.8 of [DAEMON]), starting the daemon where none runs, and
+**4.4.5.1** `Hmz.runner(flow, ...)` MUST have this machine's daemon check the epic those arguments
+make, as `hmz exec` checks one before it starts it, starting the daemon where none runs, and
 return a `Runner` holding the arguments and that check's answer, whose members are not part of this
 API.
 
@@ -2531,9 +2503,8 @@ machine's daemon where every role is given as a spec, and by a private daemon of
 program, as Section 4.19 states, where any role is given as a driver object, which only that
 program holds.
 
-**4.4.5.21** A driver object MUST be named to the private daemon that holds it as the agent spec or
-environment spec `fake:<key>`, `<key>` a text the SDK makes; this machine's daemon MUST refuse such
-a spec as naming no harness or no backend.
+**4.4.5.21** This machine's daemon MUST refuse an agent spec or environment spec `fake:<key>` as
+naming no harness or no backend.
 
 #### 4.4.6. Executing a command line
 
@@ -2543,8 +2514,7 @@ a spec as naming no harness or no backend.
 **4.4.6.2** `Hmz.exec(argv)` MUST draw nothing, MUST install no signal handler, and MUST raise
 rather than exit what `Run.run()` raises (Section 4.5.2).
 
-**4.4.6.3** `Hmz.exec(argv)` MUST raise `OSError` where the daemon cannot be reached, as
-`Client.local` does (Section 4.21.1).
+**4.4.6.3** `Hmz.exec(argv)` MUST raise `OSError` where the daemon cannot be reached or started.
 
 #### 4.4.7. Hosts
 
@@ -2573,80 +2543,79 @@ class Run:
     def close(self) -> None: ...
 ```
 
-One `Run` is one epic, held by a daemon on a new exec slot of the workspace (Section 4.2.6 of
-[DAEMON]), and followed by one epic subscription of a `Client` of the `Run`'s own.
+One `Run` is one epic, run by a daemon on a host of its own (Section 2.6.6 of [CORE]) beside every
+other epic of the workspace, as an epic `hmz exec` starts is.
 
 #### 4.5.1. Properties
 
 **4.5.1.1** Constructing a `Run` MUST NOT start the epic.
 
 **4.5.1.2** `Run.flow` MUST be the flow as it was named; `Run.ref` MUST be its canonical ref, as the
-daemon's check answered it.
+check of Section 4.4.5.1 answered it.
 
-**4.5.1.3** `Run.declaration` MUST be what the flow declares (Section 4.20.3), as the daemon's check
-answered it.
+**4.5.1.3** `Run.declaration` MUST be what the flow declares (Section 4.20.3), as the check of
+Section 4.4.5.1 answered it.
 
 **4.5.1.4** `Run.budget` MUST be the `Budget` the epic is held to; `Run.usage` MUST be what it has
-spent so far, as the latest `usage` snapshot of its subscription says.
+spent so far.
 
 **4.5.1.5** `Run.backup` MUST be the names of the backup targets the epic goes to.
 
-**4.5.1.6** `Run.agents` MUST be an `Opened` (Section 4.20.7) for each **session** still open,
-oldest first, as the `opened` records and the `sessions` snapshot say.
+**4.5.1.6** `Run.agents` MUST be an `Opened` (Section 4.20.7) for each **session** of the epic still
+open, oldest first.
 
 **4.5.1.7** `Run.names` MUST map each agent role to the name of the agent filling it, as the
-`started` record says, or as the daemon's check answered before it.
+epic started it, or as the check of Section 4.4.5.1 answered before it started.
 
-**4.5.1.8** `Run.epic` MUST be the epic directory once the `run` snapshot names it, and `None`
-before.
+**4.5.1.8** `Run.epic` MUST be the epic directory once the epic has one, and `None` before.
 
-**4.5.1.9** `Run.running` MUST be `True` from `start()` until the `ended` record has come.
+**4.5.1.9** `Run.running` MUST be `True` from `start()` until the epic has ended.
 
-**4.5.1.10** Once the `ended` record has come, `Run.raised` and `Run.result` MUST be as Section
+**4.5.1.10** Once the epic has ended, `Run.raised` and `Run.result` MUST be as Section
 4.5.2.2 states, and `None` until then.
 
 #### 4.5.2. Driving
 
-**4.5.2.1** `Run.run()` MUST do `start()`, then wait for the `ended` record, and return what
+**4.5.2.1** `Run.run()` MUST do `start()`, then wait for the epic to end, and return what
 `Run.result` holds or raise what `Run.raised` holds; it MUST NOT need an event loop of the caller's
 and MUST NOT block one the calling thread runs, waiting on a thread of its own there.
 
-**4.5.2.2** Once the `ended` record has come, `Run.result` MUST be its `result` (Section 4.9.2.9 of
-[DAEMON]) and `Run.raised` `None` for `done`; `Run.raised` MUST be `asyncio.CancelledError` for
-`stopped`, `BudgetExceeded` with the limit reached for `budget`, `Refused` with its `why` for
-`refused`, and `RuntimeError` with its `why` for `failed` and `crashed`.
+**4.5.2.2** Once the epic has ended, `Run.result` MUST be what the flow returned, as JSON, every
+value that is not JSON-native as its text, and `Run.raised` `None`, for `done`; `Run.raised` MUST be
+`asyncio.CancelledError` for `stopped`, `BudgetExceeded` with the limit reached for `budget`,
+`Refused` with its `why` for `refused`, and `RuntimeError` with its `why` for `failed` and
+`crashed`.
 
-**4.5.2.3** `Run.start()` MUST attach to a new exec slot of the workspace (`epic.attach` with `slot`
-`exec:`), set roles away as Section 4.4.5.12 states, call `epic.start` with every field of the
-`Runner`, and return once it is answered; it MUST raise `Refused` where `epic.start` is refused,
-and `RuntimeError` on a second call.
+**4.5.2.3** `Run.start()` MUST set roles away as Section 4.4.5.12 states, start the epic with every
+field of the `Runner` on a new host of the workspace, and return once the epic has started or been
+refused; it MUST raise `Refused` where the epic is refused, and `RuntimeError` on a second call.
 
-**4.5.2.4** `Run.wait(timeout)` MUST block until the `ended` record has come or `timeout` seconds
-pass, and return whether it came.
+**4.5.2.4** `Run.wait(timeout)` MUST block until the epic has ended or `timeout` seconds pass, and
+return whether it ended.
 
-**4.5.2.5** `Run.stop()` MUST be callable from any thread, MUST call `epic.stop`, and MUST return
-without waiting for the flow to unwind.
+**4.5.2.5** `Run.stop()` MUST be callable from any thread, MUST stop the epic (Section 3.3.5 of
+[CORE]), and MUST return without waiting for the flow to unwind.
 
-**4.5.2.6** `Run.close()` MUST do what `stop()` does, then call `epic.force` where the epic is
-stopping, and MUST then close its `Client` without waiting.
+**4.5.2.6** `Run.close()` MUST do what `stop()` does, then force the epic where it is stopping, and
+MUST then let go of the epic without waiting.
 
-**4.5.2.7** A `Run` whose session to the daemon ends before the `ended` record MUST attach again as
-Section 3.6 of [WIRE] states; where it cannot, `Run.raised` MUST be `RuntimeError` with `the daemon
-went away`.
+**4.5.2.7** A `Run` that loses the daemon before the epic has ended MUST reach it again; where it
+cannot, `Run.raised` MUST be `RuntimeError` with `the daemon went away`.
 
 #### 4.5.3. Observing
 
-**4.5.3.1** `Run.watch(listener)` MUST call `listener(agent, key, event)` once for every `event`
-record of the epic, in order, `agent` the agent's name, `key` its session's key or `None`, and
-`event` the record; the call MAY come from any thread.
+**4.5.3.1** `Run.watch(listener)` MUST call `listener(agent, key, event)` once for every event an
+agent of the epic reports, in order, `agent` the agent's name, `key` its session's key or `None`,
+and `event` the record; the call MAY come from any thread.
 
-**4.5.3.2** `Run.opened(callback)` MUST call `callback(role, opened)` for every `opened` record, in
-order, before the `Run` delivers any event of that session.
+**4.5.3.2** `Run.opened(callback)` MUST call `callback(role, opened)` for every session the epic
+opens, in order, before the `Run` delivers any event of that session.
 
-**4.5.3.3** `Run.noticed(callback)` MUST call `callback(text)` with every `notice` record of the
-epic, as Section 3 of [CORE] defines notices.
+**4.5.3.3** `Run.noticed(callback)` MUST call `callback(text)` with the text of every notice of the
+epic, as Section 10.4.2 of [CORE] defines notices.
 
-**4.5.3.4** `Run.unreadable()` MUST return what the daemon's check answered as `unreadable`: in
+**4.5.3.4** `Run.unreadable()` MUST return what the check of Section 4.4.5.1 answered as
+unreadable: in
 words, every limit of the budget that nothing the epic drives can enforce, or `""` where there is
 none.
 
@@ -2677,28 +2646,28 @@ JSON form (Section 3.10.5.2); `face`, the hash of its face, `""` for none; `sess
 outworlder session it is of, `<role>/<n>`; and `errors`, the errors of the answer last refused,
 each `{"path": [...], "message": ...}`, `()` for none.
 
-**4.5.4.2** A `Run` given an outworlder MUST claim every `Outworlder` role of the flow for its
-frontend (`epic.claim`), MUST set away (`epic.afk`) each role the outworlder's `away_for` says is
-away, and MUST answer every question of those roles (`asked`) by calling the outworlder's `run` with
-an `Ask` of the question's `text`, `schema`, `context`, `face` hash and `session`, and the role.
+**4.5.4.2** A `Run` given an outworlder MUST claim every `Outworlder` role of the flow, MUST set
+away each role the outworlder's `away_for` says is away, and MUST answer every question of those
+roles by calling the outworlder's `run` with an `Ask` of the question's `text`, `schema`, `context`,
+`face` hash and `session`, and the role.
 
-**4.5.4.3** A `Run` MUST answer with `epic.answer`: `text` where `run` returned text; `value`, the
+**4.5.4.3** A `Run` MUST answer with the text `run` returned where it returned text; with the
 mapping, or the model as its JSON, where it returned a mapping or a model to a question with a
-schema; and, to a question without one, the JSON of that mapping or model as `text`.
+schema; and, to a question without one, with the JSON of that mapping or model as text.
 
-**4.5.4.4** Where `epic.answer` is refused 400 with `errors` in its `data` (Section 4.8.4 of
-[DAEMON]), the `Run` MUST call `run` again with the same `Ask` carrying those `errors`, at most
+**4.5.4.4** Where an answer does not fit the question's schema (Section 3.10.4.3), the `Run` MUST
+call `run` again with the same `Ask` carrying those `errors`, at most
 twice more for one question, three tries in all; where the last answer is refused too, it MUST
 answer the question with nothing (Section 4.5.4.5). An answer refused otherwise MUST be left
 unanswered by the `Run`.
 
 **4.5.4.5** A question the outworlder raises on, or answers with `""`, MUST be answered with
-nothing, as an away role's is: the `Run` MUST set the role away (`epic.afk`), and set it back where
+nothing, as an away role's is: the `Run` MUST set the role away, and set it back where
 the outworlder's `away_for` then says the role is not away.
 
 **4.5.4.6** A `Run` MUST call the outworlder's `show` with the `context`, `session` and `role` of
-every `shown` record of those roles, where the outworlder has a `show`, and MUST otherwise ignore
-the record.
+everything the flow shows those roles (Section 3.10.6), where the outworlder has a `show`, and MUST
+otherwise ignore it.
 
 **4.5.4.7** `hmz.sdk.Ask` MUST be the class the `Run` builds its asks of.
 
@@ -2719,13 +2688,16 @@ class Refused(ValueError):
 it ran.
 
 **4.6.2** `str()` of a `Refused` MUST be the one sentence that says why, identical to what `hmz
-exec` prints after `hmz exec: error: ` and to what a host answers every frontend.
+exec` prints after `hmz exec: error: `.
 
 **4.6.3** Where an underlying exception caused the refusal, it MUST be the `__cause__` of the
 `Refused`.
 
-**4.6.4** `Refused.code` MUST be the error code of Section 6.6 of [WIRE] a daemon refused with,
-`409` for a host's refusal, and `0` for a refusal made in the calling process; `Refused.data` MUST
+**4.6.4** `Refused.code` MUST be `400` for a value refused, `403` for a request out of reach, `404`
+where what is named does not exist, `409` for a refusal in the state things are in, a host's
+refusal included, `413` for more than a request may carry, `502` where a program or service hmz
+asked did not answer, `503` where what is needed cannot be reached now, and `0` for a refusal made
+in the calling process; `Refused.data` MUST
 be the error's `data`, or `{}`.
 
 ### 4.7. `Flows`
@@ -3073,8 +3045,9 @@ effort)` MUST return the concrete nous `<backend>[@<provider>]/<model>[:<effort>
 
 **4.11.7** `NousBook.graph(said)` MUST read a nous graph written as Section 3.6.1.8 of [FILES]
 states, or with `nodes` a list of nodes each holding its `id` and with `among` a list of nous or of
-`{nous, weight}`, and MUST raise `TypeError` for any other shape; `NousBook.shown(graph)` MUST return
-a graph as `nous.list` of Section 4.18.3 of [DAEMON] carries it, or `None` for `None`.
+`{nous, weight}`, and MUST raise `TypeError` for any other shape; `NousBook.shown(graph)` MUST
+return a graph as `{start, nodes}`, each node `id`, `use`, `balance`, `among` (each `nous` and
+`weight`), `spread` and `on`, or `None` for `None`.
 
 **4.11.8** `NousBook.put(nous)`, `NousBook.write(...)`, `NousBook.retrying(...)` and
 `NousBook.then(said, to)` MUST write the nous and return it as written, and MUST raise `ValueError`
@@ -3231,12 +3204,10 @@ directory returned.
 
 ### 4.14. The daemon registry
 
-`Hmz.daemons` returns the registry of the daemons of other machines; its class is a returned type,
-distinct from `hmz.sdk.Daemons` (Section 4.16).
+`Hmz.daemons` returns the registry of the daemons of other machines; its class is a returned type.
 
 ```python
 class Registry:  # the class's own name is Daemons
-    CARRIED: ClassVar[tuple[str, ...]]  # ("general", "fallback", "runtimes", "backup")
     def all(self) -> list[dict[str, Any]]: ...
     def find(self, name: str) -> dict[str, Any] | None: ...
     def write(self, name: str, fields: dict[str, Any], *, replace: bool = False
@@ -3244,18 +3215,6 @@ class Registry:  # the class's own name is Daemons
     def remove(self, name: str) -> None: ...
     def offered(self) -> dict[str, dict[str, Any]]: ...
     def imported(self, wanted: Sequence[str]) -> list[str]: ...
-    def remotes(self, version: str | None = None, *, install: bool | None = False,
-                kind: Kind = "sdk") -> Remotes: ...
-class Remotes:
-    def state(self, name: str) -> dict[str, str]: ...
-    def connect(self, name: str) -> dict[str, str]: ...
-    def answer(self, name: str, install: bool) -> dict[str, str]: ...
-    def client[Made: Client](self, name: str, made: type[Made] = Client) -> Made: ...
-    def pair(self, name: str, code: str, *, device: str | None = None) -> dict[str, Any]: ...
-    def close(self) -> None: ...
-class Unreached(RuntimeError):
-    seen: dict[str, str]
-    status: int
 ```
 
 **4.14.1** The registry MUST read and write the `daemons` list of Section 3.4.6 of [FILES]; `local`
@@ -3279,226 +3238,11 @@ daemon for each `Host` entry named, skipping those already written, and return t
 `LookupError` for a host the config does not name, and `OSError` where the config cannot be read or
 the file written.
 
-**4.14.6** `Registry.remotes(version, install=...)` MUST return a `Remotes` that reaches each daemon
-as it is first asked for, as Section 3.8.2 of [DAEMON] states, installing `hmz` at `version` over a
-`stdio:ssh` route, or at the calling process's version where `version` is `None`. Where no `hmz` is
-on the machine of that route (Section 3.8.3.7 of [DAEMON]), `install` `False` MUST install nothing,
-as a client with no user to ask does (Section 3.8.3.10 of [DAEMON]); `True` MUST install unasked;
-and `None` MUST have the daemon `asking` until `Remotes.answer` answers it. Every session that
-`Remotes` opens MUST say `session.hello` with `kind`, which is `sdk`, `cli` or `tui` (Section 6.5 of
-[WIRE]) and `sdk` where it is not given.
-
-**4.14.7** `Remotes.state(name)` MUST return `{state, detail, version}`, `state` being one of
-`idle`, `connecting`, `asking`, `installing`, `up` and `failed`; `local` MUST be `up` at the calling
-process's version.
-
-**4.14.8** `Remotes.connect(name)` MUST start reaching the daemon, or reach it again at once where
-it failed, and return its state; it MUST raise `LookupError` for an unknown name and `Unreached`
-where the `Remotes` is closing.
-
-**4.14.9** `Remotes.client(name)` MUST return the `Client` (Section 4.21) of the session to that
-daemon, reaching it first where needed, and MUST pin the id it answers where the entry's `id` is
-`""` (Section 3.8.2.7 of [DAEMON]); it MUST raise `Unreached` where the daemon cannot be reached,
-with `Unreached.seen` its state, and `LookupError` for an unknown name. `Remotes.client(name, made)`
-MUST return that client as an instance of `made`, a subclass of `Client`, so that a caller whose
-clients do more -- `hmz.sdk.Client`, which has the families of Section 4.22 -- holds the one session
-as its own class and reaches into nothing of this one's.
-
-**4.14.10** `Remotes.pair(name, code, device=...)` MUST claim the pairing code over its routes as
-Section 4.5.7 of [WIRE] states, under the device name `device`, this machine's host name where it is
-`None`, MUST then write the daemon under `name` with the code's id and routes, and MUST return it as
-written; it MUST raise `ValueError` for a code that is not one and `Unreached` where the claim is
-refused or no route opens, with `Unreached.status` the error code of the refusal, or `503`.
-
-**4.14.11** `Remotes.close()` MUST close every session and stop every process started to reach a
-daemon.
-
-**4.14.12** `Remotes.answer(name, install)` MUST answer a daemon that is `asking`, `install` `True`
-the yes and `False` the no of Section 3.8.3.8 of [DAEMON], and MUST return its state; it MUST do
-nothing to a daemon that is not `asking`. `Remotes.client` MUST NOT wait for that answer: of a
-daemon that is `asking` it MUST raise `Unreached` at once, with `Unreached.seen` its state.
-
 ### 4.15. Hosts
 
-**4.15.1** `hmz.sdk` MUST NOT offer the host of Section 3.2.1 of [DAEMON], nor anything else that
-runs an epic in the calling process: what runs an epic in a host is internal to hmz. A program
-reaches a host only as a frontend of it, through a daemon (`Daemon.link`, `Run` or `Client`).
-
-### 4.16. `Daemons`
-
-```python
-class Daemons:
-    def here(self, workspace: str | os.PathLike[str] | None = None) -> Daemon | None: ...
-    def all(self) -> list[Daemon]: ...
-    def host(self, workspace: str | os.PathLike[str] | None = None) -> Daemon: ...
-```
-
-**4.16.1** Every `workspace` argument MUST mean the directory named, with every link followed, or
-the current directory where it is `None`.
-
-**4.16.2** `Daemons.here(workspace)` MUST return the `Daemon` of the workspace's own host, as
-Section 4.4 of [DAEMON] finds it, or `None` where the daemon holds no live host of it.
-
-**4.16.3** Where this machine's daemon speaks another protocol version, `Daemons.here` MUST return a
-`Daemon` describing that daemon, its `protocol` the version it wrote or `""`.
-
-**4.16.4** `Daemons.all()` MUST return a `Daemon` for every live host of every workspace and slot
-the daemon holds, oldest first; `[]` where no daemon answers; and only the daemon itself where it
-speaks another protocol version.
-
-**4.16.5** `Daemons.host(workspace)` MUST return the `Daemon` of the workspace's own host, starting
-this machine's daemon where it is absent and asking it for that host (`hosts.open`, Section 4.6.2.3
-of [DAEMON]), and waiting at most 10 seconds for each to come up.
-
-**4.16.6** `Daemons.host` MUST raise `OSError` where this machine's daemon speaks another protocol
-version, with the message of Section 4.17.9 prefixed by `[Errno <EADDRINUSE>] `, and where no host
-could be started.
-
-**4.16.7** `Daemons` MUST reach this machine's daemon over `unix:` (Section 3.4.1 of [WIRE]).
-
-### 4.17. `Daemon`
-
-```python
-@dataclass(frozen=True, slots=True)
-class Daemon:
-    at: Path
-    workspace: str
-    pid: int
-    started: str
-    protocol: str = ""
-    slot: str = ""
-    alive: bool  # property
-    def link(self, name: str = "", kind: str = "sdk", *, replay: bool = True) -> Link: ...
-    def status(self) -> dict[str, Any]: ...
-    def detach(self) -> int: ...
-    def stop(self, *, seconds: float = 20.0) -> bool: ...
-    def kill(self, *, seconds: float = 20.0) -> bool: ...
-    def asked(self, said: dict[str, Any]) -> dict[str, Any]: ...
-```
-
-**4.17.1** `Daemon.at` MUST be this machine's daemon directory (Section 4.3 of [DAEMON]);
-`Daemon.workspace` the workspace path, with every link followed; `Daemon.pid` the host's process;
-`Daemon.started` when that process started, in UTC as `%Y-%m-%dT%H:%M:%SZ`; `Daemon.protocol` the
-protocol version of Section 4.12 of [DAEMON] the daemon speaks, `""` for one that wrote none; and
-`Daemon.slot` the host's slot.
-
-**4.17.2** `Daemon.alive` MUST be whether a process of `pid` exists, counting a process the caller
-cannot signal as existing.
-
-**4.17.3** `Daemon.link(name, kind, replay=...)` MUST open a session to the daemon, say
-`session.hello` with `name` and `kind`, call `epic.attach` with the workspace, the slot and
-`replay`, and return the attached `Link`.
-
-**4.17.4** `Daemon.link` MUST raise `OSError` where nothing accepts the session, or `session.hello`
-or `epic.attach` is refused or not answered within 10 seconds.
-
-**4.17.5** `Daemon.status()` MUST return the daemon's answer to `hosts.status`; where it does not
-answer, it MUST return `pid`, `workspace`, `slot` (where not `""`), `started`, `kind` `host` and
-`protocol` from the `Daemon` itself, with `attached` `0`, `flows` `[]` and `calls` `[]`.
-
-**4.17.6** `Daemon.detach()` MUST call `hosts.detach` and return how many frontends were let go, or
-`0` where it was not answered.
-
-**4.17.7** `Daemon.stop(seconds=...)` MUST call `hosts.stop` and wait at most `seconds` for the host
-process to exit, returning whether it exited; where the call is refused, it MUST return whether the
-process no longer exists.
-
-**4.17.8** `Daemon.kill(seconds=...)` MUST send `SIGTERM` to the host process, then `SIGKILL` where
-it has not exited after `seconds`, MUST leave the daemon and every other host running, and MUST
-return whether the process exited.
-
-**4.17.9** For a `Daemon` of another protocol version, the text describing it MUST be `the runs in
-<workspace> are held by an older Humanize (pid <pid>); stop it with that version`, with `on this
-machine` in place of `in <workspace>` where `workspace` is `""`.
-
-**4.17.10** `Daemon.asked(said)` MUST call `hosts.<do>` (Section 4.6 of [DAEMON]), `said["do"]`
-naming it, with `workspace` and, where not `""`, `slot` added, and return the result, or `{}` where
-none came within 5 seconds or the call was refused.
-
-### 4.18. `Link`
-
-```python
-class Link:
-    client: str
-    def told(self, message: dict[str, Any]) -> None: ...
-    def heard(self, listener: Callable[[dict[str, Any]], None]) -> None: ...
-    def __iter__(self) -> Iterator[dict[str, Any]]: ...
-    def asked(self, said: Mapping[str, Any], *, seconds: float | None = None) -> dict[str, Any]: ...
-    def start(self, flow: str | os.PathLike[str], task: str, *,
-              agents: Mapping[str, Any] | None = None, envs: Mapping[str, Any] | None = None,
-              params: Any = None, budget: Any = None, profile_flow: bool = False,
-              profile_environment: bool = False, resume: bool | str | os.PathLike[str] = False,
-              backup: Iterable[str] | None = None) -> dict[str, Any]: ...
-    def say(self, text: str, *, to: str = "") -> dict[str, Any]: ...
-    def answer(self, question: str, text: str) -> dict[str, Any]: ...
-    def stop(self) -> dict[str, Any]: ...
-    def force(self) -> dict[str, Any]: ...
-    def afk(self, *, on: bool, role: str = "") -> dict[str, Any]: ...
-    def claim(self, role: str, *, take: bool = False) -> dict[str, Any]: ...
-    def release(self, role: str) -> dict[str, Any]: ...
-    def board(self, key: str, value: str) -> dict[str, Any]: ...
-    def aside(self, **said: Any) -> dict[str, Any]: ...
-    def close(self) -> None: ...
-    def __enter__(self) -> Self: ...
-    def __exit__(self, kind, why, traceback) -> None: ...
-```
-
-#### 4.18.1. Delivery
-
-**4.18.1.1** A `Link` MUST be one frontend of one host, reached through a daemon: one epic
-subscription of one session.
-
-**4.18.1.2** `Link.client` MUST be the client id the host gave the frontend.
-
-**4.18.1.3** `Link.told(message)` MUST queue one message for delivery; it is called by the transport
-and is not for the caller.
-
-**4.18.1.4** Iterating a `Link` MUST yield every message, in the order the host sent them, ending
-after a `gone` message or after `close()`; iterating while a listener is set MUST raise
-`RuntimeError`.
-
-**4.18.1.5** `Link.heard(listener)` MUST deliver every message, those already queued first, to
-`listener`, in order, on a thread of the link's own; an exception raised by `listener` MUST be
-suppressed; a second call MUST raise `RuntimeError`.
-
-#### 4.18.2. Requests
-
-**4.18.2.1** `Link.asked(said, seconds=...)` MUST make one call to an epic of Section 4.8 of
-[DAEMON], `said["do"]` naming it by what follows `epic.` and its other fields its parameters, and
-return its result.
-
-**4.18.2.2** `Link.asked` MUST raise `Refused` with the host's `why` where it refuses, and
-`TimeoutError` with the message `no answer to '<do>' in <seconds>s` where no answer came within
-`seconds`.
-
-**4.18.2.3** `Link.start(...)` MUST call `epic.start` with every argument, `agents` and
-`envs` as mappings of role to agent spec and environment spec, `params` and `budget` as JSON values
-of the mapping or model given, and `resume` as a boolean or the text of the path.
-
-**4.18.2.4** `Link.say`, `Link.answer`, `Link.stop`, `Link.force`, `Link.afk`, `Link.claim`,
-`Link.release`, `Link.board` and `Link.aside` MUST each call `epic.<name>` with its arguments as
-that call's parameters, writes with an `idem` of their own.
-
-**4.18.2.5** Once the host has let the frontend go, every request MUST raise `Refused` with the
-reason the `gone` message gave.
-
-#### 4.18.3. Closing
-
-**4.18.3.1** `Link.close()` MUST let go of the host and MUST NOT stop any epic; a second call MUST
-do nothing.
-
-**4.18.3.2** Leaving a `with` block over a `Link` MUST call `close()`, however the block ended.
-
-#### 4.18.4. Transport differences
-
-**4.18.4.1** A `Link` MUST honour `seconds` whichever daemon it is through, a private one
-(Section 4.19.2) included.
-
-**4.18.4.2** A `Link` through the daemon MUST answer a send failure with `Refused` carrying `the
-host could not be reached: <error>`.
-
-**4.18.4.3** A `Link` through the daemon MUST deliver a `gone` message with `why` `the host went
-away` where its session ends, fails or carries a frame of no valid length without a `gone` message.
+**4.15.1** `hmz.sdk` MUST NOT offer the host of Section 2.6.6 of [CORE], nor anything else that
+runs an epic in the calling process, save the private daemon of Section 4.19. A program reaches an
+epic only through `Hmz.run`, `Run` and `Hmz.exec`.
 
 ### 4.19. `fakes`
 
@@ -3507,12 +3251,11 @@ away` where its session ends, fails or carries a frame of no valid length withou
 and behaviour Section 3 states.
 
 **4.19.2** A **private daemon** is a daemon that the SDK starts for one program, in the calling
-process, holding the driver objects that program gave, and that no other client reaches.
+process, holding the driver objects that program gave, and that no other program reaches.
 
 **4.19.3** `run_fake(...)` and `Hmz.run` given any driver object (Section 4.4.5.20) MUST start a
-private daemon, MUST run the epic through it over a session of [WIRE] on a connected socket pair, as
-every other epic is run through a daemon, and MUST give the private daemon every driver object as
-the role it fills, named `fake:<key>` (Section 4.4.5.21); `run_fake` MUST fill every role nobody
+private daemon, MUST run the epic through it, and MUST give the private daemon every driver object
+as the role it fills; `run_fake` MUST fill every role nobody
 gave with a fake as it states.
 
 **4.19.4** A private daemon MUST run its hosts in the calling process, since its drivers are objects
@@ -3524,19 +3267,18 @@ symbolic link to the user's flows (Section 4.9 of [FILES]) where they are, excep
 that private daemons running at the same time in one process, which name one home and one machine
 directory, MAY share them, removed once the last of them is torn
 down; it MUST NOT read, write, start, stop or reach the daemon of this machine, its socket, its
-daemon directory or its home's epics, and MUST NOT listen beyond its socket pair. It MUST NOT
+daemon directory or its home's epics, and MUST NOT listen on any socket. It MUST NOT
 change the variables `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` of
 the process, which the harnesses it starts read as their own.
 
-**4.19.6** A private daemon MUST be torn down -- every host closed as Section 4.13.6 of [DAEMON]
-states, its session closed, its temporary home and machine directory removed where no other private
-daemon shares them (Section 4.19.5) -- when `run_fake`
+**4.19.6** A private daemon MUST be torn down -- every host closed, its temporary home and machine
+directory removed where no other private daemon shares them (Section 4.19.5) -- when `run_fake`
 returns or raises, and when the `Run` of `Hmz.run` is closed or its epic has ended and its result
 been read.
 
 **4.19.7** `run_fake` MUST return the object the flow returned, and raise what the flow raised,
-which the private daemon, being in the calling process, hands back as the object beside the `ended`
-record it sends; `Hmz.run` with fakes MUST answer `Run.result` and `Run.raised` likewise.
+which the private daemon, being in the calling process, hands back as the object; `Hmz.run` with
+fakes MUST answer `Run.result` and `Run.raised` likewise.
 
 **4.19.8** An epic run on a private daemon MUST be written in its temporary home as any other epic
 is in a home, and MUST go with it.
@@ -3645,1177 +3387,8 @@ None`, `gpu_memory: int`, `runtimes: tuple[str, ...]`, `version: str`, `short: t
 #### 4.20.7. Sessions of a `Run`
 
 **4.20.7.1** `Opened` MUST be a frozen dataclass with the fields `key` (`<agent>/<n>`), `role`,
-`agent`, `cli`, `model`, `person`, `env` and `harness`, each as the `opened` record of Section
-4.9.2.4 of [DAEMON] says it.
-
-### 4.21. `Client`
-
-```python
-class Client:
-    daemon_id: str; version: str; protocol: str; capabilities: tuple[str, ...]
-    device: str                                                          # properties
-    @classmethod
-    def local(cls, *, name: str = "", kind: str = "sdk") -> Client: ...
-    def call(self, method: str, params: Mapping[str, Any] | None = None, *,
-             idem: str | None = None, seconds: float | None = None) -> Any: ...
-    def heard(self, listener: Callable[[str, dict[str, Any]], None]) -> None: ...
-    def close(self) -> None: ...
-    def __enter__(self) -> Self: ...
-    def __exit__(self, kind, why, traceback) -> None: ...
-    # and each family of Section 4.22, as an attribute
-```
-
-One `Client` is one session of [WIRE] with one daemon.
-
-**4.21.1** `Client.local(name, kind)` MUST open a session to this machine's daemon over `unix:`,
-starting the daemon where none runs, MUST say `session.hello` with `name` and `kind`, and MUST
-return the `Client`; it MUST raise `OSError` where the daemon cannot be reached, and where it speaks
-another protocol, with the message of Section 3.7.5 of [DAEMON].
-
-**4.21.2** `Client.daemon_id`, `version`, `protocol`, `capabilities` and `device` MUST be what
-`session.hello` answered (Section 6.5.4 of [WIRE]).
-
-**4.21.3** `Client.call(method, params, idem=..., seconds=...)` MUST make one call of [OPENRPC],
-with `idem` added to `params` where it is given, and MUST return its result.
-
-**4.21.4** `Client.call` MUST raise `Refused` with the error's message, its `code` and its `data`
-where the daemon answers an error, and `TimeoutError` with the message `no answer to '<method>' in
-<seconds>s` where no answer came within `seconds`.
-
-**4.21.5** `Client.heard(listener)` MUST call `listener(method, params)` with every notification of
-the session, in order, on a thread of the client's own; an exception raised by `listener` MUST be
-suppressed; a second call MUST raise `RuntimeError`.
-
-**4.21.6** `Client.close()` MUST close the session, ending every subscription of it and leaving
-every epic going; a second call MUST do nothing, and leaving a `with` block over a `Client` MUST
-call it.
-
-**4.21.7** A call on a `Client` whose session has ended MUST raise `Refused` with `code` `503` and
-the message `the daemon went away`.
-
-**4.21.8** `Client.local` with `kind` `ai-chan` MUST open its session over the scoped link that
-`HUMANIZE_AICHAN_LINK` names (Section 3.11.2.17 of [FILES]) in place of the daemon's socket, MUST
-NOT start a daemon, and MUST raise `OSError` where that variable is unset; Ai-chan's tools speak
-to the daemon over that scoped link alone (Section 14.6.2 of [CORE]).
-
-### 4.22. Families
-
-```python
-class Family:
-    METHODS: ClassVar[tuple[str, ...]]
-
-class Subscription:
-    sub: str
-    def next(self, seconds: float | None = None) -> Mapping[str, Any] | None: ...
-    def __iter__(self) -> Iterator[Mapping[str, Any]]: ...
-    def close(self) -> None: ...
-    def __enter__(self) -> Self: ...
-    def __exit__(self, kind, why, traceback) -> None: ...
-```
-
-A _family_ is the calls of one group of the methods of [OPENRPC], with names and types, made
-through one `Client`. `hmz.sdk.families` holds `Family` and `Subscription`, and one module for each
-family.
-
-**4.22.1** A `Client` MUST have each family as an attribute: `accounts`, `aichan`, `backups`, `btw`,
-`chats`, `devices`, `easytier`, `envs`, `epics`, `files`, `flows`, `flowverses`, `hosts`, `notices`,
-`nous`, `paths`, `runs`, `runtimes`, `settings` and `workspaces`. Each MUST be made when first read
-and MUST be the same object every time after.
-
-**4.22.2** `Family.METHODS` MUST name the methods of [OPENRPC] that are the family's own: each one
-it makes by a method of its own that is that call and what it answers. Every method of [OPENRPC]
-other than `session.hello`, `session.cancel` and `rpc.discover` MUST be named by exactly one
-family. A family that, to do what one of its methods does, also calls a method another family names
--- `Chats`, `Envs` and `AiChan` attaching to a host with `epic.attach` and letting go with
-`epic.detach`, `Envs` asking `hosts.status` and `chat.get`, `Backups.targets` reading `settings.get`
-(Section 4.26.10), `SideQuestions.sessions` reading `runs.get` and `chat.get` (Section 4.31.16) --
-MUST NOT name it. The methods of `chat.harness.*` are named by `Harness`, the family read as
-`Client.chats.harness`, and not by `Chats`.
-
-**4.22.3** A method of a family MUST make its calls through `Client.call`, so that Section 4.21.4
-and Section 4.21.7 hold of it; it MUST leave out of `params` every parameter it was given as `None`;
-and where its method of [OPENRPC] takes `idem` (Section 6.7 of [WIRE]) it MUST take `idem` by
-keyword and pass it on.
-
-**4.22.4** A method of a family that opens a subscription (Section 6.8 of [WIRE]) MUST return, or
-return with its answer, a `Subscription` whose `sub` is the subscription's. Iterating it MUST yield
-the `params` of each notification of that subscription, in order, the ones that arrived before it
-was made included; `next(seconds)` MUST return the next, or `None` where none came within `seconds`
-or it was closed; `close()` MUST end the iteration and MUST NOT end the subscription at the daemon.
-A notification of a subscription that arrives after its `Subscription` was closed MUST be dropped,
-and MUST NOT be kept for a `Subscription` made later: a `sub` names one subscription of a session
-and no other (Section 6.8 of [WIRE]).
-
-**4.22.6** A method of a family that opens a subscription MUST have the client listening (Section
-4.22.5) before it makes the call that opens it, so that a notification the daemon sends before
-that call is answered is kept for the `Subscription` and not lost.
-
-**4.22.5** A `Client` whose families hold a `Subscription` MUST NOT also be given a listener with
-`Client.heard`; the second of the two MUST raise `RuntimeError` (Section 4.21.5).
-
-### 4.23. `Client.devices`
-
-```python
-class Devices(Family):
-    def list(self) -> list[Device]: ...
-    def revoke(self, name: str, *, idem: str | None = None) -> int: ...
-    def pair(self, *, routes: Sequence[str] | None = None, seconds: int | None = None,
-             idem: str | None = None) -> Code: ...
-    def claim(self, token: str, name: str) -> dict[str, Any]: ...
-
-class Device:   # frozen
-    name: str; fingerprint: str; added: str; seen: str | None
-
-class Code:     # frozen
-    code: str; expires: int; said: dict[str, Any]
-```
-
-**4.23.1** `list()` MUST call `devices.list` and return its devices in the daemon's order.
-
-**4.23.2** `revoke(name)` MUST call `devices.revoke` and return its `dropped`.
-
-**4.23.3** `pair(routes, seconds)` MUST call `pair.create` and return a `Code` of its `code` and
-`expires`, `said` being the whole result.
-
-**4.23.4** `claim(token, name)` MUST call `pair.claim` and return its result.
-
-### 4.24. `Client.chats`
-
-```python
-class Chats(Family):
-    harness: Harness                                                     # property
-    def start(self, workspace: str | None, task: str, *, agent: str | None = None,
-              resume: str | None = None, prefer: str | None = None,
-              permission: str | None = None, worktree: bool | None = None,
-              env: str | None = None, remember: bool | None = None,
-              slot: str = "chat:", idem: str | None = None) -> Started: ...
-    def hold(self, chat: str) -> Held: ...
-    def say(self, workspace: str, slot: str, text: str, *, idem: str | None = None) -> None: ...
-    def rest(self, chat: str, *, seconds: float = 10.0) -> bool: ...
-    def follow(self, workspace: str, slot: str, *, replay: bool = True,
-               line: str | None = None) -> Turn: ...
-    def ask(self, chat: str, text: str, *, idem: str | None = None) -> Turn: ...
-    def commands(self, workspace: str, slot: str) -> Catalogue: ...
-    def set(self, workspace: str, slot: str, *, prefer: str | None = None,
-            permission: str | None = None, idem: str | None = None) -> None: ...
-    def move(self, workspace: str, slot: str, env: str, *, idem: str | None = None) -> str: ...
-    def stop(self, workspace: str, slot: str, *, idem: str | None = None) -> None: ...
-    def list(self, *, workspace: str | None = None, archived: bool | None = None,
-             q: str | None = None, offset: int | None = None,
-             limit: int | None = None) -> Listed: ...
-    def get(self, chat: str, *, trace: bool | None = None) -> Chat: ...
-    def rename(self, chat: str, title: str, *, idem: str | None = None) -> Chat: ...
-    def agent(self, chat: str, agent: str, *, idem: str | None = None) -> Chat: ...
-    def fork(self, chat: str, *, idem: str | None = None) -> str: ...
-    def archive(self, chat: str, *, idem: str | None = None) -> Chat: ...
-    def unarchive(self, chat: str, *, idem: str | None = None) -> Chat: ...
-    def backup(self, chat: str, *, to: Sequence[str] | None = None,
-               idem: str | None = None) -> list[str]: ...
-    def delete(self, chat: str, *, idem: str | None = None) -> None: ...
-    def remembered(self, workspace: str) -> str: ...
-
-class Harness(Family):
-    def list(self, workspace: str, *, offset: int | None = None,
-             limit: int | None = None) -> Sessions: ...
-    def get(self, workspace: str, harness: str, session: str, *,
-            trace: bool | None = None) -> HarnessSession: ...
-    def adopt(self, workspace: str, harness: str, session: str, *,
-              agent: str | None = None, idem: str | None = None) -> str: ...
-
-class Turn(Family):
-    workspace: str; slot: str
-    answer: str | None; failed: str; notes: list[str]
-    ended: tuple[str, str] | None; done: bool
-    def __iter__(self) -> Iterator[Mapping[str, Any]]: ...
-    def wait(self) -> str | None: ...
-    def close(self) -> None: ...
-    def __enter__(self) -> Self: ...
-    def __exit__(self, kind, why, traceback) -> None: ...
-
-class Chat:            # frozen
-    id: str; title: str; workspace: str; folderless: bool; workdir: str; env: str
-    agent: str; model: str; began: str; updated: str; state: str; slot: str
-    asking: tuple[str, ...]; permission: str; archived: bool; said: dict[str, Any]
-class Listed:          # frozen
-    chats: tuple[Chat, ...]; total: int; offset: int; limit: int
-class Started:         # frozen
-    chat: str; workspace: str; slot: str
-class Held:            # frozen
-    workspace: str; slot: str
-class Entry:           # frozen
-    sigil: str; name: str; about: str; how: str; source: str
-class Catalogue:       # frozen
-    entries: tuple[Entry, ...]; prefer: str; prefer_from: str
-    permission: str | None; listed: bool
-class HarnessSession:  # frozen
-    id: str; harness: str; title: str; workspace: str; model: str; began: str
-    updated: str; continuable: bool; trace: Any
-class Sessions:        # frozen
-    sessions: tuple[HarnessSession, ...]; total: int; offset: int; limit: int
-```
-
-`Client.chats` is the family of `chat.*` (Section 4.25 of [DAEMON]); `hmz.sdk.families.chats` holds
-it and these types. `Chats.METHODS` names every method of `chat.*` but those of `chat.harness.*`,
-which `Harness.METHODS` names (Section 4.22.2).
-
-**4.24.1** `start`, `say`, `commands`, `set`, `move`, `stop`, `list`, `get`, `rename`, `agent`,
-`fork`, `archive`, `unarchive`, `backup` and `delete` MUST each make the one call of `chat.*` of that
-name with what they were given as its parameters of the same names (Section 4.22.3). `start` and
-those that Section 4.25.7 of [DAEMON] answers with a chat row MUST return, of `start`, a `Started`
-of `chat`, the workspace and `slot`, and of the others a `Chat` of the row, `said` being the whole
-result; `fork` MUST return the new chat's name, `move` the `env` answered, `backup` the `queued`
-targets, `commands` a `Catalogue` and `list` a `Listed`.
-
-**4.24.2** `start` with `workspace` `None` MUST first make a folderless workspace for the chat
-(`epic.attach` with `scratch` `true`, `replay` `false` and `slot`), MUST start the chat on the
-workspace and slot that answers, and MUST then let that host go (`epic.detach`), whether or not the
-start was refused.
-
-**4.24.3** `hold(chat)` MUST return the workspace and slot of the host holding the chat (`chat.get`),
-and where none does MUST first carry the chat on with nothing said (`chat.start` with `resume` and an
-empty `task`) and return that host's.
-
-**4.24.4** `rest(chat, seconds=...)` MUST say an empty line to the host holding the chat, where one
-does, a refusal 404 or 409 of it being no error, MUST then read the chat until no host holds it or
-`seconds` have passed, and MUST return whether none holds it.
-
-**4.24.5** `follow(workspace, slot, replay=..., line=...)` MUST attach the session to that host
-(`epic.attach`, with `replay` `false` where it is `False`) and return a `Turn` of its subscription.
-The `Client` MUST have its listener (Section 4.22.5) before that call is made, so that nothing the
-host says is lost.
-
-**4.24.6** Iterating a `Turn` MUST yield the `message` of each `epic.event` of its subscription, in
-order, and MUST end once the turn is done, the chat has ended (`ended`), or the host has let go
-(`gone`); it MUST raise `ConnectionError` where the session ended first. The turn is done once the
-line has been seen taken -- a `run` snapshot whose `turn` is `running`, a `result` event, or an
-`asked` record of mode `listen` -- and the latest `run` snapshot's `turn` is `done`. With `line`,
-nothing heard before the host says that line was taken (an `answered` record, a `said` record of
-that text, the text among `given` of a `waiting` snapshot, or among `texts` of an `unheld` record)
-MUST count.
-
-**4.24.7** A `Turn` MUST keep, as it is heard: `answer`, the text of the last `result` event,
-stripped, `None` for none; `failed`, the text of a `failed` event, `""` for none; `notes`, the text
-of each `asked` record of mode `listen` less the answer it ends with, where anything is left and
-the turn did not fail; `ended`, `(how, why)` of an `ended` record, or `("gone", why)` of a `gone`;
-and `done`. `wait()` MUST iterate it to its end and return `answer`.
-
-**4.24.8** Where the host says `gone` with a `why` that begins `too far behind`, a `Turn` MUST
-attach again with `since` the `epoch` of its `welcome` and the last `seq` it heard, and go on.
-
-**4.24.9** `Turn.close()`, and leaving a `with` block over a `Turn`, MUST let the host go
-(`epic.detach`), a refusal of which MUST be suppressed, and stop hearing the subscription; it MUST
-NOT end or stop the chat.
-
-**4.24.10** `ask(chat, text)` MUST hold the chat (4.24.3), follow its host with `replay` `False` and
-`line` `text`, say `text` to it (`chat.say`), and return the `Turn`; where the attach or the say is
-refused 409 it MUST hold the chat again and try once more, and any other refusal MUST be raised
-with the host let go.
-
-**4.24.11** `remembered(workspace)` MUST return `chat` of `settings.get` for that workspace, `""`
-where it remembers none.
-
-**4.24.12** `Harness.list`, `get` and `adopt` MUST make the calls `chat.harness.list`,
-`chat.harness.get` and `chat.harness.adopt`; `list` MUST return a `Sessions`, `get` a
-`HarnessSession` with `trace` where it was asked for, and `adopt` the new chat's name.
-
-### 4.25. `Client.epics` and `Client.hosts`
-
-```python
-class Epics(Family):
-    def attach(self, workspace: str | None = None, *, slot: str | None = None,
-               replay: bool | None = None, since: Mapping[str, Any] | None = None,
-               figures: bool | None = None, scratch: bool | None = None,
-               wait: float | None = None) -> Attached: ...
-    def of(self, sub: str) -> Frontend: ...
-    def ended(self) -> bool: ...
-
-class Frontend:
-    sub: str
-    def start(self, flow: str, task: str | None = None, *, agents=None, envs=None,
-              params=None, budget=None, profile_flow=None, profile_environment=None,
-              resume=None, backup=None, remember=None, idem=None, wait=None) -> Started: ...
-    def say(self, text: str, *, to: str | None = None, idem=None, wait=None) -> None: ...
-    def answer(self, question: str, text: str | None = None, *, value: Any = None,
-               idem=None, wait=None) -> None: ...
-    def face(self, digest: str, *, wait=None) -> Face: ...
-    def stop(self, *, idem=None, wait=None) -> None: ...
-    def force(self, *, idem=None, wait=None) -> int: ...
-    def afk(self, on: bool, role: str | None = None, *, idem=None, wait=None) -> None: ...
-    def claim(self, role: str, *, take: bool | None = None, idem=None, wait=None) -> None: ...
-    def release(self, role: str, *, idem=None, wait=None) -> None: ...
-    def board(self, key: str, value: str | None = None, *, idem=None, wait=None) -> None: ...
-    def aside(self, *, side=None, prompt=None, key=None, fork=None, runs=None, recall=None,
-              kept=None, cwd=None, wait=None) -> dict[str, Any]: ...
-    def unaside(self, side: str, *, wait=None) -> None: ...
-    def status(self, *, wait=None) -> dict[str, Any]: ...
-    def detach(self, *, wait=None) -> None: ...
-    def quit(self, *, idem=None, wait=None) -> None: ...
-
-class Attached(Frontend):
-    client: str; workspace: str; slot: str
-    events: Subscription
-    over: bool
-    def next(self, seconds: float | None = None) -> dict[str, Any] | None: ...
-    def __iter__(self) -> Iterator[dict[str, Any]]: ...
-    def close(self) -> None: ...
-    def __enter__(self) -> Self: ...
-    def __exit__(self, kind, why, traceback) -> None: ...
-
-class Started:  # frozen
-    run: int; slot: str; workspace: str
-
-class Face:     # frozen
-    html: str; title: str
-
-class Hosts(Family):
-    def list(self) -> list[Host]: ...
-    def running(self) -> list[Running]: ...
-    def open(self, workspace: str, slot: str | None = None) -> dict[str, Any]: ...
-    def status(self, workspace: str, slot: str | None = None) -> dict[str, Any]: ...
-    def detach(self, workspace: str, slot: str | None = None) -> int: ...
-    def stop(self, workspace: str, slot: str | None = None, *, idem: str | None = None) -> None: ...
-
-class Host:     # frozen
-    pid: int; workspace: str; started: str; slot: str
-
-class Running:  # frozen
-    workspace: str; slot: str; state: str; run: int; kind: str; flow: str; epic: str
-    chat: str; task: str; asking: tuple[str, ...]; turn: str | None
-```
-
-**4.25.1** `Epics.attach(...)` MUST call `epic.attach` (Section 4.7.1 of [DAEMON]) with what it was
-given and return an `Attached` whose `sub`, `client`, `workspace` and `slot` are those answered and
-whose `events` is the `Subscription` of `epic.event` for that `sub` (Section 4.22.4), holding every
-notification of it from the first the host sent.
-
-**4.25.2** `Epics.of(sub)` MUST return a `Frontend` of that subscription and MUST NOT make the
-client hear anything: it is for a client that hears its notifications by `Client.heard`.
-`Epics.ended()` MUST say whether the client's session has ended.
-
-**4.25.3** Each method of a `Frontend` other than `face` MUST call the method `epic.<its name>` of
-Section 4.8 of [DAEMON], and `face` `epic.face`, with `sub` the frontend's and the parameters of
-the same names it was given, `afk` sending `on` and `face` sending its argument as `hash`; `wait`
-MUST be how many seconds the answer is waited for (Section 4.21.4), and MUST NOT be sent. A
-refusal MUST be raised as `Refused` with the host's message, code and data.
-
-**4.25.4** `start` MUST return a `Started` of the `run`, `slot` and `workspace` answered; `force`
-the `closed` answered; `face` a `Face` of the `html` and `title` answered; `aside` and `status`
-the result; and every other method `None`.
-
-**4.25.5** `Attached.next(seconds)` MUST return the `message` of the next notification of the
-subscription, or `None` where none came within `seconds`, with `None` waiting for as long as it
-takes. Iterating an `Attached` MUST yield each message in order. Both MUST end -- `next` returning
-`None` at once, the iteration stopping -- after the message whose `type` is `gone` (Section 4.9.4
-of [DAEMON]), once the client's session has ended with nothing left to yield (Section 4.9.4.3 of
-[DAEMON]), and once `close()` was called; `over` MUST then be true.
-
-**4.25.6** `Attached.close()` MUST call `epic.detach`, ignoring a refusal of it, and MUST close
-`events`; it MUST NOT stop any epic. Leaving a `with` block of an `Attached` MUST call `close()`.
-
-**4.25.7** `Hosts.list()` MUST call `hosts.list` and return a `Host` for each entry of `held`, in
-order; `Hosts.running()` MUST call `hosts.running` and return a `Running` for each entry of
-`running`, `turn` being `None` where the entry has none (Section 4.6.2 of [DAEMON]).
-
-**4.25.8** `Hosts.open`, `Hosts.status`, `Hosts.detach` and `Hosts.stop` MUST call `hosts.open`,
-`hosts.status`, `hosts.detach` and `hosts.stop` with `workspace` and, where it is not `None`,
-`slot`; `open` and `status` MUST return the result, `detach` its `let_go`, and `stop` `None`.
-
-**4.25.9** `Run` (Section 4.5) MUST make its calls to its epic through a `Frontend` of its
-subscription.
-
-### 4.26. `Client.runs`, `Client.backups` and `Client.files`
-
-```python
-class Runs(Family):
-    def list(self, *, workspace: str | None = None, status: str | None = None,
-             flow: str | None = None, query: str | None = None,
-             offset: int | None = None, limit: int | None = None) -> Listing: ...
-    def get(self, name: str) -> dict[str, Any]: ...
-    def trace(self, name: str) -> list[dict[str, Any]]: ...
-    def timeline(self, name: str) -> dict[str, Any]: ...
-    def span(self, name: str, ident: int | str,
-             layout: int | str | None = None) -> dict[str, Any]: ...
-    def bundle(self, name: str) -> Bundle: ...
-    def export(self, name: str, to: str | os.PathLike[str] | None = None) -> Exported: ...
-    def backup(self, name: str, *, to: Sequence[str] | None = None,
-               wait: float | None = 0, idem: str | None = None) -> dict[str, dict[str, Any]]: ...
-    def imported(self, *, handle: str | None = None, path: str | None = None,
-                 idem: str | None = None) -> Imported: ...
-    def import_(self, path: str | os.PathLike[str], *, idem: str | None = None) -> Imported: ...
-    def usage(self, *, days: int | None = None, workspace: str | None = None) -> dict[str, Any]: ...
-
-class Backups(Family):
-    def targets(self) -> list[Target]: ...
-    def epics(self, target: str) -> list[Stored]: ...
-    def pull(self, target: str, key: str, *, idem: str | None = None) -> str: ...
-
-class Files(Family):
-    def create(self, name: str, size: int) -> str: ...
-    def write(self, handle: str, offset: int, data: bytes) -> int: ...
-    def read(self, handle: str, offset: int, length: int = CHUNK) -> Chunk: ...
-    def close(self, handle: str) -> None: ...
-    def upload(self, path: str | os.PathLike[str], *, name: str | None = None) -> str: ...
-    def download(self, handle: str, to: str | os.PathLike[str]) -> int: ...
-
-CHUNK = 1_048_576
-
-class Listing:   # frozen
-    runs: list[dict[str, Any]]; total: int; offset: int; limit: int
-    counts: dict[str, int]; flows: list[str]
-
-class Bundle:    # frozen
-    handle: str; filename: str; size: int; type: str
-
-class Exported:  # frozen
-    path: Path; filename: str; size: int
-
-class Imported:  # frozen
-    name: str; workspace: str; resumable: bool; why: str
-
-class Target:    # frozen
-    name: str; url: str; branch: str; policies: tuple[str, ...]; every: int; default: bool
-
-class Stored:    # frozen
-    key: str; machine: str; workspace: str; epic: str; flow: str; task: str
-    began: str; ended: str; how: str; head: str; chat: bool; here: bool
-
-class Chunk:     # frozen
-    data: bytes; eof: bool
-```
-
-`hmz.sdk.families.runs` holds `Runs`, `Listing`, `Bundle`, `Exported` and `Imported`;
-`hmz.sdk.families.backups` holds `Backups`, `Target` and `Stored`; `hmz.sdk.families.files` holds
-`Files`, `Chunk` and `CHUNK`. The methods they call are those of Section 4.16 of [DAEMON] and
-Section 6.9 of [WIRE].
-
-**4.26.1** `Runs.list(...)` MUST call `runs.list`, `query` as `q`, and return a `Listing` of its
-`runs`, `total`, `offset`, `limit`, `counts` and `flows`, each epic of `runs` as the daemon answered
-it.
-
-**4.26.2** `Runs.get(name)`, `Runs.timeline(name)` and `Runs.usage(days, workspace)` MUST call
-`runs.get`, `runs.timeline` and `runs.usage` and return the result; `Runs.trace(name)` MUST call
-`runs.trace` and return its `sessions`.
-
-**4.26.3** `Runs.span(name, ident, layout)` MUST call `runs.span` with `ident` as `id`; where
-`layout` is `None` it MUST first call `runs.timeline` and give that timeline's `layout`.
-
-**4.26.4** `Runs.bundle(name)` MUST call `runs.bundle` and return a `Bundle` of its `handle`,
-`filename`, `size` and `type`; the handle is the caller's to read and to end.
-
-**4.26.5** `Runs.export(name, to)` MUST call `runs.bundle` and write the file of its handle as
-`Files.download` does: in the directory `to` under the bundle's `filename` where `to` is a directory
-or ends in a path separator, making that directory where it is not there; at `to` otherwise; and in
-the working directory under that `filename` where `to` is `None`.
-It MUST return an `Exported` of the file's absolute path, the bundle's `filename` and the bytes
-written.
-
-**4.26.6** `Runs.backup(name, to=..., wait=...)` MUST call `runs.backup` and return a dictionary
-with one key for each target of its `queued`, in that order. Where `wait` is `0` every value MUST
-be `{}` and no other method MUST be called. Otherwise it MUST call `runs.get` before `runs.backup`
-and again until `backed` holds, for every such target, a record other than the one it held before
-whose `why` is `manual`, MUST return each target with that record, and MUST raise `TimeoutError` where `wait` seconds pass
-first, `None` waiting for as long as it takes.
-
-**4.26.7** `Runs.imported(handle=..., path=...)` MUST call `runs.import` with whichever was given
-and return an `Imported` of its `name`, `workspace`, `resumable` and `why`.
-
-**4.26.8** `Runs.import_(path)` MUST send the file as `Files.upload` does and return what
-`Runs.imported` returns for that handle; where that raises, it MUST end the handle with
-`files.close`, ignoring a refusal of that, and raise what was raised.
-
-**4.26.9** `Backups.epics(target)` MUST call `backups.epics` and return a `Stored` for each of its
-`epics`, in the daemon's order; `Backups.pull(target, key)` MUST call `backups.pull` and return its
-`name`.
-
-**4.26.10** `Backups.targets()` MUST return a `Target` for each backup target of the daemon's
-settings, in the order `settings.get` answers `backup.targets`, `default` being whether
-`backup.defaults` names it. It reads `settings.get`, which `Backups.METHODS` does not name: that
-method is the settings family's (Section 4.22.2).
-
-**4.26.11** `Files.create`, `Files.write`, `Files.read` and `Files.close` MUST call `files.create`,
-`files.write`, `files.read` and `files.close`. `write` MUST send `data` as its base64 and return
-`size`; `read` MUST return a `Chunk` of the bytes `data` is the base64 of and of `eof`; `create`
-MUST return `handle`.
-
-**4.26.12** `Files.upload(path, name=...)` MUST call `files.create` with `name`, the file's own name
-where it is `None`, and the file's length, MUST then write the file in order in chunks of at most
-`CHUNK` bytes, never more than the length declared, and MUST return the handle. Where a call
-raises, it MUST end the handle with `files.close`, ignoring a refusal of that, and raise what was
-raised.
-
-**4.26.13** `Files.download(handle, to)` MUST read the file from offset 0 in chunks of at most
-`CHUNK` bytes until one has `eof` true, MUST write it beside `to` and move it there only once it is
-whole, replacing a file already there, and MUST return the bytes written. It MUST end the handle
-with `files.close` however the reading went, ignoring a refusal of that, and MUST raise `OSError`
-where a chunk holds no bytes and `eof` false.
-
-### 4.27. `Client.envs`
-
-```python
-class Envs(Family):
-    def list(self, workspace: str, *, slot: str | None = None) -> list[Role]: ...
-    def read(self, workspace: str, env: str, path: str, *, slot: str | None = None,
-             offset: int | None = None, length: int | None = None) -> Text: ...
-    def write(self, workspace: str, env: str, path: str, text: str, *,
-              slot: str | None = None, idem: str | None = None) -> int: ...
-    def exec(self, workspace: str, env: str, argv: Sequence[str], *, slot: str | None = None,
-             seconds: int | None = None, idem: str | None = None,
-             wait: float | None = None) -> Ran: ...
-    def grep(self, workspace: str, env: str, pattern: str, *, slot: str | None = None,
-             path: str | None = None, limit: int | None = None) -> Grepped: ...
-    def host(self, chat: str) -> tuple[str, str]: ...
-    def attached(self, workspace: str | None = None, *, slot: str | None = None,
-                 chat: str | None = None, start: bool = False,
-                 wait: float | None = 30.0) -> Attached: ...
-
-class Attached:            # a context manager
-    sub: str; workspace: str; slot: str; gone: str | None
-    def live(self, seconds: float | None = 30.0) -> bool: ...
-    def envs(self, wait: float = 0) -> list[Env]: ...
-    def env(self, name: str | None = None) -> Environment: ...
-    def close(self) -> None: ...
-
-class Environment:
-    env: Env; id: str
-    files: EnvFiles; git: EnvGit; terminals: EnvTerminals
-
-class EnvFiles:
-    def list(self, path: str = ".") -> list[Entry]: ...
-    def stat(self, path: str) -> Entry: ...
-    def read(self, path: str, *, offset: int | None = None,
-             length: int | None = None) -> Read: ...
-    def find(self, *, limit: int | None = None) -> Found: ...
-    def search(self, query: str, *, regex: bool | None = None, case: bool | None = None,
-               glob: str | None = None, limit: int | None = None) -> Searched: ...
-    def write(self, path: str, data: bytes | str, *, if_match: str | None = None,
-              idem: str | None = None) -> Wrote: ...
-    def mkdir(self, path: str, *, idem: str | None = None) -> None: ...
-    def rename(self, path: str, to: str, *, idem: str | None = None) -> None: ...
-    def remove(self, path: str, *, idem: str | None = None) -> None: ...
-
-class EnvGit:
-    def status(self) -> Status: ...
-    def diff(self, path: str, *, staged: bool | None = None) -> Diff: ...
-    def log(self, *, limit: int | None = None) -> list[Commit]: ...
-    def stage(self, paths: Sequence[str], *, idem: str | None = None) -> None: ...
-    def unstage(self, paths: Sequence[str], *, idem: str | None = None) -> None: ...
-    def discard(self, paths: Sequence[str], *, idem: str | None = None) -> None: ...
-    def commit(self, message: str, *, amend: bool | None = None,
-               idem: str | None = None) -> str: ...
-    def snapshots(self) -> list[str]: ...
-    def rewind(self, ref: str, *, idem: str | None = None) -> None: ...
-
-class EnvTerminals:
-    def open(self, *, cols: int = 80, rows: int = 24, term: str | None = None) -> Terminal: ...
-    def list(self) -> list[Shell]: ...
-    def close(self, term: str) -> None: ...
-
-class Terminal:            # a context manager, and an iterator of bytes
-    id: str; shell: tuple[str, ...] | None; replay: bytes; status: int | None
-    def write(self, data: bytes | str) -> None: ...
-    def resize(self, cols: int, rows: int) -> None: ...
-    def read(self, seconds: float | None = None) -> bytes | None: ...
-    def leave(self) -> None: ...
-    def close(self) -> None: ...
-
-ACK_EVERY = 65536
-
-# each frozen
-class Role:     name: str; kind: str; workdir: str; can: tuple[str, ...]
-class Text:     text: str; size: int; eof: bool
-class Ran:      code: int | None; stdout: str; stderr: str
-class Line:     path: str; line: int; text: str
-class Grepped:  matches: tuple[Line, ...]; more: bool
-class Env:      id: str; role: str; chain: str; parent: str | None; run: int; backend: str
-                provider: str; workdir: str; available: bool; open: bool
-                caps: tuple[str, ...]; declared: tuple[str, ...]; facts: dict[str, Any]
-class Entry:    name: str; kind: str; size: int; mtime: float
-                path: str | None; target: str | None
-class Read:     data: bytes; size: int; mtime: float; etag: str; eof: bool
-class Wrote:    etag: str; size: int; mtime: float
-class Found:    paths: tuple[str, ...]; truncated: bool
-class Match:    path: str; line: int; column: int; text: str
-class Searched: matches: tuple[Match, ...]; truncated: bool
-class Change:   path: str; index: str; worktree: str; state: str; orig: str | None
-class Status:   root: str; branch: str | None; head: str | None; upstream: str | None
-                ahead: int; behind: int; files: tuple[Change, ...]
-class Diff:     old: bytes | None; new: bytes | None; binary: bool
-class Commit:   hash: str; parents: tuple[str, ...]; author: str; date: str; subject: str
-class Shell:    term: str; env: str; title: str; cols: int; rows: int; alive: bool
-```
-
-`hmz.sdk.families.envs` holds every name above. `Envs.METHODS` names the methods of Section 4.23 and
-Section 4.24 of [DAEMON]: every `hosts.env.*` and every `env.*`.
-
-**4.27.1** `list`, `read`, `write`, `exec` and `grep` MUST call `hosts.env.list`, `hosts.env.read`,
-`hosts.env.write`, `hosts.env.exec` and `hosts.env.grep` (Section 4.23 of [DAEMON]) with what they
-were given under the names of [OPENRPC], and MUST return: the `envs` answered as `Role`s; a `Text`;
-the `size` answered; a `Ran`; and a `Grepped`. They MUST NOT attach to the host.
-
-**4.27.2** `attached(workspace, slot=...)` MUST call `epic.attach` with `workspace`, `slot` and
-`replay` `false`, and MUST return an `Attached` of the subscription answered, with `sub`,
-`workspace` and `slot` as answered, once the host has sent `live` (Section 4.9.1 of [DAEMON]). The
-client MUST be listening before `epic.attach` is called (Section 4.22.6), so that nothing the host
-says to the subscription is lost.
-
-**4.27.3** Where `start` is `False`, `attached` MUST first call `hosts.status` with `workspace` and
-`slot`, and MUST raise what it refuses without calling `epic.attach`, so that no host is started.
-`host(chat)` MUST call `chat.get` and return the `workspace` and `slot` of that chat, and MUST raise
-`Refused` with `This chat has folded away.` and `code` 409 where its `slot` is `""`; with `chat`,
-`attached` MUST attach to what `host(chat)` returns instead.
-
-**4.27.4** `attached` MUST raise `TimeoutError` where the host did not send `live` within `wait`
-seconds, and `Refused` with the `why` of `gone` and `code` 409 where it sent `gone` first; in both
-cases it MUST have called `epic.detach`.
-
-**4.27.5** `Attached.envs()` MUST return the `envs` of the last `envs` snapshot the host sent the
-subscription (Section 4.24.2 of [DAEMON]), in its order, `[]` before the first. With `wait`, where
-that is empty it MUST first wait up to `wait` seconds for one that is not.
-
-**4.27.6** `Attached.env(name)` MUST return an `Environment` of the first of `envs()` whose `id` is
-`name`, else whose `chain` is, else whose `role` is; with `name` `None`, of the first that is
-`available` and `open`, else of the first. It MUST raise `Refused` with `code` 404 where there is
-none: `There is no environment <name>.`, or `No environment is open here yet.` for `None`.
-
-**4.27.7** `Attached.close()`, and leaving its `with` block, MUST call `epic.detach` with `sub` and
-end what is waiting on the subscription; it MUST NOT close a terminal. `gone` MUST be the `why` of
-the host's `gone` once it has sent one, and `live()` MUST then return `False`.
-
-**4.27.8** Each method of `EnvFiles`, `EnvGit` and `EnvTerminals` MUST call the method of Section
-4.24 of [DAEMON] this table gives, with `sub`, the environment's `id` as `env`, and what it was given
-under the names of [OPENRPC], and MUST return its result as the type stated.
-
-| Method | Calls | Method | Calls |
-| --- | --- | --- | --- |
-| `EnvFiles.list` | `env.list` | `EnvGit.status` | `env.git.status` |
-| `EnvFiles.stat` | `env.stat` | `EnvGit.diff` | `env.git.diff` |
-| `EnvFiles.read` | `env.read` | `EnvGit.log` | `env.git.log` |
-| `EnvFiles.find` | `env.find` | `EnvGit.stage` | `env.git.stage` |
-| `EnvFiles.search` | `env.search` | `EnvGit.unstage` | `env.git.unstage` |
-| `EnvFiles.write` | `env.write` | `EnvGit.discard` | `env.git.discard` |
-| `EnvFiles.mkdir` | `env.mkdir` | `EnvGit.commit` | `env.git.commit` |
-| `EnvFiles.rename` | `env.rename` | `EnvGit.snapshots` | `env.git.snapshots` |
-| `EnvFiles.remove` | `env.remove` | `EnvGit.rewind` | `env.git.rewind` |
-| `EnvTerminals.open` | `env.term.open` | `EnvTerminals.list` | `env.term.list` |
-
-**4.27.9** Bytes MUST be given and returned as `bytes`, base64 [RFC4648] on the wire; `str` given
-as `data` MUST be sent as its UTF-8. `EnvFiles.write` MUST send `if_match` exactly where it is not
-`None`, `""` included (Section 4.24.3.6 of [DAEMON]).
-
-**4.27.10** `EnvFiles.read(path)` with neither `offset` nor `length` MUST return the whole file, read
-1048576 bytes a call, with `eof` `True`; where the `etag` answered changes between two calls it
-MUST read again from the start, and after three such readings MUST raise `Refused` with `code` 409.
-With either, it MUST make exactly one call.
-
-**4.27.11** `EnvTerminals.open` MUST return a `Terminal` whose `id`, `shell` and `replay` are the
-`term`, `shell` and `replay` answered. Its `write` and `resize` MUST call `env.term.input` and
-`env.term.resize`. `read(seconds)` MUST return the `data` of the next `term` message of that
-terminal the subscription was sent, the ones sent before `EnvTerminals.open` returned included, or
-`None` where none came within `seconds`, where the terminal was sent `term_exit` -- `status` MUST
-then be its `status` -- where it was left, or where the subscription ended; iterating MUST yield
-what `read()` returns until it returns `None`.
-
-**4.27.12** A `Terminal` MUST call `env.term.ack` with the bytes it has returned since it last did,
-whenever those reach `ACK_EVERY`, and on `leave` where there are any (Section 4.24.4.5 of [DAEMON]);
-a refusal of `env.term.ack` MUST NOT be raised. For a terminal that was left, the `Attached` MUST
-go on calling `env.term.ack` for what the host sends of it, as often, until the terminal ends, is
-come back to or the host is let go, so that a terminal nobody reads is never held up (Section
-4.24.4.6 of [DAEMON]).
-
-**4.27.13** `Terminal.leave()` MUST end the reading and MUST NOT call `env.term.close`.
-`Terminal.close()` MUST do as `leave` does and call `env.term.close`; `EnvTerminals.close(term)` MUST
-call it for any terminal of the host. Leaving the `with` block of a `Terminal` whose `status` is
-`None` and that was not left MUST close it. A `Terminal` made by `EnvTerminals.open(term=...)` MUST NOT
-return what the host sent of that terminal before `EnvTerminals.open` was called.
-
-### 4.28. `Client.flows`, `Client.flowverses`, `Client.workspaces` and `Client.paths`
-
-```python
-class Flows(Family):
-    def list(self, workspace: str | None = None) -> Offered: ...
-    def get(self, name: str, workspace: str | None = None) -> Declared: ...
-    def backends(self) -> Backends: ...
-    def setup(self, workspace: str, flow: str, *, agents: Mapping[str, str] | None = None,
-              envs: Mapping[str, str] | None = None, params: Mapping[str, Any] | None = None,
-              budget: Mapping[str, Any] | None = None, profile_flow: bool | None = None,
-              profile_environment: bool | None = None, backup: Sequence[str] | None = None,
-              idem: str | None = None) -> Declared: ...
-    def check(self, workspace: str, flow: str, *, agents: Mapping[str, str] | None = None,
-              envs: Mapping[str, str] | None = None, params: Mapping[str, Any] | None = None,
-              budget: Mapping[str, Any] | None = None, profile_flow: bool | None = None,
-              profile_environment: bool | None = None, resume: bool | str | None = None,
-              backup: Sequence[str] | None = None) -> Checked: ...
-    def fork(self, workspace: str, flow: str, *, idem: str | None = None) -> Forked: ...
-
-class Flowverses(Family):
-    def list(self) -> Kept: ...
-    def get(self, name: str) -> Index: ...
-    def add(self, url: str, name: str | None = None, *, idem: str | None = None) -> Kept: ...
-    def fetch(self, name: str, *, idem: str | None = None) -> Kept: ...
-    def remove(self, name: str, *, idem: str | None = None) -> Kept: ...
-    def install(self, flow: str, version: str | None = None, *,
-                idem: str | None = None) -> Kept: ...
-    def uninstall(self, flow: str, *, idem: str | None = None) -> Kept: ...
-
-class Workspaces(Family):
-    def list(self, here: str | None = None) -> Known: ...
-    def add(self, workspace: str, here: str | None = None, *,
-            idem: str | None = None) -> Known: ...
-    def forget(self, workspace: str, here: str | None = None, *,
-               idem: str | None = None) -> Known: ...
-
-class Paths(Family):
-    def list(self, at: str | None = None, *, files: bool | None = None,
-             hidden: bool | None = None, env: str | None = None) -> Directory: ...
-    def complete(self, typed: str) -> list[str]: ...
-
-# hmz.sdk.families.flows -- each frozen
-class Offered:   flows: tuple[Flow, ...]; flow: str; running: tuple[Running, ...]; answer: dict
-class Flow:      whose: str; name: str; about: str
-class Running:   ref: str; name: str; depth: int; since: str; task: str
-class Declared:  name: str; ref: str; description: str; resumable: bool; resumes: bool
-                 agents: tuple[AgentRole, ...]; envs: tuple[EnvRole, ...]
-                 params: dict; remembered: dict; answer: dict
-class AgentRole: name: str; required: bool; auto: bool; harness: str; permission: dict
-                 skills: tuple[str, ...]; clis: tuple[str, ...]
-class EnvRole:   name: str; required: bool; auto: bool; cpu: Any; memory: Any; gpu: Any; image: Any
-class Checked:   flow: str; ref: str; declared: Declared; names: dict[str, str]
-                 budget: dict | None; backup: tuple[str, ...]; unreadable: str; answer: dict
-class Backends:  clis: dict[str, tuple[Account, ...]]; installable: dict[str, tuple[Model, ...]]
-                 envs: tuple[str, ...]; answer: dict
-class Account:   name: str; models: tuple[Model, ...]; asked: str
-class Model:     name: str; efforts: tuple[str, ...]
-class Forked:    said: str; at: str
-
-# hmz.sdk.families.flowverses -- each frozen
-class Kept:      verses: tuple[Verse, ...]; installed: tuple[Installed, ...]
-                 updates: tuple[Update, ...]; said: str; answer: dict
-class Verse:     name: str; url: str; fetched: bool; fixed: bool; edited: bool; installed: int
-class Installed: flow: str; verse: str; listed: str; version: str; repo: str; ref: str
-class Update:    flow: str; was: str; to: str
-class Index:     name: str; url: str; fetched: bool; fixed: bool; edited: bool
-                 flows: tuple[Listed, ...]; skipped: tuple[Skipped, ...]; answer: dict
-class Listed:    listed: str; flow: str; installed: str; releases: tuple[Release, ...]
-class Release:   version: str; description: str; prerelease: bool; license: str; repo: str
-                 dependencies: Any
-class Skipped:   at: str; why: str
-
-# hmz.sdk.families.workspaces and hmz.sdk.families.paths -- each frozen
-class Known:     here: str; workspaces: tuple[Workspace, ...]; kept: str; answer: dict
-class Workspace: path: str; name: str; epics: int; chats: int; last: str
-                 running: bool; here: bool; there: bool
-class Directory: at: str; whole: str; up: str; entries: tuple[Entry, ...]; more: int; answer: dict
-class Entry:     name: str; dir: bool
-```
-
-The families of this section are the daemon's view of flows, flowverses, workspaces and
-directories. They are not the `Flows` and `Flowverses` of Section 4.7 and Section 4.8, which read
-this machine's files in the calling process and which `hmz.sdk` exports under those names.
-
-**4.28.1** Each method of this section MUST call the method of [OPENRPC] of its family's group and
-its own name -- `Flows.list` `flows.list`, `Flows.get` `flows.get`, `Paths.complete`
-`paths.complete`, and so on -- once, with each argument under its parameter's name, the first
-argument of `Flowverses.get`, `fetch` and `remove` as `name`.
-
-**4.28.2** A result type of this section that has `answer` MUST hold in it the whole result of the
-call, unchanged, and in its other fields that result's fields of the same names, each list as a
-tuple of the type shown, in the daemon's order.
-
-**4.28.3** `Flows.list(workspace)` MUST return what Section 4.17.1 of [DAEMON] answers;
-`workspace` `None` MUST be sent as no workspace.
-
-**4.28.4** `Flows.get(name, workspace)`, and `Flows.setup`, MUST return a `Declared` of what Section
-4.17.2 of [DAEMON] answers, `params` being the flow's JSON schema and `remembered` what the
-workspace last set the flow up with, each as the daemon answered it.
-
-**4.28.5** `Flows.backends()` MUST return a `Backends` whose `clis` holds, for each CLI of the
-result, an `Account` for each of its `accounts`, in order, and whose `installable` holds, for each
-CLI, a `Model` for each model.
-
-**4.28.6** `Flows.setup` and `Flows.check` MUST send `agents` and `envs` as objects of role to text,
-`params` and `budget` as objects, and `backup` as a list, and MUST send none of the arguments given
-as `None`. `Flows.check` MUST return a `Checked` of what Section 4.17.8.2 of [DAEMON] answers,
-`declared` being a `Declared`.
-
-**4.28.7** `Flows.fork(workspace, flow)` MUST return a `Forked` of the result's `said` and `at`.
-
-**4.28.8** `Flowverses.list()` and each of `add`, `fetch`, `remove`, `install` and `uninstall` MUST
-return a `Kept` of what Section 4.17.6 of [DAEMON] answers: `said` being the result's `said`, `""`
-from `list`, and an `Update`'s `was` being the result's `from`.
-
-**4.28.9** `Flowverses.get(name)` MUST return an `Index` of what Section 4.17.6.2 of [DAEMON]
-answers.
-
-**4.28.10** `Workspaces.list(here)`, `add(workspace, here)` and `forget(workspace, here)` MUST
-return a `Known` of what Section 4.17.5 of [DAEMON] answers, `kept` being the result's `kept` from
-`add` and `""` from the others.
-
-**4.28.11** `Paths.list(at, files, hidden, env)` MUST return a `Directory` of what Section 4.17.7.1
-of [DAEMON] answers, and `Paths.complete(typed)` the result's `paths` as a list.
-
-### 4.29. `Client.settings`, `Client.accounts` and `Client.nous`
-
-```python
-class Settings(Family):
-    def get(self, workspace: str | None = None) -> Kept: ...
-    def set(self, *, workspace: str | None = None, chat: str | None = None,
-            prefer: str | None = None, details: bool | None = None,
-            harness_sessions: bool | None = None, reports: bool | None = None,
-            backup: Backup | Mapping[str, Any] | None = None,
-            listen: Sequence[str] | None = None,
-            ice_servers: Sequence[Mapping[str, Any]] | None = None,
-            idem: str | None = None) -> Kept: ...
-    def forget(self, workspace: str, *, idem: str | None = None) -> Kept: ...
-
-class Kept:     # frozen
-    workspace: str; flow: str; chat: str; prefer: str; ai_chan: str
-    details: bool; harness_sessions: bool; reports: bool | None
-    flows: tuple[str, ...]; backup: Backup; listen: tuple[str, ...]
-    ice_servers: tuple[dict[str, Any], ...]; forgot: bool | None; said: dict[str, Any]
-
-class Backup:   # frozen
-    targets: tuple[Target, ...]; defaults: tuple[str, ...]
-    def sent(self) -> dict[str, Any]: ...
-
-class Target:   # frozen
-    name: str; url: str; branch: str; policies: tuple[str, ...]; every: int
-    def sent(self) -> dict[str, Any]: ...
-
-class Accounts(Family):
-    def list(self) -> Listing: ...
-    def create(self, cli: str, name: str, way: str, answers: Mapping[str, str] | None = None,
-               *, idem: str | None = None) -> Listing: ...
-    def correct(self, cli: str, name: str, answers: Mapping[str, str] | None = None,
-                *, idem: str | None = None) -> Listing: ...
-    def remove(self, cli: str, name: str, *, idem: str | None = None) -> Listing: ...
-    def models(self, cli: str, name: str = "", *, idem: str | None = None,
-               wait: float | None = None) -> Listing: ...
-    def copy(self, cli: str, name: str, into: str, *, idem: str | None = None) -> Listing: ...
-
-class Listing:  # frozen
-    gateway: str; accounts: tuple[Account, ...]; backends: tuple[Backend, ...]
-    said: dict[str, Any]
-    def account(self, cli: str, name: str) -> Account | None: ...
-    def backend(self, cli: str) -> Backend | None: ...
-
-class Account:  # frozen
-    cli: str; name: str; way: str; sets: tuple[str, ...]; made: str
-    models: tuple[str, ...]; asked: str; serves: tuple[str, ...]
-
-class Backend:  # frozen
-    cli: str; ways: tuple[Way, ...]; wants: str
-    def way(self, name: str) -> Way | None: ...
-
-class Way:      # frozen
-    name: str; about: str; group: str; terminal: bool; asks: tuple[Ask, ...]
-
-class Ask:      # frozen
-    env: str; about: str; secret: bool; fixed: str
-
-class Nous(Family):
-    def list(self) -> Book: ...
-    def scan(self, *, idem: str | None = None, wait: float | None = None) -> Book: ...
-    def set(self, name: str, *, tries: int | None = None, policy: str | None = None,
-            timeout: float | None = None,
-            graph: Graph | str | Sequence[str] | Mapping[str, Any] | None = None,
-            then: Graph | str | Sequence[str] | Mapping[str, Any] | None = None,
-            idem: str | None = None) -> Book: ...
-    def rename(self, name: str, to: str, *, idem: str | None = None) -> Book: ...
-    def clear(self, name: str, *, idem: str | None = None) -> Book: ...
-
-class Book:     # frozen
-    nous: tuple[Entry, ...]; policies: tuple[Kind, ...]; default: str
-    strategies: tuple[Kind, ...]; faults: tuple[str, ...]; concrete: tuple[str, ...]
-    scanning: bool; failed: tuple[Failed, ...]; said: dict[str, Any]
-    def entry(self, name: str) -> Entry | None: ...
-
-class Entry:    # frozen
-    name: str; virtual: bool; tries: int; policy: str; timeout: float
-    graph: Graph | None; then: Graph | None
-
-class Graph:    # frozen
-    start: str; nodes: tuple[Node, ...]
-    def sent(self) -> dict[str, Any]: ...
-
-class Node:     # frozen
-    id: str; use: str; balance: str; among: tuple[Member, ...]; spread: int
-    on: dict[str, str]
-
-class Member:   # frozen
-    nous: str; weight: int
-
-class Kind:     # frozen
-    name: str; about: str
-
-class Failed:   # frozen
-    cli: str; account: str; why: str
-```
-
-These are the families of `settings.*`, `accounts.*` and `nous.*` (Section 4.18 of [DAEMON]), in
-`hmz.sdk.families.settings`, `hmz.sdk.families.accounts` and `hmz.sdk.families.nous`. `Accounts`
-here is not the `Accounts` of Section 4.9, which reads this machine's files, and `Nous` is not the
-`NousBook` of Section 4.11; `hmz.sdk` exports neither of these families' classes by name.
-
-**4.29.1** Every method of these three families MUST make exactly one call, of the method of
-[OPENRPC] whose name is its family's prefix and its own name (`Settings.get` calls `settings.get`,
-`Accounts.create` calls `accounts.create`, `Nous.scan` calls `nous.scan`), and MUST return its
-result as the type shown, whose `said` is the whole result.
-
-**4.29.2** `Settings.get(workspace)` MUST send `workspace` where it is not `None`. `Settings.set`
-MUST send each setting it was given and no other, a `Backup` as its `sent()`; and
-`Settings.forget(workspace)` MUST return a `Kept` whose `forgot` is the result's. `forgot` MUST be
-`None` in a `Kept` any other method returns.
-
-**4.29.3** A `Kept` MUST hold `reports` as `None` where the result's is `null`, each target's `url`
-as the daemon answered it, and each entry of `ice_servers` as the daemon answered it. `Backup.sent()`
-MUST be a `backup` that `settings.set` writes as the same targets and defaults.
-
-**4.29.4** `Accounts.create` and `Accounts.correct` MUST send `answers` as given, an empty object
-where it is `None`. `Accounts.models(cli, name)` MUST send `name` where it is `""`, which names the
-sign-in of the daemon's machine.
-
-**4.29.5** A type of these families MUST NOT hold the value of a variable an account sets: the
-only place one passes is the `answers` a caller gives; an `Account` holds the names in `sets`, as the daemon answers them
-(Section 4.18.2.2 of [DAEMON]).
-
-**4.29.6** `Listing.account(cli, name)` MUST return the account of that harness and name, and
-`Listing.backend(cli)`, `Backend.way(name)` and `Book.entry(name)` the one of that name; each MUST
-return `None` where there is none.
-
-**4.29.7** `Nous.set` MUST send `graph` and `then` as given: a `Graph` as its `sent()`, a string as
-it is, a sequence as a list and a mapping as an object; and MUST leave out each that is `None`, so
-that the daemon writes the nous whole with nothing there. `Graph.sent()` of a graph a `Book` holds
-MUST be a graph that `nous.set` reads as the same graph.
-
-**4.29.8** `Nous.scan` MUST return a `Book` whose `failed` holds each entry of the result's
-`failed`; `failed` MUST be empty in a `Book` any other method returns. `Nous.scan` and
-`Accounts.models` MUST take `wait`, the seconds an answer is waited for.
-
-### 4.30. `Client.runtimes` and `Client.easytier`
-
-```python
-class Runtimes(Family):                       # hmz.sdk.families.runtimes
-    def list(self) -> Listed: ...
-    def set(self, backend: str, name: str, fields: Mapping[str, Any] | None = None, *,
-            replace: bool = False, idem: str | None = None) -> Listed: ...
-    def remove(self, backend: str, name: str, *, idem: str | None = None) -> Listed: ...
-    def check(self, backend: str, name: str, *, wait: float | None = None) -> Checked: ...
-    def hosts(self) -> tuple[Host, ...]: ...
-    def import_(self, names: Sequence[str], *, update: bool = False,
-                idem: str | None = None) -> Listed: ...
-
-class Listed:    # frozen
-    local: dict[str, Any]; runtimes: tuple[Runtime, ...]; blanks: dict[str, dict[str, Any]]
-
-class Runtime:   # frozen
-    backend: str; name: str; made: str; fields: dict[str, Any]
-
-class Checked:   # frozen
-    reached: bool; why: str; cpus: float; memory: int; gpus: tuple[str, ...]
-    short: tuple[str, ...]; said: dict[str, Any]
-
-class Host:      # frozen
-    alias: str; host: str; user: str; port: int; saved: bool; said: dict[str, Any]
-
-class EasyTier(Family):                       # hmz.sdk.families.easytier
-    def list(self) -> tuple[Network, ...]: ...
-    def set(self, name: str, nodes: Sequence[str], *, secret: str | None = None,
-            idem: str | None = None) -> tuple[Network, ...]: ...
-    def remove(self, name: str, *, idem: str | None = None) -> tuple[Network, ...]: ...
-    def nodes(self) -> tuple[Node, ...]: ...
-
-class Network:   # frozen
-    name: str; nodes: tuple[str, ...]; secret: bool
-
-class Node:      # frozen
-    url: str; name: str; version: str; up: bool | None; uptime: float | None
-
-class Client:
-    @classmethod
-    def named(cls, name: str, *, kind: Kind = "sdk") -> Client: ...
-```
-
-The family `Runtimes` of this section is the calls of `runtimes.*` on a daemon, and is distinct from
-`hmz.sdk.Runtimes` (Section 4.10), which reads and writes the runtimes of the calling process's own
-machine.
-
-**4.30.1** `Runtimes.list()` MUST call `runtimes.list` and return a `Listed`: `local` and `blanks`
-as the daemon answered them, and each runtime, in the daemon's order, as a `Runtime` whose `fields`
-are every member the daemon answered of it other than `backend`, `name` and `made`.
-
-**4.30.2** `Runtimes.set(backend, name, fields, replace=...)` MUST call `runtimes.set` with
-`backend`, `name`, `fields`, an empty object where it is `None`, and `replace` `true` where it is
-true; `Runtimes.remove(backend, name)` MUST call `runtimes.remove`; and
-`Runtimes.import_(names, update=...)` MUST call `runtimes.import` with `names` as a list and
-`update` `true` where it is true. Each MUST return the `Listed` of what the daemon answered.
-
-**4.30.3** `Runtimes.check(backend, name, wait=...)` MUST call `runtimes.check`, waiting `wait`
-seconds for the answer where it is given (Section 4.21.4), and return a `Checked`: `reached`, `why`
-the result's `said`, `cpus`, `memory`, `gpus` and `short`, and `said` the whole result.
-
-**4.30.4** `Runtimes.hosts()` MUST call `runtimes.hosts` and return each host, in the daemon's
-order, as a `Host` whose `said` is everything the daemon answered of it.
-
-**4.30.5** `EasyTier.list()` MUST call `easytier.list` and return each entry as a `Network`, whose
-`secret` is whether one is written and never the secret.
-
-**4.30.6** `EasyTier.set(name, nodes, secret=...)` MUST call `easytier.set` with `name`, `nodes` as
-a list and, where it is not `None`, `secret`; `EasyTier.remove(name)` MUST call `easytier.remove`.
-Each MUST return the entries the daemon answered, as `list()` does.
-
-**4.30.7** `EasyTier.nodes()` MUST call `easytier.nodes` and return each node as a `Node`, `name`
-and `version` being `""` and `up` and `uptime` `None` where the daemon said nothing of them.
-
-**4.30.8** `Runtimes.METHODS` MUST be `runtimes.list`, `runtimes.set`, `runtimes.remove`,
-`runtimes.check`, `runtimes.hosts` and `runtimes.import`, and `EasyTier.METHODS` `easytier.list`,
-`easytier.set`, `easytier.remove` and `easytier.nodes`.
-
-**4.30.9** `Client.named(name, kind=...)` MUST return a `Client` (Section 4.21) of a session with
-the daemon the registry of Section 4.14 keeps under `name`, reached as `Registry.remotes(kind=kind)`
-reaches it (Section 4.14.6, Section 4.14.9) with `install` `False`: over its routes in order,
-pinning the id it answers where none is pinned, and never installing `hmz` on a machine that has
-none. The session MUST say `session.hello` with `kind`, `sdk` where it is not given; a declared
-command given `--daemon` (Section 23.5 of [CLI]) gives `cli`. It MUST wait for a
-daemon that is `connecting` or `installing` until it is `up` or `failed`.
-
-**4.30.10** `Client.named` MUST raise `LookupError` where the registry keeps no daemon under
-`name`, and `OSError` where the daemon cannot be reached, its message how the daemon stands
-(Section 4.14.7); either way it MUST leave nothing running that it started to reach the daemon.
-
-**4.30.11** Section 4.21.2 to Section 4.21.7 and Section 4.22 MUST hold of the `Client` that
-`Client.named` returns.
-
-**4.30.12** `Client.close()` on a `Client` that `Client.named` returned MUST also close the session
-and stop every process started to reach the daemon (Section 4.14.11).
-
-### 4.31. `Client.btw`, `Client.aichan` and `Client.notices`
-
-```python
-class SideQuestions(Family):
-    def list(self, workspace: str, *, epic: str | None = None,
-             chat: str | None = None) -> list[Aside]: ...
-    def sessions(self, *, epic: str | None = None,
-                 chat: str | None = None) -> list[Session]: ...
-    def ask(self, workspace: str, question: str, *, to: str, aside: str | None = None,
-            epic: str | None = None, chat: str | None = None,
-            wait: float | None = None) -> Answer: ...
-    def leave(self, workspace: str, aside: str | None = None) -> None: ...
-
-class Answer:        # frozen
-    aside: str; to: str; question: str; answer: str
-
-class Aside:         # frozen
-    aside: str; to: str; question: str; said: tuple[Answer, ...]
-
-class Session:       # frozen
-    key: str; agent: str; harness: str
-
-class AiChan(Family):
-    def create(self, task: str, *, scope: str = "daemon", workspace: str | None = None,
-               epic: str | None = None, nous: str | None = None,
-               preset: str | None = None, idem: str | None = None) -> Made: ...
-    def list(self) -> list[Conversation]: ...
-    def get(self, id: int) -> Conversation: ...
-    def rename(self, id: int, title: str, *, idem: str | None = None) -> None: ...
-    def forget(self, id: int, *, idem: str | None = None) -> None: ...
-    def say(self, id: int, text: str, *, hear: bool = True,
-            wait: float | None = None) -> Reply | None: ...
-    def heard(self, id: int, *, wait: float | None = None) -> Reply: ...
-    def stop(self, id: int) -> None: ...
-
-class Conversation:  # frozen
-    id: int; title: str; scope: str; workspace: str; epic: str; nous: str; preset: str
-    slot: str; state: str; created: str; latest: str; updated: str
-
-class Made:          # frozen
-    id: int; workspace: str; slot: str
-
-class Reply:         # frozen
-    text: str; mode: str
-
-class Notices(Family):
-    def list(self, after: int | None = None) -> list[Notice]: ...
-    def last(self) -> int: ...
-    def kept(self, after: int | None = None) -> tuple[list[Notice], int]: ...
-    def subscribe(self, after: int | None = None) -> Subscription: ...
-    def unsubscribe(self, subscription: Subscription | str) -> None: ...
-    def follow(self, after: int | None = None) -> Generator[Notice]: ...
-
-class Notice:        # frozen
-    id: int; kind: str; workspace: str; slot: str; epic: str; chat: str; flow: str
-    task: str; role: str; text: str; at: float
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> Notice: ...
-```
-
-**4.31.1** `SideQuestions.list(workspace, epic, chat)` MUST call `btw.list` and return its `asides`
-in the daemon's order, the `said` of each as `Answer`s.
-
-**4.31.2** `SideQuestions.ask(workspace, question, to, aside, epic, chat)` MUST call `btw.ask` and
-return its result as an `Answer`; where `aside` is `None` it MUST send a name of its own making,
-new for every call. `wait` MUST be how long the answer is waited for (Section 4.22).
-
-**4.31.3** `SideQuestions.leave(workspace, aside)` MUST call `btw.leave`, with no `aside` where it
-is `None`.
-
-**4.31.4** `SideQuestions.sessions` MUST take exactly one of `epic` and `chat`, else raise
-`ValueError` and call nothing; it MUST read `sessions` from `runs.get` for an epic and from
-`chat.get` for a chat, and return one `Session` for each, in that order, `key` being
-`<agent>/<n>`, `<n>` counting that agent's sessions from 1, and `harness` its `backend`.
-
-**4.31.5** `AiChan.create` MUST call `aichan.create` and return a `Made` of its `id`, `workspace`
-and `slot`; `list()` MUST call `aichan.list` and return its conversations in the daemon's order;
-`rename(id, title)` and `forget(id)` MUST call `aichan.rename` and `aichan.forget`.
-
-**4.31.6** `AiChan.get(id)` MUST return the conversation of that `id` among those of `aichan.list`,
-and MUST raise `Refused` with `code` 404, `There is no Ai-chan #<id>.`, where there is none.
-
-**4.31.7** `AiChan.say`, `AiChan.heard` and `AiChan.stop` MUST each read the conversation as
-`get(id)` does and attach to its host with `epic.attach` `{workspace, slot, replay: false}`, and
-MUST let go of it with `epic.detach` however they end; a detach that is refused or cannot be made
-MUST NOT be raised.
-
-**4.31.8** `AiChan.say(id, text)` MUST read the host's status (`epic.status`) until it holds a
-question or its `turn` is `running`, and MUST then call `epic.answer` with the first question it
-holds and `text`, or `epic.say` with `text` where it holds none. With `hear` true it MUST then read
-the status until it holds a question it did not hold when `text` was sent, and return a `Reply` of
-that question's `text` and `mode`; with `hear` false it MUST return `None`.
-
-**4.31.9** `AiChan.heard(id)` MUST read the host's status until it holds a question, and return a
-`Reply` of the first one's `text` and `mode`.
-
-**4.31.10** While `say` or `heard` waits, a status that holds no question, whose `turn` is not
-`running` and whose `ended` says how it ended, other than `stopped`, MUST raise `Refused` with `code` 409 and that `why`, or
-`This conversation failed. Start a new one.` where it says none; and `wait` seconds passing, where
-it is not `None`, MUST raise `TimeoutError`.
-
-**4.31.11** `AiChan.stop(id)` MUST call `epic.stop` on the host, and for a conversation whose
-`state` is `folded` MUST attach to nothing and raise `Refused` with `code` 409, `Ai-chan is not
-answering, so there is nothing to stop`.
-
-**4.31.12** `Notices.kept(after)` MUST call `notices.list` once and return its `notices`, oldest
-first, and its `last`; `list(after)` MUST return the first of the two and `last()` the second.
-
-**4.31.13** `Notices.subscribe(after)` MUST call `notices.subscribe` and return the `Subscription`
-(Section 4.22) of its `sub`, which is told the `params` of each `notices.event`: `{sub, notice}`,
-or `{sub, gone}`. `unsubscribe` MUST take that `Subscription`, which it MUST also close, or a `sub`,
-and call `notices.unsubscribe`.
-
-**4.31.14** `Notices.follow(after)` MUST subscribe and yield each notice it is told as a `Notice`,
-for as long as it is iterated. Told `gone`, it MUST subscribe again after the last notice it
-yielded, or, where it yielded none, after `after`, or the `last` its first subscription was
-answered with where `after` is `None`. Closed, it MUST unsubscribe, and a refusal of that MUST NOT
-be raised. Once the session has ended it MUST raise `ConnectionError`.
-
-**4.31.17** `AiChan.list()` MUST return `""` for a text a conversation's entry holds `null` for.
-
-**4.31.15** `Notice.of(said)` MUST return the `Notice` of one notice as a daemon says it (Section
-4.19.1.2 of [DAEMON]).
-
-**4.31.16** The `METHODS` of these three families MUST name the methods of `btw.*`, `aichan.*` and
-`notices.*` alone. The calls `AiChan` makes of `epic.*` and `SideQuestions.sessions` makes of
-`runs.get` and `chat.get` are named by the families of those methods (Section 4.22.2), and MUST be
-made as Section 4.22.3 states.
+`agent`, `cli`, `model`, `person`, `env` and `harness`, each as the epic recorded the session's
+opening (Section 6.5 of [FILES]).
 
 ## 5. Security Considerations
 
@@ -4850,8 +3423,6 @@ document on which the security of a user's machine, credentials and work depends
   how an ask is drawn, its answer is validated as any other is, and it reaches nothing but the
   bridge of the page (Section 3.10.7.1); an answer to an ask with a schema is taken only where the
   host finds it fits (Section 3.10.4.3).
-- `Hmz.carried` returns the settings of this machine for another daemon without any value that only
-  a secret sets (Section 4.4.3.4).
 - `Hmz.run`, `Run` and `Hmz.exec` run every epic through a daemon; one given driver objects runs it
   through a private daemon in the calling process, which touches no daemon, socket or home of the
   user's and is torn down with the epic (Section 4.4.5.20, Section 4.19.5 and Section 4.19.6). The
@@ -4865,12 +3436,6 @@ document on which the security of a user's machine, credentials and work depends
   does not answer rather than raising (Section 4.10.13).
 - `Epics.bundled` writes a `.hmzepic` archive with credentials struck out, and `Epics.imported`
   refuses an archive holding an unsafe member (Section 4.12.17 and Section 4.12.19).
-- `Remotes` reaches another machine's daemon only over its routes, pinning its id, installs `hmz`
-  on that machine over ssh, and pairs this machine's device with a daemon from a pairing code
-  (Section 4.14.6, Section 4.14.9 and Section 4.14.10); a `Client` it returns is as whole on that
-  daemon as any frontend (Section 4.21).
-- `Daemons` finds this machine's daemon over its socket, and `Daemon.kill` signals only the one host
-  process, leaving the daemon and every other host running (Section 4.16.7 and Section 4.17.8).
 
 ## 6. References
 
@@ -4885,10 +3450,9 @@ document on which the security of a user's machine, credentials and work depends
 - **[VEGALITE]** "Vega-Lite: A Grammar of Interactive Graphics", version 5,
   <https://vega.github.io/vega-lite/docs/spec.html>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](core.md).
-- **[WIRE]** "The Humanize Protocol: Carriers, Sessions and RPC", [`wire.md`](wire.md).
-- **[OPENRPC]** "The Humanize Protocol: OpenRPC Document", [`openrpc.json`](openrpc.json).
 - **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](cli.md).
-- **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](tui.md).
 - **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](files.md).
+- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
+- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).

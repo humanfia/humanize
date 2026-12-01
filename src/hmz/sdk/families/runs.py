@@ -5,8 +5,8 @@ long ended: the list the web page searches, one epic whole, what its sessions di
 (:meth:`Runs.trace`), the same laid out as the Exomyth view draws it (:meth:`Runs.timeline`,
 :meth:`Runs.span`), the epic as one `.hmzepic` file and back (:meth:`Runs.export`,
 :meth:`Runs.import_`), a backup made now (:meth:`Runs.backup`) and what epics spent
-(:meth:`Runs.usage`). An epic is a dictionary as the daemon answered it -- an epic row of
-Section 4.16.2 of daemon.md -- since what it holds is the daemon's to say.
+(:meth:`Runs.usage`). An epic is a dictionary as the daemon answered it -- an epic row --
+since what it holds is the daemon's to say.
 """
 
 from __future__ import annotations

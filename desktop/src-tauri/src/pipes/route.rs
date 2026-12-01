@@ -1,4 +1,4 @@
-//! Routes, as the page names a carrier to a daemon: the grammar of Section 3.3 of [WIRE], read
+//! Routes, as the page names a carrier to a daemon: the grammar a route is written in, read
 //! into what opens each.
 
 /// An ssh route's host and what `ssh` is told to reach it with, percent-decoded.
@@ -36,8 +36,7 @@ impl Route {
         read(route).ok_or_else(|| format!("{route} is not a route."))
     }
 
-    /// Whether reaching its end already proves the client is the daemon's user (Section 3.5
-    /// of [WIRE]).
+    /// Whether reaching its end already proves the client is the daemon's user.
     pub fn trusted(&self) -> bool {
         matches!(
             self,
@@ -48,7 +47,7 @@ impl Route {
     /// Whether the app opens it here (Section 3.12.2 of [DESKTOP]): `stdio:local` on macOS,
     /// `stdio:wsl` on Windows, and the rest but `unix` and `webrtc`, which the web view opens
     /// itself, on both -- a `stdio:ssh` one only where `ssh` reads its destination as one
-    /// destination (Section 3.3.5 of [WIRE]).
+    /// destination.
     pub fn offered(&self) -> bool {
         match self {
             Route::Local => cfg!(not(windows)),

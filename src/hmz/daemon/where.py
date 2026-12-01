@@ -105,7 +105,7 @@ def nofolder() -> str:
 
 
 def folderless(where: str | os.PathLike[str]) -> bool:
-    """Whether a workspace, by its whole path, is folderless (Section 4.2.5.1 of daemon.md)."""
+    """Whether a workspace, by its whole path, is folderless."""
     import tempfile
 
     one = Path(where)

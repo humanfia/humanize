@@ -2,8 +2,8 @@
 
 A daemon of its own home answers each carrier with `hmz.trust.tls.answer`, admits a session as
 paired or unpaired by its device fingerprint, lets an unpaired one claim a code and nothing
-else, and drops a session whose device is revoked -- the parts of Section 4 of
-`protocol/wire.md` a daemon builds out of `hmz.trust`, in a few lines here rather than the
+else, and drops a session whose device is revoked -- the parts of trust a daemon
+builds out of `hmz.trust`, in a few lines here rather than the
 daemon's, which carries JSON-RPC over the same session.
 """
 

@@ -1,4 +1,4 @@
-//! EasyTier (Section 3.8.5 of [DAEMON], Section 3.12.6 of [DESKTOP]): the entries the app keeps
+//! EasyTier (Section 3.12.6 of [DESKTOP]): the entries the app keeps
 //! in `easytier.json`, the `easytier-core` it downloads and checks into `easytier/<version>/`,
 //! and the joining side it runs, which puts the daemon's port on a port of this machine's
 //! loopback without root or a TUN device.

@@ -1,6 +1,6 @@
 //! Processes of a pipe: those whose standard input and output are its carrier --
-//! `hmz daemon connect --stdio` on this Mac, in WSL or over `ssh` (Section 3.4.2 to Section
-//! 3.4.4 of [WIRE]) -- and those asked something on its way, each kept so that closing the pipe
+//! `hmz daemon connect --stdio` on this Mac, in WSL or over `ssh` --
+//! and those asked something on its way, each kept so that closing the pipe
 //! or quitting the app stops it as `child.rs` stops every child.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -54,7 +54,7 @@ impl Kids {
 pub type Said = Arc<Mutex<String>>;
 
 /// What `hmz daemon connect --stdio` writes before the daemon's first byte, and what the
-/// carrier begins after (Section 3.4.11 of [WIRE]).
+/// carrier begins after.
 const SYNC: &[u8] = b"hmz-stdio/1\n";
 
 /// How many bytes may come before [`SYNC`] hold it.
@@ -237,7 +237,7 @@ echo "daemon: $daemon"
 const UV: &str = "0.12.24";
 
 /// What follows the install of a release the app did not pick: one with no `hmz daemon
-/// connect` is removed again, and said to be too old (Section 3.8.3.12 of [DAEMON]).
+/// connect` is removed again, and said to be too old.
 const CHECKED: &str = " && { hmz daemon connect --help >/dev/null 2>&1 || \
     { uv tool uninstall hmz >/dev/null 2>&1; \
     echo 'The latest release of hmz is too old to be reached: it has no daemon command.'; \
@@ -359,7 +359,7 @@ fn lines(out: impl Read, heard: &mpsc::Sender<String>) {
 
 /// What the probe found: the version of `hmz` there, empty where none, whether it has `hmz
 /// daemon connect`, and whether its daemon is `none`, `running` or `unknown`; `name` is the route, said where the host is silent
-/// beyond [`PROBING`] (Section 3.4.9 of [WIRE]).
+/// beyond [`PROBING`].
 fn probed(kids: &Kids, route: &Ssh, name: &str) -> Result<(String, bool, String), String> {
     let late = format!("{name} did not open within {} seconds.", PROBING.as_secs());
     let (ok, lines) = ran(kids, &mut ssh(route, PROBE), PROBING, &late, &|_| {})?;
@@ -391,20 +391,19 @@ fn last(lines: &[String], otherwise: &str) -> String {
 /// What is done about the `hmz` found on a host before connecting there.
 #[derive(Debug, PartialEq)]
 enum Found {
-    /// None is there: the user is asked (Section 3.8.3.7 of [DAEMON]).
+    /// None is there: the user is asked.
     Ask,
     /// The one there is used.
     Use,
-    /// The one there would be used, and has no `hmz daemon connect` (Section 3.8.3.12 of
-    /// [DAEMON]).
+    /// The one there would be used, and has no `hmz daemon connect`.
     Old,
-    /// The one there is used, and not replaced, for what is said (Section 3.8.3.3 of [DAEMON]).
+    /// The one there is used, and not replaced, for what is said.
     Keep(String),
     /// The app's own release replaces the one there.
     Install,
 }
 
-/// What Section 3.8.3 of [DAEMON] has done where the probe found `hmz` `there`, empty where
+/// What installing `hmz` there has done where the probe found `hmz` `there`, empty where
 /// none, having `hmz daemon connect` or not, and its daemon `none`, `running` or `unknown`,
 /// for an app wanting `wanted`.
 fn found(wanted: Option<&str>, there: &str, connects: bool, daemon: &str) -> Found {
@@ -425,8 +424,7 @@ fn found(wanted: Option<&str>, there: &str, connects: bool, daemon: &str) -> Fou
 }
 
 /// Installs `hmz` on the route's host, of the version `wanted` or, for a development build,
-/// of the release uv picks, and sees that it answers (Section 3.8.3.4 and Section 3.8.3.5 of
-/// [DAEMON]).
+/// of the release uv picks, and sees that it answers.
 fn installed(
     kids: &Kids,
     route: &Ssh,
@@ -461,7 +459,7 @@ fn installed(
 }
 
 /// Finds the `hmz` on the route's host and installs the app's own there where it must, asking
-/// first where none is there (Section 3.8.3 of [DAEMON]), then starts `hmz daemon connect
+/// first where none is there, then starts `hmz daemon connect
 /// --stdio` there. `wanted` is the app's version as PyPI has it, None for a development build;
 /// `name` is the route as written; `say` is told the state and what was said last; `asked`,
 /// called once the state is `asking`, waits for the user's answer, true to install.

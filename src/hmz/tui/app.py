@@ -341,8 +341,8 @@ _HARNESS = "harness:"
 #: The calls of the sessions each harness had of its own, which are this machine's.
 _HARNESSED = ("chat.harness.list", "chat.harness.adopt")
 
-#: The calls that name a chat as it is written down, by its id and no workspace (Section
-#: 4.25.7 of [DAEMON]): this machine's, as the chats `/resume` lists are.
+#: The calls that name a chat as it is written down, by its id and no workspace:
+#: this machine's, as the chats `/resume` lists are.
 _CHAT_NAMED = frozenset(
     {
         "chat.rename",
@@ -358,7 +358,7 @@ _CHAT_NAMED = frozenset(
 def _chats(
     afar: tuple[str, str] | None, method: str, params: dict[str, Any]
 ) -> dict[str, Any]:
-    """Makes one call of the chats a daemon holds (Section 4.25 of [DAEMON]), and answers it.
+    """Makes one call of the chats a daemon holds, and answers it.
 
     Over a session of its own rather than the link: a chat is reached by its workspace and
     slot, as `chat.*` takes it, where the link's calls are those of the one epic it attached
@@ -1182,7 +1182,7 @@ class Humanize(App[None]):
         self._chat_slot = ""
         self._chat_id = ""
         #: Where the chat on the screen is in its turn, as its host says it: `running`,
-        #: `done`, or "" where the host attached to holds no chat (Section 4.6 of [DAEMON]).
+        #: `done`, or "" where the host attached to holds no chat.
         self._turn = ""
         #: What the chat's harness takes at its own prompt (Section 8.9 of [CORE]), as the
         #: host last said it, and of which host: asked as the chat starts and again after each
@@ -1706,7 +1706,7 @@ class Humanize(App[None]):
         self._slot, self._afar = slot, afar
         self._ai, self._ai_new = ai, None
         # Of the workspace of the conversation's host, which for the scope `daemon` is none of
-        # this machine's projects (Section 4.22.1.2 of daemon.md).
+        # this machine's projects.
         self._requests.put(lambda: self._reattaches(slot, afar, start, ai))
 
     def _reattaches(
@@ -1726,7 +1726,7 @@ class Humanize(App[None]):
         """
         was = self._linked
         # Of the workspace of the conversation's host, which for the scope `daemon` is none of
-        # this machine's projects (Section 4.22.1.2 of daemon.md).
+        # this machine's projects.
         there = str(ai["workspace"]) if ai is not None else ""
         try:
             link = self._reaches(slot, afar, there)
@@ -4273,8 +4273,7 @@ class Humanize(App[None]):
         would be the second of a gesture the command interrupted.
 
         Following an Ai-chan conversation it stops her open turn alone, and the conversation
-        goes on between turns; and so it does a chat's, which it never ends (Section 4.25 of
-        [DAEMON]).
+        goes on between turns; and so it does a chat's, which it never ends.
         """
         if self._ai is not None:
             self._asks("stop")
@@ -5388,7 +5387,7 @@ class Humanize(App[None]):
     async def _resumes_chat(self) -> None:
         """Puts up the earlier chats of this directory, newest first, and carries one on.
 
-        As `chat.list` answers them (Section 4.25 of [DAEMON]), asked off the screen; the one
+        As `chat.list` answers them, asked off the screen; the one
         on the screen is among them, ticked as the one already had, so that what the list
         offers of a chat -- renaming, forking, archiving, backing up -- is offered of it too.
         """
@@ -6052,7 +6051,7 @@ class Humanize(App[None]):
         if self._quitting:
             return  # asked for, on the way out
         if self._ai is not None:
-            # Her host went, forgotten (Section 4.22.4 of daemon.md) or folded away: the
+            # Her host went, forgotten or folded away: the
             # interface goes on, following this directory's own host again.
             self._moves("", None)
             self._draw()
@@ -6492,8 +6491,8 @@ class Humanize(App[None]):
         As its next turn where a chat is going on the host attached to, or about to; as the
         next turn of the one left going on a host of its own while a flow was on the screen,
         or the turn that carries it on where it has folded away since; and as the first
-        message of a new one otherwise. Every line of a chat goes through `chat.say`
-        (Section 4.25 of [DAEMON]), a question it asked mid-turn being answered by the next
+        message of a new one otherwise. Every line of a chat goes through `chat.say`,
+        a question it asked mid-turn being answered by the next
         line said in it.
 
         Args:
@@ -6577,7 +6576,7 @@ class Humanize(App[None]):
             refused=self._not_started,
             slot=self._slot,
             # The chat's own where one is carried on, which is the agent it was had with: ""
-            # says so (Section 4.25.1 of daemon.md).
+            # says so.
             agent=written(self._chat_runs)
             if resume is None and self._chat_runs is not None
             else "",

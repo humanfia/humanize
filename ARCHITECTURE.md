@@ -28,10 +28,13 @@ tests run are in `tests/integration/flows/`.
 | `protocol/tui.md` | the terminal interface |
 | `protocol/web.md` | the web page, and every path `hmz web` serves |
 | `protocol/desktop.md` | Humanize Desktop |
-| `protocol/daemon.md` | one daemon per machine, remote daemons, and the daemon as a frontend sees it |
-| `protocol/wire.md`, `protocol/openrpc.json` | carriers, routes, device identities, pairing, the relay, frames, and the JSON-RPC session and its methods |
 | `protocol/python.md` | the flow API, and `hmz.sdk` |
 | `protocol/files.md` | every key of `settings.toml`, every environment variable read, every file left on disk |
+| `protocol/runtime/network.md` | every socket hmz listens on and every outbound connection it makes |
+| `protocol/runtime/processes.md` | every program hmz starts, with its arguments and environment |
+
+`src/hmz/rpc/openrpc.json` is the internal description of the daemon's methods, which hmz's own
+frontends call; it is not part of the protocol.
 
 ## The layers of `src/hmz`
 

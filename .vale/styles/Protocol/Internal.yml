@@ -1,0 +1,17 @@
+# What hmz's own components say to each other is not the protocol's (protocol/README.md).
+# A name in code spans, a path or a program name is not prose and is not read.
+extends: existence
+message: "'%s' names an exchange between hmz's own components, which the protocol does not state."
+level: error
+ignorecase: true
+tokens:
+  - RPC
+  - JSON-RPC
+  - OpenRPC
+  - frontends?
+  - host slots?
+  - slots?
+  - cog
+  - anchors?
+  - brokers?
+  - idempotency

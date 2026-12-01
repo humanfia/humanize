@@ -268,7 +268,7 @@ test('a P2P daemon is claimed over its easytier route here and kept with the id 
 })
 
 test('the writes are the methods of openrpc.json taking idem', () => {
-  const document = JSON.parse(readFileSync(new URL('../../../../protocol/openrpc.json', import.meta.url), 'utf8'))
+  const document = JSON.parse(readFileSync(new URL('../../../../src/hmz/rpc/openrpc.json', import.meta.url), 'utf8'))
   const writes = document.methods.filter((method) => method.params.some((param) => param.name === 'idem')).map((method) => method.name)
   assert.deepEqual([...WRITES].sort(), writes.sort())
 })

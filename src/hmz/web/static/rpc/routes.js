@@ -1,4 +1,4 @@
-// Routes (Section 3.3 of protocol/wire.md): the text naming one carrier to one daemon, which of
+// Routes: the text naming one carrier to one daemon, which of
 // them are trusted (Section 3.5), and racing several routes to one daemon (Section 3.6.1).
 
 import { t } from '../i18n.js'

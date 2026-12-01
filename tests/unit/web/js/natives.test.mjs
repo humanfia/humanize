@@ -119,7 +119,7 @@ test('a `!` command is read off its record and drawn as a shell draws it', () =>
     { part: 'input', text: '$ ls -1' },
     { part: 'stdout', text: 'a\nb' },
   ])
-  // Only the host's own `shell` record is one (Section 4.9.2.4 of daemon.md).
+  // Only the host's own `shell` record is one.
   assert.equal(shellOf({ type: 'event', kind: 'shell', command: 'ls' }), null)
   const failed = shellOf({ type: 'shell', command: '!false', out: '', err: 'no\n', status: 1 })
   assert.deepEqual(shellParts(failed), [

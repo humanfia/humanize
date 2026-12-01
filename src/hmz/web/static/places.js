@@ -79,7 +79,7 @@ export function goneNote(path) {
   return h('p', { class: 'note folder-gone', role: 'status', 'data-hmz': 'folder-gone', title: path }, goneSaid(path))
 }
 
-/** A start refused because its directory is gone (404, Section 4.5.2 of protocol/daemon.md), said as `goneSaid` says it, or as `said` does. */
+/** A start refused because its directory is gone (404), said as `goneSaid` says it, or as `said` does. */
 export function unplaced(error, path, said = goneSaid) {
   return error && error.status === 404 && /^There is no directory /.test(error.message) ? new Error(said(path)) : error
 }

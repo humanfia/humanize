@@ -4,7 +4,7 @@ The same settings the terminal interface's `/settings` reads and writes, through
 object: what a workspace was last set up to run, which agent a side question goes to,
 whether a turn's working is shown, whether Humanize reports its own failures, the git
 repositories epics are backed up to, the listeners the daemon opens and the STUN and TURN
-servers it answers WebRTC through (Section 4.18.1 of the daemon protocol). Nothing signed in
+servers it answers WebRTC through. Nothing signed in
 comes out: a backup URL is shown with its credentials struck, and one sent back as it was
 shown is kept as it is written; a TURN server's credential is shown as `true`, and one sent
 back as `true` is kept the same way.
@@ -28,7 +28,7 @@ __all__ = ["METHODS", "forget", "listening", "read", "write"]
 #: The schemes a STUN or TURN server's URL is written with (Section 3.4.9 of the files).
 _ICE = ("stun:", "turn:", "turns:")
 
-#: The kinds of route a listener may be (Section 3.9.2 of the daemon protocol).
+#: The kinds of route a listener may be.
 _LISTENERS = frozenset({"tcp", "ws", "relay", "webrtc", "easytier"})
 
 
@@ -214,8 +214,8 @@ def _listen(said: object, held: Mapping[str, Any]) -> list[str]:
 def _any_port(spec: str) -> str:
     """A listener spec read as the route it otherwise is, its port `0` read as any port.
 
-    A route names a port from 1 to 65535 (Section 3.3.4 of [WIRE]), but a listener spec may
-    name `0` for any free port (Section 3.9.2 of [DAEMON]); in the one place the two differ,
+    A route names a port from 1 to 65535, but a listener spec may
+    name `0` for any free port; in the one place the two differ,
     the spec is checked as the route it becomes once a port is taken.
     """
     scheme, _, rest = spec.partition("://")
@@ -302,7 +302,7 @@ def _refused(message: str) -> RpcError:
 
 
 def _hmz(call: Call, *, made: bool) -> Any:
-    """Humanize, for the workspace a call names (Section 4.5.2 of the daemon protocol).
+    """Humanize, for the workspace a call names.
 
     Args:
       call: The call, which names it or, where it may, leaves it to the user's home.

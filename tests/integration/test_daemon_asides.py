@@ -124,8 +124,8 @@ def test_a_session_is_asked_of_as_agent_and_number(workspace: Path) -> None:
 def test_a_side_question_naming_no_session_is_not_as_the_document_states(
     workspace: Path,
 ) -> None:
-    # `to` is required (Section 4.15.3.1 of daemon.md), so its absence is the document's to
-    # refuse (Section 6.6.3 of wire.md), not the method's.
+    # `to` is required, so its absence is the document's to
+    # refuse, not the method's.
     with Client.local() as client, pytest.raises(Refused) as refused:
         _asked(client, workspace, aside="a1", question="anyone?")
 

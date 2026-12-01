@@ -1,4 +1,4 @@
-// The browser's own pipe provider for `webrtc:<url>` routes (Section 4.7 of protocol/wire.md): a
+// The browser's own pipe provider for `webrtc:<url>` routes: a
 // WebRTC connection offered with the browser's persistent DTLS certificate and signalled through
 // the relay at `<url>` (Section 5.5), whose data channel `hmz` carries the bytes. Before any frame,
 // the daemon's answer is checked: its certificate must have the daemon id pinned, and its

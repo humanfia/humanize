@@ -206,7 +206,7 @@ def dial(pipe: Pipe, identity: Identity, pinned: str, name: str) -> Secured:
     Raises:
       ImpostorError: If the daemon's key is not `pinned`.
       RefusedError: If nothing is pinned, which no key matches -- which a client refuses
-        before it opens the carrier, as Section 3.5.6 of wire.md has it -- or the handshake
+        before it opens the carrier -- or the handshake
         fails otherwise.
     """
     if not pinned:

@@ -1,6 +1,6 @@
-//! WebSocket carriers: a `ws://` or `wss://` route, whose binary messages carry the bytes
-//! (Section 3.4.6 of [WIRE]), and a native join through a relay, spliced once joined (Section
-//! 5.5 of [WIRE]). `wss` trusts what the system trusts, and is never what makes a carrier
+//! WebSocket carriers: a `ws://` or `wss://` route, whose binary messages carry the bytes,
+//! and a native join through a relay, spliced once joined.
+//! `wss` trusts what the system trusts, and is never what makes a carrier
 //! trusted: mutual TLS runs inside it all the same.
 
 use std::sync::Arc;
@@ -135,7 +135,7 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_async;
 
-    /// A relay as Section 5 of [WIRE] has it, for one daemon whose control connection is this
+    /// A relay as `hmz relay serve` is one, for one daemon whose control connection is this
     /// test itself: it answers a native join of `daemon` by splicing the client to an echo of
     /// mutual TLS as that daemon, and refuses every other id.
     async fn relay(daemon: identity::Identity) -> String {

@@ -1,4 +1,4 @@
-"""protocol/openrpc.json is an OpenRPC document, and says what the protocol's text says.
+"""The daemon's internal method description, src/hmz/rpc/openrpc.json, is an OpenRPC document.
 
 The two meta-schemas beside this file are `@open-rpc/meta-schema` 1.14.9 and the
 `@json-schema-tools/meta-schema` 1.8.3 it refers to for every schema, as published, so the test
@@ -17,19 +17,9 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT7
 
 ROOT = Path(__file__).resolve().parents[3]
-PROTOCOL = ROOT / "protocol"
-DOCUMENT = PROTOCOL / "openrpc.json"
+DOCUMENT = ROOT / "src" / "hmz" / "rpc" / "openrpc.json"
 META = Path(__file__).with_name("openrpc-meta-schema.json")
 SCHEMA_META = Path(__file__).with_name("json-schema-meta-schema.json")
-
-# The namespaces of Section 4 of daemon.md; a backticked `<namespace>.<name>` in the text names a
-# method or a notification, but for the files the text also names that way.
-NAMESPACES = (
-    "accounts|aichan|backups|btw|devices|easytier|env|epic|files|flows|flowverses|hosts"
-    "|notices|nous|pair|paths|rpc|runs|runtimes|session|settings|workspaces"
-)
-NAMED = re.compile(rf"`((?:{NAMESPACES})\.[a-z_]+)`")
-NOT_METHODS = re.compile(r"\.(md|json|jsonl|yaml|yml|toml|py)$")
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -45,12 +35,6 @@ def names(document: dict[str, Any]) -> list[str]:
     methods = cast("list[dict[str, Any]]", document["methods"])
     told = cast("list[dict[str, Any]]", document["x-notifications"])
     return [m["name"] for m in methods] + [n["name"] for n in told]
-
-
-def text() -> str:
-    return "\n".join(
-        p.read_text(encoding="utf-8") for p in sorted(PROTOCOL.glob("*.md"))
-    )
 
 
 class Validates(Protocol):
@@ -97,7 +81,7 @@ def test_every_schema_in_it_is_a_schema(document: dict[str, Any]) -> None:
             Draft7Validator.check_schema(method["result"]["schema"])
 
 
-# What every method answers whatever it is (Section 6.11.3 of wire.md), and the three an unpaired
+# What every method answers whatever it is, and the three an unpaired
 # session may call.
 EVERY = {-32600, -32602, -32603, -32800, 413}
 UNPAIRED = {"session.hello", "pair.claim", "rpc.discover"}
@@ -138,21 +122,7 @@ def test_methods_are_by_name_and_named_once(document: dict[str, Any]) -> None:
         assert method["paramStructure"] == "by-name", method["name"]
 
 
-def test_every_method_is_in_the_protocol_text(document: dict[str, Any]) -> None:
-    written = text()
-    missing = [name for name in names(document) if f"`{name}`" not in written]
-    assert not missing
-
-
-def test_every_method_the_text_names_is_in_the_document(
-    document: dict[str, Any],
-) -> None:
-    listed = set(names(document))
-    named = {n for n in NAMED.findall(text()) if not NOT_METHODS.search(n)}
-    assert named - listed == set()
-
-
-# The scopes of `x-hmz-reach` and the parameters it may name (Section 4.21.2 of daemon.md).
+# The scopes of `x-hmz-reach` and the parameters it may name.
 SCOPES = {"any", "daemon", "workspace", "epic", "never"}
 NAMES = {"workspace", "slot", "epic", "sub"}
 
@@ -173,8 +143,8 @@ def test_every_method_says_its_reach_and_whether_it_writes(
 
 
 def test_a_slot_of_any_host_may_be_one_of_ai_chan(document: dict[str, Any]) -> None:
-    # A slot names a chat's host, an Ai-chan conversation's or an exec's (Section 4.2.6 of
-    # daemon.md): a parameter taking the first and the last takes the one between them too.
+    # A slot names a chat's host, an Ai-chan conversation's or an exec's: a parameter taking
+    # the first and the last takes the one between them too.
     schemas = cast("dict[str, Any]", document["components"]["schemas"])
     for method in cast("list[dict[str, Any]]", document["methods"]):
         for param in method["params"]:

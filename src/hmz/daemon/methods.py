@@ -1,7 +1,7 @@
 """The methods this machine's daemon serves itself: sessions, pairing, devices, hosts, epics, chats.
 
 Each is a handler of `hmz.rpc`, given the call and answering its result or raising
-:class:`hmz.rpc.RpcError` (Section 4 of daemon.md). The other families -- settings, epics
+:class:`hmz.rpc.RpcError`. The other families -- settings, epics
 written down, flows and the rest -- are each a module of :mod:`hmz.daemon.api`, which names its
 own in `METHODS`; every one is found here and served beside these. A method the OpenRPC
 document lists that nothing serves is answered -32601, as `hmz.rpc` answers it. The calls to an
@@ -36,7 +36,7 @@ __all__ = ["ENV", "EPIC", "families", "methods"]
 
 _log = logging.getLogger(__name__)
 
-#: Every call to an epic (Section 4.8 of daemon.md), by what follows `epic.`.
+#: Every call to an epic, by what follows `epic.`.
 EPIC = (
     "start",
     "say",
@@ -56,7 +56,7 @@ EPIC = (
     "quit",
 )
 
-#: Every call to an epic's environments (Section 4.24 of daemon.md), by what follows `env.`.
+#: Every call to an epic's environments, by what follows `env.`.
 ENV = (
     "list",
     "stat",

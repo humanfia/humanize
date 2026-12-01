@@ -1,6 +1,6 @@
 """The hosts this machine's daemon holds, and the epic subscriptions attached to them.
 
-Each host is a process of its own, standing in its workspace (Section 4.13.2 of daemon.md),
+Each host is a process of its own, standing in its workspace,
 started here with one end of a socket pair and reached down it alone (:mod:`hmz.daemon.carrying`
 says what goes over it). A client never reaches a host: its session ends at the daemon, and each
 epic subscription it opens is one frontend the daemon attaches to the host for it, whose
@@ -104,8 +104,7 @@ class Subscription:
     def told(self, message: dict[str, Any]) -> None:
         """Takes one message the host told this frontend.
 
-        One of an epic-scoped Ai-chan's ends once another epic than hers starts on its host
-        (Section 4.21.3.3 of daemon.md).
+        One of an epic-scoped Ai-chan's ends once another epic than hers starts on its host.
         """
         with self._lock:
             if self._gone:
@@ -216,7 +215,7 @@ class Hosted:
 
     @property
     def keys(self) -> dict[str, Any]:
-        """Its host-process keys (Section 4.6.4.2 of daemon.md)."""
+        """Its host-process keys."""
         return {
             key: self.said.get(key)
             for key in ("pid", "workspace", "started", "kind", "protocol")
@@ -459,7 +458,7 @@ class Hosts:
         """The host of a workspace and slot, started where none is.
 
         `slot` `chat:` or `exec:` alone is a new slot of that kind. An `ai:` slot's host is
-        started as its Ai-chan conversation's (Section 4.22.5 of daemon.md), again once it
+        started as its Ai-chan conversation's, again once it
         has gone.
 
         Raises:

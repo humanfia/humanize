@@ -45,7 +45,6 @@ def test_a_folderless_workspace_is_a_new_private_directory_of_the_machines() -> 
 
 
 def test_only_a_directory_made_for_no_folder_is_folderless(tmp_path: Path) -> None:
-    # Section 4.2.5.1 of daemon.md.
     holding = where.at().resolve() / "nofolder"
     tmp = Path(tempfile.gettempdir()).resolve()
 

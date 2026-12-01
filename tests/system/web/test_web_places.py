@@ -83,7 +83,7 @@ def test_every_workspaces_chats_are_listed_and_found_by_workspace(
             places = page.call("workspaces.list", here=str(here))
         assert places["here"] == str(here)
         assert [one["path"] for one in places["workspaces"]][:1] == [str(here)]
-        # Each counts its chat as a chat, and no epic (Section 4.17.5.1 of [DAEMON]).
+        # Each counts its chat as a chat, and no epic.
         assert {
             one["path"]: (one["epics"], one["chats"]) for one in places["workspaces"]
         } == {str(here): (0, 1), str(other): (0, 1)}

@@ -80,6 +80,9 @@ dependencies = [
     "typing-extensions>=4.13",
     # The relay, a daemon's `ws` listener and the page's bridge are WebSockets, at both ends.
     # Held where the `kimi` extra and `litellm[proxy]` hold it.
+    # The prose linter protocol/ is held to (.vale.ini). The package fetches the pinned
+    # release of the vale binary on its first run.
+    "vale>=3.29.0.0",
     "websockets>=15,<18",
 ]
 
@@ -192,8 +195,9 @@ dev = [
     # The web interface's page is driven in a real browser by `tests/system/web`: what it
     # draws and what it sends are only seen there.
     "playwright>=1.55",
-    # protocol/openrpc.json is held to the OpenRPC meta-schema, which is a JSON Schema; the
-    # meta-schema it refers to is registered with jsonschema's own reference resolver.
+    # src/hmz/rpc/openrpc.json, the internal description of the daemon's methods, is held to
+    # the OpenRPC meta-schema, which is a JSON Schema; the meta-schema it refers to is
+    # registered with jsonschema's own reference resolver.
     "jsonschema>=4.26",
     "pre-commit>=4.6.2",
     # The docs' pictures are SVG made from the real interfaces by `tests/system/docs`: the

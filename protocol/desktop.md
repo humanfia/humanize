@@ -4,8 +4,8 @@
 
 This document specifies the Humanize desktop application for macOS and Windows: how it is released,
 which daemons it reaches and how, its window, and the files it keeps. The application shows the page
-that [WEB] specifies, which it carries, and gives it pipes to daemons; this document states only
-what the application adds to it or changes in it.
+that [WEB] specifies, which it carries, and opens for it the connections to daemons; this document
+states only what the application adds to it or changes in it.
 
 ## Status of This Document
 
@@ -28,7 +28,7 @@ It is normative. It is cited by the tag [DESKTOP].
   - [3.9. Notifications](#39-notifications)
   - [3.10. Quitting](#310-quitting)
   - [3.11. Updating itself](#311-updating-itself)
-  - [3.12. Pipes](#312-pipes)
+  - [3.12. Reaching daemons](#312-reaching-daemons)
 - [4. Files of the Application](#4-files-of-the-application)
   - [4.1. Scope](#41-scope)
   - [4.2. Terminology](#42-terminology)
@@ -45,8 +45,8 @@ It is normative. It is cited by the tag [DESKTOP].
 
 This document specifies the Humanize desktop application for macOS and Windows: how it is released,
 which daemons it reaches and how, its window, and the files it keeps. The application shows the page
-that [WEB] specifies, which it carries, and gives it pipes to daemons; this document states only
-what the application adds to it or changes in it.
+that [WEB] specifies, which it carries, and opens for it the connections to daemons; this document
+states only what the application adds to it or changes in it.
 
 This document is organised as follows:
 
@@ -69,17 +69,17 @@ Section 3 specifies the app of hmz for macOS and for Windows: how it is released
 which daemons it shows and how it reaches them, how it installs hmz in WSL on Windows, what its
 window shows while it starts and when something goes wrong, how its window behaves, how it opens
 exported epics and saves downloads, how it shows notifications, how it quits, and how it updates
-itself. The app is a window on the page [WEB] specifies, which it carries inside itself, and a
-provider of pipes to that page; it draws nothing of hmz's own but its splash and its errors, and
+itself. The app is a window on the page [WEB] specifies, which it carries inside itself, and opens
+the connections to daemons that page asks for; it draws nothing of hmz's own but its splash and its errors, and
 holds no epic. On Windows, the daemon of Local runs in WSL, while the window, its notifications and
 its files are of Windows.
 
 Out of scope:
 
 - The page the window shows: Section 3 of [WEB].
-- Carriers, routes, device security and the RPC session the page speaks: [WIRE].
+- Routes, sockets, ports and outbound connections: [NETWORK].
 - The files the app keeps, and their locations: Section 4.
-- The daemon, and epics outliving the app: Section 3 of [DAEMON].
+- The processes hmz starts, the daemon among them: [PROCESSES].
 - `hmz update` and the release check of hmz: Section 13 of [CORE].
 
 ### 3.2. Terminology
@@ -104,7 +104,7 @@ the app runs as: the one `wsl.exe` runs where it is given none.
 
 **3.2.8** The **installer** is the program that installs the app on Windows.
 
-**3.2.9** A **pipe** is one carrier the app opens for the page (Section 3.12).
+**3.2.9** A **pipe** is one connection to a daemon the app opens for the page (Section 3.12).
 
 ### 3.3. Releases
 
@@ -220,15 +220,15 @@ MUST use the one WSL gives a process where that shell does not answer in that ti
 **3.5.4** The app MUST show the page it carries, served by the app itself, and MUST NOT start `hmz
 web` or any other server.
 
-**3.5.5** On macOS, Local MUST be the daemon of this Mac reached over `stdio:local` (Section 3.4.2
-of [WIRE]) with the hmz a login shell finds (Section 3.2.5 of [WIRE]), `~/.local/bin` included, and
-the page MUST be shown without Local where no hmz is found.
+**3.5.5** On macOS, Local MUST be the daemon of this Mac reached over the route `stdio:local`
+([NETWORK]) with the hmz a login shell finds, `~/.local/bin` included ([PROCESSES]), and the page
+MUST be shown without Local where no hmz is found.
 
 **3.5.6** On Windows, Local MUST be the daemon of WSL reached over `stdio:wsl`, with the app's hmz
 (Section 3.4), and the page MUST be shown once that hmz is installed.
 
-**3.5.7** The page MUST reach Local and every other daemon through the app's pipes (Section 3.12),
-and `webrtc` routes through the web view's own WebRTC.
+**3.5.7** The app MUST open the pipe to Local and to every other daemon the page reaches (Section
+3.12), but for `webrtc` routes, which the web view opens with its own WebRTC.
 
 **3.5.8** The app MUST start every process with the signals interrupt, terminate and hangup at their
 defaults, whatever the app was started with.
@@ -288,7 +288,9 @@ with the documentation.
 3.4.3.1 of [WEB] to Section 3.4.3.3 of [WEB] MUST reach the page.
 
 **3.7.11** The app MUST NOT give the page any power of the app's but showing a notification, moving
-and zooming the window, learning whether the window is full screen, and those of Section 3.12.
+and zooming the window, learning whether the window is full screen, opening and closing pipes
+(Section 3.12), keeping EasyTier entries (Section 3.12.6), and reading a `.hmzepic` file opened with
+the app (Section 3.8.2).
 
 **3.7.12** Closing the window MUST hide it and leave the app and its pipes running; clicking the
 Dock icon on macOS or the tray icon on Windows, or opening the app again, MUST show it again.
@@ -321,7 +323,7 @@ taskbar, whose menu MUST hold `Show Humanize Desktop`, `Check for Updates…`, `
 
 **3.8.2** A `.hmzepic` file opened with the app -- double clicked, or by `Open With` -- or dropped
 on its window MUST be imported by the page into the daemon shown as Section 3.6.8 of [WEB]
-specifies, the page reading it with `file_read` (Section 3.12.7).
+specifies; the app MUST let the page read that file alone, at most 1 048 576 bytes at a time.
 
 **3.8.3** A `.hmzepic` file opened before the page is shown MUST be imported once it is.
 
@@ -350,7 +352,7 @@ carries.
 ### 3.10. Quitting
 
 **3.10.1** Quitting MUST interrupt every process the app started and has not seen end -- every
-pipe's `hmz daemon connect --stdio`, `ssh`, `wsl.exe` or EasyTier, an install, and every hmz or uv
+pipe's `hmz`, `ssh`, `wsl.exe` or EasyTier process ([PROCESSES]), an install, and every hmz or uv
 asked something.
 
 **3.10.2** Quitting MUST kill each such process that has not stopped within 3 seconds of its
@@ -407,44 +409,24 @@ installer put it for the user alone.
 **3.11.12** On Windows, the app MUST install an update by running the installer it downloaded,
 asking the user nothing.
 
-### 3.12. Pipes
+### 3.12. Reaching daemons
 
-**3.12.1** The app MUST give the page the commands `pipe_open` `{route, id}`, answered `{pipe}`;
-`pipe_send` `{pipe, data}`; and `pipe_close` `{pipe}`; and MUST send it the events `pipe_state`
-`{pipe, state, detail}`, `pipe_data` `{pipe, data}` and `pipe_closed` `{pipe, why}`; `data` MUST be
-the base64 of the bytes carried, and `pipe` a text the app makes. `pipe_send` MUST be refused with
-`data is not base64.` where `data` is not base64, `There is no pipe <pipe>.` where the app holds no
-such pipe, and `<pipe> is not up.` where it is not yet `up`; `pipe_close` of a pipe the app does not
-hold MUST do nothing.
-
-**3.12.2** `pipe_open` MUST open the carrier `route` names as Section 3.4 of [WIRE] states, for
+**3.12.2** The app MUST open a pipe by the route the page names, as [NETWORK] states, for
 `stdio:local` on macOS, `stdio:wsl` on Windows, and `stdio:ssh`, `tcp`, `ws`, `wss`, `easytier` and
 `relay` on both; it MUST refuse every other route with `<route> cannot be reached from here.`, and
-an untrusted route without `id` as Section 3.5.6 of [WIRE] states.
+MUST refuse an untrusted route for which the page gives no daemon id.
 
-**3.12.3** On an untrusted carrier, the app MUST open mutual TLS as its own device (Section 4.3.5 of
-[WIRE]), pinning `id`, before it carries any byte of the page's; since `pipe_open` names no daemon,
-the `<name>` of Section 4.4.4 of [WIRE] MUST be the route.
-
-**3.12.4** Until the carrier is open, the app MUST send `pipe_state` with `state` `connecting`,
-`asking` (Section 3.12.12) or `installing` and what was said last, then `up` once it is open, or
-`failed` before `pipe_closed`;
-from `up` on, it MUST carry every `pipe_send` to the carrier and every byte of the carrier, after
-the line of Section 3.4.11 of [WIRE] on a `stdio:` carrier, to the page as `pipe_data`, unchanged
-and in order.
+**3.12.3** On an untrusted route, the app MUST secure the pipe with mutual TLS as its own device
+(Section 4.3.3), pinning the daemon id the page gives, before it carries any byte of the page's
+([NETWORK]).
 
 **3.12.5** Over a `stdio:ssh` route, the app MUST find and install hmz on the remote machine as
-Section 3.8.3 of [DAEMON] states, asking as Section 3.12.12 states.
+[PROCESSES] states, asking as Section 3.12.12 states.
 
 **3.12.6** An `easytier` route MUST be opened with the EasyTier entry of that name the app keeps
-(Section 4.3.6) and an EasyTier binary the app downloads and checks as Section 3.8.5.6 of [DAEMON]
-states, into its data directory; the app MUST give the page `easytier_list`, answered with a list of
-`{name, nodes, secret}`, one per entry in the order of their names, `secret` a boolean saying
-whether a secret is written, `easytier_set` `{name, secret, nodes}`, which keeps the secret written
-where `secret` is absent, and `easytier_remove` `{name}`, and MUST NOT give the page a secret.
-
-**3.12.7** The app MUST give the page `file_read` `{path, offset, length}`, answered `{data, eof}`,
-for a `.hmzepic` file opened with the app (Section 3.8.2) alone, at most 1 048 576 bytes a call.
+(Section 4.3.6) and an EasyTier binary the app downloads into its data directory and checks against
+the SHA-256 it pins ([NETWORK]); the app MUST let the page list, set and remove those entries, and
+MUST NOT give the page a secret.
 
 **3.12.8** The app MUST close a pipe the page closes, and every pipe when the page goes or reloads,
 and MUST stop the processes it started for it.
@@ -453,7 +435,7 @@ and MUST stop the processes it started for it.
 'self'; connect-src ipc: http://ipc.localhost ws: wss:; script-src 'self' 'unsafe-inline';
 style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src
 'self'`, and MUST NOT add hashes or nonces of its own to `script-src` or `style-src`: `ipc:` and
-`http://ipc.localhost` are the app's own commands, `ws:` and `wss:` the relay of any `webrtc:`
+`http://ipc.localhost` are the app's own, `ws:` and `wss:` the relay of any `webrtc:`
 route (Section 3.5.7), `'unsafe-inline'` in `script-src` lets a face run its own code (Section
 3.6.11 of [WEB]) and in `style-src` lets the editor and the terminal of Section 3.17 of [WEB], and
 a face, style what they draw, and `frame-src 'self'` lets the page frame a face. Since that policy
@@ -461,23 +443,15 @@ is the same for every page, each page MUST narrow it with a `<meta http-equiv=
 "Content-Security-Policy">` of its own: `index.html` with `script-src 'self'`, so that the page
 runs no inline script, and `faces/frame.html` with the policy Section 4.5.8 of [WEB] states.
 
-**3.12.10** The `why` of `pipe_closed` MUST be `closed` where the page closed the pipe or went;
-the sentence of the failure where the carrier failed to open or failed once up; and, where the
-daemon's end closed it, the last line the carrier's process said on its standard error, or `The
-daemon closed it.` where it said nothing.
-
 **3.12.11** The web view MUST hold `faces/frame.html`, the document a face runs in, to both the
-policy of Section 3.12.9 and its own (Section 4.5.8 of [WEB]), and MUST give a face no command of
-the app.
+policy of Section 3.12.9 and its own (Section 4.5.8 of [WEB]), and MUST give a face no power of the
+app.
 
-**3.12.12** Where no hmz is on the machine of a `stdio:ssh` route, the app MUST send `pipe_state`
-with `state` `asking` and `hmz is not installed on <host>.`, `<host>` the host the route names,
-since `pipe_open` names no daemon, and MUST then wait, for as long as the pipe is held, for the
-command `pipe_answer` `{pipe, install}`, which it MUST give the page: `install` MUST be a boolean,
-`true` the yes and `false` the no of Section 3.8.3.8 of [DAEMON]. `pipe_answer` of a pipe the app
-does not hold, or of one that is not `asking`, MUST do nothing. The app MUST ask so of every such
-pipe and MUST remember no answer: the page remembers a yes (Section 3.13.22 of [WEB]) and does not
-open the route again by itself after a no (Section 3.13.23 of [WEB]).
+**3.12.12** Where no hmz is on the machine of a `stdio:ssh` route, the app MUST NOT install hmz
+there until the user answers the page's question `hmz is not installed on <host>.`, `<host>` the
+host the route names, with yes, and MUST NOT install it after a no. The app MUST ask so of every
+such pipe and MUST remember no answer: the page remembers a yes (Section 3.13.22 of [WEB]) and does
+not open the route again by itself after a no (Section 3.13.23 of [WEB]).
 
 ## 4. Files of the Application
 
@@ -519,8 +493,8 @@ file in it.
 **4.3.2** `.window-state.json` in the data directory MUST hold the size, position and maximised
 state of the window of the **app**, which the **app** restores when it starts.
 
-**4.3.3** `identity/` in the data directory MUST hold the device identity of the **app** (Section
-4.3 of [WIRE]), its certificate made as Section 4.3.2 of [WIRE] states, with mode `0700`: `key.pem`,
+**4.3.3** `identity/` in the data directory MUST hold the device identity of the **app**, with
+which it secures pipes by mutual TLS ([NETWORK]), with mode `0700`: `key.pem`,
 its private key, PKCS #8 in PEM and unencrypted, and `cert.pem`, its device certificate in PEM, each
 with mode `0600` on macOS and readable by the Windows user alone on Windows, written once, when
 first needed, and never rewritten.
@@ -564,7 +538,7 @@ bytes, and MUST NOT keep the replaced content.
 `/tmp/ai_humanfia_humanize_si.sock` through which a second copy of the **app** hands over to the
 first.
 
-**4.5.2** The **app** MUST save each file the web **frontend** downloads into the Downloads folder
+**4.5.2** The **app** MUST save each file the page downloads into the Downloads folder
 of the **user** -- `~/Downloads/` on macOS, the Downloads known folder on Windows -- under the name
 the page gives it, and where that name is taken, under the name with ` (<n>)` inserted before its
 extension, `<n>` the smallest positive integer that makes it free; the **app** MUST NOT overwrite a
@@ -653,7 +627,7 @@ What the app downloads, and how it is checked:
 
 What the app runs and opens:
 
-- The app runs `hmz daemon connect --stdio` on this Mac or in WSL, `ssh`, EasyTier, the login shell
+- The app runs hmz on this Mac or in WSL, `ssh`, EasyTier, the login shell
   and, on Windows, `wsl.exe`, `uv` and the installer of an update (Section 3.4, Section 3.5, Section
   3.11.12 and Section 3.12). Whoever sets `HUMANIZE_HMZ`, or the `PATH` of a development build,
   chooses the hmz run (Section 3.4.12 and Section 3.4.13). No process of the app outlives it
@@ -674,7 +648,7 @@ What the window shows and may do:
   a notification opens only an address of the page (Section 3.9.3).
 - The page holds no power of the app but those of Section 3.7.11 and Section 3.7.18: notably, it
   opens pipes to daemons and reads a `.hmzepic` file the user opened with the app, and is never
-  given an EasyTier secret (Section 3.12.6 and Section 3.12.7).
+  given an EasyTier secret (Section 3.8.2 and Section 3.12.6).
 - A download never overwrites a file (Section 3.8.5 and Section 4.5.2), and an opened `.hmzepic`
   is never modified (Section 4.7.3); importing one is subject to Section 3.6.8 of [WEB].
 
@@ -692,7 +666,7 @@ WSL's temporary directory (Section 4.7.1).
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](core.md).
 - **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](cli.md).
-- **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
-- **[WIRE]** "The Humanize Protocol: Carriers, Sessions and RPC", [`wire.md`](wire.md).
+- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
+- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
 - **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](files.md).

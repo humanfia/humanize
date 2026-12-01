@@ -1,7 +1,7 @@
 """`hosts.env.*`: reading, writing, searching and running commands in the envs of an epic going.
 
 Each is carried out by the host the call names, on the env it names, as the epic's flow would
-carry it out through that env (Section 4.23 of daemon.md): asked down the host's link, attaching
+carry it out through that env: asked down the host's link, attaching
 nobody and starting no host, and refused with the code the host refused it with.
 """
 

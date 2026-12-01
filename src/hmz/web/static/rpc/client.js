@@ -1,4 +1,4 @@
-// One daemon as the page reaches it (Sections 3.6 and 6 of protocol/wire.md): its routes raced
+// One daemon as the page reaches it: its routes raced
 // through the pipe providers the page has, `session.hello` said and the daemon id checked against
 // the one pinned, the session tried again with backoff whenever it drops or fails, every
 // subscription attached again with `since` once it is back, and every write given an `idem`.
@@ -26,7 +26,7 @@ const BEHIND = 'too far behind; attach again'
 export class NotPinned extends Error {}
 
 /**
- * @typedef {object} DaemonEntry A daemon as the page keeps it (Section 3.8.1 of protocol/daemon.md).
+ * @typedef {object} DaemonEntry A daemon as the page keeps it.
  * @property {string} name
  * @property {string} id The daemon id pinned, '' until first reached over a trusted carrier.
  * @property {string[]} routes In the order they are tried.
@@ -40,7 +40,7 @@ export class NotPinned extends Error {}
  *   Promise<import('./pipe.js').Pipe>} open
  *   Opens one, telling `state` `connecting`, `asking` or `installing` and what was said last until
  *   it is open; closes it and rejects once `signal` aborts. Having told `asking` -- no hmz is on
- *   the route's machine (Section 3.8.3.7 of protocol/daemon.md) -- it gives its carrier what
+ *   the route's machine -- it gives its carrier what
  *   `asked` resolves with: whether to install it. `iceServers` are the daemon's own STUN and TURN
  *   servers, which a provider of `webrtc:` routes alone uses.
  *
@@ -78,7 +78,7 @@ export function reach(entry, providers, { client = { name: '', kind: 'web' }, st
     if (!routeKind(route)) throw new Error(t('{route} is not a route.', { route }))
     const provider = providers.find((one) => one.opens(route))
     if (!provider) throw new Error(t('{route} cannot be reached from here.', { route }))
-    // An id is pinned from a trusted carrier alone (Section 3.5.6 and 4.4.7 of protocol/wire.md).
+    // An id is pinned from a trusted carrier alone.
     if (!entry.id && !trusted(route)) throw new Error(t('{route} needs the id of the daemon it reaches.', { route }))
     const late = new AbortController()
     let timer
@@ -165,7 +165,7 @@ export class Client {
   #subs = new Set()
   #closed = false
   #wake = () => {}
-  /** Whether the user has said to install hmz on the daemon's machine (Section 3.8.3.8 of protocol/daemon.md). */
+  /** Whether the user has said to install hmz on the daemon's machine. */
   #install
   /** Each route waiting to be told whether to. */
   #asks = new Set()
@@ -189,7 +189,7 @@ export class Client {
     this.#run()
   }
 
-  /** The daemon's state (Section 3.8.2.2 of protocol/daemon.md) and what was said last. */
+  /** The daemon's state and what was said last. */
   get state() {
     return this.#state
   }
@@ -238,7 +238,7 @@ export class Client {
   }
 
   /**
-   * Attaches to an epic (`epic.attach`, Section 4.7.1 of protocol/daemon.md), telling `told` each
+   * Attaches to an epic (`epic.attach`), telling `told` each
    * message of it, and attaches again with `since` after each reconnection.
    *
    * @param {object} params Those of `epic.attach`.
@@ -252,7 +252,7 @@ export class Client {
   }
 
   /**
-   * Follows the daemon's notices (`notices.subscribe`, Section 4.19.2 of protocol/daemon.md),
+   * Follows the daemon's notices (`notices.subscribe`),
    * telling `told` each, and subscribes again after the last heard after each reconnection, and
    * where it fell behind.
    *
@@ -330,7 +330,7 @@ export class Client {
           },
           handlers,
         })
-        // Reached over another route, nothing is asked any more (Section 3.8.3.11 of protocol/daemon.md).
+        // Reached over another route, nothing is asked any more.
         this.#asks.clear()
         if (this.#closed) {
           session.peer.close(t('Closed.'))
@@ -360,7 +360,7 @@ export class Client {
         // A client refused for its version calls nothing more (Section 6.5.7).
         if (error instanceof RpcError && error.code === ERRORS.PROTOCOL) return
         // Nor is a daemon whose machine the user said not to install hmz on reached again by
-        // itself (Section 3.8.3.9 of protocol/daemon.md).
+        // itself.
         if (this.#declined) return
       }
       await new Promise((resolve) => {

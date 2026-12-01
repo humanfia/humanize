@@ -289,7 +289,7 @@ def serves(
     finally:
         host.close()
         # How it stood as it goes, which nobody can ask of it after: the epic that just ended
-        # here is still to be made a notice of (Section 4.19.1.1 of daemon.md).
+        # here is still to be made a notice of.
         with contextlib.suppress(Exception):
             peer.notify("went", {**said, **host.status()})
         peer.close()

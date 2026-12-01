@@ -3,7 +3,7 @@
   "info": {
     "title": "Humanize daemon",
     "version": "3.0.0",
-    "description": "The methods an hmz daemon serves over a session of protocol/wire.md. Parameters are by name; a parameter a method does not list is refused. protocol/daemon.md states what each method does. Server-to-client notifications are listed under x-notifications.",
+    "description": "The methods an hmz daemon serves over a JSON-RPC session, an internal description of hmz's own components. Parameters are by name; a parameter a method does not list is refused. Server-to-client notifications are listed under x-notifications.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -10628,11 +10628,11 @@
       },
       "Route": {
         "type": "string",
-        "description": "A route of Section 3.3 of [WIRE]."
+        "description": "A route."
       },
       "Listener": {
         "type": "string",
-        "description": "A listener spec of Section 3.9.2 of [DAEMON]."
+        "description": "A listener spec."
       },
       "Handle": {
         "type": "string",
@@ -10673,7 +10673,7 @@
             "type": "integer"
           }
         },
-        "description": "A message of Section 4.9 of [DAEMON]."
+        "description": "A message a host sends."
       },
       "Notice": {
         "type": "object",
@@ -10989,7 +10989,7 @@
       "EnvId": {
         "type": "string",
         "minLength": 1,
-        "description": "An environment of the host, as the envs snapshot names it (Section 4.24.2 of [DAEMON])."
+        "description": "An environment of the host, as the envs snapshot names it."
       },
       "EnvPath": {
         "type": "string",
@@ -10999,7 +10999,7 @@
       "TermId": {
         "type": "string",
         "minLength": 1,
-        "description": "A terminal of the host (Section 4.24.4 of [DAEMON])."
+        "description": "A terminal of the host."
       },
       "Data": {
         "type": "string",
@@ -11088,7 +11088,7 @@
             }
           }
         },
-        "description": "One environment of the envs snapshot (Section 4.24.2 of [DAEMON])."
+        "description": "One environment of the envs snapshot."
       },
       "EnvEntry": {
         "type": "object",
@@ -11124,7 +11124,7 @@
             "type": "string"
           }
         },
-        "description": "One path of an environment (Section 4.24.3 of [DAEMON])."
+        "description": "One path of an environment."
       },
       "NousList": {
         "type": "object",
@@ -11473,7 +11473,7 @@
   "x-notifications": [
     {
       "name": "epic.event",
-      "summary": "One message of an epic subscription (Section 4.9 of [DAEMON]).",
+      "summary": "One message of an epic subscription.",
       "params": [
         {
           "name": "sub",

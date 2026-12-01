@@ -14123,7 +14123,7 @@ class RemoteEpics(Sheet[Doing]):
     it is.
 
     And the chats a host there holds, each a row named `chat` and never an epic: a chat is
-    listed by `chat.list` and not among a daemon's epics (Section 4.25 of [DAEMON]), and one
+    listed by `chat.list` and not among a daemon's epics, and one
     going there is followed from here, which is all there is to do with it.
     """
 
@@ -14610,7 +14610,7 @@ _AI_PRESETS = ("read-only", "danger-full-access")
 #: tui.md asks them.
 _AI_SCOPE, _AI_NOUS, _AI_PRESET = "scope", "nous", "preset"
 
-#: How each state of a conversation is said on its row (Section 4.22.3.2 of daemon.md).
+#: How each state of a conversation is said on its row.
 _AI_STATES = {
     "running": t("typing…"),
     "waiting": t("between turns"),
@@ -14675,7 +14675,7 @@ AI_MARKS = AiMarks()
 
 
 def ai_chan(method: str, **params: Any) -> Any:
-    """One `aichan.*` call of this machine's daemon (Section 4.22 of daemon.md), answered.
+    """One `aichan.*` call of this machine's daemon, answered.
 
     Args:
       method: `list`, `create` or `forget`.

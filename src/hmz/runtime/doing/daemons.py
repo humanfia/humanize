@@ -126,7 +126,7 @@ def carried(hmz: Any, pages: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
       pages: Which of :data:`CARRIED`.
 
     Returns:
-      Each method and its parameters, in the order they are called (Section 4.18 of daemon.md).
+      Each method and its parameters, in the order they are called.
     """
     settings = hmz.settings
     sent: list[tuple[str, dict[str, Any]]] = []
@@ -564,7 +564,7 @@ def _networks() -> dict[str, EasyTier]:
 #: the one Humanize Desktop pins.
 UV = "0.12.24"
 
-#: What a daemon's state may be (Section 3.8.2.2 of daemon.md).
+#: What a daemon's state may be.
 IDLE, CONNECTING, ASKING, INSTALLING, UP, FAILED = (
     "idle",
     "connecting",
@@ -618,7 +618,7 @@ _INSTALL = _PATH + (
 )
 
 #: What follows the install of a release this build did not pick: one with no `hmz daemon
-#: connect` is removed again, and said to be too old (Section 3.8.3.12 of daemon.md).
+#: connect` is removed again, and said to be too old.
 _CHECKED = (
     " && { hmz daemon connect --help >/dev/null 2>&1 || "
     "{ uv tool uninstall hmz >/dev/null 2>&1; "
@@ -628,7 +628,7 @@ _CHECKED = (
 
 #: What `ssh` is told for the probe and the install before what the route says, since ssh
 #: keeps the first value it is given: nothing is asked of anybody, since nobody is at a
-#: terminal to answer (Section 3.8.2.6 of daemon.md).
+#: terminal to answer.
 _UNASKED = (("BatchMode", "yes"), ("ConnectTimeout", "20"))
 
 #: How long, in seconds, asking a host what it has may take.
@@ -735,7 +735,7 @@ class _Session:
             where it is `""`.
           kind: What this client is.
           until: When, on the monotonic clock, the 30 seconds its carrier was started with
-            end (Section 3.4.9 of wire.md); 30 seconds from now where it is `None`.
+            end; 30 seconds from now where it is `None`.
 
         Raises:
           _Failed: If the daemon refused hello, did not answer it by then, or
@@ -977,7 +977,7 @@ def _secured(
 
     Returns:
       It, and when, on the monotonic clock, the 30 seconds it was started with end: what
-      `session.hello` over it has left (Section 3.4.9 of wire.md).
+      `session.hello` over it has left.
 
     Raises:
       ValueError, OSError: If it cannot be opened or secured, saying why.
@@ -991,7 +991,7 @@ def _secured(
     opened(pipe)
     if route.trusted:
         return pipe, until
-    # Its 30 seconds include the handshake (Section 3.4.9 of wire.md).
+    # Its 30 seconds include the handshake.
     late = threading.Event()
 
     def gives_up() -> None:
@@ -1030,7 +1030,7 @@ class _Remote:
         self._changed = changed
         #: Whether `hmz` is installed where none is found: None while nobody has said, which
         #: asks; a yes is kept for as long as this is and its routes are those the yes was
-        #: said of (Section 3.8.3.8 of daemon.md), after which it is as was said beforehand.
+        #: said of, after which it is as was said beforehand.
         self._install = install
         self._beforehand = install
         self._routes: list[str] = []
@@ -1282,7 +1282,7 @@ class _Remote:
         """Returns once `hmz` may be installed there, where none is.
 
         At once where that was said beforehand or answered before; else the daemon is
-        `asking` until it is answered (Section 3.8.3.7 of daemon.md).
+        `asking` until it is answered.
 
         Raises:
           _Failed: `hmz is not installed on <name>.` on a no, or where nobody is asked;

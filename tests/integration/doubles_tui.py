@@ -653,7 +653,7 @@ PRINTED = "file.txt"
 
 
 class Chats:
-    """The daemon's chats (`chat.*`, Section 4.21 of daemon.md), as the interface asks them.
+    """The daemon's chats (`chat.*`), as the interface asks them.
 
     Every call goes on to the daemon of the test, whose hosts are held in this process, as it
     would have; this keeps what was asked, can hold a `chat.start` back (and refuse it once

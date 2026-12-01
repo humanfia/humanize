@@ -47,7 +47,7 @@ _BEHIND = "too far behind"
 _ANSWERING = 30.0
 
 #: How many answers a question is given before its role is set away for it: the first, and
-#: one more for each the daemon refused as not fitting (Section 4.8.4 of daemon.md).
+#: one more for each the daemon refused as not fitting.
 _TRIES = 3
 
 #: The code an answer that does not fit its question is refused with.
@@ -97,7 +97,7 @@ def backed(client: Client, name: str) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Opened:
-    """One session of a run, as its `opened` record says it (Section 4.9.2.4 of daemon.md).
+    """One session of a run, as its `opened` record says it.
 
     Attributes:
       key: `<agent>/<n>`.
@@ -708,7 +708,7 @@ class Run:
             if client is None:
                 continue
             if behind:
-                # Let go of for falling behind (Section 4.9.4 of daemon.md), its roles released.
+                # Let go of for falling behind, its roles released.
                 try:
                     again = self._attaches(self._runner.client())
                     for role in sorted(self._claimed):
@@ -749,7 +749,7 @@ class Run:
             and was is not None
             and was["epoch"] != message.get("epoch")
         ):
-            # Another life of the slot's host (Section 4.9.1.3 of daemon.md): a daemon started
+            # Another life of the slot's host: a daemon started
             # since made it, and the epic went with the host the daemon before it held.
             self._ends(RuntimeError(_WENT), None)
             return

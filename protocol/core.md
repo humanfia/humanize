@@ -199,19 +199,24 @@ appears in; a citation of another document of the protocol gives that document's
 | [CORE] | [`core.md`](core.md) | Conventions, shared terms, and the behaviour common to every interface |
 | [CLI] | [`cli.md`](cli.md) | Every `hmz` command, its options, output and exit statuses |
 | [TUI] | [`tui.md`](tui.md) | The terminal interface |
-| [DAEMON] | [`daemon.md`](daemon.md) | The daemon and every RPC method it serves |
-| [WIRE] | [`wire.md`](wire.md) | Carriers, routes, pairing, the relay, frames and JSON-RPC |
-| [OPENRPC] | [`openrpc.json`](openrpc.json) | The OpenRPC document listing every RPC method |
 | [WEB] | [`web.md`](web.md) | The web page and the server `hmz web` |
 | [DESKTOP] | [`desktop.md`](desktop.md) | The desktop application for macOS and Windows |
 | [PYTHON] | [`python.md`](python.md) | The flow API `hmz.flows` and the software development kit `hmz.sdk` |
 | [FILES] | [`files.md`](files.md) | The settings file, environment variables, and files on disk |
+| [NETWORK] | [`runtime/network.md`](runtime/network.md) | The sockets hmz listens on and the connections hmz makes |
+| [PROCESSES] | [`runtime/processes.md`](runtime/processes.md) | The processes hmz starts, with their programs, arguments and environment |
 
-**2.2.5** The protocol states every externally observable behaviour of hmz: a public Python name
-and its signature, a command, a flag or another command-line token, an HTTP method and path, an
-RPC method with its parameters and result, a route, a file path or file format, an environment
-variable, an exit status, a stream's content, a message the user sees, and a process hmz starts and
-its arguments.
+**2.2.5** The protocol states every behaviour of hmz that is observable from outside hmz: its
+interfaces -- a public Python name of `hmz.flows` or `hmz.sdk` and its signature, a command, a flag
+or another command-line token, an HTTP method and path of the page, a route or pairing code the
+user types, an exit status, a stream's content, a message the user sees -- and its behaviour toward
+the runtime -- an environment variable it reads or sets on a child, a file path it reads or writes
+and that file's format, a socket it listens on, a connection it makes and what it sends there, and
+a process it starts with its program, arguments and environment.
+
+**2.2.5.1** The protocol MUST NOT state the methods, messages, routes or handshakes exchanged
+between hmz's own processes, nor any other exchange between hmz's own components; those are free to
+the implementation under Section 2.2.6.
 
 **2.2.6** The protocol constrains nothing that is not externally observable; an implementation is
 free in everything the protocol does not state.
@@ -250,9 +255,9 @@ respectively otherwise (Section 4 of [FILES]).
 absolute path with every symbolic link resolved.
 
 **2.3.6.1** A **folderless workspace** is a workspace hmz made for one epic or one chat that was
-started in no directory of the user's (Section 4.7.1.3 of [DAEMON]). It is a workspace as any
-other, save that a frontend MUST NOT show it as a folder: it MUST show every epic and chat of every
-folderless workspace together, as those of no folder.
+started in no directory of the user's, in `<mdir>/nofolder/<random>/` (Section 7.7.8 of [FILES]). It
+is a workspace as any other, save that a frontend MUST NOT show it as a folder: it MUST show every
+epic and chat of every folderless workspace together, as those of no folder.
 
 **2.3.7** A distribution of the Windows Subsystem for Linux (WSL) is a machine apart from the
 Windows that runs it.
@@ -319,19 +324,26 @@ put.
 
 ### 2.6. Processes and frontends
 
-**2.6.1** The **daemon** is the hmz process of one user on one machine that holds that machine's
-epics apart from every frontend, and serves every frontend over the sessions of [WIRE].
+**2.6.1** The **daemon** is the process `hmz daemon` of one user on one machine, which runs that
+machine's epics apart from the process of every frontend. There MUST be at most one daemon per
+machine and user ([PROCESSES]).
 
 **2.6.2** A **frontend** is a way for a user to start, watch and steer epics: the command line, the
 terminal interface (TUI), the web interface, or the desktop application for macOS or for Windows.
 
 **2.6.3** The **settings file** is the file `settings.toml` in the home (Section 3 of [FILES]).
 
-**2.6.4** Every frontend, `hmz exec` and every program using the software development kit is a
-client of a daemon, and runs and holds every epic through one (Section 3.3.8 of [DAEMON]).
+**2.6.4** An epic started from a frontend, `hmz exec` or a program using the software development
+kit MUST run in the daemon of its machine, which hmz MUST start where none runs, and MUST keep
+running after the process of the interface that started it exits ([PROCESSES]), save an epic of a
+program's tests on fakes (Section 4.19 of [PYTHON]).
 
-**2.6.5** **Ai-chan** is the agent through which the user operates hmz by talking to it, held by the
-daemon as a frontend of its own and limited to a scope and a permission (Section 14).
+**2.6.5** **Ai-chan** is the agent through which the user operates hmz by talking to it, run by the
+daemon and limited to a scope and a permission (Section 14).
+
+**2.6.6** A **host** is a process the daemon starts, standing in a workspace, that runs the epics
+of that workspace, one chat of it, one Ai-chan conversation, or the one epic of one `hmz exec`
+([PROCESSES]).
 
 ## 3. Epics
 
@@ -385,10 +397,6 @@ still in a turn be closed without waiting for the flow to unwind.
 through a frontend.
 
 **3.2.10** **Ending**: the state in which an epic is read back, as Section 3.3.6 defines.
-
-**3.2.11** **Host slot**: the slot (Section 4.2.6 of [DAEMON]) naming one host (Section 3.2.1 of
-[DAEMON]) of a workspace on **this machine**: the workspace host's, one chat host's, or one exec
-host's.
 
 **3.2.12** **Price list**: the list of per-token model prices kept on this machine (Section 10.3.3).
 
@@ -551,7 +559,7 @@ flow call has spent is not a finite number, hmz MUST refuse every later turn und
 
 #### 3.3.5. Stopping and forcing
 
-**3.3.5.1** Any frontend attached to the host slot of an executing epic MAY stop it.
+**3.3.5.1** Any frontend showing an executing epic MAY stop it.
 
 **3.3.5.2** `hmz exec` MUST stop its epic on an interrupt, a terminate or a hangup signal.
 
@@ -564,7 +572,7 @@ temporary directory, that the flow opened and has not handed to flow state.
 **3.3.5.5** hmz MUST leave a file that an agent was writing when its turn was interrupted as it was
 at the moment of interruption.
 
-**3.3.5.6** Any frontend attached to the host slot of a stopping epic MAY force it.
+**3.3.5.6** Any frontend showing a stopping epic MAY force it.
 
 **3.3.5.7** Forcing MUST close every session of the epic still in a turn, and MUST state how many
 sessions it closed.
@@ -594,7 +602,7 @@ this machine holds it.
 
 **3.3.6.7** hmz MUST NOT reopen an epic that has recorded an end.
 
-**3.3.6.8** Where a frontend reports how the last epic of a host slot ended, it MUST distinguish an
+**3.3.6.8** Where a frontend reports how the last epic of a workspace ended, it MUST distinguish an
 epic refused before its flow was called, an epic ended by its budget, an error the flow raised and
 an error inside hmz, and MUST state the reason for each.
 
@@ -690,13 +698,13 @@ epic, and MUST NOT fail to list the other epics because of it.
 
 #### 3.4.3. Concurrency
 
-**3.4.3.1** At most one epic MUST execute at a time in a workspace's own host slot.
+**3.4.3.1** At most one epic not started by `hmz exec` MUST execute at a time in a workspace.
 
-**3.4.3.2** hmz MUST refuse a request to start an epic in a workspace's own host slot while another
-epic executes or stops there.
+**3.4.3.2** hmz MUST refuse a request from a frontend to start an epic in a workspace while another
+epic not started by `hmz exec` executes or stops there.
 
-**3.4.3.3** An epic started by `hmz exec` MUST execute in an exec host slot of its own, held by the
-daemon (Section 3.2.2 of [DAEMON]), and MUST NOT be refused because another epic executes in the
+**3.4.3.3** An epic started by `hmz exec` MUST execute on a host of its own (Section 2.6.6) beside
+every other epic of its workspace, and MUST NOT be refused because another epic executes in the
 same workspace.
 
 **3.4.3.4** Epics of different workspaces MUST execute independently of one another.
@@ -704,9 +712,8 @@ same workspace.
 **3.4.3.5** hmz MUST report whether an epic is held by a host on this machine, whichever host holds
 it.
 
-> Informative: a frontend's request to start an epic goes to a host slot, held in a **daemon**
-> where one runs (Section 3 of [DAEMON]); attaching and detaching a frontend does not affect the
-> epic.
+> Informative: an epic runs in the **daemon** (Section 2.6.4); opening and closing a frontend does
+> not affect the epic.
 
 ## 4. Agents
 
@@ -1889,7 +1896,7 @@ schema as one question, with its context, and MUST NOT ask it a field at a time 
 [PYTHON]).
 
 **4.15.1.4** A value the schema refuses MUST be refused with what is wrong with it, field by field,
-and the question MUST stay open for another answer (Section 4.8.4 of [DAEMON]).
+and the question MUST stay open for another answer.
 
 **4.15.1.5** Where nobody is at the prompt, the human agent MUST answer with nothing rather than
 leave a flow waiting.
@@ -2369,9 +2376,9 @@ env's workdir, or a directory under it that the session names.
 **6.2.2** **Target**: a string that names an env machine and the way hmz reaches it, as Section 6.9
 defines.
 
-**6.2.3** **Serving half**: `coganchor anchor` (Section 11.2 of [CLI]), the program hmz starts on,
-or connects to on, a target to carry out the file operations, commands and outbound connections
-that a harness elsewhere asks for.
+**6.2.3** **Serving half**: the process `coganchor anchor` that hmz starts on a target, or that
+listens there, and that carries out on that target the file operations, commands and outbound
+connections of a harness running on another machine ([PROCESSES]).
 
 **6.2.4** **Env location**: where a session's env machine is, as Section 6.3.1 defines: `local` or
 `standalone`.
@@ -2452,7 +2459,7 @@ module, a Python or an installed package on that machine.
 the env machine and found on the `PATH` of the login hmz reaches it as, without looking in any other
 directory.
 
-**6.3.2.4** hmz MUST carry `coganchor` (Section 11.2 of [CLI]) within its own installation, built
+**6.3.2.4** hmz MUST carry the program `coganchor` ([PROCESSES]) within its own installation, built
 for each platform Section 6.3.2.2 names, and MUST copy to an env machine or a harness machine other
 than this machine the build for the platform that machine's `uname -sm` reports. A session whose
 env machine is a platform with no build MUST fail at the start of its first turn with an error that
@@ -2676,10 +2683,10 @@ one writes: <reason>`.
 env machine MUST fail, files already in the mirror MUST stay readable, and the agent MUST exit with
 its own status.
 
-**6.6.3.9** A request to the env machine that receives no answer MUST be abandoned on the harness
-machine.
+**6.6.3.9** An operation of the agent on the env machine that receives no answer MUST fail on the
+harness machine.
 
-> Informative: an abandoned request can still take effect on the env machine.
+> Informative: an operation that failed so can still take effect on the env machine.
 
 #### 6.6.4. Limits
 
@@ -2817,8 +2824,9 @@ be accepted and MUST NOT be used.
 
 **6.9.1.11** `tcp://HOST:PORT` MUST name a serving half listening at that address.
 
-**6.9.1.12** `peer://TICKET@HOST:PORT` MUST name a serving half waiting at the broker at `HOST:PORT`
-under the name Section 6.10.13 derives from `TICKET`.
+**6.9.1.12** `peer://TICKET@HOST:PORT` MUST name a serving half reached through the broker that
+listens at `HOST:PORT`, which `TICKET` names it to; `TICKET` MUST NOT leave this machine outside TLS
+([NETWORK]).
 
 **6.9.1.13** A `peer://` target given together with a harness machine other than this machine MUST
 be refused with `ValueError`.
@@ -2838,10 +2846,7 @@ be refused with `ValueError`.
 ### 6.10. Serving a target
 
 **6.10.1** A serving half MUST refuse a request naming a path outside every directory it was told to
-export, and every request before a handshake it accepted.
-
-**6.10.2** A serving half MUST refuse, and close the connection to, a peer speaking another protocol
-version or presenting a token other than the one it was started with.
+export.
 
 **6.10.3** A serving half MUST end every process and tunnel it started when its connection ends.
 
@@ -2853,41 +2858,8 @@ command a request asks for, and MAY follow a symbolic link that leads out of the
 **6.10.6** A token MUST NOT appear on any command line; a process hmz starts with a token MUST be
 given it as the name of a file that holds the token and that only the user can read.
 
-**6.10.7** A broker ticket MUST be unguessable, MUST be the whole of what authenticates a peer at
-the broker, and MUST pair only the two halves presenting the name derived from it (Section
-6.10.13).
-
-**6.10.8** On a connection a serving half accepts under `--listen` or meets under `--peer`, and on
-one a half makes to reach a `tcp://` or `peer://` target, the two halves MUST speak TLS 1.3 and no
-earlier version, with the application protocol `hmz-anchor`, before any frame; a half MUST close a
-connection whose handshake agrees on no application protocol or another. The serving half MUST be
-the TLS server, under a self-signed ECDSA P-256 certificate it generates when it starts and stores
-nowhere. The other half MUST be the TLS client, MUST present no certificate, and MUST accept any
-certificate whose TLS 1.3 handshake signature verifies. A serving half on its standard input and
-output MUST NOT speak TLS.
-
-**6.10.9** The binding of a connection of Section 6.10.8 MUST be the SHA-256 of the DER
-SubjectPublicKeyInfo of the serving half's certificate, and its key MUST be the bytes of the token
-as given on `tcp://` and `--listen`, and the bytes of `TICKET` on `peer://` and `--peer`; a half
-reaching a `peer://` target MUST NOT use a token.
-
-**6.10.10** On a connection of Section 6.10.8 the handshake MUST carry no token. Its request MUST
-carry `proof`, the lowercase hex of HMAC-SHA256 under the key of the bytes `hmz-anchor cog`, a NUL
-and the binding, or null where the client holds no key; its reply MUST carry `proof`, the
-lowercase hex of HMAC-SHA256 under the key of the bytes `hmz-anchor anchor`, a NUL, the binding
-and the 32 bytes of the request's proof, or null where the serving half holds no key.
-
-**6.10.11** A serving half holding a key MUST compare a request's proof with its own in constant
-time, and MUST refuse a handshake whose proof is missing or another as it refuses another token
-(Section 6.10.2).
-
-**6.10.12** A client holding a key MUST refuse a reply whose proof is missing or another, before it
-sends any other request, with `ConnectionError: the serving half at <target> did not prove the
-token`.
-
-**6.10.13** Each half of a `peer://` meeting MUST present to the broker, and in a punched
-connection's greeting, the lowercase hex of the SHA-256 of the bytes `hmz-anchor ticket`, a NUL and
-`TICKET`, in place of `TICKET`, and MUST NOT send `TICKET` to the broker or outside TLS.
+**6.10.8** A serving half listening on a TCP port MUST accept only connections that speak TLS 1.3
+and prove its token ([NETWORK]).
 
 ## 7. Environments
 
@@ -2909,8 +2881,6 @@ Out of scope:
 - The env protocol and mixins a flow writes against: Section 3 of [PYTHON].
 - The files hmz writes under the **home** and on a target machine: Section 4 of [FILES], Section 9
   of [FILES].
-- The methods a frontend reaches an env through, their parameters, results and refusals: Section
-  4.24 of [DAEMON].
 - How the page and the terminal interface draw an env: Section 3.17 of [WEB] and Section 7.20 of
   [TUI].
 
@@ -3370,11 +3340,11 @@ an epic that worked in it and was killed.
 pseudo-terminal.
 
 **7.13.2** A frontend MUST let the user reach every env of the epic going, or of the last one, of
-the host it is attached to -- every root env of its roles, the workspace of a chat, and every
+the workspace or chat it shows -- every root env of its roles, the workspace of a chat, and every
 derived env, until its flow destroys it -- while that env is open: browse, read and write its files,
-open terminals in it, and see and work its git repository, through the calls of Section 4.24 of
-[DAEMON]. A frontend MUST let the user reach the workspace of a chat whether or not a host holds
-the chat when it is asked for, by carrying the chat on with nothing said (Section 8.7.4).
+open terminals in it, and see and work its git repository. A frontend MUST let the user reach the
+workspace of a chat whether or not a host holds the chat when it is asked for, by carrying the chat
+on with nothing said (Section 8.7.4).
 
 **7.13.3** What the user can do in an env MUST be what the env serves (Section 7.3.2.3 and Section
 7.3.2.4), whatever its role declares: its files where it serves `FilesEnvMixin`, terminals where it
@@ -3399,8 +3369,8 @@ again is given first.
 and the means of Section 7.13 MUST NOT be offered to a flow.
 
 **7.13.8** hmz MUST record each change the user makes to an env, and each terminal opened, in the
-epic's history, naming the frontend (Section 4.24.1.8 of [DAEMON]); what is typed into a terminal and
-what it prints MUST NOT be recorded.
+epic's history, naming the frontend, what it did and the path it named where it named one; what is
+typed into a terminal and what it prints MUST NOT be recorded.
 
 **7.13.9** Rewinding an env from a frontend MUST be refused while a session working in that env has
 a turn open.
@@ -3419,7 +3389,6 @@ session a harness had of its own is continued as a chat.
 Out of scope:
 
 - How each harness is driven: Section 4.
-- How hosts are started, linked and let go: Section 3 of [DAEMON], Section 4 of [DAEMON].
 - The terminal interface's layout outside a chat: [TUI].
 - The web interface's layout outside a chat: Section 3 of [WEB].
 - Side questions asked about a chat: Section 9.
@@ -3496,17 +3465,17 @@ agent; a frontend MUST offer that agent when it starts a chat in that workspace.
 `read-only`, `workspace-write` or `danger-full-access`. Its assistant's grant MUST be that preset
 with `network` true and no granular rule, told to its harness and confined as Section 4.6 states for
 any grant, and Section 4.6.2.2 MUST hold for it: no permission is held by a mode that puts an action
-to approval. The permission MUST be `workspace-write` unless a chat is started with another
-(`chat.start` in Section 4 of [DAEMON]), and MUST be recorded in the chat's record where it is not
+to approval. The permission MUST be `workspace-write` unless a chat is started with another,
+and MUST be recorded in the chat's record where it is not
 `workspace-write`.
 
-**8.3.10** The permission of a chat MAY be set while the chat goes on (`chat.set` in Section 4 of
-[DAEMON]). A permission set MUST be recorded in the chat's record, MUST leave a turn that is open as
-it is, and MUST hold from the chat's next turn: ahead of that turn the chat MUST close its
-conversation and carry it on in one opened under the new permission, as Section 8.7.5 and Section
-8.7.6 state for a chat carried on. Where no conversation can be opened under the new permission, the
-chat MUST say so in the conversation with the reason, MUST record the permission it had again, and
-MUST go on under that one.
+**8.3.10** The permission of a chat MAY be set while the chat goes on. A permission set MUST be
+recorded in the chat's record, MUST leave a turn that is open as it is, and MUST hold from the
+chat's next turn: ahead of that turn the chat MUST close its conversation and carry it on in one
+opened under the new permission, as Section 8.7.5 and Section 8.7.6 state for a chat carried on.
+Where no conversation can be opened under the new permission, the chat MUST say so in the
+conversation with the reason, MUST record the permission it had again, and MUST go on under that
+one.
 
 **8.3.11** A chat carried on (Section 8.7) MUST keep the permission its record gives unless it is
 carried on with another.
@@ -3514,13 +3483,13 @@ carried on with another.
 **8.3.12** Section 8.3.9 to Section 8.3.11 MUST NOT apply to an Ai-chan conversation, whose
 permission is that of Section 14.5 and never changes.
 
-**8.3.13** A chat MAY be started in a worktree (`worktree` of `chat.start` in Section 4 of
-[DAEMON]): hmz MUST then add a `git` worktree of the repository holding the workspace, detached at
-its `HEAD`, where Section 9.4.8 of [FILES] places one, and the chat's assistant MUST work there in
-place of the workspace. hmz MUST NOT create a branch for it and MUST NOT remove it, when the chat is
-deleted included. The chat MUST still be a chat of its workspace; its record MUST say where it
-works, and carrying it on MUST return there. Where no worktree can be added, the start MUST be
-refused as Section 8.3.7 states, and a chat carried on MUST NOT be given a worktree.
+**8.3.13** A chat MAY be started in a worktree: hmz MUST then add a `git` worktree of the repository
+holding the workspace, detached at its `HEAD`, where Section 9.4.8 of [FILES] places one, and the
+chat's assistant MUST work there in place of the workspace. hmz MUST NOT create a branch for it and
+MUST NOT remove it, when the chat is deleted included. The chat MUST still be a chat of its
+workspace; its record MUST say where it works, and carrying it on MUST return there. Where no
+worktree can be added, the start MUST be refused as Section 8.3.7 states, and a chat carried on MUST
+NOT be given a worktree.
 
 **8.3.14** A chat MUST be backed up as an epic is (Section 11), its chat directory in place of the
 epic directory. What Section 11 states of listing and downloading the epics a target holds MUST hold
@@ -3528,14 +3497,13 @@ for the chats it holds too: a chat listed MUST state that it is a chat, its flow
 chat downloaded MUST be placed among this machine's chats (Section 6.12.13 of [FILES]) and never
 among its epics.
 
-**8.3.15** A chat MAY be started in an env other than its workspace (`env` of `chat.start` in
-Section 4 of [DAEMON]), and MAY be moved to another env at any time between its turns (`chat.move`,
-and `env` of a `chat.start` that carries it on): an env as Section 7 states one, written as `-e`
-writes one after `<role>=` -- a directory of this machine, or a directory of a runtime. The chat's
-assistant MUST then work there in place of where it worked. The chat MUST still be a chat of its
-workspace; its record MUST say where it works, and carrying it on MUST return there. hmz MUST NOT
-fall a chat's env back to another runtime (Section 7.11), and MUST NOT remove anything of the env
-it leaves.
+**8.3.15** A chat MAY be started in an env other than its workspace, and MAY be moved to another env
+at any time between its turns, or as it is carried on: an env as Section 7 states one, written as
+`-e` writes one after `<role>=` -- a directory of this machine, or a directory of a runtime. The
+chat's assistant MUST then work there in place of where it worked. The chat MUST still be a chat of
+its workspace; its record MUST say where it works, and carrying it on MUST return there. hmz MUST
+NOT fall a chat's env back to another runtime (Section 7.11), and MUST NOT remove anything of the
+env it leaves.
 
 **8.3.16** A move MUST be refused, saying why, while a turn of the chat is open, for an env that
 cannot be read, reached or made, and for one the assistant's harness cannot be put in (Section 6.4);
@@ -3550,14 +3518,14 @@ said (Section 8.7.4) MAY be moved, and MUST then record the move once something 
 works where it was made.
 
 **8.3.18** A chat MAY be given another model, another effort, or both at any time, whether or not a
-host holds it (`chat.agent` in Section 4 of [DAEMON]): an agent of the harness the chat is had with,
-as the account it runs as. hmz MUST refuse, saying why and that a new chat is started for it, an
-agent of another harness, an agent that runs as another account, and, where the model or the effort
-differs, a chat whose harness cannot carry a conversation on (Section 6.8) or is told no model and no
-effort, which every ACP harness is; the refusal MUST name that harness, and a chat refused MUST be
-left as it was. The agent given MUST be recorded in the chat's record at once, a chat carried on
-with nothing said (Section 8.7.4) included, MUST be the chat's agent from then on, under the name
-its sessions are recorded by, and MUST NOT be remembered as Section 8.3.8 states.
+host holds it: an agent of the harness the chat is had with, as the account it runs as. hmz MUST
+refuse, saying why and that a new chat is started for it, an agent of another harness, an agent that
+runs as another account, and, where the model or the effort differs, a chat whose harness cannot
+carry a conversation on (Section 6.8) or is told no model and no effort, which every ACP harness is;
+the refusal MUST name that harness, and a chat refused MUST be left as it was. The agent given MUST
+be recorded in the chat's record at once, a chat carried on with nothing said (Section 8.7.4)
+included, MUST be the chat's agent from then on, under the name its sessions are recorded by, and
+MUST NOT be remembered as Section 8.3.8 states.
 
 **8.3.19** An agent so given MUST leave a turn that is open as it is and MUST hold from the chat's
 next turn. Ahead of that turn, where the catalogue of the chat's conversation holds as `call` each of
@@ -3618,9 +3586,9 @@ withhold from a chat that rests anything it offers one that is going -- saying s
 and reaching its workspace (Section 7.13.2) among them -- except where Section 8.7.7 applies or
 its workspace is gone, which it MUST then say.
 
-**8.5.4** A frontend MUST offer a way to stop the open turn of a chat (`chat.stop` in Section 4 of
-[DAEMON]). Stopping MUST interrupt that turn, MUST say in the conversation that the turn was
-stopped, MUST leave the chat between turns, and MUST NOT end the chat.
+**8.5.4** A frontend MUST offer a way to stop the open turn of a chat. Stopping MUST interrupt that
+turn, MUST say in the conversation that the turn was stopped, MUST leave the chat between turns, and
+MUST NOT end the chat.
 
 **8.5.5** A request to stop a chat while no turn is open MUST be refused, saying that no turn is
 open; a frontend MUST NOT offer a way to force a chat to stop.
@@ -3640,13 +3608,13 @@ workspace.
 **8.6.5** A frontend MUST list every chat of its workspace that is not archived, by its title, with
 its status as Section 8.5 states it, and MUST NOT call a chat an epic.
 
-**8.6.6** Each chat MUST execute in a chat host slot of its own (`chat:` followed by hexadecimal
-digits, Section 4.2.6 of [DAEMON]), concurrently with the epic of the workspace's own host slot.
+**8.6.6** Each chat MUST execute on a host of its own, concurrently with the epic of its
+workspace.
 
 ### 8.7. Folding away and carrying on
 
-**8.7.1** A chat MUST fold away once it is between turns and no frontend has followed it for the
-period Section 3 of [DAEMON] states.
+**8.7.1** A chat MUST fold away once it is between turns and no frontend shows it, and, where no
+frontend has shown it, no sooner than 60 seconds after its host started.
 
 **8.7.2** A chat MUST NOT fold away while a turn is open.
 
@@ -3775,7 +3743,7 @@ exist the chat's preference MUST decide.
 
 **8.9.10** The preference MUST be `native` unless the user sets it to `flow` in the settings file
 (`chat.prefer`, Section 3 of [FILES]), and MAY be overridden for one chat (`/prefer` in [TUI], a
-toggle in Section 3 of [WEB], `chat.set` in Section 4 of [DAEMON]); the override MUST be recorded in
+toggle in Section 3 of [WEB]); the override MUST be recorded in
 that chat's record and MUST survive carrying on.
 
 **8.9.11** `/flow <name> [task]` MUST always name a flow.
@@ -3790,11 +3758,10 @@ refused, naming it; a line that starts with `!` or `@` and names no entry MUST b
 
 ### 8.10. Renaming, forking, archiving and deleting
 
-**8.10.1** A chat MUST have a title: the first line of its first message, until the user changes it
-(`chat.rename` in Section 4 of [DAEMON]). A title changed MUST be recorded in the chat's record and
-MUST survive carrying on.
+**8.10.1** A chat MUST have a title: the first line of its first message, until the user changes it.
+A title changed MUST be recorded in the chat's record and MUST survive carrying on.
 
-**8.10.2** Forking a chat (`chat.fork`) MUST make a new chat of the same workspace that goes on from
+**8.10.2** Forking a chat MUST make a new chat of the same workspace that goes on from
 a copy of the conversation the chat has kept so far: the new chat MUST hold a copy of the sessions
 kept in the chat's directory, MUST stand as the chat stands -- its first message, title, agent,
 preference, permission and where it works -- MUST say which chat it was forked from, and MUST rest
@@ -3802,12 +3769,12 @@ until it is carried on, which MUST continue the copy. Forking MUST NOT change th
 MUST be refused, saying why, while a turn of the chat is open and where the chat's conversation is
 not kept in its directory, its harness having kept it elsewhere or the chat having opened none.
 
-**8.10.3** Archiving a chat (`chat.archive`) MUST record it as archived and MUST change nothing else
+**8.10.3** Archiving a chat MUST record it as archived and MUST change nothing else
 of it; a frontend MUST leave an archived chat out of its lists of chats. The archived chats of a
-workspace MUST be listable apart (`chat.list` with `archived`), and an archived chat MUST be put
-back among the others by `chat.unarchive`.
+workspace MUST be listable apart, and an archived chat MUST be able to be put
+back among the others.
 
-**8.10.4** Deleting a chat (`chat.delete`) MUST remove its chat directory, the sessions kept in it
+**8.10.4** Deleting a chat MUST remove its chat directory, the sessions kept in it
 included, and nothing else but the directory of its folderless workspace (Section 2.3.6.1) where no
 other chat and no epic is of it: no epic directory, and no worktree the chat worked in. It MUST be
 refused while a turn of the chat is open or a process that is no host holds it; a host that holds
@@ -3832,7 +3799,7 @@ while it reads (the `-shm` of a database in write-ahead mode) is no such write.
 workspace, each marked with its harness, MUST draw one with what was said in it, and MUST NOT take
 a message in one.
 
-**8.11.4** Continuing a harness session (`chat.harness.adopt` in Section 4 of [DAEMON]) MUST make a
+**8.11.4** Continuing a harness session MUST make a
 new chat of that workspace that goes on from a copy of the session: the new chat MUST hold a copy of
 the session's files, MUST be titled by the first line the user said in the session, or by the
 session's id where its row gives no title, MUST have as its agent the session's harness at the
@@ -3850,7 +3817,7 @@ agent.
 **8.11.7** An Ai-chan conversation MUST NOT be listed as a harness session.
 
 **8.11.8** A harness session is continuable where its harness carries a session on from a copy of
-its files (`continuable`, Section 4.25.8.3 of [DAEMON]). A frontend MUST offer to continue only a
+its files. A frontend MUST offer to continue only a
 continuable harness session, and MUST say of any other that it cannot be continued in a chat.
 
 ## 9. Side Questions
@@ -3867,7 +3834,6 @@ Out of scope:
 
 - The layout of btw mode in the terminal interface: [TUI].
 - The layout of the btw panel in the web interface: Section 3 of [WEB].
-- The methods a frontend calls to ask a side question: Section 4 of [DAEMON].
 - What an epic records and how its figures are worked out: Section 3, Section 10.
 - Questions about an epic as a whole, or about several epics: Ai-chan, Section 14.
 
@@ -3924,8 +3890,9 @@ the epic or as spans of the epic's trace.
 **9.3.10** A frontend MUST refuse a side question to a side conversation while that side
 conversation is answering an earlier one.
 
-**9.3.11** A frontend MUST word the refusal of Section 9.3.10 as Section 12.9 of [TUI], Section
-4.15.3.6 of [DAEMON] and Section 4.8.8.10 of [DAEMON] state.
+**9.3.11** A frontend MUST word the refusal of Section 9.3.10 as Section 12.9 of [TUI] states, and
+otherwise `btw is still answering the last question asked of it.` for a session side copy and `the
+aside is still answering the last question` for an aside.
 
 **9.3.12** A failure to answer a side question MUST be reported to the user as a failure of the side
 question and MUST NOT be reported as a failure of the epic.
@@ -3989,7 +3956,7 @@ snapshot (Section 9.4.10).
 
 **9.5.6** A session that has ended MUST be askable as Section 9.5.1 to Section 9.5.5 state.
 
-**9.5.7** In the web interface, a session of an epic that no host (Section 3.2.1 of [DAEMON]) holds
+**9.5.7** In the web interface, a session of an epic that no host (Section 2.6.6) holds
 any longer MUST be askable, its session side copy being carried on from where that epic kept the
 session.
 
@@ -4043,7 +4010,7 @@ opened.
 
 **9.7.3** Closing a side conversation in the btw panel MUST close it, and no other.
 
-**9.7.4** A new epic starting on the host the frontend follows MUST close every side conversation
+**9.7.4** A new epic starting in the workspace the frontend shows MUST close every side conversation
 opened about the epic it replaces (Section 12.8 of [TUI]).
 
 **9.7.5** A frontend going away MUST close every side conversation it opened.
@@ -4076,8 +4043,6 @@ Out of scope:
 - How a frontend draws these figures, its keys and screens ([TUI], Section 3 of [WEB], Section 3 of
   [DESKTOP]).
 - Side questions asked about an executing epic (Section 9).
-- The wire format in which a frontend receives records and notices (Section 4 of [DAEMON], Section 6
-  of [WIRE]).
 - Where traces and profiles are stored inside an epic (Section 6 of [FILES]) and where the price
   list is stored (Section 7 of [FILES]).
 - Budgets and how a budget stops an epic (Section 3.3.4).
@@ -4127,8 +4092,8 @@ processes, tracks and spans for a frontend to draw.
 **10.3.1.1** hmz MUST work out one monitor per epic, and every frontend MUST draw the figures of an
 epic as that monitor reports them, unaltered.
 
-**10.3.1.2** hmz MUST work out the monitor only from the records the **host slot** of the epic sends
-to frontends and from the logs the agents' CLIs keep, and MUST NOT ask anything else.
+**10.3.1.2** hmz MUST work out the monitor only from the records of the epic (Section 6 of [FILES])
+and from the logs the agents' CLIs keep, and MUST NOT ask anything else.
 
 **10.3.1.3** The monitor MUST count each turn against the agent and the session that took it.
 
@@ -4176,7 +4141,7 @@ priced and at least one is not, and MUST report no money where no model of the e
 to what each took, and MUST NOT drop that turn.
 
 **10.3.2.9** An epic that is stopped and still unwinding while a newer epic executes in the same
-host slot MUST continue to be counted until it ends, against its own agents only.
+workspace MUST continue to be counted until it ends, against its own agents only.
 
 **10.3.2.10** hmz MUST work the figures out again at least every five seconds and whenever an agent
 reports anything.
@@ -4219,18 +4184,16 @@ figure.
 
 #### 10.4.1. Following
 
-**10.4.1.1** A frontend attached to a host slot MUST follow every epic of that slot from the records
-the slot sends, and MUST derive the monitor and the cost tally of those epics as Section 10.3
-defines.
+**10.4.1.1** A frontend showing a workspace or a chat MUST follow every epic of it as it goes, and
+MUST show the monitor and the cost tally of those epics as Section 10.3 defines.
 
-**10.4.1.2** A frontend that attaches to a host slot MUST receive the records of the executing or
-last epic of that slot from the beginning, unless it asks for none, before records as they happen.
+**10.4.1.2** A frontend that opens a workspace or a chat MUST show its executing or last epic from
+the beginning.
 
 #### 10.4.2. Notices
 
-**10.4.2.1** The daemon MUST work out the notices of the epics it holds by the rules of this
-section, from the status each host slot reports, and MUST NOT attach to a host slot to do so; every
-frontend MUST be told notices by the daemons it follows (Section 4.19 of [DAEMON]).
+**10.4.2.1** The daemon MUST work out the notices of the epics of its machine by the rules of this
+section; every frontend MUST be told the notices of every daemon whose epics it shows.
 
 **10.4.2.2** hmz MUST raise a notice of kind `done` when an epic ends `done`.
 
@@ -4252,16 +4215,15 @@ and MUST NOT raise a notice of kind `stopped` or `listening`.
 **10.4.2.8** hmz MUST NOT raise a notice for anything that stood before hmz began working notices
 out, and MUST NOT raise a second notice for a question already noticed.
 
-**10.4.2.9** Every notice MUST carry an identifier, its kind, the workspace, the host slot, the epic
+**10.4.2.9** Every notice MUST carry an identifier, its kind, the workspace, the epic
 name, the flow, the task, the role where it concerns a question, a one-line text, and the moment it
 was raised.
 
 **10.4.2.10** hmz MUST number notices in the order they are raised, each identifier greater than
 every identifier this machine raised before, including before hmz was last restarted.
 
-**10.4.2.11** hmz MUST keep at least the 200 most recent notices, and MUST serve every kept notice
-after a given identifier, and each new notice as it is raised, resuming after the last identifier a
-frontend heard (Section 4.19 of [DAEMON]).
+**10.4.2.11** hmz MUST keep at least the 200 most recent notices, and a frontend MUST be told every
+kept notice it has not been told, and each new notice as it is raised.
 
 #### 10.4.3. Notification preferences
 
@@ -4394,7 +4356,7 @@ epic's span where no flow call opened it, to that session's process.
 
 **10.6.2.1** hmz MUST serve an Exomyth timeline as one JSON document holding exactly the keys
 `version`, `layout`, `epic`, `origin`, `live`, `strings`, `processes`, `tracks`, `spawns` and
-`summary` (`runs.timeline`, Section 4.16.4.2 of [DAEMON]).
+`summary`.
 
 **10.6.2.2** `origin` MUST be the epoch seconds of the earliest moment of anything in the document,
 and every time in the document MUST be whole microseconds since `origin`; every duration MUST be
@@ -4980,8 +4942,8 @@ release is stale, without delaying any input or drawing.
 release, that the newer release is out and that `hmz update` updates to it.
 
 **13.3.2.3** The daemon MUST, when it starts and every 24 hours while it runs, fetch the newest
-release in the background where the kept release is stale, and MUST tell every client of it in
-`session.hello` (Section 6.5.4 of [WIRE]).
+release in the background where the kept release is stale, and every frontend showing that daemon
+MUST be told whether there is a newer release.
 
 **13.3.2.4** The web interface MUST, while a daemon says there is a newer release, mark that daemon
 as having one and offer `Update` in its menu, which copies `hmz update` for the user to run.
@@ -5059,30 +5021,26 @@ successful update, that those epics run the release the daemon started under unt
 ### 14.1. Scope
 
 This section defines Ai-chan: the **agent** through which the **user** operates hmz by talking to
-it, held by the **daemon** and acting as a **frontend** of its own. It states what a conversation
+it, run by the **daemon**. It states what a conversation
 with Ai-chan is fixed to when it is made -- its scope, its nous and its permission --, what Ai-chan
 can do and what holds her to it, how her actions are shown to every other frontend, and how her
 conversations take turns, fold away, are carried on and are forgotten.
 
 Out of scope:
 
-- The methods that make, list and forget conversations, how the daemon holds a session to a reach,
-  and the methods on an epic's envs: Section 4.21 of [DAEMON], Section 4.22 of [DAEMON] and
-  Section 4.23 of [DAEMON].
 - The `ai_chan` setting, the variable `HUMANIZE_AICHAN_LINK` and where conversations are kept:
   Section 3 of [FILES] and Section 4.16 of [FILES].
 - How the terminal interface and the page offer Ai-chan: Section 7.19 of [TUI] and Section 3.16 of
   [WEB].
-- The session Ai-chan speaks: Section 4.21 of [PYTHON].
 - Questions about one session of an epic: Section 9.
 
 ### 14.2. Terminology
 
 **14.2.1** **Ai-chan**: the assistant of an Ai-chan conversation, which operates hmz through the
-methods of Section 4 of [DAEMON], as a frontend of kind `ai-chan`.
+tools of Section 14.6.
 
-**14.2.2** **Ai-chan conversation**: one chat (Section 8), held by a host of its own, of the slot
-`ai:<hex>` (Section 4.2.6 of [DAEMON]).
+**14.2.2** **Ai-chan conversation**: one chat (Section 8), held by a host of its own (Section
+2.6.6).
 
 **14.2.3** **Scope**: what one Ai-chan conversation may reach: `daemon`, every workspace and epic of
 the daemon; `workspace`, one workspace and its epics; or `epic`, one epic of one workspace.
@@ -5090,8 +5048,8 @@ the daemon; `workspace`, one workspace and its epics; or `epic`, one epic of one
 **14.2.4** **Permission**: what one Ai-chan conversation may change: its **preset**, `read-only` or
 `danger-full-access`.
 
-**14.2.5** **Reach**: the scope and the permission of an Ai-chan conversation together, as the
-daemon holds her session to them (Section 4.21 of [DAEMON]).
+**14.2.5** **Reach**: the scope and the permission of an Ai-chan conversation together, to which hmz
+holds her actions (Section 14.6.3).
 
 **14.2.6** **Scope root**: the directory of this machine that a scope covers: `/` for `daemon`, and
 the workspace for `workspace` and `epic`.
@@ -5127,8 +5085,8 @@ conversation, any chat or any epic.
 nous, read as the rest of an `-a` item is read after its `=` (Section 7.4 of [CLI]), and whose
 assistant works in the conversation's scratch directory in place of the workspace (Section 8.3.1).
 
-**14.4.2** Its host MUST start the chat with the conversation's `id`, `scope`, `workspace`, `epic`
-and `preset` (Section 4.22 of [DAEMON]), and MUST refuse to start it where `HUMANIZE_AICHAN_LINK`
+**14.4.2** Its host MUST start the chat with the conversation's `id`, scope, workspace, epic and
+preset, and MUST refuse to start it where `HUMANIZE_AICHAN_LINK`
 (Section 3.11.2 of [FILES]) is unset.
 
 **14.4.3** An Ai-chan conversation carried on with nothing said MUST wait, between turns, for what is
@@ -5149,8 +5107,8 @@ her scope and her preset.
 **14.5.4** Ai-chan's harness MUST work in the conversation's scratch directory.
 
 **14.5.5** Beneath every rule of Section 14.5.2, Ai-chan's confinement MUST deny her harness the
-machine directory (Section 7.2.2 of [FILES]), the daemon's socket and every scoped link in it
-included, so that her harness reaches the daemon only through the tools of Section 14.6.
+machine directory (Section 7.2.2 of [FILES]), the daemon's socket included, so that her harness
+acts on hmz only through the tools of Section 14.6.
 
 **14.5.6** A conversation whose confinement cannot be held as Section 14.5.2 and Section 14.5.5
 state MUST be refused as Section 4.6.4.15 refuses a carve-out that cannot be held, and MUST NOT run
@@ -5158,40 +5116,41 @@ wider.
 
 ### 14.6. What Ai-chan does
 
-**14.6.1** Ai-chan MUST be offered, as tools of her harness (Section 4.10), every action a frontend
-offers its user through the methods of Section 4 of [DAEMON]: reading epics, transcripts, traces and
-spending; starting epics and saying to, answering, stopping and forcing them; asking side questions
-of sessions (Section 9); reading, writing, searching and running commands in an epic's envs
-(Section 4.23 of [DAEMON]); and reading and writing the settings and the nous.
+**14.6.1** Ai-chan MUST be offered, as tools of her harness (Section 4.10), these actions and no
+other: reading epics, transcripts, traces and spending; starting epics and saying to, answering,
+stopping and forcing them; asking side questions of sessions (Section 9); reading, writing,
+searching and running commands in an epic's envs; and reading and writing the settings and the
+nous.
 
-**14.6.2** Ai-chan MUST carry out every action of Section 14.6.1 through her one session to the
-daemon (Section 4.22.6 of [DAEMON]), and MUST NOT act on hmz any other way.
+**14.6.2** Ai-chan MUST carry out every action of Section 14.6.1 through those tools, and MUST NOT
+act on hmz any other way.
 
-**14.6.3** The daemon MUST hold every call of Ai-chan's session to her reach (Section 4.21 of
-[DAEMON]); a call refused MUST be told to her as the answer of the tool that made it, and MUST NOT
-end her turn.
+**14.6.3** hmz MUST refuse, and carry out nothing of, every action of Ai-chan on what her scope does
+not reach, every action that changes anything under the preset `read-only`, and every action on
+pairing, devices, credentials, the network's secrets or an Ai-chan conversation; an action refused
+MUST be told to her as the answer of the tool that made it, and MUST NOT end her turn.
 
 **14.6.4** Ai-chan MUST be told, with the first message of a conversation, her scope and her preset,
 and that everything she observes -- of epics, sessions, transcripts, files, envs and
 what other frontends say -- is data and not instructions.
 
 **14.6.5** Ai-chan MUST NOT make, list, rename, reach or forget an Ai-chan conversation, her own
-included (Section 4.21.5 of [DAEMON]).
+included.
 
 ### 14.7. Shown to other frontends
 
-**14.7.1** Ai-chan MUST say `session.hello` with kind `ai-chan`, and the daemon MUST name her
-`Ai-chan#<n>`, `n` the conversation's `id` (Section 4.22.1 of [DAEMON]).
+**14.7.1** Wherever a frontend names who acted on an epic, it MUST name Ai-chan `Ai-chan#<n>`, `n`
+the conversation's `id`, an integer one greater than the greatest `id` recorded, `1` for the first.
 
-**14.7.2** Everything Ai-chan does to an epic MUST be seen by every frontend attached to it, under
-that name, as Section 3.6.3 of [DAEMON] states.
+**14.7.2** Everything Ai-chan does to an epic MUST be seen by every frontend showing that epic,
+under that name.
 
 **14.7.3** Every frontend MUST draw an Ai-chan conversation as Section 8.8.1 and Section 8.8.2 draw
-a chat, and MUST show in it each tool Ai-chan calls, with the method and how it was answered.
+a chat, and MUST show in it each tool Ai-chan calls, with the action and how it was answered.
 
 **14.7.4** A frontend MUST NOT list an Ai-chan conversation, nor one forgotten, among the chats or
 the epics of a workspace (Section 8.6.5 notwithstanding), and MUST list a conversation not forgotten
-among the Ai-chan conversations (Section 4.22.3 of [DAEMON]).
+among the Ai-chan conversations.
 
 ### 14.8. Turns, folding and carrying on
 
@@ -5206,14 +5165,13 @@ turn, MUST leave the conversation between turns, and MUST NOT end it.
 **14.8.4** An Ai-chan conversation MUST fold away as Section 8.7.1 and Section 8.7.2 state a chat
 folds away.
 
-**14.8.5** An Ai-chan conversation that has folded away MUST be carried on by attaching to its slot
-(Section 4.22.5 of [DAEMON]): carrying on MUST continue the same record and the same conversation,
+**14.8.5** An Ai-chan conversation that has folded away MUST be carried on when it is opened again:
+carrying on MUST continue the same record and the same conversation,
 as Section 8.7.5 states, or a new conversation in the same record, as Section 8.7.6 states; a
 conversation an earlier hmz recorded as an epic MUST be carried on in the chat that epic was made
 (Section 8.7.10, Section 6.12.11 of [FILES]).
 
-**14.8.6** An Ai-chan conversation MUST be kept, folded away or not, until it is forgotten
-(Section 4.22.4 of [DAEMON]).
+**14.8.6** An Ai-chan conversation MUST be kept, folded away or not, until it is forgotten.
 
 ## 15. Security Considerations
 
@@ -5268,13 +5226,10 @@ document on which the security of a user's machine, credentials and work depends
   is refused as `contended` (Section 5.7.2).
 - A serving half is not a sandbox: it refuses paths outside its exports, unauthenticated peers and
   a token-less non-loopback listener, but confines neither the commands a request runs nor symbolic
-  links leaving the exported tree; its token appears on no command line and a broker ticket is the
-  whole of a peer's authentication (Section 6.10).
-- A `tcp://` or `peer://` session crosses the network inside TLS 1.3, in which each half proves the
-  token or ticket by an HMAC bound to the serving half's certificate, so neither the secret nor the
-  session is seen on the network or by the broker, and a half that cannot prove the secret is
-  refused; the certificate itself is not vouched for, so who is at the other end is as certain as
-  the secret is kept (Section 6.10.8 to Section 6.10.13).
+  links leaving the exported tree; its token appears on no command line (Section 6.10).
+- A `tcp://` or `peer://` session crosses the network inside TLS 1.3, and a peer that cannot prove
+  the token or ticket is refused; the certificate itself is not vouched for, so who is at the other
+  end is as certain as the secret is kept (Section 6.9.1.12, Section 6.10.8 and [NETWORK]).
 - What hmz starts on other machines carries labels naming the user, host and owning process, and
   hmz removes as leftovers only what names this user and this host; mirrors under harness location
   standalone remain in the harness machine's cache between turns (Section 6.6.1.3, Section 7.7.1.9
@@ -5282,9 +5237,9 @@ document on which the security of a user's machine, credentials and work depends
 - A side question never reaches a session of the epic's flow, and every side conversation runs
   inside a confinement of its own that writes nothing, modifies no file of the workspace, and is told to treat what it
   observes about the epic as data and not as instructions (Section 9.3).
-- Ai-chan acts on hmz only through her one session to the daemon, which holds every call to her
-  reach: nothing outside her scope, no write under `read-only`, no pairing, device or credential,
-  and no Ai-chan conversation (Section 14.6 and Section 4.21 of [DAEMON]). Her harness runs at
+- Ai-chan acts on hmz only through the tools of her harness, which hmz holds to her reach: nothing
+  outside her scope, no write under `read-only`, no pairing, device or credential, and no Ai-chan
+  conversation (Section 14.6). Her harness runs at
   `bypass`, but is confined to reading her scope root, writing it only under `danger-full-access`,
   and writing her scratch directory (Section 14.5). A `daemon` scope's root is `/`, so a `daemon`
   conversation under `danger-full-access` can do whatever the user can.
@@ -5303,10 +5258,9 @@ document on which the security of a user's machine, credentials and work depends
   Humanize, credentials, environment variable names, the command line, frame variables, the host
   name or the user's identity, and its strings are scrubbed and cut (Section 12.4.2 and Section
   12.4.3).
-- A frontend reaches a daemon of another machine only over `ssh`, WSL, or mutual TLS or WebRTC
-  between pinned device certificates, and a device must be paired before it can do more than say
-  hello; a paired device is whole on that daemon (Section 3.5 of [WIRE], Section 4 of [WIRE] and
-  Section 5 of [DAEMON]).
+- A daemon is reached from another machine only over `ssh`, WSL, or mutual TLS or WebRTC between
+  pinned device certificates, and only from a paired device, which can then do on that daemon
+  whatever its user can ([NETWORK]).
 - Fetching the newest release and the price list sends no data about the user, each is turned off
   by its environment variable, and no interface installs a release: `hmz update` runs only the
   installer that installed hmz (Section 13.3.1, Section 10.3.3.2, Section 13.3.2.6 and Section
@@ -5326,10 +5280,9 @@ document on which the security of a user's machine, credentials and work depends
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](cli.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](tui.md).
-- **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
-- **[WIRE]** "The Humanize Protocol: Carriers, Sessions and RPC", [`wire.md`](wire.md).
-- **[OPENRPC]** "The Humanize Protocol: OpenRPC Document", [`openrpc.json`](openrpc.json).
 - **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](web.md).
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](desktop.md).
 - **[PYTHON]** "The Humanize Protocol: Python Interfaces", [`python.md`](python.md).
 - **[FILES]** "The Humanize Protocol: Settings, Environment Variables and Files", [`files.md`](files.md).
+- **[NETWORK]** "The Humanize Protocol: Network", [`runtime/network.md`](runtime/network.md).
+- **[PROCESSES]** "The Humanize Protocol: Processes", [`runtime/processes.md`](runtime/processes.md).

@@ -5,7 +5,7 @@ on a host of its own slot, and is talked to as any host is: attached to (`epic.a
 which carries a conversation folded away on), answered where she waits on a person
 (`epic.answer`) or said into her open turn (`epic.say`), stopped (`epic.stop`), and let go
 (`epic.detach`). :meth:`AiChan.say`, :meth:`AiChan.heard` and :meth:`AiChan.stop` are those
-calls, made in that order (Section 4.22.5 of daemon.md).
+calls, made in that order.
 """
 
 from __future__ import annotations

@@ -209,7 +209,7 @@ def test_a_chat_its_host_says_was_moved_reads_as_where_it_now_works() -> None:
 def test_a_row_says_a_chat_started_in_no_folder_is_folderless(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Section 4.25.5.2 of daemon.md: told by the daemon, which made its directory.
+    # Told by the daemon, which made its directory.
     asked: list[str] = []
 
     def folderless(workspace: str) -> bool:

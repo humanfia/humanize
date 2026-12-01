@@ -170,9 +170,9 @@ def test_a_command_to_see_is_a_command_there_is(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", LEAVES)
-def test_a_daemon_method_is_one_of_the_protocol(name: str) -> None:
+def test_a_daemon_method_is_one_the_daemon_serves(name: str) -> None:
     _, command = EVERY[name]
-    kept = json.loads((ROOT / "protocol/openrpc.json").read_text(encoding="utf-8"))
+    kept = json.loads((ROOT / "src/hmz/rpc/openrpc.json").read_text(encoding="utf-8"))
     methods = {one["name"] for one in kept["methods"]}
 
     assert set(command.methods) <= methods

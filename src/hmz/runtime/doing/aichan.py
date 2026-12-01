@@ -6,7 +6,7 @@ scratch directory, confined to her reach, told who she is with the first message
 conversation, and offered hmz's methods as tools. Its turns, folding and carrying on are a
 chat's.
 
-Every tool is a thin call of one or two methods of `protocol/daemon.md` over the one session her
+Every tool is a thin call of one or two methods of the daemon over the one session her
 conversation holds to the daemon, through its scoped link (Section 14.6.2 of core.md): the
 daemon holds each call to her reach, and a call it refuses is the tool failing, which she reads
 and her turn goes on (Section 14.6.3). The same calls are put on her PATH as the command line

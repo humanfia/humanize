@@ -1,8 +1,7 @@
-"""The OpenRPC document every method of a session is listed in (Section 6.11 of wire.md).
+"""The OpenRPC document every method of a session is listed in.
 
-`protocol/openrpc.json` is outside the package and so outside the wheel, which is built from
-`src/hmz` alone. The copy beside this module is what an install reads, and the suite holds it
-byte for byte to the protocol's.
+`openrpc.json` beside this module is the internal description of the daemon's methods, not part
+of `protocol/`: what an install reads, and what the suite holds the daemon and its clients to.
 """
 
 from __future__ import annotations

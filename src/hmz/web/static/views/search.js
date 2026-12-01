@@ -324,7 +324,7 @@ export function mount(root, { query }) {
       fill(body, error ? h('p', { class: 'error', role: 'alert' }, error.message) : h('p', { class: 'loading' }, t('Reading the list…')))
       return
     }
-    // How many went each way, of the tab's kind (Section 4.16.1.2 of protocol/daemon.md).
+    // How many went each way, of the tab's kind.
     const all = Object.values(data.counts).reduce((sum, one) => sum + one, 0)
     for (const [how, { count }] of statusOf) count.textContent = String(how ? data.counts[how] || 0 : all)
     const names = [...new Set([...data.flows, chosen.flow].filter(Boolean))].sort()

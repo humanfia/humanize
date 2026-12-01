@@ -242,7 +242,9 @@ def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 
 
 def test_every_call_to_an_environment_of_the_document_is_served() -> None:
-    document = json.loads((ROOT / "protocol" / "openrpc.json").read_text("utf-8"))
+    document = json.loads(
+        (ROOT / "src" / "hmz" / "rpc" / "openrpc.json").read_text("utf-8")
+    )
     listed = {
         str(m["name"]) for m in document["methods"] if m["name"].startswith("env.")
     }

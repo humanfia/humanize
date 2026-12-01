@@ -1,7 +1,7 @@
 """File handles, by which bytes cross a session a chunk at a time (`files.*`).
 
 A session carries JSON, and a file is carried over it as chunks of at most a mebibyte, each the
-base64 of its bytes (Section 6.9 of wire.md). A handle is the daemon's name for one file being
+base64 of its bytes. A handle is the daemon's name for one file being
 carried: a write handle is made here and filled, and given to the method that takes the file
 (`runs.import`); a read handle is answered by the method that made the file (`runs.bundle`) and
 read here. :meth:`Files.upload` and :meth:`Files.download` are the two loops, which is all most

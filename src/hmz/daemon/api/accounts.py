@@ -1,7 +1,7 @@
 """`accounts.*`: the accounts an agent may be run as, listed, made, asked again, taken away.
 
 The accounts page `/settings` opens in the terminal interface, read from the same store
-through the same object (Section 4.18.2 of the daemon protocol). What a client is handed of an
+through the same object. What a client is handed of an
 account is its name, the way it was made by and the names of the variables it sets -- never a
 value, since it is drawn where somebody can read it. A way in that runs the backend's own
 sign-in hands that command a terminal, which a client of the daemon has not got, so an account

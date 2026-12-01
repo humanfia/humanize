@@ -1001,7 +1001,7 @@ def test_a_chat_is_deleted_with_what_it_kept_and_never_while_its_turn_is_open(
 def test_a_chat_started_in_no_folder_works_in_a_directory_kept_as_long_as_it_is(
     project: Path, user: Peer
 ) -> None:
-    # Section 2.3.6.1 of core.md, Section 4.7.1.3 of daemon.md, Section 7.7.8 of files.md.
+    # Section 2.3.6.1 of core.md, Section 7.7.8 of files.md.
     def listed() -> list[str]:
         return [
             one["path"]
@@ -1921,7 +1921,7 @@ def test_a_chats_turn_done_is_a_notice_that_names_the_chat(
 def test_a_chat_is_still_reached_once_its_directory_is_removed(
     project: Path, user: Peer
 ) -> None:
-    # Section 4.5.2 of daemon.md: a host held already is named, not its directory.
+    # A host held already is named, not its directory.
     import shutil
 
     gone = project.parent / "vanish"

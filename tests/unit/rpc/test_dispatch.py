@@ -1,4 +1,4 @@
-"""Methods served by name, held to the OpenRPC document (Section 6.6 and 6.11 of wire.md)."""
+"""Methods served by name, held to the OpenRPC document."""
 
 import threading
 from collections.abc import Callable

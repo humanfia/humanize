@@ -105,7 +105,7 @@ def test_a_unix_route_names_a_socket_by_its_path(unix_echo: Path) -> None:
 def test_stdio_local_runs_connect_in_the_login_shell_with_local_bin_where_it_lacks_it(
     tmp_path: Path,
 ) -> None:
-    """`"$SHELL" -lc`, `/bin/sh` standing for it where unset (Section 3.2.5 of wire.md).
+    """`"$SHELL" -lc`, `/bin/sh` standing for it where unset.
 
     What the login shell's profile prints goes to standard error, and what it reads is
     nothing, so that the carrier holds what `hmz` says and hears alone.
@@ -146,7 +146,7 @@ def test_stdio_over_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
     host = doubles_ssh.faked(tmp_path, monkeypatch)
     # The `hmz` there is `hmz daemon connect --stdio` as `hmz.reach` makes it: its standard
     # streams spliced to the socket of the daemon of that machine once it has said the sync
-    # line, after what a shell there printed first (Section 3.4.11 of wire.md).
+    # line, after what a shell there printed first.
     there = host.home / ".local" / "bin" / "hmz"
     there.write_text(
         f"#!/bin/sh\n"

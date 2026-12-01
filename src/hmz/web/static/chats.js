@@ -83,7 +83,7 @@ export function pathOf(run) {
   return `/${run.kind === 'chat' ? 'chats' : 'epics'}/${encodeURIComponent(run.name)}`
 }
 
-/** The most characters a chat's title holds (Section 4.25.7.2 of protocol/daemon.md). */
+/** The most characters a chat's title holds. */
 export const TITLE_MOST = 240
 
 /**

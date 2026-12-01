@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 #: The OpenRPC document the families are served against.
-OPENRPC = Path(__file__).resolve().parents[3] / "protocol" / "openrpc.json"
+OPENRPC = Path(__file__).resolve().parents[3] / "src" / "hmz" / "rpc" / "openrpc.json"
 
 
 class Peer:

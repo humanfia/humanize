@@ -1,7 +1,7 @@
 """The hosts a daemon holds epics and chats in (`hosts.*`).
 
 A host is named by its workspace and its slot. None of these calls attaches to one, and none
-but :meth:`Hosts.open` starts one (Section 4.6 of daemon.md).
+but :meth:`Hosts.open` starts one.
 """
 
 from __future__ import annotations
@@ -109,7 +109,7 @@ class Hosts(Family):
         return dict(self._call("hosts.open", workspace=workspace, slot=slot))
 
     def status(self, workspace: str, slot: str | None = None) -> dict[str, Any]:
-        """One host's status: its process, and every key of Section 4.6.4 of daemon.md.
+        """One host's status: its process, and every key the host says of itself.
 
         Raises:
           hmz.sdk.Refused: With code 404 where no host is held there.

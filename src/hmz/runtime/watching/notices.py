@@ -276,7 +276,7 @@ def _noticed(
             # shown as running or spent something: after a `!` command or a line refused,
             # which is no turn done (Section 8.9.6 of core.md). Or by another host than the
             # one that was, which has spent nothing: it came up waiting, as one carrying a
-            # chat on does (Section 4.22.5.1 of daemon.md), and has taken no turn at all.
+            # chat on does, and has taken no turn at all.
             continue
         made.append(
             {

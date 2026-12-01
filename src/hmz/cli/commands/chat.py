@@ -16,7 +16,7 @@ by the next `say`.
 
 A signal leaves the chat to its host rather than stopping its turn (Section 15.3 of cli.md).
 
-Everything else is one call of `chat.*` (Section 4.25 of daemon.md), named for it. What the
+Everything else is one call of `chat.*`, named for it. What the
 daemon takes by workspace and slot -- `stop`, `set`, `move`, `commands` -- takes the chat's
 id here as everything else does, and a chat no host holds is carried on with nothing said
 to be given one.

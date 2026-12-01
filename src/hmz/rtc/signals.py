@@ -61,7 +61,7 @@ class Signals(Protocol):
     envelope, and which join it belongs to, are the caller's to add and take off. A queue in
     each direction is one; the relay's control connection, read for one `conn`, is another.
     The daemon's refusal of the join is the relay's `refuse` for that `conn`, which the relay
-    passes to the browser (Section 4.7.10 of wire.md).
+    passes to the browser.
     """
 
     def send(self, data: dict[str, Any]) -> None:

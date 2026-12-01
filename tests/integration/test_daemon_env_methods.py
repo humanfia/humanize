@@ -1,8 +1,8 @@
 """`hosts.env.*` over the machine's daemon, on the envs of an epic a host of its own is going with.
 
 A flow that waits is started; a client that never attaches then lists its envs, writes, reads,
-runs a command in and searches the workspace it holds, and is refused as Section 4.23 of
-daemon.md says where it asks for what it may not.
+runs a command in and searches the workspace it holds, and is refused where it asks
+for what it may not.
 """
 
 from __future__ import annotations

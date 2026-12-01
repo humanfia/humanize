@@ -1,4 +1,4 @@
-"""Side questions about one session of an epic, `btw.*` (Section 4.15 of daemon.md).
+"""Side questions about one session of an epic, `btw.*`.
 
 A side question is asked beside an epic rather than of it, in a session side copy the host of
 that epic opens (`epic.aside`): the workspace's own host for the epic in view on it, the host

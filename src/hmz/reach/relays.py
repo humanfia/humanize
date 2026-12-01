@@ -2,7 +2,7 @@
 
 The relay joins a client to a daemon that cannot reach each other, and is trusted by neither:
 it splices the bytes of a native join and reads none of them, since what it splices is TLS end
-to end (Section 5 of the wire protocol). Each side opens a WebSocket to it, says what it is in
+to end. Each side opens a WebSocket to it, says what it is in
 a text message or two, and from then on its binary messages are the carrier. Only these first
 messages are this module's: :func:`join` is the client's, and :class:`RelayListener` the
 daemon's, which keeps a control connection registered under its daemon id and opens a
