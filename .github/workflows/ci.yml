@@ -1,9 +1,10 @@
 # Lint and the package, then the tests on Linux and macOS: on each system one job runs the unit
-# tests a package at a time and the integration tests a topic at a time; the app in desktop/
-# is built and tested on macOS, and on Windows. Each runs
-# only for what the change touched: a package's unit tests when the package or its tests
+# tests a package at a time and the integration tests a topic at a time; the page's modules are
+# tested by node; the app in desktop/ is built and tested on macOS, and on Windows. Each runs
+# only for what could change its result: a package's unit tests when the package or its tests
 # changed, a topic when a package it runs or its tests changed, everything when what all the
-# tests share changed. Few jobs, because the organisation runs at most 20 at once and 5 of them on macOS,
+# tests share changed, and a job when its own definition in this file changed -- not wherever
+# this file changed. Few jobs, because the organisation runs at most 20 at once and 5 of them on macOS,
 # and a job's setup outlasts most packages' tests. `ci-ok` is the one check a branch rule
 # needs, and the merge queue runs it again on each pull request as `main` will be once it
 # merges, so a push to `main`, already tested there, runs none of this: cache.yml saves the
@@ -46,7 +47,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      changes: ${{ steps.filter.outputs.changes }}
+      changes: ${{ steps.run.outputs.changes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,7 +75,6 @@ jobs:
               - tests/conftest.py
               - tests/integration/conftest.py
               - tests/integration/flows/**
-              - .github/workflows/ci.yml
             kernel: &kernel
               - src/hmz/runtime/**
               - src/hmz/flows/**
@@ -189,7 +189,6 @@ jobs:
             # The page's own modules, tested by node alone, its writes against the methods of
             # src/hmz/rpc/openrpc.json.
             js:
-              - .github/workflows/ci.yml
               - src/hmz/web/static/**
               - tests/unit/web/js/**
               - src/hmz/rpc/openrpc.json
@@ -197,16 +196,59 @@ jobs:
             vendor:
               - src/hmz/web/vendor/**
               - src/hmz/web/static/vendor/**
-              - .github/workflows/ci.yml
             coganchor:
               - crates/coganchor/**
               - release-please-config.json
-              - .github/workflows/ci.yml
             # The app, and the page it carries.
             desktop:
               - desktop/**
               - src/hmz/web/static/**
+            # This file: what each job runs is read out of it by the next step.
+            workflow:
               - .github/workflows/ci.yml
+
+      # A change to this file runs a job only where it changed what that job runs: the job's own
+      # definition but its `if`, or the `env` and `permissions` every job has. Its filters, its
+      # triggers, a job's `if` and the jobs that only decide what runs change no job's result. A base this cannot read runs
+      # everything.
+      - name: What runs
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          MATCHED: ${{ steps.filter.outputs.changes }}
+          WORKFLOW: ${{ steps.filter.outputs.workflow }}
+        run: |
+          set -euo pipefail
+          here=.github/workflows/ci.yml
+          filters=$(yq '.jobs.changes.steps[] | select(.id == "filter") | .with.filters' "$here" | yq -o=json 'keys')
+          jobs=()
+          if [[ $WORKFLOW == true ]]; then
+            if gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
+              same() { [[ "$(yq -o=json "$1" "$RUNNER_TEMP/base.yml")" == "$(yq -o=json "$1" "$here")" ]]; }
+              same '.env' && same '.permissions' || jobs+=('*')
+              for job in tests js vendor coganchor landlock desktop desktop-windows; do
+                same ".jobs.\"$job\" | del(.if)" || jobs+=("$job")
+              done
+            else
+              jobs+=('*')
+            fi
+          fi
+          # The filters matched, then for each job whose definition changed `job-<name>`, and
+          # for `tests` every filter of a package or a topic, which it runs one by one.
+          jq -cn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
+            '$ARGS.positional as $jobs
+             | (if ($jobs | index("*")) then
+                  ["tests", "js", "vendor", "coganchor", "landlock", "desktop", "desktop-windows"]
+                else $jobs end) as $changed
+             | [ $matched[],
+                 ($changed[] | "job-" + .),
+                 (if ($changed | index("tests")) then
+                    $filters[] | select(test("^(unit|integration)-"))
+                  else empty end)
+               ] | unique' --args ${jobs[@]+"${jobs[@]}"} \
+            | sed 's/^/changes=/' >> "$GITHUB_OUTPUT"
 
   # Every pre-commit hook: ruff, pyright, actionlint, zizmor and the file hygiene. Then what a
   # release would build, so any commit on a `release/*` branch can be released.
@@ -248,7 +290,7 @@ jobs:
   tests:
     name: tests (${{ matrix.os }})
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"unit-') || contains(needs.changes.outputs.changes, '"integration-') || contains(needs.changes.outputs.changes, '"js"')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"unit-') || contains(needs.changes.outputs.changes, '"integration-')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -273,8 +315,11 @@ jobs:
       - name: uv sync
         run: uv sync --frozen --all-extras
 
-      # The anchor runs only as `coganchor`, which the tests find in crates/coganchor/target.
+      # The anchor runs only as `coganchor`, which the integration tests find in
+      # crates/coganchor/target; a unit test starts no program, so a run of unit tests alone
+      # builds none.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"integration-') }}
         with:
           workspaces: crates/coganchor
           # The cache the `coganchor` job reads: a cache is keyed by its job's name, and
@@ -284,12 +329,13 @@ jobs:
           save-if: false
 
       - name: cargo build crates/coganchor
+        if: ${{ github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"integration-') }}
         run: cargo build --locked --manifest-path crates/coganchor/Cargo.toml
 
       # The fence's second backend on Linux, for the tests that put a program inside it: bwrap,
       # and the namespaces an ordinary user may make, which Ubuntu's AppArmor holds back.
       - name: bubblewrap
-        if: runner.os == 'Linux'
+        if: ${{ runner.os == 'Linux' && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"integration-')) }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends bubblewrap
@@ -344,22 +390,31 @@ jobs:
           done
           exit "$status"
 
-      # The page's modules are plain ES modules with no build step, tested by node's own runner.
-      # Named by a glob: node 24 loads a directory given alone as one module, not its tests.
+  # The page's modules are plain ES modules with no build step, tested by node's own runner, on
+  # Linux alone: they touch no system. Named by a glob: node 24 loads a directory given alone as
+  # one module, not its tests.
+  js:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"js"') || contains(needs.changes.outputs.changes, '"job-js"')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"js"')) }}
         with:
           node-version: 24
 
       - name: node --test tests/unit/web/js
-        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"js"')) }}
         run: node --test 'tests/unit/web/js/*.test.mjs'
 
   # The page's third-party code in src/hmz/web/static/vendor, built again from the lockfile in
   # src/hmz/web/vendor: what is committed is what the pinned packages build, byte for byte.
   vendor:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"vendor"')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"vendor"') || contains(needs.changes.outputs.changes, '"job-vendor"')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -397,7 +452,7 @@ jobs:
   coganchor:
     name: coganchor (${{ matrix.os }})
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"coganchor"')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"coganchor"') || contains(needs.changes.outputs.changes, '"job-coganchor"')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -440,7 +495,7 @@ jobs:
   landlock:
     name: landlock (${{ matrix.kernel }}, ABI ${{ matrix.abi }})
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"coganchor"')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"coganchor"') || contains(needs.changes.outputs.changes, '"job-landlock"')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -481,7 +536,7 @@ jobs:
   # and its disk image as a release builds them, but unoptimised.
   desktop:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"desktop"')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"desktop"') || contains(needs.changes.outputs.changes, '"job-desktop"')) }}
     runs-on: macos-latest
     timeout-minutes: 30
     defaults:
@@ -539,7 +594,7 @@ jobs:
   # release builds it, but unoptimised.
   desktop-windows:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"desktop"')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"desktop"') || contains(needs.changes.outputs.changes, '"job-desktop-windows"')) }}
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -587,12 +642,12 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [changes, static, tests, vendor, coganchor, landlock, desktop, desktop-windows]
+    needs: [changes, static, tests, js, vendor, coganchor, landlock, desktop, desktop-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           # `changes` on a dispatch, and what the change left alone.
-          allowed-skips: changes, tests, vendor, coganchor, landlock, desktop, desktop-windows
+          allowed-skips: changes, tests, js, vendor, coganchor, landlock, desktop, desktop-windows
           jobs: ${{ toJSON(needs) }}

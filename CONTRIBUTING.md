@@ -183,15 +183,19 @@ and **`title`**.
 | Job | Runs | When the change touched |
 | --- | --- | --- |
 | `static` | every pre-commit hook, then the wheel and sdist built and checked with `twine` | always |
-| `tests (<os>)` | on Linux and macOS: `coganchor` built, then `tests/unit/<package>` a package at a time, `tests/integration/test_<topic>_*.py` a topic at a time, and the page's `node --test` | that package, or what that topic's tests import |
-| `vendor` | `src/hmz/web/static/vendor/` is what `src/hmz/web/vendor/` builds, byte for byte | either, or `ci.yml` |
+| `tests (<os>)` | on Linux and macOS: `tests/unit/<package>` a package at a time, then `coganchor` built and `tests/integration/test_<topic>_*.py` a topic at a time | that package, or what that topic's tests import |
+| `js` | on Linux: the page's modules, by `node --test` | `src/hmz/web/static/`, or the page's tests |
+| `vendor` | `src/hmz/web/static/vendor/` is what `src/hmz/web/vendor/` builds, byte for byte | either |
 | `coganchor (<os>)` | `cargo fmt`, `clippy`, `test` on Linux and macOS, and a static musl build on Linux | `crates/coganchor/` |
 | `landlock (<kernel>)` | the real Landlock ABI and its path, TCP, signal and abstract Unix socket behaviour in QEMU, on Linux 5.15, 6.8, 6.10 and 6.12 | `crates/coganchor/` |
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | `desktop/` or `src/hmz/web/static/` |
 
-The `changes` job decides what runs, from the filters written in `ci.yml`. `pyproject.toml`,
-`uv.lock`, a file directly in `src/hmz/`, the shared `conftest.py` files or `ci.yml` itself
-run everything.
+The `changes` job decides what runs, from the filters written in `ci.yml`: a job runs only
+where the change could alter its result. `pyproject.toml`, `uv.lock`, a file directly in
+`src/hmz/` or the shared `conftest.py` files run every package and topic. A change to `ci.yml`
+runs a job only where it changed that job's own definition (its `if` aside), and every job
+where it changed the `env` or `permissions` all of them share; its filters and triggers run
+nothing.
 
 - CI runs each package and topic alone, so a test that leans on another's passes in a plain
   `uv run pytest` and fails there. Run the one command: `uv run pytest tests/unit/<package>`
