@@ -1,4 +1,4 @@
-// The pipe provider of the desktop application (Section 3.12 of protocol/desktop.md): the commands
+// The pipe provider of the desktop application (Section 3.12 of protocol/desktop/desktop.md): the commands
 // `pipe_open` `{route, id}`, `pipe_send` `{pipe, data}`, `pipe_answer` `{pipe, install}` and
 // `pipe_close` `{pipe}`, and the events `pipe_state`, `pipe_data` and `pipe_closed`, `data` the
 // base64 of the bytes carried.
@@ -7,7 +7,7 @@ import { t } from '../i18n.js'
 import { Pipe, fromBase64, onAbort, toBase64 } from './pipe.js'
 import { routeKind } from './routes.js'
 
-/** The kinds of route the app opens (Section 3.12.2 of protocol/desktop.md). */
+/** The kinds of route the app opens (Section 3.12.2 of protocol/desktop/desktop.md). */
 const OPENED = new Set(['stdio:local', 'stdio:wsl', 'stdio:ssh', 'tcp', 'ws', 'easytier', 'relay'])
 
 /**

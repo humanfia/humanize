@@ -153,9 +153,6 @@ def section() -> str:
             # A command that is its own group is said under the one heading.
             out += body[2:] if leaves == [said] else body
             out += _extra(leaf)
-            if leaf["daemon_methods"]:
-                calls = ", ".join(f"`{method}`" for method in leaf["daemon_methods"])
-                out += [f"Daemon methods: {calls}.", ""]
     return "\n".join(out).rstrip("\n") + "\n"
 
 

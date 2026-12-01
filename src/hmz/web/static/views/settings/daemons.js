@@ -6,7 +6,7 @@
 // made, claimed at once. Beside the form, what the one chosen is and what the other machine needs
 // for it. One is reached again, changed, or taken away, asked first. Under each daemon's line is
 // what is its own: the devices paired with it; and, for a remote one, the STUN and TURN servers its
-// `webrtc:` routes are opened with (Section 3.13.20 and 3.13.21 of protocol/web.md).
+// `webrtc:` routes are opened with (Section 3.13.20 and 3.13.21 of protocol/web/web.md).
 
 import { call, daemon, daemons, forget, hello, kindOf, known, onState, pair, providers, reconnect, stateOf } from '../../api.js'
 import { onto } from '../../app.js'
@@ -409,8 +409,8 @@ export function draw(holder) {
         // A secret written is never read back: one renamed is written anew under its name.
         if (editing && editing.name !== called && !said.easytier.secret) throw new Error(t('Say the secret again to rename an EasyTier daemon.'))
         // The entry of that name is what its route opens with: Local's through `hmz web`
-        // (Section 4.8.7 of protocol/web.md), the app's in the desktop application (Section
-        // 3.12.6 of protocol/desktop.md); the page is never handed the secret again.
+        // (Section 4.8.7 of protocol/web/web.md), the app's in the desktop application (Section
+        // 3.12.6 of protocol/desktop/desktop.md); the page is never handed the secret again.
         await networks.set({ name: called, ...said.easytier })
         said.route = `easytier:${called}`
       }

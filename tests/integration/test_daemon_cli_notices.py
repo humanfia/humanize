@@ -18,7 +18,8 @@ import pytest
 from hmz import cli, config, daemon
 from hmz.coganchor.fence import BWRAP, able
 from hmz.daemon import where
-from hmz.sdk import Client, Refused
+from hmz.sdk import Refused
+from hmz.sdk.client import Client
 from tests.integration.doubles_core import AGENT, install
 from tests.integration.doubles_daemon import Heard, hosting, until
 
@@ -194,7 +195,7 @@ def test_ai_chan_is_talked_to_renamed_and_forgotten(
     if not _fenced():
         pytest.skip("Ai-chan is held by Seatbelt or bubblewrap, and neither is here")
     if sys.platform == "linux":
-        # Landlock cannot keep her off the daemon's socket (Section 14.5.5 of core.md).
+        # Landlock cannot keep her off the daemon's socket (Section 14.5.5 of concepts.md).
         config().mkdir(parents=True, exist_ok=True)
         (config() / "settings.toml").write_text('sandbox = {backend = "bwrap"}\n')
     assert _said(capsys, "ai", "list") == {"conversations": []}

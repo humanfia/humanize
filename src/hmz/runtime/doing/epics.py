@@ -26,7 +26,7 @@ __all__ = ["Epics", "kind", "transcribed"]
 
 
 def kind(ran: Ran) -> Literal["flow", "chat"]:
-    """What one epic is (Section 3.2.13 of core.md), as its record says it.
+    """What one epic is (Section 3.2.13 of concepts.md), as its record says it.
 
     A record that says no kind is of a flow, but for one whose flow is `chat`, which an
     earlier hmz wrote for a chat when a chat was a flow: :func:`hmz.runtime.epic.read` reads

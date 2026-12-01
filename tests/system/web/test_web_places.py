@@ -179,7 +179,7 @@ def test_an_epic_is_started_in_a_folder_opened_by_its_path(
 def test_a_folder_that_is_gone_is_never_opened_on_and_says_so_where_it_is_named(
     project: Path, other: Path, tmp_path: Path, engine: str
 ) -> None:
-    """Sections 3.3.5.1, 3.5.7.1 and 3.8.2.3 of protocol/web.md."""
+    """Sections 3.3.5.1, 3.5.7.1 and 3.8.2.3 of protocol/web/web.md."""
     written = tmp_path / "written"
     written.mkdir()
     gone = "The folder other is no longer on this machine. Pick another folder."

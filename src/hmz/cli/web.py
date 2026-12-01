@@ -144,6 +144,7 @@ def web(argv: list[str]) -> int:
 
     parser = argparse.ArgumentParser(
         prog="hmz web",
+        allow_abbrev=False,
         description="Serve every workspace's epics on this machine to a browser on it, until "
         "interrupted; a new epic is offered this directory first. The runs carry on without it.",
     )

@@ -2,7 +2,7 @@
 
 The client is the runtime's own (:class:`hmz.runtime.doing.daemons.Client`, what the registry
 of other machines' daemons hands out too): this adds only reaching this machine's daemon,
-which starting it where none runs is the daemon layer's to do (Section 4.21.1 of python.md),
+which starting it where none runs is the daemon layer's to do,
 reaching another machine's by the name that registry keeps it under, and the families of
 :mod:`hmz.sdk.families`, each the typed calls of one group of methods.
 """
@@ -56,7 +56,7 @@ class Client(Session):
         """A session with this machine's daemon over `unix:`, started where none runs.
 
         Ai-chan (`kind` `ai-chan`) reaches it over the scoped link `HUMANIZE_AICHAN_LINK`
-        names instead, and starts no daemon (Section 4.21.8 of python.md).
+        names instead, and starts no daemon.
 
         Args:
           name: What this client is called, "" for this machine's host name.
@@ -90,7 +90,7 @@ class Client(Session):
 
         Reached over its routes as :class:`hmz.runtime.doing.daemons.Remotes` reaches it,
         never installing `hmz` on a machine that has none, and let go of whole when the
-        client is closed (Section 4.30.12 of python.md). A daemon being reached or brought
+        client is closed. A daemon being reached or brought
         to this version is waited for, until it is up or has failed.
 
         Args:

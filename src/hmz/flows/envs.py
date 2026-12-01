@@ -13,7 +13,7 @@ says what it will do in each by the mixins the role's type carries::
 
 The flow is then handed an environment that can do exactly that and nothing more: a
 `derive_worktree` on an environment declared without :class:`GitWorktreeEnvMixin` raises
-:class:`~hmz.flows.errors.CapabilityNotGranted` whatever the machine could do.
+:class:`~hmz.flows.CapabilityNotGranted` whatever the machine could do.
 
 Everything here is a protocol for a type checker. What a flow is handed at run time is the
 runtime's own object, shaped however is fastest, and answers to these structurally.
@@ -248,10 +248,10 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
     `exec` takes a string as well as an argv, and runs it as `bash -c` would, in the workdir:
     same timeout, same answer, same exceptions as a program. A string `exec` on an
     environment declared without this is a type error, and raises
-    :class:`~hmz.flows.errors.CapabilityNotGranted` at run time.
+    :class:`~hmz.flows.CapabilityNotGranted` at run time.
 
     The machine needs `bash` on its PATH: a flow declaring this for an environment on one
-    without is refused, with :class:`~hmz.flows.errors.CapabilityMissing`, before anything
+    without is refused, with :class:`~hmz.flows.CapabilityMissing`, before anything
     runs.
     """
 
@@ -307,7 +307,7 @@ class GitWorktreeEnvMixin(Protocol):
     """Lets a flow check out more worktrees of the git repository the workdir is in.
 
     The machine needs `git` on its PATH: a flow declaring this for an environment on one
-    without is refused, with :class:`~hmz.flows.errors.CapabilityMissing`, before anything
+    without is refused, with :class:`~hmz.flows.CapabilityMissing`, before anything
     runs.
     """
 
@@ -371,7 +371,7 @@ class GitEnvMixin(RewindableEnvMixin, Protocol):
     """Snapshots and rewinds the git worktree the workdir is in, with git.
 
     The machine needs `git` on its PATH: a flow declaring this for an environment on one
-    without is refused, with :class:`~hmz.flows.errors.CapabilityMissing`, before anything
+    without is refused, with :class:`~hmz.flows.CapabilityMissing`, before anything
     runs. The workdir needs to be in a git worktree when these are called; it is not made
     one.
 
@@ -442,7 +442,7 @@ class TemporaryClonedDirEnvMixin(Protocol):
     Served on every machine, with nothing but `sh` and `cp`. The one copy that needs `git`
     as well is of a workdir that is a linked git worktree, which is made a repository of its
     own: on a machine without git that copy fails, with
-    :class:`~hmz.flows.errors.EnvError`, rather than the flow being refused for it.
+    :class:`~hmz.flows.EnvError`, rather than the flow being refused for it.
     """
 
     async def derive_temp_clone(self, id: str) -> Self:  # noqa: A002 -- the spec's name

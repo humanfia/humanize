@@ -185,7 +185,7 @@ impl Road {
 
     /// Whether [`Road::cache`] and [`Road::mirrors`] have to be checked to be the far side's
     /// user's alone before anything goes in them: a docker target naming a `user`
-    /// (protocol/core.md 6.9.1.8). `Road.owned`.
+    /// (protocol/concepts.md 6.9.1.8). `Road.owned`.
     pub fn owned(&self) -> bool {
         self.target.scheme == "docker" && !self.user().is_empty()
     }
@@ -449,7 +449,7 @@ pub fn reuse_flags(said: Option<&str>, runtime: &str) -> Vec<String> {
 
 /// The reuse options for a target's own options: a digest of them joins the socket's name,
 /// so two targets at one host told different things do not share a connection
-/// (protocol/core.md 6.9.1.4). The digest is of Python's `repr(tuple(options))`, so both
+/// (protocol/concepts.md 6.9.1.4). The digest is of Python's `repr(tuple(options))`, so both
 /// halves name one target's socket alike.
 fn with_options(base: &[String], options: &[(String, String)]) -> Vec<String> {
     let mut flags = base.to_vec();

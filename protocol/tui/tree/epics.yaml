@@ -1,0 +1,16 @@
+# The list of `/epics` (Sections 15.1 and 17.1 of tui.md), laid out as every menu, with its
+# buttons for search, the scope of Section 17.1.2 and import. Partial: a node not listed MAY be there.
+- Vertical#sheet:
+  - Horizontal#top:
+    - Label#crumb-0
+    - Label#asked
+    - Label#pending
+  - Label#about
+  - Input#seek
+  - OptionList#choices
+  - Label#tuning
+  - Horizontal#actions:
+    - Button#act-search
+    - Button#act-scope
+    - Button#act-imports
+  - Label#keys

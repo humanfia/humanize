@@ -149,7 +149,7 @@ The page enforces these rules on a face:
 
 ## Bridges
 
-`hmz web` serves the page's static files and three endpoints: `/here`, `/rpc`, and `/dial`. The page does everything else over JSON-RPC to a daemon through the two WebSockets. See [Daemon and wire](/reference/daemon) for the RPC methods and the [CLI reference](/reference/cli) for the command flags.
+`hmz web` serves the page's static files and three endpoints: `/here`, `/rpc`, and `/dial`. The page does everything else with a daemon through the two WebSockets. See the [CLI reference](/reference/cli) for the command flags.
 
 ![The page reaches the local daemon through /rpc, a remote daemon through /dial, and a remote daemon over WebRTC without hmz web](/diagrams/reference-web-2.svg)
 

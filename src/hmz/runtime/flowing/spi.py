@@ -10,10 +10,10 @@ asks it for a capability it does not list.
 
 What a driver promises, whoever implements it:
 
-- It raises the leaves of :mod:`hmz.flows.errors` and nothing else for what goes wrong in
-  its own work -- :class:`~hmz.flows.errors.HarnessError` leaves for an agent,
-  :class:`~hmz.flows.errors.EnvError` leaves for an environment, and the
-  :class:`~hmz.flows.errors.BudgetExceeded` leaves for a limit it enforced. A bug is still
+- It raises the leaves of :class:`~hmz.flows.FlowException` and nothing else for what goes wrong in
+  its own work -- :class:`~hmz.flows.HarnessError` leaves for an agent,
+  :class:`~hmz.flows.EnvError` leaves for an environment, and the
+  :class:`~hmz.flows.BudgetExceeded` leaves for a limit it enforced. A bug is still
   the bug it was.
 - It is cancellation-safe. A coroutine of it that is cancelled stops what it started -- a
   turn stops spending, a command is killed -- before `CancelledError` leaves it.
@@ -281,7 +281,7 @@ class Limits:
 
     A driver maps these onto its CLI's own per-turn limits. When a limit that is not
     graceful is reached mid-turn, the driver stops the turn at once -- the CLI stops
-    spending -- and raises the :class:`~hmz.flows.errors.BudgetExceeded` leaf for it. When a
+    spending -- and raises the :class:`~hmz.flows.BudgetExceeded` leaf for it. When a
     graceful one is, it lets the turn run to its end and answers as usual; the engine refuses
     the next. Each limit is graceful or not on its own.
 
@@ -313,7 +313,7 @@ class TurnRequest:
       output_schema: The model the answer must be an instance of, or None for text.
       limits: What the turn may spend.
       native: Whether the prompt is a line a person typed in a chat, read as the harness's
-        own prompt reads it (Section 8.9 of [CORE]); a flow's prompts never are.
+        own prompt reads it (Section 8.9 of [CONCEPTS]); a flow's prompts never are.
     """
 
     prompt: str

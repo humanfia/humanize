@@ -1,13 +1,13 @@
 """Chats: one person talking to one coding agent, in one conversation, with no flow around it.
 
-A chat is a session of its own (Section 8 of [CORE]), beside the epics flows run and none of
+A chat is a session of its own (Section 8 of [CONCEPTS]), beside the epics flows run and none of
 them. It has one assistant agent, one conversation, one workspace on this machine, and nothing
 else: no params, no budget, no outworlder. What the person says is the next turn; what the
 assistant answers is shown to them; a question it stops to ask mid-turn is put to them and
 their next line answers it. The first turn is the one allowed to fail out loud, and ends the
 chat failed; a later one that fails is said in the conversation and the chat goes on.
 
-A chat takes the input its harness takes natively (Section 8.9 of [CORE]): what a line typed in
+A chat takes the input its harness takes natively (Section 8.9 of [CONCEPTS]): what a line typed in
 a chat means is :func:`resolve`'s answer, from the harness's catalog
 (:class:`hmz.coganchor.agents.native.NativeCommand`), the names hmz keeps for itself
 (:data:`RESERVED`), the flows installed here, and the chat's preference for a `$` name that is
@@ -61,7 +61,7 @@ Prefer = Literal["native", "flow"]
 #: What a chat's assistant may touch unless it is said otherwise: its workspace to write in.
 PERMISSION = "workspace-write"
 
-#: The `/` commands every frontend keeps for hmz in a chat (Section 8.9 of [CORE]). Those the
+#: The `/` commands every frontend keeps for hmz in a chat (Section 8.9 of [CONCEPTS]). Those the
 #: harnesses also have -- `clear`, `resume`, `exit`, `quit`, `btw` -- do in a chat what the
 #: harness's own command of that name does.
 RESERVED: frozenset[str] = frozenset(
@@ -110,7 +110,7 @@ def resolve(
     prefer: Prefer,
     listed: bool = True,
 ) -> Resolved:
-    """Reads one line typed in a chat as Section 8.9 of [CORE] says to.
+    """Reads one line typed in a chat as Section 8.9 of [CONCEPTS] says to.
 
     Args:
       line: The line, stripped.
@@ -193,12 +193,12 @@ class ChatSpec:
       resume: The directory of a chat to carry on, or None for a new one.
       prefer: This chat's own preference, or None to go by the person's setting.
       role: What the assistant is beyond its agent, or None for a plain chat's.
-      permission: The preset of what the assistant may touch (Section 8.3.9 of [CORE]), or
+      permission: The preset of what the assistant may touch (Section 8.3.9 of [CONCEPTS]), or
         None for the one a chat carried on had, and `workspace-write` for a new one.
       worktree: Whether a new chat's assistant works in a new git worktree of the workspace
-        (Section 8.3.13 of [CORE]); a chat carried on works where it worked.
+        (Section 8.3.13 of [CONCEPTS]); a chat carried on works where it worked.
       env: The env its assistant works in, as `-e` spells one after `<role>=` (Section
-        8.3.15 of [CORE]), or "" for its workspace on this machine, and for a chat carried
+        8.3.15 of [CONCEPTS]), or "" for its workspace on this machine, and for a chat carried
         on where it worked.
     """
 
@@ -255,7 +255,7 @@ _KEPT_NOUS = (
     "to change it, make another conversation."
 )
 
-#: Why a chat is not carried on with an agent of another harness (Section 8.3.18 of [CORE]).
+#: Why a chat is not carried on with an agent of another harness (Section 8.3.18 of [CONCEPTS]).
 _KEPT_HARNESS = (
     "a chat keeps its harness, and this one is had with {had}; "
     "start a new chat to talk to {wanted}"
@@ -275,7 +275,7 @@ _UNTOLD_MODEL = (
     "start a new chat for another"
 )
 
-#: Why a chat with a turn open is not moved (Section 8.3.16 of [CORE]).
+#: Why a chat with a turn open is not moved (Section 8.3.16 of [CONCEPTS]).
 TURN_OPEN = "a turn is open; move the chat once it is done"
 #: Why a chat whose assistant plays a role is not moved.
 _KEPT_PLACE = "an Ai-chan conversation works where it was made"
@@ -316,7 +316,7 @@ class Chat:
     - The assistant works in the chat's env: its workspace on this machine, a worktree of it,
       or the env the chat was started in or last moved to (:meth:`move`), which its record
       says as `env`. Moved between turns, the conversation is closed and carried on in one
-      opened there, or in a new one that says why (Section 8.3.15 of [CORE]).
+      opened there, or in a new one that says why (Section 8.3.15 of [CONCEPTS]).
 
     Raises:
       ValueError: For a permission that is no preset.
@@ -434,7 +434,7 @@ class Chat:
         taken up ahead of the next turn: by the conversation's own `/model` and `/effort`
         where its harness calls them, and else by closing the conversation and carrying it on
         in one opened by the same harness, as the same account, at that model and effort
-        (Section 8.3.18 of [CORE]).
+        (Section 8.3.18 of [CONCEPTS]).
 
         Args:
           agent: The agent, as `-a` spells one after `<role>=`: of the chat's own harness and
@@ -519,7 +519,7 @@ class Chat:
         anything of the chat changes: one that cannot take the chat leaves it where it was.
         Then the conversation is closed and carried on in one opened there, as a chat carried
         on is; where it cannot be carried on there, a new one says why ahead of its first
-        answer (Section 8.7.6 of [CORE]). The move is recorded in the chat as `env`, once
+        answer (Section 8.7.6 of [CONCEPTS]). The move is recorded in the chat as `env`, once
         something has been said in a chat carried on with nothing said.
 
         Args:
@@ -565,7 +565,7 @@ class Chat:
             self._local, self._env = local, said
             if self._stood is not None and talk is None:
                 # Nothing is written of a chat carried on with nothing said (Section 8.7.4
-                # of [CORE]): its record says so once something is.
+                # of [CONCEPTS]): its record says so once something is.
                 self._stood = (
                     self._stood[0],
                     HeldWorkspace(local, asyncio.get_running_loop()),
@@ -598,7 +598,7 @@ class Chat:
 
         Some harnesses list their commands only as a conversation opens, and some only when
         asked once one is open, so before a turn the catalog may hold some of them and not the
-        rest (Section 8.9.13 of [CORE]).
+        rest (Section 8.9.13 of [CONCEPTS]).
         """
         talk = self._talk
         return talk is not None and talk.taken
@@ -608,7 +608,7 @@ class Chat:
         """Whether it is between turns: no turn of its assistant is being taken.
 
         So it is while the person is waited on and while a `!` command of theirs runs, which
-        opens no turn (Section 8.9.6 of [CORE]); not from a message given it to its answer.
+        opens no turn (Section 8.9.6 of [CONCEPTS]); not from a message given it to its answer.
         """
         talk = self._talk
         return not self.spec.task if talk is None else talk.between
@@ -701,7 +701,7 @@ class Chat:
             an account nobody saved, cannot be configured, or cannot be put where the
             workspace is, or in a worktree where none can be added; and for a chat to carry
             on that is not one, is going on already, or cannot be continued here (Section
-            8.7.7 of [CORE]).
+            8.7.7 of [CONCEPTS]).
           HarnessError: Where the first turn of a chat that is not carried on fails, with what
             the harness said; the chat is ended failed first.
         """
@@ -857,7 +857,7 @@ class Chat:
                 finally:
                     spent(epic, spending.usage())
                 # Ended because the person stopped talking, which is how every chat that does
-                # not fail ends: never `done` (Section 8.5.3 of [CORE]).
+                # not fail ends: never `done` (Section 8.5.3 of [CONCEPTS]).
                 epic.stopped()
         finally:
             with self._lock:
@@ -1115,7 +1115,7 @@ class _Talk:
                     answered = f"That turn could not be taken: {failed}"
                 else:
                     # Not by a `/model` or `/effort`, which a harness lists nothing for: what
-                    # it has not listed yet is still passed as text (`core.md` 8.9.13).
+                    # it has not listed yet is still passed as text (`concepts.md` 8.9.13).
                     self.taken = self.taken or not set_
                     briefed = briefed or telling
                     if ahead:
@@ -1140,8 +1140,8 @@ class _Talk:
     def _fails(self, handle: SessionHandle, why: str) -> None:
         """Shows a later turn's failure to whoever watches the chat, once.
 
-        Said in the conversation too (Section 8.4.10 of [CORE]), which goes on; but a
-        frontend that follows one turn, as `hmz chat` does (Section 15.3.3 of [CLI]), tells
+        Said in the conversation too (Section 8.4.10 of [CONCEPTS]), which goes on; but a
+        frontend that follows one turn, as `hmz chat` does (Section 3.3.3 of [HMZ-CHAT]), tells
         a turn that failed from one that answered by this. Most harnesses raise without
         showing it; one that showed it is not shown again.
         """
@@ -1158,7 +1158,7 @@ class _Talk:
         """Writes the assistant down again where a `/model` or `/effort` changed it.
 
         As the chat's agent from then on: recorded in the chat as a `set` (Section 6.12.6 of
-        [FILES]) and remembered for the workspace's next chat (Section 8.9.5 of [CORE]).
+        [FILES]) and remembered for the workspace's next chat (Section 8.9.5 of [CONCEPTS]).
         """
         from hmz.coganchor.backends import AUTO
         from hmz.runtime.epic import Drove
@@ -1340,7 +1340,7 @@ class _Talk:
         """Moves the conversation open to another model or effort by its harness's own commands.
 
         By its `/model` and `/effort`, where its catalogue calls each one that is needed
-        (Section 8.9.5 of [CORE]), which close nothing; no rung at all is not one `/effort`
+        (Section 8.9.5 of [CONCEPTS]), which close nothing; no rung at all is not one `/effort`
         can be told.
 
         Returns:
@@ -1478,7 +1478,7 @@ class _Talk:
             argv = _confined(handle, command)
         except (OSError, ValueError) as why:
             # Never run wider than the assistant's own commands (Section 4.6.4.15 of
-            # [CORE]): one that cannot be confined is not run.
+            # [CONCEPTS]): one that cannot be confined is not run.
             return 126, "", f"{command}: it could not be confined: {why}"
         try:
             return await self._local.exec(argv, timeout=SHELL_TIMEOUT)
@@ -1518,7 +1518,7 @@ class _Spending:
 
 
 def _assistant(agent: str) -> AgentSpec:
-    """The chat's agent, read and checked before anything is written (8.3.7 of [CORE]).
+    """The chat's agent, read and checked before anything is written (8.3.7 of [CONCEPTS]).
 
     Raises:
       Refused: For a spec that cannot be read, or that names an account nobody saved.
@@ -1570,7 +1570,7 @@ def carried_as(now: Drove, agent: str) -> Drove:
     """What a chat's assistant is written down as, carried on with another model or effort.
 
     A chat is carried on by the harness that had it, as the account it ran as (Section
-    8.3.18 of [CORE]): only its model and its effort are given anew.
+    8.3.18 of [CONCEPTS]): only its model and its effort are given anew.
 
     Args:
       now: The assistant as the chat's record says it.
@@ -1702,7 +1702,7 @@ def _refused(read: Resolved, line: str, role: Role | None) -> str | None:
         and read.kind == "native"
         and line.split(maxsplit=1)[0] in ("/model", "/effort")
     ):
-        # Her nous is hers while the conversation lasts (Section 14.3.1 of [CORE]).
+        # Her nous is hers while the conversation lasts (Section 14.3.1 of [CONCEPTS]).
         return _KEPT_NOUS
     return None
 
@@ -1767,7 +1767,7 @@ def _recorded(before: Ran) -> str:
 def _confined(handle: SessionHandle, command: str) -> list[str] | str:
     """A `!` command, held to the confinement the assistant's own commands are held to.
 
-    The assistant's fence (Section 4.6.4 of [CORE]) put around the command from outside, as it
+    The assistant's fence (Section 4.6.4 of [CONCEPTS]) put around the command from outside, as it
     is around whatever its CLI does not hold natively -- the whole of it here, since the
     command is not the CLI's to hold. A command for an assistant held to nothing is the command
     as it is.
@@ -1789,7 +1789,7 @@ def _confined(handle: SessionHandle, command: str) -> list[str] | str:
 
 
 class Busy(Exception):  # noqa: N818 -- named for what happened, as Refused is
-    """A chat asked to move while a turn of it is open (Section 8.3.16 of [CORE])."""
+    """A chat asked to move while a turn of it is open (Section 8.3.16 of [CONCEPTS])."""
 
 
 def env_spec(said: object) -> str:

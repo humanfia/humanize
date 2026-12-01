@@ -1,0 +1,20 @@
+# The structure of the dialog Settings, opened on its first page (Section 3.11), normative under Section 3.4.7 of [WEB] (web.md): a Playwright ARIA
+# snapshot (Playwright 1.55), roles and accessible names only, matched partially: what is listed
+# MUST be there in this order, and what is not listed MAY be there too.
+- dialog "Settings":
+  - navigation "Settings pages":
+    - heading "Settings" [level=2]
+    - heading "App" [level=4]
+    - link "Themes"
+    - link "Daemons"
+    - link "Notifications"
+    - link "Language"
+    - heading "Daemon" [level=4]
+    - link "General"
+    - link "Accounts"
+    - link "Nous"
+    - link "Runtimes"
+    - link "Backup"
+    - link "Usage"
+  - heading "General" [level=3]
+  - button "Close"

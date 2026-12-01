@@ -1,13 +1,13 @@
 """Ai-chan's conversations: the role her chat's assistant plays, and the tools she is given.
 
-Each Ai-chan conversation (Section 14 of core.md) is a chat (:mod:`hmz.runtime.chatting`) on
+Each Ai-chan conversation (Section 14 of concepts.md) is a chat (:mod:`hmz.runtime.chatting`) on
 the host of an `ai:` slot, whose assistant is her nous playing her :class:`Role`: working in her
 scratch directory, confined to her reach, told who she is with the first message of each new
 conversation, and offered hmz's methods as tools. Its turns, folding and carrying on are a
 chat's.
 
 Every tool is a thin call of one or two methods of the daemon over the one session her
-conversation holds to the daemon, through its scoped link (Section 14.6.2 of core.md): the
+conversation holds to the daemon, through its scoped link (Section 14.6.2 of concepts.md): the
 daemon holds each call to her reach, and a call it refuses is the tool failing, which she reads
 and her turn goes on (Section 14.6.3). The same calls are put on her PATH as the command line
 `hmz-ai`, for a harness she would rather run them from her shell in.
@@ -446,7 +446,7 @@ async def ask_session(link: Link, said: Asking) -> str:
     """A side question of one session, asked as `btw.ask` asks one, and its aside left.
 
     The daemon's `btw.*` is what tells the side copy what it is, and the epic where it is no
-    fork (Section 9 of core.md): the bare question is never put to a side conversation here.
+    fork (Section 9 of concepts.md): the bare question is never put to a side conversation here.
     """
     workspace = link.where(said.workspace)
     epic = ""
@@ -718,8 +718,8 @@ def role(reach: Reach, scratch: Path) -> Role:
       scratch: Its scratch directory, as the daemon keeps it (Section 4.16.3 of [FILES]).
 
     Raises:
-      OSError: Where no scoped link is named (Section 14.4.2 of core.md).
-      HarnessSandboxed: Where her confinement cannot be held here (Section 14.5.6 of core.md).
+      OSError: Where no scoped link is named (Section 14.4.2 of concepts.md).
+      HarnessSandboxed: Where her confinement cannot be held here (Section 14.5.6 of concepts.md).
     """
     from hmz.flows import HarnessSandboxed
     from hmz.runtime.chatting import Role
@@ -750,7 +750,7 @@ def permission(params: Reach) -> Permission:
     `/` denied; the scope's root read-only or writable; the workdir -- her scratch directory
     -- writable, which is what leaves her harness every tool, nothing asked; and, beneath every
     one of them, the machine directory denied, the daemon's socket and every scoped link in it
-    (Section 14.5 of core.md).
+    (Section 14.5 of concepts.md).
     """
     root = "/" if params.scope == "daemon" else params.workspace
     reach = allow if params.preset == "danger-full-access" else read_only
@@ -762,7 +762,7 @@ def permission(params: Reach) -> Permission:
 
 
 def briefing(params: Reach) -> str:
-    """What she is told with the first message of a conversation (Section 14.6.4 of core.md)."""
+    """What she is told with the first message of a conversation (Section 14.6.4 of concepts.md)."""
     scope = {
         "daemon": "the whole daemon: every workspace and epic of it",
         "workspace": f"the workspace {params.workspace} and its epics",

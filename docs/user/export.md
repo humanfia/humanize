@@ -134,9 +134,7 @@ Importing an epic that is already there exits 1. See [The hmz command](/referenc
 
 ## From Python
 
-Call `Client.local().runs.export(name, to)` to have the daemon pack an epic and write the archive, and `Client.local().runs.import_(path)` to import one. See [Client families](/reference/sdk#client-runs).
-
-Without a daemon, call `Hmz().epics.bundled(epic, output=...)` to write an archive and return its path and manifest, and `Hmz().epics.imported(archive)` to import an archive and return the epic's location. See [The Python SDK](/builder/sdk).
+Call `Hmz().epics.bundled(epic, output=...)` to write an archive and return its path and manifest, and `Hmz().epics.imported(archive)` to import an archive and return the epic's location. See [The Python SDK](/builder/sdk).
 
 ## Good to know
 

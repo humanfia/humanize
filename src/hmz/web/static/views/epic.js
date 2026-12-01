@@ -17,7 +17,7 @@
 // beside it.
 //
 // One opened before is drawn at once as the page last saw it (logs.js; Section 3.6.12 of
-// protocol/web.md), with nothing said of its being read: the daemon is asked behind it, and what
+// protocol/web/web.md), with nothing said of its being read: the daemon is asked behind it, and what
 // it answers is drawn over what was kept in place -- the lines it had stay the lines they were,
 // what is new is added, and how it stands, what it waits on and what its box does are only ever
 // the daemon's word.
@@ -1130,7 +1130,7 @@ export function mount(root, { parts, query }) {
       carryingOn = true
       stop()
       // What is drawn of it stands until the daemon says how it is now: nothing of it is emptied
-      // to be read again (Section 3.6.12.2 of protocol/web.md).
+      // to be read again (Section 3.6.12.2 of protocol/web/web.md).
       stop = watch(name, { workspace: detail.workspace, slot: started.slot }, told, { chat: true, had: seen && seen.detail })
       // No host holds it: the permission picked is kept for the chat to be carried on with.
     }, () => null)
@@ -1331,7 +1331,7 @@ export function mount(root, { parts, query }) {
     const permission = chatPermission(first, sets)
     if (catalogue && catalogue.slot === here.slot) permission.host(catalogue)
     // What the chat has used, as a chat app keeps a ring there: the ring alone, and its popup
-    // says what was used (Section 3.6.6.17 of protocol/web.md).
+    // says what was used (Section 3.6.6.17 of protocol/web/web.md).
     const usage = usageChip({
       hmz: 'chat-usage',
       tip: t('What this chat has used'),
@@ -1343,7 +1343,7 @@ export function mount(root, { parts, query }) {
     /** Where a chat no host holds is carried on, picked before it is: null for where it worked. */
     let movingTo = null
     // Where the chat works, which it may be moved from between turns (Section 3.6.6.28 of
-    // protocol/web.md): a chat a host holds is moved at once, and one no host holds as it is
+    // protocol/web/web.md): a chat a host holds is moved at once, and one no host holds as it is
     // carried on.
     const environment = environmentChip({
       now: () => movingTo || envOf(now().env || ''),
@@ -1405,7 +1405,7 @@ export function mount(root, { parts, query }) {
     })
   }
 
-  /** What the page does for a name hmz keeps, as Section 8.9.8 of protocol/core.md has it done. */
+  /** What the page does for a name hmz keeps, as Section 8.9.8 of protocol/concepts.md has it done. */
   async function hmzServes(detail, named, rest) {
     const at = given({ workspace: detail.workspace })
     switch (named) {

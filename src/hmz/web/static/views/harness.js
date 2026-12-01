@@ -1,5 +1,5 @@
 // A session a harness had of its own, which Humanize did not run (Section 3.5.21 of
-// protocol/web.md): what was said in it, read by `chat.harness.get` and only read, with one way
+// protocol/web/web.md): what was said in it, read by `chat.harness.get` and only read, with one way
 // on -- `Continue in chat`, which copies it into a chat of this workspace by `chat.harness.adopt`
 // and opens that chat -- offered only for a session its row says is `continuable`, and otherwise
 // said not to be. Nothing is said to the session itself, and nothing of it is changed.

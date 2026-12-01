@@ -80,7 +80,7 @@ def test_any_name_this_machine_is_reached_by_is_answered_but_only_with_the_key(
         assert proxied.get("/").status == 200
         assert proxied.get("/here", Origin="http://hmz.example").status == 200
         # One that serves the page over HTTPS and hands on the `Host` it was asked is the
-        # page's own too, a port left out being its scheme's (Section 4.4.6 of web.md).
+        # page's own too, a port left out being its scheme's (Section 4.4.6 of web/web.md).
         for came in (
             "https://hmz.example",
             "https://hmz.example:443",
@@ -182,9 +182,9 @@ def test_hmz_web_refuses_an_origin_that_is_not_one_as_a_usage_error(
 
 
 def _policy() -> str:
-    """The Content-Security-Policy protocol/web.md (Section 4.5.5) serves a page with."""
+    """The Content-Security-Policy protocol/web/web.md (Section 4.5.5) serves a page with."""
     text = " ".join(
-        (Path(__file__).parents[2] / "protocol" / "web.md").read_text().split()
+        (Path(__file__).parents[2] / "protocol" / "web" / "web.md").read_text().split()
     )
     found = re.search(r"\*\*4\.5\.5\*\* .*?`Content-Security-Policy: ([^`]*)`", text)
     assert found is not None
@@ -336,11 +336,12 @@ def test_a_picture_of_the_page_is_served_as_one(
 def test_a_face_is_framed_by_the_page_alone_and_reaches_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from importlib import resources
     from types import SimpleNamespace
 
     from hmz.web import site as serving
 
-    real = serving.resources.files("hmz.web")
+    real = resources.files("hmz.web")
     package = tmp_path / "web"
     (package / "static" / "faces").mkdir(parents=True)
     (package / "static" / "vendor").mkdir()

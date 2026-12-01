@@ -1,6 +1,6 @@
 """The chats written down, on the sheets they are gone back to and tidied from.
 
-A chat is no epic (Section 8 of [CORE]) and `/epics` lists none: the chats of this directory
+A chat is no epic (Section 8 of [CONCEPTS]) and `/epics` lists none: the chats of this directory
 are on `/resume` in a chat, each with a menu of what `chat.*` does to one that is written down
 -- renaming it, forking it, archiving it, backing it up, deleting it (Section 7.12.5 of [TUI])
 -- and the ones archived are on the Workspace page of `/settings`, where one picked is put back
@@ -233,7 +233,7 @@ class Resumes(_Listed):
     """The earlier chats of this directory, newest first, to carry one on: `/resume` in a chat.
 
     What the harness's own `/resume` is at its prompt: a list of the conversations had here,
-    one of which is picked up where it was left (Section 8.9.8 of [CORE]). And where each is
+    one of which is picked up where it was left (Section 8.9.8 of [CONCEPTS]). And where each is
     renamed, forked, archived, backed up and deleted, on its menu.
     """
 

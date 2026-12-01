@@ -304,7 +304,7 @@ def test_what_the_chats_spent_is_named_in_the_pages_language(
 def test_a_settings_list_with_nothing_in_it_offers_what_adds_to_it(
     project: Path, engine: str
 ) -> None:
-    """Section 3.4.6 of protocol/web.md: said in place of the list, with the way to its form."""
+    """Section 3.4.6 of protocol/web/web.md: said in place of the list, with the way to its form."""
     with served() as site, opened(site, engine=engine) as page:
         for name, said, button, field in (
             ("backup", "No backup target yet.", "Add target", "#backup-name"),
@@ -438,7 +438,7 @@ def test_what_else_is_done_with_an_account_is_behind_more_options(
 def test_the_daemons_own_machine_is_first_of_the_runtimes_and_cannot_be_changed(
     project: Path, engine: str
 ) -> None:
-    """Section 3.11.2.7.1 of protocol/web.md: always there, with nothing to press."""
+    """Section 3.11.2.7.1 of protocol/web/web.md: always there, with nothing to press."""
     with served() as site, opened(site, engine=engine) as page:
         go(page, "/settings/runtimes")
         listing = page.locator("[data-hmz=runtimes]")
@@ -476,7 +476,7 @@ def test_the_daemons_own_machine_is_first_of_the_runtimes_and_cannot_be_changed(
 def test_a_runtime_falls_back_to_one_picked_of_any_backend_and_is_saved(
     project: Path, engine: str
 ) -> None:
-    """Section 7.4.3.2 of protocol/core.md: what is picked is `<backend>:<name>`, and saved."""
+    """Section 7.4.3.2 of protocol/concepts.md: what is picked is `<backend>:<name>`, and saved."""
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         for backend, name, fields in (
@@ -522,7 +522,7 @@ def _heading(page: Page, path: Path | str) -> Locator:
 def test_a_workspace_has_settings_of_its_own_opened_from_its_folder(
     project: Path, engine: str, tmp_path: Path
 ) -> None:
-    """Sections 3.5.7, 3.5.17, 3.11.1.5 and 3.11.4 of protocol/web.md."""
+    """Sections 3.5.7, 3.5.17, 3.11.1.5 and 3.11.4 of protocol/web/web.md."""
     other = tmp_path / "elsewhere"
     other.mkdir()
     wire = Wire()
@@ -641,7 +641,7 @@ def test_a_workspace_has_settings_of_its_own_opened_from_its_folder(
 def test_no_daemon_is_chosen_but_at_the_foot_of_the_sidebar_and_under_daemons(
     project: Path, engine: str
 ) -> None:
-    """Section 3.4.2.4.1 of protocol/web.md: every view and every page, walked."""
+    """Section 3.4.2.4.1 of protocol/web/web.md: every view and every page, walked."""
     #: What would choose a daemon: a control named for one, or a list of them.
     chooser = (
         "select[aria-label=Daemon], [data-hmz=settings-daemon], [data-hmz=daemon],"

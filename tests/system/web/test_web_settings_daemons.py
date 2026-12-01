@@ -95,7 +95,7 @@ def test_the_app_and_the_daemon_are_set_apart(project: Path, engine: str) -> Non
 def test_the_daemon_shown_is_the_one_read_and_written_and_is_switched_under_daemons(
     project: Path, tmp_path: Path, engine: str
 ) -> None:
-    """Sections 3.4.2.4.1, 3.11.1.4 and 3.13.15.1 of protocol/web.md."""
+    """Sections 3.4.2.4.1, 3.11.1.4 and 3.13.15.1 of protocol/web/web.md."""
     with (
         another(tmp_path) as gpu,
         served() as site,

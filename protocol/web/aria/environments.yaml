@@ -1,0 +1,28 @@
+# The structure of the Environments view of an epic going, on Files (Section 3.17), normative under Section 3.4.7 of [WEB] (web.md): a Playwright ARIA
+# snapshot (Playwright 1.55), roles and accessible names only, matched partially: what is listed
+# MUST be there in this order, and what is not listed MAY be there too.
+- main:
+  - heading "Environments" [level=1]
+  - link
+  - button "Ai-chan"
+  - navigation "Environments":
+    - tree "Environments":
+      - treeitem
+  - separator "Resize the list of environments"
+  - region "Environment":
+    - tablist "Panels":
+      - tab "Files"
+      - tab "Terminal"
+      - tab "Changes"
+    - tabpanel "Files":
+      - complementary:
+        - tablist:
+          - tab "Explorer"
+          - tab "Search"
+        - button "New file"
+        - button "New folder"
+        - button "Refresh"
+        - button "Collapse all"
+        - searchbox "Filter files"
+        - tree "Files"
+      - separator "Resize the explorer"

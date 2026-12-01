@@ -39,7 +39,7 @@ other prompt, `/loop` included, goes to the CLI as it is. A turn's
 CLI reports it, priced with :func:`hmz.coganchor.prices.cost` -- a model nobody prices costs
 nothing there. A turn reaching a graceful limit runs to its end and answers as usual, whatever
 it spends, the engine refusing the next; one reaching a limit that is not graceful is cut off
-at once -- the CLI stops spending -- and raises the :class:`~hmz.flows.errors.BudgetExceeded`
+at once -- the CLI stops spending -- and raises the :class:`~hmz.flows.BudgetExceeded`
 leaf. Each limit is graceful or not on its own.
 
 A fork is the CLI's own: Claude Code, Codex and Kimi Code fork into another workdir,

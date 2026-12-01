@@ -29,7 +29,8 @@ from hmz.flows import (
     ParamsError,
     RequirementError,
 )
-from hmz.sdk import Client, Hmz, Refused, fakes
+from hmz.sdk import Hmz, Refused, fakes
+from hmz.sdk.client import Client
 from tests.integration.doubles_core import install, write_flow
 
 if TYPE_CHECKING:

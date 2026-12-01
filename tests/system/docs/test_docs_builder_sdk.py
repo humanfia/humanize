@@ -127,33 +127,6 @@ archive, manifest = epics.bundled(last, output=".")
 print("archive:", archive.name)
 """
 
-#: "Talk to the daemon yourself": one session, then one link, `daemon.py`.
-_DAEMON = """
-from pathlib import Path
-
-from hmz.sdk import Client, Daemons
-
-with Client.local(name="ci") as client:
-    print("protocol", client.protocol, "as", client.device)
-    listed = client.call("runs.list", {"workspace": str(Path.cwd())})
-    for one in listed["runs"]:
-        print(one["name"], one["flow"], one["how"])
-
-with Daemons().host().link(name="ci", replay=False) as link:
-    link.start(
-        "goal",
-        "Add a coupon code to checkout",
-        agents={"worker": "claude/claude-haiku-4-5"},
-        budget={"output_tokens": 20000},
-    )
-    for said in link:
-        if said["type"] == "event":
-            print(said["kind"], said["text"][:50])
-        if said["type"] == "ended":
-            print("ended:", said["how"])
-            break
-"""
-
 #: "Run on objects of your own": a scripted agent, held by a private daemon, `fake.py`.
 _FAKE = """
 from hmz.sdk import Hmz, fakes
@@ -266,13 +239,6 @@ def test_a_script_reads_epics_back(world: World) -> None:
     _over(world, world.epic("goal", _TASK))
     (world.workspace / "read.py").write_text(_READ)
     shots.cli(["python", "read.py"], "builder-sdk-read")
-
-
-def test_a_script_talks_to_the_daemon_itself(world: World) -> None:
-    world.says({"coupon": _WORK, "receipt": "Receipts are emailed after payment now."})
-    world.epic("rlar", "Email a receipt after payment")
-    (world.workspace / "daemon.py").write_text(_DAEMON)
-    shots.cli(["python", "daemon.py"], "builder-sdk-daemon")
 
 
 def test_the_scripts_no_picture_is_taken_of_work(world: World) -> None:

@@ -216,7 +216,7 @@ def _executes(argv: list[str]) -> int:
             return 1
         finally:
             # Not after a signal, on which it exits as soon as the epic has ended (Section
-            # 7.15.1 of cli.md).
+            # 3.13.1 of [HMZ-EXEC]).
             if not ended:
                 _backs_up(running, out.aside)
     if ended:
@@ -228,7 +228,7 @@ def _backs_up(running: Run, say: Callable[[str], object]) -> None:
     """Waits for the backups of an epic that has ended, for so long, and lets go of it.
 
     Attached all the while, as the run stays until its backups are done, so that its host
-    waits for them too (Section 7.11.4 and Section 7.11.5 of cli.md). Asked of the daemon that
+    waits for them too (Section 3.11.4 and Section 3.11.5 of [HMZ-EXEC]). Asked of the daemon that
     held it, over a session of its own, and never of one started to answer.
 
     Args:
@@ -562,7 +562,7 @@ def _line(*, plain: bool = False) -> ArgumentParser:
 
             return top(colour=False if plain else None)
 
-    return Line(prog="hmz")
+    return Line(prog="hmz", allow_abbrev=False)
 
 
 def summaries() -> dict[str, str]:

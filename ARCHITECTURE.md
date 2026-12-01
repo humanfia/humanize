@@ -23,17 +23,20 @@ tests run are in `tests/integration/flows/`.
 
 | Document | States |
 | --- | --- |
-| `protocol/core.md` | the conventions and shared terms; epics, agents, accounts, placements, environments, chats, side questions, monitoring, backups, telemetry, updates |
-| `protocol/cli.md` | every command line |
-| `protocol/tui.md` | the terminal interface |
-| `protocol/web.md` | the web page, and every path `hmz web` serves |
-| `protocol/desktop.md` | Humanize Desktop |
-| `protocol/python.md` | the flow API, and `hmz.sdk` |
+| `protocol/concepts.md` | the conventions and shared terms; epics, agents, accounts, placements, environments, chats, side questions, monitoring, backups, telemetry, updates |
+| `protocol/cli/hmz.1.md`, `protocol/cli/hmz-<command>.1.md` | one man page per command, in the section order of man-pages(7) |
+| `protocol/tui/tui.md` | the terminal interface |
+| `protocol/web/web.md` | the web page, and every path `hmz web` serves |
+| `protocol/desktop/desktop.md` | Humanize Desktop |
+| `protocol/sdk/flows.md` | the behaviour of the flow API `hmz.flows` |
+| `protocol/sdk/sdk.md` | the behaviour of the software development kit `hmz.sdk` |
+| `protocol/sdk/hmz/**/*.pyi` | every public signature of `hmz.flows` and `hmz.sdk` |
 | `protocol/runtime/settings.md` | every key of `settings.toml`, and its JSON Schema `settings.schema.json` |
 | `protocol/runtime/environment.md` | every environment variable hmz reads and sets |
 | `protocol/runtime/files.md` | every file and directory hmz reads and writes |
 | `protocol/runtime/network.md` | every socket hmz listens on and every outbound connection it makes |
 | `protocol/runtime/processes.md` | every program hmz starts, with its arguments and environment |
+| `protocol/texts/README.md`, `protocol/texts/<lang>.json` | every text an interface shows, in English, Simplified Chinese and Traditional Chinese |
 
 `src/hmz/rpc/openrpc.json` is the internal description of the daemon's methods, which hmz's own
 frontends call; it is not part of the protocol.

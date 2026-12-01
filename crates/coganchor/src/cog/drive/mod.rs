@@ -10,7 +10,7 @@
 //!    Only names and paths go on that line; the account itself is the environment the CLI is
 //!    given, which is no command line.
 //! 2. Credentials go into a directory of the turn's own that only the target's user may enter
-//!    (`mktemp -d`, `0700`; protocol/core.md 6.5.3.2, 5.7.1.3), a file at a time through the
+//!    (`mktemp -d`, `0700`; protocol/concepts.md 6.5.3.2, 5.7.1.3), a file at a time through the
 //!    command writing it, their contents on its stdin; they are named to the CLI by variable,
 //!    and taken away whatever happens. A sign-in that refreshes itself is lent to one turn at
 //!    a time and its refreshed copy is written back over the original first.

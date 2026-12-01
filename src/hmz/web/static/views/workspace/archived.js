@@ -1,5 +1,5 @@
 // The chats of a workspace that were archived, which no other list holds: each put back among
-// the others, or deleted (Section 3.11.2.11.1 of protocol/web.md). The workspace is the one the
+// the others, or deleted (Section 3.11.2.11.1 of protocol/web/web.md). The workspace is the one the
 // dialog is of (views/workspace.js). Under them, whichever folder that is and where it is none,
 // the archived chats of no folder, which no folder would list.
 

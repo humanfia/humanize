@@ -1,6 +1,6 @@
 """The navigator: every chat and epic there is to work on, and first what waits on you.
 
-What the page's sidebar is (Section 3.5 of web.md), beside the log: every workspace's chats,
+What the page's sidebar is (Section 3.5 of web/web.md), beside the log: every workspace's chats,
 epics and -- where General lists them -- the sessions each harness had of its own, from the
 same calls of the daemon. It answers two things at a glance: what needs me, and where was I.
 So what waits on its person stands first, under a heading of its own, and is the only pink

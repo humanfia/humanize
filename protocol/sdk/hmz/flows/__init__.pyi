@@ -1,0 +1,874 @@
+# ruff: noqa: N818 -- the exceptions are named as the protocol names them
+import dataclasses
+import datetime
+import os
+import pathlib
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from enum import StrEnum
+from typing import Any, ClassVar, Protocol, Self, SupportsIndex, overload
+
+import pydantic
+from typing_extensions import ReadOnly, TypedDict
+
+__all__ = [
+    "FACE_GUIDE",
+    "HARNESS_AGENTS",
+    "HOOK_TYPES",
+    "PRESETS",
+    "Access",
+    "Agent",
+    "AgentCollection",
+    "AntigravityAgent",
+    "AskUserHookAgentMixin",
+    "AskUserHookParams",
+    "AskUserHookResult",
+    "BashEnvMixin",
+    "Block",
+    "Budget",
+    "BudgetExceeded",
+    "CPUEnvMixin",
+    "CapabilityMissing",
+    "CapabilityNotGranted",
+    "Chart",
+    "ClaudeCodeAgent",
+    "Code",
+    "CodexAgent",
+    "CostExceeded",
+    "CursorAgent",
+    "DeepSeekHarnessAgent",
+    "Diff",
+    "DurationExceeded",
+    "Env",
+    "EnvBackendKind",
+    "EnvCollection",
+    "EnvCommandTimeout",
+    "EnvConnectionError",
+    "EnvError",
+    "EnvFileNotFound",
+    "EnvPermissionDenied",
+    "EnvUnavailable",
+    "Face",
+    "FakeCli",
+    "FakeCommand",
+    "FakeTool",
+    "FakeToolAgentMixin",
+    "FilesEnvMixin",
+    "Flow",
+    "FlowCancelled",
+    "FlowContext",
+    "FlowDefinitionError",
+    "FlowDepthExceeded",
+    "FlowException",
+    "FlowFn",
+    "FlowLoadConflict",
+    "FlowNotFound",
+    "FlowParams",
+    "FlowRefError",
+    "FlowRuntimeError",
+    "FlowState",
+    "GPUEnvMixin",
+    "GitEnvMixin",
+    "GitWorktreeEnvMixin",
+    "GoalCommandAgentMixin",
+    "Graceful",
+    "GrokBuildAgent",
+    "HarnessContended",
+    "HarnessDropped",
+    "HarnessError",
+    "HarnessKilled",
+    "HarnessKind",
+    "HarnessMismatch",
+    "HarnessMissing",
+    "HarnessNotInstalled",
+    "HarnessRefused",
+    "HarnessSandboxed",
+    "HarnessThrottled",
+    "HarnessUnrecoverable",
+    "HookFn",
+    "HookKind",
+    "HookParams",
+    "HookResult",
+    "Image",
+    "ImageEnvMixin",
+    "Json",
+    "KimiCodeAgent",
+    "LiteLLMAgent",
+    "LocalEnv",
+    "LoopCommandAgentMixin",
+    "Markdown",
+    "MemoryEnvMixin",
+    "MiMoCodeAgent",
+    "MiniMaxCodeAgent",
+    "MissingRole",
+    "ModelUnavailable",
+    "NotificationHookParams",
+    "NotificationHookResult",
+    "OhMyPiAgent",
+    "OpenCodeAgent",
+    "OutputSchemaError",
+    "OutputTokensExceeded",
+    "Outworlder",
+    "OutworlderAway",
+    "OutworlderRunHookParams",
+    "OutworlderRunHookResult",
+    "ParamsError",
+    "Permission",
+    "PermissionRequestHookAgentMixin",
+    "PermissionRequestHookParams",
+    "PermissionRequestHookResult",
+    "PermissionTooNarrow",
+    "PiAgent",
+    "PreToolUseHookParams",
+    "PreToolUseHookResult",
+    "QwenCodeAgent",
+    "RequirementError",
+    "ResourceUnmet",
+    "RewindError",
+    "RewindableEnvMixin",
+    "Rule",
+    "ScratchDirEnvMixin",
+    "ScratchError",
+    "SequenceNotStr",
+    "Session",
+    "SessionEndHookParams",
+    "SessionEndHookResult",
+    "SessionError",
+    "SessionStartHookParams",
+    "SessionStartHookResult",
+    "ShellEnvMixin",
+    "StateNotSerializable",
+    "SteeringAgentMixin",
+    "StopHookParams",
+    "StopHookResult",
+    "SubagentStartHookAgentMixin",
+    "SubagentStartHookParams",
+    "SubagentStartHookResult",
+    "SubagentStopHookAgentMixin",
+    "SubagentStopHookParams",
+    "SubagentStopHookResult",
+    "Table",
+    "TempCloneBusy",
+    "TemporaryClonedDirEnvMixin",
+    "UnsupportedOperation",
+    "Usage",
+    "UserPromptSubmitHookParams",
+    "UserPromptSubmitHookResult",
+    "WorktreeError",
+    "allow",
+    "deny",
+    "flow",
+    "load",
+    "read_only",
+]
+
+# Defining a flow
+
+def flow[A: AgentCollection, E: EnvCollection, P: FlowParams](
+    *,
+    agents: type[A],
+    envs: type[E],
+    params: type[P],
+    name: str | None = None,
+    description: str | None = None,
+    hidden: bool = False,
+    resumable: bool = False,
+) -> Callable[[FlowFn[A, E, P]], Flow]: ...
+
+class FlowFn[A: AgentCollection, E: EnvCollection, P: FlowParams](Protocol):
+    async def __call__(
+        self, task: str, *, agents: A, envs: E, params: P, ctx: FlowContext
+    ) -> Any: ...
+
+class Flow(Protocol):
+    @property
+    def description(self) -> str | None: ...
+    @property
+    def expected_agents(self) -> type[AgentCollection]: ...
+    @property
+    def expected_envs(self) -> type[EnvCollection]: ...
+    @property
+    def expected_params(self) -> type[FlowParams]: ...
+    @property
+    def resumable(self) -> bool: ...
+    async def __call__(
+        self,
+        task: str,
+        *,
+        agents: AgentCollection,
+        envs: EnvCollection,
+        params: FlowParams,
+        budget: Budget | None = None,
+    ) -> Any: ...
+
+class FlowParams(pydantic.BaseModel):
+    model_config: ClassVar[pydantic.ConfigDict]
+
+# Flow context and state
+
+class FlowContext(Protocol):
+    @property
+    def budget(self) -> Budget: ...
+    @property
+    def flow(self) -> Flow: ...
+    @property
+    def resumed(self) -> bool: ...
+    @property
+    def state(self) -> FlowState | None: ...
+    @property
+    def usage(self) -> Usage: ...
+
+class FlowState(Protocol):
+    def __getitem__(self, key: str) -> Any: ...
+    def __setitem__(self, key: str, value: Any) -> None: ...
+    def __delitem__(self, key: str) -> None: ...
+    def __contains__(self, key: str) -> bool: ...
+
+# Agents
+
+class AgentCollection(TypedDict, extra_items=ReadOnly[Agent]): ...  # type: ignore[call-arg]
+
+class Agent(Protocol):
+    _permission: ClassVar[Permission] = ...
+    _skills: ClassVar[tuple[str, ...]] = ()
+    _tools: ClassVar[tuple[FakeTool, ...]] = ()
+    _clis: ClassVar[tuple[FakeCli, ...]] = ()
+    @property
+    def effort(self) -> str: ...
+    @property
+    def harness(self) -> HarnessKind: ...
+    @property
+    def model(self) -> str: ...
+    @property
+    def role(self) -> str: ...
+    @property
+    def provider(self) -> str: ...
+    def derive(
+        self,
+        *,
+        permission: Permission | None = None,
+        skills: tuple[str, ...] | None = None,
+    ) -> Self: ...
+    async def spawn(self) -> Session: ...
+    async def fork(self, session: Session) -> Session: ...
+    @overload
+    async def run(
+        self,
+        prompt: str,
+        *,
+        session: Session,
+        env: Env | None = None,
+        budget: Budget | None = None,
+    ) -> str: ...
+    @overload
+    async def run[T: pydantic.BaseModel](
+        self,
+        prompt: str,
+        *,
+        session: Session,
+        env: Env | None = None,
+        output_schema: type[T],
+        budget: Budget | None = None,
+    ) -> T: ...
+    def on_session_start(
+        self, fn: HookFn[SessionStartHookParams, SessionStartHookResult] | None
+    ) -> None: ...
+    def on_user_prompt_submit(
+        self, fn: HookFn[UserPromptSubmitHookParams, UserPromptSubmitHookResult] | None
+    ) -> None: ...
+    def on_pre_tool_use(
+        self, fn: HookFn[PreToolUseHookParams, PreToolUseHookResult] | None
+    ) -> None: ...
+    def on_notification(
+        self, fn: HookFn[NotificationHookParams, NotificationHookResult] | None
+    ) -> None: ...
+    def on_stop(self, fn: HookFn[StopHookParams, StopHookResult] | None) -> None: ...
+    def on_session_end(
+        self, fn: HookFn[SessionEndHookParams, SessionEndHookResult] | None
+    ) -> None: ...
+
+class HarnessKind(StrEnum):
+    CLAUDE = "claude"
+    CODEX = "codex"
+    CURSOR_AGENT = "cursor-agent"
+    OPENCODE = "opencode"
+    MIMO = "mimo"
+    MCODE = "mcode"
+    QWEN = "qwen"
+    KIMI = "kimi"
+    GROK = "grok"
+    PI = "pi"
+    OMP = "omp"
+    AGY = "agy"
+    DSH = "dsh"
+    LITELLM = "litellm"
+    ACP = "acp"
+
+HARNESS_AGENTS: Mapping[HarnessKind, type]
+
+# Agent mixins
+
+class FakeToolAgentMixin(Protocol): ...
+class GoalCommandAgentMixin(Protocol): ...
+class LoopCommandAgentMixin(Protocol): ...
+
+class SteeringAgentMixin(Protocol):
+    async def steer(
+        self, prompt: str, *, session: Session, queued: bool = True
+    ) -> None: ...
+
+class PermissionRequestHookAgentMixin(Protocol):
+    def on_permission_request(
+        self,
+        fn: HookFn[PermissionRequestHookParams, PermissionRequestHookResult] | None,
+    ) -> None: ...
+
+class SubagentStartHookAgentMixin(Protocol):
+    def on_subagent_start(
+        self, fn: HookFn[SubagentStartHookParams, SubagentStartHookResult] | None
+    ) -> None: ...
+
+class SubagentStopHookAgentMixin(Protocol):
+    def on_subagent_stop(
+        self, fn: HookFn[SubagentStopHookParams, SubagentStopHookResult] | None
+    ) -> None: ...
+
+class AskUserHookAgentMixin(Protocol):
+    def on_ask_user(
+        self, fn: HookFn[AskUserHookParams, AskUserHookResult] | None
+    ) -> None: ...
+
+# Harness protocols
+
+class ClaudeCodeAgent(
+    Agent,
+    FakeToolAgentMixin,
+    GoalCommandAgentMixin,
+    LoopCommandAgentMixin,
+    SteeringAgentMixin,
+    PermissionRequestHookAgentMixin,
+    SubagentStartHookAgentMixin,
+    SubagentStopHookAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
+): ...
+class CodexAgent(
+    Agent,
+    FakeToolAgentMixin,
+    GoalCommandAgentMixin,
+    SteeringAgentMixin,
+    PermissionRequestHookAgentMixin,
+    SubagentStartHookAgentMixin,
+    SubagentStopHookAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
+): ...
+class CursorAgent(
+    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+): ...
+class OpenCodeAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class MiMoCodeAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class MiniMaxCodeAgent(
+    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+): ...
+class QwenCodeAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class KimiCodeAgent(
+    Agent,
+    GoalCommandAgentMixin,
+    SteeringAgentMixin,
+    PermissionRequestHookAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
+): ...
+class GrokBuildAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class PiAgent(
+    Agent, FakeToolAgentMixin, SteeringAgentMixin, AskUserHookAgentMixin, Protocol
+): ...
+class OhMyPiAgent(
+    Agent, FakeToolAgentMixin, SteeringAgentMixin, AskUserHookAgentMixin, Protocol
+): ...
+class AntigravityAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class DeepSeekHarnessAgent(
+    Agent, FakeToolAgentMixin, GoalCommandAgentMixin, Protocol
+): ...
+class LiteLLMAgent(Agent, Protocol): ...
+
+# Fake tools and fake command lines
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class FakeTool:
+    name: str
+    about: str
+    call: Callable[..., Any]
+    takes: type[pydantic.BaseModel] | None = None
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class FakeCommand:
+    name: str
+    about: str
+    call: Callable[..., Any]
+    takes: type[pydantic.BaseModel] | None = None
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class FakeCli:
+    name: str
+    about: str
+    commands: tuple[FakeCommand, ...]
+    def run(self, argv: Sequence[str]) -> tuple[int, str, str]: ...
+
+# Permissions
+
+class Access(StrEnum):
+    NONE = "none"
+    READ = "read"
+    WRITE = "write"
+    def __lt__(self, other: str, /) -> bool: ...
+    def __le__(self, other: str, /) -> bool: ...
+    def __gt__(self, other: str, /) -> bool: ...
+    def __ge__(self, other: str, /) -> bool: ...
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Rule:
+    path: str
+    access: Access
+
+def allow(path: str) -> Rule: ...
+def read_only(path: str) -> Rule: ...
+def deny(path: str) -> Rule: ...
+
+PRESETS: tuple[str, str, str]
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Permission:
+    preset: str = "workspace-write"
+    network: bool = True
+    granular: tuple[Rule, ...] = ()
+    @property
+    def rules(self) -> tuple[Rule, ...]: ...
+    def access(self, path: str) -> Access: ...
+    def covers(self, other: Permission) -> bool: ...
+
+# Sessions
+
+class Session(Protocol):
+    @property
+    def agent(self) -> Agent: ...
+    @property
+    def usage(self) -> Usage: ...
+
+# Hooks
+
+class HookKind(StrEnum):
+    SESSION_START = "session_start"
+    USER_PROMPT_SUBMIT = "user_prompt_submit"
+    PRE_TOOL_USE = "pre_tool_use"
+    PERMISSION_REQUEST = "permission_request"
+    NOTIFICATION = "notification"
+    STOP = "stop"
+    SESSION_END = "session_end"
+    SUBAGENT_START = "subagent_start"
+    SUBAGENT_STOP = "subagent_stop"
+    ASK_USER = "ask_user"
+    OUTWORLDER_RUN = "outworlder_run"
+
+class HookFn[P: HookParams, R](Protocol):
+    async def __call__(self, params: P, /) -> R: ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class HookParams:
+    ctx: FlowContext
+    session: Session
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class HookResult: ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SessionStartHookParams(HookParams): ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SessionStartHookResult(HookResult):
+    context: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class UserPromptSubmitHookParams(HookParams):
+    prompt: str
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class UserPromptSubmitHookResult(HookResult):
+    block: bool = False
+    reason: str = ""
+    context: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class PreToolUseHookParams(HookParams):
+    tool: str
+    input: Mapping[str, Any] = ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class PreToolUseHookResult(HookResult):
+    block: bool = False
+    reason: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class PermissionRequestHookParams(HookParams):
+    tool: str
+    input: Mapping[str, Any] = ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class PermissionRequestHookResult(HookResult):
+    allow: bool = True
+    reason: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class NotificationHookParams(HookParams):
+    message: str
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class NotificationHookResult(HookResult): ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class StopHookParams(HookParams):
+    said: str
+    again: int = 0
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class StopHookResult(HookResult):
+    block: bool = False
+    reason: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SessionEndHookParams(HookParams): ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SessionEndHookResult(HookResult): ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SubagentStartHookParams(HookParams):
+    subagent: str
+    task: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SubagentStartHookResult(HookResult):
+    context: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SubagentStopHookParams(HookParams):
+    subagent: str
+    said: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SubagentStopHookResult(HookResult):
+    block: bool = False
+    reason: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class AskUserHookParams(HookParams):
+    question: str
+    options: tuple[str, ...] = ()
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class AskUserHookResult(HookResult):
+    answer: str | None = None
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class OutworlderRunHookParams(HookParams):
+    prompt: str
+    output_schema: type[pydantic.BaseModel] | None = None
+    context: tuple[Block, ...] = ()
+    face: Face | None = None
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class OutworlderRunHookResult(HookResult):
+    output: str | pydantic.BaseModel
+
+HOOK_TYPES: Mapping[HookKind, tuple[type[HookParams], type[HookResult]]]
+
+# The outworlder
+
+class Outworlder(Agent, Protocol):
+    @classmethod
+    def new(cls) -> Self: ...
+    @property
+    def away(self) -> bool: ...
+    async def spawn(self, *, face: Face | None = None) -> Session: ...
+    async def run(  # type: ignore[override]
+        self,
+        prompt: str,
+        *,
+        session: Session,
+        env: Env | None = None,
+        output_schema: type[pydantic.BaseModel] | None = None,
+        budget: Budget | None = None,
+        context: Sequence[Block] = (),
+    ) -> str | pydantic.BaseModel: ...
+    async def show(self, context: Sequence[Block], *, session: Session) -> None: ...
+    def on_outworlder_run(
+        self, fn: HookFn[OutworlderRunHookParams, OutworlderRunHookResult] | None
+    ) -> None: ...
+
+# Context blocks
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Markdown:
+    text: str
+    title: str = ""
+    def as_json(self) -> dict[str, Any]: ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Code:
+    text: str
+    language: str = ""
+    title: str = ""
+    def as_json(self) -> dict[str, Any]: ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Diff:
+    patch: str
+    title: str = ""
+    def as_json(self) -> dict[str, Any]: ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Table:
+    columns: tuple[str, ...]
+    rows: tuple[tuple[Any, ...], ...]
+    title: str = ""
+    def as_json(self) -> dict[str, Any]: ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Image:
+    data: bytes
+    mime: str
+    alt: str = ""
+    title: str = ""
+    def as_json(self) -> dict[str, Any]: ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Json:
+    value: Any
+    title: str = ""
+    def as_json(self) -> dict[str, Any]: ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Chart:
+    spec: Mapping[str, Any]
+    title: str = ""
+    def as_json(self) -> dict[str, Any]: ...
+
+type Block = Markdown | Code | Diff | Table | Image | Json | Chart
+
+# Faces
+
+class _MakesFace(Protocol):
+    def __call__(self, text: str, /, *, title: str = "") -> Face: ...
+
+class _Html:
+    @overload
+    def __get__(self, instance: None, owner: type[Face], /) -> _MakesFace: ...
+    @overload
+    def __get__(self, instance: Face, owner: type[Face], /) -> str: ...
+
+class Face:
+    __slots__ = ("_hash", "_text", "_title")
+    html: _Html
+    def __init__(self, html: str, title: str = "") -> None: ...
+    @property
+    def title(self) -> str: ...
+    @property
+    def hash(self) -> str: ...
+    @classmethod
+    def file(cls, path: str | os.PathLike[str], *, title: str = "") -> Face: ...
+    @classmethod
+    async def design(
+        cls,
+        agent: Agent,
+        *,
+        session: Session,
+        about: str,
+        output_schema: type[pydantic.BaseModel] | None = None,
+        env: Env | None = None,
+    ) -> Face: ...
+
+FACE_GUIDE: str
+
+# Environments
+
+class EnvCollection(TypedDict, extra_items=ReadOnly[Env]): ...  # type: ignore[call-arg]
+
+class Env(Protocol):
+    @property
+    def available(self) -> bool: ...
+    @property
+    def backend(self) -> EnvBackendKind: ...
+    @property
+    def provider(self) -> str: ...
+    @property
+    def role(self) -> str: ...
+    @property
+    def workdir(self) -> pathlib.PurePosixPath: ...
+    async def derive_subdir(self, *, subdir: pathlib.PurePosixPath | str) -> Env: ...
+
+class LocalEnv(Env, Protocol): ...
+
+class EnvBackendKind(StrEnum):
+    LOCAL = "local"
+    SSH = "ssh"
+    DOCKER = "docker"
+    SWARM = "swarm"
+    APPLE_CONTAINER = "apple-container"
+    SLURM = "slurm"
+
+class SequenceNotStr[T](Protocol):
+    @overload
+    def __getitem__(self, index: SupportsIndex, /) -> T: ...
+    @overload
+    def __getitem__(self, index: slice, /) -> Sequence[T]: ...
+    def __contains__(self, value: object, /) -> bool: ...
+    def __len__(self) -> int: ...
+    def __iter__(self) -> Iterator[T]: ...
+    def index(self, value: Any, start: int = 0, stop: int = ..., /) -> int: ...
+    def count(self, value: Any, /) -> int: ...
+    def __reversed__(self) -> Iterator[T]: ...
+
+# Environment mixins
+
+class ShellEnvMixin(Protocol):
+    async def exec(
+        self,
+        argv: SequenceNotStr[str],
+        *,
+        timeout: float = 0,  # noqa: ASYNC109
+    ) -> tuple[int, str, str]: ...
+
+class BashEnvMixin(ShellEnvMixin, Protocol):
+    @overload
+    async def exec(
+        self,
+        argv: SequenceNotStr[str],
+        *,
+        timeout: float = 0,  # noqa: ASYNC109
+    ) -> tuple[int, str, str]: ...
+    @overload
+    async def exec(
+        self,
+        script: str,
+        *,
+        timeout: float = 0,  # noqa: ASYNC109
+    ) -> tuple[int, str, str]: ...
+
+class FilesEnvMixin(Protocol):
+    async def read(self, path: str) -> bytes: ...
+    async def write(self, path: str, data: bytes) -> None: ...
+
+class GitWorktreeEnvMixin(Protocol):
+    async def derive_worktree(
+        self,
+        *,
+        ref: str | None = None,
+        dir: pathlib.PurePosixPath | str | None = None,  # noqa: A002
+    ) -> Self: ...
+
+class TemporaryClonedDirEnvMixin(Protocol):
+    async def derive_temp_clone(self, id: str) -> Self: ...  # noqa: A002
+    async def destroy_temp_clone(self, id: str) -> None: ...  # noqa: A002
+
+class ScratchDirEnvMixin(Protocol):
+    async def derive_scratch(self, id: str) -> Self: ...  # noqa: A002
+    async def destroy_scratch(self, id: str) -> None: ...  # noqa: A002
+
+class RewindableEnvMixin(Protocol):
+    async def snapshot(self, name: str | None = None) -> str: ...
+    async def rewind(self, ref: str) -> None: ...
+    async def snapshots(self) -> list[str]: ...
+
+class GitEnvMixin(RewindableEnvMixin, Protocol): ...
+
+class CPUEnvMixin(Protocol):
+    _cpu_count: ClassVar[int] = 1
+
+class MemoryEnvMixin(Protocol):
+    _memory: ClassVar[int] = 0
+
+class GPUEnvMixin(Protocol):
+    _gpu_count: ClassVar[int] = 1
+    _gpu_memory: ClassVar[int] = 0
+
+class ImageEnvMixin(Protocol):
+    _image: ClassVar[str] = ""
+
+# Budgets and usage
+
+class Graceful(pydantic.BaseModel):
+    model_config: ClassVar[pydantic.ConfigDict]
+    duration: bool = True
+    cost: bool = True
+    output_tokens: bool = True
+
+class Budget(pydantic.BaseModel):
+    model_config: ClassVar[pydantic.ConfigDict]
+    duration: datetime.timedelta | None = None
+    cost: float | None = None
+    output_tokens: int | None = None
+    graceful: bool | Graceful = True
+    @property
+    def graces(self) -> Graceful: ...
+
+class Usage(pydantic.BaseModel):
+    model_config: ClassVar[pydantic.ConfigDict]
+    duration: datetime.timedelta = ...
+    cost: float = 0.0
+    output_tokens: int = 0
+
+def load(ref: str) -> Flow: ...
+
+# Exceptions
+
+class FlowException(Exception):
+    def __init__(self, message: str, /) -> None: ...
+
+class FlowRuntimeError(FlowException): ...
+class FlowNotFound(FlowRuntimeError): ...
+class FlowRefError(FlowRuntimeError, ValueError): ...
+class FlowDefinitionError(FlowRuntimeError): ...
+class FlowLoadConflict(FlowRuntimeError): ...
+class RequirementError(FlowRuntimeError): ...
+class MissingRole(RequirementError): ...
+class CapabilityMissing(RequirementError): ...
+class PermissionTooNarrow(RequirementError): ...
+class ResourceUnmet(RequirementError): ...
+class HarnessMismatch(RequirementError): ...
+class CapabilityNotGranted(FlowRuntimeError): ...
+class ParamsError(FlowRuntimeError, ValueError): ...
+class FlowDepthExceeded(FlowRuntimeError, RecursionError): ...
+
+class BudgetExceeded(FlowRuntimeError):
+    own: bool
+
+class DurationExceeded(BudgetExceeded, TimeoutError): ...
+class CostExceeded(BudgetExceeded): ...
+class OutputTokensExceeded(BudgetExceeded): ...
+class FlowCancelled(FlowRuntimeError): ...
+class StateNotSerializable(FlowRuntimeError, TypeError): ...
+class OutworlderAway(FlowRuntimeError): ...
+class HarnessError(FlowException): ...
+class HarnessNotInstalled(HarnessError): ...
+class HarnessContended(HarnessError): ...
+class HarnessThrottled(HarnessError): ...
+class HarnessRefused(HarnessError): ...
+class ModelUnavailable(HarnessError): ...
+class HarnessMissing(HarnessError): ...
+class HarnessSandboxed(HarnessError): ...
+class HarnessKilled(HarnessError): ...
+class HarnessDropped(HarnessError): ...
+class HarnessUnrecoverable(HarnessError): ...
+class OutputSchemaError(HarnessError, ValueError): ...
+class SessionError(HarnessError): ...
+class UnsupportedOperation(HarnessError): ...
+class EnvError(FlowException): ...
+class EnvUnavailable(EnvError): ...
+class EnvConnectionError(EnvError, ConnectionError): ...
+class EnvCommandTimeout(EnvError, TimeoutError): ...
+class EnvFileNotFound(EnvError, FileNotFoundError): ...
+class EnvPermissionDenied(EnvError, PermissionError): ...
+class WorktreeError(EnvError): ...
+class TempCloneBusy(EnvError): ...
+class ScratchError(EnvError): ...
+class RewindError(EnvError): ...

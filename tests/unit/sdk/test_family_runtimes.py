@@ -8,7 +8,7 @@ from unittest import mock
 import pytest
 
 import hmz.runtime.doing.daemons
-from hmz.sdk import Client
+from hmz.sdk.client import Client
 from hmz.sdk.families.easytier import EasyTier, Network, Node
 from hmz.sdk.families.runtimes import Checked, Host, Listed, Runtime, Runtimes
 

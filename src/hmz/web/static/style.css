@@ -2206,7 +2206,7 @@ p + .panel {
 }
 
 /* What says a conversation is being read is drawn only once the reading has taken a while, so
-   that one read at once never flashes it (Section 3.6.12.5 of protocol/web.md). It is no motion:
+   that one read at once never flashes it (Section 3.6.12.5 of protocol/web/web.md). It is no motion:
    it stands whatever is asked of motion. */
 .late {
   animation: late 0s linear 300ms backwards !important;

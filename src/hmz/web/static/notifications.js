@@ -1,5 +1,5 @@
 // The notifications, of every daemon at once rather than the one shown (Section 3.15 of
-// protocol/web.md): each notice marks its chat or epic unread in the sidebar and is shown by the
+// protocol/web/web.md): each notice marks its chat or epic unread in the sidebar and is shown by the
 // system -- by Humanize Desktop, or by the browser once it allows it -- and by nothing the page
 // draws. A click on one opens what it is about: the chat, by its id; the epic going, for a
 // question; or the epic that ended. None of the chat or epic the page is on is marked, nor
@@ -32,7 +32,7 @@ export function notifying(at, mark) {
   if (where) return
   where = at
   unread = mark
-  // The list an earlier page kept here is kept no longer (Section 3.15.2.1 of protocol/web.md).
+  // The list an earlier page kept here is kept no longer (Section 3.15.2.1 of protocol/web/web.md).
   store.drop('items').catch(() => {})
   // Local, and every remote daemon once the page has reached it, while it is up.
   onState((name, now) => now.state === 'up' && follow(name))
@@ -40,7 +40,7 @@ export function notifying(at, mark) {
 }
 
 /**
- * Follows one daemon's notices (`notices.subscribe`, Section 3.15.1.1 of protocol/web.md), after
+ * Follows one daemon's notices (`notices.subscribe`, Section 3.15.1.1 of protocol/web/web.md), after
  * the last heard of it, or from where its first subscription stood; again on a client of its own.
  */
 async function follow(name) {

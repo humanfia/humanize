@@ -1,7 +1,7 @@
 // The Usage chip that ends the row under a chat's box, as a chat app keeps a ring there: the
 // ring alone, with no figure beside it, and a popup of its own by the chip saying everything --
 // what this chat has used, what its workspace has used today and over the last 7 days, and the
-// way to the Usage page of that workspace's settings (Sections 3.6.6.17 and 3.8.22 of protocol/web.md). The form
+// way to the Usage page of that workspace's settings (Sections 3.6.6.17 and 3.8.22 of protocol/web/web.md). The form
 // of a new chat keeps the same chip with no chat's figures.
 
 import { call, given, hash } from '../api.js'

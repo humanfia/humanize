@@ -16,7 +16,6 @@ Humanize builds two trace documents from an epic: a Chrome trace file on disk an
 | Payloads | In every event | Left out, fetched one span at a time |
 | On disk | `<epic>/traces/<YYYYMMDDTHHMMSSZ>.trace.json` | Never |
 | From Python | `Hmz().epics.traced(epic)`, `Hmz().epics.trace(...)` | `Hmz().epics.timeline(epic)` |
-| From the daemon | | `runs.timeline`, `runs.span` |
 
 ```python
 from hmz.sdk import Hmz
@@ -29,7 +28,7 @@ timeline = epics.timeline(epic)
 
 `epics.all()` lists the epics in the current workspace, oldest first. `traced` writes a new trace file and returns its path and document. Selecting **export epic** in `/epics` in the terminal writes `<epic>/traces/export.trace.json` instead, replacing it each time. No `hmz` CLI command gathers a trace.
 
-See the [SDK reference](/reference/sdk) for signatures and [Daemon and wire](/reference/daemon) for daemon methods.
+See the [SDK reference](/reference/sdk) for signatures.
 
 ## Sessions and actions
 
@@ -218,7 +217,7 @@ A span ID is its track's `first` plus its index in the track. IDs number all spa
 
 ### One span
 
-The timeline omits span payloads. Fetch a span's payload by ID using `timeline.span(id)` in Python or `runs.span` with `{name, id, layout}` from the daemon.
+The timeline omits span payloads. Fetch a span's payload by ID using `timeline.span(id)` in Python.
 
 ```json
 {"id": 4, "process": 1, "track": 1, "start": 5804000000, "dur": 11000000, "depth": 2, "cat": "tool", "name": "Task: look at the cart", "at": "2026-11-18T11:06:44+00:00", "args": {"tool": "Task", "input": {"description": "look at the cart"}, "session": "claude:56107ec6"}}
@@ -232,11 +231,11 @@ The timeline omits span payloads. Fetch a span's payload by ID using `timeline.s
 | `process` | `pid`, `ppid`, `tid`, `argv`, `cpu` (seconds) |
 | `sample` | `frame` |
 
-An unknown ID raises `KeyError` in Python and returns `404` from the daemon: `Epic <name> has no span <id>.` Pass the `layout` from which you read the ID. If the epic was laid out again since, the daemon returns `409`: `Epic <name> has been laid out again; read it again.`
+An unknown ID raises `KeyError`.
 
 ## Transcripts
 
-`Hmz().epics.transcripts(epic)` and the daemon's `runs.trace` return the same sessions as plain lists in memory; the daemon answers them under `sessions`. Each session has `key`, `agent` (the name of its Chrome process), and `actions`. Each action has `category`, `name`, `at`, `start` (epoch seconds), `seconds`, and `args`.
+`Hmz().epics.transcripts(epic)` returns the same sessions as plain lists in memory. Each session has `key`, `agent` (the name of its Chrome process), and `actions`. Each action has `category`, `name`, `at`, `start` (epoch seconds), `seconds`, and `args`.
 
 ## Profile files
 

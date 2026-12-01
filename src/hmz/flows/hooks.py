@@ -154,7 +154,7 @@ class UserPromptSubmitHookResult(HookResult):
 
     Attributes:
       block: Whether to refuse it: the turn does not run, and `run` raises
-        :class:`~hmz.flows.errors.SessionError` saying `reason`.
+        :class:`~hmz.flows.SessionError` saying `reason`.
       reason: Why.
       context: Text to add to the prompt, or "" for none.
     """

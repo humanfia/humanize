@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz import cli
-from hmz.sdk import Client
+from hmz.sdk.client import Client
 from tests.conftest import places
 from tests.integration.doubles_daemon import hosting, project
 

@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 __all__ = ["COMMANDS"]
 
 #: Where one item of an `-a` or an `-e` ends and the next begins, as `hmz exec` splits them
-#: (Section 7.2.1 of cli.md): a comma followed by a role and `=`.
+#: (Section 3.2.1 of [HMZ-EXEC]): a comma followed by a role and `=`.
 _ITEMS = re.compile(r",\s*(?=[A-Za-z_][\w-]*=)")
 
 #: The limits of a budget, as `-p budget.<limit>=` names each.

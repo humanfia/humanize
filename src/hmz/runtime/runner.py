@@ -142,7 +142,9 @@ def read_line(argv: list[str]) -> Line:
     import argparse
 
     parser = argparse.ArgumentParser(
-        prog="hmz exec", description="Run an agent flow in this directory."
+        prog="hmz exec",
+        description="Run an agent flow in this directory.",
+        allow_abbrev=False,
     )
     parser.add_argument(
         "-f",

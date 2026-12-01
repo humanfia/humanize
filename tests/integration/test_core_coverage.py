@@ -4,8 +4,8 @@
 of the SDK, which is what makes it something a program can do with names and types; and each is
 called by at least one declared command, which is what makes it something a person, a script
 or an agent can do from a shell -- but for the few written down here, each with why no command
-is the place for it. And every command there is has its section of the protocol and its line of
-the reference.
+is the place for it. And every command there is has its line of the reference; its page of the
+protocol is held to it by test_core_cli_pages.py.
 """
 
 from __future__ import annotations
@@ -13,12 +13,12 @@ from __future__ import annotations
 import inspect
 import json
 import pkgutil
-import re
 from collections import Counter
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import hmz.sdk.client
 import hmz.sdk.families
 from hmz import cli
 from hmz.cli import tree
@@ -112,8 +112,8 @@ def test_every_method_is_named_by_exactly_one_family() -> None:
 
 def test_every_family_is_one_a_client_has() -> None:
     reached = {
-        type(getattr(hmz.sdk.Client, name).func(None)).__name__
-        for name, held in vars(hmz.sdk.Client).items()
+        type(getattr(hmz.sdk.client.Client, name).func(None)).__name__
+        for name, held in vars(hmz.sdk.client.Client).items()
         if hasattr(held, "func")
     }
 
@@ -132,18 +132,6 @@ def test_every_method_is_called_by_a_declared_command_or_said_why_not() -> None:
         "and one that is called now must leave UNTYPED"
     )
     assert all(why.strip() for why in UNTYPED.values())
-
-
-def test_every_command_has_its_section_of_the_protocol() -> None:
-    protocol = (ROOT / "protocol" / "cli.md").read_text("utf-8")
-    headed = {
-        name
-        for heading in re.findall(r"^#{2,3} .*$", protocol, re.MULTILINE)
-        for name in re.findall(r"`hmz (\S+?)`", heading)
-    }
-
-    # `hmz internal` is hmz calling itself, and so no interface of the protocol's.
-    assert not set(cli.summaries()) - headed - {"internal"}
 
 
 def test_every_command_is_in_the_reference() -> None:

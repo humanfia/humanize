@@ -31,7 +31,7 @@ export class NotPinned extends Error {}
  * @property {string} id The daemon id pinned, '' until first reached over a trusted carrier.
  * @property {string[]} routes In the order they are tried.
  * @property {RTCIceServer[]} [ice] The STUN and TURN servers its `webrtc:` routes are opened
- *   with (Section 3.13.21 of protocol/web.md); none where absent.
+ *   with (Section 3.13.21 of protocol/web/web.md); none where absent.
  *
  * @typedef {object} Provider What opens carriers of some routes for the page.
  * @property {(route: string) => boolean} opens Whether it opens this route.

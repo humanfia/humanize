@@ -12470,7 +12470,7 @@ _GRAPH = "graph"
 #: still ran one as.
 _CHAT = "chat"
 
-#: The kinds an epic can be (Section 3.2.13 of [CORE]).
+#: The kinds an epic can be (Section 3.2.13 of [CONCEPTS]).
 _EPIC_KINDS = ("flow", _CHAT)
 
 #: What the trace an export gathers is filed as, inside the run's own `traces/`. Named for
@@ -12581,8 +12581,8 @@ def chatting(epic: Ran | Mapping[str, Any] | str) -> bool:
 
     The host of a chat going, as its status says it, or an epic an earlier hmz kept a chat
     as, which is read and never carried on: a chat is written down as no epic now (Section
-    8 of [CORE]). Read off the kind, which every record, row and status written now carries
-    (Section 3.2.13 of [CORE]). Where none is said, the epic was written by an hmz that ran
+    8 of [CONCEPTS]). Read off the kind, which every record, row and status written now carries
+    (Section 3.2.13 of [CONCEPTS]). Where none is said, the epic was written by an hmz that ran
     a chat as the flow `chat`, and it is a chat where that is its flow (Section 6.5.20 of
     [FILES]).
 
@@ -13176,7 +13176,7 @@ class Epics(Sheet[Doing]):
 
         Returns:
           Every one that reads as an epic, but an Ai-chan conversation's, which is listed
-          among her conversations and not here (Section 14.7.4 of core.md).
+          among her conversations and not here (Section 14.7.4 of concepts.md).
         """
         from hmz.daemon.reach import conversations
 
@@ -13982,7 +13982,7 @@ class Starting(Form[tuple[str, str, str, dict[str, str]]]):
         """Initializes the form on the directory that daemon last ran an epic in.
 
         With no flow guessed: a chat, which this form once opened on, is no flow (Section 8 of
-        [CORE]), and a flow guessed for somebody is an epic of the wrong flow started there.
+        [CONCEPTS]), and a flow guessed for somebody is an epic of the wrong flow started there.
 
         Args:
           daemon: The daemon, by name.
@@ -14602,12 +14602,12 @@ def _brought(daemon: str, name: str, at: Path) -> tuple[Path, int]:
 AI_NEW = "new"
 
 #: What an Ai-chan conversation may reach, widest first, and what it may change there
-#: (Section 14.2.3 and Section 14.2.4 of core.md).
+#: (Section 14.2.3 and Section 14.2.4 of concepts.md).
 _AI_SCOPES = ("daemon", "workspace", "epic")
 _AI_PRESETS = ("read-only", "danger-full-access")
 
 #: The rows of the form a new conversation is asked on, in the order Section 7.19.3 of
-#: tui.md asks them.
+#: tui/tui.md asks them.
 _AI_SCOPE, _AI_NOUS, _AI_PRESET = "scope", "nous", "preset"
 
 #: How each state of a conversation is said on its row.
@@ -15068,8 +15068,8 @@ class AiAsked(NamedTuple):
 class AiChanNew(Form[AiAsked]):
     """A new Ai-chan conversation: its scope, its nous and its preset.
 
-    Asked as Section 7.19.3 of tui.md orders them, each defaulting as Section 14.3 of core.md
-    says; the task is the first line said once the form is done.
+    Asked as Section 7.19.3 of tui/tui.md orders them, each defaulting as Section 14.3 of
+    concepts.md says; the task is the first line said once the form is done.
     """
 
     def __init__(

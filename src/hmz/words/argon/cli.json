@@ -36,11 +36,6 @@
    "text": "Exit codes"
   },
   {
-   "wants": "heading over the daemon RPC method names a command calls",
-   "where": "heading of a section of a command's --help, sentence case as the page writes headings, one or two words",
-   "text": "Daemon calls"
-  },
-  {
    "wants": "heading over other commands worth reading",
    "where": "heading of a section of a command's --help, sentence case as the page writes headings, one or two words",
    "text": "See also"

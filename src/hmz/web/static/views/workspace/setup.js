@@ -2,7 +2,7 @@
 // directory is said over the page, by the dialog -- and
 // forgetting all of it -- which also stops it being offered, where no epic ran there. The
 // workspace is the one the dialog is of (views/workspace.js, Section 3.11.2.11 of
-// protocol/web.md).
+// protocol/web/web.md).
 
 import { confirming } from '../../confirm.js'
 import { fill, h, problem } from '../../dom.js'

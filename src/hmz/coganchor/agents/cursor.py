@@ -102,7 +102,7 @@ _UNASKED = ("--force", "--sandbox", "disabled")
 #: switched off what a turn here runs at -- 2026.11.22's words, with what each switched off.
 #: Neither has another mode to fall back to. A print run without `--force` declines whatever
 #: it would have asked about, and its Auto-review has a model approve each call
-#: (protocol/core.md 4.6.2.2), so a team without Run Everything has no turn here that is both
+#: (protocol/concepts.md 4.6.2.2), so a team without Run Everything has no turn here that is both
 #: unattended and granted; and every turn here is a print run.
 _FORBIDDEN = {
     "has disabled the 'Run Everything' option": "Run Everything (`--force`)",

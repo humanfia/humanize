@@ -378,8 +378,6 @@ One line per account: harness, name (`Local` for the machine's own sign-in), sig
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
 
-Daemon methods: `accounts.list`.
-
 ### hmz accounts ways
 
 Lists how an account can be made for each harness. A method marked `(at a terminal)` runs the harness's own sign-in and can only be used from `/settings` in `hmz`; any other is made by `hmz accounts add` from the answers it asks for.
@@ -415,8 +413,6 @@ One line per sign-in method: harness, method, what it is. Under it, indented, on
 | `backends[].ways[].asks[].about` | `string` | What the answer is. |
 | `backends[].ways[].asks[].secret` | `boolean` | Whether the answer is a credential, taken by `--env` or `--stdin` only. |
 | `backends[].ways[].asks[].fixed` | `string` | Its value where left unanswered, or empty where it must be answered. |
-
-Daemon methods: `accounts.list`.
 
 ### hmz accounts add
 
@@ -456,8 +452,6 @@ The line `Made HARNESS@ACCOUNT.`.
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
 
-Daemon methods: `accounts.list`, `accounts.create`.
-
 ### hmz accounts correct
 
 Changes the answers an account was made from. An answer not given stays as it was. Give a credential with `--env` or `--stdin`.
@@ -494,8 +488,6 @@ The line `Saved.`.
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
 
-Daemon methods: `accounts.list`, `accounts.correct`.
-
 ### hmz accounts remove
 
 Remove an account, credentials and all.
@@ -528,8 +520,6 @@ The line `Removed`.
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
 
-Daemon methods: `accounts.remove`.
-
 ### hmz accounts models
 
 Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz accounts list` and `hmz nous list` show from then on.
@@ -556,8 +546,6 @@ One model per line, or `No models listed`.
 | `name` | `string` | Name of the account, empty for the machine's own sign-in. |
 | `models` | `list` | The models the harness runs as the account. |
 | `asked` | `string` | When the harness was asked, ISO 8601, or empty where the daemon does not say. |
-
-Daemon methods: `accounts.models`, `nous.list`.
 
 ### hmz accounts copy
 
@@ -591,8 +579,6 @@ The line `Copied to HARNESS`.
 | `accounts[].models` | `list` | The models its harness last said it runs as this account. |
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
-
-Daemon methods: `accounts.copy`.
 
 ## hmz ai
 
@@ -643,8 +629,6 @@ Prints the conversation's number on the first line; with `--wait`, Ai-chan's ans
 | `answer` | `string\|null` | What Ai-chan said, with `--wait`; null without it. |
 | `mode` | `string\|null` | With `--wait`, `listen` when her turn is over, anything else when she asks a question mid-turn; null without `--wait`. |
 
-Daemon methods: `aichan.create`, `aichan.list`, `epic.attach`, `epic.status`, `epic.detach`.
-
 ### hmz ai list
 
 List the conversations with Ai-chan, newest first.
@@ -676,8 +660,6 @@ Prints one line per conversation, newest first: its number, state, scope, preset
 | `conversations[].latest` | `string` | The start of what was last said in it. |
 | `conversations[].updated` | `string` | When that was said, ISO 8601 in UTC. |
 
-Daemon methods: `aichan.list`.
-
 ### hmz ai rename
 
 Change the title of a conversation with Ai-chan.
@@ -701,8 +683,6 @@ Prints that the conversation was renamed.
 | --- | --- | --- |
 | `id` | `integer` | The conversation's number. |
 | `title` | `string` | The title given. |
-
-Daemon methods: `aichan.rename`.
 
 ### hmz ai forget
 
@@ -732,8 +712,6 @@ Prints that the conversation was deleted.
 | --- | --- |
 | `1` | The daemon refused it, or you did not answer yes. |
 
-Daemon methods: `aichan.list`, `aichan.forget`.
-
 ### hmz ai say
 
 The line answers what Ai-chan waits on, or is said into her turn while she is answering; a conversation that was folded away is carried on first. Waits for her answer and prints it, unless `--no-wait` is given.
@@ -762,8 +740,6 @@ Prints what Ai-chan said, or nothing with `--no-wait`.
 | `answer` | `string\|null` | What Ai-chan said, or null with `--no-wait`. |
 | `mode` | `string\|null` | `listen` when her turn is over, anything else when she asks a question mid-turn, or null with `--no-wait`. |
 
-Daemon methods: `aichan.list`, `epic.attach`, `epic.status`, `epic.answer`, `epic.say`, `epic.detach`.
-
 ### hmz ai wait
 
 Waits while Ai-chan's turn is open, then prints what she waits on you with: her last answer, or a question she asks mid-turn. A conversation that was folded away is carried on first.
@@ -790,8 +766,6 @@ Prints what Ai-chan said.
 | `answer` | `string` | What Ai-chan said. |
 | `mode` | `string` | `listen` when her turn is over, anything else when she asks a question mid-turn. |
 
-Daemon methods: `aichan.list`, `epic.attach`, `epic.status`, `epic.detach`.
-
 ### hmz ai stop
 
 Stop Ai-chan's open turn, leaving the conversation between turns.
@@ -813,8 +787,6 @@ Prints that it was stopped.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `id` | `integer` | The conversation's number. |
-
-Daemon methods: `aichan.list`, `epic.attach`, `epic.stop`, `epic.detach`.
 
 ## hmz backup
 
@@ -854,8 +826,6 @@ Prints one line per target that took the epic. A target that did not is reported
 | `queued` | `list` | Names of the targets the upload was queued for. |
 | `backed` | `object` | How each upload went, by target name, with `at`, `ok`, `error` and `why`; empty with `--no-wait`. |
 
-Daemon methods: `runs.backup`, `runs.get`.
-
 ### hmz backup list
 
 Without `--target` it lists the backup targets set up on this daemon. With `--target` it fetches that repository and lists every epic and chat it holds, from every machine.
@@ -894,8 +864,6 @@ Line per target: name, URL, branch, policies, `default` where it is one. With `-
 | `epics[].chat` | `boolean` | Whether it is a chat rather than an epic. |
 | `epics[].here` | `boolean` | Whether this machine already holds it. |
 
-Daemon methods: `settings.get`, `backups.epics`.
-
 ### hmz backup pull
 
 Fetches the target and writes the epic down on this daemon as an import does; a chat goes among the chats. One this machine already holds is refused.
@@ -919,8 +887,6 @@ The name of the epic or chat downloaded.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `name` | `string` | Name of the epic or chat downloaded. |
-
-Daemon methods: `backups.epics`, `backups.pull`.
 
 ## hmz btw
 
@@ -966,8 +932,6 @@ Prints the answer on standard output, and the name of a side conversation it ope
 | `question` | `string` | The question that was asked. |
 | `answer` | `string` | The answer the session's copy gave. |
 
-Daemon methods: `btw.ask`, `btw.list`, `chat.get`.
-
 ### hmz btw sessions
 
 List the sessions of an epic or a chat.
@@ -994,8 +958,6 @@ Prints one line per session, oldest first: the session as `--to` takes it, and i
 | `sessions[].session` | `string` | The session as `--to` takes it, `&lt;agent>/&lt;n>`. |
 | `sessions[].agent` | `string` | The name of the agent whose session it is. |
 | `sessions[].harness` | `string` | The harness that ran the session. |
-
-Daemon methods: `runs.get`, `chat.get`.
 
 ### hmz btw list
 
@@ -1025,8 +987,6 @@ Prints one line per side conversation, in the order opened: its name, the sessio
 | `asides[].to` | `string` | The session it asks. |
 | `asides[].question` | `string` | The question it is answering now, empty when it is answering none. |
 | `asides[].said` | `list` | The questions it has answered, oldest first, each with `question` and `answer`. |
-
-Daemon methods: `btw.list`.
 
 ### hmz btw show
 
@@ -1059,8 +1019,6 @@ Prints each question on a line starting with `>`, followed by its answer, oldest
 | `said[].question` | `string` | One question that was asked. |
 | `said[].answer` | `string` | The answer to that question. |
 
-Daemon methods: `btw.list`.
-
 ### hmz btw leave
 
 Close one side conversation, or every one in the workspace.
@@ -1085,8 +1043,6 @@ Prints that it was closed.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `aside` | `string\|null` | The name of the side conversation closed, or null when every one was closed. |
-
-Daemon methods: `btw.leave`.
 
 ## hmz chat
 
@@ -1159,8 +1115,6 @@ Prints the agent's answer on standard output, and the chat's id and the turn as 
 | `130` | An interrupt (ctrl+c, SIGINT) ended the command; the chat goes on in the daemon. |
 | `143` | A termination signal (SIGTERM) ended the command; the chat goes on in the daemon. |
 
-Daemon methods: `chat.start`, `chat.say`, `epic.attach`, `epic.detach`, `settings.get`.
-
 ### hmz chat say
 
 Sends MESSAGE as the chat's next turn and waits until the agent has answered. A chat that is resting is carried on first; a failed turn exits with status 1.
@@ -1198,8 +1152,6 @@ Prints the agent's answer on standard output, and the chat's id and the turn as 
 | `129` | A hangup (SIGHUP) ended the command; the chat goes on in the daemon. |
 | `130` | An interrupt (ctrl+c, SIGINT) ended the command; the chat goes on in the daemon. |
 | `143` | A termination signal (SIGTERM) ended the command; the chat goes on in the daemon. |
-
-Daemon methods: `chat.get`, `chat.say`, `chat.start`, `epic.attach`, `epic.detach`.
 
 ### hmz chat list
 
@@ -1248,8 +1200,6 @@ One line per chat: id, state, title.
 | `chats[].updated` | `string` | When the chat was last written, ISO 8601. |
 | `chats[].archived` | `boolean` | Whether the chat is archived. |
 | `chats[].spent` | `object` | What the chat has used: tokens, and cost where priced. |
-
-Daemon methods: `chat.list`.
 
 ### hmz chat show
 
@@ -1301,8 +1251,6 @@ One line per field, name then value; with `--trace`, what each harness session s
 | `backed` | `object` | How each backup of the chat went, by target. |
 | `trace` | `list` | With `--trace`, what each harness session said and did, read from its logs. |
 
-Daemon methods: `chat.get`.
-
 ### hmz chat rename
 
 Change a chat's title.
@@ -1341,8 +1289,6 @@ The chat's line, as `hmz chat list` prints it.
 | `archived` | `boolean` | Whether the chat is archived. |
 | `spent` | `object` | What the chat has used: tokens, and cost where priced. |
 
-Daemon methods: `chat.rename`.
-
 ### hmz chat fork
 
 Make a new chat that goes on from this one's turns.
@@ -1365,8 +1311,6 @@ Prints the new chat's id.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `chat` | `string` | The new chat's id. |
-
-Daemon methods: `chat.fork`.
 
 ### hmz chat archive
 
@@ -1405,8 +1349,6 @@ The chat's line, as `hmz chat list` prints it.
 | `archived` | `boolean` | Whether the chat is archived. |
 | `spent` | `object` | What the chat has used: tokens, and cost where priced. |
 
-Daemon methods: `chat.archive`.
-
 ### hmz chat unarchive
 
 Put an archived chat back in the list.
@@ -1444,8 +1386,6 @@ The chat's line, as `hmz chat list` prints it.
 | `archived` | `boolean` | Whether the chat is archived. |
 | `spent` | `object` | What the chat has used: tokens, and cost where priced. |
 
-Daemon methods: `chat.unarchive`.
-
 ### hmz chat delete
 
 Asks before deleting unless `--yes` is given; without a terminal on standard input it deletes nothing without `--yes`. A deleted chat cannot be brought back.
@@ -1474,8 +1414,6 @@ Prints nothing on standard output, and asks the question on standard error.
 | --- | --- |
 | `1` | The daemon refused it, or you did not answer yes. |
 
-Daemon methods: `chat.get`, `chat.delete`.
-
 ### hmz chat stop
 
 Stop a chat's open turn, leaving it between turns.
@@ -1497,8 +1435,6 @@ Prints `Stopped`.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `stopped` | `string` | The id of the chat whose turn was stopped. |
-
-Daemon methods: `chat.get`, `chat.start`, `chat.stop`.
 
 ### hmz chat set
 
@@ -1528,8 +1464,6 @@ Prints the chat's permission and preference as they then are, one per line.
 | `prefer` | `string` | What a `$name` both a skill and a flow answer to runs: `native` or `flow`. |
 | `prefer_from` | `string` | `chat` where the chat sets it itself, `settings` where it follows the settings. |
 
-Daemon methods: `chat.get`, `chat.start`, `chat.set`, `chat.commands`.
-
 ### hmz chat move
 
 Move a chat to another environment between turns.
@@ -1554,8 +1488,6 @@ Prints the environment the chat works in from then on.
 | --- | --- | --- |
 | `chat` | `string` | The chat's id. |
 | `env` | `string` | The environment the chat works in from then on. |
-
-Daemon methods: `chat.get`, `chat.start`, `chat.move`.
 
 ### hmz chat agent
 
@@ -1595,8 +1527,6 @@ The chat's line, as `hmz chat list` prints it.
 | `archived` | `boolean` | Whether the chat is archived. |
 | `spent` | `object` | What the chat has used: tokens, and cost where priced. |
 
-Daemon methods: `chat.agent`.
-
 ### hmz chat commands
 
 List what a chat's lines can start with.
@@ -1629,8 +1559,6 @@ Prints one line per entry: sigil and name, where it comes from, and what it does
 | `permission` | `string\|null` | What the agent may change, or null for an Ai-chan chat. |
 | `listed` | `boolean` | Whether the list is everything the harness lists, which it is once the chat has taken a turn. |
 
-Daemon methods: `chat.get`, `chat.start`, `chat.commands`.
-
 ### hmz chat backup
 
 Back a chat up to its backup targets, or those named.
@@ -1654,8 +1582,6 @@ Prints the targets the backup was queued for, a line each; it does not wait for 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `queued` | `list` | The targets the backup was queued for. |
-
-Daemon methods: `chat.backup`.
 
 ### hmz chat harness list
 
@@ -1693,8 +1619,6 @@ Prints one line per harness session: harness, id, when it was last written, and 
 | `sessions[].updated` | `string` | When its log was last written, in ISO 8601. |
 | `sessions[].continuable` | `boolean` | Whether `hmz chat harness adopt` can continue it in a chat. |
 
-Daemon methods: `chat.harness.list`.
-
 ### hmz chat harness show
 
 Print one harness session, and what was said in it.
@@ -1729,8 +1653,6 @@ One line per field, name then value; with `--trace`, what each harness session s
 | `continuable` | `boolean` | Whether `hmz chat harness adopt` can continue it in a chat. |
 | `trace` | `list` | With `--trace`, what was said and done in the harness session. |
 
-Daemon methods: `chat.harness.get`.
-
 ### hmz chat harness adopt
 
 Copies the harness session into a new chat of the folder and prints the chat's id; the session stays as it is. Send a message with `hmz chat say`.
@@ -1756,8 +1678,6 @@ Prints the new chat's id.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `chat` | `string` | The new chat's id. |
-
-Daemon methods: `chat.harness.adopt`.
 
 ## hmz daemons
 
@@ -1901,8 +1821,6 @@ The one word `Added`.
 | `id` | `string` | The daemon id pinned for it, or empty until it is first reached over a trusted route. |
 | `routes` | `list` | Its routes, in the order they are tried. |
 
-Daemon methods: `pair.claim`.
-
 ## hmz devices
 
 A paired device is a phone, browser or other machine let in to this daemon by claiming a pairing code. These commands list them and revoke one.
@@ -1936,8 +1854,6 @@ One line per device: name, fingerprint, when it was paired, when it was last see
 | `devices[].added` | `string` | When it was paired, ISO 8601. |
 | `devices[].seen` | `string\|null` | When it last opened a session, ISO 8601, or null if never. |
 
-Daemon methods: `devices.list`.
-
 ### hmz devices revoke
 
 Revoke one paired device and close its open sessions.
@@ -1959,8 +1875,6 @@ How many sessions were closed.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `dropped` | `integer` | How many of the device's open sessions were closed. |
-
-Daemon methods: `devices.revoke`.
 
 ### hmz devices pair
 
@@ -1985,8 +1899,6 @@ The code alone on standard output, and when it expires on standard error.
 | --- | --- | --- |
 | `code` | `string` | The pairing code. |
 | `expires` | `integer` | When the code stops being claimable, seconds since the Unix epoch. |
-
-Daemon methods: `pair.create`.
 
 ## hmz easytier
 
@@ -2021,8 +1933,6 @@ One line per entry: its name, `true` or `false` for whether a secret is written,
 | `networks[].nodes` | `list` | The shared nodes the network meets through, each a URL such as tcp://host:port. |
 | `networks[].keyed` | `boolean` | Whether a secret is written for the entry; the secret itself is never printed. |
 
-Daemon methods: `easytier.list`.
-
 ### hmz easytier set
 
 Writes an EasyTier entry. A new entry needs a node and a secret of at least 16 bytes; written again, it keeps any secret and nodes not given here.
@@ -2053,8 +1963,6 @@ The one word `Saved`.
 | `networks[].nodes` | `list` | The shared nodes the network meets through, each a URL such as tcp://host:port. |
 | `networks[].keyed` | `boolean` | Whether a secret is written for the entry; the secret itself is never printed. |
 
-Daemon methods: `easytier.list`, `easytier.set`.
-
 ### hmz easytier remove
 
 Remove an EasyTier entry the daemon does not listen on.
@@ -2080,8 +1988,6 @@ The one word `Removed`.
 | `networks[].nodes` | `list` | The shared nodes the network meets through, each a URL such as tcp://host:port. |
 | `networks[].keyed` | `boolean` | Whether a secret is written for the entry; the secret itself is never printed. |
 
-Daemon methods: `easytier.remove`.
-
 ### hmz easytier nodes
 
 List the shared EasyTier nodes to choose from.
@@ -2105,8 +2011,6 @@ One line per node: its URL, whether it is up, its uptime over 24 hours, its Easy
 | `nodes[].version` | `string` | The EasyTier version it runs, or empty where unknown. |
 | `nodes[].up` | `boolean\|null` | Whether it answered last, or null where unknown. |
 | `nodes[].uptime` | `number\|null` | The share of the last 24 hours it was up, from 0 to 1, or null where unknown. |
-
-Daemon methods: `easytier.nodes`.
 
 ## hmz env
 
@@ -2179,8 +2083,6 @@ One line per environment: id, chain, backend, working directory, what it serves,
 | `envs[].declared` | `list` | What its role declares in the flow, of the same names as `caps`. |
 | `envs[].facts` | `object` | `cpu`, `memory`, `gpu_count` and `gpu_memory` as found on its machine, each null where not found. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `epic.detach`.
-
 ### hmz env ls
 
 List a directory of an environment.
@@ -2214,8 +2116,6 @@ One line per entry, directories first: its kind (`d` directory, `-` file, `l` li
 | `entries[].mtime` | `number` | When it was last changed, in seconds since the Unix epoch. |
 | `entries[].target` | `string\|null` | Where a link points, or null if not a link. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.list`, `epic.detach`.
-
 ### hmz env stat
 
 Show what one path of an environment is.
@@ -2246,8 +2146,6 @@ One line, as `hmz env ls` prints an entry, with the absolute path in place of th
 | `size` | `integer` | Its size in bytes. |
 | `mtime` | `number` | When it was last changed, in seconds since the Unix epoch. |
 | `target` | `string\|null` | Where a link points, or null if not a link. |
-
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.stat`, `epic.detach`.
 
 ### hmz env cat
 
@@ -2284,8 +2182,6 @@ The bytes of the file, exactly as they are.
 | `etag` | `string` | The SHA-256 of the whole file, which `hmz env write --if-match` takes. |
 | `eof` | `boolean` | Whether what was read reaches the end of the file. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.read`, `epic.detach`.
-
 ### hmz env find
 
 Lists the files under the environment's working directory, relative to it. In a git repository these are the files git tracks or does not ignore; elsewhere every file outside `.git` and `node_modules`.
@@ -2314,8 +2210,6 @@ One path per line, relative to the working directory.
 | --- | --- | --- |
 | `paths` | `list` | The paths found, relative to the working directory. |
 | `truncated` | `boolean` | Whether the environment has more files than `--limit` let it list. |
-
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.find`, `epic.detach`.
 
 ### hmz env search
 
@@ -2353,8 +2247,6 @@ One line per match, as `path:line:column:text`.
 | `matches[].text` | `string` | The line that matched. |
 | `truncated` | `boolean` | Whether there were more matches than `--limit`. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.search`, `epic.detach`.
-
 ### hmz env write
 
 Makes the file hold what is read from standard input, or from the local file `--from` names. With `--if-match` it writes only if the file is still as it was read, and is refused, leaving the file alone, if it changed since.
@@ -2389,8 +2281,6 @@ hmz env write PATH [options]
 | `size` | `integer` | How many bytes the file now holds. |
 | `mtime` | `number` | When it was written, as seconds since the Unix epoch. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.write`, `epic.detach`.
-
 ### hmz env mkdir
 
 Make a directory in an environment, with the directories above it.
@@ -2416,8 +2306,6 @@ Prints `Created`.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `path` | `string` | The path as given on the command line. |
-
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.mkdir`, `epic.detach`.
 
 ### hmz env mv
 
@@ -2446,8 +2334,6 @@ Prints `Renamed`.
 | --- | --- | --- |
 | `path` | `string` | The path as given on the command line. |
 | `to` | `string` | The path it was moved to, as it was given. |
-
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.rename`, `epic.detach`.
 
 ### hmz env rm
 
@@ -2480,8 +2366,6 @@ Prints the question on standard error, and then `Deleted`.
 | Status | Meaning |
 | --- | --- |
 | `1` | The daemon refused it, or you did not answer yes. |
-
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.remove`, `epic.detach`.
 
 ### hmz env exec
 
@@ -2516,8 +2400,6 @@ What the command wrote to standard output, on standard output, and what it wrote
 | Status | Meaning |
 | --- | --- |
 | `5` | The command ran and exited with a status other than 0, or was stopped at its time limit. |
-
-Daemon methods: `chat.get`, `hosts.env.list`, `hosts.env.exec`.
 
 ### hmz env git status
 
@@ -2556,8 +2438,6 @@ Prints the branch, then how far it is ahead of and behind its upstream, then one
 | `files[].worktree` | `string` | One character for its change in the working tree, read as `index` is. |
 | `files[].state` | `string` | `conflict` for an unmerged file, `untracked` for an untracked one, `changed` otherwise. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.git.status`, `epic.detach`.
-
 ### hmz env git diff
 
 Prints a unified diff of what is not yet staged, the working tree against the index. With `--staged` it prints what is staged, the index against the commit checked out. Without paths it covers every changed file.
@@ -2589,8 +2469,6 @@ Prints a unified diff, file after file; a binary file is named in one line inste
 | `files[].path` | `string` | The file, relative to the top of the repository. |
 | `files[].binary` | `boolean` | Whether git reads the file as binary, in which case there is no diff text. |
 | `files[].diff` | `string` | The unified diff of the file, an empty string where nothing changed or the file is binary. |
-
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.git.status`, `env.git.diff`, `epic.detach`.
 
 ### hmz env git log
 
@@ -2624,8 +2502,6 @@ One line per commit, newest first: short hash, date, author and subject.
 | `commits[].date` | `string` | When it was written, ISO 8601. |
 | `commits[].subject` | `string` | The first line of its message. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.git.log`, `epic.detach`.
-
 ### hmz env git stage
 
 Stage changes for the next commit.
@@ -2654,8 +2530,6 @@ The paths acted on, one per line.
 | --- | --- | --- |
 | `paths` | `list` | The paths that were acted on. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.git.status`, `env.git.stage`, `epic.detach`.
-
 ### hmz env git unstage
 
 Take staged changes out of the next commit, keeping them in the files.
@@ -2683,8 +2557,6 @@ The paths acted on, one per line.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `paths` | `list` | The paths that were acted on. |
-
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.git.status`, `env.git.unstage`, `epic.detach`.
 
 ### hmz env git discard
 
@@ -2719,8 +2591,6 @@ The paths acted on, one per line.
 | --- | --- |
 | `1` | The daemon refused it, or you did not answer yes. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.git.status`, `env.git.discard`, `epic.detach`.
-
 ### hmz env git commit
 
 Commit what is staged.
@@ -2751,8 +2621,6 @@ The hash of the new commit.
 | --- | --- | --- |
 | `head` | `string` | The hash of the new commit. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.git.status`, `env.git.stage`, `env.git.commit`, `epic.detach`.
-
 ### hmz env git snapshots
 
 A snapshot is the whole working tree as it was at one moment, kept by hmz as a git ref without touching the branch. The list is oldest first; `hmz env git rewind` takes one of these refs.
@@ -2778,8 +2646,6 @@ One snapshot ref per line.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `snapshots` | `list` | The snapshot refs, each a ref `hmz env git rewind` takes. |
-
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.git.snapshots`, `epic.detach`.
 
 ### hmz env git rewind
 
@@ -2812,8 +2678,6 @@ Prints the question on standard error, and then that the environment was rewound
 | Status | Meaning |
 | --- | --- |
 | `1` | The daemon refused it, or you did not answer yes. |
-
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.git.rewind`, `epic.detach`.
 
 ### hmz env term open
 
@@ -2848,8 +2712,6 @@ Prints what the terminal prints, as it prints it, and when it ends a line on sta
 | `shell` | `list\|null` | The command the terminal runs, as a list of words, or null for the environment's login shell. |
 | `replay` | `string` | What a terminal come back to with `--term` had already printed, as text; an empty string for a new one. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.term.open`, `env.term.input`, `env.term.resize`, `env.term.ack`, `epic.detach`.
-
 ### hmz env term list
 
 List the terminals of an environment.
@@ -2882,8 +2744,6 @@ Prints one line per terminal: id, title, size as columns x rows, and `[exited]` 
 | `terms[].rows` | `integer` | How many rows high it is. |
 | `terms[].alive` | `boolean` | Whether it is still running. |
 
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.term.list`, `epic.detach`.
-
 ### hmz env term close
 
 Close a terminal, which ends the shell running in it.
@@ -2909,8 +2769,6 @@ Prints `Closed.`.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `term` | `string` | The id of the terminal that was closed. |
-
-Daemon methods: `chat.get`, `hosts.status`, `epic.attach`, `env.term.close`, `epic.detach`.
 
 ## hmz epic
 
@@ -2977,8 +2835,6 @@ One line naming the epic's number, workspace and slot. With `--follow`, that lin
 | --- | --- |
 | `130` | Interrupted while following; the epic goes on. |
 
-Daemon methods: `epic.attach`, `epic.afk`, `epic.start`, `epic.detach`.
-
 ### hmz epic attach
 
 Writes what the epic has done so far and then what it does, until it ends. Leaving with Ctrl-C does not stop the epic. Exits with status 1 where the epic failed. With `--json`, writes one JSON object a line, each a message of the host told apart by its `type`.
@@ -3012,8 +2868,6 @@ What each agent does on standard error and each answer on standard output, as `h
 | --- | --- |
 | `130` | Interrupted while following; the epic goes on. |
 
-Daemon methods: `hosts.status`, `epic.attach`, `epic.detach`.
-
 ### hmz epic say
 
 Says a line to the epic that is going. Without `--to` it answers a question that is listening, or else goes to the first agent with a turn open; a line that cannot go in yet waits for the agent's next turn.
@@ -3040,8 +2894,6 @@ One line once the daemon has taken it.
 | --- | --- | --- |
 | `text` | `string` | The line said. |
 | `to` | `string` | Who it was said to, or empty. |
-
-Daemon methods: `hosts.status`, `epic.attach`, `epic.say`, `epic.detach`.
 
 ### hmz epic answer
 
@@ -3070,8 +2922,6 @@ One line once the answer is taken.
 | --- | --- | --- |
 | `question` | `string` | The id of the question answered. |
 
-Daemon methods: `hosts.status`, `epic.attach`, `epic.status`, `epic.answer`, `epic.detach`.
-
 ### hmz epic face
 
 A flow can give a question a face, a page of HTML of its own that the web page shows in place of the plain question. This command prints that HTML for one waiting question, to save to a file and open in a browser. A question with no face is refused. Nothing in the HTML is run.
@@ -3099,8 +2949,6 @@ Prints the HTML of the face, as the flow wrote it.
 | `title` | `string` | The title of the face. |
 | `html` | `string` | The HTML of the face, as the flow wrote it. |
 
-Daemon methods: `hosts.status`, `epic.attach`, `epic.face`, `epic.detach`.
-
 ### hmz epic stop
 
 Stops the epic: the turn under way is interrupted and the flow unwinds. `--force` also closes every session still in a turn, for an epic that does not stop.
@@ -3127,8 +2975,6 @@ One line; with `--force`, how many sessions were closed.
 | `forced` | `boolean` | Whether `--force` was given. |
 | `closed` | `integer` | How many sessions `--force` closed. |
 
-Daemon methods: `hosts.status`, `epic.attach`, `epic.stop`, `epic.force`, `epic.detach`.
-
 ### hmz epic quit
 
 Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz hosts stop` does the same without attaching; `hmz epic stop` stops the epic and keeps the host.
@@ -3153,8 +2999,6 @@ Prints one line once the host has taken the request.
 | --- | --- | --- |
 | `workspace` | `string` | The workspace of the host closed. |
 | `slot` | `string` | The slot of the host closed. |
-
-Daemon methods: `hosts.status`, `epic.attach`, `epic.quit`, `epic.detach`.
 
 ### hmz epic board
 
@@ -3192,8 +3036,6 @@ One line per board line: key, value, whose it is and who wrote it. After writing
 | `key` | `string` | When writing: the key of the line. |
 | `value` | `string` | When writing: what was written, empty where removed. |
 
-Daemon methods: `hosts.status`, `epic.attach`, `epic.board`, `epic.detach`.
-
 ### hmz epic claim
 
 Claims one or more roles for as long as this command runs, so that no other frontend answers for them, and follows the epic as `hmz epic attach` does. Each line typed on standard input answers the oldest question waiting on those roles. The roles are released when the command ends.
@@ -3225,8 +3067,6 @@ What `hmz epic attach` prints.
 | --- | --- |
 | `130` | Interrupted while following; the epic goes on. |
 
-Daemon methods: `hosts.status`, `epic.attach`, `epic.claim`, `epic.answer`, `epic.detach`.
-
 ### hmz epic release
 
 Takes a role from whichever frontend claims it and releases it, so that any frontend may answer its questions again.
@@ -3250,8 +3090,6 @@ One line naming the role released.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `role` | `string` | The role released. |
-
-Daemon methods: `hosts.status`, `epic.attach`, `epic.claim`, `epic.release`, `epic.detach`.
 
 ### hmz epic afk
 
@@ -3279,8 +3117,6 @@ One line: away or back.
 | --- | --- | --- |
 | `away` | `boolean` | Whether it was set away. |
 | `role` | `string` | The role, or empty for every role. |
-
-Daemon methods: `hosts.status`, `epic.attach`, `epic.afk`, `epic.detach`.
 
 ### hmz epic status
 
@@ -3328,8 +3164,6 @@ One line with the state, flow, epic and task, then one line per waiting question
 | `flows` | `list` | The refs of the flow calls in progress. |
 | `calls` | `list` | The flow calls in progress, oldest first. |
 
-Daemon methods: `hosts.status`.
-
 ## hmz flows
 
 A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, and copy a flow into a workspace to change it. Flows are installed with `hmz flowverses`.
@@ -3375,8 +3209,6 @@ One line per flow: its name, where it came from, and what it does.
 | `running[].depth` | `integer` | How many flows called it; 0 for the flow the epic started with. |
 | `running[].since` | `string` | When it began, ISO 8601. |
 | `running[].task` | `string` | The task it was given. |
-
-Daemon methods: `flows.list`.
 
 ### hmz flows show
 
@@ -3424,8 +3256,6 @@ The flow's name and description, its ref, whether it is resumable, each agent ro
 | `params` | `object` | The flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE`. |
 | `remembered` | `object` | What the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`. |
 
-Daemon methods: `flows.get`.
-
 ### hmz flows backends
 
 Lists what can fill an agent role on the daemon's machine, each written as `-a ROLE=` takes it: `HARNESS/MODEL` for this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an account; an effort goes after the model as `:EFFORT`. Also lists the harnesses not installed and the backends an environment can be put on.
@@ -3450,8 +3280,6 @@ Under Installed, one line per harness, account and model, written as `-a` takes 
 | `clis.&lt;harness>.accounts[].asked` | `string` | When the harness was last asked for its models, or empty if never. |
 | `installable` | `object` | The harnesses that can be installed, by name, each a list of models with `name` and `efforts`. |
 | `envs` | `list` | The backends an environment can be put on, as `-e` writes each. |
-
-Daemon methods: `flows.backends`.
 
 ### hmz flows check
 
@@ -3489,8 +3317,6 @@ A line saying the epic can start, then the flow's ref, the agent filling each ro
 | `budget` | `object\|null` | The budget the epic would run under: `duration`, `cost`, `output_tokens` and `graceful`. |
 | `backup` | `list` | The backup targets the epic would go to. |
 | `unreadable` | `string` | Every limit of the budget that nothing the epic runs can enforce, in words, or empty. |
-
-Daemon methods: `flows.check`.
 
 ### hmz flows setup
 
@@ -3544,8 +3370,6 @@ One line saying the set-up was saved.
 | `params` | `object` | The flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE`. |
 | `remembered` | `object` | What the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`. |
 
-Daemon methods: `flows.get`, `flows.setup`.
-
 ### hmz flows fork
 
 Copies a flow into the workspace's own flows, where it can be edited. The copy is offered in that workspace as a `local` flow under the same name.
@@ -3570,8 +3394,6 @@ What was copied and where to.
 | --- | --- | --- |
 | `said` | `string` | What was done, in words. |
 | `at` | `string` | The path of the copy. |
-
-Daemon methods: `flows.fork`.
 
 ## hmz flowverses
 
@@ -3623,8 +3445,6 @@ Under Flowverses, one line per flowverse: its name, its URL, how many flows are 
 | `updates[].from` | `string` | The release installed. |
 | `updates[].to` | `string` | The newest release. |
 
-Daemon methods: `flowverses.list`.
-
 ### hmz flowverses show
 
 Show the flows one flowverse lists and every release of each.
@@ -3657,8 +3477,6 @@ Prints the flowverse's name and URL, then one line per release, newest first und
 | `flows[].installed` | `string` | The release installed, or empty. |
 | `flows[].releases` | `list` | Every release, newest first, each `version`, `description`, `prerelease`, `license`, `repo` and `dependencies`. |
 | `skipped` | `list` | What in the index could not be read, each `at` and `why`. |
-
-Daemon methods: `flowverses.get`.
 
 ### hmz flowverses add
 
@@ -3702,8 +3520,6 @@ Prints what was done, in one line.
 | `updates[].from` | `string` | The release installed. |
 | `updates[].to` | `string` | The newest release. |
 
-Daemon methods: `flowverses.add`.
-
 ### hmz flowverses fetch
 
 Fetches the flowverse's index from its repository, so that `hmz flowverses list` shows the newer releases. Fetching resets anything written into the index.
@@ -3744,8 +3560,6 @@ Prints what was done, in one line.
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The release installed. |
 | `updates[].to` | `string` | The newest release. |
-
-Daemon methods: `flowverses.fetch`.
 
 ### hmz flowverses remove
 
@@ -3793,8 +3607,6 @@ Prints what was done, in one line.
 | --- | --- |
 | `1` | The daemon refused it, or you did not answer yes. |
 
-Daemon methods: `flowverses.remove`.
-
 ### hmz flowverses install
 
 Installs the newest release of a flow, or the release `--version` names. For a flow already installed this updates it or switches its release. Refused while an epic is running.
@@ -3836,8 +3648,6 @@ Prints what was done, in one line.
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The release installed. |
 | `updates[].to` | `string` | The newest release. |
-
-Daemon methods: `flowverses.install`.
 
 ### hmz flowverses uninstall
 
@@ -3884,8 +3694,6 @@ Prints what was done, in one line.
 | Status | Meaning |
 | --- | --- |
 | `1` | The daemon refused it, or you did not answer yes. |
-
-Daemon methods: `flowverses.uninstall`.
 
 ## hmz help
 
@@ -3948,7 +3756,6 @@ Prints the help text, or the completion script.
 | `commands[].prints` | `string` | What the command prints without `--json`. |
 | `commands[].json` | `list` | The fields of the command's `--json` document, each with `field`, `type` and `description`. |
 | `commands[].exit_status` | `object` | What each exit code of the command means, by code. |
-| `commands[].daemon_methods` | `list` | The daemon methods the command calls. |
 | `commands[].see_also` | `list` | Other commands worth reading beside it. |
 | `shell` | `string` | With `completions`, the shell the script is for. |
 | `script` | `string` | With `completions`, the completion script. |
@@ -3998,8 +3805,6 @@ One line per host: workspace, slot, state, flow and task.
 | `hosts[].task` | `string` | The epic's task, or the chat's first message. |
 | `hosts[].asking` | `list` | The questions it waits on, each `&lt;run>:&lt;question>`. |
 
-Daemon methods: `hosts.list`, `hosts.running`.
-
 ### hmz hosts open
 
 Starts the host of a workspace and slot where the daemon holds none, and attaches nothing to it; a host already held is answered as it is. `--slot exec:` or `--slot chat:` alone makes a new slot of that kind and prints the slot made. An epic is then started on it with `hmz epic start`.
@@ -4029,8 +3834,6 @@ Prints one line with the host's process id, workspace and slot.
 | `protocol` | `string` | The version of the protocol the host speaks. |
 | `slot` | `string` | The host's slot. |
 
-Daemon methods: `hosts.open`.
-
 ### hmz hosts detach
 
 Lets go every frontend attached to the host of a workspace and slot -- every web page, terminal interface and command following it -- and leaves its epic or chat running. Roles the frontends had claimed are released. A frontend may attach again.
@@ -4057,8 +3860,6 @@ Prints one line saying how many frontends were let go.
 | `slot` | `string` | The slot of the host. |
 | `let_go` | `integer` | How many frontends were let go. |
 
-Daemon methods: `hosts.detach`.
-
 ### hmz hosts stop
 
 Closes the host of a workspace and slot. An epic or chat it is running is stopped first. To stop an epic and keep its host, use `hmz epic stop`.
@@ -4083,8 +3884,6 @@ One line once the daemon has taken the request.
 | --- | --- | --- |
 | `workspace` | `string` | The workspace of the host closed. |
 | `slot` | `string` | The slot of the host closed. |
-
-Daemon methods: `hosts.stop`.
 
 ## hmz notices
 
@@ -4131,8 +3930,6 @@ Prints one line per notice, oldest first: its number, the local time, its kind, 
 | `notices[].at` | `number` | When it was made, seconds since the Unix epoch. |
 | `last` | `integer` | The number of the newest notice the daemon has made, 0 when there is none; `hmz notices follow --after` takes it. |
 
-Daemon methods: `notices.list`.
-
 ### hmz notices follow
 
 Prints one line for each notice as the daemon makes it and runs until you press ctrl+c. With `--after` it first prints the notices kept after that number. With `--json` each notice is one JSON object on a line of its own.
@@ -4167,8 +3964,6 @@ Prints one line per notice as it arrives: its number, the local time, its kind, 
 | `role` | `string` | The role a question is asked of, else empty. |
 | `text` | `string` | What it says: the question, the reply, or why it failed. |
 | `at` | `number` | When it was made, seconds since the Unix epoch. |
-
-Daemon methods: `notices.subscribe`, `notices.unsubscribe`.
 
 ## hmz nous
 
@@ -4221,8 +4016,6 @@ One line per nous written: name, `Virtual` or `Concrete`, tries and policy, limi
 | `concrete` | `list` | Every concrete nous the installed harnesses and the accounts run, without an effort. |
 | `scanning` | `boolean` | Whether a scan of the harnesses is going on. |
 
-Daemon methods: `nous.list`.
-
 ### hmz nous scan
 
 Asks every harness installed on the daemon's machine which models it runs, as the machine's own sign-in and as each account. This starts each harness and can take a minute. A harness that does not answer is reported and does not fail the command.
@@ -4260,8 +4053,6 @@ How many concrete nous were found, on standard output; one line per harness that
 | `failed[].cli` | `string` | The harness. |
 | `failed[].account` | `string` | The account it was asked as, empty for the machine's own sign-in. |
 | `failed[].why` | `string` | Why it would not answer. |
-
-Daemon methods: `nous.scan`.
 
 ### hmz nous set
 
@@ -4309,8 +4100,6 @@ The line `Saved.`.
 | `concrete` | `list` | Every concrete nous the installed harnesses and the accounts run, without an effort. |
 | `scanning` | `boolean` | Whether a scan of the harnesses is going on. |
 
-Daemon methods: `nous.list`, `nous.set`.
-
 ### hmz nous rename
 
 Gives a virtual nous another name, in every graph that names it too.
@@ -4349,8 +4138,6 @@ The line `Renamed`.
 | `concrete` | `list` | Every concrete nous the installed harnesses and the accounts run, without an effort. |
 | `scanning` | `boolean` | Whether a scan of the harnesses is going on. |
 
-Daemon methods: `nous.rename`.
-
 ### hmz nous clear
 
 Removes the tries, limit and graph written of a nous; a virtual nous is removed whole. A nous that another nous names in its graph is refused.
@@ -4387,8 +4174,6 @@ The line `Removed`.
 | `faults` | `list` | Every fault an edge of a graph can be for, and `*` for any other. |
 | `concrete` | `list` | Every concrete nous the installed harnesses and the accounts run, without an effort. |
 | `scanning` | `boolean` | Whether a scan of the harnesses is going on. |
-
-Daemon methods: `nous.clear`.
 
 ## hmz runs
 
@@ -4457,8 +4242,6 @@ One line per epic, newest first: name, status, flow, when it began, first line o
 | `counts` | `object` | How many epics there are of each status, over every epic, by status. |
 | `flows` | `list` | The name of every flow an epic ran, sorted. |
 
-Daemon methods: `runs.list`.
-
 ### hmz runs show
 
 Read back an epic's task, agents, sessions, spend and backups.
@@ -4511,8 +4294,6 @@ Prints one line per field, the field's name and then its value, with the whole t
 | `foreign` | `string` | Why an imported epic cannot be resumed on this machine, or an empty string. |
 | `calls` | `list` | The tree of flows the epic called, each with `flow`, `task`, `began`, `ended`, `how` and `calls`. |
 
-Daemon methods: `runs.get`.
-
 ### hmz runs trace
 
 Reads the logs the epic's agents kept and prints every action of every harness session: turns, model calls, tool calls, what was said. Slow for a long epic.
@@ -4544,8 +4325,6 @@ One line per harness session with its key and agent, then an indented line per a
 | `sessions[].actions[].start` | `number` | When the action started, in seconds on the trace's clock. |
 | `sessions[].actions[].seconds` | `number` | How long the action took, in seconds. |
 | `sessions[].actions[].args` | `object` | Everything else the action carried, such as its input, its output and its tokens. |
-
-Daemon methods: `runs.trace`.
 
 ### hmz runs timeline
 
@@ -4581,8 +4360,6 @@ hmz runs timeline NAME [options]
 | `spawns` | `object` | Which span started which process, as two columns `span` and `process`. |
 | `summary` | `object` | Start and end, process, track and span counts, and count, time and tokens by category. |
 
-Daemon methods: `runs.timeline`.
-
 ### hmz runs span
 
 Prints one span whole: a model call with its prompt and answer, a tool call with its input and output. Without `--layout`, the timeline is laid out first.
@@ -4617,8 +4394,6 @@ One line per field of the span, the field's name and then its value, and what it
 | `at` | `string` | When the span started, ISO 8601 UTC. |
 | `args` | `object` | Everything the span carried, such as its input, its output and its tokens. |
 
-Daemon methods: `runs.timeline`, `runs.span`.
-
 ### hmz runs export
 
 The daemon packs the epic into one `.hmzepic` archive, credentials struck out, written on the machine this command runs on. `hmz runs import` reads it back.
@@ -4644,8 +4419,6 @@ Prints the path of the file written.
 | `path` | `string` | Absolute path of the file written. |
 | `filename` | `string` | The name the daemon gave the archive, `&lt;name>.hmzepic`. |
 | `size` | `integer` | The archive's size in bytes. |
-
-Daemon methods: `runs.bundle`, `files.read`, `files.close`.
 
 ### hmz runs import
 
@@ -4673,8 +4446,6 @@ Prints the imported epic's name, and why it cannot be resumed here when it canno
 | `workspace` | `string` | Path of the workspace folder the epic is kept under. |
 | `resumable` | `boolean` | Whether the imported epic can be resumed on this daemon. |
 | `why` | `string` | Why it cannot be resumed here, or an empty string. |
-
-Daemon methods: `files.create`, `files.write`, `files.close`, `runs.import`.
 
 ### hmz runs usage
 
@@ -4710,8 +4481,6 @@ A table of flows, costliest first, a table of the days something ran, then the t
 | `whole.money` | `string` | The cost as text, such as `$1.25`. |
 | `whole.tokens` | `string` | The output tokens as text, such as `12.5k`. |
 | `whole.worked` | `string` | The time working as text, such as `3m 20s`. |
-
-Daemon methods: `runs.usage`.
 
 ## hmz runtimes
 
@@ -4752,8 +4521,6 @@ A first line for the daemon's own machine (`local` and its host name), then one 
 | `runtimes[].fields` | `object` | The runtime's other fields by name, as `--set` takes them. |
 | `blanks` | `object` | For each backend, every field a runtime of it has, with the value the field has when it is not set. |
 
-Daemon methods: `runtimes.list`.
-
 ### hmz runtimes show
 
 Prints one runtime's fields as lines `field=value`, the form `--set` takes. Without NAME, prints the fields a new runtime of the backend starts with.
@@ -4780,8 +4547,6 @@ One line per field, `field=value`; a list or a mapping is written as JSON.
 | `name` | `string\|null` | The runtime's name, or null where only a backend was named. |
 | `made` | `string\|null` | How the runtime was made, `typed` or `imported`, or null where only a backend was named. |
 | `fields` | `object` | Every field of the runtime by name, the ones it does not set at their defaults. |
-
-Daemon methods: `runtimes.list`.
 
 ### hmz runtimes set
 
@@ -4816,8 +4581,6 @@ The one word `Saved`.
 | `runtimes[].made` | `string` | How the runtime came to be written down: `typed`, or `imported` from the SSH config. |
 | `runtimes[].fields` | `object` | The runtime's other fields by name, as `--set` takes them. |
 
-Daemon methods: `runtimes.list`, `runtimes.set`.
-
 ### hmz runtimes remove
 
 Remove one runtime.
@@ -4844,8 +4607,6 @@ The one word `Removed`.
 | `runtimes[].name` | `string` | The name the runtime is written down under. |
 | `runtimes[].made` | `string` | How the runtime came to be written down: `typed`, or `imported` from the SSH config. |
 | `runtimes[].fields` | `object` | The runtime's other fields by name, as `--set` takes them. |
-
-Daemon methods: `runtimes.remove`.
 
 ### hmz runtimes check
 
@@ -4886,8 +4647,6 @@ One line per field of the answer: the field's name, then its value.
 | --- | --- |
 | `4` | The runtime did not answer; its reason is in `said`. |
 
-Daemon methods: `runtimes.check`.
-
 ### hmz runtimes hosts
 
 List the hosts of the SSH config on the daemon's machine.
@@ -4913,8 +4672,6 @@ One line per host: its alias, the machine it reaches, user, port, and `Saved` wh
 | `hosts[].identity_files` | `list` | The key files the SSH config names for it; empty where ssh picks its own. |
 | `hosts[].proxy_jump` | `string` | The host it is reached through, or empty. |
 | `hosts[].saved` | `boolean` | Whether an ssh runtime of that name is already written down. |
-
-Daemon methods: `runtimes.hosts`.
 
 ### hmz runtimes import
 
@@ -4943,8 +4700,6 @@ The one word `Imported`.
 | `runtimes[].name` | `string` | The name the runtime is written down under. |
 | `runtimes[].made` | `string` | How the runtime came to be written down: `typed`, or `imported` from the SSH config. |
 | `runtimes[].fields` | `object` | The runtime's other fields by name, as `--set` takes them. |
-
-Daemon methods: `runtimes.import`.
 
 ## hmz settings
 
@@ -5011,8 +4766,6 @@ One line per setting: its name and its value, text as it is and anything else as
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
 
-Daemon methods: `settings.get`.
-
 ### hmz settings set details
 
 Show or hide tool calls and thinking.
@@ -5055,8 +4808,6 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
-
-Daemon methods: `settings.set`.
 
 ### hmz settings set reports
 
@@ -5101,8 +4852,6 @@ The line `Saved.`.
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
 
-Daemon methods: `settings.set`.
-
 ### hmz settings set harness_sessions
 
 The sessions each harness had of its own in a folder, which Humanize did not run, listed after its chats. They are only read: continuing one copies it into a chat, and the harness’s own files are never changed.
@@ -5145,8 +4894,6 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
-
-Daemon methods: `settings.set`.
 
 ### hmz settings set chat
 
@@ -5193,8 +4940,6 @@ The line `Saved.`.
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
 
-Daemon methods: `settings.set`.
-
 ### hmz settings set prefer
 
 Sets the preference of every chat of this machine: whether `$NAME` typed in a chat runs the harness's own skill of that name or the flow of that name, where both exist. One chat can override it with `/prefer`.
@@ -5237,8 +4982,6 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
-
-Daemon methods: `settings.set`.
 
 ### hmz settings set listen
 
@@ -5284,8 +5027,6 @@ The line `Saved.`.
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
 
-Daemon methods: `settings.set`.
-
 ### hmz settings set ice_servers
 
 Writes every STUN and TURN server, replacing the ones written. They are only used where this daemon is reached over a `webrtc:` route. A TURN server's credential is read from JSON on standard input, never from the command line; `"credential": true` keeps the one written.
@@ -5330,8 +5071,6 @@ The line `Saved.`.
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
 
-Daemon methods: `settings.set`.
-
 ### hmz settings set backup
 
 Writes the whole `backup` setting, replacing every target and the defaults. A target whose `url` is the one `hmz settings get backup` printed keeps the URL written, credentials included.
@@ -5375,8 +5114,6 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
-
-Daemon methods: `settings.set`.
 
 ### hmz settings set backup.target
 
@@ -5430,8 +5167,6 @@ The line `Saved.`.
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
 
-Daemon methods: `settings.get`, `settings.set`.
-
 ### hmz settings set backup.defaults
 
 Set the backup targets a new epic goes to.
@@ -5476,8 +5211,6 @@ The line `Saved.`.
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
 
-Daemon methods: `settings.get`, `settings.set`.
-
 ### hmz settings forget
 
 Forgets the flow a workspace opens on and how every flow was set up there. Where no epic ran there, the workspace also stops being offered.
@@ -5521,8 +5254,6 @@ hmz settings forget --workspace PATH
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
-
-Daemon methods: `settings.forget`.
 
 ## hmz skills
 
@@ -5693,8 +5424,6 @@ One line per workspace: its path, how many epics and how many chats it has, when
 | `workspaces[].here` | `boolean` | Whether it is the directory the command was run in. |
 | `workspaces[].there` | `boolean` | Whether the folder still exists. |
 
-Daemon methods: `workspaces.list`.
-
 ### hmz workspaces add
 
 Add a folder on the daemon's machine as a workspace.
@@ -5728,8 +5457,6 @@ The absolute path of the workspace added.
 | `workspaces[].here` | `boolean` | Whether it is the directory the command was run in. |
 | `workspaces[].there` | `boolean` | Whether the folder still exists. |
 
-Daemon methods: `workspaces.add`.
-
 ### hmz workspaces forget
 
 Forgets the settings kept for a workspace, the set-up of each flow included. A workspace nothing ran in leaves the list; its folder, epics and chats are not touched.
@@ -5761,8 +5488,6 @@ One word saying it was forgotten.
 | `workspaces[].running` | `boolean` | Whether an epic or chat is running there. |
 | `workspaces[].here` | `boolean` | Whether it is the directory the command was run in. |
 | `workspaces[].there` | `boolean` | Whether the folder still exists. |
-
-Daemon methods: `workspaces.forget`.
 
 ### hmz workspaces browse
 
@@ -5797,8 +5522,6 @@ One absolute path per line, folders first and ending in `/`; at most 500, and ho
 | `entries[].dir` | `boolean` | Whether the entry is a folder. |
 | `more` | `integer` | How many entries were left out. |
 
-Daemon methods: `paths.list`.
-
 ### hmz workspaces complete
 
 Complete a partly typed folder path on the daemon's machine.
@@ -5821,8 +5544,6 @@ Prints one folder per line that the typed text could become, written as it was t
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `paths` | `list` | The folders the typed text could become, sorted, at most 50. |
-
-Daemon methods: `paths.complete`.
 
 <!-- declared commands: end -->
 

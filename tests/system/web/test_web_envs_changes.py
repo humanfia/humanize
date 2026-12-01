@@ -62,7 +62,7 @@ def _counts(page: Page) -> dict[str, str]:
 
 #: The page the panel is mounted on alone: the page's stylesheet, and a policy letting the
 #: editor style what it draws and a stylesheet carry its own pictures, as the page's own does
-#: (Section 4.5.5 of web.md).
+#: (Section 4.5.5 of web/web.md).
 _BENCH = (
     "<!doctype html><html lang=en data-theme=light><head><meta charset=utf-8>"
     "<title>Changes</title><link rel=stylesheet href=/style.css></head><body></body></html>"

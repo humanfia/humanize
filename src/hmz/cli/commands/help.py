@@ -500,11 +500,6 @@ COMMANDS = (
                 "what each exit code of the command means, by code",
             ),
             Field(
-                "commands[].daemon_methods",
-                "list",
-                "the daemon methods the command calls",
-            ),
-            Field(
                 "commands[].see_also", "list", "other commands worth reading beside it"
             ),
             Field("shell", "string", "with `completions`, the shell the script is for"),

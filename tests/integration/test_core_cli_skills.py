@@ -12,7 +12,7 @@ from hmz import cli
 from hmz.cli import tree
 from hmz.coganchor import __version__
 from hmz.coganchor.agents import skills
-from hmz.sdk import Client
+from hmz.sdk.client import Client
 
 pytestmark = [pytest.mark.timeout(60)]
 

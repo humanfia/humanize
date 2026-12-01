@@ -54,12 +54,14 @@ def relay(argv: list[str]) -> int:
 
     parser = argparse.ArgumentParser(
         prog="hmz relay",
+        allow_abbrev=False,
         description="Relay daemons and the devices that reach them, for daemons nobody can "
         "dial directly.",
     )
     doing = parser.add_subparsers(dest="doing", metavar="{serve}", required=True)
     serve = doing.add_parser(
         "serve",
+        allow_abbrev=False,
         help="serve a relay until interrupted or terminated",
         description="Serve a relay on plain WebSockets until interrupted or terminated. Put "
         "it behind a TLS proxy to reach it as wss.",

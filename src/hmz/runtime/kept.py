@@ -69,7 +69,7 @@ def read_back(said: object) -> Runs | None:
     if "/" not in said:
         from hmz.coganchor import nous
 
-        # A word with no `/` is a virtual nous by name (Section 7.4.13 of cli.md).
+        # A word with no `/` is a virtual nous by name (Section 3.4.13 of [HMZ-EXEC]).
         return Runs(said) if nous.virtual(said) else None
     head, slash, rest = said.partition("/")
     cli, _, provider = head.partition("@")

@@ -33,12 +33,12 @@ export function refusal(error) {
   return [problem(error), name ? h('a', { href: hash(`/epics/${encodeURIComponent(name)}`), 'data-hmz': 'imported-already', onclick: () => say() }, t('Open')) : null]
 }
 
-/** The most the desktop application reads of an opened archive at once (Section 3.12.7 of protocol/desktop.md). */
+/** The most the desktop application reads of an opened archive at once (Section 3.12.7 of protocol/desktop/desktop.md). */
 const READ = 1024 ** 2
 
 /**
  * An archive opened with the desktop application, read whole from it by its path with `file_read`
- * (Section 3.8.2 of protocol/desktop.md), to be sent as one picked is.
+ * (Section 3.8.2 of protocol/desktop/desktop.md), to be sent as one picked is.
  */
 export async function opened(path) {
   const parts = []

@@ -2,7 +2,7 @@
 
 Every Ai-chan conversation is fixed, when it is made, to a scope -- the daemon, one workspace or
 one epic -- and a permission: a preset, `read-only` or `danger-full-access` (Section 14 of
-core.md). Its host is told the socket of a link of its own, its scoped link, and
+concepts.md). Its host is told the socket of a link of its own, its scoped link, and
 every session over it carries the conversation's reach: each call is
 held to it by the method's `x-hmz-reach` and `x-hmz-writes` in the OpenRPC document, refused 403
 by the first of four rules that holds, and the lists it is answered are cut to what it reaches.
@@ -56,7 +56,7 @@ __all__ = [
     "ran_in",
 ]
 
-#: A flow an `ai:` slot runs in place of her chat (Section 14.4 of core.md), by the name it is
+#: A flow an `ai:` slot runs in place of her chat (Section 14.4 of concepts.md), by the name it is
 #: offered under -- a test's stand-in -- or "" for her chat.
 FLOW = ""
 
@@ -394,7 +394,7 @@ def epic_at(name: str) -> Path | None:
 
     An Ai-chan conversation is kept as a chat is, one an earlier hmz began as an epic among
     them once the daemon has moved it (Section 6.12.14 of [FILES]): until then it is
-    neither, and is not read or carried on (Section 8.7.10 of core.md).
+    neither, and is not read or carried on (Section 8.7.10 of concepts.md).
     """
     from hmz.runtime.epic import chats, chatted, every
 
@@ -670,7 +670,7 @@ class Links:
                 }
             )
         else:
-            # Her chat, its assistant playing her role (Section 14.4 of core.md).
+            # Her chat, its assistant playing her role (Section 14.4 of concepts.md).
             answer = hosted.chat(
                 {
                     "do": "start",

@@ -1,4 +1,4 @@
-// The pipe provider of `hmz web` (Sections 4.7 to 4.9 of protocol/web.md): the WebSocket `/rpc` to
+// The pipe provider of `hmz web` (Sections 4.7 to 4.9 of protocol/web/web.md): the WebSocket `/rpc` to
 // the daemon of the server's machine for the route `unix:`, and `/dial?route=…&id=…` for the
 // routes the server opens for the page, which tells the page `{state, detail}` in text until the
 // carrier is up, and is told `{install}` in text where it asks whether to install hmz. From then
@@ -8,7 +8,7 @@ import { t } from '../i18n.js'
 import { Pipe, onAbort } from './pipe.js'
 import { routeKind } from './routes.js'
 
-/** The kinds of route `/dial` opens (Section 4.9.1 of protocol/web.md). */
+/** The kinds of route `/dial` opens (Section 4.9.1 of protocol/web/web.md). */
 const DIALED = new Set(['stdio:ssh', 'stdio:wsl', 'tcp', 'ws', 'easytier', 'relay'])
 
 /**

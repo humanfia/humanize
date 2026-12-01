@@ -1,6 +1,6 @@
 """Chats, and the sessions a harness ran on its own (`chat.*`, `chat.harness.*`).
 
-A chat is one conversation with one assistant (Section 8 of core.md), written down under a
+A chat is one conversation with one assistant (Section 8 of concepts.md), written down under a
 name -- its id -- and held, while anybody talks to it, by a host of its own on a chat slot of
 its workspace. So there are two ways of naming one, and the methods of a daemon take one or
 the other: what is done to the chat as it is written down (`get`, `rename`, `fork`, `delete`)
@@ -637,7 +637,7 @@ class Chats(_Attached):
     def rest(self, chat: str, *, seconds: float = 10.0) -> bool:
         """Ends a chat on the host that holds it, and waits for that host to let it go.
 
-        An empty line ends a chat where it is held (Section 8.4.7 of core.md); the chat is
+        An empty line ends a chat where it is held (Section 8.4.7 of concepts.md); the chat is
         then carried on by whoever next says something to it. For a program that has heard
         the turn it asked for and will say no more.
 

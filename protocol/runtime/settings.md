@@ -9,7 +9,7 @@ The types, values and defaults of the keys are stated by the JSON Schema
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CORE] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
 It is normative. It is cited by the tag [SETTINGS].
 
 ## Table of Contents
@@ -69,13 +69,13 @@ constraints that span more than one value.
 
 The following are out of scope of this document and are specified where cited:
 
-- The accounts, which are kept outside the settings file (Section 5 of [CORE], [FILES]).
+- The accounts, which are kept outside the settings file (Section 5 of [CONCEPTS], [FILES]).
 - What a runtime does once an env is put on it, and how fallback between runtimes proceeds
-  (Section 7 of [CORE]).
-- Where a harness runs under a runtime's `harness` field (Section 6 of [CORE]).
-- What a walk of a turn through its nous does at run time (Section 4 of [CORE]).
-- Backups as a feature (Section 11 of [CORE]), notifications (Section 10 of [CORE]), side
-  questions (Section 9 of [CORE]), error reports (Section 12 of [CORE]), and the daemons of other
+  (Section 7 of [CONCEPTS]).
+- Where a harness runs under a runtime's `harness` field (Section 6 of [CONCEPTS]).
+- What a walk of a turn through its nous does at run time (Section 4 of [CONCEPTS]).
+- Backups as a feature (Section 11 of [CONCEPTS]), notifications (Section 10 of [CONCEPTS]), side
+  questions (Section 9 of [CONCEPTS]), error reports (Section 12 of [CONCEPTS]), and the daemons of other
   machines ([NETWORK]).
 - The lock and the atomic replacement every write of the file goes through, and the conversion of
   the settings file of an earlier release (Section 4.5 of [FILES]).
@@ -85,7 +85,7 @@ The key words "MUST", "MUST NOT" and "MAY" in this document are to be interprete
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CORE].
+Section 2 of [CONCEPTS].
 
 ## 2. Terminology
 
@@ -104,12 +104,12 @@ path stands for any key of that table.
 
 **2.6** A **writer** is any hmz process that changes the settings file.
 
-**2.7** A concrete nous MUST be written as Section 4.2.3 of [CORE] defines it.
+**2.7** A concrete nous MUST be written as Section 4.2.3 of [CONCEPTS] defines it.
 
-**2.8** An agent spec MUST be written as Section 4.2.2 of [CORE] defines it, which is the text of an
-`-a` item after `<role>=` (Section 7.4 of [CLI]).
+**2.8** An agent spec MUST be written as Section 4.2.2 of [CONCEPTS] defines it, which is the text of an
+`-a` item after `<role>=` (Section 3.4 of [HMZ-EXEC]).
 
-**2.9** An **env spec** is the text of an `-e` item after `<role>=` (Section 7.5 of [CLI]).
+**2.9** An **env spec** is the text of an `-e` item after `<role>=` (Section 3.5 of [HMZ-EXEC]).
 
 **2.10** A **runtime reference** is the text `<backend>:<name>`, `<backend>` being one of `ssh`,
 `docker`, `swarm`, `apple-container` and `slurm`, and `<name>` a runtime name of Section 9.1.
@@ -205,14 +205,14 @@ that names the file.
 ### 5.1. `enable_sentry`
 
 **5.1.1** `enable_sentry` (`/properties/enable_sentry`) says whether hmz sends error reports
-(Section 12 of [CORE]).
+(Section 12 of [CONCEPTS]).
 
 **5.1.2** An absent `enable_sentry` MUST mean that the user has not been asked.
 
 **5.1.3** Reading `enable_sentry` MUST NOT write it.
 
 **5.1.4** `HUMANIZE_SENTRY` (Section 3.4.1 of [ENVIRONMENT]) MUST override `enable_sentry` as
-Section 12.3.1 of [CORE] states.
+Section 12.3.1 of [CONCEPTS] states.
 
 ### 5.2. `details`
 
@@ -227,7 +227,7 @@ call and all reasoning of a turn rather than its responses alone.
 `<harness>[@<account>]/<model>[:<effort>]`, the name of a nous (Section 7), or the empty string.
 
 **5.3.2** `ai_chan` MUST name the nous the last Ai-chan conversation made on this machine was made
-with, which a new one defaults to (Section 14.3.2 of [CORE]); hmz MUST write it as a conversation
+with, which a new one defaults to (Section 14.3.2 of [CONCEPTS]); hmz MUST write it as a conversation
 is made, no settings page of an interface MAY set it, and a change of it MUST NOT change a
 conversation already made.
 
@@ -249,7 +249,7 @@ interface shows every epic of this machine rather than those of the current work
 page keeps its own (Section 3.15 of [WEB]).
 
 **5.5.2** `notifications.kinds` says, for each of `done`, `failed`, `stopped`, `asked` and
-`listening`, whether a notice of that kind is given (Section 10 of [CORE]).
+`listening`, whether a notice of that kind is given (Section 10 of [CONCEPTS]).
 
 **5.5.3** `notifications.system` says whether hmz also asks the operating system to show each
 notice.
@@ -295,8 +295,8 @@ Section 5.6.2 states, and the next write of `easytier` that entry.
 **5.7.1** `spelling` (`/properties/spelling`) says how env specs in the file are written.
 
 **5.7.2** Where `spelling` is absent and the file holds an env spec in a spelling that Section
-7.5.13 of [CLI] refuses, hmz MUST, on first reading the file, rewrite in one write every such env
-spec of every flow entry as Section 5.7.3 specifies, setting `spelling` to `2`.
+3.5.13 of [HMZ-EXEC] refuses, hmz MUST, on first reading the file, rewrite in one write every such
+env spec of every flow entry as Section 5.7.3 specifies, setting `spelling` to `2`.
 
 **5.7.3** The rewriting of Section 5.7.2 MUST turn `local@/<dir>` into `local/<dir>`;
 `ssh@<name>/<dir>`, where no ssh runtime is written as `<name>`, into `ssh@[<name>]/<dir>`; and
@@ -336,19 +336,19 @@ MUST refuse it with `An EasyTier daemon needs at least one node.`
 ### 5.11. `sandbox`
 
 **5.11.1** `sandbox` (`/properties/sandbox`) says how this machine holds a grant (Section 4.6.4 of
-[CORE]); hmz MUST NOT write it.
+[CONCEPTS]); hmz MUST NOT write it.
 
-**5.11.2** `sandbox.backend` names the sandbox of Section 4.6.4.16 of [CORE]; an absent value or a
+**5.11.2** `sandbox.backend` names the sandbox of Section 4.6.4.16 of [CONCEPTS]; an absent value or a
 value the schema refuses MUST be read as `auto`.
 
 **5.11.3** `sandbox.native` lists the harness kinds whose own sandbox holds the grant (Section
-4.6.4.19 of [CORE]); an absent value MUST be read as an empty list, and an entry that is not a
+4.6.4.19 of [CONCEPTS]); an absent value MUST be read as an empty list, and an entry that is not a
 kind name MUST be ignored.
 
 ### 5.12. `envs`
 
 **5.12.1** `envs` (`/properties/envs`) says how the daemon of this machine lets clients reach
-environments (Section 7.13 of [CORE]); hmz MUST NOT write it.
+environments (Section 7.13 of [CONCEPTS]); hmz MUST NOT write it.
 
 **5.12.2** `envs.paired_terminals` set to `true` lets a paired device, or a client reaching the
 daemon over EasyTier, open a terminal in an environment and type into it; an absent value, or any
@@ -357,13 +357,13 @@ value but `true`, MUST be read as `false`.
 ### 5.13. `chat`
 
 **5.13.1** `chat.prefer` (`/properties/chat/properties/prefer`) is the preference of every chat of
-this machine whose own is not overridden (Section 8.9.10 of [CORE]); an absent value or a value
+this machine whose own is not overridden (Section 8.9.10 of [CONCEPTS]); an absent value or a value
 the schema refuses MUST be read as `native`.
 
 ### 5.14. `harness_sessions`
 
 **5.14.1** `harness_sessions` (`/properties/harness_sessions`) says whether an interface lists,
-with the chats of a workspace, the harness sessions of that workspace (Section 8.11 of [CORE]).
+with the chats of a workspace, the harness sessions of that workspace (Section 8.11 of [CONCEPTS]).
 
 **5.14.2** Any value of `harness_sessions` other than `true` MUST be read as `false`.
 
@@ -402,8 +402,8 @@ link resolved.
 **6.1.4** The web interface MUST write an empty workspace entry for a workspace a user opens by its
 path, and every workspace with an entry MUST be offered by the web interface (Section 3 of [WEB]).
 
-**6.1.5** `workspaces.<path>.flow` MUST name, as Section 7.3 of [CLI] names a flow, the flow last
-set up in that workspace.
+**6.1.5** `workspaces.<path>.flow` MUST name, as Section 3.3 of [HMZ-EXEC] names a flow, the flow
+last set up in that workspace.
 
 **6.1.6** The terminal interface MUST open on a new chat whatever `flow` says (Section 3 of [TUI]);
 an absent `flow` MUST mean that no flow has been set up in that workspace.
@@ -415,10 +415,10 @@ entry.
 
 **6.1.9** `workspaces.<path>.chat.agent` MUST be an agent spec naming the chat agent of that
 workspace: the agent of the last chat started or changed there through an interface (Section 8.3.8
-of [CORE]); a value that cannot be read as an agent spec MUST be read as absent.
+of [CONCEPTS]); a value that cannot be read as an agent spec MUST be read as absent.
 
 **6.1.10** Starting a chat through an interface, and changing a chat's agent (Section 8.9.5 of
-[CORE]), MUST write `chat.agent` alone, and MUST NOT change `flow` or any flow entry.
+[CONCEPTS]), MUST write `chat.agent` alone, and MUST NOT change `flow` or any flow entry.
 
 ### 6.2. Flow entries
 
@@ -477,7 +477,7 @@ MUST remove that key.
 epic they start.
 
 **6.4.2** `hmz exec` and the software development kit MUST NOT read `workspaces`; `hmz chat` MUST
-read only `chat.agent` of it, and only where it is given no agent ([CLI]).
+read only `chat.agent` of it, and only where it is given no agent (Section 3.2.2 of [HMZ-CHAT]).
 
 **6.4.3** The terminal interface MUST use a flow entry to start the flow without asking only where
 its agent roles equal the flow's declared agent roles, every required env role has an env spec, its
@@ -488,7 +488,7 @@ params validate, and a budget is present.
 ### 7.1. Entries
 
 **7.1.1** `nous` (`/properties/nous`) maps the name of a nous, a concrete nous or the name of a
-virtual nous (Section 4.11.4 of [CORE]), to a table (`/$defs/nousEntry`) saying how a turn at it
+virtual nous (Section 4.11.4 of [CONCEPTS]), to a table (`/$defs/nousEntry`) saying how a turn at it
 is retried, what a virtual one is, and where a turn goes once its retries are spent.
 
 **7.1.2** A virtual nous's name MUST NOT name a harness.
@@ -510,10 +510,10 @@ it has failed, or a table of `start`, the id of the node a walk begins at, and `
 node's id to its node.
 
 **7.1.9** A node (`/$defs/node`) is either a use node, holding `use`, a nous, or a balance node,
-holding `balance`, a strategy (Section 4.11.4.7 of [CORE]), `among`, from each nous it picks out of
+holding `balance`, a strategy (Section 4.11.4.7 of [CONCEPTS]), `among`, from each nous it picks out of
 to its weight, and `spread`.
 
-**7.1.10** A node's edges MUST be `on`, from a fault class (Section 4.2.12 of [CORE]) or `*` to the
+**7.1.10** A node's edges MUST be `on`, from a fault class (Section 4.2.12 of [CONCEPTS]) or `*` to the
 id of a node, and `next`, which MUST mean the same as `on` with `*` alone.
 
 **7.1.11** A writer MUST write a graph that is a list of use nodes each with only a `*` edge to the
@@ -522,7 +522,7 @@ next as that list, and as one nous where it holds one node.
 ### 7.2. Reading and writing
 
 **7.2.1** An entry whose name does not name a nous of an existing harness or a virtual nous, whose
-graph or `then` is not a nous graph Section 4.11.4.9 of [CORE] allows, that is concrete with a
+graph or `then` is not a nous graph Section 4.11.4.9 of [CONCEPTS] allows, that is concrete with a
 `graph` or virtual without one, or that is concrete with `tries` of 0 and no `then`, MUST be
 ignored when read.
 
@@ -550,7 +550,7 @@ starts it, or to a table of `command`, `hosts` and `state` (`/$defs/cli`).
 false.
 
 **8.4** `state` lists the paths the harness MAY write beyond what a flow's permission gives
-(Section 4.14.1.8 of [CORE]).
+(Section 4.14.1.8 of [CONCEPTS]).
 
 **8.5** An entry that is not valid under `/$defs/cli` MUST be ignored when read.
 
@@ -588,7 +588,7 @@ MUST mean docker's default daemon here, the swarm this machine manages and this 
 containers, where no runtime of that backend is written as `local`.
 
 **9.2.4** `harness` names where the harness of an agent whose env is on the runtime runs (Section 6
-of [CORE]); it MUST NOT name the runtime itself as a runtime reference.
+of [CONCEPTS]); it MUST NOT name the runtime itself as a runtime reference.
 
 **9.2.5** `made` says whether the runtime was typed in or, for an ssh runtime alone, imported from
 the ssh configuration.
@@ -625,16 +625,16 @@ MUST NOT be used; `via` says how a command reaches the job, and `max_wait` is a 
 ## 10. Backups
 
 **10.1** `backup.targets` (`/properties/backup/properties/targets`) lists the git repositories
-epics are backed up to (Section 11 of [CORE]).
+epics are backed up to (Section 11 of [CONCEPTS]).
 
 **10.2** A target's `url` MUST be a URL git can push to with this machine's own credentials.
 
-**10.3** A target's `branch` defaults as Section 11.3.1.4 of [CORE] states.
+**10.3** A target's `branch` defaults as Section 11.3.1.4 of [CONCEPTS] states.
 
 **10.4** A target's `policies` say when an epic is backed up without being asked; the empty list
 means backing up on request alone.
 
-**10.5** A target's `every` is the interval of Section 11.3.1.5 of [CORE] as a number of minutes.
+**10.5** A target's `every` is the interval of Section 11.3.1.5 of [CONCEPTS] as a number of minutes.
 
 **10.6** `backup.defaults` lists the names of the targets an epic is backed up to when it is
 started without naming any.
@@ -658,7 +658,7 @@ agent spec or a concrete nous, in `workspaces.<path>.flows.<flow>.agents`,
 `workspaces.<path>.chat.agent`, `ai_chan` and `nous`.
 
 **11.3** A reference to an account that does not exist MUST be refused when an epic is started with
-it (Section 7.7.7 of [CLI]), and MUST NOT make the settings file unreadable.
+it (Section 3.7.7 of [HMZ-EXEC]), and MUST NOT make the settings file unreadable.
 
 ## 12. Writers
 
@@ -667,7 +667,7 @@ a key the table does not name hmz MUST NOT write:
 
 | Key path | Written when |
 | --- | --- |
-| `enable_sentry` | the user answers whether hmz sends error reports (Section 12 of [CORE]), on the settings of the terminal interface, of the page or of `hmz settings` ([CLI]) |
+| `enable_sentry` | the user answers whether hmz sends error reports (Section 12 of [CONCEPTS]), on the settings of the terminal interface, of the page or of `hmz settings` ([HMZ-SETTINGS]) |
 | `details` | the user sets it on the settings of the terminal interface, of the page or of `hmz settings` |
 | `ai_chan` | an Ai-chan conversation is made (Section 5.3.2) |
 | `every_epic` | the user switches the list of epics of the terminal interface between this workspace and this machine |
@@ -749,10 +749,15 @@ document on which the security of a user's machine and work depends.
 - **[JSON-SCHEMA]** Wright, A., Andrews, H., Hutton, B., and G. Dennis, "JSON Schema: A Media Type
   for Describing JSON Documents", draft-bhutton-json-schema-01, June 2022,
   <https://json-schema.org/draft/2020-12>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
-- **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](../cli.md).
-- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](../tui.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](../web.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
+- **[HMZ-CHAT]** "The Humanize Protocol: the command `hmz chat`",
+  [`../cli/hmz-chat.1.md`](../cli/hmz-chat.1.md).
+- **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`",
+  [`../cli/hmz-exec.1.md`](../cli/hmz-exec.1.md).
+- **[HMZ-SETTINGS]** "The Humanize Protocol: the command `hmz settings`",
+  [`../cli/hmz-settings.1.md`](../cli/hmz-settings.1.md).
+- **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui/tui.md`](../tui/tui.md).
+- **[WEB]** "The Humanize Protocol: Web Interface", [`web/web.md`](../web/web.md).
 - **[FILES]** "The Humanize Protocol: Files", [`files.md`](files.md).
 - **[ENVIRONMENT]** "The Humanize Protocol: Environment", [`environment.md`](environment.md).
 - **[NETWORK]** "The Humanize Protocol: Network", [`network.md`](network.md).

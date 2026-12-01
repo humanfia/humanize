@@ -67,7 +67,7 @@ let shown = ''
 let over = 0
 /**
  * How many of those steps lead back to the dialog this one was opened from, which closing it
- * goes back to (Section 3.6.6.26 of protocol/web.md): 0 where it was opened over a view, and
+ * goes back to (Section 3.6.6.26 of protocol/web/web.md): 0 where it was opened over a view, and
  * for a page of the same dialog as the one before it, which closes as that one does.
  */
 let up = 0
@@ -263,19 +263,21 @@ async function routing(mine) {
 /** An epic read back in by its path: an address under `epics` no epic is named. */
 const IMPORT = () => import('./views/import.js')
 
-/** A new chat, `new/chat`, beside a new epic of a flow, `new` (Section 3.8.17 of protocol/web.md). */
+/** A new chat, `new/chat`, beside a new epic of a flow, `new` (Section 3.8.17 of protocol/web/web.md). */
 const CHAT = () => import('./views/newchat.js')
 
-/** What draws the view an address names. */
+/** What draws the view an address names: one that names no view opens a new chat (Section 3.4.2.1.1 of protocol/web/web.md). */
 function loader(parts) {
   if (parts[0] === 'epics' && parts[1] === 'import' && parts.length === 2) return IMPORT
   if (parts[0] === 'new' && parts[1] === 'chat') return CHAT
-  return VIEWS[parts[0]] || VIEWS.new
+  return VIEWS[parts[0]] || CHAT
 }
 
 async function view(mine, parts, query, key) {
   const load = loader(parts)
-  const named = VIEWS[parts[0]] ? parts : ['new']
+  const known = Boolean(VIEWS[parts[0]])
+  const named = known ? parts : ['new', 'chat']
+  if (!known) query = new URLSearchParams()
   // A view that can move within itself -- a run's graph to one of its sessions -- does.
   if (mounted && mounted.load === load && mounted.moved && mounted.moved({ parts: named, query })) {
     shown = key

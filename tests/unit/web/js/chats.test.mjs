@@ -228,7 +228,7 @@ test('an epic is followed as `runs.get` answers it', async () => {
 })
 
 test('an epic stopping is marked so, after a question it asks: asking unseen, waiting once seen', () => {
-  // Section 3.5.8 of web.md: the first of asking, waiting, stopping, running that holds.
+  // Section 3.5.8 of web/web.md: the first of asking, waiting, stopping, running that holds.
   assert.equal(markOf('stopping', { epic: 'stops' }), 'stopping')
   assert.equal(markOf('stopping', { epic: 'stops', asked: ['1:1'] }), 'asking')
   lookedAt('stops', ['1:1'])

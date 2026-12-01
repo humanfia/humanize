@@ -235,7 +235,7 @@ def test_a_model_or_effort_typed_as_a_chat_s_first_line_is_called(
     assert not [
         one.stdin for one in claude.calls() if one.stdin
     ]  # nothing was said to it
-    # A `/` line naming no entry is still text before the first turn (`core.md` 8.9.13).
+    # A `/` line naming no entry is still text before the first turn (`concepts.md` 8.9.13).
     unknown = resolve(
         "/compact",
         catalog=session.natives(),

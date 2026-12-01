@@ -1,7 +1,7 @@
 """A daemon whose hosts are held in this process: a private daemon, or a test's own.
 
 A program that runs an epic on driver objects -- which only that program holds -- runs it
-through a daemon of its own in its own process (Section 4.19 of python.md), reached over a
+through a daemon of its own in its own process (Section 16 of protocol/sdk/sdk.md), reached over a
 socket pair; a test stands this machine's daemon in with one listening on the test's own
 socket. Either is this machine's daemon in every other way: every session is a JSON-RPC
 session as any other, every method is served as :class:`hmz.daemon.routing.Router` serves it,
@@ -50,7 +50,7 @@ class _Held(Hosts):
         """Waits for the thread of every host let go of, so that none outlives its daemon.
 
         One that did would still read where Humanize keeps this machine's files, which is
-        the program's own again once a private daemon has gone (Section 4.19 of python.md).
+        the program's own again once a private daemon has gone (Section 16 of protocol/sdk/sdk.md).
         """
         threads, self._threads = self._threads, []
         for one in threads:

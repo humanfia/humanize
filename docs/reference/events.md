@@ -60,14 +60,14 @@ The keys of `spent` are `input`, `output`, `cache_read`, `cache_write` and `reas
 
 ## Messages of an attached epic
 
-`epic.attach` opens an epic subscription. Each message arrives as an `epic.event` notification, or as one item of `for message in link` in Python. See [Daemon and wire](/reference/daemon) for the methods and [SDK](/reference/sdk) for the link. Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
+An interface attached to an epic's host is told these messages. `hmz epic attach --json`, `hmz epic claim --json` and `hmz epic start --follow --json` print them one a line: see the [CLI reference](/reference/cli#hmz-epic). Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
 
 ### Order
 
-Besides `workspace`, `slot` and `scratch`, `epic.attach` takes `replay` (default `true`), `since` (`{epoch, seq}` or `null`) and `figures` (default `false`). The host sends these messages in order with nothing between them:
+The host sends these messages in order with nothing between them:
 
 1. `welcome`.
-2. Every kept history record, oldest first. With `replay` set to `false`, none. With `since`, only records after that `seq` if `epoch` still matches the host and all records are still kept; otherwise, all of them.
+2. Every kept history record, oldest first. With `--no-replay`, none.
 3. One snapshot of each kind, in order: `clients`, `claims`, `away`, `run`, `sessions`, `calls`, `waiting`, `pending`, `usage`, `board`, `envs`.
 4. `live`.
 
@@ -77,7 +77,7 @@ After `live`, each history record and changed snapshot arrives as it happens. `g
 | --- | --- |
 | `welcome` | `client`, `name`, `kind`, `workspace`, `slot`, `pid` (the host's process), `protocol`, `epoch` (a text naming this life of the host). |
 | `live` | `seq`, that of the last history record, and `elided`, the number of records dropped from the front. |
-| `figures` | Only with `figures` set to `true`: after `live`, then at most once a second while it changes. `run`, `elapsed`, `lasting`, `ended`, `agents`, `sessions`, `handovers`, `latest`, `spending`, `reckoning`, `tally`. |
+| `figures` | Only to the app's page, which asks for them: after `live`, then at most once a second while it changes. `run`, `elapsed`, `lasting`, `ended`, `agents`, `sessions`, `handovers`, `latest`, `spending`, `reckoning`, `tally`. |
 | `gone` | `why`: `let go`, `the host was closed`, `too far behind; attach again` or `the host went away`. |
 | `term`, `term_exit` | The output of a terminal (`term`, `data`) and its end (`term`, `status`), sent only to the frontends that view it. They carry no `seq` and are not replayed. |
 
@@ -230,7 +230,7 @@ Read `prefer`, `agents`, `permission`, `env`, `title` and `archived` from the la
 
 ## Notices
 
-The daemon raises a notice when an epic or chat changes state. Read them over the daemon's methods; see [Daemon and wire](/reference/daemon). [Notifications](/user/notifications) describes how each interface displays them.
+The daemon raises a notice when an epic or chat changes state. `hmz notices list` and `hmz notices follow` print them: see the [CLI reference](/reference/cli#hmz-notices). [Notifications](/user/notifications) describes how each interface displays them.
 
 ### Kinds
 
@@ -260,17 +260,9 @@ A chat never raises `stopped` or `listening`. An epic that runs out of budget ra
 | `text` | One line: the question, or the last line of why the run ended. May be `""`. |
 | `at` | Unix seconds when it was raised. |
 
-### Methods
-
-| Method | Takes | Answers |
-| --- | --- | --- |
-| `notices.list` | `after`, an id; default `0`. | `notices`, those kept after it, oldest first, and `last`, the newest id or `0`. |
-| `notices.subscribe` | `after`, an id; absent for from now. | `sub` and `last`. Each notice then arrives as a `notices.event` notification with `sub` and `notice`. |
-| `notices.unsubscribe` | `sub`. | `{}` |
-
 ### Rules
 
-- The daemon keeps the latest 200 notices. Pass the last `id` you saw as `after` to resume from there.
-- A subscription that falls too far behind ends with a `notices.event` whose `gone` says so in place of `notice`. Subscribe again.
+- The daemon keeps the latest 200 notices. Pass the last `id` you saw to `--after` to resume from there.
+- `hmz notices follow` that falls too far behind follows again from the last notice it printed.
 - State from before the daemon started is not noticed, and each question is noticed once.
 - The daemon does not filter by kind. Each interface chooses which kinds to show.

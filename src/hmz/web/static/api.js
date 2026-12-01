@@ -1,5 +1,5 @@
 // How the page asks a daemon anything: one RPC client per daemon (rpc/index.js), Local's and each
-// remote daemon's kept in this browser's IndexedDB (Section 3.13 of protocol/web.md), a wrapper
+// remote daemon's kept in this browser's IndexedDB (Section 3.13 of protocol/web/web.md), a wrapper
 // that turns a refusal into the sentence the daemon gave, and one store for what is read again
 // and again, shared by every view of it. Everything is asked of the daemon the address names --
 // `#/@<name>/…`, Local where it names none -- unless the call names another.
@@ -63,7 +63,7 @@ const FOLDERS = { workspace: 'setup', 'workspace-usage': 'usage', archived: 'arc
  * Where an address written before leads now, or '' for one that is as addresses are: a `daemon`
  * in its query, which once picked a daemon for one dialog alone, names the daemon the whole page
  * goes to; and a page of Settings that was a folder's is that folder's own dialog (Sections
- * 3.4.2.4.1 and 3.11.1.6 of protocol/web.md).
+ * 3.4.2.4.1 and 3.11.1.6 of protocol/web/web.md).
  *
  * @param {string[]} parts The parts of the address's path, after the daemon it names.
  * @param {URLSearchParams} query Its query.
@@ -115,7 +115,7 @@ const stateWatchers = new Set()
 /**
  * The daemons the user has said to install hmz on the machine of, since the page was loaded, each
  * by the routes it had then: a yes is to the machine those reach (Section 3.13.22 of
- * protocol/web.md).
+ * protocol/web/web.md).
  */
 const installs = new Map()
 
@@ -211,7 +211,7 @@ export async function known() {
   return [local(), ...(await daemons.list()).sort((one, other) => one.name.localeCompare(other.name))]
 }
 
-/** A remote daemon's kind, as the page names it (Section 3.13.18 of protocol/web.md). */
+/** A remote daemon's kind, as the page names it (Section 3.13.18 of protocol/web/web.md). */
 export function kindOf(entry) {
   const kind = routeKind(entry.routes[0] || '')
   return CARRIERS[kind] || kind || ''
@@ -221,7 +221,7 @@ export function kindOf(entry) {
 const CARRIERS = { 'stdio:ssh': 'SSH', easytier: 'EasyTier', tcp: 'TCP', ws: 'WebSocket', relay: 'Relay', webrtc: 'WebRTC' }
 
 /**
- * Adds a daemon from a pairing code, claiming it at once (Section 3.13.4 of protocol/web.md), as
+ * Adds a daemon from a pairing code, claiming it at once (Section 3.13.4 of protocol/web/web.md), as
  * the machine the page is served from is called, over `first` before the code's own routes
  * (Section 3.13.6); reached with, and then kept with, `ice`, its STUN and TURN servers (Section
  * 3.13.21).
@@ -398,7 +398,7 @@ export function started() {
   return here
 }
 
-/** Asks `/here`, saying the browser is not let in where it is refused 401 (Section 3.3.3 of protocol/web.md). */
+/** Asks `/here`, saying the browser is not let in where it is refused 401 (Section 3.3.3 of protocol/web/web.md). */
 function admitted() {
   return fetch('/here', { headers: { Accept: 'application/json' } }).then(
     async (answer) => {
@@ -414,7 +414,7 @@ const CHUNK = 1 << 20
 
 /**
  * Downloads an epic as one archive (`runs.bundle` then `files.read`, Section 3.6.7.3 of
- * protocol/web.md), saving it as the daemon names it.
+ * protocol/web/web.md), saving it as the daemon names it.
  *
  * @param {string} name The epic.
  * @param {{on?: string}} [options]
@@ -443,7 +443,7 @@ export async function exported(name, { on = daemon() } = {}) {
 
 /**
  * Imports an exported epic into a daemon, sending it in chunks (`files.create`, `files.write` and
- * `runs.import`, Section 3.6.8.1 of protocol/web.md).
+ * `runs.import`, Section 3.6.8.1 of protocol/web/web.md).
  *
  * @param {File} file
  * @param {{on?: string}} [options]

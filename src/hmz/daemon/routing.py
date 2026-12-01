@@ -61,7 +61,7 @@ serving: Router | None = None
 _RETOUCH = 3600.0
 
 #: How often the daemon asks again which release of hmz is the newest (Section 13.3.2.3 of
-#: core.md).
+#: concepts.md).
 _REFETCH = 24 * 3600.0
 
 
@@ -600,7 +600,7 @@ def _listened() -> list[str]:
 
 
 def _migrates() -> None:
-    """Moves the chats an earlier hmz kept as epics among the chats (Section 8.7.10 of core.md).
+    """Moves the chats an earlier hmz kept as epics among the chats (Section 8.7.10 of concepts.md).
 
     Before anything is served, so that no client reads one as an epic; and never what keeps
     the daemon from coming up.

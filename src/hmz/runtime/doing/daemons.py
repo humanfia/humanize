@@ -646,7 +646,7 @@ _ASKING = 120.0
 #: How long a process is given to stop before it is killed.
 _STOPPING = 3.0
 
-#: What a call on a session that has ended is refused with (Section 4.21.7 of python.md).
+#: What a call on a session that has ended is refused with.
 _WENT = "the daemon went away"
 
 
@@ -805,7 +805,7 @@ class _Session:
 
 
 class Client:
-    """One session of the wire protocol with one daemon (Section 4.21 of python.md).
+    """One session of the wire protocol with one daemon.
 
     What :meth:`Remotes.client` hands out: the one session the `Remotes` holds to that daemon,
     which closing a client leaves open for the others, and closing the `Remotes` closes. One
@@ -1353,7 +1353,7 @@ class _Remote:
 
 
 class Dialing(_Remote):
-    """One route opened for a client of its own, `hmz web`'s `/dial` (Section 4.8 of web.md).
+    """One route opened for a client of its own, `hmz web`'s `/dial` (Section 4.8 of web/web.md).
 
     Opened as a remote daemon's route is -- hmz installed over `stdio:ssh`, EasyTier downloaded
     for `easytier:`, mutual TLS as this machine's device on an untrusted carrier, pinning the
@@ -1522,7 +1522,7 @@ class Remotes:
     def answer(
         self,
         name: str,
-        install: bool,  # noqa: FBT001 -- as Section 4.14 of python.md has it
+        install: bool,  # noqa: FBT001 -- as Section 14 of protocol/sdk/sdk.md has it
     ) -> dict[str, str]:
         """Answers a daemon that is `asking` whether to install `hmz` on its machine.
 

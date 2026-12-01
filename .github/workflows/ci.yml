@@ -116,6 +116,9 @@ jobs:
               - *kernel
               - src/hmz/{cli,daemon,reach,rpc,trust,tui}/**
               - tests/integration/*_tui*.py
+              # The interface's keys and the widgets of its screens are held to keys.yaml and
+              # tree/.
+              - protocol/tui/**
               - tests/integration/doubles_daemon.py
               - tests/integration/doubles_ssh.py
             integration-core:
@@ -124,18 +127,28 @@ jobs:
               - tests/integration/*_core*.py
               - tests/integration/doubles_daemon.py
               # tests/integration/test_core_cli_reference.py holds the reference to what the
-              # script writes from the commands, and test_core_coverage.py every command to its
-              # section of protocol/cli.md.
-              - protocol/cli.md
+              # script writes from the commands, and test_core_cli_pages.py every command to its
+              # page of protocol/cli/.
+              - protocol/cli/**
               - protocol/runtime/settings.schema.json # test_core_settings_schema.py reads it
               # test_core_runtime_coverage.py holds these to the variables and hosts the code
               # names, which it reads in the crate and the desktop app as well as in src/hmz.
               - protocol/runtime/environment.md
               - protocol/runtime/network.md
+              # test_core_stubs.py holds hmz.flows and hmz.sdk to their stubs, less what
+              # each allowlist names.
+              - protocol/sdk/**
+              - tests/integration/stubtest_allowlist_*.txt
               - crates/coganchor/src/**
-              - desktop/src-tauri/src/**
+              # test_core_protocol_desktop.py holds protocol/desktop/ to the app's source and
+              # its Tauri configuration.
+              - protocol/desktop/**
+              - desktop/src-tauri/**
               - scripts/cli_reference.py
               - docs/reference/cli.md
+              # test_core_protocol_texts.py holds the catalog to what the script writes.
+              - protocol/texts/**
+              - scripts/protocol_texts.py
               # tests/integration/test_core_ci_caches.py holds it to what the jobs here restore.
               - .github/workflows/cache.yml
             integration-anchor:
@@ -149,8 +162,9 @@ jobs:
               - *shared
               - src/hmz/**
               - tests/integration/*_web*.py
-              # The policy a page is served with is read out of it.
-              - protocol/web.md
+              # The policy a page is served with is read out of web/web.md, and the page's
+              # addresses and keys are held to routes.yaml and keys.yaml.
+              - protocol/web/**
               - tests/integration/doubles_core.py
               - tests/integration/doubles_daemon.py
               - tests/integration/doubles_ssh.py

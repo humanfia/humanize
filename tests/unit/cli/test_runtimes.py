@@ -225,6 +225,6 @@ def test_the_hosts_of_the_ssh_config_are_listed_and_imported(
 
 
 def test_no_text_of_its_help_is_longer_than_thirty_words() -> None:
-    """Section 3.3.2 of cli.md, which Section 3.3.4 holds a declared command to."""
+    """Section 3.4.2 of [HMZ], which Section 3.4.4 holds a declared command to."""
     for text in tree.commands()["runtimes"].texts():
         assert len(t(text).split()) <= 30, text

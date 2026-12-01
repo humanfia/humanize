@@ -3,13 +3,13 @@
 // waiting on their person, what a chat's Usage chip says, how a chat stands in a line over its
 // box, when its box's button stops its turn, and which pane each button of a chat's bar is of. Nothing here touches the page, so it
 // is read the same by the views and by their tests (Sections 3.6.6.15 to 3.6.6.21 and 3.8.21
-// to 3.8.24 of protocol/web.md).
+// to 3.8.24 of protocol/web/web.md).
 
 import { t } from './i18n.js'
 
 /**
  * What the Add menu of a chat's box offers, in its order: each a prefix the box reads a line by
- * (Section 8.9 of protocol/core.md), under a name that says what it is for.
+ * (Section 8.9 of protocol/concepts.md), under a name that says what it is for.
  */
 export const ADDS = [
   { key: 'files', label: t('Add files'), sigil: '@', glyph: 'file' },
@@ -211,7 +211,7 @@ export function standing(state) {
 /**
  * Whether the button of a chat's box stops rather than sends: while its host says a turn is
  * open, answering or asking mid-turn, and never between turns (Section 3.6.6.21 of
- * protocol/web.md).
+ * protocol/web/web.md).
  *
  * @param {string} [turn] The turn its host says: `running` or `done`.
  */

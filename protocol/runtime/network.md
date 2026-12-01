@@ -9,7 +9,7 @@ grammars of the addresses a user types.
 
 ## Status of This Document
 
-This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CORE] lists.
+This document is one of the documents of the Humanize Protocol, which Section 2.2.4 of [CONCEPTS] lists.
 It is normative. It is cited by the tag [NETWORK].
 
 ## Table of Contents
@@ -73,7 +73,7 @@ The key words "MUST", "MUST NOT" and "MAY" in this document are to be interprete
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 The conventions for numbering and citation, and every term of the shared glossary, are those of
-Section 2 of [CORE].
+Section 2 of [CONCEPTS].
 
 ## 2. Terminology
 
@@ -163,7 +163,7 @@ as present on the strength of the socket file alone.
 ### 3.4. The daemon's listeners
 
 **3.4.1** The daemon MUST open a listener for each listener spec of the setting `listen` (Section
-5.8 of [SETTINGS]) and each `--listen` of `hmz daemon serve` (Section 13 of [CLI]), and no other
+5.8 of [SETTINGS]) and each `--listen` of `hmz daemon serve` ([HMZ-DAEMON]), and no other
 beside its socket and the sockets of Section 3.9.2. With neither, the daemon MUST listen on its
 socket alone.
 
@@ -229,7 +229,7 @@ route MUST stop the one started for it.
 ### 3.6. `hmz web`
 
 **3.6.1** `hmz web` MUST listen on `127.0.0.1` and, where the machine has IPv6, on `::1`, on one
-port, and on no other address (Section 8 of [CLI]).
+port, and on no other address ([HMZ-WEB]).
 
 **3.6.2** The port MUST be `--port`, else the port `<state>/web-port` keeps (Section 4.15 of
 [FILES]), else any port free on both addresses; where the port kept cannot be listened on, any free
@@ -252,7 +252,7 @@ close a WebSocket of `/rpc` or `/dial` for being quiet.
 ### 3.7. `hmz relay serve`
 
 **3.7.1** `hmz relay serve` MUST listen on the host and port `--listen` names, `127.0.0.1:8765`
-where it names none, and MUST accept a WebSocket upgrade on any path (Section 14 of [CLI]).
+where it names none, and MUST accept a WebSocket upgrade on any path ([HMZ-RELAY]).
 
 **3.7.2** The relay MUST serve plain WebSockets without TLS; a user who wants `wss:` MUST put a TLS
 terminator of their own in front of it.
@@ -294,7 +294,7 @@ programs the harness starts reach them as [PROCESSES] states.
 **3.9.4** Where a grant's `network` is false, `coganchor internal fence` MUST listen on
 `127.0.0.1` at a free port as an HTTP proxy that answers `CONNECT <host>:<port>` and absolute
 `http://` requests, MUST connect only to the hosts the harness and its account need for its model
-and its sign-in (Section 4.6.4.5 of [CORE]), the hosts an ACP harness declares and the LiteLLM
+and its sign-in (Section 4.6.4.5 of [CONCEPTS]), the hosts an ACP harness declares and the LiteLLM
 gateway of Section 3.9.6, and MUST pass each connection on through the `HTTPS_PROXY`, `HTTP_PROXY`
 or `ALL_PROXY` of its own environment where one is set and `NO_PROXY` does not exempt the host.
 
@@ -305,7 +305,7 @@ sockets `out-<port>.sock` and `in-<port>.sock` in a directory of mode `0700`.
 
 **3.9.6** The LiteLLM gateway MUST listen on `127.0.0.1` at a free port, one gateway per agent, and
 MUST admit only requests carrying its own key, of the form `sk-<random>`, which no command line
-holds (Section 4.13.2 of [CORE]).
+holds (Section 4.13.2 of [CONCEPTS]).
 
 **3.9.7** For a `kimi` agent, `kimi web` MUST listen on a loopback port: a free port it picks, or,
 where the confinement cuts the network, a port hmz finds free by binding `127.0.0.1:0` and releasing
@@ -318,7 +318,7 @@ destination from the env machine.
 
 ### 3.10. Listeners of `coganchor` processes
 
-**3.10.1** For a `slurm` env whose way in is `tcp` (Section 7.10 of [CORE]), the job MUST run
+**3.10.1** For a `slurm` env whose way in is `tcp` (Section 7.10 of [CONCEPTS]), the job MUST run
 `coganchor anchor --listen 0.0.0.0:0`, listening on every interface of its node at a free port,
 which it MUST say on its standard error; the job MUST be given its token in its environment and on
 no command line, and the listener MUST admit only a client that holds that token.
@@ -363,7 +363,7 @@ conditions of the clause the last column names. A URI template is that of [RFC65
 | O3 | `https://github.com/humanfia/flowverse` and the URL of each added flowverse | 443, or 22 for an ssh URL | git over HTTPS or ssh | the daemon starting; the terminal interface starting; a fetch the user asks for | git's requests for the head at depth 1 | cannot be turned off | 4.4 |
 | O4 | the repository of a flow, `https://github.com/{owner}/{repo}` or the URL its index names | 443, or 22 | git over HTTPS or ssh | installing or updating a flow | git's requests | not installing flows | 4.4.4 |
 | O5 | `https://openllmprices.com/data/prices.json`, or the URL `HUMANIZE_PRICES` names | 443 | HTTPS GET | the first turn of an epic or a chat where the cached list is older than 24 hours | the request alone, `User-Agent: humanize` | `HUMANIZE_PRICES=off` | 4.5 |
-| O6 | `https://o4511914126344192.ingest.us.sentry.io` | 443 | HTTPS POST | a crash report or a halt report | Section 12.4 of [CORE] | `enable_sentry` not true, or `HUMANIZE_SENTRY=off`; off until the user says yes | 4.6 |
+| O6 | `https://o4511914126344192.ingest.us.sentry.io` | 443 | HTTPS POST | a crash report or a halt report | Section 12.4 of [CONCEPTS] | `enable_sentry` not true, or `HUMANIZE_SENTRY=off`; off until the user says yes | 4.6 |
 | O7 | `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier:` listener or route where the binary is not kept | the request alone | `HUMANIZE_EASYTIER` naming a binary | 4.7.1 |
 | O8 | `https://easytier.gd.nkbpal.cn/api/status-page/easytier` and `…/api/status-page/heartbeat/easytier`, or those of the server `HUMANIZE_EASYTIER_NODES` names | 443 | HTTPS GET | an interface asking for the shared EasyTier nodes | the request alone, `User-Agent: humanize` | cannot be turned off; `HUMANIZE_EASYTIER_NODES` moves it | 4.7.2 |
 | O9 | each node URL of the EasyTier entry, and the other end of the network | the node's; any | `tcp`, `udp`, `ws`, `wss`, `quic` or `wg` of EasyTier | an `easytier:` listener or route | EasyTier's protocol, the derived network name, pinned mutual TLS inside | removing the listener or the route | 4.7.3 |
@@ -381,7 +381,7 @@ conditions of the clause the last column names. A URI template is that of [RFC65
 
 ### 4.3. Releases of hmz
 
-**4.3.1** hmz MUST ask the release source for the newest release as Section 13.3 of [CORE] states:
+**4.3.1** hmz MUST ask the release source for the newest release as Section 13.3 of [CONCEPTS] states:
 an HTTP GET with `Accept: application/json` and `User-Agent: humanize`, given up after 10 seconds,
 sending nothing about the user, the machine or any workspace beyond what that request requires.
 
@@ -393,7 +393,7 @@ such request; set to a URL it MUST replace the destination, and set to a path it
 that file and connect to nothing.
 
 **4.3.4** `hmz update` MUST ask the release source whatever the kept release, and MUST then run the
-installer that installed hmz (Section 9 of [CLI]), which connects to its package index as that
+installer that installed hmz ([HMZ-UPDATE]), which connects to its package index as that
 installer does.
 
 ### 4.4. Flowverses and flows
@@ -416,7 +416,7 @@ machine's `git`.
 
 **4.5.1** hmz MUST fetch the price list from `https://openllmprices.com/data/prices.json`, or the
 URL `HUMANIZE_PRICES` names, with `Accept: application/json` and `User-Agent: humanize`, given up
-after 20 seconds, as Section 4.8.2 of [CORE] states.
+after 20 seconds, as Section 4.8.2 of [CONCEPTS] states.
 
 **4.5.2** It MUST fetch once per epic and once per chat, before or beside its first turn, and only
 where the cached list is absent or older than 24 hours.
@@ -428,12 +428,12 @@ fetch; set to a path it MUST make hmz read that file and connect to nothing.
 
 **4.6.1** hmz MUST send error reports to the Sentry project of the hmz maintainers at
 `o4511914126344192.ingest.us.sentry.io` alone, over HTTPS, and only where the effective answer of
-Section 12.3.1 of [CORE] is yes.
+Section 12.3.1 of [CONCEPTS] is yes.
 
 **4.6.2** No setting MUST change the destination; `enable_sentry` (Section 5.1 of [SETTINGS]) and
 `HUMANIZE_SENTRY` MUST only switch reporting on and off.
 
-**4.6.3** A report MUST hold what Section 12.4 of [CORE] lists and nothing that section forbids; the
+**4.6.3** A report MUST hold what Section 12.4 of [CONCEPTS] lists and nothing that section forbids; the
 address it is sent from MUST NOT be attached to it by hmz.
 
 ### 4.7. EasyTier
@@ -521,18 +521,18 @@ where it has none. Nothing MUST be installed on the machine of any other route.
 **4.12.1** hmz MUST reach a backup target only with this machine's `git`, the credentials `git`
 already uses, `GIT_TERMINAL_PROMPT=0`, and, where neither `GIT_SSH_COMMAND` nor `GIT_SSH` is set,
 `ssh -o BatchMode=yes -o ConnectTimeout=20`, each command given up after 120 seconds (Section
-11.3.5.6 of [CORE]).
+11.3.5.6 of [CONCEPTS]).
 
 **4.12.2** A backup MUST fetch the target's branch and push one commit to it, trying once more where
 the push is refused; listing and downloading MUST fetch the target's branch alone.
 
-**4.12.3** A backup carries the epic's files as Section 11.3.5 of [CORE] states, credentials scrubbed
+**4.12.3** A backup carries the epic's files as Section 11.3.5 of [CONCEPTS] states, credentials scrubbed
 as a bundle's are.
 
 ### 4.13. Harnesses, models and LiteLLM
 
-**4.13.1** A harness program (Section 4.3 of [CORE]) MUST contact its own model provider and
-sign-in service itself, from the harness machine (Section 6.5.2 of [CORE]); hmz MUST NOT carry that
+**4.13.1** A harness program (Section 4.3 of [CONCEPTS]) MUST contact its own model provider and
+sign-in service itself, from the harness machine (Section 6.5.2 of [CONCEPTS]); hmz MUST NOT carry that
 traffic, but where the network is cut (Section 3.9.4), and MUST NOT add a destination to it.
 
 **4.13.2** The scan a daemon makes of its installed harnesses as it starts (Section 5.3 of
@@ -541,7 +541,7 @@ provider; `HUMANIZE_SCAN=off` MUST turn the scan off.
 
 **4.13.3** A `litellm` turn MUST be made by the hmz process itself: one streamed chat completion
 over HTTPS to the provider the model names, with the credentials of the process's environment or of
-the account (Section 4.13.1 of [CORE]).
+the account (Section 4.13.1 of [CONCEPTS]).
 
 **4.13.4** A turn under a routed account MUST be sent by the harness to the LiteLLM gateway of
 Section 3.9.6, and the gateway MUST contact the provider; the harness MUST be given the gateway's
@@ -551,7 +551,7 @@ URL and key and none of the account's variables.
 contacts the provider at `DEEPSEEK_BASE_URL`, else DeepSeek's own.
 
 **4.13.6** The commands an agent runs MUST connect from the machine they run on (Section 6.5.2 of
-[CORE]); in a mirrored session the harness's own connections MUST leave from the harness machine
+[CONCEPTS]); in a mirrored session the harness's own connections MUST leave from the harness machine
 but where Section 3.9.8 carries them to the env machine.
 
 ### 4.14. Environments
@@ -559,11 +559,11 @@ but where Section 3.9.8 carries them to the env machine.
 **4.14.1** A `docker` or `swarm` env MUST reach its daemon through the `docker` program with the
 endpoint its runtime names, on its command line, and with `DOCKER_HOST`, `DOCKER_CONTEXT`,
 `DOCKER_TLS`, `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` removed for any endpoint other than the
-default (Section 6.9 of [CORE]).
+default (Section 6.9 of [CONCEPTS]).
 
 **4.14.2** A `swarm` env MUST reach a task's container through the daemon the runtime names for
 that node, else through the manager, else over ssh to the node's address (Section 7.8.10 of
-[CORE]).
+[CONCEPTS]).
 
 **4.14.3** A session on a `tcp://{host}:{port}` target MUST open a TCP connection to that address,
 and one on a `peer://{ticket}@{host}:{port}` target a TCP connection to the `coganchor broker`
@@ -735,7 +735,7 @@ document on which the security of a user's machine and work depends.
 - **Confinement.** A grant whose `network` is false cuts the harness's network but for a proxy on
   loopback that reaches only the hosts its model and sign-in need (Section 3.9.4).
 - **Secrets on the network.** The EasyTier secret never leaves the machine; a node learns a derived
-  name and proof alone (Section 3.5.5 and Section 5.9). An error report holds nothing Section 12.4.2 of [CORE] forbids (Section 4.6.3).
+  name and proof alone (Section 3.5.5 and Section 5.9). An error report holds nothing Section 12.4.2 of [CONCEPTS] forbids (Section 4.6.3).
 - **Downloads.** EasyTier and the desktop application's `uv` are checked against pinned SHA-256
   digests (Section 4.7.1 and Section 4.15.2); the `uv` installer hmz runs on a remote machine is
   fetched over HTTPS at a pinned version and is not checked further (Section 4.11.4).
@@ -765,10 +765,17 @@ document on which the security of a user's machine and work depends.
   August 2018, <https://www.rfc-editor.org/info/rfc8446>.
 - **[RFC8831]** Jesup, R., Loreto, S., and M. Tüxen, "WebRTC Data Channels", RFC 8831, January
   2021, <https://www.rfc-editor.org/info/rfc8831>.
-- **[CORE]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`core.md`](../core.md).
-- **[CLI]** "The Humanize Protocol: Command-Line Interface", [`cli.md`](../cli.md).
-- **[WEB]** "The Humanize Protocol: Web Interface", [`web.md`](../web.md).
-- **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](../desktop.md).
+- **[CONCEPTS]** "The Humanize Protocol: Core Concepts and Functional Behaviour", [`concepts.md`](../concepts.md).
+- **[HMZ-DAEMON]** "The Humanize Protocol: the command `hmz daemon`",
+  [`../cli/hmz-daemon.1.md`](../cli/hmz-daemon.1.md).
+- **[HMZ-RELAY]** "The Humanize Protocol: the command `hmz relay`",
+  [`../cli/hmz-relay.1.md`](../cli/hmz-relay.1.md).
+- **[HMZ-UPDATE]** "The Humanize Protocol: the command `hmz update`",
+  [`../cli/hmz-update.1.md`](../cli/hmz-update.1.md).
+- **[HMZ-WEB]** "The Humanize Protocol: the command `hmz web`",
+  [`../cli/hmz-web.1.md`](../cli/hmz-web.1.md).
+- **[WEB]** "The Humanize Protocol: Web Interface", [`web/web.md`](../web/web.md).
+- **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop/desktop.md`](../desktop/desktop.md).
 - **[SETTINGS]** "The Humanize Protocol: Settings", [`settings.md`](settings.md).
 - **[FILES]** "The Humanize Protocol: Files", [`files.md`](files.md).
 - **[PROCESSES]** "The Humanize Protocol: Processes", [`processes.md`](processes.md).

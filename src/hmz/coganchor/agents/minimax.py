@@ -28,8 +28,8 @@ have asked about fails the turn, there being nobody at a headless run to ask; `f
 nothing is asked; and `off`, where nothing is even reviewed. It has no sandbox of its own that
 holds a turn to a directory, and no way of being started without its writing tools. So a fenced
 agent is run at `full` whatever its fence says, every request granted and the fence holding the
-grant (protocol/core.md Section 4.6.2.2) -- one that writes nothing is held to that from outside,
-which is the one read-only it can honestly be held to -- and an agent nobody fenced is told
+grant (protocol/concepts.md Section 4.6.2.2) -- one that writes nothing is held to that from
+outside, which is the one read-only it can honestly be held to -- and an agent nobody fenced is told
 nothing at all, and runs wherever `mcode exec` by itself would have put it.
 
 Nor can it be told to leave the web alone. Its `web_search` is not run here: the model asks for

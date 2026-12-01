@@ -3,7 +3,7 @@
 Each is a WebSocket that carries bytes and nothing else: every binary message the page sends
 goes to the daemon's end as bytes, and every byte from there goes back to the page in binary
 messages, unchanged and in order; what the bytes are -- mutual TLS where `/dial` opened it,
-frames and JSON-RPC inside -- is the page's and the daemon's (Sections 4.7 and 4.8 of web.md).
+frames and JSON-RPC inside -- is the page's and the daemon's (Sections 4.7 and 4.8 of web/web.md).
 Over `/dial`, until the carrier is open, the page is told how it goes in text messages.
 
 The WebSocket is spoken over the connection the HTTP server accepted, by `websockets`' protocol
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 __all__ = ["Dials", "WebSocket", "dials", "rpc"]
 
-#: The most a reason a WebSocket is closed with may be, in bytes (Section 4.7.4 of web.md).
+#: The most a reason a WebSocket is closed with may be, in bytes (Section 4.7.4 of web/web.md).
 _REASON = 120
 
 #: How much is read from either end at a time.
@@ -46,7 +46,7 @@ _CHUNK = 1 << 16
 _DONE, _POLICY, _FAILED = 1000, 1008, 1011
 
 #: The route kinds `/dial` does not open: `/rpc` covers this machine's daemon, and a browser
-#: opens `webrtc:` itself (Section 4.8.2 of web.md).
+#: opens `webrtc:` itself (Section 4.8.2 of web/web.md).
 _UNDIALED = frozenset({"unix", "local", "webrtc"})
 
 
@@ -90,7 +90,7 @@ class WebSocket:
         for data in handshake.data_to_send():
             handler.connection.sendall(data)
         opened = cls(handler, ServerProtocol(state=State.OPEN, max_size=LONGEST + 4))
-        # A WebSocket may be quiet for as long as it likes (Section 4.3.5 of web.md).
+        # A WebSocket may be quiet for as long as it likes (Section 4.3.5 of web/web.md).
         handler.connection.settimeout(None)
         return opened
 
@@ -179,7 +179,7 @@ class Dials:
             self._open.discard(dialing)
 
     def close(self) -> None:
-        """Closes every one, stopping what was started for each (Section 4.8.6 of web.md)."""
+        """Closes every one, stopping what was started for each (Section 4.8.6 of web/web.md)."""
         with self._lock:
             self._closed = True
             held, self._open = list(self._open), set()
@@ -216,9 +216,9 @@ def _forth(
 ) -> None:
     """Carries every binary message of the page to a daemon's end, until either closes.
 
-    A text message closes both (Sections 4.7.2 and 4.8.5 of web.md), as does a binary one
+    A text message closes both (Sections 4.7.2 and 4.8.5 of web/web.md), as does a binary one
     before the end is open; but `{"install": <boolean>}` before it is open is given to
-    `answer` (Section 4.8.8 of web.md).
+    `answer` (Section 4.8.8 of web/web.md).
     """
     for said in socket_.messages():
         held = pipe()
@@ -242,7 +242,7 @@ def _forth(
 
 
 def rpc(socket_: WebSocket) -> None:
-    """`/rpc`: the WebSocket carried to the socket of this machine's daemon (Section 4.7 of web.md).
+    """`/rpc`: the WebSocket carried to this machine's daemon's socket (Section 4.7 of web/web.md).
 
     The daemon is started where none runs.
     """
@@ -264,7 +264,7 @@ def rpc(socket_: WebSocket) -> None:
 
 
 def dials(socket_: WebSocket, route: str, pinned: str, held: Dials) -> None:
-    """`/dial`: the WebSocket carried to the daemon a route reaches (Section 4.8 of web.md).
+    """`/dial`: the WebSocket carried to the daemon a route reaches (Section 4.8 of web/web.md).
 
     Opened as this machine's device, the page told how opening it goes until it is open.
     """
@@ -308,7 +308,7 @@ def dials(socket_: WebSocket, route: str, pinned: str, held: Dials) -> None:
     try:
         _forth(socket_, lambda: opened[0] if opened else None, dialing.answer)
     finally:
-        # However it ended, what was started for it is stopped (Section 4.8.6 of web.md).
+        # However it ended, what was started for it is stopped (Section 4.8.6 of web/web.md).
         for pipe in opened:
             with contextlib.suppress(OSError):
                 pipe.close()

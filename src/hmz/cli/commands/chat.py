@@ -5,7 +5,7 @@
     hmz chat list
     hmz chat rename "$id" "the tests"
 
-A chat is one conversation with one assistant (Section 8 of core.md), written down by the
+A chat is one conversation with one assistant (Section 8 of concepts.md), written down by the
 daemon under an id and held, while anybody talks to it, by a host of its own. `start` and
 `say` each take one turn of one: the line is said, the host is followed as one more frontend
 until the chat is between turns again, and what the turn answered is printed -- drawn as
@@ -14,7 +14,7 @@ JSON document, or a line a record, for a program. A host one of them started is 
 its turn is done, since nobody is at a prompt to say the next line; the chat is carried on
 by the next `say`.
 
-A signal leaves the chat to its host rather than stopping its turn (Section 15.3 of cli.md).
+A signal leaves the chat to its host rather than stopping its turn (Section 3.3 of [HMZ-CHAT]).
 
 Everything else is one call of `chat.*`, named for it. What the
 daemon takes by workspace and slot -- `stop`, `set`, `move`, `commands` -- takes the chat's
@@ -86,7 +86,7 @@ def _leaving() -> Generator[list[int]]:
 
     Raised from the signal's own frame, which is this thread waiting on the turn or a call:
     there is nothing to unwind but this process's session, which closing lets go of, and the
-    chat goes on without it (Section 15.3.3 of cli.md).
+    chat goes on without it (Section 3.3.3 of [HMZ-CHAT]).
 
     Yields:
       Where the signal that ended it is written, once one has.
@@ -231,7 +231,7 @@ def _answers(call: Call, started: Started, turn: Turn | None) -> int | None:
     how, why = turn.ended or ("", "")
     if turn.failed or how in ("failed", "crashed", "gone"):
         # A turn that failed is said in the conversation and the chat goes on (Section
-        # 8.4.10 of core.md), but it is still the one turn this was asked for.
+        # 8.4.10 of concepts.md), but it is still the one turn this was asked for.
         message = turn.failed or why or t("The turn failed.")
         if call.json:
             error = {"code": 0, "message": message}
@@ -249,7 +249,7 @@ def _ends(call: Call, started: Started, turn: Turn) -> None:
     """Ends a host this command started, once its turn is done.
 
     The chat is between turns and nobody is here to say the next message, so the next
-    message is the empty one that ends it (Section 8.4.8 of core.md) -- waited on, so that
+    message is the empty one that ends it (Section 8.4.8 of concepts.md) -- waited on, so that
     the next command finds the chat at rest rather than on a host that is going. The turn
     is what was asked for, so a chat that folded away meanwhile is no failure.
     """

@@ -14,7 +14,7 @@ the role's type carries::
 
 The flow is then handed an agent that can do exactly that and nothing more: `steer` on an
 agent declared without :class:`SteeringAgentMixin`, or a `/goal` prompt without
-:class:`GoalCommandAgentMixin`, raises :class:`~hmz.flows.errors.CapabilityNotGranted`
+:class:`GoalCommandAgentMixin`, raises :class:`~hmz.flows.CapabilityNotGranted`
 whatever the harness underneath could do. A role typed as one harness's own protocol --
 :class:`ClaudeCodeAgent` and the rest -- asks for that harness and everything it can do.
 
@@ -569,15 +569,15 @@ class Agent(Protocol):
     `env` is where that one turn works -- commands run in its workdir, on its machine -- and
     None is the run's own workspace. A session's turns may each work somewhere else: the
     conversation goes with it, where its harness can carry it there, and
-    :class:`~hmz.flows.errors.UnsupportedOperation` is raised where it cannot. A `budget`
+    :class:`~hmz.flows.UnsupportedOperation` is raised where it cannot. A `budget`
     there limits that one turn, on top of the flow's own. A prompt starting
     `/goal` or `/loop` hands the turn to the harness's own goal or loop command, which the
     role must be declared with :class:`GoalCommandAgentMixin` or
     :class:`LoopCommandAgentMixin` to use. It raises
-    :class:`~hmz.flows.errors.CapabilityNotGranted` for either without its mixin,
-    :class:`~hmz.flows.errors.BudgetExceeded` once a budget is spent,
-    :class:`~hmz.flows.errors.SessionError` for a session of another agent or one that is
-    over, and the :class:`~hmz.flows.errors.HarnessError` a failed turn came to.
+    :class:`~hmz.flows.CapabilityNotGranted` for either without its mixin,
+    :class:`~hmz.flows.BudgetExceeded` once a budget is spent,
+    :class:`~hmz.flows.SessionError` for a session of another agent or one that is
+    over, and the :class:`~hmz.flows.HarnessError` a failed turn came to.
 
     The `on_*` methods hang a hook on one moment of every session of this agent, replacing
     the one hung there before; `None` takes it down. The moments here are the ones every
@@ -722,7 +722,7 @@ class Agent(Protocol):
         """Opens a new session of this agent, which works wherever its turns are taken.
 
         Its CLI is started as its first turn goes, which is where a harness that cannot be
-        started there raises :class:`~hmz.flows.errors.HarnessError`.
+        started there raises :class:`~hmz.flows.HarnessError`.
 
         Returns:
           The session, with no turns taken yet.
@@ -751,7 +751,7 @@ class Outworlder(Agent, Protocol):
         )
 
     While it is `away`, `run` answers at once: `""` for text, the schema's defaults where
-    every field has one, and :class:`~hmz.flows.errors.OutworlderAway` otherwise.
+    every field has one, and :class:`~hmz.flows.OutworlderAway` otherwise.
     """
 
     @classmethod
@@ -1000,7 +1000,7 @@ class GrokBuildAgent(Agent, FakeToolAgentMixin, Protocol):
     Its `_tools` reach it over ACP, the one way grok is given a tool of the flow's, and a turn
     that only `grok -p` can take is refused while any are offered: an `output_schema`, the
     first turn of a fork, web search off, and a permission whose fence writes nothing each
-    raise :class:`~hmz.flows.errors.HarnessUnrecoverable` there.
+    raise :class:`~hmz.flows.HarnessUnrecoverable` there.
     """
 
 

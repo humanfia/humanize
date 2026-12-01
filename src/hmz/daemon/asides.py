@@ -468,7 +468,7 @@ def _named(epic: str) -> Any:
 
     if epic and "/" not in epic and not epic.startswith("."):
         # Not a chat an earlier hmz kept as an epic, which is neither until it is moved
-        # (Section 8.7.10 of core.md).
+        # (Section 8.7.10 of concepts.md).
         kept = (one for one in every() if one.name == epic and not chatted(one))
         for at in (*kept, *chats()):
             if at.name == epic and (ran := read(at)) is not None:

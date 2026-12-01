@@ -556,7 +556,7 @@ _ANSWERS = ("approved", "rejected")
 #: Bash asks, every time.
 #:
 #: A fenced agent runs at `auto`, whatever its fence writes, because what it may do is the
-#: fence's to hold and not a mode's (protocol/core.md Section 4.6.2.2): nothing is put to
+#: fence's to hold and not a mode's (protocol/concepts.md Section 4.6.2.2): nothing is put to
 #: approval, and a write the agent is not granted is either a tool it was never handed --
 #: :data:`_WRITING_TOOLS` -- or a `Bash` command the fence refuses as it runs. Plan mode is
 #: off for the same reason. It would refuse `Write` and `Edit` well enough, but it holds the
@@ -595,7 +595,7 @@ _NEVER_ASK = "auto"
 _ASK_WHEN_NEEDED = "yolo"
 
 #: The tools a Kimi agent changes a file with, by the names 0.42.0 registers them under, and
-#: so the ones withheld from an agent whose fence writes nothing (protocol/core.md Section
+#: so the ones withheld from an agent whose fence writes nothing (protocol/concepts.md Section
 #: 4.6.2.3). `Write` writes a file whole and `Edit` replaces a string in one; they are the two
 #: plan mode vetoes as file writes, beside `TaskStop` and the two cron tools, which change no
 #: file and so stay. `Bash` stays too: the fence refuses whatever it would write, and an agent
@@ -1199,7 +1199,7 @@ class KimiCodeCLISession(SessionBase):
         nearly everything.
 
         Answered yes for a fenced agent, because nobody is at a prompt and a mode is not what
-        holds its grant (protocol/core.md Section 4.6.2.2): the fence is, and a write it does
+        holds its grant (protocol/concepts.md Section 4.6.2.2): the fence is, and a write it does
         not grant is refused there whatever was approved here. A harness that cannot withhold
         what it asks about runs with every request granted. Answered no for an agent nobody
         fenced (Section 4.9.3.1): it was told nothing, so nothing said what it may do, and
@@ -1537,7 +1537,7 @@ class KimiCodeCLISession(SessionBase):
           What the config says, and where it says nothing, whether anybody is listening for
           what `yolo` raises and `auto` does not: a hook hung on `PERMISSION_REQUEST`, for the
           approvals, or something to put a question to, for the `AskUserQuestion` that `auto`
-          denies outright (protocol/core.md Section 4.6.2.4).
+          denies outright (protocol/concepts.md Section 4.6.2.4).
         """
         said: bool | None = getattr(self._agent.config, "asks", None)
         if said is not None:
@@ -1904,7 +1904,7 @@ def _unheld(profile: Mapping[str, Any], said: object, argv: list[str]) -> None:
     (2.7.3's `readAgentState`), and a refusal is the route's own: a build that has no such
     mode refuses the key by name. Either is said here, before the prompt goes in, rather than
     as a failed turn tried again or one stalled on an approval nobody answers
-    (protocol/core.md Section 4.6.2.4). A build whose route says nothing of the mode is taken
+    (protocol/concepts.md Section 4.6.2.4). A build whose route says nothing of the mode is taken
     at its word.
 
     Args:

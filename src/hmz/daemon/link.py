@@ -3,7 +3,7 @@
 A frontend -- an interface or a program -- reaches the runs of a workspace through this
 machine's daemon: a JSON-RPC session over its socket, saying `session.hello` and
 then `epic.attach`, whose `epic.event` notifications are the messages and whose calls to the
-epic are the requests (Section 4.18 of python.md). What is said to a chat is said by `chat.*`
+epic are the requests. What is said to a chat is said by `chat.*`
 of the workspace and slot attached to, rather than to the epic. A
 frontend still holding runs in its own process (:func:`linked`) is handed the same
 :class:`Link`, so that it is written once.
@@ -516,8 +516,8 @@ def reached(
 ) -> Link:
     """A frontend of runs a host is holding, reached through this machine's daemon.
 
-    Opens a session, says `session.hello`, and calls `epic.attach` (Section 4.17.3 of
-    python.md): the daemon starts the workspace's host where none is.
+    Opens a session, says `session.hello`, and calls `epic.attach`: the daemon starts the
+    workspace's host where none is.
 
     Args:
       at: The daemon's directory.

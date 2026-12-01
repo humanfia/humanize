@@ -1,4 +1,4 @@
-// The remote daemons the page keeps (Section 3.13 of protocol/web.md), in the browser's IndexedDB:
+// The remote daemons the page keeps (Section 3.13 of protocol/web/web.md), in the browser's IndexedDB:
 // each its name, the daemon id it pins, its routes in order and the STUN and TURN servers its
 // `webrtc:` routes are opened with, beside the browser's DTLS certificate.
 // And pairing codes (Section 4.5), read and claimed to add a daemon.
@@ -8,14 +8,14 @@ import { fromBase64 } from './pipe.js'
 import { reach } from './client.js'
 import { routeKind } from './routes.js'
 
-/** A daemon's name (Section 3.13.3 of protocol/web.md). */
+/** A daemon's name (Section 3.13.3 of protocol/web/web.md). */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
 /** A daemon id: an SPKI fingerprint, 52 characters of base32. */
 const ID = /^[a-z2-7]{52}$/
 
 /**
- * Refuses a remote daemon's name that is not one (Section 3.13.2 and 3.13.3 of protocol/web.md).
+ * Refuses a remote daemon's name that is not one (Section 3.13.2 and 3.13.3 of protocol/web/web.md).
  *
  * @param {string} name
  */
@@ -53,7 +53,7 @@ function entered({ ice, ...rest }) {
   return ice?.length ? { ...rest, ice: ice.map((one) => ({ ...one })) } : rest
 }
 
-/** Local's one route, by where the page is shown (Section 4.9.1 and 4.9.2 of protocol/web.md). */
+/** Local's one route, by where the page is shown (Section 4.9.1 and 4.9.2 of protocol/web/web.md). */
 const LOCAL = /** @type {const} */ ({ web: 'unix:', macos: 'stdio:local', windows: 'stdio:wsl' })
 
 /**
@@ -70,7 +70,7 @@ function shown() {
 /**
  * Local, the daemon of the machine the page is served from or shown on, as the page keeps it:
  * reached over `unix:` through `/rpc` in `hmz web`, and over `stdio:local` on macOS or
- * `stdio:wsl` on Windows in the desktop application (Section 3.5 of protocol/desktop.md), its id
+ * `stdio:wsl` on Windows in the desktop application (Section 3.5 of protocol/desktop/desktop.md), its id
  * pinned once first reached.
  *
  * @param {keyof typeof LOCAL} [where] Where the page is shown; found out where not given.
@@ -109,7 +109,7 @@ export function registry(indexedDB = globalThis.indexedDB) {
         }
         // Version 1 kept one list of STUN and TURN servers for every daemon, under `ice` among the
         // keys: each daemon with a `webrtc:` route keeps it as its own from here on (Section
-        // 3.13.1 of protocol/web.md), and the one list is gone.
+        // 3.13.1 of protocol/web/web.md), and the one list is gone.
         const keys = asked.transaction.objectStore('keys')
         const daemons = asked.transaction.objectStore('daemons')
         const read = keys.get('ice')
@@ -269,7 +269,7 @@ export function parsePairing(code) {
  * code's routes pinning the code's id, claims the code as `device`, and keeps the daemon as
  * `name` only once the claim succeeds. Where `first` is given -- an address typed, or an EasyTier
  * daemon's `easytier:` route as this machine names it -- it is tried first, in place of the code's
- * routes of its kind (Section 3.13.4 and 3.13.6 of protocol/web.md).
+ * routes of its kind (Section 3.13.4 and 3.13.6 of protocol/web/web.md).
  * It is reached with `ice`, the STUN and TURN servers it is then kept with (Section 3.13.21).
  *
  * @param {ReturnType<typeof registry>} store
