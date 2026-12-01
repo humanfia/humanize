@@ -247,6 +247,10 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"unit-') || contains(needs.changes.outputs.changes, '"integration-') || contains(needs.changes.outputs.changes, '"js"')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      # A test's child that dies on a signal writes every thread's stack to its stderr, which
+      # the failing assertion shows.
+      PYTHONFAULTHANDLER: "1"
     strategy:
       fail-fast: false
       matrix:

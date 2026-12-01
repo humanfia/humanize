@@ -52,6 +52,15 @@ def _asking(capsys: pytest.CaptureFixture[str], *where: str) -> list[str]:
     return [one["question"] for one in said.get("pending") or ()]
 
 
+def _gone(client: Client, at: str, slot: str) -> bool:
+    """Whether the daemon holds no host in `at` for `slot` any more."""
+    try:
+        client.hosts.status(at, slot)
+    except Refused as why:
+        return "no runs are held" in str(why)
+    return False
+
+
 def test_an_epic_is_started_answered_and_runs_to_its_end(
     workspace: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -287,7 +296,8 @@ def test_the_same_is_asked_through_the_sdk(workspace: Path) -> None:
             assert client.hosts.status(at, epic.slot)["attached"] == 1
             assert client.hosts.detach(at, epic.slot) == 1
             assert [one["type"] for one in epic][-1] == "gone"
-        client.hosts.stop(at, started.slot)
+        # Its epic ended and nothing attached, the host exits by itself.
+        assert until(lambda: _gone(client, at, started.slot))
         with pytest.raises(Refused, match="no runs are held"):
             client.hosts.status(at, "exec:00")
     assert json.loads((workspace / "result.json").read_text()) == {
