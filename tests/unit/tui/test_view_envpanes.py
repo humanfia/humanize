@@ -236,6 +236,14 @@ async def _onto(pilot: Pilot[None], pane: FilesPane | ChangesPane, row: str) -> 
     await pilot.pause()
 
 
+def _sized(host: Host) -> tuple[int, int] | None:
+    """The size the host was last told a terminal is, opened or resized."""
+    told = [
+        said for do, said in host.calls if do in ("env.term.open", "env.term.resize")
+    ]
+    return (told[-1]["cols"], told[-1]["rows"]) if told else None
+
+
 def _said(pane: Static | Any, held: str) -> str:
     return str(pane.query_one(held, Static).render())
 
@@ -395,9 +403,14 @@ async def test_the_terminal_takes_every_key_until_tilde_dot_gives_them_back(
         tty = pane.tty
         assert tty is not None
         await _until(pilot, lambda: tty.term == "t1", "it to open")
-        (opened,) = host.called("env.term.open")
-        assert opened["cols"] == tty.size.width
-        assert opened["rows"] == tty.size.height
+        assert len(host.called("env.term.open")) == 1
+        # The foot wraps as its keys change, so the terminal may be drawn a row shorter
+        # or taller than it was opened at; then it is told the size it is drawn at.
+        await _until(
+            pilot,
+            lambda: _sized(host) == (tty.size.width, tty.size.height),
+            "the size it is drawn at",
+        )
         assert "~. Leave terminal" in _said(pane, "#pane-foot")
 
         # Letters that are keys of the pane, and esc, are the terminal's while it has them.
