@@ -165,15 +165,23 @@ async def test_it_lists_the_newest_of_everything_and_narrows_as_it_is_typed(
         )
         assert hints.endswith("esc Close")
 
-        await pilot.press(*"parser")
+        # Typed faster than it settles: a pressed key each would let a slow runner take
+        # longer than that between two letters, and ask for what was typed so far.
+        field = page.query_one(Input)
+        for letter in "parser":
+            field.insert_text_at_cursor(letter)
+
+        def typed() -> list[str | None]:
+            return [
+                said.get("q") for method, said in daemon.asked if method == "chat.list"
+            ]
+
+        # "par" finds the same two, so it is what was asked for that is waited on.
+        await _until(pilot, lambda: "parser" in typed())
         await _until(pilot, lambda: _found(page) == ["r:c-parser", "r:e-parser"])
         assert str(page.query_one("#search-heading", Static).render()) == "RESULTS"
         # Asked once what was typed had settled, not a letter at a time.
-        typed = [
-            said.get("q") for method, said in daemon.asked if method == "chat.list"
-        ]
-        assert typed[-1] == "parser"
-        assert "pars" not in typed
+        assert typed() == [None, "parser"]
 
 
 async def test_the_tabs_and_the_filters_choose_what_is_asked_for(
