@@ -72,7 +72,7 @@ Type `/flow` and press <kbd>enter</kbd>. The menu opens on **Installed**, groupi
 ### Install a flow
 
 1. Press <kbd>tab</kbd>, then press <kbd>enter</kbd> on **Browse Flowverses** to list flowverses.
-2. Press <kbd>enter</kbd> on a flowverse, then on a flow. Releases appear newest first with their tag, commit, and licence.
+2. Press <kbd>enter</kbd> on a flowverse, then on a flow. Releases appear newest first with their licence and the flows each needs.
 3. Press <kbd>enter</kbd> on a release to install it and its dependencies immediately.
 
 ![The terminal: /flow, Browse Flowverses, the official flowverse, rlar's releases, installed](/shots/user-flows-terminal.svg)
@@ -101,7 +101,7 @@ Use **Copy here** to customize an installed flow without losing your changes on 
 
 Open **Browse Flowverses** to manage flowverses. **Add flowverse** prompts for `URL` and `Name`. **Fetch** reloads the index for the selected flowverse. **Remove** prompts `Remove <name> and every flow installed out of it?` and deletes the flowverse along with any flows installed from it.
 
-All flow and flowverse actions take effect immediately. **Save** only saves the role configuration for the flow you are setting up to run.
+All flow and flowverse actions take effect immediately. **Save** only saves the role configuration for the flow you are setting up to run. **Save setup**, on a flow's roles, saves that configuration for the folder without choosing the flow or starting an epic, as `hmz flows setup` does.
 
 ### The Flows page
 

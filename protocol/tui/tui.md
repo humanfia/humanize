@@ -1161,6 +1161,13 @@ and removing immediately, held for no save.
 list what is under way, refusing another until it is done, and saying the result under the list and,
 once the menu closes, in the transcript.
 
+**16.1.4** The flows `/flow` lists, what is installed and the updates listed, the flowverses and
+what each index lists MUST be what this machine's daemon answers to `flows.list` (for the workspace
+the interface runs in), `flowverses.list` and `flowverses.get`; installing, updating and switching,
+uninstalling, fetching, adding, removing and **Copy here** MUST be its `flowverses.install`,
+`flowverses.uninstall`, `flowverses.fetch`, `flowverses.add`, `flowverses.remove` and `flows.fork`
+(Section 14 of [METHODS]), and what it refuses MUST be said under the list in its words.
+
 ### 16.2. Installed
 
 **16.2.1** The Installed page MUST list every flow that can run here: the flows installed from each
@@ -1226,6 +1233,11 @@ a required environment role unset, naming those roles.
 **16.4.6** **Save** MUST be refused for a flow that has no budget.
 
 **16.4.7** A saved setup MUST take effect from the next epic.
+
+**16.4.8** The roles page MUST offer **Save setup**, refused as **Save** is (Sections 16.4.5 and
+16.4.6), which MUST write what the workspace the interface runs in runs the flow with, as held on
+the page, by `flows.setup` (Section 14.4 of [METHODS]), and MUST NOT choose the flow, start an
+epic, or close the menu.
 
 ### 16.5. Agent sheet
 
@@ -2790,3 +2802,4 @@ in this document that bear on security.
 - **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).
 - **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).
 - **[RPC]** "The Humanize Protocol: Daemon RPC", [`../daemon/rpc.md`](../daemon/rpc.md).
+- **[METHODS]** "The Humanize Protocol: Daemon Methods", [`../daemon/methods.md`](../daemon/methods.md).

@@ -28,7 +28,7 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import flows, humanfia
-from hmz.tui.pick import bad, declared_of, iffy, why_not
+from hmz.tui.pick import LOCAL_DAEMON, bad, declared_of, iffy, why_not
 from hmz.tui.shell import Hints, View
 from hmz.words import t
 
@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App, ComposeResult
 
-    from hmz.runtime.flowing import Flowverse, Installed, Offer, Release
+    from hmz.tui.flows import Flowverse, Installed, Offer, Release
 
 __all__ = ["VIEWS", "FlowsPage"]
 
@@ -94,10 +94,16 @@ def _shade(style: str, said: str, *, here: bool) -> str:
 
 
 def _fetched(one: Flowverse) -> str:
-    """When a flowverse's index was last fetched, to the minute, or "" for one never fetched."""
+    """When a flowverse's index on this machine was last fetched, to the minute, or "".
+
+    Read off the clone's own git files, which no call of the daemon answers: said of this
+    machine's flowverses alone, and "" for one never fetched.
+    """
+    from hmz.runtime.flowing.verses import INDEX, where
+
     for stamped in ("FETCH_HEAD", "HEAD"):
         try:
-            moment = (one.at / ".git" / stamped).stat().st_mtime
+            moment = (where(one.name) / INDEX / ".git" / stamped).stat().st_mtime
         except OSError:
             continue
         return datetime.datetime.fromtimestamp(moment).strftime("%Y-%m-%d %H:%M")  # noqa: DTZ006 -- said in the terminal's own time
@@ -133,15 +139,17 @@ class FlowsPage(Screen[None]):
         for key in ("escape", "tab", "n", "u", "s", "x", "a", "f", "i")
     ]
 
-    def __init__(self, page: str = INSTALLED) -> None:
+    def __init__(self, page: str = INSTALLED, *, daemon: str = LOCAL_DAEMON) -> None:
         """Opens on one of the two tabs.
 
         Args:
           page: `installed` or `verses`.
+          daemon: The daemon whose flows and flowverses these are, by name: this machine's
+            unless another is named.
         """
         super().__init__()
         self._page = page if page in (INSTALLED, VERSES) else INSTALLED
-        self._shelf = flows.Shelf()
+        self._shelf = flows.Shelf(daemon)
         #: The flowverse and the flow of it being read, on the lists about one of them, and
         #: the installed flow opened.
         self._verse = ""
@@ -270,7 +278,10 @@ class FlowsPage(Screen[None]):
             }[self._page]()
             self.query_one("#about", Static).update(about)
             self._put(rows)
-        said = self._said
+        # A list empty because the daemon did not answer says why rather than nothing.
+        said = self._said or (
+            bad(escape(self._shelf.failed)) if self._shelf.failed else ""
+        )
         if self._busy:
             said = escape(self._busy) + (f" · {said}" if said else "")
         self.query_one("#said", Static).update(said)
@@ -349,7 +360,6 @@ class FlowsPage(Screen[None]):
 
     def _verses(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
         """Every flowverse: how it stands, when it was fetched, and what it holds."""
-        from hmz.daemon import Hmz
         from hmz.runtime.flowing.verses import tilded, under
 
         verses = self._shelf.verses()
@@ -358,8 +368,8 @@ class FlowsPage(Screen[None]):
 
         for one in verses:
             if one.name not in self._stands:
-                whence = Hmz().verses.whence(one, t("local folder"))
-                self._stands[one.name] = (_fetched(one), whence)
+                when = _fetched(one) if self._shelf.daemon == LOCAL_DAEMON else ""
+                self._stands[one.name] = (when, one.url or t("local folder"))
 
         def drawn(one: Flowverse, here: bool) -> str:  # noqa: FBT001 -- drawn per row
             said: list[str] = []
@@ -655,7 +665,7 @@ class FlowsPage(Screen[None]):
                 name=called(verse, flow),
                 version=version,
             ),
-            lambda: flows.install(verse, flow, version)[0],
+            lambda: self._shelf.install(verse, flow, version)[0],
         )
 
     @work
@@ -676,7 +686,7 @@ class FlowsPage(Screen[None]):
             if sure == "yes":
                 self._does(
                     t("Removing {name}…", name=one.name),
-                    partial(flows.remove, one.name),
+                    partial(self._shelf.remove, one.name),
                 )
             return
         if self._page in (VERSE, RELEASES):
@@ -691,13 +701,13 @@ class FlowsPage(Screen[None]):
         if sure == "yes":
             self._does(
                 t("Uninstalling {name}…", name=named),
-                partial(flows.uninstall, held.verse, held.listed),
+                partial(self._shelf.uninstall, held.verse, held.listed),
             )
 
     @work
     async def _adds(self) -> None:
         """Asks where a flowverse is and what to call it here, and clones its index."""
-        from hmz.daemon import Hmz
+        from hmz.runtime.flowing.verses import plain
 
         said = await self._interface().push_screen_wait(flows.Fetches())
         if said is None:
@@ -705,19 +715,20 @@ class FlowsPage(Screen[None]):
         url, name = said
 
         def adding() -> str:
-            done, added = flows.add(url, name)
+            done, added = self._shelf.add(url, name)
             self._cursors[VERSES] = added
             return done
 
         # Scrubbed, as everywhere a URL is drawn: a private index is added with a token in it.
-        self._does(t("Fetching {name}…", name=name or Hmz().verses.plain(url)), adding)
+        self._does(t("Fetching {name}…", name=name or plain(url)), adding)
 
     def _fetches(self) -> None:
         """Fetches the flowverse under the cursor, or the one open."""
         one = self._flowverse(self._verse if self._page == VERSE else self._row())
         if one is not None and one.url:
             self._does(
-                t("Fetching {name}…", name=one.name), partial(flows.fetch, one.name)
+                t("Fetching {name}…", name=one.name),
+                partial(self._shelf.fetch, one.name),
             )
 
     def _does(self, doing: str, how: Callable[[], str]) -> None:
@@ -741,14 +752,14 @@ class FlowsPage(Screen[None]):
 
     async def _done(self, how: Callable[[], str]) -> None:
         """Waits for what :meth:`_does` started, and says what came of it."""
-        from hmz.daemon import Hmz
+        from hmz.runtime.flowing.verses import plain
 
         app = self._interface()
         try:
             said = await asyncio.to_thread(how)
-        except (OSError, ValueError) as why:
+        except flows.FAILS as why:
             self._busy = ""
-            self._said = bad(escape(Hmz().verses.plain(str(why))))
+            self._said = bad(escape(plain(str(why))))
             if self.is_attached:
                 self._fill()
             return
