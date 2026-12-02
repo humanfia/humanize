@@ -94,7 +94,7 @@ from .monitoring import (
     needs,
     place_key,
 )
-from .noticing import Noticed
+from .noticing import Noticed, local
 from .pick import (
     AI_NEW,
     DETACHES,
@@ -478,27 +478,6 @@ _RULE = "─"
 
 #: The dot Claude Code separates the parts of a line with.
 _DOT = " · "
-
-
-#: How long this machine's daemon is given to take a session for its notices, in seconds.
-_NOTICES_PATIENCE = 5.0
-
-
-def _local_session() -> Any:
-    """A session of this interface's own with this machine's daemon, for its notices.
-
-    Only where one runs: hearing notices never starts one.
-
-    Raises:
-      OSError: If none is listening.
-    """
-    from hmz.daemon import where
-    from hmz.reach.pipes import SocketPipe
-    from hmz.runtime.doing.daemons import Client
-
-    one = where.connects(where.at(), _NOTICES_PATIENCE)
-    one.settimeout(None)
-    return Client.over(SocketPipe(one, trusted=True), kind="tui")
 
 
 def _told(kind: str) -> str:
@@ -1666,7 +1645,7 @@ class Humanize(App[None]):
         ).start()
         self._notices = Noticed(
             self._hears_notice,
-            _local_session,
+            local,
             lambda name: remotes().client(name),
             reached,
         )

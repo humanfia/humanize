@@ -20,7 +20,7 @@ from hmz.runtime.watching.notices import KINDS
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-__all__ = ["Client", "Noticed"]
+__all__ = ["Client", "Noticed", "local"]
 
 #: How often the daemons up are looked at, and a daemon not reached is tried again, in seconds.
 _EVERY = 2.0
@@ -239,6 +239,58 @@ class Noticed:
         if notice.get("kind") in KINDS and not self._closed.is_set():
             with contextlib.suppress(Exception):
                 self._told(name, notice)
+
+
+class _Local:
+    """A session of this interface's own with this machine's daemon, over its socket."""
+
+    def __init__(self) -> None:
+        from hmz.daemon import where
+        from hmz.daemon.link import dialed
+
+        self._listener: Callable[[str, dict[str, Any]], None] | None = None
+        self._peer, _ = dialed(
+            where.at(), kind="tui", serve=self._serves, seconds=_ASKING
+        )
+
+    def _serves(self, call: Any) -> None:
+        listener = self._listener
+        if listener is not None:
+            listener(str(call.method), dict(call.params or {}))
+
+    def call(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        idem: str | None = None,
+        seconds: float | None = None,
+    ) -> Any:
+        given = dict(params or {})
+        if idem is not None:
+            given["idem"] = idem
+        return self._peer.call(method, given, timeout=seconds)
+
+    def heard(self, listener: Callable[[str, dict[str, Any]], None]) -> None:
+        self._listener = listener
+
+    def wait(self, timeout: float | None = None) -> bool:
+        return self._peer.wait(timeout)
+
+    def close(self) -> None:
+        self._peer.close()
+
+
+def local() -> Client:
+    """A session with this machine's daemon for its notices, only where one runs.
+
+    Hearing notices never starts a daemon: one stopped stays stopped until something that
+    needs it starts it again.
+
+    Raises:
+      OSError: If none is listening.
+    """
+    return _Local()
 
 
 def _ends(client: Client, sub: str) -> None:
