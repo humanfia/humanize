@@ -5,7 +5,9 @@ target holds and brings one epic or chat here; **Import** reads a `.hmzepic` som
 back in; **Export** writes a recorded epic out as one. What lists and lands a download is the
 Download sheet's own (:mod:`hmz.tui.stored`), and the two forms that ask for a path are
 `/epics`'s (:class:`hmz.tui.pick.ImportingEpic`, :class:`hmz.tui.pick.Exporting`), so a path
-is finished as it is typed here as it is there.
+is finished as it is typed here as it is there. Each reads and writes through this machine's
+daemon, as `/epics` does: what a target holds and what it brings, the archive it packs and the
+one it reads back in.
 
 A transfer is the interface's rather than the page's: it is started off the event loop on
 the interface itself, so `esc` leaves the page and the bytes go on moving, and any of the
@@ -34,13 +36,18 @@ from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia, stored
 from hmz.tui.pick import (
+    LOCAL_DAEMON,
     Exporting,
     ImportingEpic,
     _asked_for,
     _homed,
+    _how,
     _when,
     chatting,
     exported,
+    imported,
+    ran_of,
+    runs_of,
 )
 from hmz.tui.shell import Hints, View
 from hmz.words import t
@@ -321,12 +328,11 @@ class Download(Transfer):
     KIND: ClassVar = "download"
 
     def __init__(self) -> None:
-        """Opens on the first backup target there is."""
+        """Opens on the first backup target there is, once the daemon has said which."""
         super().__init__()
-        from hmz.daemon import Hmz
-
-        self._targets = [one.name for one in Hmz().backups.targets()]
-        self._target = self._targets[0] if self._targets else ""
+        #: Every target there is, by name, or None until the daemon has said.
+        self._targets: list[str] | None = None
+        self._target = ""
         #: What the target holds, newest first, or None while it is fetched.
         self._held: list[stored.Held] | None = None
         #: The keys of the ones this machine has.
@@ -335,13 +341,31 @@ class Download(Transfer):
         self._asked: set[str] = set()
 
     def on_mount(self) -> None:
-        """Fetches the target, where there is one."""
+        """Asks which targets there are, and fetches the first, where there is one."""
         super().on_mount()
+        self._finds()
+
+    @work(group="targets", exclusive=True)
+    async def _finds(self) -> None:
+        """Asks the daemon which targets there are off the event loop, and fetches the first."""
+        self._said = t("Loading…")
+        self._draws()
+        try:
+            found = await asyncio.to_thread(stored.targets)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            self._targets, self._said = [], f"[$error]{escape(str(why))}[/]"
+            self._draws()
+            return
+        self._targets, self._said = found, ""
+        self._target = found[0] if found else ""
+        self._draws()
         if self._target:
             self._fetches()
 
     def about(self) -> str:
         """Which target is read, and what the list is."""
+        if self._targets is None:
+            return ""
         if not self._target:
             return t("No backup target.") + t(
                 " Add one, and the epics it holds are downloaded from here."
@@ -354,14 +378,14 @@ class Download(Transfer):
 
     def keys(self) -> Sequence[tuple[str, str]]:
         """Downloading, fetching again, and the next target where there is another."""
-        if not self._target:
+        if not self._target or self._targets is None:
             return ()
         held = [("enter", "Download"), ("f", "Fetch")]
         return [*held, ("t", "Target")] if len(self._targets) > 1 else held
 
     def pressed(self, key: str) -> None:
         """Fetches the target again, or turns to the next one."""
-        if key == "t":
+        if key == "t" and self._targets:
             at = self._targets.index(self._target)
             self._target = self._targets[(at + 1) % len(self._targets)]
         if key in ("f", "t"):
@@ -384,9 +408,9 @@ class Download(Transfer):
         self._fill()
         try:
             self._held, self._here = await asyncio.to_thread(stored.held, target)
-        except (OSError, ValueError) as why:
-            said = Hmz().verses.plain(str(why))
-            self._held, self._said = [], f"[$error]{escape(f'{target}: {said}')}[/]"
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            said = stored.failed(target, Hmz().verses.plain(str(why)))
+            self._held, self._said = [], f"[$error]{escape(said)}[/]"
         else:
             self._said = ""
             if not self._held:
@@ -492,17 +516,13 @@ class Import(Transfer):
         """Asks which file, its path finished as it is typed, and starts reading it in."""
         from pathlib import Path
 
-        from hmz.daemon import Hmz
-
         source = await self._interface().push_screen_wait(ImportingEpic())
         if source is None:
             return
 
         def importing() -> str:
-            epics = Hmz().epics
-            landed = epics.imported(source)
-            ran = epics.read(landed)
-            where = ran.workspace if ran and ran.workspace else str(landed.parent)
+            got = imported(LOCAL_DAEMON, source)
+            where = str(got.get("workspace") or "") or t("its folder")
             return t("Imported into {folder}.", folder=_homed(where))
 
         moves(
@@ -560,22 +580,19 @@ class Export(Transfer):
 
     @work(group="ran", exclusive=True)
     async def _reads(self) -> None:
-        """Reads every epic recorded on this machine off the event loop, newest first."""
-        from hmz.daemon import Hmz
+        """Reads every epic this machine's daemon holds off the event loop, newest first."""
 
         def read() -> list[Ran]:
-            epics = Hmz().epics
-            found = [epics.read(at) for at in epics.every()]
-            return sorted(
-                (one for one in found if one is not None),
-                key=lambda one: one.began,
-                reverse=True,
-            )
+            return [ran_of(one) for one in runs_of(LOCAL_DAEMON)]
 
         self._said = t("Loading…")
         self._draws()
-        self._ran = await asyncio.to_thread(read)
-        self._said = "" if self._ran else t("No epic to export yet.")
+        try:
+            self._ran = await asyncio.to_thread(read)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            self._ran, self._said = [], f"[$error]{escape(str(why))}[/]"
+        else:
+            self._said = "" if self._ran else t("No epic to export yet.")
         self._fill()
         if self._epic is not None:
             named, self._epic = self._epic.name, None
@@ -588,9 +605,7 @@ class Export(Transfer):
         for one in self._ran or []:
             named = f"{_when(one.began)} · {t('chat') if chatting(one) else one.flow}"
             said = _asked_for(one.task) if one.task else t("no task")
-            said = escape(
-                f"{said} · {one.how or t('unfinished')} · {_homed(one.workspace)}"
-            )
+            said = escape(f"{said} · {_how(one)} · {_homed(one.workspace)}")
             if one.name != at:
                 said = f"[$text-muted]{said}[/]"
             options.append(Option(f"  [b]{escape(named)}[/]  {said}", id=one.name))
@@ -610,7 +625,7 @@ class Export(Transfer):
             return
 
         def exporting() -> str:
-            landed, size, _ = exported(ran, to)
+            landed, size = exported(LOCAL_DAEMON, ran.name, to)
             return t(
                 "Exported {name} to {path} ({size}).",
                 name=ran.name,

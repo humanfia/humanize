@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Self, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -61,24 +61,84 @@ class Flows:
 
 
 @dataclass
-class Epics:
-    """The epics store: gathers a trace and packs a run, writing only where it is told."""
+class Daemon:
+    """Another machine's daemon, reached: packs an epic, takes a file, reads one in.
 
-    other: dict[str, Any] = field(default_factory=dict[str, Any])
+    Called as a session's client is, a chunk of `chunk` bytes at a time, and keeping each call.
+    """
+
     archive: bytes = b"archive"
-    calls: list[tuple[str, Path, Path | str]] = field(
-        default_factory=list[tuple[str, Path, "Path | str"]]
+    chunk: int = 3
+    imported: dict[str, Any] = field(
+        default_factory=lambda: {"name": "one", "workspace": "/w", "resumable": True}
     )
+    calls: list[tuple[str, dict[str, Any], str | None]] = field(
+        default_factory=list[tuple[str, dict[str, Any], "str | None"]]
+    )
+    #: What was written to the handle the daemon gave, as it was sent.
+    taken: bytes = b""
 
-    def traced(self, at: Path, output: Path) -> tuple[Path, dict[str, Any]]:
-        self.calls.append(("traced", at, output))
-        return output, {"otherData": self.other}
+    def __enter__(self) -> Self:
+        return self
 
-    def bundled(self, at: Path, output: str) -> tuple[Path, int]:
-        self.calls.append(("bundled", at, output))
-        landed = Path(output) / "run.hmzepic"
-        landed.write_bytes(self.archive)
-        return landed, len(self.archive)
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def call(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        idem: str | None = None,
+        seconds: float | None = None,
+    ) -> dict[str, Any]:
+        del seconds
+        said = dict(params or {})
+        self.calls.append((method, said, idem))
+        if method == "runs.bundle":
+            return {"handle": "r1"}
+        if method == "files.read":
+            at = int(said["offset"])
+            data = self.archive[at : at + self.chunk]
+            return {
+                "data": base64.b64encode(data).decode("ascii"),
+                "eof": at + len(data) >= len(self.archive),
+            }
+        if method == "files.create":
+            return {"handle": "w1"}
+        if method == "files.write":
+            self.taken += base64.b64decode(said["data"])
+            return {"size": len(self.taken)}
+        if method == "runs.import":
+            return self.imported
+        return {}
+
+    def methods(self) -> list[str]:
+        return [method for method, _, _ in self.calls]
+
+
+@dataclass
+class Remotes:
+    """Every daemon of another machine, as the interface reaches each: here, one."""
+
+    daemon: Daemon = field(default_factory=Daemon)
+
+    def client(self, name: str) -> Daemon:
+        del name
+        return self.daemon
+
+    def close(self) -> None:
+        return None
+
+
+@dataclass
+class Daemons:
+    """The daemons written down, whose reach is the one double."""
+
+    reach: Remotes = field(default_factory=Remotes)
+
+    def remotes(self, **_: object) -> Remotes:
+        return self.reach
 
 
 @dataclass
@@ -87,7 +147,7 @@ class Hmz:
 
     settings: Settings = field(default_factory=Settings)
     flows: Flows = field(default_factory=Flows)
-    epics: Epics = field(default_factory=Epics)
+    daemons: Daemons = field(default_factory=Daemons)
     accounts: Any = None
     #: The backends that open here without further setup, and each one asked about.
     opens: set[str] = field(default_factory=set[str])

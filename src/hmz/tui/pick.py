@@ -124,7 +124,6 @@ __all__ = [
     "AI_MARKS",
     "AI_NEW",
     "DETACHES",
-    "EXPORTED",
     "RESUMES",
     "STAYS",
     "STOPS",
@@ -172,13 +171,17 @@ __all__ = [
     "chatting",
     "complete",
     "declared_of",
+    "exported",
     "hinted",
+    "imported",
     "named_as",
     "nous_named",
     "opens_on",
     "params_model",
     "params_of",
+    "ran_of",
     "reads",
+    "runs_of",
     "serves",
     "setting",
     "settled",
@@ -11988,6 +11991,7 @@ def _rpc(
     params: Mapping[str, Any] | None = None,
     *,
     writes: bool = False,
+    seconds: float | None = None,
 ) -> Any:
     """One call of a daemon, answered: this machine's over its socket, another's over its session.
 
@@ -11996,34 +12000,93 @@ def _rpc(
       method: The method.
       params: What it takes.
       writes: Whether it is a write, which carries an `idem` of its own.
+      seconds: How long it is given to answer, or None for :data:`_ASKING`.
 
     Raises:
       LookupError, OSError, RuntimeError, ValueError: If it was not reached or refused it,
         saying why.
     """
+    with _session(daemon) as session:
+        return session.call(
+            method,
+            params,
+            idem=_idem(writes=writes),
+            seconds=_ASKING if seconds is None else seconds,
+        )
+
+
+def _idem(*, writes: bool) -> str | None:
+    """The `idem` one call carries: one of its own for a write, none for a read."""
     import secrets
 
-    idem = secrets.token_urlsafe(12) if writes else None
+    return secrets.token_urlsafe(12) if writes else None
+
+
+class _Here:
+    """A session with this machine's daemon over its socket, called as another's is."""
+
+    def __init__(self, peer: Any) -> None:
+        """Holds the session.
+
+        Args:
+          peer: The session, hello said.
+        """
+        self._peer = peer
+
+    def call(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        idem: str | None = None,
+        seconds: float | None = None,
+    ) -> Any:
+        """One call, answered.
+
+        Raises:
+          OSError: If the daemon refused it or went away, saying why.
+        """
+        from hmz.rpc import Closed, RpcError
+
+        try:
+            return self._peer.call(
+                method,
+                {**(params or {}), **({"idem": idem} if idem else {})},
+                timeout=seconds,
+            )
+        except RpcError as why:
+            raise OSError(why.message) from why
+        except Closed as why:
+            raise OSError(
+                t("This machine's daemon went away while it was asked.")
+            ) from why
+
+
+@contextlib.contextmanager
+def _session(daemon: str) -> Generator[Any]:
+    """One session with a daemon, for calls that go together: a handle is its session's.
+
+    This machine's over its socket, started where it is not up; another's over the session
+    it is reached by. Either is called as `call(method, params, idem=, seconds=)`.
+
+    Args:
+      daemon: The daemon, by name.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it was not reached, saying why.
+    """
     if daemon != LOCAL_DAEMON:
         with remotes().client(daemon) as client:
-            return client.call(method, params, idem=idem, seconds=_ASKING)
+            yield client
+        return
     from hmz import daemon as here
     from hmz.daemon import where
     from hmz.daemon.link import dialed
-    from hmz.rpc import Closed, RpcError
 
     here.start()
     peer, _ = dialed(where.at(), kind="tui")
     try:
-        return peer.call(
-            method,
-            {**(params or {}), **({"idem": idem} if idem else {})},
-            timeout=_ASKING,
-        )
-    except RpcError as why:
-        raise OSError(why.message) from why
-    except Closed as why:
-        raise OSError(t("This machine's daemon went away while it was asked.")) from why
+        yield _Here(peer)
     finally:
         peer.close()
 
@@ -12473,12 +12536,6 @@ _CHAT = "chat"
 #: The kinds an epic can be (Section 3.2.2 of [CONCEPTS]).
 _EPIC_KINDS = ("flow", _CHAT)
 
-#: What the trace an export gathers is filed as, inside the run's own `traces/`. Named for
-#: what made it rather than for the moment it was made: a trace gathered by hand keeps both
-#: when it is gathered twice, and this one is of a run that is over and will not read any
-#: differently tomorrow.
-EXPORTED = "export.trace.json"
-
 #: How much of a task a row of the runs shows, before it is what a run is rather than a line.
 _ENOUGH_TASK = 60
 
@@ -12692,9 +12749,8 @@ class Does(Picks):
     def rows(self) -> list[tuple[str, str, str]]:
         """Carrying on where it stopped, where this flow can, sending it, and reading it.
 
-        No row for gathering a trace: that wrote a file into the run that an export
-        would have carried anyway, so exporting gathers one and packs it: a bundle read by
-        somebody who was not there is a bundle with the timeline already in it.
+        No row for gathering a trace: an export carries every trace the epic has, and
+        Exomyth lays the epic out afresh from the logs it kept.
         """
         held: list[tuple[str, str, str]] = []
         if self._resumable:
@@ -12780,16 +12836,15 @@ def _how(ran: Ran) -> str:
       ran: The run.
 
     Returns:
-      What became of it, in words: a run with no end written down is still going where a
-      process holds it -- this one, a host, an `hmz exec` -- and otherwise one that was
-      abandoned where it stood: the machine it was on went, or the interface came down under it.
+      What became of it, in words, as its daemon says it: `running` while a process holds it
+      -- a host, an `hmz exec` -- and otherwise `unfinished` where it was abandoned where it
+      stood: the machine it was on went, or the interface came down under it.
     """
-    if not ran.how and _hmz().epics.going(ran.at):
-        return t("still going")
     return {
         "done": t("done"),
         "failed": t("failed"),
         "stopped": t("stopped"),
+        "running": t("still going"),
     }.get(ran.how, t("unfinished"))
 
 
@@ -12950,75 +13005,6 @@ class ImportingEpic(Form[str]):
         self.dismiss(said)
 
 
-def exported(ran: Ran, at: str) -> tuple[Path, int, str]:
-    """Gathers one run's trace, and packages the whole run up with it as one archive.
-
-    One thing rather than two rows. A trace gathered here lands in the run's own `traces/`,
-    which is part of what an export carries -- so the two were a row that wrote a file and a
-    row that would have packed it anyway, and the one anybody sends is the archive. Whoever
-    opens it can read the run as a timeline without gathering anything themselves, which is
-    what a bundle sent to somebody who was not there has to be good for.
-
-    The trace is of that run's own sessions and no others: a directory may have been run in a
-    hundred times, and a trace filed under one of those runs while holding the other
-    ninety-nine is a trace of nothing anybody asked about. They are asked for by the ids the
-    run wrote down rather than by directory, so a flow that worked in a machine's mirror is
-    in its own trace too.
-
-    Beside the run rather than in this directory: an epic is what a run was, and the trace of
-    that run belongs with the sessions it points at and the state it left. A trace of what a
-    directory holds whoever opened it is `Hmz().epics.trace` with no sessions
-    named, and a trace written somewhere else is its `output`: both are Python, there being no
-    run here to hang either on.
-
-    No screen goes in. What is drawn is the run that is going and this is a run out of the
-    list, often one from last week, so a transcript here would be a bundle saying something
-    about that run that is not true of it.
-
-    Args:
-      ran: The run.
-      at: Where the archive goes: a file, or a directory to put it in under its own name.
-
-    Returns:
-      Where the archive was written, how big it came out, and a line saying what the trace
-      inside it holds.
-    """
-    from hmz.runtime.epic import TRACES
-
-    runs = _hmz().epics
-    # Under a name of its own rather than the moment it was gathered, so that exporting one
-    # run twice leaves one trace rather than a pile of identical ones -- a finished run does
-    # not change, the archive replaces itself for the same reason, and an epic that grew a
-    # trace every time somebody sent it would make every later archive bigger than the last.
-    _, document = runs.traced(ran.at, output=ran.at / TRACES / EXPORTED)
-    landed, _ = runs.bundled(ran.at, output=at)
-    said = document["otherData"]
-    held = t("{n} sessions", n=_counted(said, "sessions")) + ", "
-    held += t("{n} slices", n=_counted(said, "slices"))
-    # Only where the run was profiled: a trace that reported nought programs on every run
-    # would be one more thing to read past on the traces that are only ever sessions.
-    if _counted(said, "programs"):
-        held += ", " + t("{n} programs", n=_counted(said, "programs"))
-    return landed, landed.stat().st_size, held
-
-
-def _counted(said: dict[str, Any], of: str) -> int:
-    """How many of something a trace says it holds, out of the strings it says it in.
-
-    Args:
-      said: What the trace says about itself.
-      of: Which count.
-
-    Returns:
-      It as a number, and nought for one that is missing or is not one -- a line about an
-      export is not worth failing an export over.
-    """
-    try:
-        return int(said.get(of, 0))
-    except (TypeError, ValueError):
-        return 0
-
-
 #: What each copy row of an epic copies, and what the line under the list calls it.
 _COPIED: dict[str, Callable[[Ran], tuple[str, str]]] = {
     _COPY_NAME: lambda ran: (ran.name, t("Name copied")),
@@ -13095,24 +13081,28 @@ class Epics(Sheet[Doing]):
         super().__init__()
         from hmz.daemon import Hmz
 
-        hmz = Hmz(workspace)
-        self._runs = hmz.epics
-        self._settings = hmz.settings
+        #: The daemon whose epics these are: this machine's, read as another's is.
+        self._daemon = LOCAL_DAEMON
+        self._settings = Hmz(workspace).settings
         #: Whether the list is of every epic on this machine rather than of this directory's.
         self._every = self._settings.every_epic or (bool(at) and elsewhere)
         #: The epic gone straight into as the sheet opens, by name, or "" for none.
         self._straight = at
-        #: Where this directory's epics are kept, which tells one run here from one run
-        #: elsewhere: a path written down in a run is spelled however it was typed.
-        self._here = self._runs.under()
+        #: This directory, whole, as the daemon says the workspace of each epic: which tells
+        #: one run here from one run elsewhere.
+        self._here = str(Path(workspace or Path.cwd()).expanduser().resolve())
         #: Newest first: what somebody opening this came to look at is the run that has just
-        #: happened, and a list of a hundred is one nobody scrolls to the end of. This
-        #: directory's read at once, as it always was; a whole machine's is read off the event
-        #: loop once the sheet is up, since that may be every run anybody ever did here.
-        self._ran: list[Ran] = [] if self._every else self._read(every=False)
+        #: happened, and a list of a hundred is one nobody scrolls to the end of. Read off the
+        #: event loop once the sheet is up, from the daemon.
+        self._ran: list[Ran] = []
+        #: How many sessions each epic opened, by name, which a row of the list says.
+        self._counts: dict[str, int] = {}
+        #: Whether each epic of this directory that might be picked up wrote down anything
+        #: to pick up from, by name, as the daemon says it of the epic whole.
+        self._picks: dict[str, bool] = {}
         #: Whether the list is still being read, which an empty one says rather than that
         #: nothing has been run.
-        self._reading = self._every
+        self._reading = True
         self._underway = running or (lambda: False)
         #: Which run the cursor is on, by the directory it is written in: rows are narrowed
         #: by a search, so a row number is not a run.
@@ -13133,8 +13123,6 @@ class Epics(Sheet[Doing]):
         self._from: int | None = 0
         #: How many epics the search and the rows above the list leave, every page of them.
         self._total = 0
-        #: How each epic went, by its directory, asked once a read: one going is asked of its lock.
-        self._went: dict[Path, str] = {}
 
     def _ask(self) -> None:
         """Says what these are, and puts them up."""
@@ -13168,25 +13156,36 @@ class Epics(Sheet[Doing]):
             if self._up() and not self._said:
                 self.dismiss(Doing(None, "", tuple(self._told)))
 
-    def _read(self, *, every: bool) -> list[Ran]:
-        """The epics of this directory or of this whole machine, newest first.
+    def _read(self, *, every: bool) -> tuple[list[Ran], dict[str, int]]:
+        """The epics of this directory or of this whole machine, newest first, as its daemon says.
 
         Args:
           every: Whether of this whole machine.
 
         Returns:
-          Every one that reads as an epic, but an Ai-chan conversation's, which is listed
-          among her conversations and not here (Section 7.19.12 of tui/tui.md).
+          Every one `runs.list` answers -- which leaves out an Ai-chan conversation's, listed
+          among her conversations and not here (Section 7.19.12 of tui/tui.md) -- and how many
+          sessions each opened, by name.
         """
-        from hmz.daemon.reach import conversations
-
-        hers = conversations().epics()
-        found = self._runs.every() if every else self._runs.all()
-        return [
-            one
-            for at in reversed(found)
-            if at.name not in hers and (one := self._runs.read(at))
-        ]
+        rows = runs_of(self._daemon, "" if every else self._here)
+        counts = {
+            str(one.get("name") or ""): int(one.get("sessions") or 0) for one in rows
+        }
+        ran = [ran_of(one) for one in rows]
+        # Whether each that could be picked up wrote down anything to pick up from, which a
+        # row does not say: asked of the daemon for this directory's alone, on one session.
+        could = [one.name for one in ran if self._ours(one) and self._might(one)]
+        if could:
+            with _session(self._daemon) as client:
+                self._picks |= {
+                    name: bool(
+                        client.call("runs.get", {"name": name}, seconds=_ASKING).get(
+                            "picks_up"
+                        )
+                    )
+                    for name in could
+                }
+        return ran, counts
 
     @work(group="epics", exclusive=True)
     async def _rereads(self) -> None:
@@ -13195,16 +13194,22 @@ class Epics(Sheet[Doing]):
 
         every, was, start = self._every, self._was, self._from
         self._ran = []
-        self._went = {}
         self._reading = True
         self._fill()
-        ran = await asyncio.to_thread(self._read, every=every)
+        try:
+            ran, counts = await asyncio.to_thread(self._read, every=every)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            ran, counts = [], {}
+            self._said = bad(escape(str(why)))
         # Gone while it read: closed, or an epic opened from it, it has nothing to show.
         if every == self._every and self._up():
-            self._ran = ran
+            self._ran, self._counts = ran, counts
             self._reading = False
             self._was, self._from = was, start
             self._fill()
+            # Onto the list once it is read, from the buttons an empty one had the focus on.
+            if not isinstance(self.focused, (OptionList, Input)):
+                self._settles_focus()
 
     def action_scope(self) -> None:
         """Turns the list between this directory's epics and this whole machine's."""
@@ -13232,7 +13237,7 @@ class Epics(Sheet[Doing]):
 
     def _ours(self, ran: Ran) -> bool:
         """Whether one run was run in this directory."""
-        return ran.at.parent == self._here
+        return ran.workspace == self._here
 
     def _about(self, ran: Ran) -> str:
         """What a row says about one run: what it was asked to do, how it went, and its size.
@@ -13244,7 +13249,8 @@ class Epics(Sheet[Doing]):
         said = _asked_for(ran.task) if ran.task else t("(no task)")
         if self._every:
             said = f"{_ran_in(ran)}{_DOT}{said}"
-        held = _DOT.join([said, *_figures(ran), t("{n} sessions", n=len(ran.sessions))])
+        sessions = self._counts.get(ran.name, len(ran.sessions))
+        held = _DOT.join([said, *_figures(ran), t("{n} sessions", n=sessions)])
         if ran.how != "done":
             held += _DOT + _how(ran)
         # Asked of the flow rather than read off the run, for the reason the menu asks it of
@@ -13393,9 +13399,8 @@ class Epics(Sheet[Doing]):
             return "chat" if ran.chat else ran.flow
         if row == _BY_WORKSPACE:
             return _ran_in(ran)
-        if ran.at not in self._went:
-            self._went[ran.at] = self._runs.ending(ran)
-        return self._went[ran.at]
+        # How it went as its daemon says it: `running` where a process holds it.
+        return ran.how
 
     def _finds(self, ran: Ran) -> bool:
         """Whether one epic is one the rows above the list and the search leave in it."""
@@ -13543,15 +13548,14 @@ class Epics(Sheet[Doing]):
         return t("No epic here yet.")
 
     async def _exports(self, ran: Ran, to: str) -> None:
-        """Gathers one run's trace and packages the whole run up around it, as one archive.
+        """Writes one epic as one archive where it was asked to go, off the event loop.
 
-        Off the event loop: reading a run's sessions back is every log every backend wrote
-        for it, and following and compressing them after that is seconds more on a long run
-        -- and an interface that stopped redrawing while it ran would be one that looked as
-        though it had gone away.
+        The daemon packs it and it is read across a chunk at a time: seconds more on a long
+        run -- and an interface that stopped redrawing while it ran would be one that looked
+        as though it had gone away.
 
         Args:
-          ran: The run.
+          ran: The epic, as `runs.get` says it whole.
           to: Where the archive goes, as :class:`Exporting` answered.
         """
         import asyncio
@@ -13561,44 +13565,54 @@ class Epics(Sheet[Doing]):
         self._said = t("Exporting…")
         self._fill()
         try:
-            at, size, held = await asyncio.to_thread(exported, ran, to)
-        except (OSError, ValueError) as why:
+            at, size = await asyncio.to_thread(exported, self._daemon, ran.name, to)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
             self._said = bad(escape(str(why)))
             self._fill()
             return
+        held = t("{n} sessions", n=len(ran.sessions))
         said = f"{escape(str(at))}{_DOT}{sized(size)}{_DOT}{escape(held)}"
         self._said = said
         self._told.append(f"[dim]{said}[/dim]")
         self._fill()
 
-    def _uploads(self, ran: Ran) -> None:
+    async def _uploads(self, ran: Ran) -> None:
         """Backs one epic up by hand, behind everything else, and says where it went.
 
         Args:
           ran: The epic.
         """
+        import asyncio
+
         try:
-            names = _hmz().backups.push(ran)
-        except ValueError as why:  # a target it was started with has since gone
-            self._said = bad(escape(str(why)))
-        else:
+            said = await asyncio.to_thread(
+                partial(_rpc, writes=True),
+                self._daemon,
+                "runs.backup",
+                {"name": ran.name},
+            )
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            # Refused so where it was started with no target and none is a default (Section
+            # 13.5.2 of [METHODS]); else a target it was started with has since gone.
             self._said = (
-                t("Uploading to {targets}", targets=escape(", ".join(names)))
-                if names
-                else iffy(
+                iffy(
                     t(
                         "there is no default backup target: mark one on "
                         "the Backup page of /settings"
                     )
                 )
+                if str(why).startswith("There is no backup target")
+                else bad(escape(str(why)))
             )
-            if names:
-                self._told.append(f"[dim]{self._said}[/dim]")
+        else:
+            names = [str(one) for one in said.get("queued") or ()]
+            self._said = t("Uploading to {targets}", targets=escape(", ".join(names)))
+            self._told.append(f"[dim]{self._said}[/dim]")
         self._fill()
 
     @work
     async def action_imports(self) -> None:
-        """Asks which `.hmzepic` to read back in, reads it off the event loop, and goes to it.
+        """Asks which `.hmzepic` to read back in, sends it to the daemon, and goes to it.
 
         To the epic it is, wherever that ran: one of another directory turns the list to this
         machine's for as long as the sheet is open, so that the cursor has a row to land on.
@@ -13621,36 +13635,48 @@ class Epics(Sheet[Doing]):
         self._said = t("Importing…")
         self._fill()
         try:
-            at = await asyncio.to_thread(self._runs.imported, source)
-        except (OSError, RuntimeError, ValueError) as why:
+            got = await asyncio.to_thread(imported, self._daemon, source)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
             self._said = bad(escape(str(why)))
-            # What the store says of an epic it has already: gone to rather than looked for.
-            _, already, there = str(why).partition(" is already here, at ")
-            if already:
-                await self._goes_to(Path(there))
+            # What the daemon says of an epic it has already: gone to rather than looked for.
+            already = _ALREADY.match(str(why))
+            try:
+                there = (
+                    await asyncio.to_thread(
+                        _rpc, self._daemon, "runs.get", {"name": already["name"]}
+                    )
+                    if already
+                    else None
+                )
+            except (LookupError, OSError, RuntimeError, ValueError):
+                there = None
+            if already and there is not None:
+                await self._goes_to(already["name"], str(there.get("workspace") or ""))
             else:
                 self._fill()
             return
-        ran = self._runs.read(at)
+        workspace = str(got.get("workspace") or "")
         said = t(
-            "imported into {folder}", folder=_ran_in(ran) if ran else t("its folder")
+            "imported into {folder}",
+            folder=_homed(workspace) if workspace else t("its folder"),
         )
         self._said = escape(said)
         self._told.append(f"[dim]{escape(said)}[/dim]")
-        await self._goes_to(at)
+        await self._goes_to(str(got.get("name") or ""), workspace)
 
-    async def _goes_to(self, epic: Path) -> None:
+    async def _goes_to(self, name: str, workspace: str) -> None:
         """Reads the list again with the cursor on one epic, of this machine if it must be.
 
         Args:
-          epic: The epic, by the directory it is written in.
+          name: The epic.
+          workspace: Where it ran, as its daemon says it.
         """
         from textual.worker import WorkerCancelled
 
-        self._was, self._on, self._from = epic.name, "", None
+        self._was, self._on, self._from = name, "", None
         # Found by nothing, so that what it is found by cannot hide it.
         self._by.clear()
-        if epic.parent != self._here:
+        if workspace != self._here:
             self._every = True
         # Onto the list once it is read: a list that was empty had the focus on its buttons.
         with contextlib.suppress(WorkerCancelled):
@@ -13682,11 +13708,18 @@ class Epics(Sheet[Doing]):
         """
         return (
             self._ours(ran)
-            # What an earlier hmz kept of a chat is read, and never carried on.
-            and not chatting(ran)
             and self._picks_up(ran.flow)
-            and _hmz().epics.picks_up(ran.at)
+            and self._picks.get(ran.name, False)
         )
+
+    @staticmethod
+    def _might(ran: Ran) -> bool:
+        """Whether one epic might be picked up, as its row alone says: worth asking the daemon.
+
+        What an earlier hmz kept of a chat is read, and never carried on; nor is one going, nor
+        one of a flow that was not resumable when it ran.
+        """
+        return not chatting(ran) and ran.resumable and ran.how != "running"
 
     def _picks_up(self, flow: str) -> bool:
         """Whether one flow says now that it can be picked up.
@@ -13728,6 +13761,8 @@ class Epics(Sheet[Doing]):
         Args:
           ran: The run.
         """
+        import asyncio
+
         showing = cast(
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
@@ -13737,8 +13772,14 @@ class Epics(Sheet[Doing]):
             self._unseen.discard(ran.name)
             self._fill()
         while True:
-            # Read again, so that how its last backups went is how they went now.
-            ran = self._runs.read(ran.at) or ran
+            # Read again, whole, so that how its last backups went is how they went now.
+            try:
+                whole, targets = await asyncio.to_thread(self._whole, ran.name)
+            except (LookupError, OSError, RuntimeError, ValueError) as why:
+                self._said = bad(escape(str(why)))
+                self._fill()
+                return
+            ran = ran_of(whole)
             said = await showing.push_screen_wait(
                 Does(
                     ran,
@@ -13748,8 +13789,8 @@ class Epics(Sheet[Doing]):
                     if self._ours(ran)
                     else ran.resumable,
                     # Of this directory but brought from elsewhere: why it cannot go on here.
-                    foreign=self._runs.foreign(ran.at) if self._ours(ran) else "",
-                    uploads=bool(_hmz().backups.targets()),
+                    foreign=str(whole.get("foreign") or "") if self._ours(ran) else "",
+                    uploads=bool(targets),
                 )
             )
             if said is None:
@@ -13758,7 +13799,7 @@ class Epics(Sheet[Doing]):
                 self._fill()
                 return
             if said == _UPLOADS:
-                self._uploads(ran)
+                await self._uploads(ran)
                 return
             if said in _COPIED:
                 what, named = _COPIED[said](ran)
@@ -13769,12 +13810,12 @@ class Epics(Sheet[Doing]):
             if said == _EXOMYTH:
                 from .exomyth import Exomyth
 
-                await showing.push_screen_wait(Exomyth(ran))
+                await showing.push_screen_wait(Exomyth(ran, daemon=self._daemon))
                 continue
             if said == _GRAPH:
                 from .epic import Graph
 
-                await showing.push_screen_wait(Graph(ran))
+                await showing.push_screen_wait(Graph(ran, daemon=self._daemon))
                 continue
             if said != _EXPORTS:
                 break
@@ -13804,6 +13845,20 @@ class Epics(Sheet[Doing]):
             return
         self.dismiss(Doing(ran.at, said, tuple(self._told)))
 
+    def _whole(self, name: str) -> tuple[dict[str, Any], list[str]]:
+        """One epic as its daemon says it whole, and the backup targets it can go to.
+
+        Args:
+          name: The epic.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it was not reached or refused it,
+            saying why.
+        """
+        from .stored import targets
+
+        return dict(_rpc(self._daemon, "runs.get", {"name": name})), targets()
+
 
 #: This machine's daemon, which `/epics` lists the epics of until another is picked.
 LOCAL_DAEMON = "local"
@@ -13815,6 +13870,10 @@ _REACHING = threading.Lock()
 
 #: How long a daemon is given to answer one call, in seconds.
 _ASKING = 120.0
+
+#: And one that reads or packs every log an epic kept, or reads a whole archive in, which an
+#: epic of gigabytes of logs takes minutes over: a day, as good as no limit.
+_READING = 86400.0
 
 #: How much of an epic's archive one `files.read` brings: the most a chunk carries.
 _CHUNK = 1 << 20
@@ -14177,13 +14236,7 @@ class RemoteEpics(Sheet[Doing]):
 
     def _read(self) -> list[dict[str, Any]]:
         """Every epic the daemon holds, a page at a time, and its chats going: newest first."""
-        ran: list[dict[str, Any]] = []
-        while True:
-            said = _rpc(self._daemon, "runs.list", {"offset": len(ran), "limit": 200})
-            page = cast("list[dict[str, Any]]", said.get("runs") or [])
-            ran += page
-            if not page or len(ran) >= int(said.get("total") or 0):
-                break
+        ran = runs_of(self._daemon)
         going = cast(
             "list[dict[str, Any]]",
             _rpc(self._daemon, "chat.list", {"limit": 200}).get("chats") or [],
@@ -14497,7 +14550,7 @@ class RemoteEpics(Sheet[Doing]):
         """
         import asyncio
 
-        from hmz.runtime.exporting import lands, sized
+        from hmz.runtime.exporting import sized
 
         showing = cast(
             "App[None]",
@@ -14509,9 +14562,7 @@ class RemoteEpics(Sheet[Doing]):
         self._said = t("Exporting…")
         self._fill()
         try:
-            at, size = await asyncio.to_thread(
-                _brought, self._daemon, name, lands(name, to)
-            )
+            at, size = await asyncio.to_thread(exported, self._daemon, name, to)
         except (LookupError, OSError, RuntimeError, ValueError) as why:
             self._said = bad(escape(str(why)))
         else:
@@ -14568,11 +14619,15 @@ def _brought(daemon: str, name: str, at: Path) -> tuple[Path, int]:
 
     at.parent.mkdir(parents=True, exist_ok=True)
     beside = at.with_name(f".{at.name}.new")
-    with remotes().client(daemon) as client:
-        handle = client.call("runs.bundle", {"name": name}, seconds=_ASKING)["handle"]
+    with _session(daemon) as client:
+        handle = client.call("runs.bundle", {"name": name}, seconds=_READING)["handle"]
         written = 0
         try:
-            with beside.open("wb") as file:
+            # Readable by its owner alone, as every archive hmz writes is: it holds every
+            # session the epic kept.
+            made = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.fchmod(made, 0o600)
+            with os.fdopen(made, "wb") as file:
                 while True:
                     chunk = client.call(
                         "files.read",
@@ -14597,6 +14652,219 @@ def _brought(daemon: str, name: str, at: Path) -> tuple[Path, int]:
             with contextlib.suppress(OSError, RuntimeError, ValueError):
                 client.call("files.close", {"handle": handle}, seconds=_ASKING)
     return at, written
+
+
+def exported(daemon: str, name: str, to: str) -> tuple[Path, int]:
+    """Writes one epic of a daemon as one archive here, where somebody said it goes.
+
+    The daemon packs it (`runs.bundle`) and it is read across a chunk at a time, whichever
+    machine that daemon is on: this machine's epics are exported as another's are.
+
+    Args:
+      daemon: The daemon, by name.
+      name: The epic.
+      to: Where it goes, as :class:`Exporting` answered: a file, or a directory to put it
+        in under its own name.
+
+    Returns:
+      Where it landed, and how many bytes it is.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it could not be written, saying why.
+    """
+    from hmz.runtime.exporting import lands
+
+    return _brought(daemon, name, lands(name, to))
+
+
+def imported(daemon: str, source: str) -> dict[str, Any]:
+    """Sends one `.hmzepic` of this machine to a daemon, and reads it in there as an epic.
+
+    Named by its path to this machine's daemon, which reads it where it is; sent to another's a
+    chunk at a time through a write handle (`files.create`, `files.write`), which `runs.import`
+    takes.
+
+    Args:
+      daemon: The daemon, by name.
+      source: The file, as it was written or dropped.
+
+    Returns:
+      What `runs.import` answered: the epic's `name`, its `workspace`, whether it is
+      `resumable` there and `why` not.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it was not read in, saying why --
+        `<name> is already here, at <where>.` for an epic the daemon has already.
+    """
+    import base64
+
+    path = Path(source).expanduser()
+    if daemon == LOCAL_DAEMON:
+        return dict(
+            _rpc(
+                daemon,
+                "runs.import",
+                {"path": str(path.absolute())},
+                writes=True,
+                seconds=_READING,
+            )
+        )
+    with path.open("rb") as file, _session(daemon) as client:
+        size = os.fstat(file.fileno()).st_size
+        handle = client.call(
+            "files.create", {"name": path.name, "size": size}, seconds=_ASKING
+        )["handle"]
+        try:
+            sent = 0
+            # Never past the size declared: a file still being written is sent as it was.
+            while sent < size and (chunk := file.read(min(_CHUNK, size - sent))):
+                sent = int(
+                    client.call(
+                        "files.write",
+                        {
+                            "handle": handle,
+                            "offset": sent,
+                            "data": base64.b64encode(chunk).decode("ascii"),
+                        },
+                        seconds=_ASKING,
+                    )["size"]
+                )
+        except BaseException:
+            with contextlib.suppress(OSError, RuntimeError, ValueError):
+                client.call("files.close", {"handle": handle}, seconds=_ASKING)
+            raise
+        # Taken by the import once it is answered, however it is answered.
+        return dict(
+            client.call(
+                "runs.import",
+                {"handle": handle},
+                idem=_idem(writes=True),
+                seconds=_READING,
+            )
+        )
+
+
+#: What a daemon refuses an import of an epic it has already with: its name first.
+_ALREADY = re.compile(r"(?P<name>\S+) is already here, at ")
+
+
+def runs_of(daemon: str, workspace: str = "") -> list[dict[str, Any]]:
+    """Every epic a daemon holds, as `runs.list` rows, newest first, a page at a time.
+
+    Args:
+      daemon: The daemon, by name.
+      workspace: Only the epics of this workspace there, by its whole path, or "" for every
+        workspace's.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it was not reached or refused it,
+        saying why.
+    """
+    ran: list[dict[str, Any]] = []
+    while True:
+        said = _rpc(
+            daemon,
+            "runs.list",
+            {
+                "offset": len(ran),
+                "limit": 200,
+                **({"workspace": workspace} if workspace else {}),
+            },
+        )
+        page = cast("list[dict[str, Any]]", said.get("runs") or [])
+        ran += page
+        if not page or len(ran) >= int(said.get("total") or 0):
+            return ran
+
+
+def ran_of(said: Mapping[str, Any]) -> Ran:
+    """One epic as a daemon says it -- a `runs.list` row, or `runs.get` whole -- as a run.
+
+    A row says where an epic is written, which sessions it opened and which flows it called
+    no more than a list needs: the run it makes is at a directory named as the epic, opened
+    no session and called nothing, which is what `runs.get` fills in. How it went is said as
+    the daemon says it, `running` and `unfinished` among the words.
+
+    Args:
+      said: The epic, as the daemon answered it.
+
+    Returns:
+      The run.
+    """
+    from hmz.runtime.epic import FLOW, Called, Drove, Session
+    from hmz.runtime.epic import Ran as Run
+
+    def text(one: Mapping[str, Any], key: str) -> str:
+        return str(one.get(key) or "")
+
+    def drove(one: Mapping[str, Any]) -> Drove:
+        return Drove(
+            agent=text(one, "role"),
+            backend=text(one, "backend"),
+            model=text(one, "model"),
+            effort=text(one, "effort"),
+            provider=text(one, "provider"),
+            name=text(one, "name"),
+        )
+
+    def opened(one: Mapping[str, Any]) -> Session:
+        return Session(
+            agent=text(one, "agent"),
+            backend=text(one, "backend"),
+            provider=text(one, "provider"),
+            ident=text(one, "ident"),
+            name=text(one, "name"),
+            at=text(one, "at"),
+            flow=text(one, "flow"),
+            parent=text(one, "parent"),
+            harness=text(one, "harness"),
+        )
+
+    def called(one: Mapping[str, Any]) -> Called:
+        return Called(
+            flow=text(one, "flow"),
+            task=text(one, "task"),
+            record="",
+            began=text(one, "began"),
+            ended=text(one, "ended"),
+            how=text(one, "how"),
+            calls=tuple(called(each) for each in one.get("calls") or ()),
+        )
+
+    sessions: object = said.get("sessions")
+    spent: object = said.get("spent")
+    budget: object = said.get("budget")
+    return Run(
+        at=Path(text(said, "at") or text(said, "name")),
+        flow=text(said, "flow"),
+        task=text(said, "task"),
+        workspace=text(said, "workspace"),
+        began=text(said, "began"),
+        ended=text(said, "ended"),
+        how=text(said, "how"),
+        agents=tuple(drove(one) for one in said.get("agents") or ()),
+        sessions=tuple(opened(one) for one in cast("list[Mapping[str, Any]]", sessions))
+        if isinstance(sessions, list)
+        else (),
+        called=tuple(called(one) for one in said.get("calls") or ()),
+        resumable=bool(said.get("resumable")),
+        ref=text(said, "ref"),
+        envs=tuple(str(one) for one in said.get("envs") or ()),
+        used=tuple(str(one) for one in said.get("used") or ()),
+        params=dict(said.get("params") or {}),
+        budget=dict(cast("Mapping[str, Any]", budget))
+        if isinstance(budget, Mapping)
+        else None,
+        picked_up=text(said, "picked_up"),
+        profile_flow=bool(said.get("profile_flow")),
+        profile_environment=bool(said.get("profile_environment")),
+        spent=dict(cast("Mapping[str, Any]", spent))
+        if isinstance(spent, Mapping)
+        else None,
+        backup=tuple(str(one) for one in said.get("backup") or ()),
+        backed=dict(said.get("backed") or {}),
+        kind=text(said, "kind") or FLOW,
+    )
 
 
 #: The first row of `/ai`, which makes a conversation rather than carrying one on.

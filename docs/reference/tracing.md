@@ -26,7 +26,7 @@ path, trace = epics.traced(epic)
 timeline = epics.timeline(epic)
 ```
 
-`epics.all()` lists the epics in the current workspace, oldest first. `traced` writes a new trace file and returns its path and document. Selecting **export epic** in `/epics` in the terminal writes `<epic>/traces/export.trace.json` instead, replacing it each time. No `hmz` CLI command gathers a trace.
+`epics.all()` lists the epics in the current workspace, oldest first. `traced` writes a new trace file and returns its path and document. No `hmz` CLI command gathers a trace.
 
 See the [SDK reference](/reference/sdk) for signatures.
 
