@@ -1,11 +1,13 @@
 """A workspace's runs, carried between the host holding them and this machine's daemon.
 
-The runs themselves are :class:`hmz.runtime.Host`'s: the run going, who holds which role, what
-is waiting to be said, what every frontend has been told. What is here is only the link to the
-daemon and the process it is carried in, which a terminal closing cannot end. A host listens
-for nobody: the daemon starts it with one end of a socket pair, and every frontend reaches it
-through the daemon, which ends each client's session and speaks for its subscriptions down
-that link. The link is JSON-RPC as every session is (`hmz.rpc`), of calls of its own which no
+The runs themselves are :class:`hmz.runtime.Host`'s: the run going, who holds which role, what is
+waiting to be said, what every frontend has been told. What is here is only the link to the daemon
+and the process it is carried in, which neither a terminal closing nor the daemon going can end. A
+host listens for nobody itself: its `coganchor host` listens, and hands it each connection a daemon
+makes -- one daemon's, and once that one has gone the next one's -- and every frontend reaches it
+through the daemon, which ends each client's session and speaks for its subscriptions down that
+link. A link that closes lets go of the frontends attached through it, and leaves every run going
+for the next. The link is JSON-RPC as every session is (`hmz.rpc`), of calls of its own which no
 client ever sees:
 
 - `attach` `{tag, name, kind, replay, since}`: takes a frontend on, answering its client id;
@@ -34,6 +36,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import queue
 import threading
 import time
 import traceback
@@ -48,7 +51,16 @@ if TYPE_CHECKING:
     from hmz.rpc import Call, Peer
     from hmz.runtime import Host
 
-__all__ = ["HOST_LOG", "Carrier", "Printed", "keeps", "logged", "serves"]
+__all__ = [
+    "HOST_LOG",
+    "Carrier",
+    "Printed",
+    "handed",
+    "keeps",
+    "logged",
+    "serves",
+    "settles",
+]
 
 #: What a host process wrote while it held a run, in that run's epic: what the CLIs it
 #: started wrote straight to a descriptor, and every line :func:`logged` wrote.
@@ -56,6 +68,9 @@ HOST_LOG = "host.log"
 
 #: How much is read off a pipe at a time.
 _READ = 1 << 16
+
+#: What a status above is a signal's: 128 and its number.
+_SIGNALLED = 128
 
 #: How often the host looks at whether it is still wanted.
 _TICK = 0.5
@@ -150,11 +165,15 @@ class Carrier:
         if method == "status":
             return {**self._own, **host.status()}
         if method == "detach_all":
-            clients = [one["client"] for one in host.status()["clients"]]
-            for client in clients:
-                host.detach(client)
-            return {"let_go": len(clients)}
+            return {"let_go": self.lets_go()}
         raise ValueError(f"no such call as {method}")
+
+    def lets_go(self) -> int:
+        """Lets every frontend go, and says how many there were."""
+        clients = [one["client"] for one in self._host.status()["clients"]]
+        for client in clients:
+            self._host.detach(client)
+        return len(clients)
 
     def _told(self, tag: str, message: dict[str, Any]) -> None:
         """Hands one message for one frontend down the link, on that frontend's thread."""
@@ -238,29 +257,71 @@ def keeps(reading: int, host: Host) -> None:
                 os.close(writing)
 
 
+def handed(pair: socket.socket) -> queue.Queue[socket.socket | None]:
+    """The connections a `coganchor host` hands this process, as they are handed.
+
+    Each arrives as one byte on the pair, carrying the connection's descriptor; the pair
+    closing is the `coganchor host` gone, and is said as None.
+
+    Args:
+      pair: This end of the pair, descriptor 3 of a worker.
+
+    Returns:
+      What each connection is put on, in the order handed.
+    """
+    import socket
+
+    links: queue.Queue[socket.socket | None] = queue.Queue()
+
+    def reads() -> None:
+        try:
+            while True:
+                said, fds, _, _ = socket.recv_fds(pair, 1, 1)
+                if not said:
+                    return
+                for fd in fds:
+                    links.put(socket.socket(fileno=fd))
+        except OSError:
+            return
+        finally:
+            links.put(None)
+
+    threading.Thread(target=reads, daemon=True, name="hmz-handed").start()
+    return links
+
+
 def serves(
     host: Host,
     workspace: str,
-    link: socket.socket,
+    link: socket.socket | queue.Queue[socket.socket | None],
     telling: int | None = None,
     *,
     slot: str = "",
 ) -> None:
-    """Holds a workspace's runs for this machine's daemon, over a link, until done.
+    """Holds a workspace's runs for this machine's daemon, over its links, until done.
 
-    Goes once the host has closed: stopped, its daemon gone, or idle -- nothing running and
-    nobody attached, once somebody has been or for a minute after it started.
+    Goes once the host has closed: stopped, the last of its links gone, or idle -- nothing
+    running and nobody attached, once somebody has been or for a minute after it started.
 
     Args:
       host: The runs.
       workspace: The workspace they are held in, as :func:`hmz.daemon.where.workspace` says it.
-      link: This end of the socket pair the daemon started it with.
+      link: The one link a daemon holds it by, or what each link it is handed is put on, None
+        once there will be no other.
       telling: A descriptor to say on that it is ready, and then close, or None.
       slot: Which of the workspace's hosts this is: "" for its own, `chat:<hex>` for a chat's,
         `exec:<hex>` for an `hmz exec`'s.
     """
+    import socket
+
     from hmz.reach.pipes import SocketPipe
     from hmz.rpc import PROTOCOL, Peer
+
+    if isinstance(link, socket.socket):
+        one: queue.Queue[socket.socket | None] = queue.Queue()
+        one.put(link)
+        one.put(None)
+        link = one
 
     said: dict[str, Any] = {
         "pid": os.getpid(),
@@ -271,8 +332,7 @@ def serves(
         "protocol": PROTOCOL,
     }
     carrier = Carrier(host, said)
-    peer = Peer(SocketPipe(link, trusted=True), carrier.serve, name="hmz-host-link")
-    carrier.peer = peer
+    peer: Peer | None = None
     if telling is not None:
         # Said and left open: the descriptor is whoever forked this one's to close.
         with contextlib.suppress(OSError):
@@ -280,16 +340,66 @@ def serves(
     began = time.monotonic()
     try:
         while not host.closed:
-            if peer.wait(_TICK):
-                # The daemon has gone, and with it the only way anybody reaches these runs:
-                # they are closed as a stop closes them, rather than left running for nobody.
-                break
+            if peer is not None and peer.wait(_TICK):
+                # That daemon has gone: what it attached goes with it, and the runs wait
+                # for the next one.
+                peer = carrier.peer = None
+                with contextlib.suppress(Exception):
+                    carrier.lets_go()
+            if peer is None:
+                try:
+                    taken = link.get(timeout=_TICK)
+                except queue.Empty:
+                    pass
+                else:
+                    if taken is None:
+                        # Nothing will ever reach these runs again: closed as a stop
+                        # closes them, rather than left running for nobody.
+                        break
+                    peer = carrier.peer = Peer(
+                        SocketPipe(taken, trusted=True),
+                        carrier.serve,
+                        name="hmz-host-link",
+                    )
             if host.idle and (carrier.ever or time.monotonic() - began > _GRACE):
                 host.close()
     finally:
         host.close()
         # How it stood as it goes, which nobody can ask of it after: the epic that just ended
         # here is still to be made a notice of.
-        with contextlib.suppress(Exception):
-            peer.notify("went", {**said, **host.status()})
-        peer.close()
+        if peer is not None:
+            with contextlib.suppress(Exception):
+                peer.notify("went", {**said, **host.status()})
+            peer.close()
+
+
+def settles(workspace: str, slot: str, status: int) -> None:
+    """Writes down the end of every run a host's worker held as it died, which it could not.
+
+    The settle run of a worker that ended with a status other than 0: each epic and chat of
+    the workspace written since that host started, that has no end and that no process holds,
+    ended as `failed`, and how its host died written into its `host.log`.
+
+    Args:
+      workspace: The workspace the worker held runs of.
+      slot: Which of its hosts.
+      status: How the worker ended: its exit status, or 128 and the signal that ended it.
+    """
+    from hmz.runtime import epic as kept
+
+    since = where.recorded(where.hosted(where.at(), workspace, slot)).get("started")
+    began = float(since) if isinstance(since, int | float) else 0.0
+    how = f"signal {status - _SIGNALLED}" if status > _SIGNALLED else f"status {status}"
+    for one in [*kept.epics(workspace), *kept.chats(workspace)]:
+        try:
+            if kept.journal(one).stat().st_mtime < began:
+                continue
+        except OSError:
+            continue
+        ran = kept.read(one)
+        if ran is None or ran.how or kept.going(one):
+            continue
+        with contextlib.suppress(OSError):
+            kept.note(one, "ended", how="failed")
+            with (one / HOST_LOG).open("a", encoding="utf-8") as log:
+                log.write(f"the host running this died ({how})\n")

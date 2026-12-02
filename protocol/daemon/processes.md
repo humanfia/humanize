@@ -29,6 +29,7 @@ lists. It is normative. It is cited by the tag [DAEMON-PROCESSES].
   - [6.1. Where it is](#61-where-it-is)
   - [6.2. On this machine](#62-on-this-machine)
   - [6.3. On another machine](#63-on-another-machine)
+  - [6.4. Hosts](#64-hosts)
 - [7. `ssh`](#7-ssh)
 - [9. Environment Back-ends](#9-environment-back-ends)
   - [9.1. `docker`](#91-docker)
@@ -129,7 +130,10 @@ with no controlling terminal.
 and was not started by `hmz daemon serve` MUST exit once, for 2 seconds, no client session has been
 open and no epic, chat or Ai-chan conversation has been going, starting, stopping or waiting for a
 client, and not before 60 seconds after it started where no client session was ever opened and no
-epic or chat was ever started; any other daemon MUST run until it receives `SIGTERM`.
+epic or chat was ever started; any other daemon MUST run until it receives `SIGTERM`. A daemon that
+has no listener and was not started by `hmz daemon serve` MUST also exit once a release of hmz later
+than its own is installed, it holds no Ai-chan host, and for 2 seconds no client session has been
+open, leaving its hosts running (Section 3.5.6 of [DAEMON]).
 
 **4.1.4** There MUST be at most one daemon per machine, user and temporary directory: of two daemons
 started at one moment with one temporary directory, one MUST run and the other MUST exit, holding
@@ -287,6 +291,7 @@ command line of [COGANCHOR]:
 | `coganchor cog <options>… <program> <args>…` | a mirrored session, or a harness location not local (Section 6.2.4) |
 | `coganchor anchor --stdio --export <path>…` | a target on this machine |
 | `coganchor broker --listen 0.0.0.0:<port>` | a harness runtime (Section 3.10.2 of [DAEMON-NETWORK]) |
+| `coganchor host --socket <mdir>/hosts/<key>.sock --record <mdir>/hosts/<key>.json -- <python> -Pm hmz.daemon.detached worker <workspace> <slot>` | a host (Section 6.4) |
 
 **6.2.2** `--policy` MUST hold the grant's paths and hosts, and `--sandbox` the `sandbox.backend` of
 this machine (Section 5.11 of [DAEMON-SETTINGS]).
@@ -321,6 +326,27 @@ exec`, `container exec` and `srun` passed word for word (Section 7 and Section 9
 **6.3.3** A Slurm job reached over `tcp` MUST run `<program> anchor --listen 0.0.0.0:0 --export
 <workspace> --export <derived>`, its token in `HUMANIZE_TOKEN` of the job's script and on no
 command line.
+
+### 6.4. Hosts
+
+**6.4.1** The daemon MUST run every host it starts (Section 2.2 of [DAEMON]) under a `coganchor
+host` of its own, in the form of Section 6.2.1: `<key>` the first 16 lowercase hexadecimal digits of
+the SHA-256 of the workspace, a NUL byte and the host key, `<slot>` the host key, its standard
+output a pipe from which the daemon reads `listening <pid>`, its standard error appended to
+`<mdir>/daemon.log`, and its environment the daemon's.
+
+**6.4.2** A host, its worker and every program they start MUST NOT end because the daemon that
+started them ended, whatever ended it, `SIGKILL` included; the daemon MUST NOT signal a host as it
+closes.
+
+**6.4.3** The daemon MUST send `SIGTERM` to the `pid` of a host's record where that host has not
+gone within 20 seconds of being closed (Section 10.4 of [METHODS]), and MUST NOT signal a host
+otherwise.
+
+**6.4.4** A worker whose status is not 0 MUST be followed by its settle run (Section 3.9.9 of
+[COGANCHOR]), which MUST write every epic and chat that was going on that host as ended `failed`
+(Section 6.5.12 of [DAEMON-FILES]) and how the host ended into its `host.log`; what they made is a
+leftover (Section 7.1.10 of [CONCEPTS]).
 
 ## 7. `ssh`
 
@@ -444,8 +470,9 @@ document on which the security of a user's machine and work depends.
   fence` (Section 5.1.2 and Section 6.2); a harness's own sandbox is not relied on but where Section
   6.6.1 of [DAEMON-AGENTS] says so.
 - **Lifetimes.** The daemon outlives the client that started it, and the service of `hmz daemon
-  install` starts the daemon at every login (Section 4.1). Programs started for a session end with
-  it (Section 3.3.3).
+  install` starts the daemon at every login (Section 4.1). A host outlives the daemon, and only
+  the user reaches it again (Section 6.4 and Section 3.9.4 of [COGANCHOR]). Programs started for a
+  session end with it (Section 3.3.3).
 - **Environment.** A harness inherits the daemon's environment, less the account variables of its
   harness kind that its account does not set (Section 5.1.3); a daemon started by its service takes
   the login shell's environment once as it starts (Section 4.1.5).
@@ -466,3 +493,4 @@ document on which the security of a user's machine and work depends.
 - **[DAEMON-NETWORK]** "The Humanize Protocol: Daemon Network", [`network.md`](network.md).
 - **[COGANCHOR]** "The Humanize Protocol: `coganchor`", [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
 - **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
+- **[METHODS]** "The Humanize Protocol: Daemon Methods", [`methods.md`](methods.md).

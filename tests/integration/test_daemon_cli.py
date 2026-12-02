@@ -105,6 +105,6 @@ def test_update_says_of_a_daemon_holding_no_host_that_it_runs_the_old_release(
         assert cli.main(["update"]) == 0
 
     assert (
-        f"Epics held on this machine (pid {os.getpid()}) run hmz {__version__} "
-        "until that daemon stops"
+        f"Epics running on this machine keep hmz {__version__} until they end; "
+        f"the daemon (pid {os.getpid()}) moves to hmz 999.0.0 once it restarts"
     ) in capsys.readouterr().out

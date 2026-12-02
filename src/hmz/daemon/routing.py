@@ -60,6 +60,9 @@ serving: Router | None = None
 #: How often the daemon's own files are marked as used (Section 7.6.6 of [DAEMON-FILES]).
 _RETOUCH = 3600.0
 
+#: How often a daemon holding hosts and nothing else asks which release of hmz is installed.
+_REASKING = 30.0
+
 #: How often the daemon asks again which release of hmz is the newest (Section 10.1.5 of
 #: daemon/daemon.md).
 _REFETCH = 24 * 3600.0
@@ -104,6 +107,9 @@ class Router:
         self._pending: set[Session] = set()
         self._since = time.monotonic()
         self._ever = False
+        #: Whether a later release is installed, and when that was last asked.
+        self._later = False
+        self._asked = -_REASKING
         self._done = threading.Event()
         self._identity: Identity | None = None
         self._revoking = threading.local()
@@ -209,6 +215,8 @@ class Router:
                 watched()
             except Exception:  # noqa: BLE001 -- the daemon serves without them
                 _log.exception("notices could not be watched")
+        # Before the first call: a host a daemon before this one left running is this one's.
+        self.hosts.adopted()
         self._relistens()
         threading.Thread(target=self._takes, name="hmz-daemon", daemon=True).start()
 
@@ -255,7 +263,8 @@ class Router:
             sessions = list(self._sessions.values())
         for session in sessions:
             session.close()
-        self.hosts.stop_all()
+        # Every host is left running, for whichever daemon comes next to take on.
+        self.hosts.release_all()
         self.links.close()
         for name in (where.SOCKET, where.RECORD):
             with contextlib.suppress(OSError):
@@ -287,14 +296,32 @@ class Router:
             self._done.set()
 
     def _idle(self) -> bool:
-        """Whether nothing is left for this daemon to be reached for."""
+        """Whether nothing is left for this daemon to be reached for.
+
+        Hosts are, unless a later release of hmz is installed: they outlive this daemon, and
+        the next one, of that release, takes them on -- but for Ai-chan's, whose tools reach
+        her through this one.
+        """
         if self._kept or self.listeners:
             return False
         with self._lock:
-            if self._sessions or self._pending or len(self.hosts):
+            if self._sessions or self._pending:
                 return False
             waited = time.monotonic() - self._since
+        if len(self.hosts):
+            return (
+                waited > _LINGER
+                and not any(one.slot.startswith("ai:") for one in self.hosts.listed())
+                and self._superseded()
+            )
         return waited > (_LINGER if self._ever or self.hosts.ever else _GRACE)
+
+    def _superseded(self) -> bool:
+        """Whether a later release of hmz than this daemon's is installed, asked now and then."""
+        if time.monotonic() - self._asked > _REASKING:
+            self._asked = time.monotonic()
+            self._later = _later()
+        return self._later
 
     def _touched(self) -> None:
         with self._lock:
@@ -652,3 +679,32 @@ def _listens(at: Path) -> socket.socket:
         listening.close()
         raise
     return listening
+
+
+def _later() -> bool:
+    """Whether the release of hmz installed now is later than this process's own.
+
+    Asked of a fresh interpreter: this one's package metadata is of the release it started.
+    """
+    import subprocess
+    import sys
+
+    from packaging.version import InvalidVersion, Version
+
+    from hmz.coganchor import __version__
+
+    try:
+        said = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from importlib.metadata import version; print(version('hmz'))",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        return Version(said.stdout.strip()) > Version(__version__)
+    except (OSError, subprocess.SubprocessError, InvalidVersion):
+        return False

@@ -1,4 +1,4 @@
-//! The command line: `coganchor cog | anchor | broker | internal {fence, cred}`.
+//! The command line: `coganchor cog | anchor | broker | host | internal {fence, cred}`.
 //!
 //! `cog` takes every option `hmz internal anchor` takes, with the same defaults read from the
 //! same variables; `anchor` is `hmz internal anchor serve`; `broker` is `hmz internal anchor
@@ -27,6 +27,8 @@ pub enum Mode {
     Anchor(AnchorArgs),
     /// Where both halves can reach: introduce a cog and an anchor that cannot dial each other.
     Broker(BrokerArgs),
+    /// Apart from whatever starts it: run PROGRAM, handing it every connection to SOCKET.
+    Host(HostArgs),
     /// Programs coganchor and Humanize start for themselves.
     #[command(hide = true, subcommand)]
     Internal(Internal),
@@ -191,6 +193,30 @@ pub struct BrokerArgs {
     /// One of debug, info, warning, error (default: $HUMANIZE_LOG, else info).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
+}
+
+/// `coganchor host`: a program held apart from its starter, reached through a socket.
+#[derive(Clone, Debug, Args)]
+pub struct HostArgs {
+    /// The Unix-domain socket every connection to the program is made on.
+    #[arg(long, value_name = "PATH")]
+    pub socket: PathBuf,
+    /// The JSON record of the host; `<PATH>.lock` is its lock.
+    #[arg(long, value_name = "PATH")]
+    pub record: PathBuf,
+    /// How long a stopped program is given before it is killed.
+    #[arg(long, default_value_t = 20.0, value_name = "SECONDS")]
+    pub stop_wait: f64,
+    /// One of debug, info, warning, error (default: $HUMANIZE_LOG, else warning).
+    #[arg(long, value_parser = crate::log::LEVELS)]
+    pub log_level: Option<String>,
+    /// The program to run and its arguments, after --.
+    #[arg(
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        value_name = "COMMAND"
+    )]
+    pub command: Vec<OsString>,
 }
 
 /// `coganchor internal able`: what this machine can fence.

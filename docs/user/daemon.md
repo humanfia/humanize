@@ -9,7 +9,7 @@ The daemon is one background process per machine and user. It holds every epic a
 
 ![Humanize Desktop, hmz web, hmz, hmz exec, hmz chat and a Python program all reach one daemon, which keeps one host process per workspace, chat or command-line run](/diagrams/user-daemon-1.svg)
 
-Every interface connects to that one daemon. The daemon starts a host process for each workspace, chat, and `hmz exec` run, and that host holds the run.
+Every interface connects to that one daemon. The daemon starts a host process for each workspace, chat, and `hmz exec` run, and that host holds the run. Each host runs under a `coganchor host` of its own, apart from the daemon: if the daemon crashes, is killed or restarts, every run keeps going, and the next daemon picks the hosts up again. Interfaces reconnect and continue from where they were.
 
 ## When it starts and stops
 
@@ -21,7 +21,8 @@ You do not need to start or stop the daemon by hand.
 | A host closes | When no interface is attached to it and it holds no run. A host that no interface ever attached to waits 60 seconds after it started first. |
 | A host stays | While it holds a run, and after a flow ended with nobody watching, until an interface opens that workspace to read the result. |
 | A chat folds away | 60 seconds after its turn ended with nobody reading it. It carries on when you return to it. |
-| The daemon exits | 2 seconds after its last host and its last client are gone. A daemon that nothing ever connected to exits 60 seconds after it started. |
+| The daemon exits | 2 seconds after its last host and its last client are gone. A daemon that nothing ever connected to exits 60 seconds after it started. After `hmz update`, a daemon started on demand also exits 2 seconds after its last client is gone, leaving its hosts running for the new release's daemon, unless it holds an Ai-chan conversation. |
+| A host crashes | Its `coganchor host` ends what the host started, writes each epic or chat it held as `failed`, and says why in that epic's `host.log`. |
 | The daemon stays up | While it has a listener for other machines, or when you ran it with `hmz daemon serve` or installed the service. |
 
 A reboot ends the daemon and every run it holds. See [Leave it running and come back](/user/leaving) for what happens when you close a window, and [Resume a run](/user/resuming) to pick a run up later.
@@ -120,13 +121,13 @@ A host that holds a run writes its output to `host.log` in that epic's directory
 
 ## Update while a daemon is running
 
-Running `hmz update` does not stop the daemon. Active runs stay on the old version until that daemon exits, and `hmz update` prints:
+Running `hmz update` does not stop the daemon or any run. Each running epic and chat keeps the version it started with until it ends, and `hmz update` prints:
 
 ```text
-Epics held on this machine (pid <pid>) run hmz <version> until that daemon stops
+Epics running on this machine keep hmz <old> until they end; the daemon (pid <pid>) moves to hmz <new> once it restarts
 ```
 
-The next daemon that starts runs the new version.
+A daemon started on demand steps aside once no interface is connected, and the next one that starts runs the new version and picks up the running hosts. A daemon run by `hmz daemon serve` or the service moves to the new version when you restart it; its runs keep going across the restart.
 
 If the old daemon uses a protocol that the new `hmz` cannot read, `hmz` exits with status 1 and prints:
 

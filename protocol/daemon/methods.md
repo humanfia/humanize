@@ -823,8 +823,7 @@ await a client until one attaches, except a chat that folded and the epic of an 
 
 ### 10.4. Closing a host
 
-**10.4.1** A host MUST close when `hosts.stop` or `epic.quit` names it, when the daemon goes, and
-when it is idle as Section 10.3.1 states; closing a host MUST withdraw every waiting question, drop
+**10.4.1** A host MUST close when `hosts.stop` or `epic.quit` names it and when it is idle as Section 10.3.1 states; closing a host MUST withdraw every waiting question, drop
 every waiting line, stop every epic, let every client go with `gone` `the host was closed`, and
 close every side conversation.
 

@@ -20,6 +20,7 @@ pub mod cog;
 pub mod cred;
 pub mod exit;
 pub mod fence;
+pub mod host;
 pub mod log;
 pub mod proto;
 #[cfg(target_os = "linux")]

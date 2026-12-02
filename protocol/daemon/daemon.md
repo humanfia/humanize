@@ -149,8 +149,9 @@ a workspace, the one Ai-chan conversation, or the one epic of one `hmz exec`, fo
 attached to it, as the methods `hosts.list`, `hosts.open`, `hosts.status`, `hosts.detach` and
 `hosts.stop` ([METHODS]) name it. The **workspace host** of a workspace is the host that runs its
 flows; a **chat host**, an **Ai-chan host** and an **exec host** hold one chat, one Ai-chan
-conversation and the one epic of one `hmz exec`, each beside the workspace host. How a host is
-carried out inside the daemon is not part of this protocol.
+conversation and the one epic of one `hmz exec`, each beside the workspace host. Each host runs
+apart from the daemon, under a `coganchor host` of its own (Section 6.4 of [DAEMON-PROCESSES]), and
+outlives it.
 
 **2.3** A client **attaches** to a host when it starts reading and steering the epics the host
 holds, through the method `epic.attach` ([METHODS]), and **detaches** when it stops, through the
@@ -264,6 +265,7 @@ does not hold leaves the state as it is:
 | `serving` | its last host has gone and its last session has closed | `lingering` |
 | `lingering` | a host starts or a session opens | `serving` |
 | `lingering` | 2 seconds have passed in `lingering` (Section 4.1.3 of [DAEMON-PROCESSES]) | `gone` |
+| `serving` | a release of hmz later than its own is installed, it holds no Ai-chan host, and no session has been open for 2 seconds (Section 3.5.6) | `gone` |
 | any but `gone` | it receives `SIGTERM` | `gone` |
 
 **3.3.3** A daemon that has a listener, or that `hmz daemon serve` or its service started, MUST be
@@ -284,9 +286,9 @@ it (Section 5.5).
 or 60 seconds have passed since it started; an exec host MUST become `gone` once its one epic has
 ended and its backups have run as Section 3.3.12 bounds them.
 
-**3.3.8** A host MUST become `gone` when the method `hosts.stop` ([METHODS]) names it, when a client
-calls `epic.quit` on it, and when the daemon becomes `gone`. Every attached client MUST be told why
-it went, and every epic on it MUST be closed as a stop closes it (Section 5.5).
+**3.3.8** A host MUST become `gone` when the method `hosts.stop` ([METHODS]) names it and when a
+client calls `epic.quit` on it. Every attached client MUST be told why it went, and every epic on it
+MUST be closed as a stop closes it (Section 5.5).
 
 **3.3.9** A host MUST keep an epic that ended while no client was attached, and that nobody
 stopped, until a client attaches; it MUST NOT keep a chat or an Ai-chan conversation that folded
@@ -305,6 +307,25 @@ epics to finish (Section 8.5).
 **3.3.13** What fails in the daemon or a host MUST be written down where the user can read it
 afterwards: what belongs to an epic into that epic, and what belongs to none into the daemon's log
 (Section 7.6 of [DAEMON-FILES]).
+
+**3.3.14** The daemon becoming `gone`, whatever ends it, `SIGKILL` included, MUST NOT end a host,
+nor any epic, chat or Ai-chan conversation on it; every client attached through that daemon MUST be
+let go as though its session were lost (Section 2.3).
+
+**3.3.15** A daemon MUST, before it serves its first call, take on every host of its machine, user
+and temporary directory whose `coganchor host` runs and that speaks its protocol major version, and
+MUST hold it from then on as though it had started it; a client attaching to it again MUST be told
+only what it has not been told (Section 3.4.10).
+
+**3.3.16** A host that speaks another protocol major version MUST be left to run until it is
+`gone`, and MUST NOT be taken on; a call that would start a host in its place MUST be refused 409,
+`the runs in <workspace> are held by another Humanize (pid <pid>)`, `<pid>` the process id of its
+`coganchor host`.
+
+**3.3.17** A host whose worker ends with a status other than 0 (Section 3.9.8 of [COGANCHOR]) MUST
+become `gone`, and every epic and chat that was going on it MUST read as ended `failed` (Section
+6.4.4 of [DAEMON-PROCESSES]); a host that does not go within 20 seconds of being closed MUST be
+ended by force (Section 6.4.3 of [DAEMON-PROCESSES]).
 
 ### 3.4. Attached clients
 
@@ -355,8 +376,8 @@ where its host still keeps it (Section 5.8.4 of [RPC]).
 
 ### 3.5. Versions
 
-**3.5.1** A daemon MUST hold its epics under the release of hmz it started with, until it is
-`gone`.
+**3.5.1** A host MUST run its epics, chats and Ai-chan conversations under the release of hmz it
+started with until it is `gone`, whichever daemon holds it.
 
 **3.5.2** Installing another release of hmz, by `hmz update` or otherwise, MUST NOT stop the daemon
 or any epic it holds, and MUST NOT signal it.
@@ -375,6 +396,10 @@ client's protocol version against its own (Section 5.5.5 of [RPC]):
 
 **3.5.5** A client MUST NOT use a daemon that refuses its protocol, and MUST NOT start a daemon
 beside one.
+
+**3.5.6** A daemon that is not `kept` MUST become `gone` once a release of hmz later than its own is
+installed, it holds no Ai-chan host, and no session has been open for 2 seconds, leaving its hosts
+to the next daemon (Section 3.3.14 and Section 3.3.15).
 
 ### 3.6. Listeners, pairing and services
 
