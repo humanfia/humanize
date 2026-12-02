@@ -507,10 +507,20 @@ async def test_only_a_folder_nothing_ran_in_is_offered_to_be_forgotten(
 
 
 async def _becomes(pilot: Pilot[None], what: type[Any]) -> Any:
+    """Waits until the screen on top is a `what`, drawn whole, buttons and all."""
     for _ in range(300):
         await pilot.pause(0.01)
-        if isinstance(pilot.app.screen, what):
-            return pilot.app.screen
+        screen = pilot.app.screen
+        if (
+            isinstance(screen, what)
+            and screen.is_mounted
+            and not isinstance(screen, Acts)
+            and screen.query("#actions Button")
+        ) or (isinstance(screen, Acts) and screen.is_mounted):
+            # And settled: a box puts its buttons up again as it is first drawn.
+            await pilot.pause()
+            await pilot.pause()
+            return screen
     raise AssertionError(f"gave up waiting on {what.__name__}")
 
 
