@@ -1406,6 +1406,22 @@ agent session, forgetting a directory from the next launch.
 
 **19.1.7** Leaving `/settings` MUST write one dim line per change into the transcript.
 
+**19.1.8** Under **Daemon**, before its pages, the landing screen MUST show a **Daemon** row naming
+the daemon the group is aimed at, which is `Local` whenever `/settings` opens; `enter` or a
+click on it MUST drop `Local` and every daemon the Daemons page lists (Section 19.5.1)
+to pick from.
+
+**19.1.9** The General, Accounts, Nous, Runtimes, Backup and Usage pages MUST be read from, and
+saved to, the daemon the group is aimed at, over its methods ([DAEMON-METHODS]); picking another
+daemon MUST read them again from it, and a daemon that cannot be read MUST leave the group aimed
+where it was, saying why.
+
+**19.1.10** Picking another daemon while a page of the **Daemon** group holds a change MUST be
+refused, saying that the change is to be saved, or left without saving, first.
+
+**19.1.11** Which daemon the group is aimed at MUST NOT be held for **Save**, MUST NOT mark a card
+`■ Unsaved`, and MUST NOT be asked about on leaving.
+
 ### 19.2. General
 
 **19.2.1** The General page MUST hold, for this machine: **Details**, whether turns show tool calls,
@@ -1420,6 +1436,14 @@ what error reports include and exclude.
 
 **19.2.4** **Error reports** saved as off MUST stop reporting in this process from then on, and
 saved as on MUST start it, `HUMANIZE_SENTRY` overriding both ([TUI-RUNTIME]).
+
+**19.2.5** The General page MUST hold what `settings.get` answers of the daemon the **Daemon**
+group is aimed at -- `details`, `prefer`, `harness_sessions` and `reports` for **Error reports**
+-- and MUST save what changed in one `settings.set` there ([DAEMON-METHODS]).
+
+**19.2.6** Section 19.2.3, Section 19.2.4, and how this interface shows turns (Section 19.3), are
+this interface's own and MUST follow the General page only while it is Local's; a change saved on
+another daemon MUST be said in the transcript as saved on that daemon.
 
 ### 19.3. Details
 
@@ -1602,6 +1626,12 @@ download one as an import does, saying where it landed and, where it cannot be r
 `chat` where an epic names its flow, and `enter` on one MUST download it into this machine's chats
 (Section 17.1.6 of [DAEMON-AGENTS]), saying that it is carried on with `/resume` in a chat.
 
+**19.10.5** The Backup page MUST list the targets and defaults `settings.get` answers as `backup` of
+the daemon the **Daemon** group is aimed at, each URL as answered, and MUST save every target and
+default in one `settings.set` `backup` there ([DAEMON-METHODS]).
+
+**19.10.6** **Download…** MUST be offered for Local's targets alone.
+
 ### 19.11. Workspace
 
 **19.11.1** The Workspace page MUST name this directory, show the flow last set up in it, offer
@@ -1612,11 +1642,22 @@ offer **Forget**, which on save clears what this directory remembers from the ne
 archived chats of this directory, newest first, each by its title. `enter` on one MUST put it back
 among the others immediately, not held for the save, MUST say so, and the chat MUST leave the list.
 
+**19.11.3** The Workspace page MUST be Local's whichever daemon the **Daemon** group is aimed at:
+the flow and the flows set up there as `settings.get` with this directory as `workspace` answers
+them, the agents of that flow as `flows.get` answers them `remembered`, **Chat agent** saved as
+`settings.set` `chat`, and **Forget** as `settings.forget`, each with this directory as
+`workspace` ([DAEMON-METHODS]).
+
 ### 19.12. Usage
 
 **19.12.1** The Usage page MUST show what the epics spent by day and by flow, of this directory or
 of every directory on this machine, over 7, 30, 90 or 365 days, read in the background, and MUST
 hold nothing.
+
+**19.12.2** The Usage page MUST be what `runs.usage` answers of the daemon the **Daemon** group is
+aimed at ([DAEMON-METHODS]): `days` the range, and `workspace` this directory for this directory
+alone, absent for every directory of that daemon's machine. Aimed at a daemon other than Local, the
+page MUST be of every directory of its machine, and MUST NOT offer this directory.
 
 ### 19.13. First start
 
@@ -2524,6 +2565,10 @@ anything opened from it is, MUST NOT open it again.
 **32.1.5** The Themes and Language pages MUST hold nothing: what is chosen on them MUST be kept
 immediately, MUST NOT mark a card `■ Unsaved`, and MUST NOT be asked about on leaving.
 
+**32.1.6** The pages of **App** MUST be kept for this interface alone and MUST NOT be read from or
+written to a daemon; the pages of **Daemon** MUST be those of the daemon Section 19.1.8 names, and
+the page of **Workspace** Local's (Section 19.11.3).
+
 ### 32.2. Themes
 
 **32.2.1** The Themes page MUST list, under **Appearance**, Auto, Light, Dark and Terminal, and
@@ -2846,3 +2891,4 @@ in this document that bear on security.
 - **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).
 - **[METHODS]** "The Humanize Protocol: Methods", [`../daemon/methods.md`](../daemon/methods.md).
 - **[RPC]** "The Humanize Protocol: Daemon RPC", [`../daemon/rpc.md`](../daemon/rpc.md).
+- **[DAEMON-METHODS]** "The Humanize Protocol: Daemon Methods", [`../daemon/methods.md`](../daemon/methods.md).

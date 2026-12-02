@@ -59,6 +59,7 @@ from tests.integration.doubles_tui import (
     on,
     onto,
     opened,
+    opens,
     own_flow,
     picks,
     screen,
@@ -265,6 +266,55 @@ async def test_settings_are_batch_applied_to_another_daemon(host: Host) -> None:
 
     with homed(host.humanize):
         assert Hmz().settings.details
+
+
+async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
+    host: Host,
+) -> None:
+    Hmz().daemons.write("box", {"routes": ["stdio:ssh://box.example"]})
+    from hmz.coganchor.machines import store
+
+    with homed(host.humanize):
+        Hmz().settings.back_up_to([{"name": "far", "url": "file:///far.git"}])
+        Hmz().nous.write("claude/opus", tries=2)
+        store.add(store.new("ssh", "gpu", host="gpu.example"))
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/settings")
+        await on(pilot, Adjusts)
+        await shows(pilot, "Daemon", "Local", "0 targets", "0 nous", "0 runtimes")
+
+        # A change held for Local keeps the group on Local, saying why.
+        await opens(pilot, "general")
+        await picks(pilot, "harness_sessions", "on")
+        await pilot.press("escape")
+        await picks(pilot, "target", "box")
+        await shows(pilot, "hold unsaved changes for Local")
+        await opens(pilot, "general")
+        await picks(pilot, "harness_sessions", "off")
+        await pilot.press("escape")
+
+        # Aimed at box, its pages are box's: its backup target, and General saved there.
+        await picks(pilot, "target", "box")
+        await shows(pilot, "1 target", "1 nous", "1 runtime")
+        await opens(pilot, "nous")
+        await shows(pilot, "claude/opus", "2 more goes")
+        await pilot.press("escape")
+        await opens(pilot, "runtimes")
+        await shows(pilot, "gpu", "gpu.example")
+        await pilot.press("escape")
+        await opens(pilot, "backup")
+        await shows(pilot, "far", "file:///far.git")
+        await pilot.press("escape")
+        await opens(pilot, "general")
+        await picks(pilot, "details", "on")
+        await leaves(pilot)
+        await shows(pilot, "Details saved on box")
+
+    with homed(host.humanize):
+        assert Hmz().settings.details
+    assert not Hmz().settings.details
+    assert not Hmz().settings.harness_sessions
 
 
 async def test_an_epic_is_started_on_another_daemon_and_steered_here(

@@ -1,8 +1,8 @@
 """The usage page of `/settings`: what the epics spent, by day and by flow.
 
-As the web's Usage reads it, out of one reckoning (:func:`hmz.runtime.epic.spending`): of this
-directory or of every one on this machine, looking back a few days. Nothing on it is held or
-saved -- how far back and whose are how it is read -- so it has no save button.
+As the web's Usage reads it, out of the daemon the menu is aimed at (`runs.usage`): of this
+directory or of every one on that daemon's machine, looking back a few days. Nothing on it is
+held or saved -- how far back and whose are how it is read -- so it has no save button.
 
 Its texts are the web page's (:mod:`hmz.words`), and its rows are laid out by the cells they
 take rather than the letters they are, so that a language whose letters are two cells wide
@@ -15,7 +15,7 @@ keeps the column of values a column.
 from __future__ import annotations
 
 import textwrap
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from rich.cells import cell_len
 from rich.markup import escape
@@ -29,10 +29,19 @@ from hmz.words import t
 
 from . import humanfia
 from .dropdown import Value
-from .pick import _DOT, _DROPS, Action, Drop, Key, Pages, _chip, _hmz, _shade, bad
-
-if TYPE_CHECKING:
-    from hmz.runtime.epic import Ran
+from .pick import (
+    _DOT,
+    _DROPS,
+    LOCAL_DAEMON,
+    Action,
+    Drop,
+    Key,
+    Pages,
+    _chip,
+    _rpc,
+    _shade,
+    bad,
+)
 
 __all__ = ["Spends"]
 
@@ -82,6 +91,12 @@ def _figures(one: dict[str, Any]) -> str:
 class Spends(Pages):
     """The usage page: the whole of what was spent, then each day's, then each flow's."""
 
+    #: The daemon whose epics are counted, by name, which the menu sets.
+    _target: str
+
+    #: This directory, whose epics alone are counted unless every folder's are.
+    _workspace: str
+
     def __init__(self) -> None:
         """Reads nothing until the page is opened."""
         super().__init__()
@@ -89,7 +104,7 @@ class Spends(Pages):
         self._every_spent = False
         #: What was read, for which range and scope, or None until it is.
         self._spent: dict[str, Any] | None = None
-        self._spent_for: tuple[int, bool] | None = None
+        self._spent_for: tuple[int, bool, str] | None = None
 
     def _usage_summary(self) -> str:
         """What the page's card says: how far back it looks, and how much went."""
@@ -101,9 +116,16 @@ class Spends(Pages):
         """Nothing: the page holds nothing to save."""
         return []
 
+    def _every_folder(self) -> bool:
+        """Whether every folder's epics are counted: chosen so, or of another machine's daemon.
+
+        This directory is this machine's, so on another daemon there is no folder of it.
+        """
+        return self._every_spent or self._target != LOCAL_DAEMON
+
     def _drops_usage(self, row: str) -> bool:
-        """Whether a row is one of the two the page is read by."""
-        return row in (_RANGE, _SCOPE)
+        """Whether a row is one of the two the page is read by: the folder, Local's alone."""
+        return row == _RANGE or (row == _SCOPE and self._target == LOCAL_DAEMON)
 
     def _dropping_usage(self, row: str) -> Drop:
         """Every range, or the two scopes."""
@@ -130,34 +152,25 @@ class Spends(Pages):
             self._every_spent = picked == _EVERY
 
     @work(group="usage", exclusive=True)
-    async def _reads_usage(self, days: int, *, every: bool) -> None:
-        """Reads what the epics spent, off the event loop: every one on the disk, maybe.
+    async def _reads_usage(self, days: int, *, every: bool, daemon: str) -> None:
+        """Asks a daemon what the epics spent, off the event loop: every one on the disk, maybe.
 
-        Only the epics of those days are read: each is named for the moment it began, in UTC.
+        Args:
+          days: How far back.
+          every: Whether every folder's epics are counted, rather than this one's.
+          daemon: Whose, by name.
         """
         import asyncio
-        import datetime
 
-        from hmz.runtime.epic import spending
-
-        def read() -> dict[str, Any]:
-            epics = _hmz().epics
-            now = datetime.datetime.now(datetime.UTC)
-            since = (now - datetime.timedelta(days=days - 1)).strftime("%Y%m%d")
-            found = [
-                one
-                for one in (epics.every() if every else epics.all())
-                if one.name >= since
-            ]
-            ran: list[Ran] = [one for one in map(epics.read, found) if one]
-            return spending(ran, days, now)
-
+        asked: dict[str, Any] = {"days": days}
+        if not every:
+            asked["workspace"] = self._workspace
         try:
-            said = await asyncio.to_thread(read)
-        except OSError as why:
+            said = await asyncio.to_thread(_rpc, daemon, "runs.usage", asked)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
             said = None
             self._said = bad(escape(str(why)))
-        if (days, every) == self._spent_for:
+        if (days, every, daemon) == self._spent_for:
             self._spent = said
             self._fill()
 
@@ -169,7 +182,7 @@ class Spends(Pages):
         """
         rows = [
             (_RANGE, t("Range"), _days(self._range), t("How far back")),
-            (_SCOPE, t("Folder"), _whose(every=self._every_spent), ""),
+            (_SCOPE, t("Folder"), _whose(every=self._every_folder()), ""),
         ]
         spent = self._spent
         if spent is None or not spent["whole"]["runs"]:
@@ -216,10 +229,11 @@ class Spends(Pages):
 
     def _fill_usage(self) -> None:
         """Puts the page up, reading it again where the range or the scope moved."""
-        if self._spent_for != (self._range, self._every_spent):
+        every = self._every_folder()
+        if self._spent_for != (self._range, every, self._target):
             self._spent, self._said = None, ""
-            self._spent_for = (self._range, self._every_spent)
-            self._reads_usage(self._range, every=self._every_spent)
+            self._spent_for = (self._range, every, self._target)
+            self._reads_usage(self._range, every=every, daemon=self._target)
         listing = self.query_one("#choices", OptionList)
         self._follows(listing)
         rows = self._usage_rows()

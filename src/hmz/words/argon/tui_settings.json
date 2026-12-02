@@ -153,6 +153,21 @@
    "wants": "the scope of the Usage page that is this folder alone, beside the page's own 'Every folder'",
    "where": "a value in a dropped-down list, two words, sentence case",
    "text": "This folder"
+  },
+  {
+   "wants": "the line under the Daemon row of the terminal interface's Settings screen, which picks the daemon whose settings the pages of the Daemon group under it read and save",
+   "where": "a short line under a row's name, sentence case, no full stop",
+   "text": "Whose settings the pages below read and save"
+  },
+  {
+   "wants": "why the daemon the Daemon group of Settings is aimed at was not switched: one of its pages holds changes for the daemon {name} not yet saved",
+   "where": "one sentence under a list in the terminal interface, keep {name}, with a full stop",
+   "text": "The Daemon pages hold unsaved changes for {name}: save them, or leave without saving, before switching daemons."
+  },
+  {
+   "wants": "one line in the transcript once Settings closes, saying the setting {what} was saved on the daemon {name} of another machine",
+   "where": "one line in the transcript, keep {what} and {name}, no full stop",
+   "text": "{what} saved on {name}"
   }
  ],
  "model": "gcp/google/gemini-4-argon"

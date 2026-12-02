@@ -103,6 +103,12 @@ Changes are held until you save them, and any card with pending edits shows `Uns
 
 Creating or signing in to an account, saving or checking a runtime, and changing daemons apply right away instead of being held. Rows that cannot apply to the current session show `on next launch` or `in the next chat`.
 
+### Which daemon the pages are of, in the terminal
+
+The **Daemon** group opens with a **Daemon** row naming the daemon its pages read and save: **Local** each time `/settings` opens. Press <kbd>enter</kbd> on it to pick **Local** or any daemon on the Daemons page; General, Accounts, Nous, Runtimes, Backup and Usage are then read from that daemon, and **Save** writes them there. While one of those pages holds unsaved changes, picking another daemon is refused until you save or leave without saving.
+
+The Workspace page always belongs to this machine, because it is the directory `hmz` was started in. Details and error reporting change what this terminal shows and reports only when saved on **Local**. **Download…** on the Backup page appears for Local's targets only.
+
 ### General
 
 | Row | Values | What it does |

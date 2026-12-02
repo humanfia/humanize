@@ -69,8 +69,11 @@ async def test_settings_opens_on_its_pages_in_their_groups_and_esc_closes_it(
     async with app.run_test(size=SIZE) as pilot:
         await into_settings(pilot)
 
-        # A card per page, in the order they are named; a heading is no page.
-        assert [row for row in rows(app) if row != "None"] == list(PAGES)
+        # A card per page, in the order they are named, the Daemon group's opening on the
+        # daemon its pages are of; a heading is no page.
+        listed = [row for row in rows(app) if row != "None"]
+        assert listed.pop(listed.index("general") - 1) == "target"
+        assert listed == list(PAGES)
         drawn = await shows(
             pilot,
             "APP",
@@ -79,6 +82,8 @@ async def test_settings_opens_on_its_pages_in_their_groups_and_esc_closes_it(
             "Notifications",
             "Language",
             "DAEMON",
+            "Daemon",
+            "Local",
             "General",
             "Accounts",
             "Nous",
