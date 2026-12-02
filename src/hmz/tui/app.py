@@ -74,7 +74,7 @@ from hmz.runtime.kept import read_back, written
 from hmz.runtime.watching.btw import Btw, FlowSnapshot, Left
 from hmz.runtime.watching.following import Following
 from hmz.runtime.watching.monitor import short, tallied
-from hmz.runtime.watching.notices import Notices, preferences
+from hmz.runtime.watching.notices import preferences
 from hmz.words import speak, t
 
 from . import humanfia, own
@@ -94,6 +94,7 @@ from .monitoring import (
     needs,
     place_key,
 )
+from .noticing import Noticed, local
 from .pick import (
     AI_NEW,
     DETACHES,
@@ -126,6 +127,7 @@ from .pick import (
     opens_on,
     params_model,
     params_of,
+    reached,
     reads,
     remotes,
     settled,
@@ -1199,10 +1201,10 @@ class Humanize(App[None]):
         #: a notice is told apart from the one on the screen by.
         self._epic_now = ""
         self._chat_now = ""
-        #: What happened to the runs of every workspace on this machine worth telling, told as
-        #: it happens once mounted -- and the epics told of that have not been opened since,
+        #: What happened to the runs of every daemon reached worth telling, as each daemon
+        #: tells it once mounted -- and the epics told of that have not been opened since,
         #: by name, which `/epics` marks.
-        self._notices: Notices | None = None
+        self._notices: Noticed | None = None
         self._unseen: set[str] = set()
         #: The environments the runs in front of us use, as the host's `envs` snapshot last
         #: said them, and how `/env` reaches them: through the link attached to then.
@@ -1641,8 +1643,12 @@ class Humanize(App[None]):
         threading.Thread(
             target=self._tells_of_releases, daemon=True, name="humanize-releases"
         ).start()
-        self._notices = Notices(self._statuses)
-        self._notices.heard(self._hears_notice)
+        self._notices = Noticed(
+            self._hears_notice,
+            local,
+            lambda name: remotes().client(name),
+            reached,
+        )
         self._notices.start()
         # The editor is the only thing to type at, so it is the only thing that takes focus:
         # a transcript or a list that could hold it would swallow the keystrokes meant for it.
@@ -5048,37 +5054,19 @@ class Humanize(App[None]):
             return self._chat_now or self._chat_id
         return self._epic_now
 
-    def _statuses(self) -> dict[str, dict[str, Any]]:
-        """How the runs of every host on this machine stand, attaching to none of them.
-
-        What each host the daemon holds says of itself -- a workspace's own and each chat's
-        beside it -- and what every host held in this process says, where they are.
-
-        Returns:
-          Each host's status, with the whole path of its workspace as `workspace`: by that
-          and its slot, which tell two hosts apart.
-        """
-        from hmz import daemon
-
-        said: dict[str, dict[str, Any]] = {}
-        with contextlib.suppress(Exception):
-            for one in daemon.daemons():
-                with contextlib.suppress(Exception):
-                    there = str(Path(one.workspace).resolve())
-                    said[f"{there}\0{getattr(one, 'slot', '')}"] = {
-                        **one.status(),
-                        "workspace": there,
-                    }
-        return said
-
-    def _hears_notice(self, notice: dict[str, Any]) -> None:
-        """Hands a notice of a kind wanted, as it is made on the thread that looks, to the screen.
+    def _hears_notice(self, daemon: str, notice: dict[str, Any]) -> None:
+        """Hands a notice of a kind wanted, as a daemon tells it on a thread, to the screen.
 
         What is wanted is read here, off the screen's thread: it is a file.
+
+        Args:
+          daemon: The daemon that told it, "" for this machine's.
+          notice: The notice, as the daemon said it.
         """
         wanted = preferences()
         if not self._quitting and wanted["kinds"].get(str(notice.get("kind")), True):
-            self.call_from_thread(self._notified, notice, system=wanted["system"])
+            told = {**notice, "daemon": daemon}
+            self.call_from_thread(self._notified, told, system=wanted["system"])
 
     def _notified(self, notice: dict[str, Any], *, system: bool) -> None:
         """Tells of one notice, where its epic or chat is not the one on the screen.
@@ -5089,22 +5077,28 @@ class Humanize(App[None]):
         notification of it, which a terminal that knows the sequence shows.
 
         Args:
-          notice: The notice, as `Notices` made it.
+          notice: The notice, as its daemon said it, with `daemon`: "" for this machine's.
           system: Whether the system is told too.
         """
         shown = self._shows(notice)
-        # The list of every chat and epic reads them again, and marks this one unread.
-        lists_told(self, notice, unread=not shown)
+        # The list of every chat and epic reads them again, and marks this one unread: this
+        # machine's, which is the one it lists.
+        if not notice.get("daemon"):
+            lists_told(self, notice, unread=not shown)
         if shown:
             return
         kind = str(notice.get("kind") or "")
         epic = str(notice.get("epic") or "")
-        if epic:
+        # Dotted by its name, which is told apart only among this machine's epics.
+        if epic and not notice.get("daemon"):
             self._unseen.add(epic)
             if isinstance(self.screen, Epics):
                 self.screen.marks()
         about = str(notice.get("text") or notice.get("task") or "")
         where = Path(str(notice.get("workspace") or "")).name
+        if notice.get("daemon"):
+            # Of another machine: which, beside the workspace there.
+            where = f"{notice['daemon']}:{where}"
         said = _DOT.join(
             one for one in (str(notice.get("flow") or ""), where, about) if one
         )
@@ -5123,13 +5117,18 @@ class Humanize(App[None]):
 
         That of the host attached to, on its log or on the monitor rather than under a menu
         -- by which it is rather than by the workspace, since every chat is on a host of its
-        own and one turn done in another of them is news here.
+        own and one turn done in another of them is news here; and of the daemon it is on.
         """
         epic, chat = str(notice.get("epic") or ""), str(notice.get("chat") or "")
+        here = self._afar[0] if self._afar is not None else ""
         return (
-            (bool(epic) and epic == self._epic_now)
-            or (bool(chat) and chat == self._chat_now)
-        ) and (len(self.screen_stack) == 1 or isinstance(self.screen, Monitoring))
+            str(notice.get("daemon") or "") == here
+            and (
+                (bool(epic) and epic == self._epic_now)
+                or (bool(chat) and chat == self._chat_now)
+            )
+            and (len(self.screen_stack) == 1 or isinstance(self.screen, Monitoring))
+        )
 
     def action_resume(self, argv: Sequence[str] = ()) -> None:
         """Carries the last run here of a flow that can be picked up on: what `/resume` is for.

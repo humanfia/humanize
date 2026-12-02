@@ -14400,6 +14400,15 @@ def asking() -> list[str]:
     ]
 
 
+def reached() -> list[str]:
+    """The daemons of other machines this interface has reached and that are up, by name."""
+    with _REACHING:
+        if not _REACH:
+            return []
+        reach = _REACH[0]
+    return [name for name in daemon_names()[1:] if reach.state(name)["state"] == "up"]
+
+
 class Installs(Popup):
     """Whether to install hmz on the machine of a daemon that has none (Section 19.5.4)."""
 
