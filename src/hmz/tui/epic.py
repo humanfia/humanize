@@ -17,13 +17,14 @@ from __future__ import annotations
 
 import json
 import textwrap
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from rich.markup import escape
 from textual import on, work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
+from hmz.runtime.epic import Called
 from hmz.words import t
 
 from .monitoring import _across, _boxed, _joins, _Said
@@ -31,11 +32,12 @@ from .pick import (
     _DOT,
     _INDENT,
     _LABEL,
+    LOCAL_DAEMON,
     Action,
     Key,
     Sheet,
     _figures,
-    _hmz,
+    _rpc,
     _shade,
     _when,
     bad,
@@ -45,7 +47,7 @@ from .pick import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from hmz.runtime.epic import Called, Ran, Session
+    from hmz.runtime.epic import Ran, Session
 
 __all__ = ["Graph", "SessionRead"]
 
@@ -107,13 +109,22 @@ class Graph(Sheet[None]):
 
     @work(group="graph", exclusive=True)
     async def _reads(self) -> None:
-        """Reads every session's transcript and the tree of calls, off the event loop."""
+        """Reads every session's transcript and the tree of calls, off the event loop.
+
+        As this machine's daemon reads them: `runs.trace` and the `calls` of `runs.get`.
+        """
         import asyncio
 
-        epics = _hmz().epics
+        name = {"name": self._ran.name}
         try:
             said, calls = await asyncio.to_thread(
-                lambda: (epics.transcripts(self._ran.at), epics.tree(self._ran.at))
+                lambda: (
+                    cast(
+                        "list[dict[str, Any]]",
+                        _rpc(LOCAL_DAEMON, "runs.trace", name).get("sessions") or [],
+                    ),
+                    _called(_rpc(LOCAL_DAEMON, "runs.get", name).get("calls") or []),
+                )
             )
         except Exception as why:  # noqa: BLE001 -- a log is a file some CLI wrote
             self._told = bad(escape(str(why) or type(why).__name__))
@@ -290,6 +301,22 @@ def _handed(
             pair = (taken[at - 1][1], agent)
             handovers[pair] = handovers.get(pair, 0) + 1
     return turns, handovers
+
+
+def _called(said: Sequence[dict[str, Any]]) -> tuple[Called, ...]:
+    """The flows an epic called, as the `calls` of `runs.get` answer them."""
+    return tuple(
+        Called(
+            str(one.get("flow") or ""),
+            str(one.get("task") or ""),
+            "",
+            str(one.get("began") or ""),
+            str(one.get("ended") or ""),
+            str(one.get("how") or ""),
+            _called(one.get("calls") or []),
+        )
+        for one in said
+    )
 
 
 def _tree(calls: Sequence[Called], *, depth: int) -> list[str]:
