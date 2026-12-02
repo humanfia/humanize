@@ -7,7 +7,8 @@ here marked. Enter downloads the one under the cursor as an import would land it
 
 What reads a target and what brings one epic here -- :func:`held`, :func:`pull` -- are the
 Download page's too (`hmz.tui.views.transfers`), so that the sheet and the page list and land
-the same things and say the same of them.
+the same things and say the same of them. Both are this machine's daemon's to answer
+(`settings.get`, `backups.epics`, `backups.pull`), as they are the web's.
 """
 
 # The sheet is one of `pick`'s, and what it shares is that module's own.
@@ -15,7 +16,7 @@ the same things and say the same of them.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Protocol, cast
 
 from rich.markup import escape
 from textual import on, work
@@ -28,6 +29,7 @@ from .dropdown import Dropdown, Value
 from .pick import (
     _ACT_AGAIN,
     _DOT,
+    LOCAL_DAEMON,
     Action,
     Key,
     Sheet,
@@ -35,6 +37,7 @@ from .pick import (
     _asked_for,
     _hmz,
     _homed,
+    _rpc,
     _when,
     bad,
 )
@@ -42,11 +45,21 @@ from .pick import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-__all__ = ["Held", "Stored", "about", "held", "named", "pull", "then"]
+__all__ = [
+    "Held",
+    "Stored",
+    "about",
+    "failed",
+    "held",
+    "named",
+    "pull",
+    "targets",
+    "then",
+]
 
 
 class Held(Protocol):
-    """One epic a target holds, as `Hmz().backups.listed` answers: what this reads of it."""
+    """One epic a target holds, as `backups.epics` answers: what this reads of it."""
 
     @property
     def key(self) -> str: ...
@@ -68,8 +81,47 @@ class Held(Protocol):
     def chat(self) -> bool: ...
 
 
+class _Held(NamedTuple):
+    """One epic or chat a target holds, as `backups.epics` answers it."""
+
+    key: str
+    machine: str
+    workspace: str
+    epic: str
+    flow: str
+    task: str
+    began: str
+    how: str
+    chat: bool
+
+
 #: The button another target is picked from, where there is more than one.
 _ACT_TARGET = "target"
+
+
+def targets() -> list[str]:
+    """Every backup target this machine's daemon has, by name, in the order it keeps them.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it was not reached, saying why.
+    """
+    said = _rpc(LOCAL_DAEMON, "settings.get")
+    backup = cast("dict[str, Any]", said.get("backup") or {})
+    return [str(one["name"]) for one in backup.get("targets") or ()]
+
+
+def failed(target: str, why: str) -> str:
+    """Why a target could not be read, named by the target once: the daemon may have named it.
+
+    Args:
+      target: The target, by name.
+      why: What the daemon said.
+    """
+    return (
+        why
+        if why.casefold().startswith(f"{target.casefold()}: ")
+        else f"{target}: {why}"
+    )
 
 
 def then(one: Held) -> str:
@@ -92,21 +144,24 @@ def held(target: str) -> tuple[list[Held], set[str]]:
     Raises:
       OSError, ValueError: If the target could not be read, saying why.
     """
-    from hmz.runtime.epic import chats, under
-
-    found: Sequence[Held] = _hmz().backups.listed(target)
-    # Here as a download would land it: that epic, under the directory it ran in, or that
-    # chat among the chats of the directory it was had in.
-    here = {
-        one.key
-        for one in found
-        if (
-            any(each.name == one.epic for each in chats(one.workspace))
-            if one.chat
-            else (under(one.workspace) / one.epic).is_dir()
+    said = _rpc(LOCAL_DAEMON, "backups.epics", {"target": target})
+    rows = cast("list[dict[str, Any]]", said.get("epics") or [])
+    # Newest first, as the daemon answers them; here where it says this machine has it.
+    newest: list[Held] = [
+        _Held(
+            key=str(one.get("key") or ""),
+            machine=str(one.get("machine") or ""),
+            workspace=str(one.get("workspace") or ""),
+            epic=str(one.get("epic") or ""),
+            flow=str(one.get("flow") or ""),
+            task=str(one.get("task") or ""),
+            began=str(one.get("began") or ""),
+            how=str(one.get("how") or ""),
+            chat=bool(one.get("chat")),
         )
-    }
-    newest: list[Held] = [*reversed(found)]
+        for one in rows
+    ]
+    here = {str(one.get("key") or "") for one in rows if one.get("here")}
     first: dict[object, int] = {}
     for place, one in enumerate(newest):
         first.setdefault(one.machine, place)
@@ -131,12 +186,23 @@ def pull(target: str, one: Held) -> str:
     Raises:
       OSError, ValueError: If it could not be downloaded, saying why.
     """
-    hmz = _hmz()
-    landed = hmz.backups.pulled(target, one.key)
-    why = hmz.epics.foreign(landed)
+    landed = str(
+        _rpc(
+            LOCAL_DAEMON,
+            "backups.pull",
+            {"target": target, "key": one.key},
+            writes=True,
+        )["name"]
+    )
+    # A chat is carried on as a chat, and is asked nothing of an epic.
+    why = (
+        ""
+        if one.chat
+        else str(_rpc(LOCAL_DAEMON, "runs.get", {"name": landed}).get("foreign") or "")
+    )
     said = t(
         "Downloaded {name} into {folder}; {then}",
-        name=landed.name,
+        name=landed,
         folder=_homed(one.workspace),
         then=then(one),
     )
@@ -205,8 +271,8 @@ class Stored(Sheet[tuple[str, ...]]):
         try:
             found, here = await asyncio.to_thread(held, target)
         except (OSError, ValueError) as why:
-            said = _hmz().verses.plain(str(why))
-            self._held, self._said = [], bad(escape(f"{target}: {said}"))
+            said = failed(target, _hmz().verses.plain(str(why)))
+            self._held, self._said = [], bad(escape(said))
         else:
             self._held, self._here, self._said = found, here, ""
         self._fill()

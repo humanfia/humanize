@@ -134,6 +134,46 @@
    "wants": "meaning of exit status 1 for a command that asks a yes/no question before it removes something: the daemon refused the request, or the question was not answered yes; either way the reason was printed",
    "where": "one line in the Exit codes section of --help, lower case, no full stop",
    "text": "the daemon refused it, or you did not answer yes"
+  },
+  {
+   "wants": "what the --daemon NAME option is for a command that writes: which daemon to write to, by the name it is kept under in the daemon list, this machine's daemon when not given; given more than once, each named daemon is written to in turn and the command exits with the highest status any of them ended with",
+   "where": "option description in --help, lower case start, no full stop",
+   "text": "write to the daemon named in the daemon list, or this machine's daemon; given more than once, to each in turn, ending with the highest status any ended with"
+  },
+  {
+   "wants": "what the JSON field `daemons` holds: where --daemon was given more than once, one entry for each daemon in the order they were named, instead of the command's usual fields",
+   "where": "field description in the Output section of --help, lower case start, no full stop",
+   "text": "with `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above"
+  },
+  {
+   "wants": "what the JSON field `daemons[].daemon` holds: the daemon's name as it was given to --daemon",
+   "where": "field description in the Output section of --help, lower case start, no full stop",
+   "text": "the daemon, as `--daemon` named it"
+  },
+  {
+   "wants": "what the JSON field `daemons[].ok` holds: whether that daemon did what was asked; where it did, the command's usual fields follow in the same entry",
+   "where": "field description in the Output section of --help, lower case start, no full stop",
+   "text": "whether it did what was asked; where it did, the fields above follow"
+  },
+  {
+   "wants": "what the JSON field `daemons[].error` holds: where that daemon did not do what was asked, why, as an object of `code` and `message` like a refusal's",
+   "where": "field description in the Output section of --help, lower case start, no full stop",
+   "text": "where it did not, why: its `code` and `message`, as a refusal says them"
+  },
+  {
+   "wants": "meaning of exit status 1 for a command that may write to several daemons: one of the daemons refused the request and its reason was printed",
+   "where": "exit status meaning, lower case start, no full stop",
+   "text": "a daemon refused the request and its reason was printed"
+  },
+  {
+   "wants": "meaning of exit status 3 for a command that may write to several daemons: one of the daemons could not be reached",
+   "where": "exit status meaning, lower case start, no full stop, a few words",
+   "text": "a daemon could not be reached"
+  },
+  {
+   "wants": "usage error: --daemon was given more than once to a command that takes one daemon only",
+   "where": "error line, lower case start, no full stop",
+   "text": "this command takes `--daemon` once"
   }
  ],
  "model": "gcp/google/gemini-4-argon"

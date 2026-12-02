@@ -156,6 +156,25 @@ def test_replacing_keeps_what_the_line_does_not_set(
     }
 
 
+def test_a_runtime_is_written_to_every_daemon_named(
+    runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = ["runtimes", "set", "ssh", "box", "--replace", "--set", "port=23"]
+    line += ["--daemon", "lab", "--daemon", "gpu"]
+
+    assert main(line) == 0
+
+    assert capsys.readouterr().out == "lab: Saved\ngpu: Saved\n"
+    assert runtimes.set.call_count == 2
+    assert main([*line, "--json"]) == 0
+    said = json.loads(capsys.readouterr().out)
+    assert [(one["daemon"], one["ok"]) for one in said["daemons"]] == [
+        ("lab", True),
+        ("gpu", True),
+    ]
+    assert said["daemons"][0]["runtimes"][0]["name"] == "box"
+
+
 def test_a_set_that_names_no_field_is_a_line_that_cannot_be_read(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:

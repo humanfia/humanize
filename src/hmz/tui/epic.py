@@ -5,7 +5,7 @@ going now -- out of what it wrote down and the logs its sessions kept: a box per
 order it was given them, the handovers between neighbours as the arrows the monitor draws, the
 tree of flows it called, and under each agent the sessions it opened, each read whole on a
 sheet of its own. Reached from the epic's own sheet in `/epics`, as the rest of what there is
-to do with one is.
+to do with one is, and read from the daemon that holds it (`runs.trace`).
 """
 
 # The sheets' own module, split along the two sheets of it that read an epic back: they draw
@@ -17,14 +17,14 @@ from __future__ import annotations
 
 import json
 import textwrap
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from functools import partial
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from rich.markup import escape
 from textual import on, work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.runtime.epic import Called
 from hmz.words import t
 
 from .monitoring import _across, _boxed, _joins, _Said
@@ -32,6 +32,7 @@ from .pick import (
     _DOT,
     _INDENT,
     _LABEL,
+    _READING,
     LOCAL_DAEMON,
     Action,
     Key,
@@ -47,7 +48,7 @@ from .pick import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from hmz.runtime.epic import Ran, Session
+    from hmz.runtime.epic import Called, Ran, Session
 
 __all__ = ["Graph", "SessionRead"]
 
@@ -70,14 +71,16 @@ class Graph(Sheet[None]):
 
     SEARCHES: ClassVar = False
 
-    def __init__(self, ran: Ran) -> None:
+    def __init__(self, ran: Ran, *, daemon: str = LOCAL_DAEMON) -> None:
         """Opens on one epic, which is read once the sheet is up.
 
         Args:
-          ran: The epic.
+          ran: The epic, as `runs.get` says it whole: its sessions and the flows it called.
+          daemon: The daemon that holds it, by name.
         """
         super().__init__()
         self._ran = ran
+        self._daemon = daemon
         #: Each session, by its key in the trace -- `<cli>:<id>` -- as `<agent>/<n>`, in the
         #: order opened: once, however many of the epic's records wrote it down.
         self._sessions: dict[str, tuple[str, Session]] = {}
@@ -109,28 +112,22 @@ class Graph(Sheet[None]):
 
     @work(group="graph", exclusive=True)
     async def _reads(self) -> None:
-        """Reads every session's transcript and the tree of calls, off the event loop.
-
-        As this machine's daemon reads them: `runs.trace` and the `calls` of `runs.get`.
-        """
+        """Reads every session's transcript and the tree of calls, off the event loop."""
         import asyncio
 
-        name = {"name": self._ran.name}
         try:
-            said, calls = await asyncio.to_thread(
-                lambda: (
-                    cast(
-                        "list[dict[str, Any]]",
-                        _rpc(LOCAL_DAEMON, "runs.trace", name).get("sessions") or [],
-                    ),
-                    _called(_rpc(LOCAL_DAEMON, "runs.get", name).get("calls") or []),
-                )
+            traced = await asyncio.to_thread(
+                partial(_rpc, seconds=_READING),
+                self._daemon,
+                "runs.trace",
+                {"name": self._ran.name},
             )
         except Exception as why:  # noqa: BLE001 -- a log is a file some CLI wrote
             self._told = bad(escape(str(why) or type(why).__name__))
         else:
+            said: list[dict[str, Any]] = list(traced.get("sessions") or [])
             self._said = {one["key"]: one for one in said}
-            self._calls = calls
+            self._calls = self._ran.called
             self._told = "" if said else t("Its logs held nothing said.")
         self._fill()
 
@@ -269,7 +266,7 @@ class Graph(Sheet[None]):
         """Opens the epic in Exomyth."""
         from .exomyth import Exomyth
 
-        self._interface().push_screen(Exomyth(self._ran))
+        self._interface().push_screen(Exomyth(self._ran, daemon=self._daemon))
 
 
 def _handed(
@@ -301,22 +298,6 @@ def _handed(
             pair = (taken[at - 1][1], agent)
             handovers[pair] = handovers.get(pair, 0) + 1
     return turns, handovers
-
-
-def _called(said: Sequence[dict[str, Any]]) -> tuple[Called, ...]:
-    """The flows an epic called, as the `calls` of `runs.get` answer them."""
-    return tuple(
-        Called(
-            str(one.get("flow") or ""),
-            str(one.get("task") or ""),
-            "",
-            str(one.get("began") or ""),
-            str(one.get("ended") or ""),
-            str(one.get("how") or ""),
-            _called(one.get("calls") or []),
-        )
-        for one in said
-    )
 
 
 def _tree(calls: Sequence[Called], *, depth: int) -> list[str]:
