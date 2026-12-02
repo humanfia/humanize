@@ -143,13 +143,3 @@ def test_imported_sends_the_file_and_reads_it_in_by_its_handle(
     written = [params for method, params, _ in daemon.calls if method == "files.write"]
     assert [one["offset"] for one in written] == [0]
     assert base64.b64decode(written[0]["data"]) == b"0123456789"
-
-
-def test_imported_refuses_what_is_no_archive_before_sending_any_of_it(
-    daemon: doubles.Daemon, tmp_path: Path
-) -> None:
-    (tmp_path / "c.txt").write_text("not an epic")
-
-    with pytest.raises(ValueError, match=r"c\.txt is not a \.hmzepic file"):
-        pick.imported("lab", str(tmp_path / "c.txt"))
-    assert daemon.calls == []

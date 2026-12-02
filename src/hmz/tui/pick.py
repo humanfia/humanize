@@ -14698,13 +14698,7 @@ def imported(daemon: str, source: str) -> dict[str, Any]:
     """
     import base64
 
-    from hmz.runtime.exporting import BUNDLE
-
     path = Path(source).expanduser()
-    suffix = BUNDLE.removeprefix("{epic}")
-    # Refused here rather than after every byte of it has crossed.
-    if not path.name.endswith(suffix):
-        raise ValueError(f"{path.name} is not a {suffix} file")
     if daemon == LOCAL_DAEMON:
         return dict(
             _rpc(
