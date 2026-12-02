@@ -181,7 +181,11 @@ export function graph({ open }) {
     if (!dragged.moving) {
       if (Math.hypot(dx, dy) < SLOP) return
       dragged.moving = true
-      canvas.setPointerCapture(event.pointerId)
+      try {
+        canvas.setPointerCapture(event.pointerId)
+      } catch {
+        // Synthetic pointer events have no active browser pointer to capture.
+      }
       canvas.classList.add('dragging')
       getSelection()?.removeAllRanges()
     }
@@ -230,7 +234,7 @@ export function graph({ open }) {
   new ResizeObserver(() => {
     if (last && across() !== laidAcross) {
       shape = ''
-      fitted = false
+      if (!moved) fitted = false
       draw(...last)
     } else if (!moved) recenter()
   }).observe(canvas)

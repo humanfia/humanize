@@ -6,6 +6,7 @@
 import { h, icon, iconButton } from './dom.js'
 import { t } from './i18n.js'
 import { EDGE, GAP, closed, dismiss, follow, opened } from './layers.js'
+import { visibleBox } from './viewport.js'
 
 // Where a popup is put is the chain's own (layers.js), offered here with the menus placed by it.
 export { EDGE, GAP, follow, place } from './layers.js'
@@ -282,14 +283,15 @@ export function submenu({ label, about = '', glyph = null, items, hmz = null }) 
 function beside(pop, parent, opener) {
   const outer = parent.getBoundingClientRect()
   const row = opener.getBoundingClientRect()
-  const foot = opener.closest('.composer-under') ? Math.min(outer.bottom, innerHeight - EDGE) : innerHeight - EDGE
-  pop.style.setProperty('--room', `${foot - EDGE}px`)
+  const vp = visibleBox()
+  const foot = opener.closest('.composer-under') ? Math.min(outer.bottom, vp.bottom - EDGE) : vp.bottom - EDGE
+  pop.style.setProperty('--room', `${Math.max(80, foot - vp.top - EDGE)}px`)
   // Measured from the window's own edge, as `place` measures.
   pop.style.left = '0'
   const wide = pop.offsetWidth
   const edge = getComputedStyle(pop)
   const at = { right: outer.right - LAP, left: outer.left + LAP - wide }
-  const fits = { right: at.right + wide + EDGE <= innerWidth, left: at.left >= EDGE }
+  const fits = { right: at.right + wide + EDGE <= vp.right, left: at.left >= vp.left + EDGE }
   const side = (parent.dataset.side ? [parent.dataset.side] : ['right', 'left']).find((one) => fits[one]) ?? ''
   pop.dataset.side = side
   const under = row.bottom + pop.offsetHeight <= foot
@@ -297,8 +299,8 @@ function beside(pop, parent, opener) {
   const tall = pop.offsetHeight
   const left = side ? at[side] : outer.left
   const top = side ? row.top - parseFloat(edge.paddingTop) - parseFloat(edge.borderTopWidth) : under ? row.bottom : row.top - tall
-  pop.style.left = `${Math.max(EDGE, Math.min(left, innerWidth - pop.offsetWidth - EDGE))}px`
-  pop.style.top = `${Math.max(EDGE, Math.min(top, foot - tall))}px`
+  pop.style.left = `${Math.max(vp.left + EDGE, Math.min(left, vp.right - pop.offsetWidth - EDGE))}px`
+  pop.style.top = `${Math.max(vp.top + EDGE, Math.min(top, foot - tall))}px`
 }
 
 /** A heading among a menu's choices. */

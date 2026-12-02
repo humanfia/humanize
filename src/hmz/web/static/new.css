@@ -197,7 +197,7 @@
   overflow-y: auto;
   display: grid;
   margin-bottom: var(--space-8);
-  padding: var(--space-24) var(--gutter);
+  padding: var(--space-24) calc(var(--gutter) + var(--safe-right)) var(--space-24) calc(var(--gutter) + var(--safe-left));
 }
 
 .desk-column {
@@ -437,5 +437,48 @@
 
   .composer-under .chip-btn.environment-chip .chip-value {
     max-width: 20ch;
+  }
+}
+
+/* On narrow phones (430px and narrower), tighten chip value widths so composer controls fit down
+   to 320px while keeping .under-right's model chip shrinkable before permission and usage. */
+@media (max-width: 430px) {
+  .composer-under .chip-btn .chip-value,
+  .composer-under .flow-picker b {
+    max-width: 12ch;
+  }
+
+  .composer-under .chip-btn.environment-chip .chip-value {
+    max-width: 16ch;
+  }
+}
+
+/* Keep the desk body compact in short landscape windows and while an on-screen keyboard is open
+   so the composer box stays wholly inside the visible viewport. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .desk-body {
+    margin-bottom: 0;
+    padding-top: var(--space-8);
+    padding-bottom: var(--space-8);
+  }
+}
+
+:root[data-keyboard='open'] .desk-body {
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* When an on-screen keyboard shrinks the layout viewport directly (Android resizes-content),
+   hide the chip row under the composer so the input box and Send button stay visible. */
+@media (max-height: 240px) and (pointer: coarse) {
+  .composer-under {
+    display: none;
+  }
+
+  .desk-body {
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
   }
 }

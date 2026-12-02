@@ -8,8 +8,8 @@
 /* The mark, then hiding the sidebar, back and forward, side by side.
    Its foot is level with the line under the view's bar. */
 .side-top {
-  height: var(--bar-h);
-  padding: 0 var(--side-gutter);
+  height: calc(var(--bar-h) + var(--safe-top));
+  padding: var(--safe-top) var(--side-gutter) 0 calc(var(--side-gutter) + var(--safe-left));
 }
 
 /* The mark stands where a desktop app's window keeps its traffic lights, in as much room: the
@@ -58,7 +58,7 @@
    list scrolled up to them is never cut hard against it. */
 .side-nav {
   gap: var(--space-2);
-  padding: var(--space-4) var(--side-gutter) var(--space-8);
+  padding: var(--space-4) var(--side-gutter) var(--space-8) calc(var(--side-gutter) + var(--safe-left));
 }
 
 .side-nav a {
@@ -138,7 +138,21 @@
 /* One row: the daemon the page is of, which opens its menu, and the settings beside it. */
 .side-foot {
   gap: var(--space-4);
-  padding: var(--space-6) var(--side-gutter);
+  padding: var(--space-6) var(--side-gutter) calc(var(--space-6) + var(--safe-bottom)) calc(var(--side-gutter) + var(--safe-left));
+}
+
+:root[data-keyboard='open'] .side-foot {
+  padding-bottom: var(--space-6);
+}
+
+@media (pointer: coarse) {
+  .side-top .brand {
+    flex: 0 1 auto;
+    min-width: var(--touch);
+    min-height: var(--touch);
+    justify-content: center;
+    padding-left: 0;
+  }
 }
 
 .side-account {

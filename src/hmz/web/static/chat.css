@@ -164,6 +164,28 @@
   }
 }
 
+/* On narrow phones (430px and narrower) and coarse-pointer phones (720px and narrower), let a
+   chat's bar wrap onto two clean rows so the title remains readable and every action button keeps
+   its full touch target without horizontal overflow down to 320px. */
+@media (max-width: 430px), (max-width: 720px) and (pointer: coarse) {
+  .bar.chat-bar {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+
+  .chat-bar .bar-title {
+    flex: 1 1 calc(100% - var(--control-h-sm) - var(--space-8));
+    min-width: 0;
+  }
+
+  .chat-bar .bar-actions {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding-bottom: var(--space-4);
+  }
+}
+
 /* The pane beside a chat is picked on the chat's bar, as a session's is: it is headed by its
    name, in a row as high as the bar an epic's panel keeps its tabs in, and its environment by no
    tabs of its own. */
@@ -253,6 +275,23 @@ input.title-edit {
   width: min(100%, var(--dialog-sm));
 }
 
+@media (max-width: 430px), (orientation: landscape) and (max-height: 500px) {
+  .dialog.dialog-delete {
+    width: 100%;
+    max-width: none;
+    border-inline: 0;
+    border-radius: 0;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .dialog.dialog-delete {
+    height: 100%;
+    max-height: none;
+    border: 0;
+  }
+}
+
 .delete-body {
   padding: var(--gutter);
 }
@@ -323,6 +362,14 @@ input.title-edit {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .archived-title {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch);
+  }
 }
 
 .archived-when {

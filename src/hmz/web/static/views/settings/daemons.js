@@ -375,7 +375,7 @@ export function draw(holder) {
         tick(url)
         typed.value = ''
       }
-      typed.addEventListener('keydown', (event) => event.key === 'Enter' && (event.preventDefault(), add()))
+      typed.addEventListener('keydown', (event) => event.key === 'Enter' && !event.isComposing && (event.preventDefault(), add()))
       // A new one is claimed by its pairing code: an untrusted route is held to the id it gives.
       const code = editing ? null : h('input', { type: 'password', id: 'daemon-code', autocomplete: 'off', spellcheck: 'false', placeholder: 'hmz-pair:…' })
       fill(

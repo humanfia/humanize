@@ -508,9 +508,9 @@ input.files-rename {
   }
 }
 
-/* Under a finger the panel's small buttons are taken hold of in more room than they are drawn
-   in: 40px up and down, as the page's are, and sideways as far as the next thing leaves. The
-   field under the search's stands that much further down, clear of it. */
+/* Under a finger the panel's small buttons are taken hold of in at least 44px up and down, as the
+   page's are, and sideways as far as the next thing leaves. The field under the search's stands
+   that much further down, clear of it. */
 @media (pointer: coarse) {
   .files-query {
     gap: var(--space-8);
@@ -527,7 +527,7 @@ input.files-rename {
   :is(.files-tab-close, .files-toggle)::after {
     content: '';
     position: absolute;
-    inset: calc(-1 * var(--space-8)) calc(-1 * var(--space-4));
+    inset: min(0px, (100% - var(--touch)) / 2) calc(-1 * var(--space-4));
   }
 }
 

@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { viewportInsets, visibleBox, watchViewport } from '../../../../src/hmz/web/static/viewport.js'
+
+test('viewportInsets reports zero insets when no keyboard occludes the viewport', () => {
+  assert.deepEqual(viewportInsets(844, { height: 844, offsetTop: 0 }), {
+    top: 0,
+    bottom: 0,
+    height: 844,
+    open: false,
+  })
+  assert.deepEqual(viewportInsets(844, null), {
+    top: 0,
+    bottom: 0,
+    height: 0,
+    open: false,
+  })
+})
+
+test('viewportInsets computes keyboard bottom inset and vertical offset', () => {
+  assert.deepEqual(viewportInsets(844, { height: 520, offsetTop: 0 }), {
+    top: 0,
+    bottom: 324,
+    height: 520,
+    open: true,
+  })
+  assert.deepEqual(viewportInsets(844, { height: 500, offsetTop: 44 }), {
+    top: 44,
+    bottom: 300,
+    height: 500,
+    open: true,
+  })
+})
+
+test('visibleBox falls back to layout viewport and uses visualViewport when available', () => {
+  assert.deepEqual(visibleBox({ innerWidth: 390, innerHeight: 844 }), {
+    top: 0,
+    bottom: 844,
+    left: 0,
+    right: 390,
+    width: 390,
+    height: 844,
+  })
+  assert.deepEqual(
+    visibleBox({
+      innerWidth: 390,
+      innerHeight: 844,
+      visualViewport: { width: 390, height: 510, offsetLeft: 0, offsetTop: 24 },
+    }),
+    { top: 24, bottom: 534, left: 0, right: 390, width: 390, height: 510 },
+  )
+})
+
+test('watchViewport updates root tokens on visualViewport resize and clears them on close and stop', () => {
+  const props = new Map()
+  const dataset = {}
+  let scrolled = 0
+  const active = {
+    matches: (sel) => sel.includes('textarea'),
+    scrollIntoView: () => {
+      scrolled += 1
+    },
+  }
+  const doc = {
+    activeElement: active,
+    documentElement: {
+      dataset,
+      style: {
+        setProperty: (k, v) => props.set(k, v),
+        removeProperty: (k) => props.delete(k),
+      },
+    },
+  }
+  const vvListeners = new Map()
+  const winListeners = new Map()
+  const vv = {
+    width: 390,
+    height: 844,
+    offsetTop: 0,
+    offsetLeft: 0,
+    addEventListener: (type, fn) => vvListeners.set(type, fn),
+    removeEventListener: (type) => vvListeners.delete(type),
+  }
+  const win = {
+    innerWidth: 390,
+    innerHeight: 844,
+    visualViewport: vv,
+    addEventListener: (type, fn) => winListeners.set(type, fn),
+    removeEventListener: (type) => winListeners.delete(type),
+  }
+
+  const stop = watchViewport(win, doc)
+  assert.equal(props.has('--vv-bottom'), false)
+  assert.equal(dataset.keyboard, undefined)
+
+  // Soft keyboard opens and shrinks visualViewport.
+  vv.height = 500
+  vv.offsetTop = 20
+  vvListeners.get('resize')()
+  assert.equal(props.get('--vv-top'), '20px')
+  assert.equal(props.get('--vv-bottom'), '324px')
+  assert.equal(props.get('--vv-height'), '500px')
+  assert.equal(dataset.keyboard, 'open')
+  assert.equal(scrolled, 1)
+
+  // Soft keyboard closes.
+  vv.height = 844
+  vv.offsetTop = 0
+  vvListeners.get('resize')()
+  assert.equal(props.has('--vv-top'), false)
+  assert.equal(props.has('--vv-bottom'), false)
+  assert.equal(props.has('--vv-height'), false)
+  assert.equal(dataset.keyboard, undefined)
+
+  // Cleanup removes listeners and tokens.
+  vv.height = 480
+  vvListeners.get('resize')()
+  assert.equal(dataset.keyboard, 'open')
+  stop()
+  assert.equal(vvListeners.size, 0)
+  assert.equal(winListeners.size, 0)
+  assert.equal(props.size, 0)
+  assert.equal(dataset.keyboard, undefined)
+})
