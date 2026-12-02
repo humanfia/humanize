@@ -1473,6 +1473,20 @@ MUST NOT reach that daemon again by itself after **not now**; `esc` MUST answer 
 question MUST go once the daemon is no longer `asking`. **connect** (Section 19.5.2) MUST reach
 again a daemon that failed so.
 
+**19.5.5** The Daemons page MUST offer **EasyTier…**, which lists each EasyTier entry of this
+machine's daemon (Section 15.5.1 of [METHODS]) with its nodes and whether a secret is written, and
+offers **New network** and, on each entry, its form, which offers **Remove**; **Remove** MUST write
+nothing before it is confirmed. The form MUST ask the name of a new entry, its secret, drawn
+masked and never drawn back, a secret left blank on an entry that has one keeping that one, and its
+nodes: a switch for each shared node this machine's daemon offers (Section 15.5.4 of [METHODS]),
+with its name and, where known, whether it is up and its uptime, and nodes the user types; where the
+shared nodes cannot be read, the form MUST say why and take typed nodes alone. A secret shorter
+than 16 bytes in UTF-8 MUST be refused with `A secret must be at least 16 bytes.`, a node that is
+not `<protocol>://<host>:<port>` with `Say a node as tcp://host:port, or udp, ws, wss, quic or wg.`,
+and a form with no node with `An EasyTier daemon needs at least one node.`. Each answer MUST be
+written to this machine's daemon immediately (Section 15.5.2 and Section 15.5.3 of [METHODS]), held
+for no save, and a refusal of the daemon MUST be said.
+
 ### 19.6. Accounts
 
 **19.6.1** The Accounts page MUST list every account under its harness, then `as local`, and MUST
@@ -2782,7 +2796,7 @@ in this document that bear on security.
   blank on an edit keeps the one saved (Section 19.6.2). The URL of a flowverse and of a backup
   target is shown with any credential hidden (Section 16.3.1 and Section 19.10.1). The interface
   does not read a key file that a runtime names (Section 19.9.5). Batch apply excludes the accounts
-  (Section 19.5.3).
+  (Section 19.5.3). An EasyTier secret is drawn masked and never drawn back (Section 19.5.5).
 - **Clipboard.** Copying goes through the terminal to the clipboard of the machine the terminal
   runs on, which need not be the machine hmz runs on (Section 23.2). What is copied
   is text already on the screen (Section 23.1) or an epic's name, task or path (Section 17.2.9 and
@@ -2830,4 +2844,5 @@ in this document that bear on security.
 - **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`../daemon/agents.md`](../daemon/agents.md).
 - **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).
 - **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).
+- **[METHODS]** "The Humanize Protocol: Methods", [`../daemon/methods.md`](../daemon/methods.md).
 - **[RPC]** "The Humanize Protocol: Daemon RPC", [`../daemon/rpc.md`](../daemon/rpc.md).

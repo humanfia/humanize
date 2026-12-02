@@ -121,6 +121,7 @@ Run `/settings daemons`.
 | `New daemon` | Opens a form with a `Name` and a `Mode`: `Pairing code`, `SSH config` (a host from your ssh config), `Custom` (host, user, port, identity file, proxy jump, options), or `Routes` (comma-separated routes in order). |
 | `Import…` | Adds hosts from your ssh config, with one toggle per host. |
 | `Batch apply…` | Copies this machine's `general`, `nous`, `runtimes`, and `backup` settings to the selected machines. |
+| `EasyTier…` | Lists this machine's EasyTier entries, as `hmz easytier list` does. `New network`, or <kbd>enter</kbd> on an entry, opens a form with `Name`, `Secret` (at least 16 bytes, shown as bullets; leave it empty to keep the current one), `Other nodes` (comma-separated URLs), and a toggle per shared node. The form's `Remove` asks `Remove <name>?` first. |
 
 Press <kbd>enter</kbd> or <kbd>m</kbd> on a machine to open its menu: `Connect`, `Edit`, `Remove`, or `Copy name`. Connected machines also show `Pair a device` (which copies a new pairing code) and `Devices` (where pressing <kbd>enter</kbd> on a device revokes it once you confirm). The menu of `Local` has only these two.
 

@@ -120,6 +120,7 @@ jobs:
               # tree/.
               - protocol/tui/**
               - tests/integration/doubles_daemon.py
+              - tests/integration/doubles_easytier.py
               - tests/integration/doubles_ssh.py
             integration-core:
               - *shared
