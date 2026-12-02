@@ -221,6 +221,12 @@ def test_the_page_is_its_own_files_and_nothing_beside_them(project: Path) -> Non
             == 304
         )
 
+        # The page declares viewport-fit=cover so phone displays can clear safe-area insets.
+        assert "viewport-fit=cover" in page.body.decode()
+        viewport_js = browser.get("/viewport.js")
+        assert viewport_js.status == 200
+        assert viewport_js.headers["content-type"].startswith("text/javascript")
+
         # The language is set by a script of its own, before the page's: nothing is drawn in
         # another. The catalogs of every language are the page's files, JSON one a language,
         # which i18n.js fetches.

@@ -64,11 +64,23 @@ function layerOf(target) {
   return -1
 }
 
+/** Visible viewport bounds in layout-viewport coordinates, clear of an on-screen keyboard. */
+function viewportBox() {
+  const vv = page?.visualViewport
+  if (vv && vv.width > 0 && vv.height > 0) {
+    const top = Math.max(0, vv.offsetTop || 0)
+    const left = Math.max(0, vv.offsetLeft || 0)
+    return { top, bottom: top + vv.height, left, right: left + vv.width }
+  }
+  return { top: 0, bottom: innerHeight, left: 0, right: innerWidth }
+}
+
 /** Whether a thing has a box within the window. */
 function boxed(el) {
   if (!el.getBoundingClientRect) return true
   const box = el.getBoundingClientRect()
-  return box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth
+  const vp = viewportBox()
+  return box.width > 0 && box.height > 0 && box.bottom > vp.top && box.right > vp.left && box.top < vp.bottom && box.left < vp.right
 }
 
 /** Whether what a layer draws is gone without its closer: taken out of the page, or hidden with what holds it. */
@@ -290,17 +302,18 @@ export function place(pop, anchor, { align = 'start', up = false, span = false, 
   const under = Math.max(Math.max(box.bottom, also.bottom) + GAP, bar ? bar.bottom + CLEAR : 0)
   if (span) pop.style.width = `${box.width}px`
   pop.style.removeProperty('--room')
+  const vp = viewportBox()
   // Measured from the window's own edge: where it last stood, or stands before it is placed,
   // the window's far edge may leave it narrower than it is.
   pop.style.left = '0'
-  const room = { below: innerHeight - under - EDGE, above: top - GAP - EDGE }
+  const room = { below: vp.bottom - under - EDGE, above: top - GAP - vp.top - EDGE }
   const [first, second] = up ? ['above', 'below'] : ['below', 'above']
   const side = pop.offsetHeight <= room[first] || room[first] >= room[second] ? first : second
   pop.style.setProperty('--room', `${Math.max(room[side], 80)}px`)
   const { offsetWidth: wide, offsetHeight: tall } = pop
-  pop.style.top = `${side === 'below' ? under : Math.max(EDGE, top - GAP - tall)}px`
+  pop.style.top = `${side === 'below' ? under : Math.max(vp.top + EDGE, top - GAP - tall)}px`
   const left = align === 'end' ? box.right - wide : box.left
-  pop.style.left = `${Math.max(EDGE, Math.min(left, innerWidth - wide - EDGE))}px`
+  pop.style.left = `${Math.max(vp.left + EDGE, Math.min(left, vp.right - wide - EDGE))}px`
 }
 
 /** Says that what a popup holds was drawn again, of another size: it is placed again at once. */
@@ -324,6 +337,9 @@ export function follow(pop, anchor, how) {
   })
   grown.observe(pop)
   addEventListener('resize', again)
+  const vv = page?.visualViewport
+  vv?.addEventListener('resize', again)
+  vv?.addEventListener('scroll', again)
   // What draws another thing in it says so (`redrawn`), and it is placed before it is seen:
   // a menu over its button would else stand a frame on the button.
   pop.addEventListener('redrawn', again)
@@ -331,6 +347,8 @@ export function follow(pop, anchor, how) {
     grown.disconnect()
     cancelAnimationFrame(frame)
     removeEventListener('resize', again)
+    vv?.removeEventListener('resize', again)
+    vv?.removeEventListener('scroll', again)
     pop.removeEventListener('redrawn', again)
   }
 }

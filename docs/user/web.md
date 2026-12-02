@@ -168,13 +168,15 @@ Click a pane's button in the top bar to open or close it. The browser remembers 
 
 ## Use on narrow windows and touch screens
 
-In windows 860 pixels wide or narrower, such as on a phone, the layout adapts:
+In windows 860 pixels wide or narrower, such as on a phone, the layout adapts across breakpoints at 860, 720, and 430 pixels down to 320 pixels wide without horizontal scrolling of the page:
 
 ![On a phone-sized window, Show sidebar opens the sidebar as a drawer over the page, which is dimmed behind it](/shots/user-web-narrow.svg)
 
-Click **Show sidebar** in the top bar to open the sidebar as an overlay drawer. Select an item, tap the dimmed backdrop, or press <kbd>esc</kbd> to close it. Side panels cover the view, only one overlay stays open at a time, and dialogs fill the window.
-
-Touch devices hide tooltips and always show the age on chat rows.
+- Click **Show sidebar** in the top bar to open the sidebar as an overlay drawer. Select an item, tap the dimmed backdrop, or press <kbd>esc</kbd> to close it.
+- Side panels open as a sheet over the foot of the view (and full screen for Ai-chan), only one overlay stays open at a time, full-page dialogs fill the window at 860 pixels wide or narrower, confirmation dialogs span the full width at 430 pixels wide or narrower, and all dialogs fill short landscape windows (500 pixels tall or shorter).
+- The page uses `viewport-fit=cover` and respects `safe-area-inset-*` padding so bars, the sidebar drawer, panels, dialogs, and the message box stay clear of display notches and home indicators.
+- On touch screens, interactive controls expand to touch targets of at least 44 by 44 pixels, tooltips are hidden, and chat rows always show their age.
+- When an on-screen keyboard opens and shrinks `visualViewport`, the message box, Send button, panels, and dialogs shift up above the keyboard so what you are typing stays visible.
 
 ## What the browser remembers
 
