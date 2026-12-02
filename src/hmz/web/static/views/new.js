@@ -5,16 +5,19 @@
 // environment role works -- then an agent for each role, a row a role
 // with its nous picked from a chip, its params, its budget, where it is backed up and whether its
 // flow and its environment are profiled, set up as this directory last started that flow, the way
-// `/flow` in the terminal interface sets one up. Nothing saves it but starting. Picking a run up
-// again is the same box, on that run. A new epic is of a flow: a new chat is a form of its own
-// (views/newchat.js), which the sidebar opens beside this one (Sections 3.8.6, 3.8.17 and 3.8.24
-// of protocol/web/web.md).
+// `/flow` in the terminal interface sets one up. Starting saves it, and so does `Save setup` over
+// the box, which starts nothing; beside it, what the daemon says of the epic as it is set up
+// (`flows.check`), asked a moment after each change. Picking a run up again is the same box, on
+// that run. A new epic is of a flow: a new chat is a form of its own (views/newchat.js), which the
+// sidebar opens beside this one (Sections 3.8.6, 3.8.12.1, 3.8.14.1, 3.8.17 and 3.8.24 of
+// protocol/web/web.md).
 
 import { call, given, hash } from '../api.js'
 import { covered, focusing, go, stays } from '../app.js'
 import { composer } from '../composer.js'
 import { NO_FOLDER } from '../desk.js'
 import { empty, fill, h, icon, permitted, problem, secondsOf } from '../dom.js'
+import { checker } from '../checked.js'
 import { ask } from '../held.js'
 import { t } from '../i18n.js'
 import { harnessName } from '../names.js'
@@ -23,6 +26,7 @@ import { modelChip } from '../chips/model.js'
 import { envPicker, readBackends } from '../pickers.js'
 import { firstWorkspace, folderFiles, goneNote, goneSaid, missing, unplaced, workspacePicker, workspaces } from '../places.js'
 import { bar, choice, menu, section } from '../shell.js'
+import { toast } from '../ui.js'
 
 export function mount(root, { query }) {
   const resume = query.get('resume') || ''
@@ -57,6 +61,8 @@ export function mount(root, { query }) {
   // The rest of what the flow picked is set up with: drawn for each flow, and of none, nothing.
   const rest = h('div', { class: 'form' })
   const options = h('div', { class: 'options', 'data-hmz': 'options' }, environment, rest)
+  // Any change of the set-up has it checked again a moment later.
+  for (const kind of ['input', 'change']) options.addEventListener(kind, () => check())
   const resumed = h('div', { class: 'resumed' })
   // Said in the middle of the page where no flow is on offer: hmz ships none.
   const lacking = h('div', { 'data-hmz': 'no-flow', hidden: true })
@@ -72,6 +78,15 @@ export function mount(root, { query }) {
     desk: { add: ['files'], able: () => (scratch || !workspace ? NO_FOLDER : '') },
   })
   box.node.dataset.hmz = 'start'
+  // Over the box, by Start: what the daemon says of the epic as it is set up, and `Save setup`,
+  // which writes down what the form holds without starting it. Of no folder nothing is written.
+  const checkSaid = h('div', { class: 'new-check-said', 'data-hmz': 'new-check', 'aria-live': 'polite' })
+  const saving = h('button', { class: 'btn', type: 'button', 'data-hmz': 'save-setup', hidden: true }, t('Save setup'))
+  saving.addEventListener('click', () => save())
+  const checks = checker(
+    (params) => call('flows.check', params, { behind: true }),
+    (said) => fill(checkSaid, said ? h('p', { class: said.refused ? 'error' : 'note' }, said.text) : null),
+  )
   const top = bar({ title: resume ? t('Resume epic') : t('New epic') })
   // The flow, beside the heading, as a chat's bar keeps what can be done beside its title.
   top.querySelector('.bar-title').append(h('div', { class: 'pickers' }, pickerHolder))
@@ -82,7 +97,7 @@ export function mount(root, { query }) {
       { class: 'view view-new view-desk', 'data-hmz': 'new-epic' },
       top,
       h('div', { class: 'desk-body' }, h('div', { class: 'desk-column' }, lacking, about, resumed, options)),
-      h('div', { class: 'dock desk-dock' }, box.node),
+      h('div', { class: 'dock desk-dock' }, h('div', { class: 'new-check' }, checkSaid, saving), box.node),
     ),
   )
 
@@ -95,6 +110,8 @@ export function mount(root, { query }) {
   let backup = { targets: [], defaults: [] }
   let picked = null
   let run = null
+  /** Whether the set-up drawn is that of the flow and workspace picked, and so may be checked. */
+  let drawn = false
   let setup = null
   /** What lets go of the pickers drawn last. */
   let leaving = []
@@ -121,6 +138,7 @@ export function mount(root, { query }) {
 
   /** Says the flow drawn is being read again, rather than leave the last one standing as if current. */
   function reading(on) {
+    unchecked()
     fill(about, on ? h('span', { class: 'loading', role: 'status' }, t('Reading…')) : picked ? picked.description || '' : '')
     options.classList.toggle('stale', on)
     options.toggleAttribute('aria-busy', on)
@@ -219,6 +237,9 @@ export function mount(root, { query }) {
     // What the page asked in the middle, asked in the box.
     box.text.placeholder = ran ? t('Describe the task') : t('What should {name} do?', { name })
     setup = drawOptions(picked, ran)
+    saving.hidden = scratch
+    drawn = true
+    check()
     if (ran && !box.text.value) {
       box.text.value = ran.task
       box.text.dispatchEvent(new Event('input'))
@@ -226,6 +247,60 @@ export function mount(root, { query }) {
     // Typed into next -- but not from under a dialog opened over it, out of what is typed there,
     // nor out of Ai-chan's drawer beside it, nor out of what took the focus while this was read.
     focus(box.text)
+  }
+
+  /** Says nothing of a check, and asks none, until the form is drawn again. */
+  function unchecked() {
+    drawn = false
+    checks.stop()
+    fill(checkSaid)
+    saving.hidden = true
+  }
+
+  /** Has the daemon check the epic as the form now holds it; one the form cannot yet read is not asked. */
+  function check() {
+    if (!drawn || !picked || !setup || gone) return
+    let said
+    try {
+      said = setup.gather()
+    } catch {
+      checks.stop()
+      fill(checkSaid)
+      return
+    }
+    checks.changed({ workspace, flow: picked.name, ...said, resume: run ? run.at : false })
+  }
+
+  /** Writes down what the form holds as what the workspace runs the flow with, starting nothing. */
+  async function save() {
+    if (!picked || !setup || gone || scratch) return
+    const mine = setup
+    /** Says why it was not saved where the check is said, in place of what the check said. */
+    const refused = (error) => {
+      checks.stop()
+      fill(checkSaid, h('p', { class: 'error' }, error instanceof Error ? error.message : String(error)))
+    }
+    let read
+    try {
+      read = setup.read()
+    } catch (error) {
+      error.mend?.()
+      refused(error)
+      return
+    }
+    saving.disabled = true
+    try {
+      await call('flows.setup', { workspace, flow: picked.name, ...read })
+      // Another flow, or another workspace's, drawn since says nothing of this one.
+      if (mine !== setup) return
+      mine.saved(read)
+      toast(t('Setup saved.'))
+      check()
+    } catch (error) {
+      if (mine === setup) refused(error)
+    } finally {
+      saving.disabled = false
+    }
   }
 
   /** Draws nothing of a flow's set-up: with none picked there is the environment alone. */
@@ -253,7 +328,7 @@ export function mount(root, { query }) {
     const places = {}
     // A role a row: its name, and the nous that fills it on a chip whose menu opens under it.
     const roles = agents.map((role) => {
-      pickers[role.name] = modelChip({ name: role.name, clis: role.clis }, (kept.agents || {})[role.name] || '', () => {}, { up: false, align: 'start' })
+      pickers[role.name] = modelChip({ name: role.name, clis: role.clis }, (kept.agents || {})[role.name] || '', () => check(), { up: false, align: 'start' })
       // Its name whole, and what the role is held to -- its harness, what it may touch, its skills -- where its name is pointed at.
       const about = [role.name, role.harness ? harnessName(role.harness) : '', permitted(role.permission), role.skills.length ? t('skills: {names}', { names: role.skills.join(', ') }) : ''].filter(Boolean).join(' · ')
       return h(
@@ -277,22 +352,25 @@ export function mount(root, { query }) {
     // Where the epic is backed up: as the one picked up was, else as saved, else the defaults.
     const goesTo = ran ? ran.backup : (kept.backup ?? backup.defaults)
     const targets = backup.targets.map((one) => h('label', { class: 'check', title: one.url }, h('input', { type: 'checkbox', value: one.name, checked: goesTo.includes(one.name) }), one.name))
-    /** What the flow is set up with, as a start sends it. */
-    function readAll() {
+    /** What the flow is set up with, as a start sends it, whether or not it would start. */
+    function gather() {
       const agentsSaid = {}
       for (const [role, one] of Object.entries(pickers)) if (one.value()) agentsSaid[role] = one.value()
-      // Not started with a role nobody fills, or with nothing bounding what it spends: said, and
-      // what is missing is where the keys are.
-      const unfilled = agents.find((role) => role.required && !agentsSaid[role.name])
-      if (unfilled) throw Object.assign(new Error(t('Pick an agent for {role}.', { role: unfilled.name })), { mend: () => pickers[unfilled.name].open() })
-      const budgetSaid = budget.read()
-      if (!budgetSaid) throw Object.assign(new Error(t('Set at least one limit of the budget.')), { mend: () => budget.fields.querySelector('input').focus() })
       const envsSaid = {}
       for (const [role, one] of Object.entries(places)) if (one.value()) envsSaid[role] = one.value()
       const backupSaid = targets.map((one) => one.firstChild).filter((one) => one.checked).map((one) => one.value)
       // The defaults left as they are go on following the defaults, rather than being kept.
       const followed = kept.backup == null && backupSaid.length === backup.defaults.length && backupSaid.every((one) => backup.defaults.includes(one))
-      return { agents: agentsSaid, envs: envsSaid, params: params.read(), budget: budgetSaid, profile_flow: profileFlow.checked, profile_environment: profileEnvironment.checked, backup: targets.length && !followed ? backupSaid : undefined }
+      return { agents: agentsSaid, envs: envsSaid, params: params.read(), budget: budget.read(), profile_flow: profileFlow.checked, profile_environment: profileEnvironment.checked, backup: targets.length && !followed ? backupSaid : undefined }
+    }
+    /** What the flow is set up with, as a start sends it. */
+    function readAll() {
+      // Not started with a role nobody fills, or with nothing bounding what it spends: said, and
+      // what is missing is where the keys are.
+      const unfilled = agents.find((role) => role.required && !pickers[role.name].value())
+      if (unfilled) throw Object.assign(new Error(t('Pick an agent for {role}.', { role: unfilled.name })), { mend: () => pickers[unfilled.name].open() })
+      if (!budget.read()) throw Object.assign(new Error(t('Set at least one limit of the budget.')), { mend: () => budget.fields.querySelector('input').focus() })
+      return gather()
     }
     for (const one of leaving) one()
     leaving = Object.values(pickers).map((one) => one.leave)
@@ -305,7 +383,11 @@ export function mount(root, { query }) {
       targets.length ? h('section', { class: 'option-group', 'data-hmz': 'backup' }, h('h3', {}, t('Backup')), h('div', { class: 'row' }, targets)) : null,
       h('div', { class: 'row' }, h('label', { class: 'check' }, profileFlow, t('Profile flow')), h('label', { class: 'check' }, profileEnvironment, t('Profile environment'))),
     )
-    return { read: readAll }
+    // Saved, what was saved is what the form was set up with: backup targets saved go on being kept.
+    const saved = (said) => {
+      if (said.backup !== undefined) kept.backup = said.backup
+    }
+    return { read: readAll, gather, saved }
   }
 
   async function start(task) {
@@ -336,6 +418,7 @@ export function mount(root, { query }) {
     // address of the view the page went on to.
     loading = null
     choosing = null
+    checks.stop()
     window.removeEventListener('hashchange', back)
     place.leave()
     for (const one of leaving) one()

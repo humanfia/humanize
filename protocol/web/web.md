@@ -1304,13 +1304,27 @@ exec` spell.
 **3.8.11** The backup targets MUST default to the default targets until an epic is started with
 another choice.
 
-**3.8.12** The form MUST NOT offer to write down what it holds without starting an epic: it MUST
-NOT hold a `Save` button.
+**3.8.12** The form MUST NOT hold a `Save` button: what it holds MUST be written down without
+starting an epic by `Save setup` (Section 3.8.12.1) alone.
+
+**3.8.12.1** Over the box of Section 3.8.5, at its right, the form MUST hold `Save setup` while a
+flow is picked in a workspace that is not `No folder`; pressing it MUST call `flows.setup`
+(Section 14.4 of [METHODS]) with the workspace, the flow and what a start would send
+but `task` and `resume`, MUST then say `Setup saved.` for a moment, and MUST say a refusal
+over the box in the daemon's sentence. A required role with no agent or a budget with no limit
+MUST be refused as Section 3.8.14 states, without asking the daemon.
 
 **3.8.13** Starting an epic MUST write down what the form holds for that workspace, which is what the form next opens on there.
 
 **3.8.14** The form MUST refuse to start where a required role has no agent, or where no limit
 bounds what the epic spends, and MUST then put the focus where what is missing is set.
+
+**3.8.14.1** While a flow is picked, over the box of Section 3.8.5 at its left, the form MUST say
+the answer of `flows.check` (Section 14.8 of [METHODS]) to what a start would send but
+`task`, asked once the form has not changed for 400 ms: a refusal with its one sentence, an
+answer whose `unreadable` is not empty with that text, and any other answer with nothing. It MUST
+say only the answer to what the form holds last, MUST say nothing where the call fails otherwise
+or the daemon has no such method, and MUST NOT keep an epic from being started.
 
 **3.8.15** Once the epic starts, the page MUST go to it; for a chat, to its conversation.
 
