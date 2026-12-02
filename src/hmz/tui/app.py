@@ -114,6 +114,7 @@ from .pick import (
     RemoteEpics,
     Reports,
     Runs,
+    agents_here,
     ai_chan,
     ai_scope,
     asking,
@@ -121,6 +122,7 @@ from .pick import (
     budget_of,
     daemon_names,
     declared_of,
+    kept_here,
     let_go,
     named_as,
     nous_named,
@@ -144,6 +146,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
+    from hmz.coganchor.backends import Model
     from hmz.daemon import Link
     from hmz.flows import Budget
     from hmz.runtime.chatting import Prefer
@@ -355,6 +358,11 @@ _CHAT_NAMED = frozenset(
         "chat.delete",
     }
 )
+
+
+def _prefer_of(kept: Mapping[str, Any]) -> Prefer:
+    """What `$<name>` in a chat prefers, as `settings.get` answered: `native` unless `flow`."""
+    return "flow" if kept.get("prefer") == "flow" else "native"
 
 
 def _chats(
@@ -1374,12 +1382,13 @@ class Humanize(App[None]):
         #: first agent there is to talk to (Section 3.1 of [TUI]). So the first thing you say
         #: starts something rather than being told to pick a flow first: a flow is what you
         #: reach for once talking to one agent is not the shape of the work, and nobody knows
-        #: that before they have said anything.
-        self._chat_runs: Runs | None = self._chat_agent()
+        #: that before they have said anything. Asked of the daemon as this is mounted.
+        self._chat_runs: Runs | None = None
         #: What `$<name>` means in this chat where it names both a skill and a flow, and
         #: whether that is the settings file's or this chat's own (Section 7.22 of [TUI]);
-        #: and this chat's own where it was set before the chat had started.
-        self._prefer: Prefer = self.settings.chat_prefer
+        #: and this chat's own where it was set before the chat had started. The settings'
+        #: is asked of the daemon as this is mounted.
+        self._prefer: Prefer = "native"
         self._prefer_from = "settings"
         self._prefer_own: Prefer | None = None
         #: The flow to run and what each of its roles is given: the one this workspace last
@@ -1391,16 +1400,15 @@ class Humanize(App[None]):
         self._declared: Declared | None = (
             declared_of(self._flow_named) if self._flow_named else None
         )
-        # What is installed here and what each of them says it runs, which is what a role
-        # nothing was remembered for falls back on. Nothing at all until some backend here
-        # has said what it runs, which is asked for in the background as this opens.
+        # A role nothing was remembered for falls back on what is installed here, which the
+        # daemon is asked for as this is mounted (`_reads_here`).
         remembered = (
             dict(agents)
             if agents is not None
             else self.settings.agents(self._flow_named)
         )
         self._models: dict[str, Runs] = (
-            settled(remembered, self._declared.agents, Hmz().installed())
+            settled(remembered, self._declared.agents)
             if self._declared is not None
             else remembered
         )
@@ -1471,20 +1479,48 @@ class Humanize(App[None]):
         #: from does, rather than at the next keystroke.
         self._standing: tuple[object, ...] = ()
 
-    def _chat_agent(self) -> Runs | None:
+    def _kept_here(self) -> dict[str, Any]:
+        """What this machine's daemon has written down for this workspace: `settings.get`."""
+        return kept_here(str(self.hmz.workspace))
+
+    def _chat_agent(
+        self,
+        kept: Mapping[str, Any] | None = None,
+        agents: Mapping[str, tuple[Model, ...]] | None = None,
+    ) -> Runs | None:
         """The agent a chat started here talks to, or None while there is none to talk to.
+
+        Args:
+          kept: What the daemon answered `settings.get` with just now, or None to ask it.
+          agents: What the daemon answered is installed just now, or None to ask it.
 
         Returns:
           The one this workspace remembers for its chats, else the first agent there is to
           open on (Section 16.5.4 of [TUI]).
         """
-        # As the file says now, not as it said when this opened: `/settings`, another
+        # As the daemon says now, not as it said when this opened: `/settings`, another
         # frontend and the last chat here all write it (Section 17.1.5 of [DAEMON-AGENTS]).
-        remembered = Hmz().settings.chat_agent
+        if kept is None:
+            kept = self._kept_here()
+        remembered = read_back(kept.get("chat") or None)
         if isinstance(remembered, Runs):
             return remembered
-        spare = opens_on(Hmz().installed())
+        spare = opens_on(agents_here()[0] if agents is None else agents)
         return spare[0] if spare else None
+
+    def _reads_here(self) -> None:
+        """Asks the daemon what is installed here and what this workspace remembers.
+
+        Once, as this is mounted: the agent a chat opens talking to, what `$<name>` prefers
+        and the agent a role of the flow held ready falls back on.
+        """
+        kept = self._kept_here()
+        agents, _ = agents_here()
+        if self._declared is not None:
+            self._models = settled(self._models, self._declared.agents, agents)
+        self._chat_runs = self._chat_agent(kept, agents)
+        if self._prefer_from == "settings":
+            self._prefer = _prefer_of(kept)
 
     @property
     def _generation(self) -> int:
@@ -1624,6 +1660,7 @@ class Humanize(App[None]):
         self._hearing = self._linked
         self._me = self._linked.client
         self._linked.heard(self._hears(self._linked))
+        self._reads_here()
         threading.Thread(
             target=self._requested, daemon=True, name="humanize-requests"
         ).start()
@@ -1856,7 +1893,8 @@ class Humanize(App[None]):
         import asyncio
 
         accounts = self.hmz.accounts
-        for backend in Hmz().installed():
+        installed, _ = await asyncio.to_thread(agents_here)
+        for backend in installed:
             if not accounts.stale(backend):
                 continue
             try:
@@ -1868,12 +1906,13 @@ class Humanize(App[None]):
                 continue
             # Which may be the first model there is to open on, for an interface that opened
             # with nothing installed to talk to.
+            agents, _ = await asyncio.to_thread(agents_here)
             if self._declared is not None:
-                self._models = settled(
-                    self._models, self._declared.agents, Hmz().installed()
-                )
+                self._models = settled(self._models, self._declared.agents, agents)
             if self._chat_runs is None:
-                self._chat_runs = self._chat_agent()
+                self._chat_runs = await asyncio.to_thread(
+                    self._chat_agent, None, agents
+                )
             self._draw()
 
     @work
@@ -4245,8 +4284,9 @@ class Humanize(App[None]):
             # its own preference, once the next line starts it (Section 7.14.2 of [TUI]).
             self._chat_slot = self._chat_id = ""
             self._natives, self._natives_of, self._listed = [], "", False
-            self._forgets_prefer()
-            self._chat_runs = self._chat_agent()
+            kept = self._kept_here()
+            self._forgets_prefer(kept)
+            self._chat_runs = self._chat_agent(kept)
             if self._epic_as:
                 from hmz.daemon import where
 
@@ -4462,8 +4502,7 @@ class Humanize(App[None]):
         # Opened whether or not there is a backend to run one on: which flow to run is worth
         # reading either way, and the sheet an agent is set up on says for itself that there
         # is nothing installed to set it up as.
-        agents = Hmz().installed()
-        unavailable = Hmz().installable()
+        agents, unavailable = await asyncio.to_thread(agents_here)
         agents.update(unavailable)
         # What is in hand is what is in hand for the flow the interface is set up on. A menu
         # opened straight into another flow is handed none, and reads what that one was last
@@ -4837,8 +4876,7 @@ class Humanize(App[None]):
                 "red",
             )
             return
-        agents = Hmz().installed()
-        unavailable = Hmz().installable()
+        agents, unavailable = agents_here()
         agents.update(unavailable)
         self.push_screen(
             Adjusts(agents, page=opens, unavailable=frozenset(unavailable))
@@ -4858,9 +4896,10 @@ class Humanize(App[None]):
         if not self._chat_id:
             # What the pages wrote for themselves is the next chat's, and with no chat had
             # here yet the next line starts it: a chat that is going keeps its own.
-            self._chat_runs = self._chat_agent()
+            kept = self._kept_here()
+            self._chat_runs = self._chat_agent(kept)
             if self._prefer_from == "settings":
-                self._prefer = Hmz().settings.chat_prefer
+                self._prefer = _prefer_of(kept)
             self._draw()
         if said.enable_sentry is not None:
             # Through the same road the first-start question takes, so that the answer is
@@ -5413,7 +5452,7 @@ class Humanize(App[None]):
         # After them, where the setting says so, the sessions each harness had of its own.
         outside: list[dict[str, Any]] = []
         # Read afresh: `/settings` writes it for itself, as it does what `$` prefers.
-        if Hmz().settings.harness_sessions:
+        if (await asyncio.to_thread(self._kept_here)).get("harness_sessions") is True:
             with contextlib.suppress(Exception):
                 outside = await asyncio.to_thread(
                     lambda: cast(
@@ -5572,12 +5611,16 @@ class Humanize(App[None]):
         )
         self._draw()
 
-    def _forgets_prefer(self) -> None:
+    def _forgets_prefer(self, kept: Mapping[str, Any] | None = None) -> None:
         """Drops the preference of the chat left, which is that chat's and no other's.
 
         The settings' again, until the chat gone to says its own (Section 7.22 of [TUI]).
+
+        Args:
+          kept: What the daemon answered `settings.get` with just now, or None to ask it.
         """
-        self._prefer, self._prefer_from = Hmz().settings.chat_prefer, "settings"
+        said = self._kept_here() if kept is None else kept
+        self._prefer, self._prefer_from = _prefer_of(said), "settings"
         self._prefer_own = None
 
     def action_chat(self, argv: Sequence[str] = ()) -> None:
@@ -7173,18 +7216,19 @@ def _machine() -> dict[str, object]:
     from hmz.coganchor.agents.skills import skills
 
     held = Hmz()
+    # This process's own look, never the daemon's: a report is made where the daemon may
+    # be what went wrong, and asking it would start one or wait on it.
+    installed = sorted(held.installed())
     return {
         "python": platform.python_version(),
         "system": platform.system(),
-        "clis": sorted(Hmz().installed()),
+        "clis": installed,
         "accounts": [
             {"cli": one.cli, "name": one.name or "as local", "way": one.way or "-"}
             for one in held.accounts.all()
         ],
         "skills": {
-            cli: [one.name for one in skills(cli)]
-            for cli in sorted(Hmz().installed())
-            if skills(cli)
+            cli: [one.name for one in skills(cli)] for cli in installed if skills(cli)
         },
         "flowverses": [
             {"name": one.name, "fetched": one.fetched} for one in held.verses.all()

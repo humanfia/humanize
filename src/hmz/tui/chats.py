@@ -15,6 +15,7 @@ are; nothing is read off a chat's files.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from rich.markup import escape
@@ -31,10 +32,10 @@ from .pick import (
     Picks,
     Popup,
     Question,
-    _hmz,
     _popup,
     _rpc,
     bad,
+    kept_here,
 )
 
 if TYPE_CHECKING:
@@ -240,6 +241,20 @@ class Resumes(_Listed):
     asked = t("Resume chat")
     about = t("The chats of this folder, newest first; the one picked is carried on.")
 
+    #: Whether there is a backup target to upload a chat to, once the daemon has answered
+    #: it while this is up, or None before it has.
+    _targets: bool | None = None
+
+    def _uploads_to(self) -> bool:
+        """Whether there is a backup target to upload a chat to, as the daemon says."""
+        if self._targets is None:
+            kept = kept_here(str(Path.cwd()))
+            backup = cast("dict[str, Any]", kept.get("backup") or {})
+            if not kept:
+                return False  # not reached: asked again the next time it is drawn
+            self._targets = bool(backup.get("targets"))
+        return self._targets
+
     def menu(self) -> tuple[str, list[Action]] | None:
         """What is done to the chat under the cursor as it is written down."""
         chat = self._chat()
@@ -270,7 +285,7 @@ class Resumes(_Listed):
                 t("Upload"),
                 t("backs the chat up to its backup targets, or to the default ones"),
                 lambda: self._uploads(name),
-                lambda: bool(_hmz().backups.targets()),
+                self._uploads_to,
             ),
             Action(
                 _DELETES,
