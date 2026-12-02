@@ -12,6 +12,7 @@ import { ask } from './held.js'
 import { t } from './i18n.js'
 import { warm } from './logged.js'
 import { harnessName } from './names.js'
+import { heldIn, letGo } from './hosts.js'
 import { pick } from './importing.js'
 import { chain } from './layers.js'
 import { copy, menuButton, menuOn, posted, toast } from './ui.js'
@@ -209,6 +210,8 @@ export function mountSidebar(root, context, where) {
   let waiting = new Set()
   /** What each host runs, which says what a chat going waits on. */
   let running = []
+  /** Every host the daemon holds, as `hosts.list` last answered: what a folder's menu offers of its hosts. */
+  let held = null
   let places = null
   /** What `Group and sort` chose, as this browser last left it. */
   let view = viewOf(kept(VIEW, ''))
@@ -292,6 +295,12 @@ export function mountSidebar(root, context, where) {
     bar.going(running.filter((one) => !/^(ai|chat):/.test(String(one.slot || ''))).length)
     gather()
     if (data) draw()
+  })
+
+  // The hosts held, running something or not: those of a folder are let go or stopped from its menu.
+  // One that cannot be read offers none of them: a host it held may be gone.
+  poll('hosts.list', {}, 4000, (answer, error) => {
+    held = error ? null : answer || held
   })
 
   // Whether each harness's own sessions are listed, as `General` set it.
@@ -546,6 +555,7 @@ export function mountSidebar(root, context, where) {
   function folderMenu(path, count, fold = null) {
     const at = encodeURIComponent(path)
     const lost = gone(path)
+    const hosting = heldIn(held, path)
     return [
       { head: path, path: true },
       // Under its path, which is cut short from its start: said whole.
@@ -561,6 +571,11 @@ export function mountSidebar(root, context, where) {
       { label: t('Workspace settings'), glyph: 'gear', href: hash(workspaceAt(path)) },
       { label: t('Usage'), glyph: 'chart', href: hash(workspaceAt(path, 'usage')) },
       count ? null : { label: t('Forget'), danger: true, act: () => forget(path) },
+      // Its hosts, while the daemon holds one: what they say of themselves, their clients let go, and stopping them, asked first.
+      hosting.length ? '-' : null,
+      hosting.length ? { label: t('Host status'), glyph: 'server', href: hash(workspaceAt(path)) } : null,
+      hosting.length ? { label: t('Let clients go'), act: () => lettingGo(hosting) } : null,
+      hosting.length ? { label: t('Stop host'), glyph: 'stop', danger: true, href: hash(`/hosts/stop?workspace=${at}`) } : null,
     ]
   }
 
@@ -812,6 +827,7 @@ export function mountSidebar(root, context, where) {
     data = null
     read = {}
     running = []
+    held = null
     places = null
     limit = PAGE
     asked = null
@@ -1060,6 +1076,11 @@ function daemonBar() {
       draw()
     },
   }
+}
+
+/** Lets every client of a folder's hosts go, leaving what runs there, and says how many went. */
+function lettingGo(hosting) {
+  working(t('Letting clients go…'), letGo(hosting)).then((n) => toast(t('{n} clients let go', { n })), (error) => toast(error.message))
 }
 
 /** Forgets a workspace nothing ran in, which takes it out of the list. */

@@ -149,6 +149,11 @@ routes:
     view: delete chat
     parameters:
       id: {type: string, required: true, meaning: "The id of the chat deleted (Section 3.6.6.26)."}
+  - template: "/hosts/stop{?workspace}"
+    kind: dialog
+    view: stop host
+    parameters:
+      workspace: {type: path, required: true, meaning: "The folder whose hosts are stopped (Section 3.5.7.2)."}
 
 moved:
   - template: "/epics/{name}/logs"

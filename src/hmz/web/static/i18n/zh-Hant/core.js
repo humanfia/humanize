@@ -351,4 +351,7 @@ export default {
   'read-only@@preset': '唯讀',
   'workspace-write@@preset': '可寫入工作區',
   'danger-full-access@@preset': '完整存取',
+  // hosts.js and those that show a folder's hosts: sidebar.js, views/hoststop.js, views/workspace/setup.js.
+  'Host status': '主機狀態',
+  'No host runs for this folder.': '此資料夾沒有執行中的主機。',
 }
