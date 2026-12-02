@@ -4459,6 +4459,7 @@
   "{way} is not a sign-in method for {cli}.": "{way} is not a sign-in method for {cli}.",
   "{way} runs {cli}’s own sign-in, which needs a terminal: make it from {settings} in {hmz}.": "{way} 使用 {cli} 自带的登录流程，需要终端：请在 {hmz} 的 {settings} 中创建。",
   "{way} runs {cli}’s own sign-in: sign in again from {settings} in {hmz}.": "{way} 使用 {cli} 自带的登录流程：请在 {hmz} 的 {settings} 中重新登录。",
+  "{what} runs on this machine, so it is done on Local only": "{what} runs on this machine, so it is done on Local only",
   "{what} still has to be filled in.": "{what} still has to be filled in.",
   "{what}: {value}": "{what}：{value}",
   "{what}: {when}, {long}": "{what}：{when}，{long}",
