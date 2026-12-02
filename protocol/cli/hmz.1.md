@@ -267,7 +267,9 @@ state.
 
 **3.9.5** Every declared command MUST take `--json`, `--daemon <name>` and `--no-color`. `--daemon`
 MUST name the daemon to ask as Section 3.7 of [HMZ-DAEMONS] keeps it, this machine's where it is
-absent.
+absent. `--daemon` given more than once MUST be a usage error (Section 3.9.9) saying
+``this command takes `--daemon` once``, but for a command that writes to more than one daemon
+(Section 3.9.14).
 
 **3.9.6** Under `--json` a declared command MUST write exactly one JSON document and a line feed to
 standard output and nothing else to it, and MUST write nothing to standard error. Where it did what
@@ -324,6 +326,36 @@ no traceback and nothing more to either stream -- under `--json` too, Section 3.
 -- and MUST let go of its session; whatever the daemon holds goes on. `hmz chat start` and
 `hmz chat say`, which Section 3.3.5 of [HMZ-CHAT] has take `SIGTERM` and `SIGHUP` the same way, MUST
 exit as that page states.
+
+**3.9.14** A declared command whose page states that it writes to more than one daemon MUST take
+`--daemon` more than once. Given it once or not at all, it MUST be as every other declared command
+is. Given it two or more times:
+
+- each daemon named MUST be sent, as its own call, what the command sends one daemon, in the order
+  named, whatever the daemons before it answered, and standard input MUST be read once, what was
+  read being given to each;
+- the outcome of each daemon MUST be the status Section 3.9.8 assigns the command run on it alone,
+  with the code and message of Section 3.9.6 where that status is not 0;
+- without `--json`, for each daemon in the order named, it MUST write `<name>: <lines>` to standard
+  output where the status is 0, `<lines>` being what the command writes for one daemon joined by
+  spaces, and `hmz <command>: <name>: <message>` to standard error otherwise;
+- under `--json` the document MUST be `{"daemons": [<entry>, ...]}`, one entry for each daemon in
+  the order named: `{"daemon": <name>, "ok": true}` with the fields of the command's document for
+  one daemon beside them where the status is 0, and otherwise
+  `{"daemon": <name>, "ok": false, "error": {"code": <code>, "message": <message>}}`;
+- the command MUST exit with the highest status any daemon's outcome has: 3 where any daemon cannot
+  be reached, did not answer in time or went away, else 2 where the line cannot be read for any,
+  else 1 where any refused, else 0.
+
+The help of such a command MUST state `--daemon` as given more than once, and the fields of its JSON
+document MUST be its own followed by these:
+
+| Field | Type | Help |
+| --- | --- | --- |
+| `daemons` | list | ``with `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above`` |
+| `daemons[].daemon` | string | ``the daemon, as `--daemon` named it`` |
+| `daemons[].ok` | boolean | `whether it did what was asked; where it did, the fields above follow` |
+| `daemons[].error` | object | ``where it did not, why: its `code` and `message`, as a refusal says them`` |
 
 ### 3.10. Opening the terminal interface
 

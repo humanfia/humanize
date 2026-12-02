@@ -304,6 +304,7 @@ def _set(name: str, summary: str, **more: Any) -> Command:
         output=FIELDS,
         methods=more.pop("methods", ("settings.set",)),
         see=("settings get",),
+        several=True,
         **more,
     )
 
@@ -666,6 +667,7 @@ COMMANDS = (
                 methods=("settings.forget",),
                 see=("settings get",),
                 run=_forget,
+                several=True,
             ),
         ),
     ),

@@ -365,6 +365,7 @@ COMMANDS = (
                 methods=("nous.list", "nous.set"),
                 see=("nous list", "nous clear"),
                 run=_set,
+                several=True,
             ),
             Command(
                 "rename",

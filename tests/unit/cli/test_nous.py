@@ -151,6 +151,18 @@ def test_a_nous_never_written_is_written_with_what_the_line_says(
     )
 
 
+def test_a_nous_is_written_to_every_daemon_named_as_each_has_it(
+    nous: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = ["nous", "set", "careful", "--tries", "5", "--daemon", "lab"]
+    assert main([*line, "--daemon", "local"]) == 0
+
+    assert capsys.readouterr().out == "lab: Saved.\nlocal: Saved.\n"
+    # Each daemon's own nous is read before it is written.
+    assert nous.list.call_count == 2
+    assert nous.set.call_count == 2
+
+
 def test_what_the_line_does_not_say_of_a_nous_stays_as_it_was_written(
     nous: mock.Mock,
 ) -> None:

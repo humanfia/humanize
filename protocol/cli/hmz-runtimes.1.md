@@ -20,7 +20,7 @@ hmz runtimes import [<host>]... [--update]
 ```
 
 **2.1** Every form above also takes `--json`, `--daemon <name>`, `--no-color`, `-h` and `--help`
-(Section 4).
+(Section 4); `hmz runtimes set` takes `--daemon <name>` more than once.
 
 ## 3. DESCRIPTION
 
@@ -50,6 +50,9 @@ is not a runtime backend; the backends are <backends>.`, `<backends>` being the 
 
 **3.3.1** `hmz runtimes set <backend> <name>` MUST write the runtime `<name>` of `<backend>` with
 `fields`, made of each `--set` in order (Section 4.4.1) and of `--replace` (Section 4.4.2).
+
+**3.3.2** `hmz runtimes set` MUST be a command that writes to more than one daemon (Section 3.9.14
+of [HMZ]), `--replace` keeping on each daemon the fields that daemon has written.
 
 ### 3.4. `hmz runtimes remove` and `hmz runtimes import`
 
@@ -140,7 +143,7 @@ it alone. Without `--replace`, `fields` MUST hold the fields of the command line
 
 #### 4.4.4. `--daemon` `<name>`
 
-**4.4.4.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.4.4.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.4.5. `--no-color`
 
@@ -239,7 +242,8 @@ it alone. Without `--replace`, `fields` MUST hold the fields of the command line
 | 130 | The command was interrupted. |
 
 **5.1** Every command of `hmz runtimes` MUST exit as Section 3.9.8 of [HMZ] states of every declared
-command, with no status but those of the table.
+command, with no status but those of the table; `hmz runtimes set` given `--daemon` more than once
+MUST exit as Section 3.9.14 of [HMZ] states.
 
 **5.2** `hmz runtimes check` MUST exit with status 4 where the runtime did not answer (Section
 3.5.1); no other command of this page exits with status 4.
