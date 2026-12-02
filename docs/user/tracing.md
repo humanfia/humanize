@@ -181,7 +181,7 @@ Span ids hold for one layout of the timeline. While an epic runs, it is laid out
 
 You can export a trace as a Chrome JSON file to open in Perfetto or `chrome://tracing`.
 
-In the terminal, type `/epics`, press <kbd>enter</kbd> on an epic and choose `Export`. Humanize writes the trace to `traces/export.trace.json` inside the epic and packs it into the archive. See [Export and import a run](/user/export).
+An exported archive carries the traces already under `traces/` in the epic. See [Export and import a run](/user/export).
 
 In Python, gather the trace of the latest epic in the current folder:
 
