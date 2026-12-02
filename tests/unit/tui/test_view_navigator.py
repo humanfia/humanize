@@ -8,7 +8,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from textual.app import App, ComposeResult
-from textual.widgets import Input, OptionList
+from textual.widgets import Input, OptionList, Static
 
 from hmz.tui import humanfia
 from hmz.tui.pick import Acts
@@ -67,6 +67,14 @@ class Daemon:
                 "asking": [],
             },
         ]
+        self.hosts: list[dict[str, Any]] = [
+            {
+                "pid": 4242,
+                "workspace": here,
+                "started": "2026-12-01T10:00:00",
+                "slot": "",
+            }
+        ]
         self.asked: list[tuple[str, dict[str, Any]]] = []
 
     def chat(
@@ -98,6 +106,14 @@ class Daemon:
                     {"path": "/far/empty", "there": True, "chats": 0, "epics": 0},
                 ]
             }
+        if method == "hosts.list":
+            return {"held": list(self.hosts)}
+        if method == "hosts.status":
+            return {"attached": 2, "state": "running", "epic": "e-runs", "chat": ""}
+        if method == "hosts.detach":
+            return {"let_go": 2}
+        if method == "hosts.stop":
+            self.hosts = [one for one in self.hosts if one["slot"] != params["slot"]]
         if method == "chat.archive":
             self.chats = [one for one in self.chats if one["id"] != params["chat"]]
         return {}
@@ -483,7 +499,96 @@ async def test_only_a_folder_nothing_ran_in_is_offered_to_be_forgotten(
             return found
 
         # A folder that is gone is one nothing is started in.
-        assert await offered("g:/far/other") == ["search", "copy", "fold"]
-        there = ["chat", "epic", "search", "copy", "fold", "forget"]
+        hosts = ["status", "let-go", "stop-host"]
+        assert await offered("g:/far/other") == ["search", "copy", *hosts, "fold"]
+        there = ["chat", "epic", "search", "copy", *hosts, "fold", "forget"]
         assert await offered("g:/far/empty") == there
         assert "chat" in await offered(f"g:{tmp_path}")
+
+
+async def _becomes(pilot: Pilot[None], what: type[Any]) -> Any:
+    """Waits until the screen on top is a `what`, drawn whole, buttons and all."""
+    for _ in range(300):
+        await pilot.pause(0.01)
+        screen = pilot.app.screen
+        if (
+            isinstance(screen, what)
+            and screen.is_mounted
+            and not isinstance(screen, Acts)
+            and screen.query("#actions Button")
+        ) or (isinstance(screen, Acts) and screen.is_mounted):
+            # And settled: a box puts its buttons up again as it is first drawn.
+            await pilot.pause()
+            await pilot.pause()
+            return screen
+    raise AssertionError(f"gave up waiting on {what.__name__}")
+
+
+async def _says(pilot: Pilot[None], listing: Navigator, what: str) -> None:
+    for _ in range(300):
+        await pilot.pause(0.01)
+        if what in str(listing.query_one("#navigator-said", Static).render()):
+            return
+    raise AssertionError(f"gave up waiting to be told {what}")
+
+
+async def test_a_folders_host_is_shown_let_go_of_and_stopped_once_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    daemon = Daemon(str(tmp_path))
+    here = {"workspace": str(tmp_path), "slot": ""}
+    app = _Stands()
+    async with app.run_test(size=(120, 30)) as pilot:
+        listing = await _opened(pilot, daemon, Kept(tmp_path / "kept.json"))
+
+        async def takes(action: str) -> None:
+            await _onto(pilot, listing, f"g:{tmp_path}")
+            await pilot.press("full_stop")
+            menu = await _becomes(pilot, Acts)
+            menu.dismiss(action)
+
+        await takes("status")
+        box = await _becomes(pilot, navigator.HostStatus)
+        assert "PID 4242" in box.about
+        assert "2 clients attached" in box.about
+        assert "e-runs" in box.about
+        assert ("hosts.status", here) in daemon.asked
+        box.dismiss("ok")
+
+        await takes("let-go")
+        await _says(pilot, listing, "2 clients let go.")
+        assert ("hosts.detach", here) in daemon.asked
+
+        await takes("stop-host")
+        sure = await _becomes(pilot, navigator.StopsHost)
+        assert ("hosts.stop", here) not in daemon.asked
+        sure.dismiss("yes")
+        await _says(pilot, listing, "Host closed.")
+        assert ("hosts.stop", here) in daemon.asked
+
+        # With no host left in the folder, that is said and nothing more is asked.
+        before = len(daemon.asked)
+        await takes("let-go")
+        await _says(pilot, listing, "No host runs in this folder.")
+        assert all(method != "hosts.detach" for method, _ in daemon.asked[before:])
+
+
+def test_a_hosts_status_says_its_slot_process_clients_and_run() -> None:
+    said = navigator.hosted(
+        {
+            "slot": "chat:1f2e",
+            "pid": 7,
+            "started": "then",
+            "attached": 1,
+            "state": "idle",
+            "chat": "c-1",
+        }
+    )
+
+    assert said.splitlines() == [
+        "[b]chat:1f2e[/b]",
+        "PID 7 · started then",
+        "1 client attached",
+        "Chat c-1 · Idle",
+    ]

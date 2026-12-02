@@ -19,6 +19,58 @@
    "wants": "message shown when a person presses enter in the terminal interface's sidebar on a chat that was started in no folder, which the terminal interface cannot open because it carries on only the chats of the folder it was started in: say the chat is in no folder and that the web page opens it",
    "where": "one line in the transcript of the terminal interface, one or two short sentences with full stops",
    "text": "This chat has no folder. Open it in the browser."
+  },
+  {
+   "wants": "line said under the sidebar when Host status, Let clients go or Stop host is chosen on a folder in which the daemon holds no host",
+   "where": "one line under the sidebar's list, one sentence with a full stop",
+   "text": "No host runs in this folder."
+  },
+  {
+   "wants": "question asked before the hosts of a folder are closed: stop the host of the folder {name}?",
+   "where": "heading of a small confirmation box in the terminal interface, a short question; keep {name}",
+   "text": "Stop the host of {name}?"
+  },
+  {
+   "wants": "line under that question saying what stopping the host does: what it runs is stopped first and every client attached is let go",
+   "where": "one sentence with a full stop under the question of a confirmation box",
+   "text": "What it runs is stopped first, and every client attached is let go."
+  },
+  {
+   "wants": "name of a folder's own host, the one with no slot, in the Host status box",
+   "where": "a bold heading over one host's lines in a box, two words",
+   "text": "Folder host"
+  },
+  {
+   "wants": "line of the Host status box giving a host's process id {pid} and when it started {at}",
+   "where": "one line in a box; keep {pid} and {at}",
+   "text": "PID {pid} · started {at}"
+  },
+  {
+   "wants": "line of the Host status box saying how many clients {n} are attached to a host",
+   "where": "one line in a box; keep {n}",
+   "text": "{n} clients attached",
+   "one": "{n} client attached"
+  },
+  {
+   "wants": "line of the Host status box naming the chat {name} a host runs and how it stands {state}",
+   "where": "one line in a box; keep {name} and {state}",
+   "text": "Chat {name} · {state}"
+  },
+  {
+   "wants": "line of the Host status box naming the epic {name} a host runs and how it stands {state}",
+   "where": "one line in a box; keep {name} and {state}",
+   "text": "Epic {name} · {state}"
+  },
+  {
+   "wants": "how a host stands that runs no epic and no chat",
+   "where": "one word, capitalised, a status label",
+   "text": "Idle"
+  },
+  {
+   "wants": "line said under the sidebar once Let clients go let {n} clients of a folder's hosts go",
+   "where": "one line under the sidebar's list, one sentence with a full stop; keep {n}",
+   "text": "{n} clients let go.",
+   "one": "{n} client let go."
   }
  ],
  "model": "gcp/google/gemini-4-argon"

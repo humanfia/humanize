@@ -25,9 +25,13 @@ the daemon's (`btw.*`), as the page's are.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import secrets
+import tempfile
 import time
+import webbrowser
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 from weakref import WeakKeyDictionary
 
@@ -76,6 +80,9 @@ _DETAILS, _BOARD, _PEOPLE, _ASIDES = range(4)
 #: How often what is drawn is read again, in seconds: an epic is read while it runs.
 _LIVE = 0.5
 
+#: How long the host is waited on for a face, in seconds.
+_PATIENCE = 10.0
+
 #: How often the side questions are asked of the daemon again, in seconds.
 _WATCHED = 1.0
 
@@ -84,6 +91,29 @@ _LETTERS = ("a", "d", "w")
 
 #: What a call of the daemon raises where it was not reached or refused it.
 _FAILS = (LookupError, OSError, RuntimeError, ValueError)
+
+#: What a row of a face is known by, before its hash.
+_FACE = "\x1fface:"
+
+#: The directory faces are written to, to be opened in the browser: one this process made in
+#: the system's temporary directory, its user's alone, as it first wrote a face.
+_faces: Path | None = None
+
+
+def _face_file(html: str) -> Path:
+    """Writes a face's HTML to a file of its own, named by the hash of what is written.
+
+    No more than hexadecimal is ever put in the path, whatever the host said, and the
+    directory is this process's own, so that nobody else's file is written through.
+    """
+    global _faces  # noqa: PLW0603 -- one directory a process, made once
+    temporary = Path(tempfile.gettempdir())
+    if _faces is None or _faces.parent != temporary or not _faces.is_dir():
+        _faces = Path(tempfile.mkdtemp(prefix="hmz-faces-", dir=temporary))
+    at = _faces / f"{hashlib.sha256(html.encode()).hexdigest()}.html"
+    at.write_text(html, encoding="utf-8")
+    return at
+
 
 #: What the headings of the monitor's page of an epic are called on the web page's panel.
 _HEADINGS = {"Set up": "Setup"}
@@ -127,6 +157,8 @@ class Epic:
       asks: Asks the runs one thing: `claim`, `release` or `afk`, and what that takes.
       daemon: One call of the daemon that holds the epic: the method, and what it takes.
       workspace: The workspace the epic runs in, as the daemon names it.
+      faces: The faces its questions named, each its hash and its title.
+      face: Reads one face of its host by its hash: its `html` and its `title`.
     """
 
     details: Callable[[], Sections]
@@ -138,6 +170,8 @@ class Epic:
     asks: Callable[..., None]
     daemon: Callable[[str, Mapping[str, Any]], Any]
     workspace: Callable[[], str]
+    faces: Callable[[], Sequence[tuple[str, str]]] = lambda: ()
+    face: Callable[[str], Mapping[str, Any]] = lambda _: {}
 
 
 @dataclass
@@ -394,6 +428,8 @@ class Side(Vertical, can_focus=True, can_focus_children=False):
             if row:
                 pairs += [("enter", "Ask"), ("d", "Close")]
             pairs.append(("a", "New aside"))
+        elif self.tab == _DETAILS and row.startswith(_FACE):
+            pairs.append(("enter", "Open"))
         return pairs
 
     def _hints(self) -> None:
@@ -440,7 +476,10 @@ class Side(Vertical, can_focus=True, can_focus_children=False):
     def _does(self, key: str) -> None:
         """Does what a key of the tab that is open does."""
         row = self._under()
-        if self.tab == _BOARD:
+        if self.tab == _DETAILS:
+            if row.startswith(_FACE):
+                self._opens_face(row.removeprefix(_FACE))
+        elif self.tab == _BOARD:
             if key == "a":
                 self._writes("")
             elif key == "d":
@@ -586,7 +625,33 @@ class Side(Vertical, can_focus=True, can_focus_children=False):
                 )
                 for at, (named, value) in enumerate(said)
             ]
+        faces = list(self._epic.faces())
+        if faces:
+            rows.append(_Row("", "", lands=False))
+            rows.append(_headed(t("Faces")))
+            rows += [
+                _Row(f"{_FACE}{hashed}", escape(title or hashed))
+                for hashed, title in faces
+            ]
         return rows, ""
+
+    @work(group="faces")
+    async def _opens_face(self, hashed: str) -> None:
+        """Reads a face of the host, writes it to a file, and opens that in the browser."""
+        try:
+            face = await asyncio.to_thread(self._epic.face, hashed)
+            html = str(face.get("html") or "")
+            title = str(face.get("title") or "") or hashed
+            at = await asyncio.to_thread(_face_file, html)
+            opened = await asyncio.to_thread(webbrowser.open, at.as_uri())
+        except (*_FAILS, webbrowser.Error) as why:
+            self._says(str(why) or type(why).__name__)
+            return
+        self._says(
+            t("Opened {title} in the browser.", title=title)
+            if opened
+            else t("No browser opened. The face is written to {path}.", path=str(at))
+        )
 
     def _board(self) -> tuple[list[_Row], str]:
         """The board: each line with what it says, and whose it is."""
@@ -971,6 +1036,10 @@ def _made(app: App[None]) -> Side:
             daemon=daemon,
             workspace=lambda: (
                 host._afar[1] if host._afar is not None else str(host.hmz.workspace)
+            ),
+            faces=lambda: list(host._faces.items()) if epic() else [],
+            face=lambda hashed: host._link.asked(
+                {"do": "face", "hash": hashed}, seconds=_PATIENCE
             ),
         ),
         _KEPT.setdefault(app, Kept()),

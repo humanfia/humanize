@@ -1297,6 +1297,9 @@ class Humanize(App[None]):
         #: The questions asked as a form, as they were asked, by question: what the form is
         #: drawn from, and what its answer is said back as.
         self._forms: dict[str, dict[str, Any]] = {}
+        #: The faces a question of this run named, by hash, each with its title: what the
+        #: epic view's Details lists.
+        self._faces: dict[str, str] = {}
         #: What a form held when it was closed unanswered, by question, to open on again.
         self._drafts: dict[str, object] = {}
         #: The form up now, where one is.
@@ -1859,6 +1862,7 @@ class Humanize(App[None]):
             self._asking = None
             self._closes_form(sheet)
         self._forms, self._drafts, self._web = {}, {}, ("", "")
+        self._faces = {}
         self._working, self._monitor_opened = set(), set()
         self._placed, self._harnessed, self._began = {}, {}, {}
         self._called, self._outworlders = [], []
@@ -5993,6 +5997,8 @@ class Humanize(App[None]):
             self._given = list(message.get("given") or ())
         elif kind == "pending":
             self._pending = list(message.get("pending") or ())
+            for one in self._pending:
+                self._knows_face(one)
             waiting = {str(one.get("question")) for one in self._pending}
             self._withdraws_form(waiting)
             # What is said of a question after it goes -- answered, withdrawn -- is said
@@ -6136,6 +6142,7 @@ class Humanize(App[None]):
         # and their transcripts: this run's first conversation is its agent's first again.
         self._working, self._placed, self._asked_in = set(), {}, {}
         self._shown_on, self._last_answer_in = {}, ""
+        self._faces = {}
         # And where their harnesses went, which this run settles for itself.
         self._harnessed = {}
         for gone in [key for key in self._kept if "/" in key]:
@@ -6749,6 +6756,14 @@ class Humanize(App[None]):
         working = [key for key in self._conversations() if key in self._working]
         return working[0] if len(working) == 1 else ""
 
+    def _knows_face(self, record: Mapping[str, Any]) -> None:
+        """Keeps the face a question names, where it names one, for Details to list."""
+        face = record.get("face")
+        if isinstance(face, dict):
+            named = cast("dict[str, Any]", face)
+            if hashed := str(named.get("hash") or ""):
+                self._faces[hashed] = str(named.get("title") or "")
+
     def _show_question(self, record: dict[str, Any]) -> None:
         """Shows a question the flow asks, and what it will take for an answer.
 
@@ -6768,6 +6783,7 @@ class Humanize(App[None]):
         role = str(record.get("role") or "outworlder")
         if role not in self._outworlders:
             self._outworlders.append(role)
+        self._knows_face(record)
         if self._form_of(record):
             self._shows_form(record, role)
             return

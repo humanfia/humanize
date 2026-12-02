@@ -104,6 +104,21 @@
    "wants": "note under a question in the transcript of the terminal interface, for a question whose flow gave it a custom view that a terminal cannot draw: the custom view of this question is in the web page{where}; Enter answers it here with the plain form. Keep {where} exactly as written, directly after the words `web page` with no space before it, and keep the key name Enter capitalised",
    "where": "one line in the transcript under a question, one sentence, no full stop needed at the end, under 22 words; use the page's own nouns `custom view` and `plain form`",
    "text": "The custom view is in the web page{where}; Enter answers here with the plain form"
+  },
+  {
+   "wants": "heading on the Details tab of the epic panel over the faces (custom views) the flow made known for its questions",
+   "where": "a heading in capitals over rows, one word",
+   "text": "Faces"
+  },
+  {
+   "wants": "line under the epic panel once a face (custom view) named {title} was opened in the system's browser",
+   "where": "one line under a list, one sentence with a full stop; keep {title}",
+   "text": "Opened {title} in the browser."
+  },
+  {
+   "wants": "line under the epic panel when no browser could be opened for a face: say none opened and the file it was written to, {path}",
+   "where": "one line under a list, two short sentences with full stops; keep {path}",
+   "text": "No browser opened. The face is written to {path}."
   }
  ],
  "model": "gcp/google/gemini-4-argon"

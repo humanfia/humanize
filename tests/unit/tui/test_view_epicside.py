@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import hashlib
+import tempfile
+import webbrowser
+from typing import TYPE_CHECKING, Any
 
 from textual.app import App, ComposeResult
 from textual.widgets import OptionList, Static
@@ -12,6 +15,11 @@ from hmz.tui import humanfia
 from hmz.tui.monitoring import BoardSeen, Entry
 from hmz.tui.shell import Hints, Shell, Zone
 from hmz.tui.views.epicside import TABS, VIEWS, Epic, Kept, People, Side
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
 
 DETAILS = [
     ("Figures", [("time", "3s elapsed"), ("spent", "$0.10")]),
@@ -39,6 +47,12 @@ class World:
         self.asked: list[tuple[str, dict[str, Any]]] = []
         self.boarded: list[tuple[str, str]] = []
         self.called: list[tuple[str, dict[str, Any]]] = []
+        self.faces: list[tuple[str, str]] = []
+        self.read_faces: list[str] = []
+
+    def _face(self, hashed: str) -> dict[str, Any]:
+        self.read_faces.append(hashed)
+        return {"html": f"<p>{hashed}</p>", "title": dict(self.faces)[hashed]}
 
     def _board(self) -> BoardSeen | None:
         if self.lines is None:
@@ -76,6 +90,8 @@ class World:
             asks=self._asks,
             daemon=self._daemon,
             workspace=lambda: "/work",
+            faces=lambda: self.faces,
+            face=self._face,
         )
 
 
@@ -343,3 +359,63 @@ async def test_with_no_session_open_there_is_nobody_to_ask() -> None:
         await pilot.press("a")
         await pilot.pause()
         assert len(app.screen_stack) == 1
+
+
+def _written(temporary: Path, hashed: str) -> list[Path]:
+    """The faces of one hash written under a temporary directory."""
+    return list(temporary.glob(f"hmz-faces-*/{hashed}.html"))
+
+
+def _note(side: Side) -> str:
+    return str(side.query_one(".side-note", Static).render())
+
+
+async def test_details_list_the_faces_and_enter_opens_one_in_the_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    opened: list[str] = []
+    browsers = [True, False]
+
+    def opens(url: str) -> bool:
+        opened.append(url)
+        return browsers.pop(0)
+
+    monkeypatch.setattr(webbrowser, "open", opens)
+    world = World()
+    hashed = hashlib.sha256(b"<p>ab12</p>").hexdigest()
+    world.faces = [("ab12", "Review board"), ("cd34", "")]
+    side = Side(world.epic())
+    app = _Stands(side)
+    async with app.run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        said = _said(side)
+        assert "FACES" in said
+        assert "Review board" in said
+        # A face with no title is listed by its hash.
+        assert "cd34" in said
+
+        # Past the state and the five fields, onto the first face.
+        await pilot.press(*["down"] * 6)
+        await _settled(pilot, lambda: "enter Open" in _hinted(app))
+        await pilot.press("enter")
+        await _settled(pilot, lambda: bool(opened))
+        (written,) = _written(tmp_path, hashed)
+        assert opened == [written.as_uri()]
+        assert written.read_text(encoding="utf-8") == "<p>ab12</p>"
+        # A directory of its user's alone.
+        assert written.parent.stat().st_mode & 0o077 == 0
+        await _settled(pilot, lambda: "Opened Review board" in _note(side))
+        assert world.read_faces == ["ab12"]
+
+        # Where no browser opens, where the face was written is said instead.
+        await pilot.press("down", "enter")
+        await _settled(pilot, lambda: "No browser opened" in _note(side))
+        assert "hmz-faces" in _note(side)
+
+
+async def test_details_with_no_face_draw_no_faces() -> None:
+    side = Side(World().epic())
+    async with _Stands(side).run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        assert "FACES" not in _said(side)

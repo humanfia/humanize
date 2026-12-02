@@ -80,6 +80,7 @@ _WRITES: Final = frozenset(
         "chat.delete",
         "chat.backup",
         "chat.harness.adopt",
+        "hosts.stop",
         "runs.backup",
         "workspaces.forget",
     }

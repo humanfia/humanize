@@ -225,3 +225,4 @@ keys:
   - {id: "24.1.162", context: env-diff, keys: [escape, q], action: "back to `Changes`"}
   - {id: "24.1.163", context: env-editor, keys: [ctrl+s], action: "write the file (Section 7.20.5)"}
   - {id: "24.1.164", context: env-editor, keys: [escape], action: "write the file and close the editor (Section 7.20.5)"}
+  - {id: "24.1.165", context: epic-view, when: "Details, a face", keys: [enter], action: "open the face in the browser (Section 29.5.13)"}
