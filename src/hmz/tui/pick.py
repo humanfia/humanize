@@ -124,7 +124,6 @@ __all__ = [
     "AI_MARKS",
     "AI_NEW",
     "DETACHES",
-    "EXPORTED",
     "RESUMES",
     "STAYS",
     "STOPS",
@@ -172,13 +171,17 @@ __all__ = [
     "chatting",
     "complete",
     "declared_of",
+    "exported",
     "hinted",
+    "imported",
     "named_as",
     "nous_named",
     "opens_on",
     "params_model",
     "params_of",
+    "ran_of",
     "reads",
+    "runs_of",
     "serves",
     "setting",
     "settled",
@@ -4011,6 +4014,43 @@ def _hmz() -> Hmz:
     return Hmz()
 
 
+#: What a daemon that was not reached, or that refused what it was asked, raises.
+_UNREACHED = (LookupError, OSError, RuntimeError, ValueError)
+
+#: What a variable of an account is held as on its form where the daemon that keeps it hands
+#: over its name and never its value: left blank, it keeps what it is.
+_KEPT = "\0"
+
+#: What a page says of a step that needs this machine -- its terminal, a file on it -- and is
+#: asked of another machine's daemon, where it is said rather than done here.
+_LOCAL_ONLY = "{what} runs on this machine, so it is done on Local only"
+
+
+def _elsewhere(what: str) -> str:
+    """What a page says of a step that needs this machine, asked of another's daemon."""
+    return iffy(escape(t(_LOCAL_ONLY, what=what)))
+
+
+def _account_of(said: Mapping[str, Any]) -> Provider:
+    """One account as `accounts.list` answers it: its variables by name, never by value.
+
+    Args:
+      said: The account, as the daemon answered it; what this does not know is left alone.
+
+    Returns:
+      It, each variable it sets held as :data:`_KEPT`.
+    """
+    from hmz.coganchor.providers import Provider
+
+    return Provider(
+        cli=str(said.get("cli") or ""),
+        name=str(said.get("name") or ""),
+        way=str(said.get("way") or "env"),
+        env=dict.fromkeys((str(one) for one in said.get("sets") or ()), _KEPT),
+        made=str(said.get("made") or ""),
+    )
+
+
 def _sets(provider: Provider) -> str:
     """What one account says about itself on a row: the way it was made by, and what it sets.
 
@@ -4098,6 +4138,19 @@ async def made(host: App[None], cli: str = "") -> Made:
     signs = await host.push_screen_wait(Signing(cli))
     if signs is None:
         return Made()  # walked out of, which changes nothing
+    return _signed_here(host, signs)
+
+
+def _signed_here(host: App[None], signs: Signs) -> Made:
+    """Writes down an account answered on its form, on this machine, signing it in.
+
+    Args:
+      host: The interface, which hands the terminal over while a login owns it.
+      signs: What the form answered.
+
+    Returns:
+      What came of it, as :func:`made` answers.
+    """
     accounts = _hmz().accounts
     way = accounts.way(signs.cli, signs.way)
     if way is None:  # the form steps through that backend's own, so there are none else
@@ -4308,8 +4361,17 @@ class Signing(Form[Signs]):
         self._typed_in |= {
             where: value
             for where, value in self._held.items()
-            if where in asked and not asked[where].secret
+            if where in asked and not asked[where].secret and value != _KEPT
         }
+
+    def _keeps(self, env: str, *, secret: bool) -> bool:
+        """Whether a row left blank keeps what the account holds, rather than being asked.
+
+        A secret, which is never drawn back; and any variable a daemon handed over by name
+        alone, whose value there is nothing to draw back of.
+        """
+        held = self._held.get(env, "")
+        return not self._making and bool(held) and (secret or held == _KEPT)
 
     def _cli(self) -> str:
         """The backend the account is for, as the form now says."""
@@ -4413,7 +4475,7 @@ class Signing(Form[Signs]):
         if way is None:
             return rows
         for one in way.asks:
-            keeps = not self._making and one.secret and bool(self._held.get(one.env))
+            keeps = self._keeps(one.env, secret=one.secret)
             rows.append(
                 Question(
                     one.env,
@@ -4600,7 +4662,11 @@ class Signing(Form[Signs]):
             # A secret left blank keeps the one it has: it is never drawn back to be kept.
             if (
                 value := self._typed_in.get(one.env, "")
-                or (self._held.get(one.env, "") if one.secret else "")
+                or (
+                    self._held.get(one.env, "")
+                    if self._keeps(one.env, secret=one.secret)
+                    else ""
+                )
             )
         }
         # Only for the way that asks for them: what was typed there before the way was
@@ -5832,6 +5898,24 @@ def _nous_said(one: Nous) -> str:
     )
 
 
+def _nous_of(said: Mapping[str, Any]) -> Nous:
+    """One nous as `nous.list` answers it.
+
+    Args:
+      said: The nous, as the daemon answered it; what this does not know is left alone.
+    """
+    from hmz.coganchor.nous import DEFAULT, Nous, graph_of
+
+    return Nous(
+        str(said.get("name") or ""),
+        tries=int(said.get("tries") or 0),
+        policy=str(said.get("policy") or DEFAULT),
+        timeout=float(said.get("timeout") or 0),
+        graph=graph_of(said.get("graph")),
+        then=graph_of(said.get("then")),
+    )
+
+
 def _names(one: Nous) -> set[str]:
     """Every nous one nous names, in its graph and its then."""
     graphs = [graph for graph in (one.graph, one.then) if graph is not None]
@@ -6756,6 +6840,10 @@ class NousPage(Pages):
         "to its then."
     )
 
+    #: The daemon whose nous these are, by name: what every one is read from and written
+    #: to, which the menu aims.
+    _target: str
+
     def __init__(self) -> None:
         """Holds no nous until the menu reads them."""
         super().__init__()
@@ -6769,10 +6857,22 @@ class NousPage(Pages):
         self._moves: list[tuple[str, str]] = []
 
     def _read_nous(self) -> None:
-        """Reads every nous written down."""
-        self._nous = list(_hmz().nous.all())
-        self._nous_was = list(self._nous)
+        """Asks the daemon for every nous written down."""
+        self._nous, self._nous_was = [], []
         self._moves = []
+        try:
+            listed = _rpc(self._target, "nous.list")
+            # A graph of a shape this interface cannot read is said, as a daemon not reached.
+            self._nous = [_nous_of(one) for one in listed.get("nous") or ()]
+        except (*_UNREACHED, TypeError) as why:
+            self._tell(_NOUS, bad(escape(str(why))))
+            return
+        self._nous_was = list(self._nous)
+
+    def _written(self) -> list[str]:
+        """The nous the daemon has written down now, by name."""
+        listed = _rpc(self._target, "nous.list")
+        return [str(one.get("name") or "") for one in listed.get("nous") or ()]
 
     def _nous_actions(self) -> list[Action]:
         """What is done about the nous: adding one, searching them, and saving."""
@@ -6888,15 +6988,21 @@ class NousPage(Pages):
         Args:
           told: What the transcript is to say, which this adds to.
         """
+        from hmz.coganchor import nous
+
         if self._nous == self._nous_was:
             return
-        book = _hmz().nous
+        try:
+            written = self._written()
+        except _UNREACHED as why:
+            told.append(f"hmz: {escape(str(why))}")
+            return
         for was, name in self._moves:
-            if all(one.name != was for one in book.all()):
+            if was not in written:
                 continue  # never written, so written below under its new name
             try:
-                book.renamed(was, name)
-            except (OSError, ValueError) as why:
+                written = self._nous_call("nous.rename", {"name": was, "to": name})
+            except _UNREACHED as why:
                 told.append(f"hmz: {escape(str(why))}")
             else:
                 told.append(
@@ -6909,16 +7015,26 @@ class NousPage(Pages):
         left: list[tuple[str, Nous | None]] = [
             (name, one) for name, one in held.items() if before.get(name) != one
         ]
-        left += [(one.name, None) for one in book.all() if one.name not in held]
+        left += [(name, None) for name in written if name not in held]
         while left:
             failed: list[tuple[str, Nous | None, Exception]] = []
             for name, one in left:
                 try:
                     if one is None:
-                        book.clear(name)
+                        self._nous_call("nous.clear", {"name": name})
                     else:
-                        book.put(one)
-                except (OSError, ValueError) as why:
+                        self._nous_call(
+                            "nous.set",
+                            {
+                                "name": one.name,
+                                "tries": one.tries,
+                                "policy": one.policy,
+                                "timeout": one.timeout,
+                                "graph": nous.shown(one.graph),
+                                "then": nous.shown(one.then),
+                            },
+                        )
+                except _UNREACHED as why:
                     failed.append((name, one, why))
                 else:
                     told.append(
@@ -6930,6 +7046,15 @@ class NousPage(Pages):
                 told.extend(f"hmz: {escape(str(why))}" for _, _, why in failed)
                 break
             left = [(name, one) for name, one, _ in failed]
+
+    def _nous_call(self, method: str, params: Mapping[str, Any]) -> list[str]:
+        """Writes to the daemon's nous, answering the ones written down afterwards, by name.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it was refused, saying why.
+        """
+        listed = _rpc(self._target, method, params, writes=True)
+        return [str(one.get("name") or "") for one in listed.get("nous") or ()]
 
 
 #: When an epic is backed up without anybody asking, by the word settings keeps each under:
@@ -7491,6 +7616,10 @@ class Providers(Pages):
     #: that change is felt: not by a session that is running, which read its account once.
     NEXT_SESSION = t("from an agent's next session")
 
+    #: The daemon whose accounts these are, by name: what every one is read from and written
+    #: to, which the menu aims.
+    _target: str
+
     def __init__(self) -> None:
         """Holds nothing until the page is first read."""
         super().__init__()
@@ -7509,30 +7638,38 @@ class Providers(Pages):
         self._asking: set[str] = set()
 
     def _read_accounts(self) -> None:
-        """Reads every account off the disk, which is what the rows are drawn from.
+        """Asks the daemon for every account, which is what the rows are drawn from.
 
-        The account this machine is already signed into is one of them, under each CLI that
+        The account its machine is already signed into is one of them, under each CLI that
         has one of its own: it is what an agent nobody gave an account runs as, and a group of
         accounts is read beside it.
 
         Last in each CLI's group rather than first: what somebody came here to read is the
         accounts they made, and this is the one that was always there.
         """
-        from hmz.coganchor.providers import LOCAL
-
-        hmz = _hmz()
-        accounts = hmz.accounts
-        held = accounts.all()
-        whose = {each.cli for each in held}
-        mine = [
-            one
-            for profile in hmz.backends()
-            if (one := accounts.find(profile.name, LOCAL)) is not None
-            and profile.name in whose
-        ]
+        try:
+            listed = _rpc(self._target, "accounts.list")
+        except _UNREACHED as why:
+            self._accounts = []
+            self._tell(_ACCOUNTS, bad(escape(str(why))))
+            return
         self._accounts = sorted(
-            [*held, *mine], key=lambda one: (one.cli, not one.name, one.name)
+            (_account_of(one) for one in listed.get("accounts") or ()),
+            key=lambda one: (one.cli, not one.name, one.name),
         )
+
+    def _held_by(self, one: Provider) -> dict[str, str]:
+        """What an account holds, as its form is to start from.
+
+        Read off this machine's own store where that is the daemon's -- every value there,
+        so that what may be drawn back is -- and otherwise its variables by name alone, each
+        of which a blank row then keeps.
+        """
+        if self._target == LOCAL_DAEMON:
+            found = _hmz().accounts.find(one.cli, one.name)
+            if found is not None:
+                return dict(found.env)
+        return dict(one.env)
 
     @staticmethod
     def _named(one: Provider) -> str:
@@ -7721,7 +7858,15 @@ class Providers(Pages):
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
-        signs = await showing.push_screen_wait(Signing(one.cli, way, one.name, one.env))
+        if (way.argv or not way.asks) and self._target != LOCAL_DAEMON:
+            # A way in that runs the CLI's own sign-in is corrected at a terminal, and one
+            # that takes variables of its own is written whole: neither is a daemon's to take.
+            self._said = _elsewhere(t("Edit"))
+            self._fill()
+            return
+        signs = await showing.push_screen_wait(
+            Signing(one.cli, way, one.name, self._held_by(one))
+        )
         if signs is None:
             return  # walked out, which corrects nothing
         named = self._named(one)
@@ -7751,9 +7896,12 @@ class Providers(Pages):
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
         try:
-            outcome = await made(showing)
+            signs = await showing.push_screen_wait(Signing())
         finally:
             self.opened()
+        if signs is None:
+            return  # walked out of, which changes nothing
+        outcome = await self._makes(showing, signs)
         one = outcome.provider
         if one is None:  # walked out, or a name or a directory that will not do
             if outcome.why:
@@ -7765,7 +7913,9 @@ class Providers(Pages):
             + t(
                 "{name} saved to {path}",
                 name=f"{escape(one.cli)}/{escape(one.name)}",
-                path=escape(str(one.at)),
+                path=escape(
+                    str(one.at) if self._target == LOCAL_DAEMON else self._target
+                ),
             )
             + "[/dim]"
         )
@@ -7812,6 +7962,101 @@ class Providers(Pages):
             return
         self._probes(one, copied=outcome.copied)
 
+    async def _makes(self, host: App[None], signs: Signs) -> Made:
+        """Makes the account its form answered, on the daemon these accounts are kept by.
+
+        Over its methods, where the way in is answers alone. One that runs the CLI's own
+        sign-in owns a terminal while it runs, which only this machine has: it is made here
+        where the daemon is this machine's, and said rather than done where it is not.
+
+        Args:
+          host: The interface, which hands the terminal over while a login owns it.
+          signs: What the form answered.
+
+        Returns:
+          What came of it, as :func:`made` answers.
+        """
+        import asyncio
+
+        from hmz.coganchor.providers import Provider
+
+        way = _hmz().accounts.way(signs.cli, signs.way)
+        if (
+            way is None
+        ):  # the form steps through that backend's own, so there are none else
+            return Made(
+                why=t(
+                    "{way} is not a sign-in method for {cli}.",
+                    way=signs.way,
+                    cli=signs.cli,
+                )
+            )
+        if way.argv:
+            if self._target == LOCAL_DAEMON:
+                return _signed_here(host, signs)
+            return Made(why=t(_LOCAL_ONLY, what=signs.way))
+        named = {"cli": signs.cli, "name": signs.name}
+        try:
+            await asyncio.to_thread(
+                _rpc,
+                self._target,
+                "accounts.create",
+                {**named, "way": signs.way, "answers": signs.answers},
+                writes=True,
+            )
+        except _UNREACHED as why:  # a name taken, or one that will not do
+            return Made(why=str(why))
+        copied: list[str] = []
+        for cli in signs.also:
+            try:
+                await asyncio.to_thread(
+                    _rpc,
+                    self._target,
+                    "accounts.copy",
+                    {**named, "into": cli},
+                    writes=True,
+                )
+            except _UNREACHED:
+                continue  # a backend that will not take it is one it is not copied to
+            copied.append(cli)
+        made = Provider(
+            cli=signs.cli,
+            name=signs.name,
+            way=signs.way,
+            env=dict.fromkeys(signs.answers, _KEPT),
+        )
+        return Made(provider=made, copied=tuple(copied))
+
+    async def _counts(self, one: Provider) -> tuple[int, str]:
+        """Asks the daemon what one account's CLI runs as it, as :func:`asks` answers.
+
+        Args:
+          one: The account.
+
+        Returns:
+          How many models it said it runs, and why it would not say where it would not.
+        """
+        import asyncio
+
+        from rich.text import Text
+
+        try:
+            listed = await asyncio.to_thread(
+                _rpc,
+                self._target,
+                "accounts.models",
+                {"cli": one.cli, "name": one.name},
+                writes=True,
+            )
+        except _UNREACHED as why:
+            # As plain words: what a CLI says on its way out is often coloured for a
+            # terminal, and escape codes read into markup are markup nobody wrote.
+            return 0, Text.from_ansi(str(why)).plain.strip() or type(why).__name__
+        for each in listed.get("accounts") or ():
+            if each.get("cli") == one.cli and each.get("name") == one.name:
+                return len(each.get("models") or ()), ""
+        return 0, ""
+
     @work
     async def _probes(self, one: Provider, *, copied: tuple[str, ...] = ()) -> None:
         """Asks a new account's CLI what it runs, saying so while it does and after.
@@ -7832,7 +8077,7 @@ class Providers(Pages):
             t("Asking {name} for models…", name=escape(f"{one.cli}@{one.name}")),
         )
         self._fill()
-        runs, why = await asks(one.cli, one.name)
+        runs, why = await self._counts(one)
         self._asking.discard(named)
         said = self._landed(one, 0, runs=runs, why=why)
         if copied:
@@ -7899,6 +8144,12 @@ class Providers(Pages):
             self._said = self._machines(one.cli)
             self._fill()
             return
+        if self._target != LOCAL_DAEMON:
+            # The CLI's own sign-in owns a terminal while it runs, which only this machine has.
+            self._said = _elsewhere(t("Sign in again"))
+            self._fill()
+            return
+        one = accounts.find(one.cli, one.name) or one
         way = accounts.way(one.cli, one.way)
         if way is None or not way.argv:
             self._said = t(
@@ -7960,6 +8211,11 @@ class Providers(Pages):
         """
         from hmz.coganchor import backends
 
+        if self._target != LOCAL_DAEMON:
+            # A backend is written down where the interface runs, not where a daemon is.
+            self._said = _elsewhere(t("Add CLI"))
+            self._fill()
+            return
         if self.opening():
             return
         showing = cast(
@@ -7993,31 +8249,70 @@ class Providers(Pages):
         )
         self._fill()
 
+    def _writes_account(self, one: Provider, answers: Mapping[str, str]) -> None:
+        """Writes one account down again with what its form was answered with.
+
+        Over the daemon's methods, which keep every variable not answered. A way in that runs
+        the CLI's own sign-in, or that takes variables of its own, is written whole on this
+        machine, which is the one place either is corrected: the page says so of any other.
+        So is one a variable was taken away from, on this machine's daemon.
+
+        Args:
+          one: The account.
+          answers: What its form answered, a variable held by name alone among them.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it was not written, saying why.
+        """
+        accounts = _hmz().accounts
+        way = accounts.way(one.cli, one.way)
+        # A variable left blank is one taken away, which `accounts.correct` keeps instead.
+        drops = bool(set(one.env) - set(answers))
+        if self._target == LOCAL_DAEMON and (
+            way is None or way.argv or not way.asks or drops
+        ):
+            accounts.write(one.cli, one.name, one.way, answers)
+            return
+        _rpc(
+            self._target,
+            "accounts.correct",
+            {
+                "cli": one.cli,
+                "name": one.name,
+                "answers": {
+                    key: value for key, value in answers.items() if value != _KEPT
+                },
+            },
+            writes=True,
+        )
+
     def _applies_accounts(self, told: list[str]) -> None:
         """Does everything the accounts page was holding, and says what became of each.
 
         Args:
           told: What the transcript is to say, which this adds to.
         """
-        accounts = _hmz().accounts
         was = len(told)
         # Taken away first, and then everything that is left: an account corrected and taken
         # away in the same save is an account taken away.
         for taken in sorted(self._gone):
             cli, _, name = taken.partition("/")
             try:
-                gone = accounts.remove(cli, name)
-            except (OSError, ValueError) as why:
-                # A name nothing could ever have been kept under, or credentials that would
-                # not go: said, like an edit that could not be written.
+                _rpc(
+                    self._target,
+                    "accounts.remove",
+                    {"cli": cli, "name": name},
+                    writes=True,
+                )
+            except _UNREACHED as why:
+                # No such account, or credentials that would not go: said, like an edit that
+                # could not be written.
                 told.append(f"hmz: {escape(str(why))}")
                 continue
             told.append(
                 "[dim]"
                 + t("{name} and its credentials were removed", name=escape(taken))
                 + "[/dim]"
-                if gone
-                else "hmz: " + t("there is no account {name}", name=escape(taken))
             )
         for one in self._accounts:
             named = self._named(one)
@@ -8025,18 +8320,25 @@ class Providers(Pages):
                 continue  # gone above, so there is nothing to correct
             if (answers := self._edits.get(named)) is not None:
                 try:
-                    corrected = accounts.write(one.cli, one.name, one.way, answers)
-                except (OSError, ValueError) as why:
+                    self._writes_account(one, answers)
+                except _UNREACHED as why:
                     told.append(f"hmz: {escape(str(why))}")
                     continue
                 told.append(
                     "[dim]" + t("{name} updated", name=escape(named)) + "[/dim]"
                 )
-                self._corrected.append((one.cli, one.name))
+                if self._target == LOCAL_DAEMON:
+                    # Asked again what it runs by the interface, which asks this machine.
+                    self._corrected.append((one.cli, one.name))
                 for cli in self._alike.get(named, ()):
                     try:
-                        accounts.copies(corrected, cli)
-                    except (OSError, ValueError) as why:
+                        _rpc(
+                            self._target,
+                            "accounts.copy",
+                            {"cli": one.cli, "name": one.name, "into": cli},
+                            writes=True,
+                        )
+                    except _UNREACHED as why:
                         told.append(f"hmz: {escape(str(why))}")
                         continue
                     told.append(
@@ -8549,6 +8851,93 @@ def _has(said: _Had) -> str:
     return f"{', '.join(has)}{runs}"
 
 
+def _runtime_of(said: Mapping[str, Any]) -> Runtime | None:
+    """One runtime as `runtimes.list` answers it, or None for one this cannot make out.
+
+    Args:
+      said: Its fields, with `backend` and `name`; a field this does not know is left alone.
+    """
+    import dataclasses
+
+    from hmz.coganchor.machines import store
+
+    kinds: dict[str, type[Runtime]] = {
+        one.backend: one
+        for one in (
+            store.SSHRuntime,
+            store.DockerRuntime,
+            store.SwarmRuntime,
+            store.AppleContainerRuntime,
+            store.SlurmRuntime,
+        )
+    }
+    backend, name = str(said.get("backend") or ""), str(said.get("name") or "")
+    kind = kinds.get(backend)
+    if kind is None:
+        return None
+    known = {one.name for one in dataclasses.fields(kind)} - {"backend", "name"}
+    try:
+        return store.new(
+            backend, name, **{key: said[key] for key in said if key in known}
+        )
+    except ValueError:
+        return None
+
+
+def _had_of(said: Mapping[str, Any]) -> _Had:
+    """What `runtimes.check` answered, as a check made here answers it."""
+    from types import SimpleNamespace
+
+    def listed(key: str) -> tuple[str, ...]:
+        return tuple(str(one) for one in said.get(key) or ())
+
+    usable = said.get("usable")
+    return cast(
+        "_Had",
+        SimpleNamespace(
+            reached=bool(said.get("reached")),
+            said=str(said.get("said") or ""),
+            home=str(said.get("home") or ""),
+            cpus=float(said.get("cpus") or 0),
+            memory=int(said.get("memory") or 0),
+            gpus=listed("gpus"),
+            usable=None if usable is None else listed("usable"),
+            gpu_memory=int(said.get("gpu_memory") or 0),
+            runtimes=listed("runtimes"),
+            version=str(said.get("version") or ""),
+            short=listed("short"),
+            nodes=listed("nodes"),
+        ),
+    )
+
+
+async def _formed(
+    host: App[None], backend: str, one: Runtime | None = None
+) -> Runtime | None:
+    """Asks for a runtime of a backend on the form it is written on, saving nothing.
+
+    Args:
+      host: The interface, which the form is pushed onto.
+      backend: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`.
+      one: The runtime as it is written now, for one being corrected, or None for a new one.
+
+    Returns:
+      What the form answered, or None for a form walked out of.
+    """
+    form: Form[Runtime] = (
+        Hosting(cast("SSHRuntime | None", one))
+        if backend == _SSH
+        else Swarming(cast("SwarmRuntime | None", one))
+        if backend == _DOCKER_SWARM
+        else Containing(cast("AppleContainerRuntime | None", one))
+        if backend == _APPLE
+        else Slurming(cast("SlurmRuntime | None", one))
+        if backend == _SLURM
+        else Docking(cast("DockerRuntime | None", one))
+    )
+    return await host.push_screen_wait(form)
+
+
 async def provided(host: App[None], backend: str) -> tuple[Runtime | None, str]:
     """Asks for a runtime on the one form that makes one, and saves it.
 
@@ -8563,18 +8952,7 @@ async def provided(host: App[None], backend: str) -> tuple[Runtime | None, str]:
     Returns:
       The runtime, saved -- or None, and why not: "" for a form walked out of.
     """
-    form: Form[Runtime] = (
-        Hosting()
-        if backend == _SSH
-        else Swarming()
-        if backend == _DOCKER_SWARM
-        else Containing()
-        if backend == _APPLE
-        else Slurming()
-        if backend == _SLURM
-        else Docking()
-    )
-    one = await host.push_screen_wait(form)
+    one = await _formed(host, backend)
     if one is None:
         return None, ""
     try:
@@ -10203,9 +10581,17 @@ class Importing(Form[Imported]):
     it: a host imported goes on reading it, so the config stays the one place it is written.
     """
 
-    def __init__(self) -> None:
-        """Initializes the form on the user's own config, read once it is up."""
+    def __init__(self, daemon: str, saved: Sequence[Runtime]) -> None:
+        """Initializes the form on the user's own config, read once it is up.
+
+        Args:
+          daemon: The daemon the hosts are saved on, by name, whose machine's own ssh config
+            is the one read unless another is typed -- which is a file on this machine, read
+            only where the daemon is this machine's.
+          saved: The runtimes saved on it already.
+        """
         super().__init__()
+        self._daemon = daemon
         # Written in as a guess, so that a path typed over it replaces it.
         self._typed_in = {_CONFIG: _OWN_CONFIG}
         self._fresh.add(_CONFIG)
@@ -10214,7 +10600,7 @@ class Importing(Form[Imported]):
         self._read: str | None = None
         self._reading = False
         #: The ssh hosts saved already, by name: what an import would write over.
-        self._saved = {one.name: one for one in _hmz().runtimes.all(_SSH)}
+        self._saved = {one.name: one for one in saved if one.backend == _SSH}
         #: Why a host starts switched off, by its `Host`, for the ones that do.
         self._off: dict[str, str] = {}
 
@@ -10260,6 +10646,32 @@ class Importing(Form[Imported]):
                 off[one.alias] = t("Imported")
             taken.setdefault(name, one.alias)
         return off
+
+    def _hosts_named(self) -> list[SSHHost]:
+        """The hosts of the config the first row names, as `ssh -G` reads them.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it could not be read, saying why.
+        """
+        from hmz.coganchor.machines.sshconfig import SSHHost
+
+        config = self._config()
+        if config is not None:
+            if self._daemon != LOCAL_DAEMON:
+                raise OSError(t(_LOCAL_ONLY, what=t("SSH config")))
+            return _hmz().runtimes.hosts(config)
+        listed = _rpc(self._daemon, "runtimes.hosts")
+        return [
+            SSHHost(
+                str(one.get("alias") or ""),
+                str(one.get("host") or ""),
+                str(one.get("user") or ""),
+                int(one.get("port") or 0),
+                tuple(str(each) for each in one.get("identity_files") or ()),
+                str(one.get("proxy_jump") or ""),
+            )
+            for one in listed.get("hosts") or ()
+        ]
 
     def _on(self, alias: str) -> bool:
         """Whether one host is switched on to be imported."""
@@ -10362,13 +10774,9 @@ class Importing(Form[Imported]):
         said = self._typed_in.get(_CONFIG, "").strip()
         self._reading, self._wrong = True, ""
         self._fill()
-        envs = _hmz().runtimes
         try:
-            found = await asyncio.to_thread(envs.hosts, self._config())
-        except (
-            OSError,
-            RuntimeError,
-        ) as why:  # no ssh, or a config nobody's home holds
+            found = await asyncio.to_thread(self._hosts_named)
+        except _UNREACHED as why:  # no ssh, or a config nobody's home holds
             found, self._wrong = [], f"{said}: {why}"
         self._reading, self._read, self._hosts = False, said, found
         self._off = self._standing(found)
@@ -11058,6 +11466,10 @@ class Machines(Pages):
         "effect at once."
     )
 
+    #: The daemon whose runtimes these are, by name: what every one is read from and written
+    #: to, which the menu aims.
+    _target: str
+
     def __init__(self) -> None:
         """Holds nothing until the page is first read."""
         super().__init__()
@@ -11066,13 +11478,64 @@ class Machines(Pages):
         self._checking: dict[str, object] = {}
 
     def _read_machines(self) -> None:
-        """Reads every runtime off the disk, which is what the rows are drawn from."""
-        self._saved_machines = _hmz().runtimes.all()
+        """Asks the daemon for every runtime, which is what the rows are drawn from."""
+        try:
+            listed = _rpc(self._target, "runtimes.list")
+        except _UNREACHED as why:
+            self._saved_machines = []
+            self._tell(_MACHINES, bad(escape(str(why))))
+            return
+        self._saved_machines = [
+            one
+            for each in listed.get("runtimes") or ()
+            if (one := _runtime_of(each)) is not None
+        ]
+
+    def _sets_machine(self, one: Runtime, *, replace: bool) -> None:
+        """Writes one runtime down on the daemon, in place of its own where it replaces it.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it was refused, saying why.
+        """
+        _rpc(
+            self._target,
+            "runtimes.set",
+            {
+                "backend": one.backend,
+                "name": one.name,
+                "fields": {
+                    key: value
+                    for key, value in one.held().items()
+                    if key not in ("backend", "name")
+                },
+                "replace": replace,
+            },
+            writes=True,
+        )
 
     @staticmethod
     def _machine_key(one: Runtime) -> str:
         """One runtime as it is keyed here: by its backend and its name."""
         return f"{one.backend}/{one.name}"
+
+    async def _checked(self, one: Runtime) -> _Had | str:
+        """Asks the daemon to reach one runtime: what it has, or why asking went wrong."""
+        import asyncio
+
+        try:
+            said = await asyncio.to_thread(
+                _rpc,
+                self._target,
+                "runtimes.check",
+                {"backend": one.backend, "name": one.name},
+            )
+        except _UNREACHED as why:
+            return t(
+                "{name} could not be checked: {why}",
+                name=self._machine_key(one),
+                why=why,
+            )
+        return _had_of(said)
 
     def _machine_actions(self) -> list[Action]:
         """What is done about the machines: adding one of any kind, importing, and searching.
@@ -11215,21 +11678,28 @@ class Machines(Pages):
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
+        import asyncio
+
         try:
-            one, why = await provided(showing, backend)
+            one = await _formed(showing, backend)
         finally:
             self.opened()
         if one is None:
-            if why:
-                self._said = bad(escape(why))
-                self._fill()
+            return
+        try:
+            await asyncio.to_thread(self._sets_machine, one, replace=False)
+        except _UNREACHED as why:  # saved meanwhile, or a directory that will not do
+            self._said = bad(escape(str(why)))
+            self._fill()
             return
         self._told.append(
             "[dim]"
             + t(
                 "{name} saved to {path}",
                 name=escape(self._machine_key(one)),
-                path=escape(str(one.at)),
+                path=escape(
+                    str(one.at) if self._target == LOCAL_DAEMON else self._target
+                ),
             )
             + "[/dim]"
         )
@@ -11244,27 +11714,18 @@ class Machines(Pages):
         Args:
           one: The runtime.
         """
+        import asyncio
+
         showing = cast(
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
-        form: Form[Runtime] = (
-            Hosting(cast("SSHRuntime", one))
-            if one.backend == _SSH
-            else Swarming(cast("SwarmRuntime", one))
-            if one.backend == _DOCKER_SWARM
-            else Containing(cast("AppleContainerRuntime", one))
-            if one.backend == _APPLE
-            else Slurming(cast("SlurmRuntime", one))
-            if one.backend == _SLURM
-            else Docking(cast("DockerRuntime", one))
-        )
-        fixed = await showing.push_screen_wait(form)
+        fixed = await _formed(showing, one.backend, one)
         if fixed is None or fixed == one:
             return  # walked out, or nothing changed
         try:
-            _hmz().runtimes.write(fixed)
-        except OSError as why:
+            await asyncio.to_thread(self._sets_machine, fixed, replace=True)
+        except _UNREACHED as why:
             self._said = bad(escape(str(why)))
             self._fill()
             return
@@ -11277,16 +11738,25 @@ class Machines(Pages):
         self._aim = self._machine_key(fixed)
         self._checks(fixed)
 
-    def _drops_machine(self, one: Runtime) -> None:
+    @work
+    async def _drops_machine(self, one: Runtime) -> None:
         """Takes one runtime away, and says what that leaves reaching nothing.
 
         Args:
           one: The runtime.
         """
+        import asyncio
+
         keyed = self._machine_key(one)
         try:
-            _hmz().runtimes.remove(one.backend, one.name)
-        except (OSError, ValueError) as why:
+            await asyncio.to_thread(
+                _rpc,
+                self._target,
+                "runtimes.remove",
+                {"backend": one.backend, "name": one.name},
+                writes=True,
+            )
+        except _UNREACHED as why:
             self._said = bad(escape(str(why)))
             self._fill()
             return
@@ -11325,24 +11795,16 @@ class Machines(Pages):
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
         try:
-            chosen = await showing.push_screen_wait(Importing())
+            chosen = await showing.push_screen_wait(
+                Importing(self._target, self._saved_machines)
+            )
         finally:
             self.opened()
         if chosen is None:
             return
-        envs = _hmz().runtimes
         try:
-            # The ones imported again first: the one that is refused -- a host somebody typed
-            # in under that name -- is then refused before anything is written.
-            made = [
-                *(
-                    envs.import_ssh(chosen.config, chosen.again, update=True)
-                    if chosen.again
-                    else ()
-                ),
-                *envs.import_ssh(chosen.config, chosen.names),
-            ]
-        except (OSError, ValueError, RuntimeError) as why:
+            made = await self._imports(chosen)
+        except _UNREACHED as why:
             self._said = bad(escape(str(why)))
             self._read_machines()
             self._fill()
@@ -11372,6 +11834,47 @@ class Machines(Pages):
             self._aim = self._machine_key(made[0])
         self._fill()
 
+    async def _imports(self, chosen: Imported) -> list[Runtime]:
+        """Saves the hosts an import switched on, on the daemon, answering the ones saved.
+
+        The ones imported again first: the one that is refused -- a host somebody typed in
+        under that name -- is then refused before anything is written. Another ssh config
+        than the daemon's machine's own is a file on this machine, read here alone.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it was refused, saying why.
+        """
+        import asyncio
+
+        if chosen.config is not None:
+            envs = _hmz().runtimes
+            return [
+                *(
+                    envs.import_ssh(chosen.config, chosen.again, update=True)
+                    if chosen.again
+                    else ()
+                ),
+                *envs.import_ssh(chosen.config, chosen.names),
+            ]
+        listed: Mapping[str, Any] = {}
+        for names, update in ((chosen.again, True), (chosen.names, False)):
+            if names:
+                listed = await asyncio.to_thread(
+                    _rpc,
+                    self._target,
+                    "runtimes.import",
+                    {"names": list(names), "update": update},
+                    writes=True,
+                )
+        imported = {*chosen.again, *chosen.names}
+        return [
+            one
+            for each in listed.get("runtimes") or ()
+            if each.get("backend") == _SSH
+            and each.get("alias") in imported
+            and (one := _runtime_of(each)) is not None
+        ]
+
     @work
     async def _checks(self, one: Runtime) -> None:
         """Asks one runtime what it has, saying so while it does and after.
@@ -11389,7 +11892,7 @@ class Machines(Pages):
         turn = self._checking[keyed] = object()
         self._tell(_MACHINES, t("checking {name}…", name=escape(keyed)))
         self._fill()
-        said = await _checked(one)
+        said = await self._checked(one)
         if self._checking.get(keyed) is not turn:
             return
         del self._checking[keyed]
@@ -11988,6 +12491,7 @@ def _rpc(
     params: Mapping[str, Any] | None = None,
     *,
     writes: bool = False,
+    seconds: float | None = None,
 ) -> Any:
     """One call of a daemon, answered: this machine's over its socket, another's over its session.
 
@@ -11996,34 +12500,93 @@ def _rpc(
       method: The method.
       params: What it takes.
       writes: Whether it is a write, which carries an `idem` of its own.
+      seconds: How long it is given to answer, or None for :data:`_ASKING`.
 
     Raises:
       LookupError, OSError, RuntimeError, ValueError: If it was not reached or refused it,
         saying why.
     """
+    with _session(daemon) as session:
+        return session.call(
+            method,
+            params,
+            idem=_idem(writes=writes),
+            seconds=_ASKING if seconds is None else seconds,
+        )
+
+
+def _idem(*, writes: bool) -> str | None:
+    """The `idem` one call carries: one of its own for a write, none for a read."""
     import secrets
 
-    idem = secrets.token_urlsafe(12) if writes else None
+    return secrets.token_urlsafe(12) if writes else None
+
+
+class _Here:
+    """A session with this machine's daemon over its socket, called as another's is."""
+
+    def __init__(self, peer: Any) -> None:
+        """Holds the session.
+
+        Args:
+          peer: The session, hello said.
+        """
+        self._peer = peer
+
+    def call(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        idem: str | None = None,
+        seconds: float | None = None,
+    ) -> Any:
+        """One call, answered.
+
+        Raises:
+          OSError: If the daemon refused it or went away, saying why.
+        """
+        from hmz.rpc import Closed, RpcError
+
+        try:
+            return self._peer.call(
+                method,
+                {**(params or {}), **({"idem": idem} if idem else {})},
+                timeout=seconds,
+            )
+        except RpcError as why:
+            raise OSError(why.message) from why
+        except Closed as why:
+            raise OSError(
+                t("This machine's daemon went away while it was asked.")
+            ) from why
+
+
+@contextlib.contextmanager
+def _session(daemon: str) -> Generator[Any]:
+    """One session with a daemon, for calls that go together: a handle is its session's.
+
+    This machine's over its socket, started where it is not up; another's over the session
+    it is reached by. Either is called as `call(method, params, idem=, seconds=)`.
+
+    Args:
+      daemon: The daemon, by name.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it was not reached, saying why.
+    """
     if daemon != LOCAL_DAEMON:
         with remotes().client(daemon) as client:
-            return client.call(method, params, idem=idem, seconds=_ASKING)
+            yield client
+        return
     from hmz import daemon as here
     from hmz.daemon import where
     from hmz.daemon.link import dialed
-    from hmz.rpc import Closed, RpcError
 
     here.start()
     peer, _ = dialed(where.at(), kind="tui")
     try:
-        return peer.call(
-            method,
-            {**(params or {}), **({"idem": idem} if idem else {})},
-            timeout=_ASKING,
-        )
-    except RpcError as why:
-        raise OSError(why.message) from why
-    except Closed as why:
-        raise OSError(t("This machine's daemon went away while it was asked.")) from why
+        yield _Here(peer)
     finally:
         peer.close()
 
@@ -12473,12 +13036,6 @@ _CHAT = "chat"
 #: The kinds an epic can be (Section 3.2.2 of [CONCEPTS]).
 _EPIC_KINDS = ("flow", _CHAT)
 
-#: What the trace an export gathers is filed as, inside the run's own `traces/`. Named for
-#: what made it rather than for the moment it was made: a trace gathered by hand keeps both
-#: when it is gathered twice, and this one is of a run that is over and will not read any
-#: differently tomorrow.
-EXPORTED = "export.trace.json"
-
 #: How much of a task a row of the runs shows, before it is what a run is rather than a line.
 _ENOUGH_TASK = 60
 
@@ -12692,9 +13249,8 @@ class Does(Picks):
     def rows(self) -> list[tuple[str, str, str]]:
         """Carrying on where it stopped, where this flow can, sending it, and reading it.
 
-        No row for gathering a trace: that wrote a file into the run that an export
-        would have carried anyway, so exporting gathers one and packs it: a bundle read by
-        somebody who was not there is a bundle with the timeline already in it.
+        No row for gathering a trace: an export carries every trace the epic has, and
+        Exomyth lays the epic out afresh from the logs it kept.
         """
         held: list[tuple[str, str, str]] = []
         if self._resumable:
@@ -12780,16 +13336,15 @@ def _how(ran: Ran) -> str:
       ran: The run.
 
     Returns:
-      What became of it, in words: a run with no end written down is still going where a
-      process holds it -- this one, a host, an `hmz exec` -- and otherwise one that was
-      abandoned where it stood: the machine it was on went, or the interface came down under it.
+      What became of it, in words, as its daemon says it: `running` while a process holds it
+      -- a host, an `hmz exec` -- and otherwise `unfinished` where it was abandoned where it
+      stood: the machine it was on went, or the interface came down under it.
     """
-    if not ran.how and _hmz().epics.going(ran.at):
-        return t("still going")
     return {
         "done": t("done"),
         "failed": t("failed"),
         "stopped": t("stopped"),
+        "running": t("still going"),
     }.get(ran.how, t("unfinished"))
 
 
@@ -12950,75 +13505,6 @@ class ImportingEpic(Form[str]):
         self.dismiss(said)
 
 
-def exported(ran: Ran, at: str) -> tuple[Path, int, str]:
-    """Gathers one run's trace, and packages the whole run up with it as one archive.
-
-    One thing rather than two rows. A trace gathered here lands in the run's own `traces/`,
-    which is part of what an export carries -- so the two were a row that wrote a file and a
-    row that would have packed it anyway, and the one anybody sends is the archive. Whoever
-    opens it can read the run as a timeline without gathering anything themselves, which is
-    what a bundle sent to somebody who was not there has to be good for.
-
-    The trace is of that run's own sessions and no others: a directory may have been run in a
-    hundred times, and a trace filed under one of those runs while holding the other
-    ninety-nine is a trace of nothing anybody asked about. They are asked for by the ids the
-    run wrote down rather than by directory, so a flow that worked in a machine's mirror is
-    in its own trace too.
-
-    Beside the run rather than in this directory: an epic is what a run was, and the trace of
-    that run belongs with the sessions it points at and the state it left. A trace of what a
-    directory holds whoever opened it is `Hmz().epics.trace` with no sessions
-    named, and a trace written somewhere else is its `output`: both are Python, there being no
-    run here to hang either on.
-
-    No screen goes in. What is drawn is the run that is going and this is a run out of the
-    list, often one from last week, so a transcript here would be a bundle saying something
-    about that run that is not true of it.
-
-    Args:
-      ran: The run.
-      at: Where the archive goes: a file, or a directory to put it in under its own name.
-
-    Returns:
-      Where the archive was written, how big it came out, and a line saying what the trace
-      inside it holds.
-    """
-    from hmz.runtime.epic import TRACES
-
-    runs = _hmz().epics
-    # Under a name of its own rather than the moment it was gathered, so that exporting one
-    # run twice leaves one trace rather than a pile of identical ones -- a finished run does
-    # not change, the archive replaces itself for the same reason, and an epic that grew a
-    # trace every time somebody sent it would make every later archive bigger than the last.
-    _, document = runs.traced(ran.at, output=ran.at / TRACES / EXPORTED)
-    landed, _ = runs.bundled(ran.at, output=at)
-    said = document["otherData"]
-    held = t("{n} sessions", n=_counted(said, "sessions")) + ", "
-    held += t("{n} slices", n=_counted(said, "slices"))
-    # Only where the run was profiled: a trace that reported nought programs on every run
-    # would be one more thing to read past on the traces that are only ever sessions.
-    if _counted(said, "programs"):
-        held += ", " + t("{n} programs", n=_counted(said, "programs"))
-    return landed, landed.stat().st_size, held
-
-
-def _counted(said: dict[str, Any], of: str) -> int:
-    """How many of something a trace says it holds, out of the strings it says it in.
-
-    Args:
-      said: What the trace says about itself.
-      of: Which count.
-
-    Returns:
-      It as a number, and nought for one that is missing or is not one -- a line about an
-      export is not worth failing an export over.
-    """
-    try:
-        return int(said.get(of, 0))
-    except (TypeError, ValueError):
-        return 0
-
-
 #: What each copy row of an epic copies, and what the line under the list calls it.
 _COPIED: dict[str, Callable[[Ran], tuple[str, str]]] = {
     _COPY_NAME: lambda ran: (ran.name, t("Name copied")),
@@ -13095,24 +13581,28 @@ class Epics(Sheet[Doing]):
         super().__init__()
         from hmz.daemon import Hmz
 
-        hmz = Hmz(workspace)
-        self._runs = hmz.epics
-        self._settings = hmz.settings
+        #: The daemon whose epics these are: this machine's, read as another's is.
+        self._daemon = LOCAL_DAEMON
+        self._settings = Hmz(workspace).settings
         #: Whether the list is of every epic on this machine rather than of this directory's.
         self._every = self._settings.every_epic or (bool(at) and elsewhere)
         #: The epic gone straight into as the sheet opens, by name, or "" for none.
         self._straight = at
-        #: Where this directory's epics are kept, which tells one run here from one run
-        #: elsewhere: a path written down in a run is spelled however it was typed.
-        self._here = self._runs.under()
+        #: This directory, whole, as the daemon says the workspace of each epic: which tells
+        #: one run here from one run elsewhere.
+        self._here = str(Path(workspace or Path.cwd()).expanduser().resolve())
         #: Newest first: what somebody opening this came to look at is the run that has just
-        #: happened, and a list of a hundred is one nobody scrolls to the end of. This
-        #: directory's read at once, as it always was; a whole machine's is read off the event
-        #: loop once the sheet is up, since that may be every run anybody ever did here.
-        self._ran: list[Ran] = [] if self._every else self._read(every=False)
+        #: happened, and a list of a hundred is one nobody scrolls to the end of. Read off the
+        #: event loop once the sheet is up, from the daemon.
+        self._ran: list[Ran] = []
+        #: How many sessions each epic opened, by name, which a row of the list says.
+        self._counts: dict[str, int] = {}
+        #: Whether each epic of this directory that might be picked up wrote down anything
+        #: to pick up from, by name, as the daemon says it of the epic whole.
+        self._picks: dict[str, bool] = {}
         #: Whether the list is still being read, which an empty one says rather than that
         #: nothing has been run.
-        self._reading = self._every
+        self._reading = True
         self._underway = running or (lambda: False)
         #: Which run the cursor is on, by the directory it is written in: rows are narrowed
         #: by a search, so a row number is not a run.
@@ -13133,8 +13623,6 @@ class Epics(Sheet[Doing]):
         self._from: int | None = 0
         #: How many epics the search and the rows above the list leave, every page of them.
         self._total = 0
-        #: How each epic went, by its directory, asked once a read: one going is asked of its lock.
-        self._went: dict[Path, str] = {}
 
     def _ask(self) -> None:
         """Says what these are, and puts them up."""
@@ -13168,25 +13656,36 @@ class Epics(Sheet[Doing]):
             if self._up() and not self._said:
                 self.dismiss(Doing(None, "", tuple(self._told)))
 
-    def _read(self, *, every: bool) -> list[Ran]:
-        """The epics of this directory or of this whole machine, newest first.
+    def _read(self, *, every: bool) -> tuple[list[Ran], dict[str, int]]:
+        """The epics of this directory or of this whole machine, newest first, as its daemon says.
 
         Args:
           every: Whether of this whole machine.
 
         Returns:
-          Every one that reads as an epic, but an Ai-chan conversation's, which is listed
-          among her conversations and not here (Section 7.19.12 of tui/tui.md).
+          Every one `runs.list` answers -- which leaves out an Ai-chan conversation's, listed
+          among her conversations and not here (Section 7.19.12 of tui/tui.md) -- and how many
+          sessions each opened, by name.
         """
-        from hmz.daemon.reach import conversations
-
-        hers = conversations().epics()
-        found = self._runs.every() if every else self._runs.all()
-        return [
-            one
-            for at in reversed(found)
-            if at.name not in hers and (one := self._runs.read(at))
-        ]
+        rows = runs_of(self._daemon, "" if every else self._here)
+        counts = {
+            str(one.get("name") or ""): int(one.get("sessions") or 0) for one in rows
+        }
+        ran = [ran_of(one) for one in rows]
+        # Whether each that could be picked up wrote down anything to pick up from, which a
+        # row does not say: asked of the daemon for this directory's alone, on one session.
+        could = [one.name for one in ran if self._ours(one) and self._might(one)]
+        if could:
+            with _session(self._daemon) as client:
+                self._picks |= {
+                    name: bool(
+                        client.call("runs.get", {"name": name}, seconds=_ASKING).get(
+                            "picks_up"
+                        )
+                    )
+                    for name in could
+                }
+        return ran, counts
 
     @work(group="epics", exclusive=True)
     async def _rereads(self) -> None:
@@ -13195,16 +13694,22 @@ class Epics(Sheet[Doing]):
 
         every, was, start = self._every, self._was, self._from
         self._ran = []
-        self._went = {}
         self._reading = True
         self._fill()
-        ran = await asyncio.to_thread(self._read, every=every)
+        try:
+            ran, counts = await asyncio.to_thread(self._read, every=every)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            ran, counts = [], {}
+            self._said = bad(escape(str(why)))
         # Gone while it read: closed, or an epic opened from it, it has nothing to show.
         if every == self._every and self._up():
-            self._ran = ran
+            self._ran, self._counts = ran, counts
             self._reading = False
             self._was, self._from = was, start
             self._fill()
+            # Onto the list once it is read, from the buttons an empty one had the focus on.
+            if not isinstance(self.focused, (OptionList, Input)):
+                self._settles_focus()
 
     def action_scope(self) -> None:
         """Turns the list between this directory's epics and this whole machine's."""
@@ -13232,7 +13737,7 @@ class Epics(Sheet[Doing]):
 
     def _ours(self, ran: Ran) -> bool:
         """Whether one run was run in this directory."""
-        return ran.at.parent == self._here
+        return ran.workspace == self._here
 
     def _about(self, ran: Ran) -> str:
         """What a row says about one run: what it was asked to do, how it went, and its size.
@@ -13244,7 +13749,8 @@ class Epics(Sheet[Doing]):
         said = _asked_for(ran.task) if ran.task else t("(no task)")
         if self._every:
             said = f"{_ran_in(ran)}{_DOT}{said}"
-        held = _DOT.join([said, *_figures(ran), t("{n} sessions", n=len(ran.sessions))])
+        sessions = self._counts.get(ran.name, len(ran.sessions))
+        held = _DOT.join([said, *_figures(ran), t("{n} sessions", n=sessions)])
         if ran.how != "done":
             held += _DOT + _how(ran)
         # Asked of the flow rather than read off the run, for the reason the menu asks it of
@@ -13393,9 +13899,8 @@ class Epics(Sheet[Doing]):
             return "chat" if ran.chat else ran.flow
         if row == _BY_WORKSPACE:
             return _ran_in(ran)
-        if ran.at not in self._went:
-            self._went[ran.at] = self._runs.ending(ran)
-        return self._went[ran.at]
+        # How it went as its daemon says it: `running` where a process holds it.
+        return ran.how
 
     def _finds(self, ran: Ran) -> bool:
         """Whether one epic is one the rows above the list and the search leave in it."""
@@ -13543,15 +14048,14 @@ class Epics(Sheet[Doing]):
         return t("No epic here yet.")
 
     async def _exports(self, ran: Ran, to: str) -> None:
-        """Gathers one run's trace and packages the whole run up around it, as one archive.
+        """Writes one epic as one archive where it was asked to go, off the event loop.
 
-        Off the event loop: reading a run's sessions back is every log every backend wrote
-        for it, and following and compressing them after that is seconds more on a long run
-        -- and an interface that stopped redrawing while it ran would be one that looked as
-        though it had gone away.
+        The daemon packs it and it is read across a chunk at a time: seconds more on a long
+        run -- and an interface that stopped redrawing while it ran would be one that looked
+        as though it had gone away.
 
         Args:
-          ran: The run.
+          ran: The epic, as `runs.get` says it whole.
           to: Where the archive goes, as :class:`Exporting` answered.
         """
         import asyncio
@@ -13561,44 +14065,54 @@ class Epics(Sheet[Doing]):
         self._said = t("Exporting…")
         self._fill()
         try:
-            at, size, held = await asyncio.to_thread(exported, ran, to)
-        except (OSError, ValueError) as why:
+            at, size = await asyncio.to_thread(exported, self._daemon, ran.name, to)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
             self._said = bad(escape(str(why)))
             self._fill()
             return
+        held = t("{n} sessions", n=len(ran.sessions))
         said = f"{escape(str(at))}{_DOT}{sized(size)}{_DOT}{escape(held)}"
         self._said = said
         self._told.append(f"[dim]{said}[/dim]")
         self._fill()
 
-    def _uploads(self, ran: Ran) -> None:
+    async def _uploads(self, ran: Ran) -> None:
         """Backs one epic up by hand, behind everything else, and says where it went.
 
         Args:
           ran: The epic.
         """
+        import asyncio
+
         try:
-            names = _hmz().backups.push(ran)
-        except ValueError as why:  # a target it was started with has since gone
-            self._said = bad(escape(str(why)))
-        else:
+            said = await asyncio.to_thread(
+                partial(_rpc, writes=True),
+                self._daemon,
+                "runs.backup",
+                {"name": ran.name},
+            )
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            # Refused so where it was started with no target and none is a default (Section
+            # 13.5.2 of [METHODS]); else a target it was started with has since gone.
             self._said = (
-                t("Uploading to {targets}", targets=escape(", ".join(names)))
-                if names
-                else iffy(
+                iffy(
                     t(
                         "there is no default backup target: mark one on "
                         "the Backup page of /settings"
                     )
                 )
+                if str(why).startswith("There is no backup target")
+                else bad(escape(str(why)))
             )
-            if names:
-                self._told.append(f"[dim]{self._said}[/dim]")
+        else:
+            names = [str(one) for one in said.get("queued") or ()]
+            self._said = t("Uploading to {targets}", targets=escape(", ".join(names)))
+            self._told.append(f"[dim]{self._said}[/dim]")
         self._fill()
 
     @work
     async def action_imports(self) -> None:
-        """Asks which `.hmzepic` to read back in, reads it off the event loop, and goes to it.
+        """Asks which `.hmzepic` to read back in, sends it to the daemon, and goes to it.
 
         To the epic it is, wherever that ran: one of another directory turns the list to this
         machine's for as long as the sheet is open, so that the cursor has a row to land on.
@@ -13621,36 +14135,48 @@ class Epics(Sheet[Doing]):
         self._said = t("Importing…")
         self._fill()
         try:
-            at = await asyncio.to_thread(self._runs.imported, source)
-        except (OSError, RuntimeError, ValueError) as why:
+            got = await asyncio.to_thread(imported, self._daemon, source)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
             self._said = bad(escape(str(why)))
-            # What the store says of an epic it has already: gone to rather than looked for.
-            _, already, there = str(why).partition(" is already here, at ")
-            if already:
-                await self._goes_to(Path(there))
+            # What the daemon says of an epic it has already: gone to rather than looked for.
+            already = _ALREADY.match(str(why))
+            try:
+                there = (
+                    await asyncio.to_thread(
+                        _rpc, self._daemon, "runs.get", {"name": already["name"]}
+                    )
+                    if already
+                    else None
+                )
+            except (LookupError, OSError, RuntimeError, ValueError):
+                there = None
+            if already and there is not None:
+                await self._goes_to(already["name"], str(there.get("workspace") or ""))
             else:
                 self._fill()
             return
-        ran = self._runs.read(at)
+        workspace = str(got.get("workspace") or "")
         said = t(
-            "imported into {folder}", folder=_ran_in(ran) if ran else t("its folder")
+            "imported into {folder}",
+            folder=_homed(workspace) if workspace else t("its folder"),
         )
         self._said = escape(said)
         self._told.append(f"[dim]{escape(said)}[/dim]")
-        await self._goes_to(at)
+        await self._goes_to(str(got.get("name") or ""), workspace)
 
-    async def _goes_to(self, epic: Path) -> None:
+    async def _goes_to(self, name: str, workspace: str) -> None:
         """Reads the list again with the cursor on one epic, of this machine if it must be.
 
         Args:
-          epic: The epic, by the directory it is written in.
+          name: The epic.
+          workspace: Where it ran, as its daemon says it.
         """
         from textual.worker import WorkerCancelled
 
-        self._was, self._on, self._from = epic.name, "", None
+        self._was, self._on, self._from = name, "", None
         # Found by nothing, so that what it is found by cannot hide it.
         self._by.clear()
-        if epic.parent != self._here:
+        if workspace != self._here:
             self._every = True
         # Onto the list once it is read: a list that was empty had the focus on its buttons.
         with contextlib.suppress(WorkerCancelled):
@@ -13682,11 +14208,18 @@ class Epics(Sheet[Doing]):
         """
         return (
             self._ours(ran)
-            # What an earlier hmz kept of a chat is read, and never carried on.
-            and not chatting(ran)
             and self._picks_up(ran.flow)
-            and _hmz().epics.picks_up(ran.at)
+            and self._picks.get(ran.name, False)
         )
+
+    @staticmethod
+    def _might(ran: Ran) -> bool:
+        """Whether one epic might be picked up, as its row alone says: worth asking the daemon.
+
+        What an earlier hmz kept of a chat is read, and never carried on; nor is one going, nor
+        one of a flow that was not resumable when it ran.
+        """
+        return not chatting(ran) and ran.resumable and ran.how != "running"
 
     def _picks_up(self, flow: str) -> bool:
         """Whether one flow says now that it can be picked up.
@@ -13728,6 +14261,8 @@ class Epics(Sheet[Doing]):
         Args:
           ran: The run.
         """
+        import asyncio
+
         showing = cast(
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
@@ -13737,8 +14272,14 @@ class Epics(Sheet[Doing]):
             self._unseen.discard(ran.name)
             self._fill()
         while True:
-            # Read again, so that how its last backups went is how they went now.
-            ran = self._runs.read(ran.at) or ran
+            # Read again, whole, so that how its last backups went is how they went now.
+            try:
+                whole, targets = await asyncio.to_thread(self._whole, ran.name)
+            except (LookupError, OSError, RuntimeError, ValueError) as why:
+                self._said = bad(escape(str(why)))
+                self._fill()
+                return
+            ran = ran_of(whole)
             said = await showing.push_screen_wait(
                 Does(
                     ran,
@@ -13748,8 +14289,8 @@ class Epics(Sheet[Doing]):
                     if self._ours(ran)
                     else ran.resumable,
                     # Of this directory but brought from elsewhere: why it cannot go on here.
-                    foreign=self._runs.foreign(ran.at) if self._ours(ran) else "",
-                    uploads=bool(_hmz().backups.targets()),
+                    foreign=str(whole.get("foreign") or "") if self._ours(ran) else "",
+                    uploads=bool(targets),
                 )
             )
             if said is None:
@@ -13758,7 +14299,7 @@ class Epics(Sheet[Doing]):
                 self._fill()
                 return
             if said == _UPLOADS:
-                self._uploads(ran)
+                await self._uploads(ran)
                 return
             if said in _COPIED:
                 what, named = _COPIED[said](ran)
@@ -13769,12 +14310,12 @@ class Epics(Sheet[Doing]):
             if said == _EXOMYTH:
                 from .exomyth import Exomyth
 
-                await showing.push_screen_wait(Exomyth(ran))
+                await showing.push_screen_wait(Exomyth(ran, daemon=self._daemon))
                 continue
             if said == _GRAPH:
                 from .epic import Graph
 
-                await showing.push_screen_wait(Graph(ran))
+                await showing.push_screen_wait(Graph(ran, daemon=self._daemon))
                 continue
             if said != _EXPORTS:
                 break
@@ -13804,6 +14345,20 @@ class Epics(Sheet[Doing]):
             return
         self.dismiss(Doing(ran.at, said, tuple(self._told)))
 
+    def _whole(self, name: str) -> tuple[dict[str, Any], list[str]]:
+        """One epic as its daemon says it whole, and the backup targets it can go to.
+
+        Args:
+          name: The epic.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it was not reached or refused it,
+            saying why.
+        """
+        from .stored import targets
+
+        return dict(_rpc(self._daemon, "runs.get", {"name": name})), targets()
+
 
 #: This machine's daemon, which `/epics` lists the epics of until another is picked.
 LOCAL_DAEMON = "local"
@@ -13815,6 +14370,10 @@ _REACHING = threading.Lock()
 
 #: How long a daemon is given to answer one call, in seconds.
 _ASKING = 120.0
+
+#: And one that reads or packs every log an epic kept, or reads a whole archive in, which an
+#: epic of gigabytes of logs takes minutes over: a day, as good as no limit.
+_READING = 86400.0
 
 #: How much of an epic's archive one `files.read` brings: the most a chunk carries.
 _CHUNK = 1 << 20
@@ -14177,13 +14736,7 @@ class RemoteEpics(Sheet[Doing]):
 
     def _read(self) -> list[dict[str, Any]]:
         """Every epic the daemon holds, a page at a time, and its chats going: newest first."""
-        ran: list[dict[str, Any]] = []
-        while True:
-            said = _rpc(self._daemon, "runs.list", {"offset": len(ran), "limit": 200})
-            page = cast("list[dict[str, Any]]", said.get("runs") or [])
-            ran += page
-            if not page or len(ran) >= int(said.get("total") or 0):
-                break
+        ran = runs_of(self._daemon)
         going = cast(
             "list[dict[str, Any]]",
             _rpc(self._daemon, "chat.list", {"limit": 200}).get("chats") or [],
@@ -14497,7 +15050,7 @@ class RemoteEpics(Sheet[Doing]):
         """
         import asyncio
 
-        from hmz.runtime.exporting import lands, sized
+        from hmz.runtime.exporting import sized
 
         showing = cast(
             "App[None]",
@@ -14509,9 +15062,7 @@ class RemoteEpics(Sheet[Doing]):
         self._said = t("Exporting…")
         self._fill()
         try:
-            at, size = await asyncio.to_thread(
-                _brought, self._daemon, name, lands(name, to)
-            )
+            at, size = await asyncio.to_thread(exported, self._daemon, name, to)
         except (LookupError, OSError, RuntimeError, ValueError) as why:
             self._said = bad(escape(str(why)))
         else:
@@ -14568,11 +15119,15 @@ def _brought(daemon: str, name: str, at: Path) -> tuple[Path, int]:
 
     at.parent.mkdir(parents=True, exist_ok=True)
     beside = at.with_name(f".{at.name}.new")
-    with remotes().client(daemon) as client:
-        handle = client.call("runs.bundle", {"name": name}, seconds=_ASKING)["handle"]
+    with _session(daemon) as client:
+        handle = client.call("runs.bundle", {"name": name}, seconds=_READING)["handle"]
         written = 0
         try:
-            with beside.open("wb") as file:
+            # Readable by its owner alone, as every archive hmz writes is: it holds every
+            # session the epic kept.
+            made = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.fchmod(made, 0o600)
+            with os.fdopen(made, "wb") as file:
                 while True:
                     chunk = client.call(
                         "files.read",
@@ -14597,6 +15152,219 @@ def _brought(daemon: str, name: str, at: Path) -> tuple[Path, int]:
             with contextlib.suppress(OSError, RuntimeError, ValueError):
                 client.call("files.close", {"handle": handle}, seconds=_ASKING)
     return at, written
+
+
+def exported(daemon: str, name: str, to: str) -> tuple[Path, int]:
+    """Writes one epic of a daemon as one archive here, where somebody said it goes.
+
+    The daemon packs it (`runs.bundle`) and it is read across a chunk at a time, whichever
+    machine that daemon is on: this machine's epics are exported as another's are.
+
+    Args:
+      daemon: The daemon, by name.
+      name: The epic.
+      to: Where it goes, as :class:`Exporting` answered: a file, or a directory to put it
+        in under its own name.
+
+    Returns:
+      Where it landed, and how many bytes it is.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it could not be written, saying why.
+    """
+    from hmz.runtime.exporting import lands
+
+    return _brought(daemon, name, lands(name, to))
+
+
+def imported(daemon: str, source: str) -> dict[str, Any]:
+    """Sends one `.hmzepic` of this machine to a daemon, and reads it in there as an epic.
+
+    Named by its path to this machine's daemon, which reads it where it is; sent to another's a
+    chunk at a time through a write handle (`files.create`, `files.write`), which `runs.import`
+    takes.
+
+    Args:
+      daemon: The daemon, by name.
+      source: The file, as it was written or dropped.
+
+    Returns:
+      What `runs.import` answered: the epic's `name`, its `workspace`, whether it is
+      `resumable` there and `why` not.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it was not read in, saying why --
+        `<name> is already here, at <where>.` for an epic the daemon has already.
+    """
+    import base64
+
+    path = Path(source).expanduser()
+    if daemon == LOCAL_DAEMON:
+        return dict(
+            _rpc(
+                daemon,
+                "runs.import",
+                {"path": str(path.absolute())},
+                writes=True,
+                seconds=_READING,
+            )
+        )
+    with path.open("rb") as file, _session(daemon) as client:
+        size = os.fstat(file.fileno()).st_size
+        handle = client.call(
+            "files.create", {"name": path.name, "size": size}, seconds=_ASKING
+        )["handle"]
+        try:
+            sent = 0
+            # Never past the size declared: a file still being written is sent as it was.
+            while sent < size and (chunk := file.read(min(_CHUNK, size - sent))):
+                sent = int(
+                    client.call(
+                        "files.write",
+                        {
+                            "handle": handle,
+                            "offset": sent,
+                            "data": base64.b64encode(chunk).decode("ascii"),
+                        },
+                        seconds=_ASKING,
+                    )["size"]
+                )
+        except BaseException:
+            with contextlib.suppress(OSError, RuntimeError, ValueError):
+                client.call("files.close", {"handle": handle}, seconds=_ASKING)
+            raise
+        # Taken by the import once it is answered, however it is answered.
+        return dict(
+            client.call(
+                "runs.import",
+                {"handle": handle},
+                idem=_idem(writes=True),
+                seconds=_READING,
+            )
+        )
+
+
+#: What a daemon refuses an import of an epic it has already with: its name first.
+_ALREADY = re.compile(r"(?P<name>\S+) is already here, at ")
+
+
+def runs_of(daemon: str, workspace: str = "") -> list[dict[str, Any]]:
+    """Every epic a daemon holds, as `runs.list` rows, newest first, a page at a time.
+
+    Args:
+      daemon: The daemon, by name.
+      workspace: Only the epics of this workspace there, by its whole path, or "" for every
+        workspace's.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it was not reached or refused it,
+        saying why.
+    """
+    ran: list[dict[str, Any]] = []
+    while True:
+        said = _rpc(
+            daemon,
+            "runs.list",
+            {
+                "offset": len(ran),
+                "limit": 200,
+                **({"workspace": workspace} if workspace else {}),
+            },
+        )
+        page = cast("list[dict[str, Any]]", said.get("runs") or [])
+        ran += page
+        if not page or len(ran) >= int(said.get("total") or 0):
+            return ran
+
+
+def ran_of(said: Mapping[str, Any]) -> Ran:
+    """One epic as a daemon says it -- a `runs.list` row, or `runs.get` whole -- as a run.
+
+    A row says where an epic is written, which sessions it opened and which flows it called
+    no more than a list needs: the run it makes is at a directory named as the epic, opened
+    no session and called nothing, which is what `runs.get` fills in. How it went is said as
+    the daemon says it, `running` and `unfinished` among the words.
+
+    Args:
+      said: The epic, as the daemon answered it.
+
+    Returns:
+      The run.
+    """
+    from hmz.runtime.epic import FLOW, Called, Drove, Session
+    from hmz.runtime.epic import Ran as Run
+
+    def text(one: Mapping[str, Any], key: str) -> str:
+        return str(one.get(key) or "")
+
+    def drove(one: Mapping[str, Any]) -> Drove:
+        return Drove(
+            agent=text(one, "role"),
+            backend=text(one, "backend"),
+            model=text(one, "model"),
+            effort=text(one, "effort"),
+            provider=text(one, "provider"),
+            name=text(one, "name"),
+        )
+
+    def opened(one: Mapping[str, Any]) -> Session:
+        return Session(
+            agent=text(one, "agent"),
+            backend=text(one, "backend"),
+            provider=text(one, "provider"),
+            ident=text(one, "ident"),
+            name=text(one, "name"),
+            at=text(one, "at"),
+            flow=text(one, "flow"),
+            parent=text(one, "parent"),
+            harness=text(one, "harness"),
+        )
+
+    def called(one: Mapping[str, Any]) -> Called:
+        return Called(
+            flow=text(one, "flow"),
+            task=text(one, "task"),
+            record="",
+            began=text(one, "began"),
+            ended=text(one, "ended"),
+            how=text(one, "how"),
+            calls=tuple(called(each) for each in one.get("calls") or ()),
+        )
+
+    sessions: object = said.get("sessions")
+    spent: object = said.get("spent")
+    budget: object = said.get("budget")
+    return Run(
+        at=Path(text(said, "at") or text(said, "name")),
+        flow=text(said, "flow"),
+        task=text(said, "task"),
+        workspace=text(said, "workspace"),
+        began=text(said, "began"),
+        ended=text(said, "ended"),
+        how=text(said, "how"),
+        agents=tuple(drove(one) for one in said.get("agents") or ()),
+        sessions=tuple(opened(one) for one in cast("list[Mapping[str, Any]]", sessions))
+        if isinstance(sessions, list)
+        else (),
+        called=tuple(called(one) for one in said.get("calls") or ()),
+        resumable=bool(said.get("resumable")),
+        ref=text(said, "ref"),
+        envs=tuple(str(one) for one in said.get("envs") or ()),
+        used=tuple(str(one) for one in said.get("used") or ()),
+        params=dict(said.get("params") or {}),
+        budget=dict(cast("Mapping[str, Any]", budget))
+        if isinstance(budget, Mapping)
+        else None,
+        picked_up=text(said, "picked_up"),
+        profile_flow=bool(said.get("profile_flow")),
+        profile_environment=bool(said.get("profile_environment")),
+        spent=dict(cast("Mapping[str, Any]", spent))
+        if isinstance(spent, Mapping)
+        else None,
+        backup=tuple(str(one) for one in said.get("backup") or ()),
+        backed=dict(said.get("backed") or {}),
+        kind=text(said, "kind") or FLOW,
+    )
 
 
 #: The first row of `/ai`, which makes a conversation rather than carrying one on.

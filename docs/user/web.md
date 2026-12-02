@@ -53,7 +53,7 @@ The page has four parts:
 
 - The **sidebar** on the left holds navigation and the list of chats and epics.
 - The **view** beside it shows a new chat, a new epic, an open chat or epic, or the flows.
-- **Dialogs** open over the view: Search, Settings, Workspace settings, Download, and Delete chat.
+- **Dialogs** open over the view: Search, Settings, Workspace settings, Download, Delete chat, and Stop host.
 - A **side panel** opens on the right of some views, alongside [Ai-chan](/user/ai-chan)'s drawer.
 
 Every view and dialog has its own URL hash after the `#`. Bookmark it, reopen it, or step through your history with the browser's back and forward buttons.
@@ -119,6 +119,9 @@ When grouped by folder, each folder is a heading, and chats without a folder app
 | **Collapse** / **Expand** | Fold or unfold the group's rows |
 | **Workspace settings**, **Usage** | Open this folder's own settings dialog, on its Setup or its Usage page |
 | **Forget** | Remove the folder from the list (only available when it has no chats or epics) |
+| **Host status** | Open this folder's Setup page, which shows its hosts (only while the daemon holds a host for the folder) |
+| **Let clients go** | Detach every app, terminal and command following this folder's hosts; what runs there keeps running, and a toast says how many were let go |
+| **Stop host** | After you confirm, close this folder's hosts, stopping every epic and chat running in it |
 
 If a folder's directory is deleted on disk, it is tagged `missing`. Its existing rows remain, but you cannot start new runs in it.
 

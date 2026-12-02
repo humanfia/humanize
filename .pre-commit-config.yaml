@@ -40,7 +40,7 @@ repos:
       - id: actionlint
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.32.0
+    rev: v1.33.1
     hooks:
       - id: zizmor
         # Named rather than found: a worktree's `.git` is a file, and zizmor looking for the

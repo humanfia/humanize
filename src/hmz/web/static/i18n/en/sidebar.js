@@ -4,4 +4,6 @@
 export default {
   // sidebar.js
   '{n} flows have a newer release': { one: '{n} flow has a newer release', other: '{n} flows have a newer release' },
+  // sidebar.js: a folder's clients let go.
+  '{n} clients let go': { one: '{n} client let go', other: '{n} clients let go' },
 }

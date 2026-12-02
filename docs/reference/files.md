@@ -191,7 +191,7 @@ A directory ending in `….part.<pid>` is a copy in progress; `….part.gone.<ra
 | `sessions/<cli>/` | When sessions were kept | The sessions of that CLI, laid out as the CLI lays them out under its own home. This is the only copy. |
 | `sessions/<cli>/.kept/<id>/` | When a flow stored a session in its state | A copy of that session. |
 | `traces/<YYYYMMDDTHHMMSSZ>.trace.json` | After a trace was asked for with no output named | A Chrome trace of the epic. See [Trace formats](/reference/tracing). |
-| `traces/export.trace.json` | After an export from the terminal interface | A Chrome trace, replaced by each export. |
+| `traces/export.trace.json` | After an export from the terminal interface of an earlier Humanize | A Chrome trace. Humanize no longer writes it. |
 | `manifest.json`, `transcript.md` | Imported epics only | Copies of those members of the `.hmzepic` archive. |
 
 Humanize never deletes an epic's directory or its files. You can delete the directory when the epic is not running.

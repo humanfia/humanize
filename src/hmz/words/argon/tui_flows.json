@@ -508,11 +508,6 @@
    "text": "No epic to export yet."
   },
   {
-   "wants": "the button on a flow's roles page of /flow that saves what the workspace runs the flow with, without starting an epic or choosing the flow",
-   "where": "a button label, sentence case, two words",
-   "text": "Save setup"
-  },
-  {
    "wants": "what the Save setup button does: saves this setup for the workspace, starting nothing",
    "where": "a button's one-line description, lower case, no full stop, under 8 words",
    "text": "saves this setup for the workspace, starting nothing"

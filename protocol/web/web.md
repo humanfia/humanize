@@ -439,6 +439,16 @@ and MUST NOT offer a new chat there or a new epic there, neither in its menu nor
 (3.5.6); as a row of `Folders` (3.5.1.1) it MUST open the search of what it holds. One that is
 gone and holds no epic and no chat MUST NOT be listed.
 
+**3.5.7.2** The hosts of a folder are the entries of `hosts.list` whose `workspace` is its
+directory, bar those whose host key starts `ai:`. While a folder has a host, its menu MUST also
+offer `Host status`, which opens the dialog of Section 3.11.4 on that folder; `Let clients go`,
+which MUST call `hosts.detach` on each of its hosts and say in a toast the sum of the
+answers' `let_go`; and `Stop host`, which MUST open a dialog at `/hosts/stop{?workspace}`
+of [`routes.yaml`](routes.yaml) naming the folder and saying that every epic and chat running in
+it stops, with `Cancel` and `Stop host`, the latter calling `hosts.stop` on each of its hosts. A
+folder with no host MUST offer none of the three, and that dialog of such a folder MUST say `No
+host runs for this folder.` and MUST NOT stop anything.
+
 **3.5.8** Each epic in the sidebar other than a chat MUST show its task's first line, the mark of
 its state said as a word (`Running`, `Asking`, `Waiting`, `Stopping`, `Done`, `Failed`, `Refused`,
 `Crashed`, `Stopped`, `Budget spent`, `Unfinished`), the name of its flow, and either `live`, where a
@@ -1304,13 +1314,27 @@ exec` spell.
 **3.8.11** The backup targets MUST default to the default targets until an epic is started with
 another choice.
 
-**3.8.12** The form MUST NOT offer to write down what it holds without starting an epic: it MUST
-NOT hold a `Save` button.
+**3.8.12** The form MUST NOT hold a `Save` button: what it holds MUST be written down without
+starting an epic by `Save setup` (Section 3.8.12.1) alone.
+
+**3.8.12.1** Over the box of Section 3.8.5, at its right, the form MUST hold `Save setup` while a
+flow is picked in a workspace that is not `No folder`; pressing it MUST call `flows.setup`
+(Section 14.4 of [METHODS]) with the workspace, the flow and what a start would send
+but `task` and `resume`, MUST then say `Setup saved.` for a moment, and MUST say a refusal
+over the box in the daemon's sentence. A required role with no agent or a budget with no limit
+MUST be refused as Section 3.8.14 states, without asking the daemon.
 
 **3.8.13** Starting an epic MUST write down what the form holds for that workspace, which is what the form next opens on there.
 
 **3.8.14** The form MUST refuse to start where a required role has no agent, or where no limit
 bounds what the epic spends, and MUST then put the focus where what is missing is set.
+
+**3.8.14.1** While a flow is picked, over the box of Section 3.8.5 at its left, the form MUST say
+the answer of `flows.check` (Section 14.8 of [METHODS]) to what a start would send but
+`task`, asked once the form has not changed for 400 ms: a refusal with its one sentence, an
+answer whose `unreadable` is not empty with that text, and any other answer with nothing. It MUST
+say only the answer to what the form holds last, MUST say nothing where the call fails otherwise
+or the daemon has no such method, and MUST NOT keep an epic from being started.
 
 **3.8.15** Once the epic starts, the page MUST go to it; for a chat, to its conversation.
 
@@ -1727,6 +1751,12 @@ dialog MUST be of `No folder`, MUST say `No folder` in place of a name and a pat
 names neither a workspace nor `scratch` -- one of Section 3.11.1.6 that names none -- MUST be of
 the workspace Section 3.3.5 offers first, where the daemon shown serves one whose directory is
 there, and of `No folder` where it serves none.
+
+**3.11.4.5** `Setup` MUST also show, under `Host status`, each host of its workspace (Section
+3.5.7.2) by what `hosts.status` answers of it: its host key where that is not `""`, its `pid`, its
+`started`, its clients attached (`attached` and `clients`) and what it holds (`epic_kind`: an epic
+of its `flow`, a chat named `chat`, or nothing); where that workspace has no host, it MUST say `No
+host runs for this folder.`. Neither MUST start a host.
 
 ### 3.12. Themes
 
