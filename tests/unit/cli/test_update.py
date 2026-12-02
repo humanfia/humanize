@@ -274,7 +274,10 @@ def test_the_daemon_running_the_old_release_is_said(
     (tmp_path / "uv-receipt.toml").touch()
     world.daemon = {"pid": 4242}
     assert main(["update"]) == 0
-    assert "(pid 4242) run hmz 0.2.0" in capsys.readouterr().out
+    assert (
+        "keep hmz 0.2.0 until they end; the daemon (pid 4242) moves to hmz 0.3.0"
+        in capsys.readouterr().out
+    )
 
 
 def test_a_daemon_that_left_its_note_behind_is_not_said_to_run(

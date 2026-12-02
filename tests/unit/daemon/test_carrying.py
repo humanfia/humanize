@@ -91,9 +91,11 @@ def test_keeps_survives_an_epic_that_cannot_be_written(tmp_path: Path) -> None:
 class _Call:
     """A call of the daemon's down the link, and how it was answered."""
 
-    def __init__(self, method: str, **params: Any) -> None:
+    def __init__(self, method: str, *, peer: Any = None, **params: Any) -> None:
         self.method = method
         self.params = params
+        #: The link it arrived on, which what the frontend it attaches is told goes down.
+        self.peer = peer if peer is not None else mock.Mock()
         self.answered = threading.Event()
         self.said: dict[str, Any] = {}
 
@@ -106,8 +108,10 @@ class _Call:
         self.answered.set()
 
 
-def _carried(carrier: Carrier, method: str, **params: Any) -> dict[str, Any]:
-    call = _Call(method, **params)
+def _carried(
+    carrier: Carrier, method: str, *, peer: Any = None, **params: Any
+) -> dict[str, Any]:
+    call = _Call(method, peer=peer, **params)
     carrier.serve(call)  # pyright: ignore[reportArgumentType]
     assert call.answered.wait(5)
     return call.said
@@ -126,11 +130,12 @@ def test_attach_takes_a_frontend_on_and_tells_its_messages_up_the_link(
     host: mock.Mock,
 ) -> None:
     carrier = Carrier(host, {"pid": 1})
-    carrier.peer = mock.Mock()
+    link = mock.Mock()
 
     said = _carried(
         carrier,
         "attach",
+        peer=link,
         tag="t1",
         name="ana",
         kind="tui",
@@ -144,7 +149,7 @@ def test_attach_takes_a_frontend_on_and_tells_its_messages_up_the_link(
     assert (name, kind) == ("ana", "tui")
     assert host.attach.call_args.kwargs == {"replay": False, "since": ("e", 4)}
     heard({"type": "live"})
-    carrier.peer.notify.assert_called_once_with(
+    link.notify.assert_called_once_with(
         "told", {"tag": "t1", "message": {"type": "live"}}
     )
 

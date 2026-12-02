@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
 __all__ = [
+    "HOSTS",
     "LOCK",
     "LOG",
     "RECORD",
@@ -40,13 +41,22 @@ __all__ = [
     "folderless",
     "held",
     "holds",
+    "hosted",
+    "hosts",
     "nofolder",
     "now",
     "reached",
+    "recorded",
+    "running",
     "slot",
     "workspace",
     "wrote",
 ]
+
+#: Where each host's `coganchor host` keeps its socket, its record and that record's lock,
+#: inside the daemon's directory: there, rather than with the daemon, so that a daemon started
+#: after one that went finds every host still running and takes it on.
+HOSTS = "hosts"
 
 #: The socket a frontend reaches the runs through, inside the daemon's directory.
 SOCKET = "daemon.sock"
@@ -370,3 +380,86 @@ def alive(pid: int) -> bool:
     except OSError as why:
         return why.errno == errno.EPERM
     return True
+
+
+def hosts(where: Path) -> Path:
+    """The directory of every host's socket and record, made private where it is missing.
+
+    Args:
+      where: The daemon's own directory.
+
+    Returns:
+      It.
+
+    Raises:
+      OSError: Where it is not a directory of this user that nobody else can write.
+    """
+    import stat
+
+    at = where / HOSTS
+    with contextlib.suppress(FileExistsError):
+        at.mkdir(mode=0o700)
+    seen = at.lstat()
+    if (
+        not stat.S_ISDIR(seen.st_mode)
+        or seen.st_uid != os.getuid()
+        or seen.st_mode & 0o022
+    ):
+        raise OSError(f"{at} is not a directory of yours that nobody else can write")
+    return at
+
+
+def hosted(where: Path, workspace: str, slot: str) -> Path:
+    """The record of the host of one workspace and slot; its socket is beside it as `.sock`.
+
+    Args:
+      where: The daemon's own directory.
+      workspace: The workspace, as :func:`workspace` says it.
+      slot: The host's slot.
+
+    Returns:
+      `<where>/hosts/<key>.json`, `<key>` 16 hex digits of a digest of the two.
+    """
+    import hashlib
+
+    key = hashlib.sha256(f"{workspace}\0{slot}".encode()).hexdigest()[:16]
+    return where / HOSTS / f"{key}.json"
+
+
+def running(record: Path) -> bool:
+    """Whether the `coganchor host` a record is of still runs: whether it holds the lock.
+
+    Args:
+      record: The host's record.
+
+    Returns:
+      True while a shared lock on `<record>.lock` cannot be had.
+    """
+    import fcntl
+
+    try:
+        held = os.open(f"{record}.lock", os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(held, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(held)
+    return False
+
+
+def recorded(record: Path) -> dict[str, Any]:
+    """What a host's record says, or nothing where it cannot be read.
+
+    Args:
+      record: The host's record.
+    """
+    try:
+        said: object = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return {}
+    return cast("dict[str, Any]", said) if isinstance(said, dict) else {}

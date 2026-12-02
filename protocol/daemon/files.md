@@ -1451,6 +1451,9 @@ release of hmz left.
 | `<mdir>/daemon.lock` | the daemon | `0600` | empty; a lock | never written | never by hmz |
 | `<mdir>/daemon.log` | the daemon; a client starting it | `0600` | text, appended | while the daemon runs | never by hmz |
 | `<mdir>/ai-<hex>.sock` | the daemon | `0600` | Unix-domain socket | an Ai-chan conversation's agent starts | that agent stops; the daemon closes |
+| `<mdir>/hosts/` | the daemon | `0700` | directory | a host starts | never by hmz |
+| `<mdir>/hosts/<key>.sock` | a host's `coganchor host` | `0600` | Unix-domain socket | the host starts | its worker ends |
+| `<mdir>/hosts/<key>.json`, `<mdir>/hosts/<key>.json.lock` | a host's `coganchor host` | `0600` | Section 3.9.10 of [COGANCHOR]; empty, a lock | as Section 5.8 of [COGANCHOR-RUNTIME] states | the record, by a daemon that has read it as `ended`; the lock, never by hmz |
 
 **7.6.1** `<mdir>/daemon.sock` MUST be the Unix-domain socket on which the daemon of the user on
 this machine listens (Section 3.3 of [DAEMON-NETWORK]), with mode `0600`.
@@ -1482,6 +1485,13 @@ Section 7.6, and so reach different daemons.
 daemon makes for one Ai-chan conversation (Section 20 of [DAEMON-AGENTS]), with mode `0600`; the daemon MUST
 hold it as Section 3.9.2 of [DAEMON-NETWORK] states, and MUST remove it when that conversation's
 agent stops and when the daemon closes.
+
+**7.6.10** `<mdir>/hosts/` MUST hold, for each host (Section 6.4 of [DAEMON-PROCESSES]), its socket,
+record and lock, `<key>` as Section 6.4.1 of [DAEMON-PROCESSES] states; the daemon MUST make it with
+mode `0700` and refuse it where it is not a directory owned by the user that no other user can
+write. A daemon MUST read a record whose `state` is `ended` as how that host went, and MUST then
+remove that record; it MUST NOT remove a record whose lock is held. The user MUST NOT delete
+`<mdir>/hosts/` while a host runs.
 
 ### 7.7. Scratch directories in the machine directory
 

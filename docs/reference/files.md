@@ -246,6 +246,8 @@ A chat started without a folder uses `<mdir>/nofolder/<random>/`, which is remov
 | `daemon.lock` | Empty, mode `0600`. The daemon holds a lock on it for its whole life. | Never |
 | `daemon.log` | Standard output and standard error of the daemon, and of a host process that holds no epic. Mode `0600`. Appended, never rotated. | Never |
 | `ai-<hex>.sock` | The socket of one Ai-chan conversation. Mode `0600`. | When that conversation's host goes |
+| `hosts/<key>.sock` | The socket of one host's `coganchor host`, which every daemon reaches that host through. Mode `0600`, in a directory of mode `0700`. | When the host's worker ends |
+| `hosts/<key>.json`, `hosts/<key>.json.lock` | The record of one `coganchor host`: `pid`, `worker`, `started`, `socket`, `state` (`running`, `settling`, `ended`), `status`; and its lock, held while it runs. Mode `0600`. | The record, once a daemon has read it as ended; the lock, never |
 | `prices.json` | The price list, fetched from the source `HUMANIZE_PRICES` names when older than 24 hours. | Never |
 | `releases.json` | `{"latest": "<version>"}`, the newest release of `hmz`. | Never |
 | `models/<cli>/<account>.json`, `models/<cli>/_local.json` | The model catalogue of one account, and of the CLI's own sign-in. | An account's, with the account |
@@ -262,7 +264,7 @@ A chat started without a folder uses `<mdir>/nofolder/<random>/`, which is remov
 | `tmp<random>/` | An archive being imported or exported, or a trace being computed. Mode `0700`. | When the request ends |
 | `aside-<random>/` | The sessions of one side question. | When the side question closes |
 
-Never delete `daemon.sock`, `daemon.json`, or `daemon.lock` while the daemon runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
+Never delete `daemon.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
 
 `hmz` processes with different temporary directories connect to different daemons. See [Daemon and wire](/reference/daemon) and [Environment variables](/reference/environment).
 

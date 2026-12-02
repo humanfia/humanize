@@ -693,6 +693,24 @@ class Links:
             daemon=True,
         ).start()
 
+    def again(self, hosted: Hosted) -> None:
+        """Takes on a conversation's host a daemon before this one started, still running.
+
+        Its scoped link is listened on again where it was, and what it says followed, as
+        though it had come up here.
+        """
+        conversation = self.kept.of(hosted.slot)
+        if conversation is None:
+            return
+        self.before(hosted.workspace, hosted.slot)
+        threading.Thread(
+            target=self._follows,
+            args=(hosted, conversation),
+            kwargs={"named": bool(conversation.get("record"))},
+            name="hmz-ai-epic",
+            daemon=True,
+        ).start()
+
     def _follows(
         self, hosted: Hosted, conversation: Mapping[str, Any], *, named: bool
     ) -> None:

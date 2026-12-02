@@ -1,8 +1,10 @@
-"""A process :func:`hmz.daemon.detaching.spawns` started: this machine's daemon, or one host.
+"""This machine's daemon as :func:`hmz.daemon.detaching.spawns` starts it, or one host's worker.
 
-Run as `python -Pm hmz.daemon.detached <telling> daemon` or `... <telling> host <workspace>
-<slot> <link>`, `telling` the descriptor to say it is listening on and `link` the end of the
-socket pair the daemon reaches the host through. Never imported: it is a process's first frame.
+Run as `python -Pm hmz.daemon.detached <telling> daemon`, `telling` the descriptor to say it is
+listening on; or, under a `coganchor host` of its own, as `... worker <workspace> <slot>`, which
+finds the pair its connections are handed over on as `COGANCHOR_HOST_FD`, and, where it is the
+settle run of a worker that died, `COGANCHOR_SETTLE` set to how that one ended. Never imported:
+it is a process's first frame.
 """
 
 from __future__ import annotations
@@ -27,18 +29,16 @@ def _terminated(_signal: int, _frame: object) -> None:
     raise _Terminated
 
 
-def _hosts_in(workspace: str, telling: int, link: int, slot: str) -> None:
+def _hosts_in(workspace: str, slot: str) -> None:
     """The runs of a workspace, or of one slot of it, hosted in the process that holds them.
 
     Args:
       workspace: The workspace.
-      telling: The descriptor to say it is listening on.
-      link: This end of the socket pair the daemon reaches it through.
       slot: Which of the workspace's hosts.
     """
     import socket
 
-    from hmz.daemon.carrying import Printed, keeps, serves
+    from hmz.daemon.carrying import Printed, handed, keeps, serves
     from hmz.runtime import Holding, Host
 
     os.chdir(workspace)
@@ -68,13 +68,41 @@ def _hosts_in(workspace: str, telling: int, link: int, slot: str) -> None:
 
     with contextlib.suppress(OSError, ValueError):
         signal.signal(signal.SIGTERM, closes)
-    serves(held, workspace, socket.socket(fileno=link), telling, slot=slot)
+    pair = socket.socket(fileno=int(os.environ.pop("COGANCHOR_HOST_FD")))
+    serves(held, workspace, handed(pair), slot=slot)
     # A backup of the last epic still going is let finish, for so long: nothing waits on it.
     hmz.backups.wait(BACKING)
 
 
+def _works(workspace: str, slot: str) -> None:
+    """A host's worker, or its settle run, from the line it was started with, until it goes."""
+    status = 0
+    try:
+        with contextlib.suppress(OSError, ValueError):
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        settle = os.environ.pop("COGANCHOR_SETTLE", "")
+        if settle:
+            from hmz.daemon.carrying import settles
+
+            settles(workspace, slot, int(settle))
+        else:
+            _hosts_in(workspace, slot)
+    except BaseException:  # noqa: BLE001 -- the last frame of a process nobody reads
+        status = 1
+        from hmz.daemon.carrying import logged
+
+        logged("these runs could not be held apart from the daemon")
+    finally:
+        with contextlib.suppress(Exception):
+            sys.stdout.flush()
+            sys.stderr.flush()
+        os._exit(status)  # nothing of this process is anybody's to unwind
+
+
 def _main(argv: list[str]) -> None:
     """The process, from the line it was started with, until it goes."""
+    if argv[0] == "worker":
+        _works(argv[1], argv[2])
     # Started leading a session of its own; a fork of it -- while it has no thread but this
     # one -- leads none, and so can never take a controlling terminal again.
     if os.fork() != 0:
@@ -92,18 +120,15 @@ def _main(argv: list[str]) -> None:
             # made of one -- ignored, or its own way out: unwound, so that what it holds is
             # let go.
             signal.signal(signal.SIGTERM, _terminated)
-        if argv[1] == "host":
-            _hosts_in(argv[2], telling, int(argv[4]), argv[3])
-        else:
-            from hmz.daemon import routing
+        from hmz.daemon import routing
 
-            # The daemon is this machine's, not of the directory whoever started it stood
-            # in: it outlives that one, and a CLI it asks cannot start in one that has gone.
-            for there in (os.path.expanduser("~"), os.sep):  # noqa: PTH111 -- never raises
-                with contextlib.suppress(OSError):
-                    os.chdir(there)
-                    break
-            routing.serves(telling)
+        # The daemon is this machine's, not of the directory whoever started it stood in: it
+        # outlives that one, and a CLI it asks cannot start in one that has gone.
+        for there in (os.path.expanduser("~"), os.sep):  # noqa: PTH111 -- never raises
+            with contextlib.suppress(OSError):
+                os.chdir(there)
+                break
+        routing.serves(telling)
     except _Terminated:
         pass
     except BaseException as why:  # noqa: BLE001 -- the last frame of a process nobody reads
