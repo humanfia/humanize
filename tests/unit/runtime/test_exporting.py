@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import platform
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import backends, providers
-from hmz.runtime import exporting
+from hmz.runtime import artifacts, exporting
 from hmz.runtime.epic import (
     RESUME,
     SESSIONS,
@@ -24,6 +25,7 @@ from hmz.runtime.epic import (
     Epic,
     foreign,
     logs,
+    note,
     picks_up,
     read,
     sessions,
@@ -613,3 +615,108 @@ def test_an_epic_laid_out_with_a_link_in_it_is_refused(tmp_path: Path) -> None:
     (held / MANIFEST).unlink()
     with pytest.raises(ValueError, match=r"no manifest\.json"):
         placed(held, "there")
+
+
+# ------------------------------------------------------------------ artifacts
+
+
+def _png(width: int, height: int) -> bytes:
+    """A PNG header, which is all it takes to know how big one is."""
+    import struct
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + struct.pack(">I", 13)
+        + b"IHDR"
+        + struct.pack(">II", width, height)
+        + b"\x08\x06\x00\x00\x00"
+        + b"\x00" * 8
+    )
+
+
+def _pictured(ran: Path, tmp_path: Path) -> bytes:
+    """Writes one picture in the run's workspace and records it as an artifact of it."""
+    workspace = tmp_path / "project"
+    (workspace / "out").mkdir(parents=True, exist_ok=True)
+    picture = _png(6, 4)
+    (workspace / "out" / "pic.png").write_bytes(picture)
+    note(
+        ran,
+        "artifact",
+        flow="ralph",
+        **artifacts.describe(workspace, "out/pic.png").said(),
+    )
+    return picture
+
+
+def test_artifacts_ride_along_in_the_bundle_the_manifest_lists(
+    world: World, ran: Path, tmp_path: Path
+) -> None:
+    picture = _pictured(ran, tmp_path)
+
+    landed, manifest = bundle(ran, tmp_path)
+    members = _members(landed)
+    name = ran.name
+    under = f"{name}/artifacts/out/pic.png"
+
+    assert members[under] == picture
+    assert "artifacts/out/pic.png" in manifest["held"]
+    assert manifest["held"][-1] == MANIFEST
+    (one,) = manifest["artifacts"]
+    assert (one["path"], one["kind"], one["media"]) == (
+        "out/pic.png",
+        "image",
+        "image/png",
+    )
+    assert one["size"] == len(picture)
+    assert one["sha256"] == hashlib.sha256(picture).hexdigest()
+    assert one["preview"] == {"width": 6, "height": 4}
+    assert one["flow"] == "ralph"
+
+
+def test_a_text_artifact_is_scrubbed_as_the_records_are(
+    world: World, ran: Path, tmp_path: Path
+) -> None:
+    workspace = tmp_path / "project"
+    workspace.mkdir(exist_ok=True)
+    (workspace / "a.svg").write_text(
+        '<svg width="2" height="3"><desc>ghp_abcdefghijklmnopqr</desc></svg>'
+    )
+    note(
+        ran,
+        "artifact",
+        flow="ralph",
+        **artifacts.describe(workspace, "a.svg").said(),
+    )
+
+    landed, _ = bundle(ran, tmp_path)
+    held = _members(landed)[f"{ran.name}/artifacts/a.svg"].decode()
+
+    assert "ghp_" not in held
+    assert REDACTED in held
+
+
+def test_unpacked_lays_out_the_artifacts_as_bytes(
+    world: World, ran: Path, tmp_path: Path
+) -> None:
+    picture = _pictured(ran, tmp_path)
+
+    unpacked(ran, tmp_path / "out")
+
+    assert (tmp_path / "out" / "artifacts" / "out" / "pic.png").read_bytes() == picture
+
+
+def test_a_bundle_carries_its_artifacts_back_in(
+    world: World, ran: Path, tmp_path: Path
+) -> None:
+    picture = _pictured(ran, tmp_path)
+
+    back = unbundle(_away(ran, tmp_path))
+
+    assert back == ran
+    assert (back / "artifacts" / "out" / "pic.png").read_bytes() == picture
+    (one,) = artifacts.kept(back).values()
+    assert (one["path"], one["sha256"]) == (
+        "out/pic.png",
+        hashlib.sha256(picture).hexdigest(),
+    )

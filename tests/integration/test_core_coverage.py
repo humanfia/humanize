@@ -54,6 +54,14 @@ UNTYPED = {
     "hosts.env.grep": (
         "`hmz env search` searches the same environment through `env.search`"
     ),
+    "runs.artifacts": (
+        "the web page lists an epic's artifacts in the epic view, which a command"
+        " that ends has no epic open to list"
+    ),
+    "runs.artifact": (
+        "the web page reads an artifact's bytes through the handle the daemon gives"
+        " it, which a command that ends never holds"
+    ),
 }
 
 

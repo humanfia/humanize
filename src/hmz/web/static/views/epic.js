@@ -24,7 +24,7 @@
 
 import { asides, board, outworlders, question, saying } from '../acting.js'
 import { settle } from '../asking/card.js'
-import { call, daemon, exported, given, hash, idOf, refresh } from '../api.js'
+import { artifact, call, daemon, exported, given, hash, idOf, refresh } from '../api.js'
 import { go, renamed } from '../app.js'
 import { confirming } from '../confirm.js'
 import { acting, ago, badge, flowName, pathText, copier, empty, fill, h, headline, icon, lasting, patched, problem, secondsOf, when } from '../dom.js'
@@ -58,6 +58,19 @@ const LINES = 3000
 
 /** How long, in milliseconds, before a chat's host is brought up again once it has been. */
 const WAKES = 5000
+
+/** What each epic's artifacts were read as, once, so a page drawn again says the same thing. */
+const artifactsKept = new Map()
+
+/** A length in bytes as a person reads it. */
+function sizeOf(bytes) {
+  if (!bytes) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} kB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+
 
 export function mount(root, { parts, query }) {
   if (parts[0] === 'epics' && parts[2] === 'exomyth') return exomyth(root, parts[1], query)
@@ -907,6 +920,26 @@ export function mount(root, { parts, query }) {
     }
   }
 
+  /** The artifacts an epic recorded, read once and drawn again when they arrive. */
+  function artifactsOf(detail) {
+    const had = artifactsKept.get(detail.name)
+    if (had) return had.items || []
+    if (had === undefined) {
+      artifactsKept.set(detail.name, null)
+      call('runs.artifacts', { name: detail.name }).then(
+        (one) => {
+          artifactsKept.set(detail.name, { items: one.artifacts || [] })
+          draw()
+        },
+        (error) => {
+          artifactsKept.set(detail.name, { error: error.message })
+          draw()
+        },
+      )
+    }
+    return []
+  }
+
   function overview(detail, run, model, focus, going, figures, standing, chat) {
     const agent = model.agents.find((one) => one.name === focus)
     const base = hash(`/epics/${encodeURIComponent(detail.name)}`)
@@ -948,6 +981,30 @@ export function mount(root, { parts, query }) {
       )
     }
     parts.push(section(chat ? t('First message') : t('Task'), detail.task.length > 400 ? h('details', {}, h('summary', {}, detail.task.slice(0, 240), '…'), h('pre', { class: 'block' }, detail.task)) : h('p', { class: 'prose' }, detail.task)))
+    const artifacts = artifactsOf(detail)
+    if (artifacts.length) {
+      parts.push(
+        section(
+          t('Artifacts'),
+          h(
+            'ul',
+            { class: 'links', 'data-hmz': 'artifacts' },
+            artifacts.map((one) =>
+              h(
+                'li',
+                {},
+                h(
+                  'button',
+                  { class: 'btn small quiet', type: 'button', 'data-hmz': 'artifact', title: t('Download this artifact'), onclick: () => artifact(detail.name, one.path).catch((error) => toast(error.message)) },
+                  h('span', { class: 'mono' }, one.path),
+                ),
+                h('span', { class: 'dim' }, ` · ${one.kind} · ${sizeOf(one.size)}${one.preview && one.preview.width ? ` · ${one.preview.width}×${one.preview.height}` : ''}${one.preview && one.preview.duration_ms ? ` · ${(one.preview.duration_ms / 1000).toFixed(1)} s` : ''}`),
+              ),
+            ),
+          ),
+        ),
+      )
+    }
     // One agent, in one session, hands to nobody and calls no flow.
     if (!chat) parts.push(
       section(

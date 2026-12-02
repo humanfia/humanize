@@ -65,9 +65,10 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.tracing` | a backend's logs read back as a trace | `coganchor` |
 | `runtime.watching` | a run as it happens, for every interface: who is working, what it has cost | `coganchor` |
 | `runtime.epic` | what a run writes down | `coganchor`, `runtime.tracing` |
-| `runtime.exporting` | | `coganchor`, `runtime.epic`, `runtime.telemetry`, `runtime.tracing` |
+| `runtime.artifacts` | one run's artifacts: what a flow made, recorded beside its record | `runtime.epic` |
+| `runtime.exporting` | | `coganchor`, `runtime.artifacts`, `runtime.epic`, `runtime.telemetry`, `runtime.tracing` |
 | `runtime.backing` | an epic backed up to git repositories | `runtime.epic`, `runtime.exporting`, `runtime.settings` |
-| `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers | `coganchor`, `flows`, `runtime.epic`, `runtime.telemetry` |
+| `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers | `coganchor`, `flows`, `runtime.artifacts`, `runtime.epic`, `runtime.telemetry` |
 | `runtime.runner` | the `hmz exec` line | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings`, `.telemetry` |
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
 | `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `reach`, `rpc`, `trust`, `flows`, and `runtime.backing`, `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |

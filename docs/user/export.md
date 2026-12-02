@@ -17,6 +17,7 @@ The `<epic name>.hmzepic` file is a gzip-compressed tar archive. It holds:
 - `epic.jsonl`: the run record, plus one record for each flow it called.
 - `sessions/<session>/`: every session log file.
 - `traces/`: the epic's traces.
+- `artifacts/`: the files flows registered as results, with their paths, kinds, sizes, checksums and previews recorded in `manifest.json`.
 - The flow state of a resumable flow and any profiles.
 
 The archive keeps prompts and agent output intact, and removes credentials.

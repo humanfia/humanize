@@ -19,6 +19,7 @@ __all__ = [
     "Agent",
     "AgentCollection",
     "AntigravityAgent",
+    "Artifacts",
     "AskUserHookAgentMixin",
     "AskUserHookParams",
     "AskUserHookResult",
@@ -207,6 +208,8 @@ class FlowParams(pydantic.BaseModel):
 
 class FlowContext(Protocol):
     @property
+    def artifacts(self) -> Artifacts: ...
+    @property
     def budget(self) -> Budget: ...
     @property
     def flow(self) -> Flow: ...
@@ -216,6 +219,11 @@ class FlowContext(Protocol):
     def state(self) -> FlowState | None: ...
     @property
     def usage(self) -> Usage: ...
+
+class Artifacts(Protocol):
+    def add(
+        self, path: str, *, preview: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]: ...
 
 class FlowState(Protocol):
     def __getitem__(self, key: str) -> Any: ...

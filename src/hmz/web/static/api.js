@@ -441,6 +441,37 @@ export async function exported(name, { on = daemon() } = {}) {
   setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
+
+/**
+ * Downloads one artifact of an epic: the file the run registered, read in chunks from the
+ * daemon (`runs.artifact` then `files.read`), saving it as the daemon names it.
+ *
+ * @param {string} name The epic.
+ * @param {string} path The artifact, by its path as the run registered it.
+ * @param {{on?: string}} [options]
+ */
+export async function artifact(name, path, { on = daemon() } = {}) {
+  const { handle, filename, type } = await call('runs.artifact', { name, path }, { on })
+  const parts = []
+  try {
+    for (let offset = 0; ; ) {
+      const { data, eof } = await call('files.read', { handle, offset, length: CHUNK }, { on })
+      const bytes = fromBase64(data)
+      parts.push(bytes)
+      offset += bytes.length
+      if (eof) break
+    }
+  } finally {
+    await call('files.close', { handle }, { on }).catch(() => {})
+  }
+  const url = URL.createObjectURL(new Blob(parts, { type }))
+  const link = Object.assign(document.createElement('a'), { href: url, download: filename })
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
+}
+
 /**
  * Imports an exported epic into a daemon, sending it in chunks (`files.create`, `files.write` and
  * `runs.import`, Section 3.6.8.1 of protocol/web/web.md).

@@ -86,7 +86,16 @@ from .agents import (
     read_only,
 )
 from .asking import Block, Chart, Code, Diff, Image, Json, Markdown, Table
-from .defining import Flow, FlowContext, FlowFn, FlowParams, FlowState, flow, load
+from .defining import (
+    Artifacts,
+    Flow,
+    FlowContext,
+    FlowFn,
+    FlowParams,
+    FlowState,
+    flow,
+    load,
+)
 from .envs import (
     BashEnvMixin,
     CPUEnvMixin,
@@ -194,6 +203,7 @@ __all__ = [
     "Agent",
     "AgentCollection",
     "AntigravityAgent",
+    "Artifacts",
     "AskUserHookAgentMixin",
     "AskUserHookParams",
     "AskUserHookResult",
