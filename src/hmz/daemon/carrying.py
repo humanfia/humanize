@@ -135,11 +135,11 @@ class Carrier:
         from hmz.rpc import RpcError
 
         try:
-            call.answer(self._answers(call.method, call.params))
+            call.answer(self._answers(call.method, call.params, call.peer))
         except Exception as why:  # noqa: BLE001 -- a call that failed is answered as one
             call.fail(RpcError.unanticipated(why))
 
-    def _answers(self, method: str, said: dict[str, Any]) -> Any:
+    def _answers(self, method: str, said: dict[str, Any], link: Peer) -> Any:
         host = self._host
         if method == "attach":
             tag = str(said["tag"])
@@ -147,7 +147,10 @@ class Carrier:
             client = host.attach(
                 str(said.get("name") or ""),
                 str(said.get("kind") or "sdk"),
-                lambda message: self._told(tag, message),
+                # Down the link it was attached through: told before this host has made that
+                # link its own, or after another daemon's has replaced it, it is still that
+                # daemon's frontend.
+                lambda message: _told(link, tag, message),
                 replay=said.get("replay", True) is not False,
                 since=_since(since),
             )
@@ -175,13 +178,13 @@ class Carrier:
             self._host.detach(client)
         return len(clients)
 
-    def _told(self, tag: str, message: dict[str, Any]) -> None:
-        """Hands one message for one frontend down the link, on that frontend's thread."""
-        from hmz.rpc import Closed
 
-        if self.peer is not None:
-            with contextlib.suppress(Closed):
-                self.peer.notify("told", {"tag": tag, "message": message})
+def _told(link: Peer, tag: str, message: dict[str, Any]) -> None:
+    """Hands one message for one frontend down its link, on that frontend's thread."""
+    from hmz.rpc import Closed
+
+    with contextlib.suppress(Closed):
+        link.notify("told", {"tag": tag, "message": message})
 
 
 def _since(said: object) -> tuple[str, int] | None:
