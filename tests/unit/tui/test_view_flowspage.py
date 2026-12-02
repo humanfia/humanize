@@ -1,93 +1,93 @@
-"""`hmz.tui.views.flowspage`: the Flows page, over a store that holds two flows and an index."""
+"""`hmz.tui.views.flowspage`: the Flows page, over a daemon that holds two flows and an index."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from textual.app import App
 from textual.widgets import OptionList, Static
 
-import hmz.daemon
 from hmz.tui import flows, humanfia, shell
 from hmz.tui.shell import Hints
 from hmz.tui.views.flowspage import VIEWS, FlowsPage
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
-
-@dataclass(frozen=True)
-class _Installed:
-    verse: str
-    listed: str
-    version: str
-
-    @property
-    def called(self) -> str:
-        return f"@{self.verse}/{self.listed}"
+    from collections.abc import Mapping
 
 
 @dataclass
-class _Verses:
-    """The flowverses store: one index, `theirs`, with `kernel` installed behind it."""
+class _Daemon:
+    """The daemon the page asks: one index, `theirs`, with `kernel` installed behind it."""
 
-    at: Path
-    held: list[_Installed] = field(
-        default_factory=lambda: [_Installed("theirs", "kernel", "1.0.0")]
-    )
+    held: list[tuple[str, str]] = field(default_factory=lambda: [("kernel", "1.0.0")])
     did: list[tuple[str, ...]] = field(default_factory=list[tuple[str, ...]])
 
-    def all(self) -> list[Any]:
-        return [
-            SimpleNamespace(
-                name="theirs", url="https://x/y", at=self.at, fetched=True, fixed=False
-            )
-        ]
+    def _listed(self) -> dict[str, Any]:
+        return {
+            "verses": [
+                {
+                    "name": "theirs",
+                    "url": "https://x/y",
+                    "fetched": True,
+                    "fixed": False,
+                    "edited": False,
+                }
+            ],
+            "installed": [
+                {
+                    "flow": f"@theirs/{listed}",
+                    "verse": "theirs",
+                    "listed": listed,
+                    "version": version,
+                }
+                for listed, version in self.held
+            ],
+            "updates": [
+                {"flow": f"@theirs/{listed}", "from": version, "to": "1.1.0"}
+                for listed, version in self.held
+                if version != "1.1.0"
+            ],
+        }
 
-    def installed(self) -> list[_Installed]:
-        return list(self.held)
-
-    def updates(self) -> list[Any]:
-        return [SimpleNamespace(installed=one, version="1.1.0") for one in self.held]
-
-    def index(self, name: str) -> Any:
-        return SimpleNamespace(flows=lambda: ["kernel"], skipped=(), verse=name)
-
-    def whence(self, one: Any, nowhere: str) -> str:
-        return one.url or nowhere
-
-    def plain(self, url: str) -> str:
-        return url
-
-    def install(self, flow: str, version: str) -> list[_Installed]:
-        self.did.append(("install", flow, version))
-        self.held = [_Installed("theirs", "kernel", version)]
-        return self.held
-
-    def uninstall(self, flow: str) -> bool:
-        self.did.append(("uninstall", flow))
-        self.held = []
-        return True
-
-
-@dataclass
-class _Hmz:
-    verses: _Verses
-
-    def __call__(self) -> _Hmz:
-        return self
-
-    @property
-    def flows(self) -> Any:
-        offers = [SimpleNamespace(whose="local", name="@local/mine", about="My own.")]
-        offers += [
-            SimpleNamespace(whose="theirs", name=one.called, about="A kernel.")
-            for one in self.verses.held
-        ]
-        return SimpleNamespace(all=lambda: offers)
+    def asks(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        writes: bool = False,
+    ) -> dict[str, Any]:
+        said = dict(params or {})
+        if method == "flows.list":
+            return {
+                "flows": [
+                    {"whose": "local", "name": "@local/mine", "about": "My own."},
+                    *(
+                        {
+                            "whose": "theirs",
+                            "name": f"@theirs/{one}",
+                            "about": "A kernel.",
+                        }
+                        for one, _ in self.held
+                    ),
+                ]
+            }
+        if method == "flowverses.get":
+            versions = [{"version": "1.1.0"}, {"version": "1.0.0"}]
+            return {
+                "name": said["name"],
+                "flows": [{"listed": "kernel", "releases": versions}],
+                "skipped": [],
+            }
+        assert writes or method == "flowverses.list"
+        if method == "flowverses.install":
+            self.did.append(("install", said["flow"], said["version"]))
+            self.held = [("kernel", said["version"])]
+        elif method == "flowverses.uninstall":
+            self.did.append(("uninstall", said["flow"]))
+            self.held = []
+        return self._listed()
 
 
 #: The views this module is about.
@@ -99,14 +99,23 @@ def own_views(monkeypatch: pytest.MonkeyPatch) -> None:
     """Only this module's views: what another view does beside them is its own test's."""
     found = {name: view for name, view in shell.views().items() if name in OWN}
     monkeypatch.setattr(shell, "views", lambda: found)
-    # The page asks by the name it imported, which is its own to stand in for.
 
 
 @pytest.fixture
-def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Hmz:
-    """The one store the page reaches, in place of Humanize's own."""
-    held = _Hmz(_Verses(tmp_path))
-    monkeypatch.setattr(hmz.daemon, "Hmz", held)
+def store(monkeypatch: pytest.MonkeyPatch) -> _Daemon:
+    """The one daemon the page asks, in place of this machine's."""
+    held = _Daemon()
+
+    def asks(
+        _shelf: flows.Shelf,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        writes: bool = False,
+    ) -> dict[str, Any]:
+        return held.asks(method, params, writes=writes)
+
+    monkeypatch.setattr(flows.Shelf, "asks", asks)
     return held
 
 
@@ -169,7 +178,7 @@ async def test_a_flow_with_a_newer_release_is_first_marked_and_counted() -> None
         )
 
 
-async def test_update_installs_the_newer_release_and_says_so(store: _Hmz) -> None:
+async def test_update_installs_the_newer_release_and_says_so(store: _Daemon) -> None:
     app = _Stands()
     async with app.run_test(size=(120, 30)) as pilot:
         await app.push_screen(FlowsPage())
@@ -178,13 +187,13 @@ async def test_update_installs_the_newer_release_and_says_so(store: _Hmz) -> Non
         await pilot.press("u")
         await _settled(pilot, app)
 
-        assert store.verses.did == [("install", "@theirs/kernel", "1.1.0")]
+        assert store.did == [("install", "@theirs/kernel", "1.1.0")]
         assert _said(app, "#said") == "@theirs/kernel 1.1.0 is installed."
         assert app.told == ["[dim]@theirs/kernel 1.1.0 is installed.[/dim]"]
 
 
 async def test_uninstall_asks_first_by_name_and_keeps_the_flow_on_cancel(
-    store: _Hmz,
+    store: _Daemon,
 ) -> None:
     app = _Stands()
     async with app.run_test(size=(120, 30)) as pilot:
@@ -199,7 +208,7 @@ async def test_uninstall_asks_first_by_name_and_keeps_the_flow_on_cancel(
         assert asked.asked == "Uninstall @theirs/kernel?"
         await pilot.press("escape")
         await _settled(pilot, app)
-        assert store.verses.did == []
+        assert store.did == []
 
         await pilot.press("x")
         await pilot.pause()
@@ -207,11 +216,11 @@ async def test_uninstall_asks_first_by_name_and_keeps_the_flow_on_cancel(
         await _settled(pilot, app)
 
         assert app.screen is page
-        assert store.verses.did == [("uninstall", "@theirs/kernel")]
+        assert store.did == [("uninstall", "@theirs/kernel")]
         assert _rows(app) == ["@local/mine"]
 
 
-async def test_an_update_left_behind_still_lands_and_is_said(store: _Hmz) -> None:
+async def test_an_update_left_behind_still_lands_and_is_said(store: _Daemon) -> None:
     app = _Stands()
     async with app.run_test(size=(120, 30)) as pilot:
         page = FlowsPage()
@@ -222,12 +231,12 @@ async def test_an_update_left_behind_still_lands_and_is_said(store: _Hmz) -> Non
         await _settled(pilot, app)
 
         assert app.screen is not page
-        assert store.verses.did == [("install", "@theirs/kernel", "1.1.0")]
+        assert store.did == [("install", "@theirs/kernel", "1.1.0")]
         assert app.told == ["[dim]@theirs/kernel 1.1.0 is installed.[/dim]"]
 
 
 async def test_new_epic_closes_the_page_and_sets_the_flow_up(
-    store: _Hmz, monkeypatch: pytest.MonkeyPatch
+    store: _Daemon, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     del store
     started: list[str] = []
@@ -251,7 +260,7 @@ async def test_new_epic_closes_the_page_and_sets_the_flow_up(
 
 
 async def test_nothing_is_installed_or_uninstalled_while_an_epic_is_going(
-    store: _Hmz,
+    store: _Daemon,
 ) -> None:
     app = _Stands()
     app.going = True
@@ -268,7 +277,7 @@ async def test_nothing_is_installed_or_uninstalled_while_an_epic_is_going(
         await _settled(pilot, app)
 
         assert app.screen is page
-        assert store.verses.did == []
+        assert store.did == []
         assert _said(app, "#said") == why
 
 

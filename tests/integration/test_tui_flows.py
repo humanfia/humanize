@@ -11,15 +11,17 @@ from hmz import config
 from hmz.daemon.link import Link
 from hmz.runtime.flowing import index
 from hmz.tui import Humanize
-from hmz.tui.flows import Flows
+from hmz.tui.flows import Flows, Shelf
 from hmz.tui.pick import Agent, Clis
 from tests.integration.doubles_tui import (
     MODEL,
     OWN,
     RUNS,
     SIZE,
+    gives_a_budget,
     leaves,
     on,
+    onto,
     opened,
     opens,
     own_flow,
@@ -221,3 +223,50 @@ async def test_both_profiling_switches_are_remembered_and_sent_with_the_start(
         await into_flows(pilot)
         await opens(pilot, OWN)
         await shows(pilot, "samples the flow's own Python")
+
+
+async def test_save_setup_writes_the_setup_through_the_daemon_and_chooses_nothing(
+    workspace: Path, tmp_path: Path
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await into_flows(pilot)
+        await opens(pilot, OWN)
+        await shows(pilot, trail("Installed", OWN), "an epic needs one")
+
+        # Refused as Save is: no flow is set up without a budget.
+        await pilot.click("#act-keep-setup")
+        await shows(pilot, "This flow needs a budget; set the budget first.")
+        assert remembered(tmp_path, workspace) == {}
+
+        # The click left the focus on the buttons; the rows are walked with it on the list.
+        app.screen.query_one("#choices").focus()
+        await pilot.pause()
+        await gives_a_budget(pilot)
+        await pilot.click("#act-keep-setup")
+        await shows(pilot, f"The setup of {OWN} is saved for this workspace.")
+        # The menu stays open on the flow: saving the setup is not choosing it.
+        assert isinstance(app.screen, Flows)
+        await leaves(pilot, saving=False)
+        await shows(pilot, f"The setup of {OWN} is saved for this workspace.")
+
+    kept = remembered(tmp_path, workspace)["flows"][OWN]
+    assert kept["budget"]["cost"] == 1
+    declared = Shelf(workspace=str(workspace)).asks(
+        "flows.get", {"name": OWN, "workspace": str(workspace)}
+    )
+    assert declared["remembered"]["budget"]["cost"] == 1
+    assert declared["remembered"]["agents"] == kept["agents"]
+
+
+async def test_copy_here_copies_a_flow_into_the_workspace_through_the_daemon(
+    workspace: Path,
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await into_flows(pilot)
+        await onto(pilot, "goal")
+        await pilot.click("#act-copy")
+        # Listed again from the daemon, the copy among the workspace's own.
+        await until(pilot, lambda: "@local/goal" in rows(app), "the copy to be listed")
+    assert (workspace / ".hmz" / "flows" / "goal").is_dir()

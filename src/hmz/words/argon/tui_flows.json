@@ -506,6 +506,21 @@
    "wants": "said on the Export page where no epic is recorded on this machine: no epic to export yet",
    "where": "a short line, sentence case, with full stop",
    "text": "No epic to export yet."
+  },
+  {
+   "wants": "what the Save setup button does: saves this setup for the workspace, starting nothing",
+   "where": "a button's one-line description, lower case, no full stop, under 8 words",
+   "text": "saves this setup for the workspace, starting nothing"
+  },
+  {
+   "wants": "said under the list while the setup of the flow {flow} is being saved",
+   "where": "a short line under a list, ending in an ellipsis; keep {flow}",
+   "text": "Saving the setup of {flow}…"
+  },
+  {
+   "wants": "said once the setup of the flow {flow} is saved for this workspace",
+   "where": "one sentence under a list and in the transcript, with full stop; keep {flow}",
+   "text": "The setup of {flow} is saved for this workspace."
   }
  ],
  "model": "gcp/google/gemini-4-argon"

@@ -16,8 +16,10 @@ releases newest first, any one of which is installed, switched to or taken away 
 What runs git is done as it is asked for rather than held -- something already cloned is not a
 draft -- and said under the list and, once the menu is left, in the transcript.
 
-Nothing reaches a network to draw a page. An index is read off the clone the last fetch left,
-and fetching one is a button.
+What is listed and what is done are asked of this machine's daemon (:class:`Shelf`), as `hmz
+flows`, `hmz flowverses` and the web page ask it, so that the daemon whose flows they are can be
+another one's. Nothing reaches a network to draw a page: an index is what the clone the last
+fetch left lists, and fetching one is a button.
 """
 
 # The chrome is every sheet's own, and so are the pieces it is drawn with.
@@ -26,7 +28,10 @@ and fetching one is a button.
 from __future__ import annotations
 
 import asyncio
+import json
+from dataclasses import dataclass, field
 from functools import partial
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 import semver
@@ -36,7 +41,7 @@ from textual.message import Message
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.runtime.kept import Runs, read_back
+from hmz.runtime.kept import Runs, read_back, written
 from hmz.words import t
 
 from . import humanfia
@@ -51,6 +56,7 @@ from .pick import (
     _NO,
     _OPENS,
     _YES,
+    LOCAL_DAEMON,
     Action,
     Agent,
     Budgeted,
@@ -69,6 +75,7 @@ from .pick import (
     _chip,
     _hmz,
     _popup,
+    _rpc,
     _shade,
     bad,
     budget_of,
@@ -92,18 +99,24 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.backends import Model
     from hmz.flows import Budget
-    from hmz.runtime.flowing import Flowverse, Index, Installed, Offer, Release
 
 
 __all__ = [
+    "FAILS",
     "HOME",
     "INSTALLED",
     "VERSES",
     "Fetches",
     "Flows",
+    "Flowverse",
+    "Index",
+    "Installed",
     "Lists",
+    "Offer",
+    "Release",
     "Removes",
     "Shelf",
+    "Skipped",
     "Uninstalls",
     "add",
     "fetch",
@@ -162,6 +175,8 @@ _ACT_MORE, _ACT_UPDATE, _ACT_UNINSTALL, _ACT_COPY = (
     "copy",
 )
 _ACT_INSTALL, _ACT_FETCH = "install", "fetch"
+#: Saving what a flow is set up with, without choosing it to run.
+_ACT_KEEP = "keep-setup"
 
 #: What the menu of a flow or a flowverse opens it with, and copies of it.
 _ACT_OPEN, _ACT_NAME = "open", "copy-name"
@@ -195,51 +210,335 @@ _FETCHED, _UNFETCHED, _EDITED, _NO_ORIGIN = (
 )
 
 
-class Shelf:
-    """What the disk holds about flows, read once and read again after anything lands.
+@dataclass(frozen=True)
+class Offer:
+    """One flow there is to run, as `flows.list` answers it.
 
-    What `/flow` lists and what the Flows page lists are one reading: the flows there are to
-    run, the installs they are of, the newer release each index lists, the flowverses and
-    what each index lists. Reading what is installed means importing every flow of it, so
-    each is read the first time it is asked for and held until :meth:`forgets`.
+    Attributes:
+      name: What it is offered under, which `-f` takes.
+      whose: Where it came from: a flowverse, this project's own, or the user's.
+      about: What it says it does, in a line.
     """
 
-    def __init__(self) -> None:
-        """Holds nothing until it is asked."""
+    name: str
+    whose: str
+    about: str = ""
+
+
+@dataclass(frozen=True)
+class Installed:
+    """One flow installed out of an index, as `flowverses.list` answers it.
+
+    Attributes:
+      called: What it is offered under.
+      verse: The flowverse it was installed out of.
+      listed: What that flowverse's index calls it.
+      version: The release installed.
+    """
+
+    called: str
+    verse: str
+    listed: str
+    version: str
+
+
+@dataclass(frozen=True)
+class Flowverse:
+    """One flowverse, as `flowverses.list` answers it.
+
+    Attributes:
+      name: What it is called.
+      url: Where its index is fetched from, anything signed into it taken out, or "" for a
+        directory that is no clone of anything.
+      fetched: Whether its index has been cloned.
+      fixed: Whether it is always listed and cannot be removed.
+      edited: Whether something is written into the clone of its index.
+    """
+
+    name: str
+    url: str
+    fetched: bool
+    fixed: bool
+    edited: bool = False
+
+
+@dataclass(frozen=True)
+class Release:
+    """One release an index lists, as `flowverses.get` answers it.
+
+    Attributes:
+      listed: What the index calls its flow.
+      version: The release.
+      description: What it says it does.
+      prerelease: Whether it says it is not ready.
+      license: Its licence.
+      dependencies: The flows it needs, each with the range of releases it takes.
+      ref: Where it was cut, where the daemon says.
+      commit: The commit it is, where the daemon says.
+    """
+
+    listed: str
+    version: str
+    description: str = ""
+    prerelease: bool = False
+    license: str = ""
+    dependencies: Mapping[str, str] = field(default_factory=dict[str, str])
+    ref: str = ""
+    commit: str = ""
+
+    @property
+    def semver(self) -> semver.Version:
+        """The version, as something that compares."""
+        return semver.Version.parse(self.version)
+
+
+@dataclass(frozen=True)
+class Skipped:
+    """A manifest of an index that was not listed, and why.
+
+    Attributes:
+      at: The file.
+      why: What was wrong with it, in a line.
+    """
+
+    at: PurePath
+    why: str
+
+
+@dataclass(frozen=True)
+class Index:
+    """What one flowverse's index lists, as `flowverses.get` answers it, and what it could not.
+
+    Attributes:
+      verse: The flowverse.
+      releases: Every release of each flow it lists, by what it calls the flow, newest first.
+      skipped: Every manifest that did not read, with why.
+    """
+
+    verse: str
+    releases: Mapping[str, tuple[Release, ...]] = field(
+        default_factory=dict[str, tuple[Release, ...]]
+    )
+    skipped: tuple[Skipped, ...] = ()
+
+    def flows(self) -> list[str]:
+        """Every flow it has a release of, by what it calls it, alphabetically."""
+        return sorted(name for name, releases in self.releases.items() if releases)
+
+    def versions(self, flow: str) -> list[Release]:
+        """Every release of one flow, by what the index calls it, newest first."""
+        return list(self.releases.get(flow, ()))
+
+    def release(self, flow: str, version: str) -> Release | None:
+        """One release of one flow, or None for one it does not list."""
+        return next(
+            (one for one in self.versions(flow) if one.version == version), None
+        )
+
+    def newest(self, flow: str) -> Release | None:
+        """The newest release of a flow that is not a prerelease, else the newest prerelease."""
+        found = self.versions(flow)
+        return next((one for one in found if not one.prerelease), None) or next(
+            iter(found), None
+        )
+
+
+def _text(said: Mapping[str, Any], key: str) -> str:
+    """One field of an answer as text, "" where it is not there."""
+    value = said.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def _rows(said: Mapping[str, Any], key: str) -> list[Mapping[str, Any]]:
+    """One field of an answer that is a list of objects, anything else in it left out."""
+    found = said.get(key)
+    if not isinstance(found, list):
+        return []
+    return [
+        cast("Mapping[str, Any]", one)
+        for one in cast("list[object]", found)
+        if isinstance(one, dict)
+    ]
+
+
+def _installed_of(said: Mapping[str, Any]) -> list[Installed]:
+    """What a `flowverses.*` answer says is installed."""
+    return [
+        Installed(
+            _text(one, "flow"),
+            _text(one, "verse"),
+            _text(one, "listed"),
+            _text(one, "version"),
+        )
+        for one in _rows(said, "installed")
+        if semver.Version.is_valid(_text(one, "version"))
+    ]
+
+
+def _verses_of(said: Mapping[str, Any]) -> list[Flowverse]:
+    """The flowverses a `flowverses.*` answer lists, but your own two, which are places."""
+    from hmz.runtime.flowing.verses import MINE
+
+    return [
+        Flowverse(
+            _text(one, "name"),
+            _text(one, "url"),
+            one.get("fetched") is True,
+            one.get("fixed") is True,
+            one.get("edited") is True,
+        )
+        for one in _rows(said, "verses")
+        if _text(one, "name") not in MINE
+    ]
+
+
+def _index_of(said: Mapping[str, Any]) -> Index:
+    """What `flowverses.get` answers, as an index."""
+    releases: dict[str, tuple[Release, ...]] = {}
+    for one in _rows(said, "flows"):
+        listed = _text(one, "listed")
+        found = [
+            Release(
+                listed,
+                _text(each, "version"),
+                _text(each, "description"),
+                each.get("prerelease") is True,
+                _text(each, "license"),
+                {
+                    str(name): str(spec)
+                    for name, spec in cast(
+                        "dict[str, object]", each.get("dependencies") or {}
+                    ).items()
+                },
+                _text(each, "ref"),
+                _text(each, "commit"),
+            )
+            for each in _rows(one, "releases")
+            if semver.Version.is_valid(_text(each, "version"))
+        ]
+        releases[listed] = tuple(
+            sorted(found, key=lambda each: each.semver, reverse=True)
+        )
+    return Index(
+        _text(said, "name"),
+        releases,
+        tuple(
+            Skipped(PurePath(_text(one, "at")), _text(one, "why"))
+            for one in _rows(said, "skipped")
+        ),
+    )
+
+
+#: What a call of a daemon raises where it was not reached or refused what it was asked.
+FAILS = (LookupError, OSError, RuntimeError, ValueError)
+
+
+class Shelf:
+    """What a daemon says about flows, asked once and asked again after anything lands.
+
+    What `/flow` lists and what the Flows page lists are one reading: the flows there are to
+    run (`flows.list`), the installs they are of and the newer release each index lists and
+    the flowverses (`flowverses.list`), and what each index lists (`flowverses.get`). Each is
+    asked the first time it is wanted and held until :meth:`forgets`. What is changed --
+    installed, uninstalled, fetched, added, removed, copied, set up -- is asked of the same
+    daemon, through :meth:`asks`.
+    """
+
+    def __init__(
+        self, daemon: str = LOCAL_DAEMON, workspace: str | None = None
+    ) -> None:
+        """Holds nothing until it is asked.
+
+        Args:
+          daemon: The daemon asked, by name: this machine's unless another is named.
+          workspace: The directory whose own flows are listed beside the installed ones, or
+            None for the one the interface runs in.
+        """
+        self.daemon = daemon
+        self._workspace = workspace
         self._offers: list[Offer] | None = None
-        self._records: dict[tuple[str, str], Installed] | None = None
-        self._newer: dict[tuple[str, str], str] | None = None
+        self._listing: Mapping[str, Any] | None = None
         self._indexes: dict[str, Index] = {}
-        self._verses: list[Flowverse] | None = None
+        #: Why the daemon was not answered since anything was last read, or "".
+        self.failed = ""
+
+    @property
+    def workspace(self) -> str:
+        """The directory a call about one workspace names."""
+        return self._workspace or str(Path.cwd())
+
+    def asks(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        writes: bool = False,
+    ) -> dict[str, Any]:
+        """One call of the daemon, answered.
+
+        Args:
+          method: The method.
+          params: What it takes.
+          writes: Whether it is a write, which carries an `idem` of its own.
+
+        Returns:
+          The answer, or nothing for one that is no object.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it was not reached or refused
+            it, saying why.
+        """
+        said = _rpc(self.daemon, method, params, writes=writes)
+        return cast("dict[str, Any]", said) if isinstance(said, dict) else {}
+
+    def _reads(
+        self, method: str, params: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """One read of the daemon, or nothing where it was not answered, keeping why."""
+        try:
+            said = self.asks(method, params)
+        except FAILS as why:
+            self.failed = str(why) or type(why).__name__
+            return {}
+        return said
 
     def all(self) -> list[Offer]:
         """Every flow there is to run."""
         if self._offers is None:
-            self._offers = _hmz().flows.all()
+            said = self._reads("flows.list", {"workspace": self.workspace})
+            self._offers = [
+                Offer(_text(one, "name"), _text(one, "whose"), _text(one, "about"))
+                for one in _rows(said, "flows")
+            ]
         return self._offers
+
+    def _listed(self) -> Mapping[str, Any]:
+        """What `flowverses.list` answers, asked once."""
+        if self._listing is None:
+            self._listing = self._reads("flowverses.list")
+        return self._listing
 
     def installs(self) -> dict[tuple[str, str], Installed]:
         """Every flow installed out of an index, by flowverse and what it lists."""
-        if self._records is None:
-            self._records = {
-                (one.verse, one.listed): one for one in _hmz().verses.installed()
-            }
-        return self._records
+        return {(one.verse, one.listed): one for one in _installed_of(self._listed())}
 
     def updates(self) -> dict[tuple[str, str], str]:
         """The newer release each installed flow's index lists, by flowverse and flow."""
-        if self._newer is None:
-            self._newer = {
-                (one.installed.verse, one.installed.listed): one.version
-                for one in _hmz().verses.updates()
-            }
-        return self._newer
+        held = {one.called: one for one in _installed_of(self._listed())}
+        newer: dict[tuple[str, str], str] = {}
+        for one in _rows(self._listed(), "updates"):
+            installed = held.get(_text(one, "flow"))
+            if installed is not None:
+                newer[installed.verse, installed.listed] = _text(one, "to")
+        return newer
 
     def index(self, verse: str) -> Index:
         """What one flowverse's index lists."""
         held = self._indexes.get(verse)
         if held is None:
-            held = self._indexes[verse] = _hmz().verses.index(verse)
+            held = self._indexes[verse] = _index_of(
+                self._reads("flowverses.get", {"name": verse})
+            )
         return held
 
     def verses(self) -> list[Flowverse]:
@@ -249,16 +548,13 @@ class Shelf:
         killed partway leaves -- is one of them, with nothing to fetch: listed, so that it can
         be removed.
         """
-        from hmz.runtime.flowing import MINE
-
-        if self._verses is None:
-            self._verses = [one for one in _hmz().verses.all() if one.name not in MINE]
-        return self._verses
+        return _verses_of(self._listed())
 
     def forgets(self) -> None:
         """Drops everything read, which something landing has made wrong."""
-        self._offers = self._records = self._newer = self._verses = None
+        self._offers = self._listing = None
         self._indexes = {}
+        self.failed = ""
 
     @staticmethod
     def module(offer: Offer) -> tuple[str, str]:
@@ -278,6 +574,133 @@ class Shelf:
     def newer(self, offer: Offer) -> str | None:
         """The newer release an offer's index lists, or None for none."""
         return self.updates().get(self.module(offer))
+
+    # -- What is changed --------------------------------------------------------------------
+
+    def install(self, verse: str, flow: str, version: str) -> tuple[str, set[str]]:
+        """Installs one release of a flow, and what it needs: seconds of git, so off the loop.
+
+        Args:
+          verse: The flowverse.
+          flow: The flow, as its index lists it.
+          version: The release.
+
+        Returns:
+          What to say of it, and every flow the install came to -- the ones it needs as well
+          as the one asked for -- as each is called.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it could not be installed,
+            saying why.
+        """
+        from hmz.runtime.flowing.verses import called
+
+        asked = called(verse, flow)
+        before = {
+            (one.called, one.version)
+            for one in _installed_of(self.asks("flowverses.list"))
+        }
+        after = _installed_of(
+            self.asks(
+                "flowverses.install",
+                {"flow": asked, "version": version},
+                writes=True,
+            )
+        )
+        came = [
+            one
+            for one in after
+            if (one.called, one.version) not in before or one.called == asked
+        ]
+        touched = {one.called for one in came}
+        needs = [one for one in came if one.called != asked]
+        if not needs:
+            said = t("{name} {version} is installed.", name=asked, version=version)
+            return said, touched
+        return (
+            t(
+                "{name} {version} is installed, with {needs}.",
+                name=asked,
+                version=version,
+                needs=", ".join(f"{one.called} {one.version}" for one in needs),
+            ),
+            touched,
+        )
+
+    def uninstall(self, verse: str, flow: str) -> str:
+        """Takes one installed flow away, and answers what to say of it.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it could not be, saying why --
+            another flow needs it.
+        """
+        from hmz.runtime.flowing.verses import called
+
+        named = called(verse, flow)
+        self.asks("flowverses.uninstall", {"flow": named}, writes=True)
+        return t("{name} is uninstalled.", name=named)
+
+    def fetch(self, name: str) -> str:
+        """Fetches one flowverse's index again, or for the first time, and answers what to say.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it could not be fetched, saying
+            why.
+        """
+        self.asks("flowverses.fetch", {"name": name}, writes=True)
+        return t("Fetched {name}.", name=name)
+
+    def add(self, url: str, name: str = "") -> tuple[str, str]:
+        """Clones a flowverse's index, and answers what to say and what it is called here.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it could not be cloned, saying
+            why.
+        """
+        before = {one.name for one in _verses_of(self.asks("flowverses.list"))}
+        after = _verses_of(
+            self.asks("flowverses.add", {"url": url, "name": name}, writes=True)
+        )
+        added = next((one.name for one in after if one.name not in before), name)
+        return t("Fetched {name}.", name=added), added
+
+    def remove(self, name: str) -> str:
+        """Takes a flowverse away with everything installed out of it, and answers what to say.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it could not be, saying why.
+        """
+        self.asks("flowverses.remove", {"name": name}, writes=True)
+        return t("{name} is removed.", name=name)
+
+    def fork(self, flow: str) -> str:
+        """Copies a flow into the workspace's own flows, and answers the directory written.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it could not be copied, saying
+            why.
+        """
+        said = self.asks(
+            "flows.fork", {"flow": flow, "workspace": self.workspace}, writes=True
+        )
+        return _text(said, "at")
+
+    def setup(self, flow: str, set_up: Mapping[str, Any]) -> None:
+        """Writes what the workspace runs a flow with, starting nothing (`flows.setup`).
+
+        Args:
+          flow: The flow.
+          set_up: Its agents, envs, params, budget, profiling and backup, as `epic.start`
+            takes them.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If it was refused, saying why.
+        """
+        self.asks(
+            "flows.setup",
+            {**set_up, "flow": flow, "workspace": self.workspace},
+            writes=True,
+        )
 
 
 def offered(release: Release, held: Installed | None) -> str:
@@ -300,81 +723,31 @@ def offered(release: Release, held: Installed | None) -> str:
     return t("Switch to {version}", version=release.version)
 
 
-def install(verse: str, flow: str, version: str) -> tuple[str, set[str]]:
-    """Installs one release of a flow, and what it needs: seconds of git, so off the loop.
-
-    Args:
-      verse: The flowverse.
-      flow: The flow, as its index lists it.
-      version: The release.
-
-    Returns:
-      What to say of it, and every flow the install came to -- the ones it needs as well as
-      the one asked for -- as each is called.
-
-    Raises:
-      OSError, ValueError: If it could not be installed, saying why.
-    """
-    from hmz.runtime.flowing.verses import called
-
-    done = _hmz().verses.install(called(verse, flow), version)
-    asked, *needs = reversed(done)
-    touched = {one.called for one in done}
-    if not needs:
-        said = t("{name} {version} is installed.", name=asked.called, version=version)
-        return said, touched
-    return (
-        t(
-            "{name} {version} is installed, with {needs}.",
-            name=asked.called,
-            version=asked.version,
-            needs=", ".join(f"{one.called} {one.version}" for one in needs),
-        ),
-        touched,
-    )
+def install(
+    verse: str, flow: str, version: str, *, daemon: str = LOCAL_DAEMON
+) -> tuple[str, set[str]]:
+    """Installs one release of a flow, and what it needs (:meth:`Shelf.install`)."""
+    return Shelf(daemon).install(verse, flow, version)
 
 
-def uninstall(verse: str, flow: str) -> str:
-    """Takes one installed flow away, and answers what to say of it.
-
-    Raises:
-      OSError, ValueError: If it could not be, saying why -- another flow needs it.
-    """
-    from hmz.runtime.flowing.verses import called
-
-    named = called(verse, flow)
-    _hmz().verses.uninstall(named)
-    return t("{name} is uninstalled.", name=named)
+def uninstall(verse: str, flow: str, *, daemon: str = LOCAL_DAEMON) -> str:
+    """Takes one installed flow away, and answers what to say of it (:meth:`Shelf.uninstall`)."""
+    return Shelf(daemon).uninstall(verse, flow)
 
 
-def fetch(name: str) -> str:
-    """Fetches one flowverse's index again, or for the first time, and answers what to say.
-
-    Raises:
-      OSError, ValueError: If it could not be fetched, saying why.
-    """
-    _hmz().verses.fetch(name)
-    return t("Fetched {name}.", name=name)
+def fetch(name: str, *, daemon: str = LOCAL_DAEMON) -> str:
+    """Fetches one flowverse's index, and answers what to say (:meth:`Shelf.fetch`)."""
+    return Shelf(daemon).fetch(name)
 
 
-def add(url: str, name: str = "") -> tuple[str, str]:
-    """Clones a flowverse's index, and answers what to say and what it is called here.
-
-    Raises:
-      OSError, ValueError: If it could not be cloned, saying why.
-    """
-    added = _hmz().verses.add(url, name).name
-    return t("Fetched {name}.", name=added), added
+def add(url: str, name: str = "", *, daemon: str = LOCAL_DAEMON) -> tuple[str, str]:
+    """Clones a flowverse's index, and answers what to say and its name (:meth:`Shelf.add`)."""
+    return Shelf(daemon).add(url, name)
 
 
-def remove(name: str) -> str:
-    """Takes a flowverse away with everything installed out of it, and answers what to say.
-
-    Raises:
-      OSError, ValueError: If it could not be, saying why.
-    """
-    _hmz().verses.remove(name)
-    return t("{name} is removed.", name=name)
+def remove(name: str, *, daemon: str = LOCAL_DAEMON) -> str:
+    """Takes a flowverse away with what was installed out of it (:meth:`Shelf.remove`)."""
+    return Shelf(daemon).remove(name)
 
 
 @runtime_checkable
@@ -493,8 +866,10 @@ class Fetches(Form[tuple[str, str]]):
             self._fill()
             return
         if name:
+            from hmz.runtime.flowing.verses import where
+
             try:
-                _hmz().verses.where(name)
+                where(name)
             except ValueError as why:
                 self._wrong = str(why)
                 self._fill()
@@ -550,6 +925,8 @@ class Flows(Drafts[Chosen]):
         running: bool = False,
         inside: bool = False,
         page: str = INSTALLED,
+        daemon: str = LOCAL_DAEMON,
+        workspace: str | None = None,
     ) -> None:
         """Initializes the menu on what is set up now.
 
@@ -572,6 +949,10 @@ class Flows(Drafts[Chosen]):
           inside: Whether to open on what the flow runs on rather than on a list, for a menu
             opened already naming one -- a flow that was named has been chosen.
           page: Which page to open on otherwise: what is installed, or the flowverses.
+          daemon: The daemon whose flows and flowverses these are, by name: this machine's
+            unless another is named.
+          workspace: The directory set up and copied into, or None for the one the
+            interface runs in.
         """
         super().__init__()
         self._agents = dict(agents)
@@ -628,10 +1009,7 @@ class Flows(Drafts[Chosen]):
         self._verse = ""
         self._listed = ""
         #: What was read off the disk, once per opening and again after anything lands.
-        self._shelf = Shelf()
-        #: Which indexes have something written into them, as git said, or None before
-        #: it has been asked.
-        self._edited: dict[str, bool] | None = None
+        self._shelf = Shelf(daemon, workspace)
         #: The row each page's cursor was last on, by id, for when it is gone back into.
         self._cursors: dict[str, str] = {}
         #: Something just made, which the cursor goes to next time the page is drawn.
@@ -730,7 +1108,6 @@ class Flows(Drafts[Chosen]):
     def _forgets(self) -> None:
         """Drops everything read off the disk, which something landing has made wrong."""
         self._shelf.forgets()
-        self._edited = None
 
     def reread(self) -> None:
         """Drops what was read before a fetch landed, and draws the page again.
@@ -925,7 +1302,13 @@ class Flows(Drafts[Chosen]):
         )
 
     def _tuned(self, said: str) -> None:
-        """Says something under the list, or nothing: what is going on, else what was said."""
+        """Says something under the list, or nothing: what is going on, else what was said.
+
+        Where nothing was done and the daemon did not answer what the list is read from, why
+        it did not, so that a list empty for that is not read as one with nothing in it.
+        """
+        if not self._said and self._shelf.failed:
+            said = bad(escape(self._shelf.failed))
         if self._busy:
             said = escape(self._busy) + (f"{_DOT}{said}" if said else "")
         self.query_one("#tuning", Label).update(
@@ -1127,8 +1510,8 @@ class Flows(Drafts[Chosen]):
             return
         named = one.name
         try:
-            at = _hmz().flows.fork(named)
-        except (OSError, ValueError) as why:
+            at = self._shelf.fork(named)
+        except FAILS as why:
             self._said = bad(escape(str(why)))
             self._fill()
             return
@@ -1444,10 +1827,30 @@ class Flows(Drafts[Chosen]):
     def applied(self) -> None:
         """Answers with the flow, its roles and how it is set up, all of it at once.
 
-        Unless something a run needs has not been answered: an agent that names no model is
-        a run that stops on its first turn, an environment nobody said the place of is a run
-        refused before it starts, and so is a run given no budget, which no flow may be run
-        without (Section 16.4.6 of [TUI]). Each is said where it would be answered.
+        Unless something a run needs has not been answered (:meth:`_unready`).
+        """
+        if self._unready():
+            return
+        self.dismiss(
+            Chosen(
+                self._flow,
+                dict(self._runs),
+                dict(self._envs),
+                self._params,
+                self._budget,
+                self._profiled[_PROFILING_FLOW],
+                self._profiled[_PROFILING_ENVIRONMENT],
+                self._backup,
+            )
+        )
+
+    def _unready(self) -> bool:
+        """Whether something a run needs has not been answered, saying what where it is.
+
+        An agent that names no model is a run that stops on its first turn, an environment
+        nobody said the place of is a run refused before it starts, and so is a run given no
+        budget, which no flow may be run without (Section 16.4.6 of [TUI]). Each is said where
+        it would be answered.
         """
         declared = self._declared
         missing = [
@@ -1466,23 +1869,46 @@ class Flows(Drafts[Chosen]):
                 t("{roles} not set up yet.", roles=escape(", ".join(missing)))
             )
             self._to_roles()
-            return
+            return True
         if self._budget is None and declared is not None:
             self._said = iffy(t("This flow needs a budget; set the budget first."))
             self._to_roles()
+            return True
+        return False
+
+    def _set_up(self) -> dict[str, Any]:
+        """What the draft sets the flow up with, as `flows.setup` takes it."""
+        return {
+            "agents": {role: written(one) for role, one in self._runs.items()},
+            "envs": dict(self._envs),
+            "params": json.loads(self._params.model_dump_json())
+            if self._params is not None
+            else None,
+            "budget": json.loads(self._budget.model_dump_json())
+            if self._budget is not None
+            else None,
+            "profile_flow": self._profiled[_PROFILING_FLOW],
+            "profile_environment": self._profiled[_PROFILING_ENVIRONMENT],
+            "backup": list(self._backup) if self._backup is not None else None,
+        }
+
+    @work
+    async def _keeps_setup(self) -> None:
+        """Saves what the workspace runs the flow with, starting nothing and choosing nothing.
+
+        Refused as **Save** is, for what a run needs and has not been answered; what the
+        daemon refuses is said under the list. The draft stays the menu's: saving the setup
+        is not choosing the flow, so the interface goes on as it was set up.
+        """
+        if self._unready():
             return
-        self.dismiss(
-            Chosen(
-                self._flow,
-                dict(self._runs),
-                dict(self._envs),
-                self._params,
-                self._budget,
-                self._profiled[_PROFILING_FLOW],
-                self._profiled[_PROFILING_ENVIRONMENT],
-                self._backup,
-            )
-        )
+        flow, set_up = self._flow, self._set_up()
+
+        def keeping() -> str:
+            self._shelf.setup(flow, set_up)
+            return t("The setup of {flow} is saved for this workspace.", flow=flow)
+
+        await self._off_loop(t("Saving the setup of {flow}…", flow=flow), keeping)
 
     def _to_roles(self) -> None:
         """Turns to the roles, keeping what was just said: a refusal is about them."""
@@ -1530,34 +1956,17 @@ class Flows(Drafts[Chosen]):
     def _standing(self, one: Flowverse) -> str:
         """Whether a flowverse's index is here, and whether anything was written into it.
 
-        The second is git's to say, so it is asked off the drawing path (:meth:`_asks_edited`)
-        and drawn once it has been answered.
+        The second is the daemon's to say, as `flowverses.list` answers it.
         """
         if not one.url:
             return _NO_ORIGIN
         if not one.fetched:
             return _UNFETCHED
-        if self._edited is None:
-            self._edited = {}
-            self._asks_edited()
-        return _EDITED if self._edited.get(one.name) else _FETCHED
-
-    @work
-    async def _asks_edited(self) -> None:
-        """Asks git which indexes have something written into them, and draws the answer."""
-        verses = _hmz().verses
-        edited = {
-            one.name: await asyncio.to_thread(verses.edited, one)
-            for one in self._places_of_flows()
-            if one.fetched
-        }
-        self._edited = edited
-        if self._page == VERSES:
-            self._fill()
+        return _EDITED if one.edited else _FETCHED
 
     def _verse_about(self, one: Flowverse) -> str:
         """What a flowverse's card says: where it is from, what it lists, what is installed."""
-        said = [_hmz().verses.whence(one, t("local folder"))]
+        said = [one.url or t("local folder")]
         if one.fetched:
             said.append(t("{n} flows", n=len(self._index(one.name).flows())))
         mine = [key for key in self._installs() if key[0] == one.name]
@@ -1853,7 +2262,7 @@ class Flows(Drafts[Chosen]):
         touched: set[str] = set()
 
         def installing() -> str:
-            said, came_to = install(verse, flow, version)
+            said, came_to = self._shelf.install(verse, flow, version)
             touched.update(came_to)
             return said
 
@@ -1881,7 +2290,7 @@ class Flows(Drafts[Chosen]):
 
         called = calling(verse, flow)
         doing = t("Uninstalling {name}…", name=called)
-        if not await self._off_loop(doing, partial(uninstall, verse, flow)):
+        if not await self._off_loop(doing, partial(self._shelf.uninstall, verse, flow)):
             return
         if called == self._flow.partition(":")[0]:
             # The flow the menu was holding is gone, and with it the draft of it.
@@ -1915,15 +2324,14 @@ class Flows(Drafts[Chosen]):
         if said is None:
             return
         url, name = said
+        from hmz.runtime.flowing.verses import plain
 
         def adding() -> str:
-            said, self._aim = add(url, name)
+            said, self._aim = self._shelf.add(url, name)
             return said
 
         # Scrubbed, as everywhere a URL is drawn: a private index is added with a token in it.
-        await self._off_loop(
-            t("Fetching {name}…", name=name or _hmz().verses.plain(url)), adding
-        )
+        await self._off_loop(t("Fetching {name}…", name=name or plain(url)), adding)
 
     def _fetches_under(self) -> None:
         """Fetches the flowverse the fetch button is about."""
@@ -1938,7 +2346,9 @@ class Flows(Drafts[Chosen]):
         Args:
           name: The flowverse.
         """
-        await self._off_loop(t("Fetching {name}…", name=name), partial(fetch, name))
+        await self._off_loop(
+            t("Fetching {name}…", name=name), partial(self._shelf.fetch, name)
+        )
 
     @work
     async def _removes(self) -> None:
@@ -1954,7 +2364,7 @@ class Flows(Drafts[Chosen]):
         if sure != "yes":
             return
         await self._off_loop(
-            t("Removing {name}…", name=one.name), partial(remove, one.name)
+            t("Removing {name}…", name=one.name), partial(self._shelf.remove, one.name)
         )
 
     async def _off_loop(self, doing: str, how: Callable[[], str]) -> bool:
@@ -1979,7 +2389,7 @@ class Flows(Drafts[Chosen]):
         self._fill()
         try:
             said = await asyncio.to_thread(how)
-        except (OSError, ValueError) as why:
+        except FAILS as why:
             # Said under the list rather than raised at whoever opened the menu: the question
             # the menu is asking is still worth answering.
             self._busy = ""
@@ -2018,6 +2428,16 @@ class Flows(Drafts[Chosen]):
             return
         super().action_back()
 
+    def _keeps(self) -> Action:
+        """The button the setup of the flow open is saved from, without running it."""
+        return Action(
+            _ACT_KEEP,
+            t("Save setup"),
+            t("saves this setup for the workspace, starting nothing"),
+            self._keeps_setup,
+            lambda: not self._busy,
+        )
+
     def _saves_all(self) -> Action:
         """The button the flow and its roles are saved from.
 
@@ -2050,7 +2470,7 @@ class Flows(Drafts[Chosen]):
             # Nothing is installed or taken away while a flow runs, nor from a menu that is
             # only this flow's: there is no list to go back to once it is gone.
             tends = [] if self._only else self._tending()
-            return [*tends, self._saves_all()]
+            return [*tends, self._keeps(), self._saves_all()]
         if self._page == VERSES:
             return self._verses_actions()
         if self._page == VERSE:
