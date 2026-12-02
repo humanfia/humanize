@@ -18,6 +18,7 @@
   - checkbox "Tokens graceful"
   - checkbox "Profile flow"
   - checkbox "Profile environment"
+  - button "Save setup"
   - button "Add"
   - textbox "Task"
   - button "Send"

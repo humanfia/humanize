@@ -62,6 +62,8 @@ Click **More options** on a row, or right-click it, for more actions:
 
 Type `/settings accounts`. Accounts appear under a heading for each CLI, with `Local` listed last in each group. Press <kbd>/</kbd> to search the list.
 
+The page lists and changes the accounts of the daemon that `/settings` manages, which is this machine's unless you choose another. Steps that need this machine's terminal or files run only on this machine's daemon: adding an account through the CLI's own sign-in, `Sign in again`, editing an account made by the CLI's own sign-in or by `env`, and **Add CLI**. On another daemon's accounts the page says so instead.
+
 ![The Accounts page of the terminal interface: under claude, the accounts personal and work with their method and variable, then Local](/shots/user-accounts-terminal.svg)
 
 ### Add an account

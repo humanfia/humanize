@@ -66,6 +66,8 @@ Each folder has a settings dialog of its own, **Workspace settings**. Open it fr
 
 Open **Setup** to see what a folder remembers: its **Default flow**, and every flow **Configured** there. Press **Forget** and confirm to erase how every flow was set up in that folder. If the folder has no epics or chats, it also leaves the folder list.
 
+Under **Host status**, Setup shows each host the daemon holds for the folder, as `hmz hosts list` would: its slot (for a host other than the folder's own), its process id, when it started, the clients attached, and whether it holds an epic, a chat or nothing. With no host it says `No host runs for this folder.`; opening the page never starts one. To detach the clients or close the hosts, use **Let clients go** or **Stop host** in the folder's menu.
+
 ![Pressing Forget on the Setup page, confirming, and the page answering Forgotten](/shots/user-settings-forget.svg)
 
 **Workspace settings** on the **No folder** heading opens the dialog for chats that have no folder. It holds **Archived chats** alone.

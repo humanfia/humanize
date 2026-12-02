@@ -126,4 +126,10 @@ export default {
   'No file is named: this address imports a {file} already on this machine, by its path. To pick one from the disk, press Import under Actions in Search.': '未指定文件：此地址按路径导入这台机器上已有的 {file}。要从磁盘选取文件，请在“搜索”的“操作”下点击“导入”。',
   // One English word for two things, told apart where it is said.
   'Back@@history': '后退',
+  // sidebar.js, views/hoststop.js: a folder's hosts, let go or stopped.
+  'Let clients go': '断开客户端',
+  'Stop host': '停止主机',
+  'Letting clients go…': '正在断开客户端…',
+  '{n} clients let go': '已断开 {n} 个客户端',
+  'Every epic and chat running in {path} stops with its host.': '在 {path} 中运行的每个史诗和聊天都会随其主机一起停止。',
 }

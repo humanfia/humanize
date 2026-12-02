@@ -72,6 +72,7 @@ from .pick import (
     _NOTIFICATIONS,
     _NOUS,
     _OPENS,
+    _UNREACHED,
     _YES,
     LOCAL_DAEMON,
     Action,
@@ -218,9 +219,6 @@ _SYSTEM = "system"
 
 #: The row of the screen of pages that picks the daemon the Daemon group reads and saves.
 _TARGET = "target"
-
-#: What a daemon not reached, or refusing what it was asked, raises (:func:`hmz.tui.pick._rpc`).
-_UNREACHED = (LookupError, OSError, RuntimeError, ValueError)
 
 #: The rows of the themes and language pages, by what their ids start with: which side is
 #: drawn, which preset, and which language.

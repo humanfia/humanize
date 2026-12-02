@@ -682,7 +682,7 @@ def test_a_new_epic_stands_in_the_frame_of_a_new_chat(
         # What the flow is set up with is in the middle of the page, over the box, with
         # nothing pressed: no Options, no Save, and nothing said of it under the box.
         expect(page.get_by_role("button", name="Options", exact=True)).to_have_count(0)
-        expect(page.get_by_role("button", name="Save")).to_have_count(0)
+        expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
         expect(page.locator(".composer-summary")).to_have_count(0)
         expect(page.locator("[data-hmz=options]")).to_be_visible()
         opened_ = _at(page, "[data-hmz=options]")
@@ -2101,7 +2101,7 @@ def test_every_label_is_a_word_or_a_phrase(project: Path, engine: str) -> None:
 
 
 @pytest.mark.usefixtures("talking")
-def test_a_setup_is_kept_by_starting_an_epic_and_by_nothing_else(
+def test_a_setup_is_kept_by_starting_an_epic_or_saving_it_and_by_nothing_else(
     project: Path, engine: str
 ) -> None:
     with served() as site, opened(site, engine=engine) as page:
@@ -2114,12 +2114,28 @@ def test_a_setup_is_kept_by_starting_an_epic_and_by_nothing_else(
         nous.locator("[data-hmz=step-model]").click()
         nous.locator("[data-value=claude-opus-4-1]").click()
         expect(chip).to_have_text("Claude Code Opus 4.1 Default")
-        # Nothing saves it but a start: the form holds no Save.
-        expect(page.get_by_role("button", name="Save")).to_have_count(0)
+        # Nothing saves it but a start or Save setup: the form holds no Save.
+        expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
         page.reload()
         go(page, _NEW)
         expect(chip).to_have_text("Claude Code Haiku 4.5 Default")
         expect(page.get_by_label("Most it may cost, in dollars")).to_have_value("")
+
+        # Saved with Save setup, it is what the form opens on there, and no epic started.
+        _options(page)
+        chip.click()
+        nous = page.get_by_role("menu", name="Nous")
+        nous.locator("[data-hmz=step-model]").click()
+        nous.locator("[data-value=claude-opus-4-1]").click()
+        page.get_by_role("button", name="Save setup", exact=True).click()
+        expect(
+            page.get_by_role("status").filter(has_text="Setup saved.")
+        ).to_be_visible()
+        assert "#/new" in page.url
+        page.reload()
+        go(page, _NEW)
+        expect(chip).to_have_text("Claude Code Opus 4.1 Default")
+        expect(page.get_by_label("Most it may cost, in dollars")).to_have_value("5")
 
         # Started with, it is what a new epic of that flow opens on there.
         _options(page)
@@ -2134,6 +2150,37 @@ def test_a_setup_is_kept_by_starting_an_epic_and_by_nothing_else(
         go(page, _NEW)
         expect(chip).to_have_text("Claude Code Opus 4.1 Default")
         expect(page.get_by_label("Most it may cost, in dollars")).to_have_value("5")
+
+
+@pytest.mark.usefixtures("talking")
+def test_a_new_epic_says_what_the_daemon_would_refuse_over_the_box(
+    project: Path, engine: str
+) -> None:
+    with served() as site, opened(site, engine=engine) as page:
+        go(page, _NEW)
+        said = page.locator("[data-hmz=new-check]")
+        # Nothing bounds it yet: the daemon's own sentence, over the box, by Start.
+        expect(said.locator(".error")).to_contain_text("requires a budget")
+        refusal = said.inner_text()
+        page.screenshot(path=str(project / "check-refused.png"))
+        # Bounded in time, there is nothing to say.
+        minutes = page.get_by_label("Longest it may take, in minutes")
+        minutes.fill("10")
+        expect(said).to_be_empty()
+        page.screenshot(path=str(project / "check-clear.png"))
+        # Bounded by a cost nothing prices, that is said, as no refusal.
+        minutes.fill("")
+        _options(page)
+        expect(said.locator(".note")).to_contain_text("cannot stop what it spends")
+        page.screenshot(path=str(project / "check-unreadable.png"))
+        # Said, it keeps no epic from starting: a start is refused only as the form refuses it.
+        page.get_by_label("Most it may cost, in dollars").fill("")
+        expect(said.locator(".error")).to_have_text(refusal)
+        page.locator("[data-hmz=composer-text]").fill("spend what you like")
+        page.locator("[data-hmz=composer-text]").press("Enter")
+        expect(page.locator("[data-hmz=start] .composer-said")).to_contain_text(
+            "Set at least one limit of the budget."
+        )
 
 
 @pytest.mark.usefixtures("talking")

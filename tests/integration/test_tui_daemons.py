@@ -272,13 +272,17 @@ async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
     host: Host,
 ) -> None:
     Hmz().daemons.write("box", {"routes": ["stdio:ssh://box.example"]})
+    from hmz.coganchor.machines import store
+
     with homed(host.humanize):
         Hmz().settings.back_up_to([{"name": "far", "url": "file:///far.git"}])
+        Hmz().nous.write("claude/opus", tries=2)
+        store.add(store.new("ssh", "gpu", host="gpu.example"))
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, "/settings")
         await on(pilot, Adjusts)
-        await shows(pilot, "Daemon", "Local", "0 targets")
+        await shows(pilot, "Daemon", "Local", "0 targets", "0 nous", "0 runtimes")
 
         # A change held for Local keeps the group on Local, saying why.
         await opens(pilot, "general")
@@ -292,7 +296,13 @@ async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
 
         # Aimed at box, its pages are box's: its backup target, and General saved there.
         await picks(pilot, "target", "box")
-        await shows(pilot, "1 target")
+        await shows(pilot, "1 target", "1 nous", "1 runtime")
+        await opens(pilot, "nous")
+        await shows(pilot, "claude/opus", "2 more goes")
+        await pilot.press("escape")
+        await opens(pilot, "runtimes")
+        await shows(pilot, "gpu", "gpu.example")
+        await pilot.press("escape")
         await opens(pilot, "backup")
         await shows(pilot, "far", "file:///far.git")
         await pilot.press("escape")

@@ -1300,6 +1300,11 @@ the Daemons page with how it stands, turning the list to the one picked.
 
 **17.1.7** The list MUST be readable while an epic is going.
 
+**17.1.8** On this machine, `/epics` MUST be a client of this machine's daemon over its socket
+([RPC]) as it is of another's over its routes (Section 17.3): the list MUST be the epics `runs.list`
+answers, read in the background, with this directory as its `workspace` where the list is of this
+directory.
+
 ### 17.2. One epic
 
 **17.2.1** `enter`, `→` or a click on an epic MUST open its menu with these rows, each where
@@ -1311,9 +1316,8 @@ another directory, saying where it ran; while an epic is going; and for an epic 
 resumable or that cannot be resumed here, saying why.
 
 **17.2.3** An epic an earlier Humanize recorded for a chat (kind `chat`) that the daemon has not
-yet moved among the chats (Section 17.9.1 of [DAEMON-AGENTS]) MUST be listed as an epic,
-named `chat` where another names its flow, MUST be read as any other, and MUST NOT be offered
-`resume epic` or any way to carry it on, saying that it cannot be carried on.
+yet moved among the chats (Section 17.9.1 of [DAEMON-AGENTS]) MUST NOT be listed, the daemon
+answering no such epic, and MUST NOT be offered `resume epic` or any way to carry it on.
 
 **17.2.4** `graph` MUST open the epic's graph, read in the background: one box per agent with its
 turns and the handovers between neighbours, its sessions under it, and the tree of flows it called.
@@ -1332,6 +1336,14 @@ targets the epic was started with, else the defaults, without waiting for it.
 epic of kind `chat`.
 
 **17.2.9** `copy name`, `copy task` and `copy path` MUST copy that to the clipboard and say so.
+
+**17.2.10** An epic's menu MUST be of the epic as its daemon says it whole (`runs.get`), read again
+each time the menu opens. `graph` MUST read its sessions from `runs.trace` and the flows it called
+from `runs.get`; `export epic` MUST write the archive the daemon packs (`runs.bundle`), read through
+its handle (`files.read`, `files.close`) and holding nothing the interface adds, what it holds being
+said as the count of sessions the epic opened; `upload` MUST be `runs.backup`, a write; and an import
+MUST be `runs.import`, a write, naming the file by its `path` to this machine's daemon and sending it
+to another's through a write handle (`files.create`, `files.write`).
 
 ### 17.3. Another daemon's epics
 
@@ -1353,6 +1365,9 @@ agents, set up otherwise as that directory last ran the flow, and MUST follow it
 **17.3.4** Following an epic there MUST follow its host there and show it as an epic of Local
 is shown, with every command that steers it; `esc` MUST go back to the
 list, leaving the epic going there.
+
+**17.3.5** An epic of another daemon MUST be listed, exported and uploaded by the same methods as an
+epic of this machine (Section 17.1.8 and Section 17.2.10), over that daemon's session.
 
 ## 18. `/resume`
 
@@ -1495,6 +1510,13 @@ the one it has; **sign in again**, applied immediately; and **Remove**, held unt
 **19.6.4** The Accounts page MUST offer **Add an account** and **Add a custom CLI**, each applied
 immediately, held for no save.
 
+**19.6.5** The accounts the Accounts page lists and writes MUST be those of the daemon `/settings`
+manages, Local unless another is chosen, as its `accounts.*` methods answer and write them. Making
+an account by a way in that runs a command, **sign in again**, **edit settings** of an account whose
+way in runs a command or takes variables of its own, and **Add a custom CLI** need this machine:
+each MUST be done only while that daemon is Local, and while it is another the page MUST say so
+in place of doing it.
+
 ### 19.7. Account form
 
 **19.7.1** The account form MUST ask, in order, the harness, the way in, a name no account of that
@@ -1547,6 +1569,9 @@ spread -- choose the start node, and set each node's edges, by fault class or `*
 7.2 of [DAEMON-SETTINGS] refuses, saying why, MUST let the user rename a virtual nous, and MUST refuse
 removing one that another nous names, saying which.
 
+**19.8.5** The nous the Nous page lists and writes MUST be those of the daemon `/settings` manages,
+as its `nous.*` methods answer and write them.
+
 ### 19.9. Runtimes
 
 **19.9.1** The Runtimes page MUST list every runtime under its backend: ssh hosts, docker hosts,
@@ -1564,6 +1589,12 @@ background, saying what it has, what it is saved to hand out that it has not got
 cannot be reached; an import MUST ask nothing.
 
 **19.9.5** The interface MUST NOT read a key file a runtime names.
+
+**19.9.6** The runtimes the Runtimes page lists, writes, checks and imports MUST be those of the
+daemon `/settings` manages, as its `runtimes.*` methods answer, write and check them, and an import
+MUST offer the hosts of that daemon's machine's own ssh config. Another ssh config is a file on this
+machine: it MUST be read only while that daemon is Local, and while it is another the page MUST say
+so in place of reading it.
 
 ### 19.10. Backup
 
@@ -1727,6 +1758,10 @@ and a table of every slice name, sorted by any column, a slice picked found on t
 the epic goes, keeping what is on screen, and MUST stay responsive at fifty thousand spans.
 
 **21.5** `esc` MUST leave the search, then the range, then the pane, then Exomyth.
+
+**21.6** Exomyth MUST draw the timeline the daemon holding the epic lays out (`runs.timeline`), and
+the pane of a span MUST say that span as that daemon says it (`runs.span`, of the layout drawn),
+asked without delaying input and asked once for each span of a timeline.
 
 ## 22. Completion and history
 
@@ -2490,6 +2525,12 @@ for an import, saying the folder it was imported into.
 began, its flow or `chat`, its task, how it ended and the folder it ran in; `enter` MUST ask where
 the archive goes as Section 17.2.6 states for an export and write it there, saying where it landed
 and how big it is. Opened for one epic, it MUST ask where that epic goes, with no list first.
+
+**31.2.6** Each of the three pages MUST be a client of this machine's daemon ([RPC]): Download's
+targets MUST be those `settings.get` answers, what a target holds and whether each is here MUST be
+what `backups.epics` answers, and a download MUST be `backups.pull`, a write; Import MUST import as
+Section 17.2.10 states; and Export MUST list the epics `runs.list` answers and MUST write the archive
+as Section 17.2.10 states.
 
 ## 32. Settings: App and Daemon
 

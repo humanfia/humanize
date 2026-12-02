@@ -40,6 +40,7 @@ _READERS = {
     "settings": ["views/settings/usage.js"],
     "workspace settings": ["views/workspace.js", "views/settings/usage.js"],
     "delete chat": [],
+    "stop host": ["views/hoststop.js"],
 }
 
 _EXPRESSION = re.compile(r"\{([+#./;?&]?)([^}]*)\}")
