@@ -151,7 +151,11 @@ Copy an installed flow into your project instead of editing it in place, because
 
 ### In the terminal
 
-Run `/flow`, move to the flow under **Installed**, press <kbd>tab</kbd>, and choose **Copy here**. The app has no button for this. See [Find and install flows](/user/flows).
+Run `/flow`, move to the flow under **Installed**, press <kbd>tab</kbd>, and choose **Copy here**. See [Find and install flows](/user/flows).
+
+### In the app
+
+Open **New epic**, pick the folder under **Environment** and the flow next to **New epic**, then choose **Copy here** from the flow menu.
 
 ### From Python
 

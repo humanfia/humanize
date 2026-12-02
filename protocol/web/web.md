@@ -1457,6 +1457,15 @@ Section 3.8.2.1; and then a row for each environment role of the flow picked, na
 whose directory on this machine, while none is typed, MUST say the workspace picked, where such a
 role left blank works. The menu of `Folder` MUST open under its control.
 
+**3.8.25** The menu of the flow of Section 3.8.4 MUST hold, after the flows it lists, `Copy here`
+while the form is `New epic`, a flow is picked that is not one of the workspace's own flows and a
+workspace whose directory is there is picked, and MUST NOT hold it otherwise. `Copy here` MUST copy
+the flow picked into the workspace's own flows as Section 14.4.3 of [METHODS] specifies. A copy made
+MUST be picked, set up as the form was where all the form holds is valid, and the form MUST say over
+the box where it was written: `Copied to <path>; edit it there, and <name> now names the copy.`,
+`<name>` being the flow's name without its flowverse. A copy refused MUST be said over the box in
+the daemon's own sentence.
+
 ### 3.9. Flows
 
 **3.9.1** `Flows` MUST have an `Installed` tab and a `Flowverses` tab.

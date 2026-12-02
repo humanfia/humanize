@@ -8,8 +8,9 @@
 // `/flow` in the terminal interface sets one up. Starting saves it, and so does `Save setup` over
 // the box, which starts nothing; beside it, what the daemon says of the epic as it is set up
 // (`flows.check`), asked a moment after each change. Picking a run up again is the same box, on
-// that run. A new epic is of a flow: a new chat is a form of its own (views/newchat.js), which the
-// sidebar opens beside this one (Sections 3.8.6, 3.8.12.1, 3.8.14.1, 3.8.17 and 3.8.24 of
+// that run. The flow's menu copies one into the folder's own flows, to be edited there. A new
+// epic is of a flow: a new chat is a form of its own (views/newchat.js), which the sidebar opens
+// beside this one (Sections 3.8.6, 3.8.12.1, 3.8.14.1, 3.8.17, 3.8.24 and 3.8.25 of
 // protocol/web/web.md).
 
 import { call, given, hash } from '../api.js'
@@ -115,6 +116,8 @@ export function mount(root, { query }) {
   let setup = null
   /** What lets go of the pickers drawn last. */
   let leaving = []
+  /** What a copy made is set up with, by the copy's name, until it is drawn. */
+  let carried = null
   /** Which flow was chosen last: one read after another was chosen draws nothing. */
   let choosing = ''
 
@@ -125,13 +128,62 @@ export function mount(root, { query }) {
       if (!flows.length) return [choice({ label: t('Open Flows'), glyph: 'flows', href: flowsAt(), close })]
       const whose = {}
       for (const one of flows) (whose[one.whose] ||= []).push(one)
-      return Object.entries(whose).map(([from, list]) => [
-        section(from),
-        list.map((one) => choice({ label: one.name, about: one.about, chosen: picked && picked.name === one.name, act: () => choose(one.name, null), close })),
-      ])
+      const named = picked && picked.name
+      const copy = copyable() ? choice({ label: t('Copy here'), about: t('copies the flow into this workspace to edit it'), glyph: 'copy', act: () => copyHere(named), close }) : null
+      if (copy) copy.dataset.hmz = 'flow-copy'
+      return [
+        Object.entries(whose).map(([from, list]) => [
+          section(from),
+          list.map((one) => choice({ label: one.name, about: one.about, chosen: picked && picked.name === one.name, act: () => choose(one.name, null), close })),
+        ]),
+        copy,
+      ]
     },
     { label: t('Flows') },
   )
+
+  /**
+   * Whether the flow picked can be copied into the folder picked: a new epic, not one picked up
+   * again; the folder read and there; and the flow not already its own.
+   */
+  const copyable = () =>
+    Boolean(picked && !resume && !scratch && workspace && !gone && !options.hasAttribute('aria-busy') && !flows.some((one) => one.whose === 'local' && one.name === picked.name))
+
+  /**
+   * Copies the flow picked into the folder's own flows, where it is edited and from then on is
+   * what its name names: the copy is then picked, and where it was written said over the box.
+   */
+  async function copyHere(name) {
+    // What the menu was opened on, still picked and still to be copied.
+    if (!copyable() || picked.name !== name) return
+    const at = workspace
+    // The copy is set up as the form is, where it is whole, else as the flow last was.
+    let kept = null
+    try {
+      kept = setup && setup.read()
+    } catch {
+      kept = null
+    }
+    kept ||= { ...picked.remembered }
+    fill(box.said)
+    let answer
+    try {
+      answer = await call('flows.fork', given({ flow: name, workspace: at }))
+    } catch (error) {
+      if (at === workspace && choosing === name) fill(box.said, problem(error))
+      return
+    }
+    // Another folder or flow was picked meanwhile: that one stays.
+    if (at !== workspace || choosing !== name) return
+    // The copy is the folder's own, under the name the flow had in its flowverse.
+    const bare = name.replace(/^.*\//, '')
+    const copy = `@local/${bare}`
+    carried = { name: copy, kept }
+    await load(copy)
+    carried = null
+    if (at !== workspace || !picked || picked.name !== copy) return
+    fill(box.said, h('p', { class: 'note', role: 'status', 'data-hmz': 'flow-copied' }, t('Copied to {path}; edit it there, and {name} now names the copy.', { path: answer.at, name: bare })))
+  }
 
   /** Which workspace was read last: one read after another was picked draws nothing. */
   let loading = ''
@@ -203,7 +255,7 @@ export function mount(root, { query }) {
         fill(resumed)
         undrawn()
         fill(lacking, empty(t('No flow installed yet.'), t(' A new epic runs a flow. Install one from Flows, then start it here.'), h('a', { class: 'btn primary', href: flowsAt(), 'data-hmz': 'no-flow-open' }, t('Open Flows'))))
-      } else choose(wanted, ran, focus)
+      } else return choose(wanted, ran, focus)
     } catch (error) {
       if (mine !== loading) return
       reading(false)
@@ -321,7 +373,7 @@ export function mount(root, { query }) {
           profile_flow: ran.profile_flow,
           profile_environment: ran.profile_environment,
         }
-      : { ...flow.remembered }
+      : { ...(carried && carried.name === flow.name ? carried.kept : flow.remembered) }
     const agents = flow.agents.filter((one) => !one.auto)
     const envs = flow.envs.filter((one) => !one.auto)
     const pickers = {}
