@@ -11,6 +11,7 @@ from unittest import mock
 import pytest
 
 from hmz.cli import main, tree
+from hmz.sdk import Refused
 
 SAID: dict[str, Any] = {
     "workspace": "/home/me",
@@ -318,3 +319,179 @@ def test_forgetting_says_whether_there_was_anything(
 
     assert main(["settings", "forget", "-w", "~/project", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {**SAID, "forgot": False}
+
+
+@pytest.fixture
+def daemons(monkeypatch: pytest.MonkeyPatch) -> dict[str, mock.Mock]:
+    """A client for each of three daemons, by the name `--daemon` gives it."""
+    clients: dict[str, mock.Mock] = {}
+    for name in ("local", "lab", "gpu"):
+        client = mock.Mock()
+        client.settings.set.return_value = mock.Mock(said={**SAID, "details": True})
+        client.settings.get.return_value = mock.Mock(said=SAID)
+        client.wait.return_value = False
+        clients[name] = client
+    monkeypatch.setattr(tree, "reach", mock.Mock(side_effect=clients.__getitem__))
+    return clients
+
+
+def _reached() -> list[str]:
+    reach: mock.Mock = tree.reach  # pyright: ignore[reportAssignmentType]
+    return [one.args[0] for one in reach.call_args_list]
+
+
+def test_a_setting_is_written_to_every_daemon_named_in_turn(
+    daemons: dict[str, mock.Mock], capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = ["settings", "set", "details", "on", "--daemon", "lab", "--daemon", "local"]
+    assert main(line) == 0
+
+    assert capsys.readouterr().out == "lab: Saved.\nlocal: Saved.\n"
+    for name in ("lab", "local"):
+        daemons[name].settings.set.assert_called_once_with(details=True)
+    daemons["gpu"].settings.set.assert_not_called()
+    assert _reached() == ["lab", "local"]
+
+    assert main([*line, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "daemons": [
+            {"daemon": "lab", "ok": True, **SAID, "details": True},
+            {"daemon": "local", "ok": True, **SAID, "details": True},
+        ]
+    }
+
+
+def test_a_daemon_that_refuses_or_cannot_be_reached_stops_none_after_it(
+    daemons: dict[str, mock.Mock], capsys: pytest.CaptureFixture[str]
+) -> None:
+    daemons["lab"].settings.set.side_effect = Refused("no such agent", code=-32602)
+    line = [
+        "settings",
+        "set",
+        "chat",
+        "codex/sol",
+        "--daemon",
+        "lab",
+        "--daemon",
+        "gpu",
+    ]
+
+    assert main(line) == tree.REFUSED
+    said = capsys.readouterr()
+    assert said.out == "gpu: Saved.\n"
+    assert said.err == "hmz settings set chat: lab: no such agent\n"
+
+    daemons["gpu"].settings.set.side_effect = ConnectionError("no route")
+    assert main([*line, "--daemon", "local", "--json"]) == tree.UNREACHED
+    said = capsys.readouterr()
+    assert said.err == ""
+    assert json.loads(said.out)["daemons"] == [
+        {
+            "daemon": "lab",
+            "ok": False,
+            "error": {"code": -32602, "message": "no such agent"},
+        },
+        {
+            "daemon": "gpu",
+            "ok": False,
+            "error": {"code": 503, "message": "the daemon cannot be reached: no route"},
+        },
+        {"daemon": "local", "ok": True, **SAID, "details": True},
+    ]
+
+
+def test_standard_input_is_read_once_and_written_to_every_daemon(
+    daemons: dict[str, mock.Mock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    servers = [{"urls": "turn:t:1", "username": "u", "credential": "hush"}]
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(servers)))
+
+    line = ["settings", "set", "ice_servers", "-", "--daemon", "lab", "--daemon", "gpu"]
+    assert main(line) == 0
+
+    for name in ("lab", "gpu"):
+        daemons[name].settings.set.assert_called_once_with(ice_servers=servers)
+
+
+def test_a_line_that_cannot_be_read_is_said_of_each_daemon(
+    daemons: dict[str, mock.Mock], capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = ["settings", "set", "backup", "{", "--daemon", "lab", "--daemon", "gpu"]
+    assert main(line) == tree.UNREAD
+
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert said.err == (
+        "hmz settings set backup: lab: This is not valid JSON.\n"
+        "hmz settings set backup: gpu: This is not valid JSON.\n"
+    )
+    for client in daemons.values():
+        client.settings.set.assert_not_called()
+
+
+def test_forgetting_a_workspace_on_several_daemons(
+    daemons: dict[str, mock.Mock], capsys: pytest.CaptureFixture[str]
+) -> None:
+    daemons["lab"].settings.forget.return_value = mock.Mock(
+        said={**SAID, "forgot": True}, forgot=True
+    )
+    daemons["gpu"].settings.forget.return_value = mock.Mock(
+        said={**SAID, "forgot": False}, forgot=False
+    )
+
+    line = ["settings", "forget", "-w", "~/p", "--daemon", "lab", "--daemon", "gpu"]
+    assert main(line) == 0
+    assert capsys.readouterr().out == "lab: Forgotten.\ngpu: Nothing to forget.\n"
+
+
+def test_reading_takes_one_daemon_only(
+    daemons: dict[str, mock.Mock], capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = ["settings", "get", "--daemon", "lab", "--daemon", "gpu"]
+    assert main(line) == tree.UNREAD
+
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert said.err == (
+        "hmz settings get: this command takes `--daemon` once\n"
+        "Run `hmz settings get --help` for help.\n"
+    )
+    assert main([*line, "--json"]) == tree.UNREAD
+    assert json.loads(capsys.readouterr().out) == {
+        "error": {
+            "code": 400,
+            "message": "this command takes `--daemon` once",
+        }
+    }
+    for client in daemons.values():
+        client.settings.get.assert_not_called()
+
+
+def test_one_daemon_named_is_written_to_as_ever(
+    daemons: dict[str, mock.Mock], capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = ["settings", "set", "details", "on", "--daemon", "lab"]
+    assert main(line) == 0
+    assert capsys.readouterr().out == "Saved.\n"
+
+    assert main([*line, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {**SAID, "details": True}
+
+
+def test_the_help_of_a_write_says_it_takes_several_daemons() -> None:
+    path = ("settings", "set", "details")
+    said = tree.described(path, tree.named(path)[1])
+    daemon = next(one for one in said["arguments"] if one["flags"] == ["--daemon"])
+    assert daemon["repeatable"] is True
+    assert [one["field"] for one in said["json"]][-4:] == [
+        "daemons",
+        "daemons[].daemon",
+        "daemons[].ok",
+        "daemons[].error",
+    ]
+
+    path = ("settings", "get")
+    read = tree.described(path, tree.named(path)[1])
+    daemon = next(one for one in read["arguments"] if one["flags"] == ["--daemon"])
+    assert daemon["repeatable"] is False
+    assert "daemons" not in [one["field"] for one in read["json"]]
