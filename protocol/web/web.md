@@ -183,12 +183,28 @@ a new chat.
 **3.4.1.3** The `Flows` entry MUST show the number of installed flows that have a newer release, where at
 least one has.
 
-**3.4.1.4** On a screen as narrow as a phone's, the sidebar MUST be a drawer opened by a button, and
-every view MUST be usable without horizontal scrolling of the page.
+**3.4.1.4** On a viewport 860 CSS pixels wide or narrower, the sidebar MUST be a drawer opened by a
+button, and every view and dialog MUST be usable without horizontal scrolling of the page down to
+320 CSS pixels wide, with layout breakpoints at 860, 720 and 430 CSS pixels.
 
 **3.4.1.4.1** While that drawer is open the focus MUST be in it and the view under it MUST NOT be
 reached by keyboard; Escape MUST close it, and closed so, or by `Hide sidebar`, the focus MUST be
 the button's that opens it.
+
+**3.4.1.4.2** The page MUST declare `viewport-fit=cover` and MUST keep its bars, sidebar drawer,
+composer dock, side panels and dialogs clear of the display's safe-area insets
+(`env(safe-area-inset-*)`).
+
+**3.4.1.4.3** On a coarse-pointer device (`pointer: coarse`), interactive controls MUST present a
+touch target of at least 44 by 44 CSS pixels, taking precedence over compact pointer sizes in
+Sections 3.6.6.15, 3.8.21 and 3.8.23.
+
+**3.4.1.4.4** While the browser's `visualViewport` shrinks or offsets for an on-screen keyboard, the
+page MUST raise its composer dock, fixed panels and dialogs above the occluded area so that the
+active text field and its send button remain visible within the visual viewport.
+
+**3.4.1.4.5** On a viewport 430 CSS pixels wide or narrower, and on a landscape viewport 500 CSS
+pixels tall or shorter, dialogs MUST span the full viewport width without horizontal overflow.
 
 **3.4.1.5** The page title MUST name the machine of the daemon shown.
 
