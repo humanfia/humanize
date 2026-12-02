@@ -439,3 +439,35 @@
     max-width: 20ch;
   }
 }
+
+/* Over the box of a new epic, by Start: what the daemon says of the epic as it is set up, at the
+   left, and `Save setup` at the right; nothing at all where there is neither. */
+.new-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-12);
+  box-sizing: border-box;
+  width: min(100%, var(--column));
+  padding: 0 var(--space-12);
+}
+
+.new-check:not(:has(> .new-check-said:not(:empty), > button:not([hidden]))) {
+  display: none;
+}
+
+.new-check-said {
+  min-width: 0;
+  font: var(--text-sm) / 16px var(--sans);
+  color: var(--ink-3);
+}
+
+.new-check-said .error,
+.new-check-said .note {
+  margin: 0;
+}
+
+.new-check > button {
+  flex: none;
+  margin-left: auto;
+}

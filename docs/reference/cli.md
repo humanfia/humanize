@@ -4099,6 +4099,15 @@ The line `Saved.`.
 | `faults` | `list` | Every fault an edge of a graph can be for, and `*` for any other. |
 | `concrete` | `list` | Every concrete nous the installed harnesses and the accounts run, without an effort. |
 | `scanning` | `boolean` | Whether a scan of the harnesses is going on. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz nous rename
 
@@ -4580,6 +4589,15 @@ The one word `Saved`.
 | `runtimes[].name` | `string` | The name the runtime is written down under. |
 | `runtimes[].made` | `string` | How the runtime came to be written down: `typed`, or `imported` from the SSH config. |
 | `runtimes[].fields` | `object` | The runtime's other fields by name, as `--set` takes them. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz runtimes remove
 
@@ -4808,6 +4826,15 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz settings set reports
 
@@ -4851,6 +4878,15 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz settings set harness_sessions
 
@@ -4894,6 +4930,15 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz settings set chat
 
@@ -4939,6 +4984,15 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz settings set prefer
 
@@ -4982,6 +5036,15 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz settings set listen
 
@@ -5026,6 +5089,15 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz settings set ice_servers
 
@@ -5070,6 +5142,15 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz settings set backup
 
@@ -5114,6 +5195,15 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz settings set backup.target
 
@@ -5166,6 +5256,15 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz settings set backup.defaults
 
@@ -5210,6 +5309,15 @@ The line `Saved.`.
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ### hmz settings forget
 
@@ -5254,6 +5362,15 @@ hmz settings forget --workspace PATH
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ## hmz skills
 

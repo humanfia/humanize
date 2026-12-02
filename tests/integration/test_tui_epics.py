@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import shutil
@@ -194,7 +195,7 @@ async def test_epics_turn_to_this_machine_and_remember_it(workspace: Path) -> No
         await typed(pilot, "/epics")
         await on(pilot, Epics)
         await shows(pilot, "Every epic in this folder", "ctrl+t This machine")
-        assert listed(app) == [here.path.name]
+        await until(pilot, lambda: listed(app) == [here.path.name], "this folder's")
 
         await pilot.press("ctrl+t")
         await shows(pilot, "Every epic on this machine", "ctrl+t This folder")
@@ -275,10 +276,10 @@ async def test_a_chat_is_not_among_the_epics(workspace: Path) -> None:
         assert listed(app) == []
 
 
-async def test_what_an_earlier_hmz_kept_of_a_chat_is_an_epic_read_and_never_carried_on(
+async def test_what_an_earlier_hmz_kept_of_a_chat_is_never_listed_or_carried_on(
     workspace: Path,
 ) -> None:
-    old = kept_as_an_epic(workspace, "hello")
+    kept_as_an_epic(workspace, "hello")
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)
@@ -286,19 +287,11 @@ async def test_what_an_earlier_hmz_kept_of_a_chat_is_an_epic_read_and_never_carr
         await typed(pilot, "/resume")
         await shows(pilot, "No chat has been had here")
 
+        # Nor an epic: the daemon answers none it has not yet moved among the chats.
         await typed(pilot, "/epics")
         await on(pilot, Epics)
-        await until(pilot, lambda: listed(app) == [old.name], "the epic")
-        await shows(pilot, " · chat")
-
-        await pilot.press("enter")
-        await shows(pilot, "Graph", "Export", "cannot be carried on")
-        assert "continue" not in screen(app)
-        assert "Resume epic" not in screen(app)
-        assert "Exomyth" not in screen(app)
-        await opens(pilot, "graph")
-        await on(pilot, Graph)
-        assert "Exomyth" not in screen(app)
+        await shows(pilot, "No epic here yet.")
+        assert listed(app) == []
 
 
 async def test_the_epic_going_opens_in_exomyth_from_the_monitor(
@@ -384,6 +377,61 @@ async def test_an_epic_imported_from_epics_is_listed_with_the_cursor_on_it(
 
         await _imports(pilot, "c.txt")
         await shows(pilot, "c.txt is not a .hmzepic file")
+
+
+def _held() -> list[str]:
+    """The epics this machine's daemon holds, by name, as another client of it reads them."""
+    from hmz.daemon import where
+    from hmz.daemon.link import dialed
+
+    peer, _ = dialed(where.at(), kind="sdk")
+    try:
+        said = peer.call("runs.list", {}, timeout=30)
+    finally:
+        peer.close()
+    return [str(one["name"]) for one in said["runs"]]
+
+
+async def test_an_epic_goes_out_and_back_in_through_this_machines_daemon(
+    workspace: Path,
+) -> None:
+    with Epic(OWN, "here", workspace) as here:
+        pass
+    archive = Path.home() / "out.hmzepic"
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/epics")
+        await on(pilot, Epics)
+        await until(pilot, lambda: listed(app) == [here.path.name], "the epic")
+
+        # Packed by the daemon, and brought here a chunk at a time.
+        await pilot.press("enter")
+        await on(pilot, Does)
+        await opens(pilot, "export")
+        await on(pilot, Exporting)
+        await pilot.press(*"~/out.hmzepic", "enter", "enter")
+        await on(pilot, Epics)
+        await until(pilot, archive.exists, "the archive")
+        await shows(pilot, "0 sessions")
+
+        shutil.rmtree(here.path)
+        assert await asyncio.to_thread(_held) == []
+
+        # Sent back to the daemon, which reads it in, and the cursor on it.
+        await _imports(pilot, "out.hmzepic")
+        await until(pilot, lambda: listed(app) == [here.path.name], "the epic imported")
+        await shows(pilot, "imported into")
+        assert await asyncio.to_thread(_held) == [here.path.name]
+        assert here.path.is_dir()
+
+        # And laid out by the daemon for Exomyth.
+        await pilot.press("enter")
+        await on(pilot, Does)
+        await opens(pilot, "exomyth")
+        await on(pilot, Exomyth)
+        await pilot.press("escape")
+        await on(pilot, Does)
 
 
 async def test_an_export_lands_in_downloads_and_a_file_dropped_on_import_is_read(

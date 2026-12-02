@@ -36,6 +36,7 @@ const DIALOGS = {
   settings: () => import('./views/settings.js'),
   workspace: () => import('./views/workspace.js'),
   delete: () => import('./views/chatdelete.js'),
+  hosts: () => import('./views/hoststop.js'),
 }
 
 const page = document.getElementById('page')

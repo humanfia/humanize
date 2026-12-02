@@ -87,6 +87,8 @@ Run `/settings runtimes` (or `/settings environments`) to list saved runtimes gr
 - Select **Add runtime…** to pick a backend and fill out its form. Humanize checks the runtime as soon as you save it.
 - Select **Read SSH config** to import hosts from your SSH config or another config file.
 
+The page lists, saves, checks and imports the runtimes of the daemon that `/settings` manages, which is this machine's unless you choose another. **Read SSH config** offers the hosts of that daemon's machine; another config file is read only for this machine's daemon.
+
 ![The terminal's Runtimes page lists two ssh hosts and a docker daemon; enter on gpu-box offers Edit, Check and Remove](/shots/user-runtimes-tui.svg)
 
 On the form of a Docker host, a Docker swarm, or an Apple container runtime, press <kbd>tab</kbd> and choose **Detect** to ask the daemon, or this Mac, what it has. Humanize fills in `CPUs` and `Memory`, plus `GPUs` on a Docker host, and you can type over them before **Done**.
