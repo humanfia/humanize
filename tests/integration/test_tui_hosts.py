@@ -172,11 +172,19 @@ async def test_a_face_is_listed_on_details_and_opened_in_the_browser(
         await until(pilot, lambda: bool(opened), "the browser")
 
     (url,) = opened
+    assert _read_and_removed(url) == "<p>pick one</p>"
+
+
+def _read_and_removed(url: str) -> str:
+    """What the face at a `file:` URL holds, after checking where it lies and removing it.
+
+    It lies in a directory of this process's own under the temporary directory, which goes.
+    """
     written = Path(url2pathname(urlsplit(url).path))
     try:
         assert written.parent.name.startswith("hmz-faces-")
         assert written.parent.parent.resolve() == Path(tempfile.gettempdir()).resolve()
-        assert written.read_text(encoding="utf-8") == "<p>pick one</p>"
+        return written.read_text(encoding="utf-8")
     finally:
         shutil.rmtree(written.parent, ignore_errors=True)
 
