@@ -117,7 +117,7 @@ The graph form shows `Start`, one row per node, and `Add node`. Each node has `N
 
 ![From a nous to its form, its graph and a balance node, in the terminal](/shots/user-nous-terminal-graph.svg)
 
-Select **Save** on the Nous page to apply your changes.
+Select **Save** on the Nous page to apply your changes. The page lists and saves the nous of the daemon that `/settings` manages, which is this machine's unless you choose another.
 
 ## From the command line
 

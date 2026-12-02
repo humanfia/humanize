@@ -72,6 +72,7 @@ from .pick import (
     _NOUS,
     _OPENS,
     _YES,
+    LOCAL_DAEMON,
     Action,
     Adjusted,
     Agent,
@@ -385,6 +386,7 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         self._system_was = self._system
         self._unavailable = unavailable
         self._workspace = str(Path.cwd())
+        self._target = LOCAL_DAEMON
         self._flow = settings.flow
         self._roles = len(settings.agents(settings.flow))
         self._flows = len(settings.flows())

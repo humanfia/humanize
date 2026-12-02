@@ -23,6 +23,8 @@ export default {
   'Profile environment': '分析环境性能',
   'Install a flow first, from Flows.': '请先在“流程”页安装一个流程。',
   'Pick a flow first.': '请先选择一个流程。',
+  'Save setup': '保存配置',
+  'Setup saved.': '配置已保存。',
   'dollars': '美元',
   'Most it may cost, in dollars': '费用上限（美元）',
   'minutes': '分钟',

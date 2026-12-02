@@ -2265,6 +2265,11 @@
    "wants": "the name a host of an ssh config is added as a daemon under: as {name}",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
    "text": "as {name}"
+  },
+  {
+   "wants": "a step of a settings page -- {what}, a button or way in such as Sign in again -- needs this machine's terminal or a file on it, and the page manages another machine's daemon, so it is not done: {what} runs on this machine, so it is done on Local only",
+   "where": "line a list says under itself while or after something is done, lower-case start, no full stop",
+   "text": "{what} runs on this machine, so it is done on Local only"
   }
  ],
  "model": "gcp/google/gemini-4-argon"
