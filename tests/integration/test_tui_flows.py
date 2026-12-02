@@ -267,6 +267,6 @@ async def test_copy_here_copies_a_flow_into_the_workspace_through_the_daemon(
         await into_flows(pilot)
         await onto(pilot, "goal")
         await pilot.click("#act-copy")
-        await shows(pilot, "Copied to", "goal now names the copy")
-        assert "goal" in rows(app)
+        # Listed again from the daemon, the copy among the workspace's own.
+        await until(pilot, lambda: "@local/goal" in rows(app), "the copy to be listed")
     assert (workspace / ".hmz" / "flows" / "goal").is_dir()
