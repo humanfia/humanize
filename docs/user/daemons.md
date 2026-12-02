@@ -156,6 +156,12 @@ hmz devices list --daemon devbox
 
 Add `--daemon NAME` to `hmz devices`, `hmz runtimes` or `hmz easytier` to ask that machine's daemon instead of the local one. The command connects over the machine's routes. It does not install `hmz` on a machine that has none: if `hmz` is missing on an SSH machine, connect to it once from the app or the terminal interface first. See the [CLI reference](/reference/cli#hmz-daemons).
 
+The commands that write settings take `--daemon` more than once, which is **Batch apply** from the command line: `hmz settings set …`, `hmz settings forget`, `hmz nous set` and `hmz runtimes set` write the same thing to each machine named, in order, and keep going past one that refuses or cannot be reached. Each machine gets a line saying `Saved.` or why it failed; with `--json`, one `daemons` list holds an entry per machine. The command exits with 3 if any machine could not be reached, else 2 if the line could not be read, else 1 if any refused.
+
+```sh
+hmz settings set details on --daemon local --daemon devbox
+```
+
 ## How routes connect
 
 A route specifies one path to a daemon, such as `stdio:ssh://devbox` or `tcp://devbox:41817`. See the [daemon reference](/reference/daemon) for the full route grammar.

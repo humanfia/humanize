@@ -396,6 +396,7 @@ COMMANDS = (
                 methods=("runtimes.list", "runtimes.set"),
                 see=("runtimes show", "runtimes check", "runtimes remove"),
                 run=_set,
+                several=True,
             ),
             Command(
                 "remove",

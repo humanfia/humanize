@@ -26,7 +26,7 @@ hmz settings forget -w <path>
 ```
 
 **2.1** Every form above also takes `--json`, `--daemon <name>`, `--no-color`, `-h` and `--help`
-(Section 4).
+(Section 4); the forms of `set` and `forget` take `--daemon <name>` more than once.
 
 ## 3. DESCRIPTION
 
@@ -41,6 +41,10 @@ command for each setting it writes.
 **3.1.3** A command of this page that finds, after its line was parsed, that the line cannot be read
 MUST end as the usage error that Section 3.9.9 of [HMZ] states, and MUST NOT have written anything
 to the daemon.
+
+**3.1.4** Every command of `hmz settings set`, and `hmz settings forget`, MUST be a command that
+writes to more than one daemon (Section 3.9.14 of [HMZ]), `backup.target` and `backup.defaults`
+reading each daemon's own `backup` setting (3.3.7). `hmz settings get` MUST take `--daemon` once.
 
 ### 3.2. `hmz settings get`
 
@@ -152,7 +156,7 @@ workspace, and `workspace` MUST then be the home folder.
 
 #### 4.4.2. `--daemon` `<name>`
 
-**4.4.2.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.4.2.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.4.3. `--no-color`
 
@@ -170,7 +174,7 @@ workspace, and `workspace` MUST then be the home folder.
 
 #### 4.5.2. `--daemon` `<name>`
 
-**4.5.2.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.5.2.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.5.3. `--no-color`
 
@@ -188,7 +192,7 @@ workspace, and `workspace` MUST then be the home folder.
 
 #### 4.6.2. `--daemon` `<name>`
 
-**4.6.2.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.6.2.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.6.3. `--no-color`
 
@@ -210,7 +214,7 @@ workspace, and `workspace` MUST then be the home folder.
 
 #### 4.7.3. `--daemon` `<name>`
 
-**4.7.3.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.7.3.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.7.4. `--no-color`
 
@@ -228,7 +232,7 @@ workspace, and `workspace` MUST then be the home folder.
 
 #### 4.8.2. `--daemon` `<name>`
 
-**4.8.2.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.8.2.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.8.3. `--no-color`
 
@@ -246,7 +250,7 @@ workspace, and `workspace` MUST then be the home folder.
 
 #### 4.9.2. `--daemon` `<name>`
 
-**4.9.2.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.9.2.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.9.3. `--no-color`
 
@@ -264,7 +268,7 @@ workspace, and `workspace` MUST then be the home folder.
 
 #### 4.10.2. `--daemon` `<name>`
 
-**4.10.2.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.10.2.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.10.3. `--no-color`
 
@@ -282,7 +286,7 @@ workspace, and `workspace` MUST then be the home folder.
 
 #### 4.11.2. `--daemon` `<name>`
 
-**4.11.2.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.11.2.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.11.3. `--no-color`
 
@@ -333,7 +337,7 @@ line left unread.
 
 #### 4.12.9. `--daemon` `<name>`
 
-**4.12.9.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.12.9.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.12.10. `--no-color`
 
@@ -351,7 +355,7 @@ line left unread.
 
 #### 4.13.2. `--daemon` `<name>`
 
-**4.13.2.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.13.2.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.13.3. `--no-color`
 
@@ -374,7 +378,7 @@ sent as Section 3.9.12 of [HMZ] states of `-w`.
 
 #### 4.14.3. `--daemon` `<name>`
 
-**4.14.3.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.14.3.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.14.4. `--no-color`
 
@@ -395,7 +399,8 @@ sent as Section 3.9.12 of [HMZ] states of `-w`.
 | 130 | The command was interrupted. |
 
 **5.1** Every command of `hmz settings` MUST exit as Section 3.9.8 of [HMZ] states of every declared
-command, with no status but those of the table.
+command, with no status but those of the table; one that writes to more than one daemon (3.1.4), given
+`--daemon` more than once, MUST exit as Section 3.9.14 of [HMZ] states.
 
 ## 6. ENVIRONMENT
 

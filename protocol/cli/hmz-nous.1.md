@@ -19,7 +19,7 @@ hmz nous clear <name>
 ```
 
 **2.1** Every form above also takes `--json`, `--daemon <name>`, `--no-color`, `-h` and `--help`
-(Section 4).
+(Section 4); `hmz nous set` takes `--daemon <name>` more than once.
 
 ## 3. DESCRIPTION
 
@@ -50,6 +50,9 @@ written of it, so that what the line does not say stays as it was written.
 with `{`, `[` or `"`, that value read as JSON; otherwise the nous given, one alone as that nous and
 two or more, in the order given or separated by commas, as a list of nous. A value that is to be
 read as JSON and is not JSON MUST be a usage error (3.1.2).
+
+**3.3.3** `hmz nous set` MUST be a command that writes to more than one daemon (Section 3.9.14 of
+[HMZ]), what stays as it was written (3.3.1) being what each daemon has written of the nous.
 
 ### 3.4. `hmz nous rename` and `hmz nous clear`
 
@@ -142,7 +145,7 @@ more than once.
 
 #### 4.4.8. `--daemon` `<name>`
 
-**4.4.8.1** As Section 3.9.5 of [HMZ] states of every declared command.
+**4.4.8.1** As Section 3.9.14 of [HMZ] states of a command that writes to more than one daemon.
 
 #### 4.4.9. `--no-color`
 
@@ -199,7 +202,8 @@ more than once.
 | 130 | The command was interrupted. |
 
 **5.1** Every command of `hmz nous` MUST exit as Section 3.9.8 of [HMZ] states of every declared
-command, with no status but those of the table.
+command, with no status but those of the table; `hmz nous set` given `--daemon` more than once MUST
+exit as Section 3.9.14 of [HMZ] states.
 
 ## 6. ENVIRONMENT
 

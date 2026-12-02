@@ -12,6 +12,10 @@ other than this machine's, and `--no-color`. It answers with the same exit statu
 1 refused by the daemon, 2 a line that cannot be read, 3 a daemon that cannot be reached,
 130 interrupted.
 
+A command that is `several` writes the same to every daemon `--daemon` names, where it names
+more than one: each in turn, each answering for itself, the command ending with the highest
+status any of them ended with. Named once or not at all, it is as any other command.
+
 What more than one command does the same way is here too, so that it is done one way: a line
 that parsed and still cannot be read (:class:`Unread`), the workspace a line names
 (:data:`WORKSPACE`, :func:`workspace`), and asking before something is removed (:data:`YES`,
@@ -24,12 +28,13 @@ to this user's own files, so it takes no `--daemon`, and it is refused here or n
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, NoReturn
+from typing import TYPE_CHECKING, Any, Final, NoReturn, TextIO, cast
 
 from hmz.words import t
 
@@ -190,6 +195,8 @@ class Command:
     commands: tuple[Command, ...] = ()
     local: bool = False
     """Whether it asks no daemon: it then takes no `--daemon` and never ends unreached."""
+    several: bool = False
+    """Whether it writes the same to every daemon `--daemon` names, given more than once."""
 
     def texts(self) -> Iterable[str]:
         """Every text this command and the ones under it say."""
@@ -210,6 +217,9 @@ class Command:
             yield LOCALLY.says
         elif YES in self.args:
             yield _ASKED.says
+        if self.several:
+            yield _DAEMONS.says
+            yield from (one.says for one in (*_SEVERAL, *_SEVERALLY))
         for under in self.commands:
             yield from under.texts()
 
@@ -254,12 +264,58 @@ _ASKED: Final = Exit(
 #: What a command that asks no daemon ends with where it will not do what was asked.
 LOCALLY: Final = Exit(REFUSED, "the request was refused and the reason was printed")
 
+#: What a command that writes to several daemons takes in place of `--daemon` once.
+_DAEMONS: Final = Arg(
+    ("--daemon",),
+    "write to the daemon named in the daemon list, or this machine's daemon; "
+    "given more than once, to each in turn, ending with the highest status any ended with",
+    metavar="NAME",
+    many=True,
+)
+
+#: The fields of its `--json` document where `--daemon` is given more than once.
+_SEVERAL: Final = (
+    Field(
+        "daemons",
+        "list",
+        "with `--daemon` given more than once, one entry per daemon in the order named, "
+        "in place of the fields above",
+    ),
+    Field("daemons[].daemon", "string", "the daemon, as `--daemon` named it"),
+    Field(
+        "daemons[].ok",
+        "boolean",
+        "whether it did what was asked; where it did, the fields above follow",
+    ),
+    Field(
+        "daemons[].error",
+        "object",
+        "where it did not, why: its `code` and `message`, as a refusal says them",
+    ),
+)
+
+#: What it ends with, said of one daemon among several.
+_SEVERALLY: Final = (
+    Exit(REFUSED, "a daemon refused the request and its reason was printed"),
+    Exit(UNREACHED, "a daemon could not be reached"),
+)
+
+#: What a command that is not `several` says of `--daemon` given more than once.
+_ONCE: Final = "this command takes `--daemon` once"
+
 
 def _common(command: Command) -> tuple[Arg, ...]:
     """What a command takes after its own: every common option a daemon is not asked by."""
-    if not command.local:
-        return COMMON
-    return tuple(arg for arg in COMMON if arg.name != "daemon")
+    if command.local:
+        return tuple(arg for arg in COMMON if arg.name != "daemon")
+    if command.several:
+        return tuple(_DAEMONS if arg.name == "daemon" else arg for arg in COMMON)
+    return COMMON
+
+
+def _fields(command: Command) -> tuple[Field, ...]:
+    """The fields of a command's `--json` document: its own, and those of several daemons."""
+    return (*command.output, *_SEVERAL) if command.several else command.output
 
 
 def _statuses(command: Command) -> list[Exit]:
@@ -274,6 +330,8 @@ def _statuses(command: Command) -> list[Exit]:
         common[REFUSED] = LOCALLY
     elif YES in command.args:
         common[REFUSED] = _ASKED
+    if command.several:
+        common |= {one.code: one for one in _SEVERALLY}
     own = {one.code: one for one in command.exits}
     return sorted((common | own).values(), key=lambda one: one.code)
 
@@ -294,6 +352,10 @@ class Call:
     json: bool = False
     daemon: str = ""
     _client: Client | None = field(default=None, repr=False)
+    _kept: list[tuple[Mapping[str, Any], list[str]]] | None = field(
+        default=None, repr=False
+    )
+    """What it answered, kept rather than printed: one daemon's answer among several."""
 
     def __getattr__(self, name: str) -> Any:
         """What the line gave for one of the command's own arguments."""
@@ -317,7 +379,9 @@ class Call:
           document: What `--json` prints, whose fields the command's `output` names.
           lines: What is printed otherwise, a line apiece.
         """
-        if self.json:
+        if self._kept is not None:
+            self._kept.append((document, list(lines)))
+        elif self.json:
             print(json.dumps(document, ensure_ascii=False))
         else:
             for line in lines:
@@ -642,17 +706,18 @@ def helps(
         examples.extend([f"  {example.line}", *page.wrapped(t(example.says), 6)])
     page.section(t("Examples"), examples)
     output = page.wrapped(t(command.prints), 2) if command.prints else []
-    if command.output:
+    fields = _fields(command)
+    if fields:
         output.extend(
             page.wrapped(t("With `--json`, prints one object with these fields:"), 2)
         )
-        names = max(len(one.name) for one in command.output)
-        kinds = max(len(one.kind) for one in command.output)
+        names = max(len(one.name) for one in fields)
+        kinds = max(len(one.kind) for one in fields)
         output.extend(
             page.listed(
                 [
                     (f"{one.name.ljust(names)}  {one.kind.ljust(kinds)}", t(one.says))
-                    for one in command.output
+                    for one in fields
                 ],
                 4,
             )
@@ -702,7 +767,7 @@ def described(path: Sequence[str], command: Command) -> dict[str, Any]:
     said["prints"] = t(command.prints) if command.prints else ""
     said["json"] = [
         {"field": one.name, "type": one.kind, "description": t(one.says)}
-        for one in command.output
+        for one in _fields(command)
     ]
     said["exit_status"] = {str(one.code): t(one.says) for one in _statuses(command)}
     said["see_also"] = [f"hmz {one}" for one in command.see]
@@ -769,7 +834,8 @@ def _parser(path: tuple[str, ...], command: Command, *, plain: bool = False) -> 
         reads.add_argument("_rest", nargs="*")
         return reads
     for arg in taken(command):
-        _adds(reads, arg)
+        # `--daemon` given twice to a command that takes it once is refused once it is read.
+        _adds(reads, replace(arg, many=True) if arg.name == "daemon" else arg)
     return reads
 
 
@@ -841,8 +907,6 @@ def runs(argv: Sequence[str]) -> int:
 
 def _runs(argv: Sequence[str]) -> int:
     """Runs a declared command, and says why where it was not done."""
-    from hmz.sdk import Refused
-
     path, command, rest = named(argv)
     plain = "--no-color" in rest
     reads = _parser(path, command, plain=plain)
@@ -856,31 +920,141 @@ def _runs(argv: Sequence[str]) -> int:
         reads.parse_args(rest)
         reads.error(t("needs a command name"))
     given = reads.parse_args(rest)
-    daemon = getattr(given, "daemon", None) or ""
-    call = Call(path, given, json=given.json, daemon=daemon)
     if command.run is None:
         raise RuntimeError(f"{' '.join(path)} does nothing")
+    daemons: list[str] = getattr(given, "daemon", None) or []
+    if command.several and len(daemons) > 1:
+        return _several(path, command, given, daemons)
+    call = Call(path, given, json=given.json, daemon=daemons[-1] if daemons else "")
+    if len(daemons) > 1:
+        status, why = UNREAD, (_BAD, t(_ONCE))
+    else:
+        status, why = _attempt(call, command)
+    if why is not None:
+        code, message = why
+        if status == UNREAD and not call.json:
+            helped = t("Run `{line}` for help.", line=f"{reads.prog} --help")
+            message = f"{message}\n{helped}"
+        _failed(call, path, code, message)
+    return status
+
+
+def _attempt(call: Call, command: Command) -> tuple[int, tuple[int, str] | None]:
+    """Runs a declared command for one daemon.
+
+    Returns:
+      Its exit status, and where it was not done the code and the message said of why.
+    """
+    from hmz.sdk import Refused
+
+    run = command.run
+    if run is None:
+        raise RuntimeError(f"{' '.join(call.path)} does nothing")
     try:
-        return command.run(call) or DONE
+        return run(call) or DONE, None
     except Unread as why:
-        helped = t("Run `{line}` for help.", line=f"{reads.prog} --help")
-        _failed(call, path, _BAD, str(why) if call.json else f"{why}\n{helped}")
-        return UNREAD
+        return UNREAD, (_BAD, str(why))
     except Refused as why:
         code: int = getattr(why, "code", 0) or 0
         if code != _WENT or not call.went():
-            _failed(call, path, code, str(why))
-            return REFUSED
+            return REFUSED, (code, str(why))
         # A session that ended under a call is a daemon not reached, whatever was asked.
-        _failed(call, path, _WENT, _unreached(ConnectionError(str(why))))
+        return UNREACHED, (_WENT, _unreached(ConnectionError(str(why))))
     except TimeoutError as why:
-        _failed(call, path, 504, str(why))
+        return UNREACHED, (504, str(why))
     except OSError as why:
         if command.local:
             # A file of this machine's that would not be read or written: nobody was asked.
-            _failed(call, path, 0, str(why))
-            return REFUSED
-        _failed(call, path, _WENT, _unreached(why))
+            return REFUSED, (0, str(why))
+        return UNREACHED, (_WENT, _unreached(why))
     finally:
         call.close()
-    return UNREACHED
+
+
+class _Once(io.TextIOBase):
+    """Standard input as one daemon among several reads it: read once, and given again whole.
+
+    The first that reads anything reads all of it, into `text`; each after is given what was
+    read from its start. A terminal is not read ahead of what is asked of it, and is read as
+    it is.
+    """
+
+    def __init__(self, held: TextIO, text: list[str]) -> None:
+        super().__init__()
+        self._held = held
+        self._text = text
+        self._at: TextIO | None = None
+
+    def _here(self) -> TextIO:
+        if self._held.isatty():
+            return self._held
+        if self._at is None:
+            if not self._text:
+                self._text.append(self._held.read())
+            self._at = io.StringIO(self._text[0])
+        return self._at
+
+    def readable(self) -> bool:
+        return True
+
+    def read(self, size: int | None = -1, /) -> str:
+        return self._here().read(-1 if size is None else size)
+
+    def readline(self, size: int | None = -1, /) -> str:
+        return self._here().readline(-1 if size is None else size)
+
+    def isatty(self) -> bool:
+        return self._held.isatty()
+
+
+def _several(
+    path: tuple[str, ...],
+    command: Command,
+    given: argparse.Namespace,
+    daemons: list[str],
+) -> int:
+    """Runs a command that writes for each daemon named, and says what each answered.
+
+    Each is asked in turn, the same as one would be, whatever the ones before answered.
+
+    Returns:
+      The highest status any of them ended with.
+    """
+    worst = DONE
+    entries: list[dict[str, Any]] = []
+    prog = " ".join(["hmz", *path])
+    held = sys.stdin
+    text: list[str] = []
+    try:
+        for name in daemons:
+            sys.stdin = cast("TextIO", _Once(held, text))
+            kept: list[tuple[Mapping[str, Any], list[str]]] = []
+            call = Call(path, given, json=given.json, daemon=name, _kept=kept)
+            status, why = _attempt(call, command)
+            worst = max(worst, status)
+            if why is None:
+                said: dict[str, Any] = {}
+                for document, _ in kept:
+                    said.update(document)
+                said.pop("daemon", None)
+                said.pop("ok", None)
+                entries.append({"daemon": name, "ok": True, **said})
+                if not given.json:
+                    lines = [line for _, each in kept for line in each]
+                    print(f"{name}: {' '.join(lines)}".rstrip())
+            else:
+                code, message = why
+                entries.append(
+                    {
+                        "daemon": name,
+                        "ok": False,
+                        "error": {"code": code, "message": message},
+                    }
+                )
+                if not given.json:
+                    print(f"{prog}: {name}: {message}", file=sys.stderr)
+    finally:
+        sys.stdin = held
+    if given.json:
+        print(json.dumps({"daemons": entries}, ensure_ascii=False))
+    return worst

@@ -533,4 +533,13 @@ export default {
  'Say the secret again to rename an EasyTier daemon.': '重命名 EasyTier 守护进程需要重新填写密钥。',
   'Not reached. Connect to it to see the devices paired with it.': '未连接。连接后可查看与它配对的设备。',
   'No device paired yet.': '尚无配对的设备。',
+  // views/workspace/setup.js, hosts.js: the hosts of a folder, as each says of itself.
+  'Reading the host…': '正在读取主机…',
+  'slot': '槽位',
+  'process id': '进程 ID',
+  'started': '启动时间',
+  'clients': '客户端',
+  'holds': '承载',
+  'an epic': '史诗',
+  'a chat': '聊天',
 }
