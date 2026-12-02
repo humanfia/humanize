@@ -106,6 +106,7 @@ MUST open none of its own on the daemon's behalf but those the table names:
 | L18 | `kimi web` | loopback | any free port, or the port configured | TCP, HTTP/1.1, WebSocket | Kimi Code's bearer token | holders of the token | — | while a `kimi` agent runs | 3.9.7 |
 | L21 | `coganchor broker` | `0.0.0.0` | `HUMANIZE_RENDEZVOUS_PORT`, else any free port | TCP | none | any TCP client | — | while a harness runtime is used | 3.10.2 |
 | L22 | `ssh` | Unix domain | `<dir>/humanize-ssh-<uid>/<hash>` | stream | none | the user (file mode) | directory `0700` | on; `HUMANIZE_SSH_REUSE=off` | 3.11 |
+| L23 | `coganchor host` | Unix domain | `<mdir>/hosts/<key>.sock` | stream | none | the user (file mode and peer's user id) | socket `0600`, directory `0700` | while a host's worker runs | 3.12 |
 
 ### 3.3. The daemon's socket
 
@@ -201,7 +202,9 @@ environment alone (Section 11.2 of [DAEMON-PROCESSES]).
 **3.9.2** The daemon MUST hold `<mdir>/ai-<hex>.sock`, mode `0600`, exactly while the agent of one
 Ai-chan conversation runs, from before it starts that agent's programs, and MUST name it to those
 programs alone in `HUMANIZE_AICHAN_LINK` (Section 4.3.1 of [DAEMON-ENVIRONMENT]); it MUST remove it
-when that agent stops and when the daemon exits (Section 7.6.9 of [DAEMON-FILES]). A connection over
+when that agent stops and when the daemon exits (Section 7.6.9 of [DAEMON-FILES]), and a daemon that
+takes on the host of a conversation whose agent runs (Section 3.3.15 of [DAEMON]) MUST hold it again
+before it serves its first call. A connection over
 it is a carrier of [RPC] whose session says it is of kind `ai-chan`, and the daemon MUST let it
 reach and change only what that conversation's scope and preset allow ([DAEMON-AGENTS]).
 
@@ -231,6 +234,12 @@ else under `<tmp>`, else under `/tmp` where the path would exceed 103 bytes.
 
 **3.11.2** Where that directory is not a directory owned by the user with no permission for group
 or others, `ssh` MUST be run without sharing.
+
+### 3.12. Hosts
+
+**3.12.1** The `coganchor host` of each host (Section 6.4 of [DAEMON-PROCESSES]) MUST listen on
+`<mdir>/hosts/<key>.sock` while its worker runs, and every daemon that holds the host MUST reach it
+through that socket alone, by a connection of its own.
 
 ## 4. Outbound Connections
 

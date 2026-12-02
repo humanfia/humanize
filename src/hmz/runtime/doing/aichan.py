@@ -56,6 +56,9 @@ LINK = "HUMANIZE_AICHAN_LINK"
 #: anything a turn could hold, and what is cut says so.
 MOST = 200_000
 
+#: What a call is refused with whose session ended under it.
+_WENT = 503
+
 #: How long the daemon is given to take her session.
 _PATIENCE = 10.0
 
@@ -133,8 +136,19 @@ class Link:
             for key, value in (params or {}).items()
             if whole or value is not None
         }
+        from hmz.runtime.runner import Refused
+
         client = await asyncio.to_thread(self._held)
-        return await asyncio.to_thread(client.call, method, given)
+        try:
+            return await asyncio.to_thread(client.call, method, given)
+        except Refused as why:
+            if why.code != _WENT:
+                raise
+            # The daemon she spoke to went, and her host outlived it: the next one listens
+            # on the same scoped link once it has taken her host on.
+            self.close()
+            client = await asyncio.to_thread(self._held)
+            return await asyncio.to_thread(client.call, method, given)
 
     def where(self, workspace: str | None) -> str | None:
         """The workspace a call names: the one given, else her scope's, else none."""

@@ -27,6 +27,7 @@ lists. It is normative. It is cited by the tag [COGANCHOR-RUNTIME].
   - [5.5. The binary on a target](#55-the-binary-on-a-target)
   - [5.6. Mirrors and files written on a target](#56-mirrors-and-files-written-on-a-target)
   - [5.7. Directories a fence makes](#57-directories-a-fence-makes)
+  - [5.8. A host's files](#58-a-hosts-files)
 - [6. Listening Sockets](#6-listening-sockets)
 - [7. Outbound Connections](#7-outbound-connections)
 - [8. Programs coganchor Starts](#8-programs-coganchor-starts)
@@ -91,7 +92,7 @@ names states:
 | --- | --- | --- | --- | --- | --- |
 | `HUMANIZE_TARGET`, `HUMANIZE_HARNESS`, `HUMANIZE_RENDEZVOUS`, `HUMANIZE_SHADOW` | `cog` | as the option | the option's default | the default of `--target`, `--harness`, `--broker`, `--shadow` | 3.2.2 |
 | `HUMANIZE_TOKEN` | `cog`, `anchor` | a secret | no token | the default of `--token` | 3.2.3 |
-| `HUMANIZE_LOG` | `cog`, `anchor`, `broker` | `debug`, `info`, `warning`, `error` | the mode's default | the log level | 3.2.4 |
+| `HUMANIZE_LOG` | `cog`, `anchor`, `broker`, `host` | `debug`, `info`, `warning`, `error` | the mode's default | the log level | 3.2.4 |
 | `HUMANIZE_SHADOWS` | `cog` | a path | `<state>/shadows` | where mirror records are kept | 3.2.5 |
 | `HUMANIZE_SSH_REUSE` | `cog` | `off`, `0`, `no`, `false`, or the empty string | sharing on | turns off ssh connection sharing | 3.2.6 |
 | `COGANCHOR_BINARIES` | `cog` | a directory | none | where builds for other machines are found | 3.2.7 |
@@ -160,6 +161,8 @@ starts it, but for the variables of the following table:
 | `HUMANIZE_TOKEN` | an anchor a cog starts on its own machine | the token | 4.2 |
 | the variable `--home`'s `variable` names | the agent a cog runs with a virtual home | the virtual home | Section 3.3.6 of [COGANCHOR] |
 | `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH` removed | `docker` for an endpoint other than `local` | — | Section 8.1 |
+| `COGANCHOR_HOST_FD` | a host's worker | `3` | Section 3.9.5 of [COGANCHOR] |
+| `COGANCHOR_SETTLE` | a host's settle run | the worker's status | Section 3.9.9 of [COGANCHOR] |
 
 **4.2** A cog MUST hand a token to an anchor it starts on its own machine in `HUMANIZE_TOKEN` and
 on no command line; to an anchor reached over `ssh`, `docker exec`, `container exec` or `srun` it
@@ -305,6 +308,17 @@ any time.
 **5.7.1** `coganchor` MUST make each missing directory of Section 5.7 with mode `0700` as Section
 6.2.5 of [COGANCHOR] states, and MUST NOT remove it.
 
+### 5.8. A host's files
+
+| Path | Created by | Mode | Format | Written when | Removed when |
+| --- | --- | --- | --- | --- | --- |
+| `--socket` | `coganchor host` | `0600` | Unix-domain socket | the host starts | the worker ends |
+| `--record` | `coganchor host` | `0600` | JSON, Section 3.9.10 of [COGANCHOR] | the worker starts and each change of state, by atomic replacement | never by `coganchor` |
+| `<record>.lock` | `coganchor host` | `0600` | empty; a lock | never written | never by `coganchor` |
+
+**5.8.1** `coganchor host` MUST write the files of Section 5.8 as Section 3.9 of [COGANCHOR] states,
+and MUST NOT make the directories that hold them.
+
 ## 6. Listening Sockets
 
 **6.1** `coganchor` MUST open exactly the listeners of the following table:
@@ -318,6 +332,7 @@ any time.
 | `coganchor broker` | `--listen`'s host, `0.0.0.0` by default | `--listen`'s port, `0` any free port | TCP | none | any TCP client | it runs |
 | `coganchor anchor --peer`, `coganchor cog` with a `peer://` target | every interface | the port said in `at` | TCP | none until the greeting; then TLS 1.3 | the other half | `punch` seconds of a meeting |
 | `ssh` a cog runs | Unix domain | `<sdir>/humanize-ssh-<uid>/%C[-<8 hex>]` | stream | none | the user (file mode) | sharing is on |
+| `coganchor host` | Unix domain | `--socket` | stream | none | the user (file mode and peer's user id) | its worker runs |
 
 **6.2** Under `--net remote`, a cog MUST, for each destination the agent process itself connects
 to other than a loopback, link-local or unspecified address or one `--net-allow` names, listen on a
@@ -356,6 +371,7 @@ vector and no shell between, but where the table names `/bin/sh`:
 | Program | Started by | Machine | Trigger |
 | --- | --- | --- | --- |
 | `<program>` | `cog`, `internal fence`, `internal cred` | this machine; under `cog`, its commands on the target | the mode runs it |
+| `<program> <args>…` | `host` | this machine | the host starts, as its worker; the worker ends with a status other than 0, as its settle run |
 | `/usr/bin/sandbox-exec -D<NAME>=<path>… -p <profile> -- <program> <args>…` | `internal fence` | macOS | a fence |
 | `<bwrap> --ro-bind / / --die-with-parent [--unshare-net] -- <bwrap> --version` | `internal fence`, `internal able` | Linux | asked once per process, whether `bwrap` starts |
 | `<bwrap> --die-with-parent --info-fd <fd> <mounts>… [--unshare-net] -- <program> <args>…` | `internal fence` | Linux | a fence under bubblewrap |

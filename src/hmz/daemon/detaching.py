@@ -1,16 +1,17 @@
-"""This machine's daemon and each host it holds, started apart from any terminal.
+"""This machine's daemon, started apart from any terminal.
 
-Each is a fresh interpreter running :mod:`hmz.daemon.detached` -- never a fork of whatever
-asked for it, whose threads a fork would copy in whatever state they were in -- in a session of
-its own, which is what keeps a hangup from reaching it, with nothing to read and the daemon's
-log to write to; it forks once more, while it has no thread to copy, so that it can never take
-a controlling terminal again. It says down a pipe that it is listening, or why it could not be,
-and whoever started it waits for that.
+A host is started apart by its `coganchor host` instead (:mod:`hmz.daemon.hosts`). The daemon is a
+fresh interpreter running :mod:`hmz.daemon.detached` -- never a fork of whatever asked for it, whose
+threads a fork would copy in whatever state they were in -- in a session of its own, which is what
+keeps a hangup from reaching it, with nothing to read and the daemon's log to write to; it forks
+once more, while it has no thread to copy, so that it can never take a controlling terminal again.
+It says down a pipe that it is listening, or why it could not be, and whoever started it waits for
+that.
 
-What it runs in is the environment of whatever started it -- a host the daemon's, the daemon its
-first client's -- but for a daemon `hmz daemon serve` runs without a terminal, as the service
-`hmz daemon install` writes does: a service manager hands it a bare one, which misses the CLIs
-and keys a shell profile adds, so it takes its user's login shell's once as it starts.
+What it runs in is the environment of whatever started it -- its first client's -- but for a daemon
+`hmz daemon serve` runs without a terminal, as the service `hmz daemon install` writes does: a
+service manager hands it a bare one, which misses the CLIs and keys a shell profile adds, so it
+takes its user's login shell's once as it starts.
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ def spawns(
 
     Args:
       said: What it is, as :mod:`hmz.daemon.detached` reads it after the descriptor it says it
-        is listening on: `daemon`, or `host` and its workspace, slot and link.
+        is listening on: `daemon`.
       seconds: How long to wait for it to say so.
       keep: The descriptors besides the standard three and that one it is handed; it holds
         none other of this process's open.

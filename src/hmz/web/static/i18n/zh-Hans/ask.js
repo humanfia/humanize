@@ -2,6 +2,9 @@
 
 export default {
   // views/new.js
+  'Copy here': '复制到此处',
+  'copies the flow into this workspace to edit it': '将流程复制到此工作区以便编辑',
+  'Copied to {path}; edit it there, and {name} now names the copy.': '已复制到 {path}；请在那里编辑，{name} 现在指向这份副本。',
   'Describe the task': '描述任务',
   'Resume epic': '继续史诗',
   'Open Flows': '前往流程页',

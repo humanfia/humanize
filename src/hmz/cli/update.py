@@ -81,8 +81,8 @@ def update(argv: list[str]) -> int:
     print(f"Updated hmz to {newest}")
     if (pid := _daemon()) is not None:
         print(
-            f"Epics held on this machine (pid {pid}) run hmz {__version__} "
-            "until that daemon stops"
+            f"Epics running on this machine keep hmz {__version__} until they end; "
+            f"the daemon (pid {pid}) moves to hmz {newest} once it restarts"
         )
     return 0
 

@@ -25,6 +25,7 @@ lists. It is normative. It is cited by the tag [COGANCHOR].
   - [3.6. `coganchor internal fence`](#36-coganchor-internal-fence)
   - [3.7. `coganchor internal cred`](#37-coganchor-internal-cred)
   - [3.8. `coganchor internal able`](#38-coganchor-internal-able)
+  - [3.9. `coganchor host`](#39-coganchor-host)
 - [4. The Session Wire](#4-the-session-wire)
   - [4.1. Carriers](#41-carriers)
   - [4.2. Frames](#42-frames)
@@ -70,15 +71,16 @@ lists. It is normative. It is cited by the tag [COGANCHOR].
 
 `coganchor` is one program with three parts: the cog, which runs beside an agent on its harness
 machine; the anchor, which runs on the machine the work lands on and serves the cog's requests; and
-the broker, which introduces the two where neither can dial the other. It also carries internal
+the broker, which introduces the two where neither can dial the other. It also holds a program
+apart from the process that starts it, as a host whose life outlives that process. It carries internal
 modes that hold a program to a fence, answer a program's credential paths from an account, and
 report what a machine can fence. Any program that starts `coganchor`, or speaks to one of its
 parts, depends on the interfaces this document states.
 
 In scope: the command lines of every mode, their exit statuses and the texts they write; the
 session wire, version 1, between a cog and an anchor; the broker's wire; the fence object and how a
-fence is held; how credential paths are answered; and the observable behaviour of a mirrored
-session and of a serving half.
+fence is held; how credential paths are answered; the observable behaviour of a mirrored session
+and of a serving half; and the socket, record and lifetime of a host.
 
 Out of scope, and specified where cited:
 
@@ -124,6 +126,10 @@ the `SubjectPublicKeyInfo` of the anchor's certificate in that TLS session.
 **2.9** A **switch value** is a value compared after removing surrounding white space and
 lower-casing its letters.
 
+**2.10** A **host** is a process of `coganchor host`. Its **worker** is the program it runs, and
+its **starter** the process that ran `coganchor host`. The **host socket** is the socket
+`--socket` names, and the **host record** the file `--record` names.
+
 ## 3. The Command Line
 
 ### 3.1. Synopsis
@@ -139,13 +145,15 @@ coganchor internal fence (--policy (<json> | @<path>) [--sandbox <backend>] | --
                          [--] <program> [<args>...]
 coganchor internal cred (--map <from>=<to> | --keep <from>=<to>)... [--] <program> [<args>...]
 coganchor internal able [--policy (<json> | @<path>)] [--sandbox <backend>]
+coganchor host --socket <path> --record <path> [--stop-wait <seconds>] [--log-level <level>]
+               [--] <program> [<args>...]
 coganchor --version
 coganchor [<mode>] -h | --help
 ```
 
 ### 3.2. Rules common to every mode
 
-**3.2.1** `coganchor` MUST have exactly the modes `cog`, `anchor`, `broker` and `internal`, and
+**3.2.1** `coganchor` MUST have exactly the modes `cog`, `anchor`, `broker`, `host` and `internal`, and
 `internal` exactly the modes `fence`, `cred` and `able`. No mode, or a mode it does not have, MUST
 be a usage error.
 
@@ -154,15 +162,15 @@ be a usage error.
 **3.2.3** `coganchor --version` MUST write `coganchor <version>` and a line feed to standard
 output and exit with status 0, `<version>` being the version of hmz it was built with.
 
-**3.2.4** The help of `coganchor` MUST list `cog`, `anchor` and `broker`, and MUST NOT list
-`internal`.
+**3.2.4** The help of `coganchor` MUST list `cog`, `anchor`, `broker` and `host`, and MUST NOT
+list `internal`.
 
-**3.2.5** A failure of `cog`, `anchor` and `broker` that ends the process with status 1 MUST write
+**3.2.5** A failure of `cog`, `anchor`, `broker` and `host` that ends the process with status 1 MUST write
 `hmz: <reason>` and a line feed to standard error.
 
-**3.2.6** The log level of `cog`, `anchor` and `broker` MUST be `--log-level` where given, else
-`HUMANIZE_LOG` read as a switch value where it is one of `debug`, `info`, `warning` and `error`,
-else `info` for `broker` and `warning` for `cog` and `anchor`. A `HUMANIZE_LOG` that is not empty
+**3.2.6** The log level of `cog`, `anchor`, `broker` and `host` MUST be `--log-level` where given,
+else `HUMANIZE_LOG` read as a switch value where it is one of `debug`, `info`, `warning` and
+`error`, else `info` for `broker` and `warning` for `cog`, `anchor` and `host`. A `HUMANIZE_LOG` that is not empty
 and is none of these MUST be reported once as `hmz: ignoring HUMANIZE_LOG='<value>', which is not
 one of debug, info, warning, error` on standard error and ignored.
 
@@ -176,9 +184,9 @@ MUST be a usage error.
 
 | Status | Condition |
 | --- | --- |
-| the program's own | `cog`, `internal fence` and `internal cred` ran their program; a program ended by a signal gives 128 plus the signal's number |
-| 0 | `--version` or a help was written; `cog --check` answered; `anchor` served until its connection ended or it was interrupted; `broker` was interrupted with `SIGINT`; `internal able` answered |
-| 1 | a connection, protocol, operating-system or value error (Section 3.2.5) |
+| the program's own | `cog`, `internal fence` and `internal cred` ran their program; a program ended by a signal gives 128 plus the signal's number; the host of `host` once its worker ended (Section 3.9.11) |
+| 0 | `--version` or a help was written; `cog --check` answered; `anchor` served until its connection ended or it was interrupted; `broker` was interrupted with `SIGINT`; `internal able` answered; `host` is listening apart from its starter (Section 3.9.2) |
+| 1 | a connection, protocol, operating-system or value error (Section 3.2.5); `host` found its record held (Section 3.9.3) |
 | 2 | a usage error |
 | 126 | `internal fence` cannot put up the fence (Section 3.6.4) |
 | 127 | `internal fence` cannot run its program; `cog --native` found no such program on the target |
@@ -359,6 +367,67 @@ fence of paths and `net` whether it can put up one that also cuts the network, w
 **3.8.2** With `--policy`, the object MUST also hold `unheld`: why the backend that would put that
 fence up cannot hold what it carves out of its grants, or `null` where it can; a policy that cannot
 be read MUST put the reason it cannot in `unheld`.
+
+### 3.9. `coganchor host`
+
+**3.9.1** `coganchor host` MUST run `<program>` with `<args>` as its worker, apart from its starter,
+and MUST hand the worker every connection made to the host socket, so that the worker outlives its
+starter and any process of the user can reach it again.
+
+**3.9.2** The host MUST run in a session of its own, with no controlling terminal, and MUST NOT be
+a child of its starter. Once the host socket is bound and the worker started, `coganchor host` MUST
+write `listening <pid>` and a line feed to standard output, `<pid>` the host's process id, and its
+starter's process MUST exit with status 0; where it fails before, it MUST write `hmz: <reason>` and
+a line feed to standard error and exit with status 1. From then on the host MUST hold `/dev/null` as
+its descriptor 0, and as its descriptor 1 what its descriptor 2 refers to.
+
+**3.9.3** The host MUST hold an exclusive `flock` on `<record>.lock` from before it binds the host
+socket until it exits. Where another process holds one, `coganchor host` MUST write `hmz: <record>
+is held by pid <pid>` and a line feed to standard error and exit with status 1, `<pid>` the `pid`
+of the host record, and MUST NOT touch the host socket. A reader MUST take a host as running
+exactly while a shared `flock` on `<record>.lock` cannot be granted.
+
+**3.9.4** The host MUST remove whatever is at the path of the host socket and bind there a
+Unix-domain stream socket of mode `0600`; it MUST fail as Section 3.9.2 states where the directory
+holding it is not a directory owned by the user that no other user can write. It MUST close,
+without handing it over, every connection whose peer's user id is not its own.
+
+**3.9.5** The host MUST start the worker in a process group of its own, with `/dev/null` as its
+descriptor 0, the host's descriptors 1 and 2 as its own, as its descriptor 3 one end of a
+Unix-domain stream socket pair whose other end the host keeps, and no other descriptor of the host.
+
+**3.9.6** For each connection it accepts, the host MUST send one byte, `c`, on its end of the pair,
+carrying the connection's descriptor as `SCM_RIGHTS`, and MUST then close its own copy; it MUST
+NOT read or write the connection. The host MUST NOT close its end of the pair while the worker
+runs.
+
+**3.9.7** The host MUST ignore `SIGHUP` and `SIGINT`. On `SIGTERM` it MUST send `SIGTERM` to the
+worker's process group, and `SIGKILL` to that group where the worker has not ended within
+`--stop-wait` seconds, 20 where it is not given; a `--stop-wait` that is not a non-negative number
+MUST be a usage error.
+
+**3.9.8** The **status** of the worker MUST be its exit status, or 128 plus the number of the
+signal that ended it.
+
+**3.9.9** Once the worker ends, the host MUST close the host socket and remove its path, and MUST
+send `SIGKILL` to what is left of the worker's process group. Where the worker's status is not 0,
+the host MUST then run `<program>` with `<args>` once more, as the **settle run**: in a process
+group of its own, with `COGANCHOR_SETTLE` set to the worker's status, without descriptor 3 and
+without `COGANCHOR_HOST_FD`, `SIGTERM` reaching it as Section 3.9.7 states; a settle run that has
+not ended within 60 seconds MUST be killed with its process group.
+
+**3.9.10** The host record MUST be a JSON object of mode `0600`, written by atomic replacement as
+the worker starts and as `state` changes, holding exactly the keys `pid` (integer, the host's
+process id), `worker` (integer, the process id of the worker or of the settle run; `null` while
+neither runs), `started` (number, the Unix time the host started), `socket` (string, the absolute
+path of the host socket), `state` (`running` while the worker runs, `settling` while the settle run
+runs, `ended` once neither runs) and `status` (integer, the worker's status; `null` while it runs).
+
+**3.9.11** Once the record reads `ended`, the host MUST exit with the worker's status. It MUST NOT
+remove the host record or `<record>.lock`.
+
+**3.9.12** While it runs, the host MUST update the modification time of the host socket, the host
+record and `<record>.lock` at least once every 3600 seconds.
 
 ## 4. The Session Wire
 
@@ -1068,6 +1137,8 @@ document on which the security of a user's machine and work depends.
   falls through (Section 7.1.2); staged copies are read-only caches (Section 7.2).
 - **Secrets on command lines.** Tokens travel by file or environment, never as an argument (Section
   3.2.10).
+- **Hosts.** A host socket is of mode `0600` in a directory no other user can write, and a
+  connection from another user is closed before the worker sees it (Section 3.9.4).
 
 ## 11. References
 

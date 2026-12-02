@@ -74,8 +74,9 @@ installer (Section 8.6 of [CLI-RUNTIME]), letting it write to the same streams.
 status 0.
 
 **3.2.8** Where a daemon runs on this machine and answers within 1 second, `hmz update` MUST make
-the statement of Section 3.2.8 of [HMZ-UPDATE] by writing `Epics held on this machine (pid <pid>) run
-hmz <old> until that daemon stops` to standard output after Section 3.2.7.
+the statement of Section 3.2.8 of [HMZ-UPDATE] by writing `Epics running on this machine keep hmz
+<old> until they end; the daemon (pid <pid>) moves to hmz <new> once it restarts` to standard output
+after Section 3.2.7.
 
 **3.2.9** `hmz update` MUST NOT stop, restart or signal any running process of hmz, a daemon among
 them, and MUST NOT start a daemon (Section 6.1.6 of [CLI-RUNTIME]); a process keeps running the
@@ -129,7 +130,7 @@ $ hmz update
 Updating hmz 1.4.0 to 1.5.0: /home/me/.local/bin/uv tool upgrade hmz
 ...
 Updated hmz to 1.5.0
-Epics held on this machine (pid 4242) run hmz 1.4.0 until that daemon stops
+Epics running on this machine keep hmz 1.4.0 until they end; the daemon (pid 4242) moves to hmz 1.5.0 once it restarts
 ```
 
 > Informative: a `uv tool` install updated while a daemon runs; the lines between are `uv`'s own.
