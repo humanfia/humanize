@@ -126,4 +126,10 @@ export default {
   'No file is named: this address imports a {file} already on this machine, by its path. To pick one from the disk, press Import under Actions in Search.': '未指定檔案：此網址會依路徑匯入這台機器上已有的 {file}。若要從磁碟選取檔案，請在「搜尋」的「動作」下按「匯入」。',
   // One English word for two things, told apart where it is said.
   'Back@@history': '上一頁',
+  // sidebar.js, views/hoststop.js: a folder's hosts, let go or stopped.
+  'Let clients go': '中斷用戶端',
+  'Stop host': '停止主機',
+  'Letting clients go…': '正在中斷用戶端…',
+  '{n} clients let go': '已中斷 {n} 個用戶端',
+  'Every epic and chat running in {path} stops with its host.': '在 {path} 中執行的每個史詩和聊天都會隨其主機一起停止。',
 }
