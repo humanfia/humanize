@@ -7,9 +7,13 @@ it; the epic view lists the face and opens it in a browser, which is stood in fo
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 import webbrowser
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 import pytest
 from textual.widgets import OptionList
@@ -32,8 +36,6 @@ from tests.integration.doubles_tui import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from textual.pilot import Pilot
 
 pytestmark = [pytest.mark.usefixtures("daemon", "loops"), pytest.mark.timeout(180)]
@@ -130,12 +132,11 @@ async def test_a_folders_host_is_shown_and_stopped_from_the_navigator(
 
 
 async def test_a_face_is_listed_on_details_and_opened_in_the_browser(
-    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The temporary directory is left as it is: the daemon's socket is found under it, and a
+    # client that looked elsewhere would start a daemon of its own that outlives the test.
     del workspace
-    faces = tmp_path / "temp"
-    faces.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(faces))
     opened: list[str] = []
 
     def opens_url(url: str) -> bool:
@@ -170,14 +171,14 @@ async def test_a_face_is_listed_on_details_and_opened_in_the_browser(
         await pilot.press("enter")
         await until(pilot, lambda: bool(opened), "the browser")
 
-        (written,) = _written(faces, "*")
-        assert opened == [written.as_uri()]
+    (url,) = opened
+    written = Path(url2pathname(urlsplit(url).path))
+    try:
+        assert written.parent.name.startswith("hmz-faces-")
+        assert written.parent.parent.resolve() == Path(tempfile.gettempdir()).resolve()
         assert written.read_text(encoding="utf-8") == "<p>pick one</p>"
-
-
-def _written(temporary: Path, hashed: str) -> list[Path]:
-    """The faces written under a temporary directory, of one hash or `*` for every one."""
-    return list(temporary.glob(f"hmz-faces-*/{hashed}.html"))
+    finally:
+        shutil.rmtree(written.parent, ignore_errors=True)
 
 
 async def until_side(pilot: Pilot[None], app: Humanize) -> Side:
