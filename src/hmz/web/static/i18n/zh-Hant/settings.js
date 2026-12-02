@@ -533,4 +533,13 @@ export default {
  'Say the secret again to rename an EasyTier daemon.': '重新命名 EasyTier 常駐程式需要再次填寫密鑰。',
   'Not reached. Connect to it to see the devices paired with it.': '未連線。連線後可查看與它配對的裝置。',
   'No device paired yet.': '尚無配對的裝置。',
+  // views/workspace/setup.js, hosts.js: the hosts of a folder, as each says of itself.
+  'Reading the host…': '正在讀取主機…',
+  'slot': '槽位',
+  'process id': '處理程序 ID',
+  'started': '啟動時間',
+  'clients': '用戶端',
+  'holds': '承載',
+  'an epic': '史詩',
+  'a chat': '聊天',
 }

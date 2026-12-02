@@ -16,13 +16,16 @@ are merged into the cell they share -- fifty thousand spans are a screen of rows
 thousand bars.
 """
 
+# Read through the daemon as every sheet of `pick` reads, with what that module keeps to itself.
+# pyright: reportPrivateUsage=false
+
 from __future__ import annotations
 
 import bisect
 import dataclasses
 import json
 import math
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Protocol, cast
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 from weakref import WeakKeyDictionary
 
 from rich.cells import get_character_cell_size, set_cell_size
@@ -45,11 +48,9 @@ from hmz.runtime.watching.monitor import thousands
 from hmz.words import t
 
 from . import humanfia
-from .pick import Crumbed, Key, bad
+from .pick import _READING, LOCAL_DAEMON, Crumbed, Key, _rpc, bad
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from rich.color import Color as RichColor
     from textual.app import App, ComposeResult
     from textual.timer import Timer
@@ -81,12 +82,52 @@ __all__ = [
 _VERSION = 1
 
 
-class _Timeline(Protocol):
-    """One epic laid out: `hmz.runtime.tracing.timeline.Timeline` is one."""
+class _Timeline:
+    """One epic laid out, as its daemon laid it out: the document, and each span asked for.
 
-    @property
-    def document(self) -> dict[str, Any]: ...
-    def span(self, ident: int) -> dict[str, Any]: ...
+    A span is asked of the daemon once (`runs.span`), of the layout the document is, and held
+    for as long as this is: a live epic laid out again is another of these.
+    """
+
+    def __init__(self, daemon: str, name: str, document: dict[str, Any]) -> None:
+        """Holds what `runs.timeline` answered.
+
+        Args:
+          daemon: The daemon that holds the epic, by name.
+          name: The epic.
+          document: The timeline.
+        """
+        self.document = document
+        self._daemon = daemon
+        self._name = name
+        self._spans: dict[int, dict[str, Any]] = {}
+        #: The spans asked for and not answered yet, and why each the daemon refused was.
+        self.asking: set[int] = set()
+        self.refused: dict[int, str] = {}
+
+    def held(self, ident: int) -> dict[str, Any] | None:
+        """One span, whole, where it has been asked for already; None where not yet."""
+        return self._spans.get(ident)
+
+    def span(self, ident: int) -> dict[str, Any]:
+        """One span, whole: asked of the daemon the first time, and held after.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If the daemon could not say it.
+        """
+        if ident not in self._spans:
+            self._spans[ident] = dict(
+                _rpc(
+                    self._daemon,
+                    "runs.span",
+                    {
+                        "name": self._name,
+                        "id": ident,
+                        "layout": str(self.document.get("layout") or ""),
+                    },
+                )
+            )
+        return self._spans[ident]
 
 
 #: A cell filled from the left by none to eight eighths of itself.
@@ -1361,14 +1402,16 @@ class Exomyth(ModalScreen[None]):
         ("name", "name", 0),
     )
 
-    def __init__(self, ran: Ran) -> None:
+    def __init__(self, ran: Ran, *, daemon: str = LOCAL_DAEMON) -> None:
         """Opens on one epic, which is read once the screen is up.
 
         Args:
           ran: The epic.
+          daemon: The daemon that holds it, by name, which lays it out.
         """
         super().__init__()
         self._ran = ran
+        self._daemon = daemon
         self._timeline: _Timeline | None = None
         self._laid: Laid | None = None
         self._folded: set[int] = set()
@@ -1468,7 +1511,9 @@ class Exomyth(ModalScreen[None]):
 
         was = self._laid
         try:
-            made, laid = await asyncio.to_thread(_laid_out, self._ran.at)
+            made, laid = await asyncio.to_thread(
+                _laid_out, self._daemon, self._ran.name
+            )
         except Exception as why:  # noqa: BLE001 -- every log every backend wrote is read
             self._said = bad(escape(str(why) or type(why).__name__))
             self._drawn()
@@ -2041,13 +2086,49 @@ class Exomyth(ModalScreen[None]):
                     self._summed = ((laid, picked), summed(laid, *picked))
                 said = self._summed[1]
             elif self._pane == "span" and chart.chosen >= 0:
-                said = described(laid, timeline.span(chart.chosen))
+                held = timeline.held(chart.chosen)
+                if held is not None:
+                    said = described(laid, held)
+                elif chart.chosen in timeline.refused:
+                    said = bad(escape(timeline.refused[chart.chosen]))
+                else:
+                    # Asked of the daemon off the event loop, once, and drawn once it answers.
+                    if chart.chosen not in timeline.asking:
+                        timeline.asking.add(chart.chosen)
+                        self._spans(timeline, chart.chosen)
+                    said = t("Reading…")
             elif self._pane == "process" and chart.rows:
                 said = portrayed(laid, chart.rows[chart.row].process)
         self._pane = self._pane if said else ""
         detail.display = bool(said)
         if said:
             detail.update(said)
+
+    @work(group="span")
+    async def _spans(self, timeline: _Timeline, ident: int) -> None:
+        """Asks the daemon for one span off the event loop, and draws the pane once it has it.
+
+        A refusal is kept and said in the pane rather than asked again; one saying the epic
+        has been laid out since reads the timeline again, whose ids are the ones to ask by.
+
+        Args:
+          timeline: The timeline the span is of.
+          ident: The span, by its id there.
+        """
+        import asyncio
+
+        try:
+            await asyncio.to_thread(timeline.span, ident)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            timeline.refused[ident] = str(why)
+            if "laid out again" in str(why) and timeline is self._timeline:
+                self.action_reread()
+                return
+        finally:
+            timeline.asking.discard(ident)
+        # Drawn only where it is still what the pane is open on.
+        if timeline is self._timeline and self._chart.chosen == ident:
+            self._paned()
 
     def _keys(self) -> list[Key]:
         """The keys of the view as it is."""
@@ -2131,9 +2212,7 @@ def _app(widget: Widget) -> App[Any]:
     return cast("App[Any]", widget.app)  # pyright: ignore[reportUnknownMemberType]
 
 
-def _laid_out(epic: Path) -> tuple[_Timeline, Laid]:
-    """One epic's timeline, read off its session logs, and read for drawing."""
-    from hmz.daemon import Hmz
-
-    made = Hmz().epics.timeline(epic)
-    return made, Laid(made.document)
+def _laid_out(daemon: str, name: str) -> tuple[_Timeline, Laid]:
+    """One epic's timeline, as the daemon that holds it lays it out, and read for drawing."""
+    document = dict(_rpc(daemon, "runs.timeline", {"name": name}, seconds=_READING))
+    return _Timeline(daemon, name, document), Laid(document)

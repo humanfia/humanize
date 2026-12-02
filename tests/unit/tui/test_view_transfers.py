@@ -127,9 +127,7 @@ def _held(key: str, task: str) -> Any:
 async def test_download_lists_a_target_and_brings_one_epic_here_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    targets = [SimpleNamespace(name="lab"), SimpleNamespace(name="attic")]
-    backups = SimpleNamespace(targets=lambda: targets)
-    monkeypatch.setattr(hmz.daemon, "Hmz", lambda: SimpleNamespace(backups=backups))
+    monkeypatch.setattr(stored, "targets", lambda: ["lab", "attic"])
     read: list[str] = []
     pulled: list[tuple[str, str]] = []
 
@@ -176,14 +174,29 @@ async def test_download_lists_a_target_and_brings_one_epic_here_once(
 async def test_download_with_no_target_says_where_one_is_added(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    backups = SimpleNamespace(targets=list)
-    monkeypatch.setattr(hmz.daemon, "Hmz", lambda: SimpleNamespace(backups=backups))
+    monkeypatch.setattr(stored, "targets", list)
     app = _Stands()
     async with app.run_test(size=(100, 24)) as pilot:
         await app.push_screen(Download())
-        await pilot.pause()
+        await _landed(pilot, app)
 
         assert _said(app, "#about") == (
             "No backup target. Add one, and the epics it holds are downloaded from here."
         )
+        assert str(app.screen.query_one(Hints).render()) == "esc Back"
+
+
+async def test_download_says_why_the_targets_could_not_be_asked_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refused() -> list[str]:
+        raise OSError("This machine's daemon went away while it was asked.")
+
+    monkeypatch.setattr(stored, "targets", refused)
+    app = _Stands()
+    async with app.run_test(size=(100, 24)) as pilot:
+        await app.push_screen(Download())
+        await _landed(pilot, app)
+
+        assert "went away while it was asked" in _said(app, "#said")
         assert str(app.screen.query_one(Hints).render()) == "esc Back"

@@ -62,7 +62,7 @@ Humanize Desktop saves the file to your Downloads folder and reveals it in Finde
 
 ![In hmz: /epics, an epic's menu with Export chosen, the form that asks where the archive goes, and the line that says where it was written](/shots/user-export-terminal.svg)
 
-The terminal first gathers a fresh trace of the epic into the archive; **Export** in the app packs the traces the epic already has. The list shows the archive path, its size, and its trace contents. Exporting to an existing archive path overwrites the file. Humanize sets the file permissions to mode `0600` (readable only by you).
+The terminal and **Export** in the app both have the daemon pack the epic with the traces it already has. The list shows the archive path, its size, and how many sessions it holds. Exporting to an existing archive path overwrites the file. Humanize sets the file permissions to mode `0600` (readable only by you).
 
 To export an epic from a remote daemon, run `/epics @<daemon name>`, press <kbd>enter</kbd> on an epic that is not running, and choose `Export`. The same form asks where the archive goes, and Humanize downloads it to that path on your local machine.
 

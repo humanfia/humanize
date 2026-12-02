@@ -240,7 +240,6 @@ entries of the following table, each as the clause the last column names states:
 | `<state>/web-port` | read | decimal digits | 4.6.3 |
 | `<data>/flowverses/` and everything under it | read; written | as [DAEMON-FILES] lays it out | 4.7 |
 | `<data>/flows/<flow>/` | read; written on **Copy here** | a flow | 4.7.3 |
-| `<epic>/traces/export.trace.json` | written | Chrome trace | 4.8.1 |
 | an archive where the user says, a `.hmzepic` the user names | written; read | `.hmzepic` | 4.8.2 |
 | `<data>/identity/<machine>/key.pem`, `cert.pem` | read; written once | PEM | 4.9.1 |
 | `<cache>/easytier/<version>/` | read; written once | EasyTier's binaries | 4.9.2 |
@@ -356,8 +355,8 @@ and renames it to `<data>/flows/<flow>/`.
 
 ### 4.8. Exports and imports
 
-**4.8.1** `<epic>/traces/export.trace.json` MUST be a Chrome trace document of the epic, written
-each time the interface exports the epic, replacing the previous one.
+**4.8.1** The interface MUST NOT write `<epic>/traces/export.trace.json`, nor anything else in an
+epic directory, for an export: the daemon packs the archive (Section 17.2.10 of [TUI]).
 
 **4.8.2** An export MUST write a `.hmzepic` archive, as Section 4.8.2 specifies one,
 at the file or into the directory the user gives (Section 17.2.6 of [TUI]), and an import MUST read
