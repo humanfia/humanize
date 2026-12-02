@@ -744,7 +744,9 @@ export function mount(root, { parts, query }) {
     // A chat always has its box: one no host is followed for is carried on by saying something
     // in it, as one a host holds is said it.
     // Until the host carrying it on is followed, what was said is on its way: no second box.
-    if (going) carryingOn = false
+    // Once its run arrives (live or already ended), the host is gone, or the daemon says no host
+    // holds the chat, carrying on is settled so a fast failure never strands the chat without one.
+    if (run || (held() && held().gone) || (!seen.kept && !detail.held)) carryingOn = false
     const carried = !going && chat && !carryingOn
     if (carried && !carry) carry = carrying(detail)
     // Every line of a chat a host holds is said to it, an answer to what it asks included.

@@ -1139,3 +1139,54 @@ def test_a_new_epic_with_no_flow_says_so_where_it_is_read(
         )
         opens.click()
         expect(page).to_have_url(re.compile(r"#/flows"))
+
+
+def test_a_resumed_chat_keeps_its_composer_when_its_host_fails_before_live(
+    project: Path, engine: str
+) -> None:
+    """Resuming a stopped chat whose host fails before going live returns its composer."""
+    del project
+    wire, _ = _wired()
+    state = {"state": "resting"}
+    attempts = 0
+
+    def start(_: dict[str, Any]) -> dict[str, Any]:
+        nonlocal attempts
+        attempts += 1
+        state["state"] = "failed"
+        return {"result": {"slot": f"chat:fast-fail-{attempts}"}}
+
+    wire.faked["chat.start"] = start
+    wire.faked["epic.attach"] = lambda _: {
+        "error": {"code": 404, "message": "No host is running on that slot."}
+    }
+    wire.faked["chat.get"] = lambda params: {
+        "result": {
+            **_DETAIL,
+            "id": _OLD,
+            "title": "an old chat",
+            "task": "an old chat",
+            "state": state["state"],
+            "slot": "",
+        }
+        if params["chat"] == _OLD
+        else _DETAIL
+    }
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        go(page, f"/chats/{_OLD}")
+        text = page.locator("[data-hmz=composer-text]")
+        expect(text).to_be_visible()
+        text.fill("try again")
+        text.press("Enter")
+        # The resumed host failed before ever being observed live: the status says so and
+        # the carry composer returns instead of stranding the chat without an input box.
+        expect(page.locator(".chat-status.chat-failed")).to_be_visible()
+        expect(page.locator("[data-hmz=composer-text]")).to_be_visible()
+        assert len(wire.params("chat.start")) == 1
+        # The recovered composer can send another attempt immediately without reloading.
+        box = page.locator("[data-hmz=composer-text]")
+        box.fill("second try")
+        box.press("Enter")
+        expect(box).to_have_value("")
+        expect(box).to_be_visible()
+        assert len(wire.params("chat.start")) == 2
