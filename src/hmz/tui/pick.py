@@ -164,6 +164,7 @@ __all__ = [
     "Signs",
     "Speaks",
     "Targets",
+    "agents_here",
     "ai_chan",
     "ai_scope",
     "budget_of",
@@ -174,6 +175,7 @@ __all__ = [
     "exported",
     "hinted",
     "imported",
+    "kept_here",
     "named_as",
     "nous_named",
     "opens_on",
@@ -12485,6 +12487,337 @@ class Revokes(Popup):
         ]
 
 
+#: The EasyTier networks of this machine's daemon, from the daemons page: what opens the sheet,
+#: and what the sheet answers with to add one.
+_ACT_EASYTIER = "easytier"
+_NEW_NETWORK = f"{_APART_MARK}new-network"
+
+#: The rows of the EasyTier form: its name, its secret, the nodes typed, and a shared node's.
+_NET_NAME, _NET_SECRET, _NET_TYPED, _NET_NODE = "name", "secret", "nodes", "node:"
+
+#: What an EasyTier entry may be called, as the daemon takes it (Section 5.6.2 of
+#: [DAEMON-SETTINGS]): never `local`, which is this machine's daemon.
+_NET_NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+class EasyTiers(Picks):
+    """The EasyTier networks this machine's daemon joins, picking one to edit, or adding one."""
+
+    asked = t("EasyTier")
+    about = t(
+        "The EasyTier networks this machine's daemon joins, "
+        "each a secret and the shared nodes it meets on. "
+        "Enter edits one."
+    )
+    adds = t("New network")
+    SEARCHES: ClassVar = False
+
+    def __init__(self, networks: Sequence[Mapping[str, Any]]) -> None:
+        """Lists the networks `easytier.list` answered with.
+
+        Args:
+          networks: Each network, as it answered: never its secret, only whether one is
+            written.
+        """
+        super().__init__()
+        self._networks = list(networks)
+
+    def rows(self) -> list[tuple[str, str, str]]:
+        """Each network: its nodes, and whether a secret is written."""
+        return [
+            (
+                str(one["name"]),
+                str(one["name"]),
+                _DOT.join(
+                    [
+                        ", ".join(_texts(one.get("nodes"))) or t("{n} nodes", n=0),
+                        t("secret written") if one.get("secret") else t("no secret"),
+                    ]
+                ),
+            )
+            for one in self._networks
+        ]
+
+    def nothing(self) -> str:
+        """Where there is none."""
+        return "" if self._networks else t("No EasyTier network yet.")
+
+    def added(self) -> None:
+        """Answers with a network to add."""
+        self.dismiss(_NEW_NETWORK)
+
+
+def _texts(said: object) -> list[str]:
+    """The texts an answer's list holds, and nothing where it is no list."""
+    if not isinstance(said, list):
+        return []
+    return [str(one) for one in cast("list[object]", said)]
+
+
+def _nodes_typed(said: str) -> list[str]:
+    """The nodes a row has typed: apart by commas, or by spaces or lines."""
+    return [one for one in re.split(r"[,\s]+", said) if one]
+
+
+class EasyTiering(Form["dict[str, Any] | str"]):
+    """One EasyTier network of this machine's daemon: its name, its secret and its nodes.
+
+    The secret is drawn as bullets and never drawn back: opened on a network, it is blank, and
+    left blank it keeps the one written. The shared nodes the daemon offers are read as the
+    form opens, each a switch; nodes of its own are typed, apart by commas.
+    """
+
+    def __init__(
+        self,
+        one: Mapping[str, Any] | None,
+        shared: Callable[[], object],
+        *,
+        taken: frozenset[str] = frozenset(),
+    ) -> None:
+        """Initializes the form on a network, or on nothing for one being added.
+
+        Args:
+          one: The network as `easytier.list` answered it, or None to add one.
+          shared: Asks the daemon for the shared nodes, as `easytier.nodes` answers: called
+            off the loop, raising OSError, RuntimeError or ValueError saying why it could not.
+          taken: What the others are called, which a new one may not be.
+        """
+        super().__init__()
+        self._one = one
+        self._shared = shared
+        self._taken = taken
+        #: The shared nodes, once read: None while they are being read.
+        self._shared_nodes: list[Mapping[str, Any]] | None = None
+        #: Why the shared nodes could not be read, where they could not.
+        self._unread = ""
+        self._typed_in = {
+            _NET_NAME: "",
+            _NET_SECRET: "",
+            _NET_TYPED: ", ".join(_texts((one or {}).get("nodes"))),
+        }
+
+    def _keeps(self) -> bool:
+        """Whether a secret is written already, which a secret left blank keeps."""
+        return self._one is not None and bool(self._one.get("secret"))
+
+    def asked(self) -> list[Question]:
+        """The name of a new one, the secret, the nodes typed, then a switch per shared node."""
+        return [
+            *(
+                (
+                    Question(
+                        _NET_NAME,
+                        t("Name"),
+                        t("what the network is called on both machines"),
+                        needed=True,
+                    ),
+                )
+                if self._one is None
+                else ()
+            ),
+            Question(
+                _NET_SECRET,
+                t("Secret"),
+                t("Left empty, kept as it is")
+                if self._keeps()
+                else t("At least 16 bytes"),
+                secret=True,
+                needed=not self._keeps(),
+            ),
+            Question(
+                _NET_TYPED,
+                t("Other nodes"),
+                t("tcp://host:port, or udp, ws, wss, quic or wg; apart by commas"),
+            ),
+            *(
+                Question(
+                    f"{_NET_NODE}{node['url']}",
+                    str(node["url"]),
+                    _standing(node),
+                    _STEPS,
+                )
+                for node in self._shared_nodes or []
+            ),
+        ]
+
+    def choices(self, held: str) -> Sequence[str]:
+        """On and off, for a shared node."""
+        del held
+        return (_YES, _NO)
+
+    def note(self) -> str:
+        """Whether the shared nodes are still being read, or why they could not be."""
+        if self._shared_nodes is None:
+            return t("Reading the shared nodes…")
+        if self._unread:
+            return escape(
+                f"{self._unread}{_DOT}{t('Add the nodes by their URL instead.')}"
+            )
+        return ""
+
+    def beside(self) -> list[Action]:
+        """Removing it, for a network already written."""
+        if self._one is None:
+            return []
+        return [
+            Action(
+                _ACT_REMOVE,
+                t("Remove"),
+                t("removes this network"),
+                partial(self.dismiss, _TAKES_AWAY),
+                variant="error",
+            )
+        ]
+
+    def done_about(self) -> str:
+        """What answering it does."""
+        return t("saves this network")
+
+    def _ask(self) -> None:
+        """Says which network this is, and starts reading the shared nodes."""
+        self.query_one("#asked", Label).update(
+            t("New network") if self._one is None else escape(str(self._one["name"]))
+        )
+        self.query_one("#about", Label).update(
+            t(
+                "Where the two machines meet: tick at least one "
+                "the other machine uses too, or add your own."
+            )
+        )
+        self._fill()
+        self._reads()
+
+    @work(exclusive=True)
+    async def _reads(self) -> None:
+        """Reads the shared nodes off the loop: a switch each, on where the network meets there."""
+        import asyncio
+
+        try:
+            said = await asyncio.to_thread(self._shared)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            self._shared_nodes, self._unread = [], str(why)
+            self._fill()
+            return
+        listed: object = (
+            cast("Mapping[str, object]", said).get("nodes")
+            if isinstance(said, Mapping)
+            else None
+        )
+        # One switch a URL, the first that names it: a row's id is its URL.
+        by_url: dict[str, Mapping[str, Any]] = {}
+        for one in cast("list[object]", listed) if isinstance(listed, list) else []:
+            if isinstance(one, Mapping):
+                node = cast("Mapping[str, Any]", one)
+                if isinstance(node.get("url"), str):
+                    by_url.setdefault(node["url"], node)
+        nodes = list(by_url.values())
+        urls = list(by_url)
+        typed = _nodes_typed(self._typed_in[_NET_TYPED])
+        # A node it meets on that is a shared one is that one's switch, not a line typed.
+        self._typed_in[_NET_TYPED] = ", ".join(one for one in typed if one not in urls)
+        for url in urls:
+            self._typed_in[f"{_NET_NODE}{url}"] = _YES if url in typed else _NO
+        self._shared_nodes = nodes
+        self._fill()
+
+    def _refusal(
+        self, name: str, secret: str, typed: list[str], nodes: list[str]
+    ) -> str:
+        """What is wrong with what the form holds, in the page's words, or "" for nothing."""
+        from hmz.coganchor import easytier
+
+        if not name:
+            return t("A name is needed.")
+        if self._one is None and (
+            not _NET_NAMED.fullmatch(name) or name.lower() == "local"
+        ):
+            return t(
+                "{name} is not a daemon's name: start with a letter or a "
+                "digit, then letters, digits, ., _ and -.",
+                name=name,
+            )
+        if self._one is None and name in self._taken:
+            return t("{name} is there already.", name=name)
+        try:
+            if secret or not self._keeps():
+                easytier.checked(secret)
+        except ValueError:
+            return t("A secret must be at least 16 bytes.")
+        try:
+            for one in typed:
+                easytier.node(one)
+        except ValueError:
+            return t("Say a node as tcp://host:port, or udp, ws, wss, quic or wg.")
+        if not nodes:
+            return t("An EasyTier daemon needs at least one node.")
+        return ""
+
+    def action_done(self) -> None:
+        """Answers with the network, once it is named, its secret long enough, a node said."""
+        name = (
+            self._typed_in[_NET_NAME].strip()
+            if self._one is None
+            else str(self._one["name"])
+        )
+        secret = self._typed_in[_NET_SECRET]
+        typed = _nodes_typed(self._typed_in[_NET_TYPED])
+        switched = [
+            held.removeprefix(_NET_NODE)
+            for held, said in self._typed_in.items()
+            if held.startswith(_NET_NODE) and said == _YES
+        ]
+        nodes = list(dict.fromkeys([*switched, *typed]))
+        self._wrong = self._refusal(name, secret, typed, nodes)
+        if self._wrong:
+            self._fill()
+            return
+        self.dismiss(
+            {"name": name, "nodes": nodes, **({"secret": secret} if secret else {})}
+        )
+
+
+def _standing(node: Mapping[str, Any]) -> str:
+    """How a shared node has stood, where that is known, and what it is called."""
+    up, uptime = node.get("up"), node.get("uptime")
+    return _DOT.join(
+        part
+        for part in (
+            (t("up@@node") if up else t("down")) if isinstance(up, bool) else "",
+            t("{uptime} up in 24h", uptime=f"{round(uptime * 1000) / 10}%")
+            if isinstance(uptime, (int, float))
+            else "",
+            str(node.get("name") or ""),
+        )
+        if part
+    )
+
+
+class EasyTierRemoves(Popup):
+    """Whether to remove an EasyTier network of this machine's daemon, its secret with it."""
+
+    CSS = _popup("EasyTierRemoves")
+
+    def __init__(self, network: str) -> None:
+        """Initializes the question.
+
+        Args:
+          network: The network, by name.
+        """
+        super().__init__()
+        self.asked = t("Remove {name}?", name=escape(network))
+        self.about = t(
+            "Its secret is forgotten here; a daemon reached over "
+            "it is reached no more until it is written again."
+        )
+
+    def rows(self) -> list[tuple[str, str, str]]:
+        """Removing it, or keeping it."""
+        return [
+            ("yes", t("Remove"), t("removes the network now")),
+            ("no", t("Cancel"), t("keeps the network")),
+        ]
+
+
 def _rpc(
     daemon: str,
     method: str,
@@ -12591,6 +12924,66 @@ def _session(daemon: str) -> Generator[Any]:
         peer.close()
 
 
+def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, ...]]]:
+    """The coding agent CLIs this machine's daemon has, as `flows.backends` answers them.
+
+    Each as the models its CLI last said it runs as this machine's own sign-in, the account
+    nobody chose; nothing at all for a daemon that was not reached, as for one with nothing
+    installed.
+
+    Returns:
+      The CLIs installed, and apart from them the ones whose extra is missing, each as the
+      models it will offer once added.
+    """
+    try:
+        said = cast("dict[str, Any]", _rpc(LOCAL_DAEMON, "flows.backends") or {})
+    except (LookupError, OSError, RuntimeError, ValueError):
+        return {}, {}
+
+    def models(cli: str, listed: object) -> tuple[Model, ...]:
+        profile = backends.named(cli)
+        swarms = profile.swarms if profile is not None else False
+        return tuple(
+            backends.Model(
+                str(one.get("name") or ""),
+                tuple(str(effort) for effort in one.get("efforts") or ()),
+                swarms,
+            )
+            for one in cast("list[dict[str, Any]]", listed or [])
+        )
+
+    def own(held: object) -> object:
+        accounts = cast(
+            "list[dict[str, Any]]",
+            cast("dict[str, Any]", held or {}).get("accounts") or [],
+        )
+        return next(
+            (one.get("models") for one in accounts if one.get("name") == ""), None
+        )
+
+    clis = cast("dict[str, Any]", said.get("clis") or {})
+    installable = cast("dict[str, Any]", said.get("installable") or {})
+    return (
+        {cli: models(cli, own(held)) for cli, held in clis.items()},
+        {cli: models(cli, listed) for cli, listed in installable.items()},
+    )
+
+
+def kept_here(workspace: str) -> dict[str, Any]:
+    """What this machine's daemon has written down for a workspace, as `settings.get` answers.
+
+    Args:
+      workspace: The workspace, which need not exist.
+
+    Returns:
+      The answer, or nothing for a daemon that was not reached.
+    """
+    try:
+        return dict(_rpc(LOCAL_DAEMON, "settings.get", {"workspace": workspace}) or {})
+    except (LookupError, OSError, RuntimeError, ValueError):
+        return {}
+
+
 class Daemons(Pages):
     """The daemons page of `/settings`: this machine's, and each of another machine's.
 
@@ -12660,8 +13053,91 @@ class Daemons(Pages):
                 self._batches,
                 lambda: bool(self._daemons),
             ),
+            Action(
+                _ACT_EASYTIER,
+                t("EasyTier…"),
+                t("the EasyTier networks this machine's daemon joins"),
+                self._easytiers,
+            ),
             self._searches(),
         ]
+
+    @work
+    async def _easytiers(self) -> None:
+        """Lists this machine's EasyTier networks, and writes or removes the one picked."""
+        import asyncio
+
+        if self.opening():
+            return
+        showing = cast(
+            "App[None]",
+            self.app,  # pyright: ignore[reportUnknownMemberType]
+        )
+        try:
+            said = await asyncio.to_thread(_rpc, LOCAL_DAEMON, "easytier.list")
+            networks: list[dict[str, Any]] = list(said.get("networks") or [])
+            picked = await showing.push_screen_wait(EasyTiers(networks))
+            one = next((each for each in networks if each["name"] == picked), None)
+            chosen = (
+                None
+                if picked is None or (one is None and picked != _NEW_NETWORK)
+                else await showing.push_screen_wait(
+                    EasyTiering(
+                        one,
+                        partial(_rpc, LOCAL_DAEMON, "easytier.nodes"),
+                        taken=frozenset(str(each["name"]) for each in networks),
+                    )
+                )
+            )
+            sure = (
+                await showing.push_screen_wait(EasyTierRemoves(str(picked)))
+                if chosen == _TAKES_AWAY
+                else None
+            )
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            self._said = bad(escape(str(why)))
+            self._fill()
+            return
+        finally:
+            self.opened()
+        if chosen is None or (chosen == _TAKES_AWAY and sure != "yes"):
+            return
+        if isinstance(chosen, str):
+            await self._writes_easytier("easytier.remove", {"name": str(picked)})
+        else:
+            await self._writes_easytier("easytier.set", chosen)
+
+    async def _writes_easytier(self, method: str, params: dict[str, Any]) -> None:
+        """Writes one EasyTier network to this machine's daemon, and says how it went.
+
+        Args:
+          method: `easytier.set` or `easytier.remove`.
+          params: What it takes.
+        """
+        import asyncio
+
+        name = escape(str(params["name"]))
+        try:
+            await asyncio.to_thread(_rpc, LOCAL_DAEMON, method, params, writes=True)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            self._said = bad(escape(str(why)))
+        else:
+            removed = method == "easytier.remove"
+            self._said = (
+                iffy(t("{name} removed", name=name))
+                if removed
+                else t("{name} saved", name=name)
+            )
+            self._told.append(
+                "[dim]"
+                + (
+                    t("EasyTier network {name} removed", name=name)
+                    if removed
+                    else t("EasyTier network {name} saved", name=name)
+                )
+                + "[/dim]"
+            )
+        self._fill()
 
     @work
     async def _batches(self) -> None:
@@ -14398,6 +14874,15 @@ def asking() -> list[str]:
     return [
         name for name in daemon_names()[1:] if reach.state(name)["state"] == "asking"
     ]
+
+
+def reached() -> list[str]:
+    """The daemons of other machines this interface has reached and that are up, by name."""
+    with _REACHING:
+        if not _REACH:
+            return []
+        reach = _REACH[0]
+    return [name for name in daemon_names()[1:] if reach.state(name)["state"] == "up"]
 
 
 class Installs(Popup):

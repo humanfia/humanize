@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@10.18.0",
   "devDependencies": {
-    "playwright": "^1.65.0",
+    "playwright": "^1.65.1",
     "vitepress": "^1.6.4"
   },
   "scripts": {
