@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
+import hmz
 from hmz.rpc import RpcError
 from tests.integration.doubles_core import install, write_flow
 from tests.integration.doubles_web import Browser, Session, served
@@ -486,3 +487,32 @@ def test_a_long_name_stays_inside_what_shows_it(
         go(page, f"/new?workspace={at.resolve()}&flow=@local/{long}")
         page.locator("[data-hmz=flow-picker] b").hover()
         expect(page.locator(".tip")).to_have_text(f"@local/{long}")
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_flow_is_copied_into_the_folder_picked(
+    project: Path, other: Path, engine: str
+) -> None:
+    """`Copy here` makes the flow picked the folder's own, picks the copy and says where it is."""
+    write_flow(hmz.data() / "flows", "mine", _OWN)
+    with served() as site, opened(site, engine=engine) as page:
+        go(page, f"/new?workspace={other}&flow=@user/mine")
+        picker = page.locator("[data-hmz=flow-picker]")
+        expect(picker.locator("b")).to_have_text("@user/mine")
+        picker.click()
+        page.get_by_role("menuitem", name=re.compile("^Copy here")).click()
+        said = page.locator("[data-hmz=flow-copied]")
+        expect(said).to_contain_text(str(other / ".hmz" / "flows" / "mine"))
+        expect(said).to_contain_text("mine now names the copy.")
+        assert (other / ".hmz" / "flows" / "mine" / "__init__.py").is_file()
+        expect(picker.locator("b")).to_have_text("@local/mine")
+        # The folder's own is not copied again into it.
+        picker.click()
+        expect(page.locator("[data-hmz=flow-copy]")).to_have_count(0)
+        page.keyboard.press("Escape")
+        # Of no folder there is nowhere to copy one into.
+        go(page, "/new?scratch=1&flow=@user/mine")
+        expect(picker.locator("b")).to_have_text("@user/mine")
+        picker.click()
+        expect(page.get_by_role("menuitem", name="@user/mine")).to_be_visible()
+        expect(page.locator("[data-hmz=flow-copy]")).to_have_count(0)
