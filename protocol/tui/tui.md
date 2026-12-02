@@ -1471,6 +1471,13 @@ the one it has; **sign in again**, applied immediately; and **Remove**, held unt
 **19.6.4** The Accounts page MUST offer **Add an account** and **Add a custom CLI**, each applied
 immediately, held for no save.
 
+**19.6.5** The accounts the Accounts page lists and writes MUST be those of the daemon `/settings`
+manages, Local unless another is chosen, as its `accounts.*` methods answer and write them. Making
+an account by a way in that runs a command, **sign in again**, **edit settings** of an account whose
+way in runs a command or takes variables of its own, and **Add a custom CLI** need this machine:
+each MUST be done only while that daemon is Local, and while it is another the page MUST say so
+in place of doing it.
+
 ### 19.7. Account form
 
 **19.7.1** The account form MUST ask, in order, the harness, the way in, a name no account of that
@@ -1523,6 +1530,9 @@ spread -- choose the start node, and set each node's edges, by fault class or `*
 7.2 of [DAEMON-SETTINGS] refuses, saying why, MUST let the user rename a virtual nous, and MUST refuse
 removing one that another nous names, saying which.
 
+**19.8.5** The nous the Nous page lists and writes MUST be those of the daemon `/settings` manages,
+as its `nous.*` methods answer and write them.
+
 ### 19.9. Runtimes
 
 **19.9.1** The Runtimes page MUST list every runtime under its backend: ssh hosts, docker hosts,
@@ -1540,6 +1550,12 @@ background, saying what it has, what it is saved to hand out that it has not got
 cannot be reached; an import MUST ask nothing.
 
 **19.9.5** The interface MUST NOT read a key file a runtime names.
+
+**19.9.6** The runtimes the Runtimes page lists, writes, checks and imports MUST be those of the
+daemon `/settings` manages, as its `runtimes.*` methods answer, write and check them, and an import
+MUST offer the hosts of that daemon's machine's own ssh config. Another ssh config is a file on this
+machine: it MUST be read only while that daemon is Local, and while it is another the page MUST say
+so in place of reading it.
 
 ### 19.10. Backup
 
