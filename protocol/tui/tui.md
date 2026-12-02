@@ -1424,7 +1424,7 @@ click on it MUST drop `Local` and every daemon the Daemons page lists (Section 1
 to pick from.
 
 **19.1.9** The General, Accounts, Nous, Runtimes, Backup and Usage pages MUST be read from, and
-saved to, the daemon the group is aimed at, over its methods ([DAEMON-METHODS]); picking another
+saved to, the daemon the group is aimed at, over its methods ([METHODS]); picking another
 daemon MUST read them again from it, and a daemon that cannot be read MUST leave the group aimed
 where it was, saying why.
 
@@ -1451,7 +1451,7 @@ saved as on MUST start it, `HUMANIZE_SENTRY` overriding both ([TUI-RUNTIME]).
 
 **19.2.5** The General page MUST hold what `settings.get` answers of the daemon the **Daemon**
 group is aimed at -- `details`, `prefer`, `harness_sessions` and `reports` for **Error reports**
--- and MUST save what changed in one `settings.set` there ([DAEMON-METHODS]).
+-- and MUST save what changed in one `settings.set` there ([METHODS]).
 
 **19.2.6** Section 19.2.3, Section 19.2.4, and how this interface shows turns (Section 19.3), are
 this interface's own and MUST follow the General page only while it is Local's; a change saved on
@@ -1640,7 +1640,7 @@ download one as an import does, saying where it landed and, where it cannot be r
 
 **19.10.5** The Backup page MUST list the targets and defaults `settings.get` answers as `backup` of
 the daemon the **Daemon** group is aimed at, each URL as answered, and MUST save every target and
-default in one `settings.set` `backup` there ([DAEMON-METHODS]).
+default in one `settings.set` `backup` there ([METHODS]).
 
 **19.10.6** **Download…** MUST be offered for Local's targets alone.
 
@@ -1658,7 +1658,7 @@ among the others immediately, not held for the save, MUST say so, and the chat M
 the flow and the flows set up there as `settings.get` with this directory as `workspace` answers
 them, the agents of that flow as `flows.get` answers them `remembered`, **Chat agent** saved as
 `settings.set` `chat`, and **Forget** as `settings.forget`, each with this directory as
-`workspace` ([DAEMON-METHODS]).
+`workspace` ([METHODS]).
 
 ### 19.12. Usage
 
@@ -1667,7 +1667,7 @@ of every directory on this machine, over 7, 30, 90 or 365 days, read in the back
 hold nothing.
 
 **19.12.2** The Usage page MUST be what `runs.usage` answers of the daemon the **Daemon** group is
-aimed at ([DAEMON-METHODS]): `days` the range, and `workspace` this directory for this directory
+aimed at ([METHODS]): `days` the range, and `workspace` this directory for this directory
 alone, absent for every directory of that daemon's machine. Aimed at a daemon other than Local, the
 page MUST be of every directory of its machine, and MUST NOT offer this directory.
 
@@ -2922,4 +2922,3 @@ in this document that bear on security.
 - **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`../daemon/settings.md`](../daemon/settings.md).
 - **[METHODS]** "The Humanize Protocol: Methods", [`../daemon/methods.md`](../daemon/methods.md).
 - **[RPC]** "The Humanize Protocol: Daemon RPC", [`../daemon/rpc.md`](../daemon/rpc.md).
-- **[DAEMON-METHODS]** "The Humanize Protocol: Daemon Methods", [`../daemon/methods.md`](../daemon/methods.md).
