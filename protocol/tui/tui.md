@@ -1941,6 +1941,16 @@ listed, `Forget`, which MUST ask first, naming the folder, and then have the dae
 **27.4.5** What a menu's action came to MUST be said in one line under the list, a refusal in the
 colour of failure.
 
+**27.4.6** The menu of a folder MUST also offer `Host status`, `Let clients go` and `Stop host`,
+each of every host this machine's daemon holds of that folder. `Host status` MUST show, in a box
+headed `Host status`, each such host's host key, process id, start, the count of clients
+attached, and the epic or chat it runs with how that stands, as the daemon's status of that host
+says them; `Let clients go` MUST have the daemon let every client of each go, the epics and chats
+in them left running, and MUST say the count of clients let go; `Stop host` MUST ask first, naming
+the folder, and then have the daemon close each, which stops what it runs. Where the daemon holds
+no host of that folder, each of the three MUST say `No host runs in this folder.` and change
+nothing.
+
 ### 27.5. Search
 
 **27.5.1** `ctrl+k` MUST be the key of the _Search_ view, a page whose title and hint are
@@ -2248,6 +2258,15 @@ the epic.
 its first question and of no other after it, every question after the first going on in it; `d`
 MUST close that side conversation and no other; and while one is answering, the tab MUST say so
 under it and MUST refuse it another question.
+
+**29.5.13** `Details` MUST end with `Faces`, one row a face that a question of the epic on the log
+named, by its title, its hash where it has none; with no such face, `Faces` MUST NOT be drawn.
+`enter` on a face MUST read its HTML from the epic's host, write it as `<hash>.html`, `<hash>`
+the SHA-256 of that HTML, in a directory `hmz-faces-*` of the system's temporary directory that
+the interface made, readable and writable by its user alone, open that file in the system's
+browser, and say under the list that it did; where no browser opens, it MUST say the file's path
+instead. A face opened so MUST NOT answer a question; Section 10.17's plain form stays how a
+question is answered here.
 
 ### 29.6. Faces
 

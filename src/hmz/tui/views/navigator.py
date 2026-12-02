@@ -54,7 +54,19 @@ if TYPE_CHECKING:
     from textual.app import App, ComposeResult
     from textual.widget import Widget
 
-__all__ = ["GROUPS", "VIEWS", "WIDE", "Group", "Kept", "Navigator", "arranged", "told"]
+__all__ = [
+    "GROUPS",
+    "VIEWS",
+    "WIDE",
+    "Group",
+    "HostStatus",
+    "Kept",
+    "Navigator",
+    "StopsHost",
+    "arranged",
+    "hosted",
+    "told",
+]
 
 #: How the list is grouped, in the order the key steps through them, and what each is called.
 GROUPS: Final = ("folder", "date", "none")
@@ -331,6 +343,89 @@ class Forgets(Popup):
     def rows(self) -> list[tuple[str, str, str]]:
         """Keeping it, which is first and so what enter answers, or forgetting it."""
         return [("no", t("Cancel"), ""), ("yes", t("Forget"), "")]
+
+
+class HostStatus(Popup):
+    """How each host of a folder stands, read and closed."""
+
+    CSS = _popup("HostStatus")
+    HEADED: ClassVar = t("Host status")
+    PRIMARY: ClassVar = "ok"
+
+    def __init__(self, name: str, said: str) -> None:
+        """Says of one folder's hosts.
+
+        Args:
+          name: What the folder is called.
+          said: How each of its hosts stands, as markup.
+        """
+        super().__init__()
+        self.asked = escape(name)
+        self.about = said
+
+    def rows(self) -> list[tuple[str, str, str]]:
+        """Closing it."""
+        return [("ok", t("Close"), "")]
+
+
+class StopsHost(Popup):
+    """Whether to close the hosts of a folder, which stops what they run."""
+
+    CSS = _popup("StopsHost")
+    PRIMARY: ClassVar = "no"
+
+    def __init__(self, name: str) -> None:
+        """Asks of one folder.
+
+        Args:
+          name: What the folder is called.
+        """
+        super().__init__()
+        self.asked = t("Stop the host of {name}?", name=escape(name))
+        self.about = t(
+            "What it runs is stopped first, and every client attached is let go."
+        )
+
+    def rows(self) -> list[tuple[str, str, str]]:
+        """Keeping it, which is first and so what enter answers, or closing it."""
+        return [("no", t("Cancel"), ""), ("yes", t("Stop host"), "")]
+
+
+#: How a host stands, in words.
+_STANDS: Final = {
+    "running": "Running",
+    "stopping": "Stopping",
+    "idle": "Idle",
+    "unknown": "Unknown",
+}
+
+
+def hosted(status: Mapping[str, Any]) -> str:
+    """One host as `Host status` says it, as markup: its slot, process, clients and run.
+
+    Args:
+      status: The host's `hosts.list` entry with its `hosts.status` over it.
+    """
+    slot = str(status.get("slot") or "")
+    lines = [
+        f"[b]{escape(slot or t('Folder host'))}[/b]",
+        t(
+            "PID {pid} · started {at}",
+            pid=escape(str(status.get("pid") or "")),
+            at=escape(str(status.get("started") or "")),
+        ),
+        t("{n} clients attached", n=int(status.get("attached") or 0)),
+    ]
+    state = str(status.get("state") or "idle")
+    epic, chat = str(status.get("epic") or ""), str(status.get("chat") or "")
+    stands = t(_STANDS[state]) if state in _STANDS else escape(state)
+    if chat:
+        lines.append(t("Chat {name} · {state}", name=escape(chat), state=stands))
+    elif epic:
+        lines.append(t("Epic {name} · {state}", name=escape(epic), state=stands))
+    else:
+        lines.append(stands)
+    return "\n".join(lines)
 
 
 @dataclass(frozen=True)
@@ -879,6 +974,15 @@ class Navigator(Vertical):
                 path,
                 lambda: self._copies(path, t("Path copied")),
             ),
+            Action("status", t("Host status"), "", lambda: self._hosts_status(path)),
+            Action("let-go", t("Let clients go"), "", lambda: self._lets_go(path)),
+            Action(
+                "stop-host",
+                t("Stop host"),
+                "",
+                lambda: self._stops_hosts(path),
+                variant="error",
+            ),
         ]
         if group is not None:
             shut = self.kept.has("shut", group.key)
@@ -980,6 +1084,83 @@ class Navigator(Vertical):
         if stopped is not None:
             self._says(t("Stopping"))
             self.reads()
+
+    async def _held(self, path: str) -> list[Mapping[str, Any]] | None:
+        """The hosts the daemon holds of a folder; None, having said why, where there is none."""
+        held = await self._asking("hosts.list")
+        if held is None:
+            return None
+        listed = cast("list[Mapping[str, Any]]", held.get("held") or [])
+        ours = [one for one in listed if _rows.same(str(one.get("workspace")), path)]
+        if not ours:
+            self._says(t("No host runs in this folder."))
+            return None
+        return ours
+
+    @work
+    async def _hosts_status(self, path: str) -> None:
+        """Shows how each host of a folder stands, in a box."""
+        held = await self._held(path)
+        if held is None:
+            return
+        said: list[str] = []
+        for one in held:
+            status = await self._asking(
+                "hosts.status",
+                workspace=str(one.get("workspace")),
+                slot=one.get("slot"),
+            )
+            # One that did not say how it stands is not taken for idle.
+            said.append(hosted({**one, **(status or {"state": "unknown"})}))
+        await self._host.push_screen_wait(
+            HostStatus(_rows.folder_name(path), "\n\n".join(said))
+        )
+
+    @work
+    async def _lets_go(self, path: str) -> None:
+        """Lets every client of each host of a folder go, and says how many went.
+
+        Each is asked whatever another refused, and a refusal, said as it came, is not
+        said over.
+        """
+        held = await self._held(path)
+        if held is None:
+            return
+        let_go, refused = 0, False
+        for one in held:
+            went = await self._asking(
+                "hosts.detach",
+                workspace=str(one.get("workspace")),
+                slot=one.get("slot"),
+            )
+            refused = refused or went is None
+            let_go += int((went or {}).get("let_go") or 0)
+        if not refused:
+            self._says(t("{n} clients let go.", n=let_go))
+        self.reads()
+
+    @work
+    async def _stops_hosts(self, path: str) -> None:
+        """Asks whether the hosts of a folder are to close, and closes them on a yes.
+
+        Each is asked whatever another refused, and the list read again either way.
+        """
+        held = await self._held(path)
+        if held is None:
+            return
+        sure = await self._host.push_screen_wait(StopsHost(_rows.folder_name(path)))
+        if sure != "yes":
+            return
+        self._says(t("Stopping…"))
+        refused = False
+        for one in held:
+            stopped = await self._asking(
+                "hosts.stop", workspace=str(one.get("workspace")), slot=one.get("slot")
+            )
+            refused = refused or stopped is None
+        if not refused:
+            self._says(t("Host closed."))
+        self.reads()
 
     @work
     async def _forgets(self, path: str) -> None:

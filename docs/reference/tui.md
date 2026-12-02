@@ -133,9 +133,11 @@ The navigator lists every chat, epic and harness session of this machine's daemo
 | Chat | `Open`, `Pin`, `Mark as unread`, `Rename`, `Fork`, `Copy ID`, `Upload`, `Archive`, `Delete` |
 | Epic | `Open`, `Pin`, `Mark as unread`, `Copy task`, `Copy name`, `Upload`, `Stop` while a host runs it |
 | Harness session | `Open`, `Pin`, `Mark as unread`, `Copy session ID` |
-| Folder | `New chat here` and `New epic here`, which open the New chat page and the New epic page on that folder (not offered for a folder that is gone), `Search here`, `Copy path`, `Collapse`, `Forget` for an empty folder |
+| Folder | `New chat here` and `New epic here`, which open the New chat page and the New epic page on that folder (not offered for a folder that is gone), `Search here`, `Copy path`, `Host status`, `Let clients go`, `Stop host`, `Collapse`, `Forget` for an empty folder |
 
-`Delete` and `Forget` ask first. `Resume`, `Export`, `Exomyth` and `Copy path` of an epic are on the sheet that `Open` goes to. A chat of another folder is listed but not opened: run `hmz` in that folder.
+`Host status`, `Let clients go` and `Stop host` act on every host the daemon holds for that folder, as `hmz hosts list`, `hmz hosts detach` and `hmz hosts stop` do: `Host status` shows each host's slot, process id, start time, attached clients and what it runs; `Let clients go` disconnects every web page, terminal and command following them and leaves their epics and chats running; `Stop host` closes them, stopping what they run. With no host in the folder, each says `No host runs in this folder.`
+
+`Delete`, `Forget` and `Stop host` ask first. `Resume`, `Export`, `Exomyth` and `Copy path` of an epic are on the sheet that `Open` goes to. A chat of another folder is listed but not opened: run `hmz` in that folder.
 
 | Mark | Meaning |
 | --- | --- |
@@ -454,6 +456,7 @@ One form with everything an epic starts with: Flow, Folder, Task, an agent and a
 | --- | --- | --- |
 | <kbd>←</kbd> <kbd>→</kbd>, <kbd>1</kbd>–<kbd>4</kbd> | Any tab | Previous or next tab; the tab of that number. |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Any tab | Previous or next row. |
+| <kbd>enter</kbd> | Details, on a face | Writes the face's HTML to `hmz-faces/<hash>.html` in the system's temporary directory and opens it in your browser; says the path where no browser opens. Answer the question in the terminal or on the web page. |
 | <kbd>enter</kbd> | Board | Edits the line. |
 | <kbd>a</kbd> | Board | Adds a line. |
 | <kbd>d</kbd> | Board | Removes the line, after asking. |
@@ -464,7 +467,7 @@ One form with everything an epic starts with: Flow, Folder, Task, an agent and a
 | <kbd>a</kbd> | Side questions | Asks in a new side conversation. |
 | <kbd>d</kbd> | Side questions | Closes the side conversation, after asking. |
 
-The pane reopens on the tab and row you left it on.
+Details ends with `Faces` when a question of the epic named one: a row for each page the flow drew for its questions, by its title. The pane reopens on the tab and row you left it on.
 
 ### Mouse
 
