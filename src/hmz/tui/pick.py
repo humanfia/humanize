@@ -164,6 +164,7 @@ __all__ = [
     "Signs",
     "Speaks",
     "Targets",
+    "agents_here",
     "ai_chan",
     "ai_scope",
     "budget_of",
@@ -174,6 +175,7 @@ __all__ = [
     "exported",
     "hinted",
     "imported",
+    "kept_here",
     "named_as",
     "nous_named",
     "opens_on",
@@ -12640,6 +12642,66 @@ def _machine_wide(daemon: str) -> dict[str, str]:
     return {"workspace": str(Path.cwd())} if daemon == LOCAL_DAEMON else {}
 
 
+def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, ...]]]:
+    """The coding agent CLIs this machine's daemon has, as `flows.backends` answers them.
+
+    Each as the models its CLI last said it runs as this machine's own sign-in, the account
+    nobody chose; nothing at all for a daemon that was not reached, as for one with nothing
+    installed.
+
+    Returns:
+      The CLIs installed, and apart from them the ones whose extra is missing, each as the
+      models it will offer once added.
+    """
+    try:
+        said = cast("dict[str, Any]", _rpc(LOCAL_DAEMON, "flows.backends") or {})
+    except (LookupError, OSError, RuntimeError, ValueError):
+        return {}, {}
+
+    def models(cli: str, listed: object) -> tuple[Model, ...]:
+        profile = backends.named(cli)
+        swarms = profile.swarms if profile is not None else False
+        return tuple(
+            backends.Model(
+                str(one.get("name") or ""),
+                tuple(str(effort) for effort in one.get("efforts") or ()),
+                swarms,
+            )
+            for one in cast("list[dict[str, Any]]", listed or [])
+        )
+
+    def own(held: object) -> object:
+        accounts = cast(
+            "list[dict[str, Any]]",
+            cast("dict[str, Any]", held or {}).get("accounts") or [],
+        )
+        return next(
+            (one.get("models") for one in accounts if one.get("name") == ""), None
+        )
+
+    clis = cast("dict[str, Any]", said.get("clis") or {})
+    installable = cast("dict[str, Any]", said.get("installable") or {})
+    return (
+        {cli: models(cli, own(held)) for cli, held in clis.items()},
+        {cli: models(cli, listed) for cli, listed in installable.items()},
+    )
+
+
+def kept_here(workspace: str) -> dict[str, Any]:
+    """What this machine's daemon has written down for a workspace, as `settings.get` answers.
+
+    Args:
+      workspace: The workspace, which need not exist.
+
+    Returns:
+      The answer, or nothing for a daemon that was not reached.
+    """
+    try:
+        return dict(_rpc(LOCAL_DAEMON, "settings.get", {"workspace": workspace}) or {})
+    except (LookupError, OSError, RuntimeError, ValueError):
+        return {}
+
+
 class Daemons(Pages):
     """The daemons page of `/settings`: this machine's, and each of another machine's.
 
@@ -14447,6 +14509,15 @@ def asking() -> list[str]:
     return [
         name for name in daemon_names()[1:] if reach.state(name)["state"] == "asking"
     ]
+
+
+def reached() -> list[str]:
+    """The daemons of other machines this interface has reached and that are up, by name."""
+    with _REACHING:
+        if not _REACH:
+            return []
+        reach = _REACH[0]
+    return [name for name in daemon_names()[1:] if reach.state(name)["state"] == "up"]
 
 
 class Installs(Popup):

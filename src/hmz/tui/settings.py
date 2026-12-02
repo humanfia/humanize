@@ -86,13 +86,14 @@ from .pick import (
     NousPage,
     Providers,
     _chip,
-    _hmz,
     _machine_wide,
     _rpc,
     _shade,
     _shortly,
+    agents_here,
     bad,
     complete,
+    kept_here,
     switched,
 )
 from .usage import Spends
@@ -306,8 +307,7 @@ def menu(page: int | None = None) -> Adjusts:
     Returns:
       The menu, to be put on the screen.
     """
-    agents = _hmz().installed()
-    unavailable = _hmz().installable()
+    agents, unavailable = agents_here()
     agents.update(unavailable)
     return Adjusts(agents, page=page, unavailable=frozenset(unavailable))
 
@@ -453,11 +453,9 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
     def _read_workspace(self) -> None:
         """Reads the Workspace page off this machine's daemon: the directory is this machine's.
 
-        Raises:
-          LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached or
-            refused it, saying why.
+        Nothing is written down here as far as a daemon not reached says.
         """
-        said = _rpc(LOCAL_DAEMON, "settings.get", {"workspace": self._workspace})
+        said = kept_here(self._workspace)
         chat = str(said.get("chat") or "")
         self._chat_agent = self._chat_agent_was = read_back(chat) if chat else None
         self._flow = str(said.get("flow") or "")

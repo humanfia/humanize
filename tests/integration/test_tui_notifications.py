@@ -10,7 +10,7 @@ from textual.widgets import OptionList
 
 import hmz.daemon
 from hmz.coganchor import settings
-from hmz.daemon import linked
+from hmz.daemon import linked, routing
 from hmz.runtime import Holding, Host
 from hmz.runtime.epic import Epic
 from hmz.tui import Humanize
@@ -37,6 +37,8 @@ from tests.integration.doubles_tui import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from hmz.daemon.private import Private
 
 #: Every epic here is held by a daemon of the test's own, in this process.
 pytestmark = pytest.mark.usefixtures("daemon")
@@ -168,3 +170,24 @@ async def test_a_kind_turned_off_on_notifications_is_told_of_nowhere(
             await until(pilot, lambda: heard(other) == ["hello there"], "its turn")
             await pilot.pause(4.5)
         assert "elsewhere" not in screen(app)
+
+
+async def test_a_chat_the_daemon_holds_is_told_by_its_notices_with_no_host_asked(
+    workspace: Path,
+    tmp_path: Path,
+    daemon: Private,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del workspace
+    # The daemon asks its own hosts how they stand; the interface asks none.
+    monkeypatch.setattr(routing, "serving", daemon)
+    monkeypatch.setattr(hmz.daemon, "daemons", list)
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    app = Humanize()
+    async with app.run_test(size=SIZE, notifications=True) as pilot:
+        await opened(pilot)
+        with hmz.daemon.attach("sdk", workspace=other, slot="chat:0a1b2c3d4e5f") as one:
+            one.chat(RUNS, "hello there")
+            await until(pilot, lambda: heard(other) == ["hello there"], "its turn")
+            await shows(pilot, "chat · elsewhere")
