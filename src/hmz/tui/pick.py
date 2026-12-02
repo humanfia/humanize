@@ -7189,6 +7189,9 @@ class Backups(Pages):
         "unless told otherwise."
     )
 
+    #: The daemon whose targets these are, by name, which the menu sets.
+    _target: str
+
     def __init__(self) -> None:
         """Holds no targets until the menu reads them."""
         super().__init__()
@@ -7196,12 +7199,31 @@ class Backups(Pages):
         self._repos: list[Repo] = []
         self._repos_was: list[Repo] = []
 
-    def _read_backups(self) -> None:
-        """Reads the targets, and which of them are defaults."""
-        backups = _hmz().backups
-        defaults = backups.defaults()
+    def _read_backups(self, backup: Mapping[str, Any] | None = None) -> None:
+        """Reads the targets, and which of them are defaults, as the daemon answers them.
+
+        Args:
+          backup: What `settings.get` answered as `backup`, or None to ask for it.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached or
+            refused it, saying why.
+        """
+        if backup is None:
+            backup = cast(
+                "Mapping[str, Any]", _rpc(self._target, "settings.get")["backup"]
+            )
+        defaults = set(backup.get("defaults") or ())
         self._repos = [
-            Repo(*one, default=one.name in defaults) for one in backups.targets()
+            Repo(
+                str(one["name"]),
+                str(one.get("url") or ""),
+                str(one.get("branch") or "main"),
+                tuple(one.get("policies") or ()),
+                int(one.get("every") or 30),
+                default=one["name"] in defaults,
+            )
+            for one in cast("list[dict[str, Any]]", backup.get("targets") or [])
         ]
         self._repos_was = list(self._repos)
 
@@ -7219,7 +7241,8 @@ class Backups(Pages):
                     self._downloads,
                 )
             ]
-            if self._repos_was
+            # Local's targets alone: what is downloaded lands on this machine.
+            if self._repos_was and self._target == LOCAL_DAEMON
             else []
         )
         return [
@@ -7340,15 +7363,28 @@ class Backups(Pages):
         """
         if self._repos == self._repos_was:
             return
+        targets = [
+            {
+                "name": one.name,
+                "url": one.url,
+                "branch": one.branch,
+                "policies": list(one.policies),
+                "every": one.every,
+            }
+            for one in self._repos
+        ]
+        defaults = [one.name for one in self._repos if one.default]
         try:
-            _hmz().settings.back_up_to(
-                [
-                    {**one._asdict(), "policies": list(one.policies)}
-                    for one in self._repos
-                ],
-                [one.name for one in self._repos if one.default],
+            _rpc(
+                self._target,
+                "settings.set",
+                {
+                    **_machine_wide(self._target),
+                    "backup": {"targets": targets, "defaults": defaults},
+                },
+                writes=True,
             )
-        except (OSError, ValueError) as why:
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
             told.append(f"hmz: {escape(str(why))}")
         else:
             told.append(
@@ -12026,6 +12062,19 @@ def _rpc(
         raise OSError(t("This machine's daemon went away while it was asked.")) from why
     finally:
         peer.close()
+
+
+def _machine_wide(daemon: str) -> dict[str, str]:
+    """The `workspace` a `settings.set` of a machine's own settings names on one daemon.
+
+    The settings are the machine's whichever workspace is named, but the one named has to be
+    a directory there: this one, on this machine, which is there wherever Humanize's home is
+    not yet; on another machine, none, which is that daemon's user's home.
+
+    Args:
+      daemon: The daemon, by name.
+    """
+    return {"workspace": str(Path.cwd())} if daemon == LOCAL_DAEMON else {}
 
 
 class Daemons(Pages):

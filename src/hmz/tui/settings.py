@@ -37,10 +37,11 @@ read, so that a language chosen is the language of the next thing drawn.
 
 from __future__ import annotations
 
+import contextlib
 import os
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, cast
 
 from rich.cells import cell_len
 from rich.markup import escape
@@ -50,7 +51,7 @@ from textual.widgets import Input, Label, OptionList
 from textual.widgets.option_list import Option
 
 from hmz.runtime import telemetry
-from hmz.runtime.kept import Runs, written
+from hmz.runtime.kept import Runs, read_back, written
 from hmz.runtime.telemetry import KEPT, SAYS, SENT
 from hmz.runtime.watching.notices import KINDS, prefer, preferences
 from hmz.words import LANGUAGES, speak, t
@@ -72,6 +73,7 @@ from .pick import (
     _NOUS,
     _OPENS,
     _YES,
+    LOCAL_DAEMON,
     Action,
     Adjusted,
     Agent,
@@ -84,8 +86,11 @@ from .pick import (
     Providers,
     _chip,
     _hmz,
+    _machine_wide,
+    _rpc,
     _shade,
     _shortly,
+    bad,
     complete,
     switched,
 )
@@ -211,6 +216,12 @@ _ARCHIVED = "archived"
 _FORGET = "forget"
 _SYSTEM = "system"
 
+#: The row of the screen of pages that picks the daemon the Daemon group reads and saves.
+_TARGET = "target"
+
+#: What a daemon not reached, or refusing what it was asked, raises (:func:`hmz.tui.pick._rpc`).
+_UNREACHED = (LookupError, OSError, RuntimeError, ValueError)
+
 #: The rows of the themes and language pages, by what their ids start with: which side is
 #: drawn, which preset, and which language.
 _MODE, _PAIR, _LANG = "mode:", "pair:", "lang:"
@@ -282,7 +293,7 @@ def _said(on: bool | None) -> str:  # noqa: FBT001 -- a switch is one
 _SWITCHES: Final = frozenset({_SENTRY, _DETAILS, _HARNESS, _FORGET, _SYSTEM, *KINDS})
 
 
-def _unsaved(named: str, why: OSError) -> str:
+def _unsaved(named: str, why: Exception) -> str:
     """What the transcript says of a setting that could not be written, as markup."""
     return "hmz: " + escape(t("Could not save {name}: {why}", name=named, why=str(why)))
 
@@ -364,18 +375,20 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
             is offered as it is anywhere else an agent is set up.
         """
         super().__init__()
-        settings = _hmz().settings
-        self._sentry = self._sentry_was = settings.enable_sentry
-        self._overridden = telemetry.enabled() is not self._sentry
-        self._details = self._details_was = settings.details
+        #: The General page, as the daemon aimed at keeps it (:meth:`_read_general`).
+        self._sentry: bool | None = None
+        self._sentry_was: bool | None = None
+        self._overridden = False
+        self._details = self._details_was = False
         #: What a chat's `$<name>` means where it names both a native skill and a flow, for
         #: every chat that does not say for itself.
-        self._prefer: Literal["native", "flow"] = settings.chat_prefer
+        self._prefer: Literal["native", "flow"] = "native"
         self._prefer_was = self._prefer
         #: Whether `/resume` in a chat lists the sessions each harness had of its own here.
-        self._harness = self._harness_was = settings.harness_sessions
+        self._harness = self._harness_was = False
         #: The agent a new chat in this directory talks to, or None where none was chosen.
-        self._chat_agent = self._chat_agent_was = settings.chat_agent
+        self._chat_agent: Runs | None = None
+        self._chat_agent_was: Runs | None = None
         #: Which kinds of notice are told, and whether the system shows them too: kept with the
         #: web interface's, under `notifications` in this machine's `settings.toml`.
         wanted = preferences()
@@ -385,13 +398,21 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         self._system_was = self._system
         self._unavailable = unavailable
         self._workspace = str(Path.cwd())
-        self._flow = settings.flow
-        self._roles = len(settings.agents(settings.flow))
-        self._flows = len(settings.flows())
+        self._target = LOCAL_DAEMON
+        self._flow = ""
+        #: How many agents the flow set up here was given, or None where that is not known.
+        self._roles: int | None = None
+        self._flows = 0
         self._forget = False
+        #: Whether the Daemon group is being read off a daemon just picked, or saved.
+        self._switching = self._saving = False
         self._offered = dict(agents)
         self._read_nous()
-        self._read_backups()
+        try:
+            self._read_general()
+            self._read_workspace()
+        except _UNREACHED as why:
+            self._said = bad(escape(str(why)))
         #: Whether the screen of pages is what is drawn, rather than one of them.
         self._home = page is None
         self._tab = _TABS[PAGES[page or 0]]
@@ -408,6 +429,130 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         self._read_machines()
         self._read_daemons()
         self._fill()
+
+    # -- What the daemons keep -----------------------------------------------------------------
+
+    def _read_general(self) -> None:
+        """Reads the General and Backup pages off the daemon aimed at (`settings.get`).
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached or
+            refused it, saying why.
+        """
+        said = _rpc(self._target, "settings.get")
+        reports = said.get("reports")
+        self._sentry = self._sentry_was = reports if isinstance(reports, bool) else None
+        # This process's reporting, which only Local's answer is: another daemon's is its own.
+        self._overridden = (
+            self._target == LOCAL_DAEMON and telemetry.enabled() is not self._sentry
+        )
+        self._details = self._details_was = said.get("details") is True
+        self._prefer = "flow" if said.get("prefer") == "flow" else "native"
+        self._prefer_was = self._prefer
+        self._harness = self._harness_was = said.get("harness_sessions") is True
+        self._read_backups(said.get("backup") or {})
+
+    def _read_workspace(self) -> None:
+        """Reads the Workspace page off this machine's daemon: the directory is this machine's.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached or
+            refused it, saying why.
+        """
+        said = _rpc(LOCAL_DAEMON, "settings.get", {"workspace": self._workspace})
+        chat = str(said.get("chat") or "")
+        self._chat_agent = self._chat_agent_was = read_back(chat) if chat else None
+        self._flow = str(said.get("flow") or "")
+        self._flows = len(said.get("flows") or ())
+        self._roles = None
+        if self._flow:
+            # A flow no longer on offer was still set up here; its agents are just not counted.
+            with contextlib.suppress(*_UNREACHED):
+                set_up = _rpc(
+                    LOCAL_DAEMON,
+                    "flows.get",
+                    {"workspace": self._workspace, "name": self._flow},
+                )
+                remembered: dict[str, Any] = set_up.get("remembered") or {}
+                self._roles = len(remembered.get("agents") or {})
+
+    def _daemon_named(self, daemon: str) -> str:
+        """A daemon as the screen of pages says it: `Local`, or its name."""
+        return t("Local") if daemon == LOCAL_DAEMON else daemon
+
+    def _aims_at(self, daemon: str) -> None:
+        """Points the Daemon group at another daemon, where none of its pages holds a change.
+
+        Args:
+          daemon: The daemon, by name.
+        """
+        if self._switching:
+            return
+        if any(self._pending(_TABS[page]) for page in GROUPS[1][1]):
+            self._said = bad(
+                escape(
+                    t(
+                        "The Daemon pages hold unsaved changes for {name}: save them, "
+                        "or leave without saving, before switching daemons.",
+                        name=self._daemon_named(self._target),
+                    )
+                )
+            )
+            return
+        self._switches_to(daemon)
+
+    def _reads_daemon_group(self) -> None:
+        """Reads every page of the Daemon group again, off the daemon aimed at now."""
+        self._read_general()
+        self._read_nous()
+        self._read_accounts()
+        self._read_machines()
+
+    @work(group="target")
+    async def _switches_to(self, daemon: str) -> None:
+        """Reads the Daemon group off another daemon, and aims it there once that is read.
+
+        One that cannot be read leaves the group as it was, aimed where it was, saying why.
+        While it is read, no other daemon is picked and no page of the group is opened, so
+        that nothing read lands over what somebody changed.
+
+        Args:
+          daemon: The daemon, by name.
+        """
+        import asyncio
+
+        was = self._target
+        self._target, self._switching = daemon, True
+        self._said = escape(t("Reading {name}…", name=self._daemon_named(daemon)))
+        self._fill()
+        try:
+            await asyncio.to_thread(self._reads_daemon_group)
+        except _UNREACHED as why:
+            self._target = was
+            with contextlib.suppress(*_UNREACHED):
+                await asyncio.to_thread(self._reads_daemon_group)
+            self._said = bad(
+                escape(
+                    t(
+                        "{name} could not be reached: {why}",
+                        name=self._daemon_named(daemon),
+                        why=str(why),
+                    )
+                )
+            )
+        else:
+            self._said = ""
+        finally:
+            self._switching = False
+        self._fill()
+
+    def edited(self) -> None:
+        """Takes a value picked as a change held, but the daemon picked on the screen of pages.
+
+        Which daemon the Daemon group is aimed at is no setting: nothing of it is saved.
+        """
+        if not self._home:
+            super().edited()
 
     # -- Going in and out ----------------------------------------------------------------------
 
@@ -739,7 +884,12 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         return any(self._pending(page) for page in _NAMES)
 
     def leaving(self) -> None:
-        """Asks whether to save what is held, where anything still is, and leaves."""
+        """Asks whether to save what is held, where anything still is, and leaves.
+
+        Not while what was held is being saved: the menu leaves once it is.
+        """
+        if self._saving:
+            return
         if not self._holding():
             self.dismiss(None)
             return
@@ -751,15 +901,24 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         The groups are headings the arrows step over, and the cursor comes back to the card of
         the page it was last inside.
         """
+        if (
+            self._target != LOCAL_DAEMON
+            and not self._switching
+            and self._target not in {one["name"] for one in self._daemons}
+        ):
+            # The daemon the group was aimed at was removed: there is nothing of it to save.
+            self._switches_to(LOCAL_DAEMON)
         listing = self.query_one("#choices", OptionList)
         under = self.under()
-        landing = under if under in PAGES else _NAMES[self._tab]
+        landing = under if under in (*PAGES, _TARGET) else _NAMES[self._tab]
         cards, headed = _cards(), _groups()
         options: list[Option] = []
         for group, pages in GROUPS:
             if options:
                 options.append(Option("", disabled=True))
             options.append(self._heading(headed[group]))
+            if group == "Daemon":
+                options.append(self._aimed(here=landing == _TARGET))
             for page in pages:
                 title, blurb = cards[page]
                 options.append(
@@ -776,8 +935,39 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
                 )
         self._put(listing, options, landing)
         self._drawn = listing.highlighted
-        self.query_one("#tuning", Label).update("")
-        self._footed(Key("enter", t("Open")), Key("esc", t("Close")))
+        self.query_one("#tuning", Label).update(
+            f"[$text-muted]{self._said}[/]" if self._said else ""
+        )
+        self._footed(
+            Key("enter", t("Choose") if landing == _TARGET else t("Open")),
+            Key("esc", t("Close")),
+        )
+
+    def _aimed(self, *, here: bool) -> Option:
+        """The row of the screen of pages that picks whose the Daemon group's pages are.
+
+        Drawn as a card is, its daemon at the far end, which is where its list drops under.
+
+        Args:
+          here: Whether the cursor is on it.
+        """
+        title, summary = t("Daemon"), self._daemon_named(self._target)
+        if here:
+            self._values_at = (
+                4
+                + cell_len(title)
+                + max(2, self._across() - 5 - cell_len(title) - cell_len(summary))
+            )
+        return Option(
+            self._carded(
+                title,
+                summary,
+                t("Whose settings the pages below read and save"),
+                here=here,
+                pending=False,
+            ),
+            id=f"={_TARGET}",
+        )
 
     def _carded(
         self, title: str, summary: str, blurb: str, *, here: bool, pending: bool
@@ -991,7 +1181,7 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
                     _RUNS,
                     t("Flow"),
                     self._flow or t("none"),
-                    t("{n} agents", n=self._roles),
+                    t("{n} agents", n=self._roles) if self._roles is not None else "",
                     _READ,
                 ),
                 _Setting(
@@ -1210,7 +1400,9 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         """
         held = str(event.option.id or "").removeprefix("=")
         if self._home:
-            self._opens(_TABS[held])
+            # Not a page of the Daemon group while it is read off the daemon just picked.
+            if held in _TABS and not (self._switching and held in GROUPS[1][1]):
+                self._opens(_TABS[held])
             return
         self._takes(held)
 
@@ -1253,9 +1445,12 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
           row: The row, by id.
 
         Returns:
-          True for a switch, and for what a chat's `$` prefers.
+          True for a switch, for what a chat's `$` prefers, and for the daemon the Daemon
+          group is aimed at.
         """
-        if not self._home and self._tab == _USAGE:
+        if self._home:
+            return row == _TARGET
+        if self._tab == _USAGE:
             return self._drops_usage(row)
         return (
             not self._home
@@ -1272,6 +1467,19 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         Returns:
           The list, opening on the answer it is not, so that enter twice turns it round.
         """
+        if self._home:
+            # Every daemon the Daemons page lists, as it lists them.
+            return Drop(
+                t("Daemon"),
+                [
+                    Value(LOCAL_DAEMON, t("Local"), t("this machine")),
+                    *(
+                        Value(one["name"], one["name"], ", ".join(one["routes"]))
+                        for one in self._daemons
+                    ),
+                ],
+                self._target,
+            )
         if self._tab == _USAGE:
             return self._dropping_usage(row)
         named = next(one.named for one in self._settings() if one.held == row)
@@ -1294,6 +1502,9 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
           picked: `on` or `off`, or what a chat's `$` prefers.
         """
         on_ = picked == _YES
+        if self._home:
+            self._aims_at(picked)
+            return
         if self._tab == _USAGE:
             self._dropped_usage(row, picked)
         elif row == _PREFER:
@@ -1381,42 +1592,130 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         )
         return chosen if chosen is not None and complete(chosen) else None
 
-    def _applies_chat(self, told: list[str]) -> None:
-        """Writes down what a chat's `$` prefers and this directory's chat agent, if changed.
+    def _applies_general(self, told: list[str]) -> bool:
+        """Writes what the General page changed to the daemon aimed at, in one `settings.set`.
+
+        What this interface does with details and error reports -- the transcript it draws,
+        the reporting of this process -- is the interface's to do, and only where the daemon
+        aimed at is Local, whose settings those are; another daemon's are said saved here.
+
+        Args:
+          told: What happened, for the transcript; a write that failed is said there.
+
+        Returns:
+          Whether anything was changed and written.
+        """
+        changed: dict[str, tuple[str, object]] = {}
+        if self._details != self._details_was:
+            changed["details"] = (t("Details"), self._details)
+        if self._prefer != self._prefer_was:
+            changed["prefer"] = (t("When $name is both"), self._prefer)
+        if self._harness != self._harness_was:
+            changed["harness_sessions"] = (t("Harness sessions"), self._harness)
+        if self._sentry is not None and self._sentry != self._sentry_was:
+            changed["reports"] = (t("Error reports"), self._sentry)
+        if not changed:
+            return False
+        try:
+            _rpc(
+                self._target,
+                "settings.set",
+                {
+                    **_machine_wide(self._target),
+                    **{k: v for k, (_, v) in changed.items()},
+                },
+                writes=True,
+            )
+        except _UNREACHED as why:
+            told.append(_unsaved(t("General"), why))
+            return False
+        if self._target != LOCAL_DAEMON:
+            told.extend(
+                "[dim]"
+                + escape(t("{what} saved on {name}", what=named, name=self._target))
+                + "[/dim]"
+                for named, _ in changed.values()
+            )
+        return True
+
+    def _applies_workspace(self, told: list[str]) -> None:
+        """Writes this directory's chat agent, or forgets the directory, on this machine's daemon.
 
         Written here rather than answered for the interface to write: neither changes what
-        the interface has on the screen, only what the next chat, or the next `$` line in one,
-        reads. The chat agent is not written where this directory is being forgotten in the
-        same save: forgetting is everything it remembers, that agent among it.
+        the interface has on the screen, only what the next chat reads, or the next launch.
+        The chat agent is not written where this directory is being forgotten in the same
+        save: forgetting is everything it remembers, that agent among it.
 
         Args:
           told: What happened, for the transcript; a write that failed is said there.
         """
-        settings = _hmz().settings
-        if self._prefer != self._prefer_was:
-            try:
-                settings.chat_prefer = self._prefer
-            except OSError as why:
-                told.append(_unsaved(t("When $name is both"), why))
-        if self._harness != self._harness_was:
-            try:
-                settings.harness_sessions = self._harness
-            except OSError as why:
-                told.append(_unsaved(t("Harness sessions"), why))
         agent = self._chat_agent
         if agent is not None and agent != self._chat_agent_was and not self._forget:
             try:
-                settings.chat_agent = agent
-            except OSError as why:
+                _rpc(
+                    LOCAL_DAEMON,
+                    "settings.set",
+                    {"workspace": self._workspace, "chat": written(agent)},
+                    writes=True,
+                )
+            except _UNREACHED as why:
                 told.append(_unsaved(t("Default agent"), why))
+        if not self._forget:
+            return
+        try:
+            said = _rpc(
+                LOCAL_DAEMON,
+                "settings.forget",
+                {"workspace": self._workspace},
+                writes=True,
+            )
+        except _UNREACHED as why:
+            told.append(_unsaved(t("Forget"), why))
+            return
+        if said.get("forgot"):
+            # What this interface opened on is already in hand, so it is the next one that
+            # opens without it.
+            told.append(
+                "[dim]"
+                + t(
+                    "Cleared the settings saved for this folder; Humanize opens "
+                    "without them next time."
+                )
+                + "[/dim]"
+            )
 
     def applied(self) -> None:
         """Lands what every page was holding, and answers with what was changed."""
-        told = list(self._told)
+        if not self._saving and not self._switching:
+            self._saving = True
+            self._said = escape(t("Saving…"))
+            self._fill()
+            self._saves()
+
+    def _writes(self, told: list[str]) -> bool:
+        """Writes what the pages a daemon keeps were holding, each to its daemon.
+
+        Args:
+          told: What happened, for the transcript; a write that failed is said there.
+
+        Returns:
+          Whether the General page changed and wrote Local's.
+        """
         self._applies_accounts(told)
         self._applies_nous(told)
         self._applies_backups(told)
-        self._applies_chat(told)
+        # What this interface itself does about them, only for Local's.
+        local = self._applies_general(told) and self._target == LOCAL_DAEMON
+        self._applies_workspace(told)
+        return local
+
+    @work(group="saving")
+    async def _saves(self) -> None:
+        """Writes what is held off the event loop, a daemon being as slow as its network."""
+        import asyncio
+
+        told = list(self._told)
+        local = await asyncio.to_thread(self._writes, told)
         if self._pending(_NOTIFICATIONS):
             try:
                 # What was changed here alone: the web interface may have changed the rest.
@@ -1433,10 +1732,13 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         self.dismiss(
             Adjusted(
                 enable_sentry=self._sentry
-                if self._sentry is not None and self._sentry != self._sentry_was
+                if local
+                and self._sentry is not None
+                and self._sentry != self._sentry_was
                 else None,
-                details=self._details if self._details != self._details_was else None,
-                forget=self._forget,
+                details=self._details
+                if local and self._details != self._details_was
+                else None,
                 told=tuple(told),
                 corrected=tuple(self._corrected),
             )
