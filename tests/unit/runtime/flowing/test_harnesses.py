@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import dataclasses
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -1107,6 +1108,35 @@ async def test_a_session_closed_as_its_loop_is_torn_down_still_stops_its_cli(
     await session.close()
 
     assert _cli(session).stopped == 1
+
+
+async def test_a_session_whose_cli_will_not_stop_holds_none_of_the_loops_threads(
+    coganchor: type[CLI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await _session(open_agent(_spec()), tmp_path)
+    released = threading.Event()
+    stopping: list[threading.Thread] = []
+
+    def hung(self: CLI) -> None:
+        stopping.append(threading.current_thread())
+        released.wait(10)
+
+    monkeypatch.setattr(coganchor, "stop", hung)
+    # Whatever the loop's own threads are asked to run, refused: the process waits on them
+    # as it exits, so a stop that hangs there would hold it.
+    refusing = concurrent.futures.ThreadPoolExecutor()
+    refusing.shutdown()
+    asyncio.get_running_loop().set_default_executor(refusing)
+
+    closing = asyncio.ensure_future(session.close())
+    try:
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(closing), 0.2)
+        assert stopping
+        assert stopping[0].daemon
+    finally:
+        released.set()
+        await closing
 
 
 # --------------------------------------------------------------------------------- a turn
