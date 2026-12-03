@@ -477,6 +477,12 @@ def test_trouble_reads_the_journal_last() -> None:
     assert backends.trouble("agy", "401", journal="status 429") == "refused"
 
 
+def test_agy_not_reaching_its_server_is_dropped() -> None:
+    said = "There was a network issue connecting to the server, please try again."
+    assert backends.trouble("agy", said) == "dropped"
+    assert backends.trouble("claude", said) == ""
+
+
 def test_trouble_reads_only_the_end_of_a_long_stream() -> None:
     said = "429 " + "x" * 10_000
     assert backends.trouble("claude", said) == ""
