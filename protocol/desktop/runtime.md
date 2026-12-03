@@ -186,8 +186,8 @@ the clause the last column names states:
 | `%ProgramData%\ai.humanfia.humanize\logo.png`, Windows | the app | the system's | a notification, where it is missing or differs | never by the app | 5.1.1 |
 | `~/.local/bin/uv` in WSL | the app | `0755` | an install where WSL has no `uv` | never by the app | Section 4.6.6 of [DESKTOP] |
 | `uv-receipt.toml` of the installed `hmz` in WSL | read only | — | — | — | Section 4.6.1 of [DESKTOP] |
-| `daemon.json` in `humanize-<uid>` under `${TMPDIR:-/tmp}` in WSL | read only | — | — | — | Section 4.7.1 of [DESKTOP] |
-| `daemon.json` in `humanize-<uid>` under each temporary directory of the host of a `stdio:ssh` route | read only | — | — | — | 8.6.3 |
+| `daemon.json` in `$XDG_RUNTIME_DIR/hmz`, or in `hmz-<uid>` or `humanize-<uid>` under `${TMPDIR:-/tmp}`, in WSL | read only | — | — | — | Section 4.7.1 of [DESKTOP] |
+| `daemon.json` in `$XDG_RUNTIME_DIR/hmz`, and in `hmz-<uid>` and `humanize-<uid>` under each temporary directory, of the host of a `stdio:ssh` route | read only | — | — | — | 8.6.3 |
 | a `.hmzepic` file opened with the app | read only | — | — | — | Section 4.7 of [DESKTOP] |
 
 **5.1.1** On Windows, `logo.png` in `ai.humanfia.humanize` under the directory `ProgramData`
@@ -392,8 +392,9 @@ of `PATH`.
 
 **8.6.3** Before it connects, the app MUST probe the host with a script that prints the version
 `hmz --version` says, whether `hmz daemon connect --help` succeeds, and whether the process
-`daemon.json` names in `humanize-<uid>` under `$TMPDIR`, `$TEMP`, `$TMP`, the Darwin user temporary
-directory, `/tmp` or `/var/tmp` runs, `running`, `none` or `unknown`; it MUST give up after 30
+`daemon.json` names runs, `running`, `none` or `unknown`, `daemon.json` looked for in `hmz` under
+`$XDG_RUNTIME_DIR` where that is an absolute path, then in `hmz-<uid>` and in `humanize-<uid>` under
+each of `$TMPDIR`, `$TEMP`, `$TMP`, the Darwin user temporary directory, `/tmp` and `/var/tmp`; it MUST give up after 30
 seconds with `<route> did not open within 30 seconds.`
 
 **8.6.4** The app MUST install hmz on the host, with a script given up after 900 seconds, as the
@@ -454,8 +455,9 @@ administrator or root rights and without a TUN device.
 it as `hmz --version` in WSL, and the extras it was installed with by reading the
 `uv-receipt.toml` of its uv tool, each given up after 20 seconds.
 
-**8.8.2** The app MUST learn whether WSL's daemon runs by reading `daemon.json` in `humanize-<uid>`
-under `${TMPDIR:-/tmp}` of WSL and running `kill -0` on the process it names (Section 3.4.9 of
+**8.8.2** The app MUST learn whether WSL's daemon runs by reading the first readable of
+`$XDG_RUNTIME_DIR/hmz/daemon.json`, `${TMPDIR:-/tmp}/hmz-<uid>/daemon.json` and
+`${TMPDIR:-/tmp}/humanize-<uid>/daemon.json` in WSL and running `kill -0` on the process it names (Section 3.4.9 of
 [DESKTOP]).
 
 **8.8.3** The app MUST install by running in WSL, from `$HOME`, `uv tool install --force --python
@@ -483,7 +485,7 @@ This section states no requirement of its own.
   `easytier` route opens a TCP and a UDP port on every interface and lets no connection through
   from the network (Section 6 and Section 8.7).
 - **Fixed paths.** `/tmp/ai_humanfia_humanize_si.sock` on macOS, and `daemon.json` under WSL's
-  temporary directory on Windows, are fixed, predictable paths the app relies on (Section 5.1).
+  runtime or temporary directory on Windows, are fixed, predictable paths the app relies on (Section 5.1).
 
 ## 10. References
 

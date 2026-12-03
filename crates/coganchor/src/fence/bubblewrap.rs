@@ -301,7 +301,7 @@ pub(crate) fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result
     let proxy = Serving::start(fence)?;
     let port = proxy.port();
     let through = if port.is_some() {
-        Some(Scratch::fresh("hmz-relay-")?)
+        Some(Scratch::fresh("hmz.")?)
     } else {
         None
     };

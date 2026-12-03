@@ -202,7 +202,7 @@ def test_hmz_exec_with_no_daemon_to_be_had_says_so(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     del project
-    unwritable = Path(tempfile.gettempdir()) / f"humanize-{os.getuid()}"
+    unwritable = Path(tempfile.gettempdir()) / f"hmz-{os.getuid()}"
     unwritable.mkdir(mode=0o700, exist_ok=True)
     unwritable.chmod(0o777)
     try:

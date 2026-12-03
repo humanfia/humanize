@@ -74,7 +74,7 @@ pub fn installed(road: &Road) -> io::Result<String> {
         .collect();
     let result = road.run(&argv, &carried, None)?;
     let said = String::from_utf8_lossy(&result.stdout);
-    // A cache named outright (a container's `/tmp/humanize`) is where the binary is, spelled
+    // A cache named outright (a container's `/tmp/hmz`) is where the binary is, spelled
     // as every later command on that road will spell it; only one under `$HOME` needs the
     // target's own expansion of it, which is what the script prints last.
     let cache = road.cache();
@@ -268,7 +268,7 @@ pub fn digest(path: &Path) -> io::Result<String> {
 /// `touch -c -h`, which sets the time by name, where a plain `touch`, and uutils' with `-c`
 /// alone, opens the file for writing and Linux refuses to run a file anybody has open so
 /// (`Text file busy`); otherwise
-/// it is written under a name of its own, `<file>.humanize-<pid>-1.tmp`
+/// it is written under a name of its own, `<file>.hmz-<pid>-1.tmp`
 /// (protocol/coganchor/runtime.md 5.5.3: a fleet coming up installs on one machine by the hundred),
 /// and moved into place, so whoever runs it finds the whole binary or none. Then every
 /// `coganchor-*` nothing has touched in [`KEPT_DAYS`] days goes.
@@ -294,7 +294,7 @@ pub fn installing(cache: &str, digest: &str, size: u64, owned: bool) -> String {
     );
     script += &format!(
         "if whole \"$f\" && [ -x \"$f\" ] && touch -c -h \"$f\"; then :; else \
-           t=\"$f.humanize-$$-1.tmp\"; \
+           t=\"$f.hmz-$$-1.tmp\"; \
            cat > \"$t\" && whole \"$t\" && chmod 700 \"$t\" && mv -f \"$t\" \"$f\" || \
            {{ rm -f \"$t\"; \
               echo \"coganchor: what arrived at $f is not coganchor-{digest}\" >&2; exit 1; }}; \

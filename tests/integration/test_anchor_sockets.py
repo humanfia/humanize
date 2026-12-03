@@ -93,7 +93,7 @@ def test_an_ssh_control_socket_fits(long: Path) -> None:
     path = next(one for one in prefix if one.startswith("ControlPath="))
     path = path.removeprefix("ControlPath=")
     control = Path(path).parent
-    assert control.name == f"humanize-ssh-{os.getuid()}"
+    assert control.name == f"hmz-ssh-{os.getuid()}"
     assert not str(control).startswith(str(long))
     assert control.stat().st_mode & 0o777 == 0o700
     # What ssh binds first, before renaming it to the path it was told: `%C` and 16 digits.
@@ -103,7 +103,7 @@ def test_an_ssh_control_socket_fits(long: Path) -> None:
 def test_an_ssh_control_directory_not_this_users_alone_is_not_shared() -> None:
     # Short enough to be used rather than passed over for `/tmp`, which this test leaves alone.
     with tempfile.TemporaryDirectory(dir="/tmp") as under:
-        control = Path(under) / f"humanize-ssh-{os.getuid()}"
+        control = Path(under) / f"hmz-ssh-{os.getuid()}"
         control.mkdir()
         control.chmod(0o755)
         environ = os.environ | {"XDG_RUNTIME_DIR": under, "HUMANIZE_SSH_REUSE": "on"}

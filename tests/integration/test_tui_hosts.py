@@ -182,7 +182,7 @@ def _read_and_removed(url: str) -> str:
     """
     written = Path(url2pathname(urlsplit(url).path))
     try:
-        assert written.parent.name.startswith("hmz-faces-")
+        assert written.parent.name.startswith("hmz.")
         assert written.parent.parent.resolve() == Path(tempfile.gettempdir()).resolve()
         return written.read_text(encoding="utf-8")
     finally:

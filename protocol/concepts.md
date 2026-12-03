@@ -158,21 +158,21 @@ daemon and limited to a scope and a permission (Section 13).
 
 **2.3.1** The **home** is the four directories in which hmz keeps what it keeps for the user of a
 machine: the **config directory** (`<config>`), the **data directory** (`<data>`), the **state
-directory** (`<state>`) and the **cache directory** (`<cache>`), each the directory `humanize` in the
+directory** (`<state>`) and the **cache directory** (`<cache>`), each the directory `hmz` in the
 base directory that the environment variable `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` or
 `XDG_CACHE_HOME` respectively names where it is set to an absolute path, and in `~/.config`,
 `~/.local/share`, `~/.local/state` or `~/.cache` respectively otherwise.
 
-**2.3.2** The **former home** is `$HOME/.hmz`, in which every earlier release of hmz kept everything
-the home now holds, and `$HOME/.humanize`, what it was called before that; each, where it is a
-symbolic link, the directory the link leads to.
+**2.3.2** The **former home** is the directory in which every release of hmz up to 0.3.0 kept
+everything the home now holds: the directory the environment variable `HUMANIZE_HOME` names where it
+is set and not empty, a relative value taken from the directory hmz is run in, and `$HOME/.hmz`.
 
 **2.3.3** A **workspace** is a directory of a machine in which epics are run, identified by its
 absolute path with every symbolic link resolved. `<workspace>` names that absolute path.
 
 **2.3.4** A **folderless workspace** is a workspace hmz made for one epic or one chat that was
-started in no directory of the user's, at `<mdir>/nofolder/<random>/`. It is a workspace as any other
-is.
+started in no directory of the user's, at `<state>/nofolder/<random>/`. It is a workspace as any
+other is.
 
 **2.3.5** The **workspace key** (`<ws>`) of a workspace is its absolute path, with every symbolic
 link resolved, in which every character outside `[A-Za-z0-9]` is replaced by one `-`.
@@ -800,19 +800,19 @@ endpoint is on another machine.
 ### 6.4. Paths on a target machine
 
 **6.4.1** The **state directory** (`<state>`) of a target machine is, on this machine, the state
-directory of the home; on an ssh host or a Slurm node, `<xdg-state>/humanize`, where `<xdg-state>` is
+directory of the home; on an ssh host or a Slurm node, `<xdg-state>/hmz`, where `<xdg-state>` is
 `XDG_STATE_HOME` as the shell hmz runs there has it where that is an absolute path, and
 `$HOME/.local/state` otherwise.
 
 **6.4.2** The **binary cache** (`<cache>`) of a target machine is the directory there that holds the
-`coganchor` program: `${XDG_CACHE_HOME:-$HOME/.cache}/humanize` as the shell hmz runs there expands it
-on an ssh host and on a Slurm node; `/tmp/humanize` in a container; `/tmp/humanize-<user>` in a docker
+`coganchor` program: `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` as the shell hmz runs there expands it on
+an ssh host and on a Slurm node; `/tmp/hmz` in a container; `/tmp/hmz-<user>` in a docker
 container whose runtime names the user `<user>` to execute as.
 
 **6.4.3** The **mirror root** (`<mirrors>`) is the directory on a harness machine other than this
-machine that holds mirrors: `${XDG_CACHE_HOME:-$HOME/.cache}/humanize-mirrors` as the shell hmz runs
-there expands it on an ssh host and on a Slurm node; `/tmp/humanize-mirrors` in a container;
-`/tmp/humanize-mirrors-<user>` in a docker container whose runtime names the user `<user>`.
+machine that holds mirrors: `${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors` as the shell hmz runs
+there expands it on an ssh host and on a Slurm node; `/tmp/hmz-mirrors` in a container;
+`/tmp/hmz-mirrors-<user>` in a docker container whose runtime names the user `<user>`.
 
 **6.4.4** A **workdir digest** is lowercase hexadecimal digits of a BLAKE2b digest of the absolute
 path of a working directory.
@@ -1172,11 +1172,13 @@ created, of an alphabet and length the protocol does not state.
 named by its environment variables `TMPDIR`, `TEMP` and `TMP` that exists and is writable, and
 otherwise the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is.
 
-**14.3** The **machine directory** (`<mdir>`) is the directory `<tmp>/humanize-<uid>`, where `<uid>`
-is the numeric user identifier of the process.
+**14.3** The **machine directory** (`<mdir>`) is the directory `hmz` in the directory the
+environment variable `XDG_RUNTIME_DIR` of the process names where that is an absolute path of a
+directory owned by the user, and the directory `<tmp>/hmz-<uid>` otherwise, where `<uid>` is the
+numeric user identifier of the process.
 
-**14.4** A **process-private temporary directory** is a directory hmz creates in `<tmp>` with a name
-of the stated prefix followed by `<random>`, with mode `0700`.
+**14.4** A **process-private temporary directory** is a directory hmz creates in `<tmp>` named
+`hmz.<random>`, with mode `0700`.
 
 **14.5** **Atomic replacement** is writing a file `F` by creating a new file in the directory of `F`
 named `.<name of F>.<16 lowercase hexadecimal digits>.new`, writing the whole content into it,

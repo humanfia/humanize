@@ -737,8 +737,8 @@ class Gate:
             self._closed.clear()
             try:
                 self._where = tempfile.TemporaryDirectory(
-                    prefix="humanize-hook-",
-                    dir=sockets(len("/humanize-hook-XXXXXXXX/hook.sock")),
+                    prefix="hmz.",
+                    dir=sockets(len("/hmz.XXXXXXXX/hook.sock")),
                     ignore_cleanup_errors=True,
                 )
                 # Inside a directory this user alone may enter: a socket is a way into this

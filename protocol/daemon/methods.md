@@ -170,9 +170,8 @@ The conventions for numbering and citation are those of README.
 followed. Two spellings of one directory are one workspace path.
 
 **2.5.1** **Folderless**: a workspace path is folderless (Section 2.3.4 of [CONCEPTS]) where
-it is a directory of `<mdir>/nofolder/` (Section 7.7.8 of [DAEMON-FILES]), or a directory `hmz-`
-followed by eight of `a` to `z`, `0` to `9` and `_` in the system's temporary directory, as an
-earlier hmz made one.
+it is a directory of `<state>/nofolder/`, or one Section 4.17.3 of [DAEMON-FILES] names as an
+earlier release made it (Section 4.17 of [DAEMON-FILES]).
 
 **2.6** **Host key**: the text, carried by the parameter `slot`, naming one host of a workspace:
 `""` for the workspace's own host, `chat:` followed by 1 to 32 lowercase hexadecimal digits for the
@@ -340,7 +339,7 @@ client id), `workspace` and `slot`.
 `exec:` alone it MUST make a new host key of that kind, start its host and attach to it.
 
 **5.1.3** `epic.attach` with `scratch` `true` MUST, in place of `workspace`, make a new folderless
-workspace, `<mdir>/nofolder/<random>/` (Section 7.7.8 of [DAEMON-FILES]), for one epic or one chat
+workspace, `<state>/nofolder/<random>/` (Section 4.17 of [DAEMON-FILES]), for one epic or one chat
 alone, and attach to the host of `slot` there.
 
 **5.1.4** `epic.attach` naming a chat or exec host key whose host has gone MUST be refused 409,
@@ -1901,7 +1900,7 @@ untracked. Each MUST answer `{}`.
 the env's repository, oldest first by the second they were taken in and by name within one second;
 `env.git.rewind` MUST take `ref`, one of them, MUST restore the worktree to it -- its commit, its
 index and its files, untracked files as untracked, removing every file neither in it nor ignored,
-and leaving ignored files and a `.hmz/` or `.humanize/` directory at the top of the worktree as
+and leaving ignored files and a `.hmz/` directory at the top of the worktree as
 they are -- and MUST answer `{}`.
 
 **20.5.8** `env.git.rewind` MUST be refused with `<role> is working here; stop it first`, `<role>`
@@ -2099,7 +2098,7 @@ started with), MUST back the chat up as `runs.backup` backs up an epic (Section 
 answered and refused as `runs.backup` is.
 
 **21.7.6** `chat.delete` MUST remove the chat's directory (Section 17.11.4 of [DAEMON-AGENTS]), and
-with it the directory of the chat's folderless workspace as Section 7.7.8 of [DAEMON-FILES] states, and
+with it the directory of the chat's folderless workspace as Section 4.17.2 of [DAEMON-FILES] states, and
 MUST be answered `{}`. Where a host holds the chat between turns, the daemon MUST first end the chat
 there as an empty `chat.say` does (Section 21.2). It MUST be refused 409 with `Chat <name> has a
 turn open; delete it once it is done.` while the chat's turn is open or a process that is no host

@@ -632,8 +632,8 @@ variable `HUMANIZE_HMZ` is set, or on macOS.
 
 **4.6.3** The **app** MUST NOT create, modify or remove any shell profile of the **user**.
 
-**4.6.4** The **app** MUST NOT install `hmz` while the process `daemon.json` names in the machine
-directory of WSL (Section 4.7.1) runs.
+**4.6.4** The **app** MUST NOT install `hmz` while the process the `daemon.json` of Section 4.7.1
+names runs.
 
 **4.6.5** The **app** MUST NOT write into the **home**, the machine directory or the cache directory
 of **hmz** except through the `hmz` processes it starts.
@@ -644,9 +644,10 @@ digest matches the digest the **app** pins, and MUST leave nothing there where t
 
 ### 4.7. Files the app reads
 
-**4.7.1** On Windows, the **app** MUST read the `daemon.json` of the machine directory of WSL
-(Section 4.7.1), with the temporary directory and the uid of WSL, to learn whether the
-**daemon** runs there.
+**4.7.1** On Windows, the **app** MUST read `daemon.json` in WSL, the first readable of
+`$XDG_RUNTIME_DIR/hmz/daemon.json`, `${TMPDIR:-/tmp}/hmz-<uid>/daemon.json` and
+`${TMPDIR:-/tmp}/humanize-<uid>/daemon.json`, `<uid>` the user identifier of WSL, to learn whether
+the **daemon** runs there.
 
 **4.7.2** The **app** MUST open, as their viewer and owner, files with the extension `.hmzepic` and
 the media type `application/vnd.hmz.epic+gzip`, declaring the type identifier
@@ -707,7 +708,7 @@ What the window shows and lets the page do:
 
 Fixed, predictable paths the app relies on are the single-instance socket
 `/tmp/ai_humanfia_humanize_si.sock` on macOS (Section 4.5.1) and, on Windows, `daemon.json` under
-WSL's temporary directory (Section 4.7.1).
+WSL's runtime or temporary directory (Section 4.7.1).
 
 ## 6. References
 

@@ -2364,7 +2364,7 @@ under it and MUST refuse it another question.
 **29.5.13** `Details` MUST end with `Faces`, one row a face that a question of the epic on the log
 named, by its title, its hash where it has none; with no such face, `Faces` MUST NOT be drawn.
 `enter` on a face MUST read its HTML from the epic's host, write it as `<hash>.html`, `<hash>`
-the SHA-256 of that HTML, in a directory `hmz-faces-*` of the system's temporary directory that
+the SHA-256 of that HTML, in a directory `hmz.*` of the system's temporary directory that
 the interface made, readable and writable by its user alone, open that file in the system's
 browser, and say under the list that it did; where no browser opens, it MUST say the file's path
 instead. A face opened so MUST NOT answer a question; Section 10.17's plain form stays how a

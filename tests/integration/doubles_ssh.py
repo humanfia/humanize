@@ -171,7 +171,7 @@ class Host:
 
     def runs_epics(self) -> None:
         """Has its daemon running, which holds its epics: this process, as one alive."""
-        mine = self.tmp / f"humanize-{os.getuid()}"
+        mine = self.tmp / f"hmz-{os.getuid()}"
         mine.mkdir(mode=0o700, exist_ok=True)
         (mine / "daemon.json").write_text(f'{{\n  "pid": {os.getpid()}\n}}\n')
 
@@ -209,7 +209,7 @@ def faked(
     there = tmp_path / "there"
     host = Host(
         there / "home",
-        there / "humanize",
+        there / "hmz",
         # Short, as a socket's path under it must be.
         Path(tempfile.mkdtemp(prefix="r", dir=os.environ["TMPDIR"])),
         there / "ssh.log",

@@ -39,7 +39,7 @@ A code pairs one device once and expires after 10 minutes. If a daemon is alread
 
 A code needs a route to carry. Without an open listener or `--route`, the command prints `hmz devices pair: There is no route to pair over: give one, or listen.` and exits with status 1, and `Pair a device` in the terminal is refused the same way. Add a listener or pass `--route ROUTE`. The daemon waits up to 5 seconds for listeners that are still opening.
 
-For EasyTier, add an entry and a listener to `~/.config/humanize/settings.toml` on the remote machine, then run `hmz devices pair`. `hmz easytier set home --node tcp://node.example:11010 --secret-stdin` writes the same entry without editing the file:
+For EasyTier, add an entry and a listener to `~/.config/hmz/settings.toml` on the remote machine, then run `hmz devices pair`. `hmz easytier set home --node tcp://node.example:11010 --secret-stdin` writes the same entry without editing the file:
 
 ```toml
 listen = ["easytier:home"]

@@ -95,7 +95,8 @@ beside those a private daemon reads (Section 3.3.7):
 | `HUMANIZE_NAME` | text | the login name | the user's name in the names of the clients of a private daemon | 3.3.2 |
 | `HUMANIZE_AICHAN_LINK` | the path of a Unix-domain socket | unset | the only socket a client of kind `ai-chan` dials | 3.3.3 |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | where the home is | 3.3.4 |
-| `TMPDIR`, `TEMP`, `TMP` | a path | `/tmp`, `/var/tmp`, `/usr/tmp` | where the machine directory is | 3.3.5 |
+| `XDG_RUNTIME_DIR` | an absolute path | `<tmp>` | where the machine directory is | 3.3.5 |
+| `TMPDIR`, `TEMP`, `TMP` | a path | `/tmp`, `/var/tmp`, `/usr/tmp` | where the machine directory is, where `XDG_RUNTIME_DIR` does not locate it | 3.3.5 |
 | `HOME` | a path | the user's home of the password database | the user's home | 3.3.4 |
 | `PATH` | a list of directories | the system's | where programs are found | 3.3.6 |
 | `GIT_SSH_COMMAND`, `GIT_SSH` | a command | unset | how `git` reaches a backup target by ssh | 3.4.1 |
@@ -116,7 +117,8 @@ path MUST be read as unset, and an unset `HOME` MUST be read as the home the sys
 database gives.
 
 **3.3.5** The first of `TMPDIR`, `TEMP` and `TMP` that names a directory the user can write in,
-else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is one, MUST be `<tmp>`.
+else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is one, MUST be `<tmp>`; `XDG_RUNTIME_DIR`
+and `<tmp>` MUST locate `<mdir>` as Section 14 of [CONCEPTS] states.
 
 **3.3.6** `PATH` MUST be searched for every program the SDK starts by name (Section 8.1).
 
@@ -152,7 +154,7 @@ changing no key but those the write is of.
 | --- | --- | --- |
 | `enable_sentry` | `Hmz.reports` (Section 4.3.5 of [SDK]) | nothing |
 | `daemons` | `Hmz.daemons` (Section 14 of [SDK]) | `Daemons.write`, `Daemons.remove`, `Daemons.imported` |
-| `easytier` | `Hmz.daemons` | a write of `daemons` that carries an earlier release's EasyTier entry over (Section 5.6.8 of [DAEMON-SETTINGS]) |
+| `easytier` | `Hmz.daemons` | nothing |
 | `nous` | `NousBook` (Section 11 of [SDK]) | `NousBook.put`, `write`, `retrying`, `then`, `renamed`, `clear` |
 | `clis` | `Hmz.backends`, `Accounts` | nothing |
 | `runtimes` | `Runtimes` (Section 10 of [SDK]); the reading of an `-e` item (Section 18.5 of [SDK]) | `Runtimes.add`, `write`, `remove`, `import_ssh` |

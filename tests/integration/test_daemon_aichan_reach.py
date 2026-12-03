@@ -58,7 +58,7 @@ class Params(FlowParams):
 
 @flow(agents=Agents, envs=Envs, params=Params, name="ai_chan")
 async def ai_chan(task, *, agents, envs, params, ctx):
-    told = Path(os.environ["XDG_DATA_HOME"], "humanize", f"link-{params.id}")
+    told = Path(os.environ["XDG_DATA_HOME"], "hmz", f"link-{params.id}")
     told.write_text(os.environ.get("HUMANIZE_AICHAN_LINK", ""))
     while True:
         await asyncio.sleep(0.05)

@@ -59,7 +59,7 @@ BASES = {
 def _theirs(variable: str, otherwise: str) -> Path:
     """One of Humanize's directories of whoever runs the suite, as `hmz` finds it."""
     said = Path(os.environ.get(variable, ""))
-    return (said if said.is_absolute() else Path.home() / otherwise) / "humanize"
+    return (said if said.is_absolute() else Path.home() / otherwise) / "hmz"
 
 
 #: The home of whoever runs the suite, read before any fixture names another -- each of its
@@ -125,7 +125,7 @@ def places(under: Path) -> dict[str, str]:
     """A home under one directory, as the variables naming it: each base a directory of its own.
 
     `<under>/config`, `<under>/data`, `<under>/state` and `<under>/cache`, Humanize's own
-    directory `humanize` in each.
+    directory `hmz` in each.
     """
     return {
         one: str(under / one.removeprefix("XDG_").removesuffix("_HOME").lower())
@@ -154,7 +154,7 @@ def homed(under: Path) -> Generator[Path]:
     was = {one: os.environ.get(one) for one in BASES}
     os.environ |= places(under)
     try:
-        yield under / "data" / "humanize"
+        yield under / "data" / "hmz"
     finally:
         for one, value in was.items():
             if value is None:
@@ -172,7 +172,7 @@ def as_them(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     import hmz
 
-    for old in (".hmz", ".humanize"):
+    for old in (".hmz",):
         at = Path(THEIRS["HOME"]) / old
         moved = at / hmz.MOVED
         if at.exists() and not (moved.exists() and moved.read_text()):
@@ -227,6 +227,8 @@ def _suite_places(_temporary: Path, tmp_path_factory: pytest.TempPathFactory) ->
     between.mkdir()
     nobody = _temporary / "nobody"
     nobody.mkdir()
+    # The machine directory follows the temporary directory, not the login session's.
+    os.environ.pop("XDG_RUNTIME_DIR", None)
     os.environ |= places(_temporary / "home") | {
         "HOME": str(nobody),
         "PATH": _SEARCHED,

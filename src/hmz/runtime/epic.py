@@ -17,7 +17,7 @@ run's.
 
 One epic is one run, and one directory::
 
-    ~/.local/share/humanize/epics/<workspace>/<when>-<which>/
+    ~/.local/share/hmz/epics/<workspace>/<when>-<which>/
         epic.jsonl                      what happened, a line at a time
         epic.<flow>_<which>.jsonl       the same, for one flow the run called
         resume.jsonl                    the engine's journal, for a flow that can be picked up
@@ -47,7 +47,7 @@ another run, with sessions of its own, and so another epic -- which is what a fl
 can be picked up again is picked up as.
 
 A chat (:mod:`hmz.runtime.chatting`) is no epic, and is written down the same way, in a
-directory of its own -- `~/.local/share/humanize/chats/<workspace>/<when>-<which>/`, its record
+directory of its own -- `~/.local/share/hmz/chats/<workspace>/<when>-<which>/`, its record
 `chat.jsonl` and its sessions beside it -- by the same code: one assistant and one
 conversation, and so no flow, params, envs or budget written down. It is the one record that
 is opened again: a chat carried on is the same conversation, and so the same directory, which

@@ -69,7 +69,7 @@ def reached(path: str | os.PathLike[str]) -> Generator[str]:
     if len(os.fsencode(whole)) <= LONGEST or not os.access(_SHORT, os.W_OK | os.X_OK):
         yield str(whole)
         return
-    held = Path(tempfile.mkdtemp(prefix="hmz-", dir=_SHORT))
+    held = Path(tempfile.mkdtemp(prefix="hmz.", dir=_SHORT))
     try:
         (held / "at").symlink_to(whole.parent)
         yield str(held / "at" / whole.name)

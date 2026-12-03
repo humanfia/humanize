@@ -4,7 +4,7 @@
 //!
 //! The tracer stands outside the program's tree (double fork, `setsid`, `PTRACE_SEIZE`), the
 //! program installs the trap filter on itself, and matched paths are rewritten in place;
-//! read-only lookups are answered from a `/dev/shm` copy.
+//! read-only lookups are answered from a copy in the temporary directory.
 
 pub mod staging;
 pub mod tracer;

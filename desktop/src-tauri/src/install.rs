@@ -364,11 +364,15 @@ fn asked<const N: usize>(program: &Path, args: [&str; N], env: &Env) -> Option<S
 }
 
 /// Whether WSL's daemon is running: it holds a workspace's epics, or is about to let go. What a
-/// daemon writes beside its socket -- `daemon.json` in `humanize-<uid>` in the temporary
-/// directory -- names its process, looked for in WSL (Section 4.7.1 of [DESKTOP]).
+/// daemon writes beside its socket -- `daemon.json` in `hmz` of `XDG_RUNTIME_DIR`, else in
+/// `hmz-<uid>` of the temporary directory, or in `humanize-<uid>` there for a daemon of 0.3 --
+/// names its process, looked for in WSL (Section 4.7.1 of [DESKTOP]).
 pub fn busy(env: &Env) -> bool {
     let sh = Path::new("/bin/sh");
-    let record = r#"cat "${TMPDIR:-/tmp}/humanize-$(id -u)/daemon.json""#;
+    let record = r#"t=${TMPDIR:-/tmp}; u=$(id -u); r=/nonexistent
+case ${XDG_RUNTIME_DIR:-} in /*) r=$XDG_RUNTIME_DIR ;; esac
+for f in "$r/hmz/daemon.json" "$t/hmz-$u/daemon.json" "$t/humanize-$u/daemon.json"; do
+  [ -r "$f" ] && exec cat "$f"; done; exit 1"#;
     let pid = asked(sh, ["-c", record], env)
         .and_then(|said| serde_json::from_str::<serde_json::Value>(&said).ok())
         .and_then(|said| said.get("pid")?.as_i64())

@@ -23,7 +23,7 @@ def test_a_socket_that_does_not_fit_goes_under_tmp(
     # A Mac's: 49 bytes, which leaves no room for ssh's 40-digit `%C` and what follows it.
     mac = "/var/folders/02/x1xchdkn75v3kwjq981zdghc0000gn/T/"
     monkeypatch.setattr(tempfile, "tempdir", mac)
-    assert sockets(len("/humanize-ssh-501/") + 66) == Path("/tmp")
+    assert sockets(len("/hmz-ssh-501/") + 66) == Path("/tmp")
 
 
 def test_a_directory_preferred_is_kept_where_it_fits() -> None:

@@ -456,7 +456,7 @@ One form with everything an epic starts with: Flow, Folder, Task, an agent and a
 | --- | --- | --- |
 | <kbd>←</kbd> <kbd>→</kbd>, <kbd>1</kbd>–<kbd>4</kbd> | Any tab | Previous or next tab; the tab of that number. |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Any tab | Previous or next row. |
-| <kbd>enter</kbd> | Details, on a face | Writes the face's HTML to `hmz-faces/<hash>.html` in the system's temporary directory and opens it in your browser; says the path where no browser opens. Answer the question in the terminal or on the web page. |
+| <kbd>enter</kbd> | Details, on a face | Writes the face's HTML to `hmz.<random>/<hash>.html` in the system's temporary directory and opens it in your browser; says the path where no browser opens. Answer the question in the terminal or on the web page. |
 | <kbd>enter</kbd> | Board | Edits the line. |
 | <kbd>a</kbd> | Board | Adds a line. |
 | <kbd>d</kbd> | Board | Removes the line, after asking. |

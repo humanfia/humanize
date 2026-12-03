@@ -23,9 +23,9 @@ use crate::proto::json::{self, to_os};
 
 /// Where mirrors are recorded when nothing says otherwise: Humanize's own state, under
 /// `$XDG_STATE_HOME` where that is an absolute path and here where it is not.
-pub const REGISTRY_DIR: &str = "~/.local/state/humanize/shadows";
+pub const REGISTRY_DIR: &str = "~/.local/state/hmz/shadows";
 
-/// Where releases before recorded them, under the cache: moved to the registry the first time
+/// Where releases up to 0.3.0 recorded them, under the cache: moved to the registry the first time
 /// it is asked for (see [`settle`]).
 pub const FORMERLY: &str = "~/.cache/humanize/shadows";
 
@@ -37,7 +37,7 @@ pub const SHADOWS: &str = "HUMANIZE_SHADOWS";
 /// (`UNMIRRORED` in `hmz.coganchor.anchor`, whose caller added them in Python).
 pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 
-/// The registry directory: `$HUMANIZE_SHADOWS`, else `$XDG_STATE_HOME/humanize/shadows`, else
+/// The registry directory: `$HUMANIZE_SHADOWS`, else `$XDG_STATE_HOME/hmz/shadows`, else
 /// [`REGISTRY_DIR`], `~` expanded. Only the last two take over a registry kept at [`FORMERLY`]:
 /// one the variable names is wherever it was put.
 pub(super) fn registry_dir() -> PathBuf {
@@ -46,7 +46,7 @@ pub(super) fn registry_dir() -> PathBuf {
     }
     // A relative value is ignored, as the XDG specification has it.
     let at = match std::env::var_os("XDG_STATE_HOME").filter(|said| Path::new(said).is_absolute()) {
-        Some(state) => Path::new(&state).join("humanize/shadows"),
+        Some(state) => Path::new(&state).join("hmz/shadows"),
         None => expand_user(REGISTRY_DIR.as_ref()),
     };
     settle(&expand_user(FORMERLY.as_ref()), &at);

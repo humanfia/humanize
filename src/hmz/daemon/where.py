@@ -23,7 +23,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import machine
+from hmz import machine, state
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -96,12 +96,12 @@ def at() -> Path:
     return machine()
 
 
-#: The directory, in the machine's own, that holds every folderless workspace (Section 7.7.8
+#: The directory, in the state directory, that holds every folderless workspace (Section 4.17
 #: of [DAEMON-FILES]).
 _NOFOLDER = "nofolder"
 
-#: The directory an earlier hmz made for an epic or a chat of no folder, straight in the
-#: system's temporary directory.
+#: The directory 0.2 made for an epic or a chat of no folder, straight in the system's
+#: temporary directory.
 _WAS_NOFOLDER = re.compile(r"hmz-[a-z0-9_]{8}")
 
 
@@ -109,23 +109,27 @@ def nofolder() -> str:
     """Makes a folderless workspace: a new directory of its own, for one epic or chat alone."""
     import tempfile
 
-    holding = at().resolve() / _NOFOLDER
-    holding.mkdir(mode=0o700, exist_ok=True)
+    holding = state().resolve() / _NOFOLDER
+    holding.mkdir(mode=0o700, parents=True, exist_ok=True)
     return str(Path(tempfile.mkdtemp(dir=holding)))
 
 
 def folderless(where: str | os.PathLike[str]) -> bool:
-    """Whether a workspace, by its whole path, is folderless."""
+    """Whether a workspace, by its whole path, is folderless.
+
+    One of these, or one 0.2 or 0.3 made in the temporary directory, which epics recorded then
+    still name.
+    """
     import tempfile
 
     one = Path(where)
     with contextlib.suppress(OSError):
-        if one.parent == at().resolve() / _NOFOLDER:
+        if one.parent == state().resolve() / _NOFOLDER:
             return True
-        return bool(
-            _WAS_NOFOLDER.fullmatch(one.name)
-            and one.parent == Path(tempfile.gettempdir()).resolve()
-        )
+        temporary = Path(tempfile.gettempdir()).resolve()
+        if one.parent == temporary / f"humanize-{os.getuid()}" / _NOFOLDER:
+            return True
+        return bool(_WAS_NOFOLDER.fullmatch(one.name) and one.parent == temporary)
     return False
 
 

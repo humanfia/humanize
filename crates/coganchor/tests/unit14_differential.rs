@@ -257,7 +257,7 @@ fn run(case: &Value, expected: &Value) -> Value {
                         .to_string_lossy()
                         .into_owned()
                 })
-                .filter(|one| one.starts_with("hmz-home-"))
+                .filter(|one| one.starts_with("hmz."))
                 .collect();
             left.sort();
             return json!({"dumps": expected["dumps"], "error": expected["error"], "left": left});

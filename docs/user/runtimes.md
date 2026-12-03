@@ -20,7 +20,7 @@ A runtime is a saved machine, container daemon, or cluster. Name a saved runtime
 | Apple container | `apple-container` | A small Linux VM managed by Apple's `container` tool on this Mac, deleted after the run. |
 | Slurm cluster | `slurm` | A one-task, one-node job submitted with `sbatch` and cancelled with `scancel` after the run. |
 
-Humanize stores runtimes under `runtimes` in `~/.config/humanize/settings.toml`. Changes take effect immediately.
+Humanize stores runtimes under `runtimes` in `~/.config/hmz/settings.toml`. Changes take effect immediately.
 
 ## In the app
 

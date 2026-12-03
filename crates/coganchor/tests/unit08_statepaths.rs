@@ -159,11 +159,11 @@ fn resolve_keeps_the_agents_own_state_and_humanizes_here() {
         ".claude",
         ".claude.json",
         ".hmz",
-        ".humanize",
         ".cache/humanize",
-        ".config/humanize",
-        ".local/share/humanize",
-        ".local/state/humanize",
+        ".cache/hmz",
+        ".config/hmz",
+        ".local/share/hmz",
+        ".local/state/hmz",
     ] {
         assert!(
             found.state.contains(&root.s(&format!("home/{kept}"))),
@@ -196,13 +196,13 @@ fn resolve_keeps_humanizes_own_wherever_xdg_moves_it() {
 
     for under in ["conf", "data", "cache"] {
         assert!(
-            found.state.contains(&root.s(&format!("{under}/humanize"))),
+            found.state.contains(&root.s(&format!("{under}/hmz"))),
             "{under}"
         );
     }
     assert!(!found.state.iter().any(|one| one.contains("relative")));
     // And the defaults still, where an earlier process may have left something.
-    assert!(found.state.contains(&root.s("home/.local/state/humanize")));
+    assert!(found.state.contains(&root.s("home/.local/state/hmz")));
     for one in XDG_HOMES {
         // SAFETY: as in `set`.
         unsafe { std::env::remove_var(one) };

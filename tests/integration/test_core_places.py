@@ -19,18 +19,18 @@ BASES = {
 
 #: What a release kept in `~/.hmz`, by where it is kept now under the user's home.
 KEPT = {
-    "settings.yaml": ".config/humanize",
-    "providers/claude/a/provider.json": ".local/share/humanize",
-    "epics/w/x/epic.jsonl": ".local/share/humanize",
-    "chats/w/x/chat.jsonl": ".local/share/humanize",
-    "flowverses/v/index/index.yaml": ".local/share/humanize",
-    "flows/f/flow.py": ".local/share/humanize",
-    "identity/m/key.pem": ".local/share/humanize",
-    "ai/m/conversations.yaml": ".local/share/humanize",
-    "history.jsonl": ".local/state/humanize",
-    "web-port": ".local/state/humanize",
-    "envs/e/clones/c/file": ".local/state/humanize",
-    "easytier/1/easytier-core": ".cache/humanize",
+    "settings.yaml": ".config/hmz",
+    "providers/claude/a/provider.json": ".local/share/hmz",
+    "epics/w/x/epic.jsonl": ".local/share/hmz",
+    "chats/w/x/chat.jsonl": ".local/share/hmz",
+    "flowverses/v/index/index.yaml": ".local/share/hmz",
+    "flows/f/flow.py": ".local/share/hmz",
+    "identity/m/key.pem": ".local/share/hmz",
+    "ai/m/conversations.yaml": ".local/share/hmz",
+    "history.jsonl": ".local/state/hmz",
+    "web-port": ".local/state/hmz",
+    "envs/e/clones/c/file": ".local/state/hmz",
+    "easytier/1/easytier-core": ".cache/hmz",
 }
 
 
@@ -40,6 +40,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     mine = tmp_path / "me"
     mine.mkdir()
     monkeypatch.setenv("HOME", str(mine))
+    monkeypatch.delenv("HUMANIZE_HOME", raising=False)
     for variable in BASES:
         monkeypatch.delenv(variable, raising=False)
     return mine
@@ -52,9 +53,9 @@ def seeded(at: Path, names: list[str] | dict[str, str]) -> None:
         (at / name).write_text(name)
 
 
-def test_each_directory_is_humanize_in_its_base_under_the_home(home: Path) -> None:
+def test_each_directory_is_hmz_in_its_base_under_the_home(home: Path) -> None:
     for kept, otherwise in BASES.values():
-        assert kept() == home / otherwise / "humanize"
+        assert kept() == home / otherwise / "hmz"
     # Nothing to move, nothing made.
     assert list(home.iterdir()) == []
 
@@ -64,19 +65,19 @@ def test_a_base_named_by_its_variable_is_used_and_a_relative_one_ignored(
 ) -> None:
     for variable, (kept, _) in BASES.items():
         monkeypatch.setenv(variable, str(tmp_path / variable))
-        assert kept() == tmp_path / variable / "humanize"
+        assert kept() == tmp_path / variable / "hmz"
     for variable, (kept, otherwise) in BASES.items():
         monkeypatch.setenv(variable, "relative/base")
-        assert kept() == home / otherwise / "humanize"
+        assert kept() == home / otherwise / "hmz"
         monkeypatch.setenv(variable, "")
-        assert kept() == home / otherwise / "humanize"
+        assert kept() == home / otherwise / "hmz"
 
 
 def test_what_a_release_kept_is_moved_where_it_is_kept_now(home: Path) -> None:
     seeded(home / ".hmz", KEPT)
     seeded(home / ".hmz", ["local/x", "server.json"])
 
-    assert hmz.data() == home / ".local/share/humanize"
+    assert hmz.data() == home / ".local/share/hmz"
 
     for name, into in KEPT.items():
         assert (home / into / name).read_text() == name
@@ -97,35 +98,51 @@ def test_a_former_home_emptied_is_removed(home: Path) -> None:
     assert not (home / ".hmz").exists()
 
 
-def test_a_former_home_that_is_a_link_is_emptied_where_it_leads(
+def test_a_former_home_that_is_a_link_is_left_as_it_is(
     home: Path, tmp_path: Path
 ) -> None:
     elsewhere = tmp_path / "elsewhere"
     seeded(elsewhere, KEPT)
     (home / ".hmz").symlink_to(elsewhere)
-    # What an interrupted `hmz home move` left beside it, which is nobody's to move.
-    seeded(home / ".hmz.moving", ["settings.yaml"])
 
     hmz.state()
 
-    for name, into in KEPT.items():
-        assert (home / into / name).read_text() == name
-    assert not (home / ".hmz").is_symlink()
-    assert not elsewhere.exists()
-    assert (home / ".hmz.moving" / "settings.yaml").exists()
+    assert (home / ".hmz").is_symlink()
+    assert not (home / ".local").exists()
+
+
+def test_the_home_humanize_home_named_is_moved_first(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seeded(tmp_path / "named", ["settings.yaml", "history.jsonl"])
+    seeded(home / ".hmz", ["settings.yaml", "flows/f/flow.py"])
+    (tmp_path / "named/settings.yaml").write_text("named")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HUMANIZE_HOME", "named")
+
+    hmz.config()
+
+    assert (home / ".config/hmz/settings.yaml").read_text() == "named"
+    assert (home / ".local/state/hmz/history.jsonl").exists()
+    assert (home / ".local/share/hmz/flows/f/flow.py").exists()
+    assert not (tmp_path / "named").exists()
+    assert sorted(one.name for one in (home / ".hmz").iterdir()) == [
+        hmz.MOVED,
+        "settings.yaml",
+    ]
 
 
 def test_nothing_is_merged_into_what_is_already_there(home: Path) -> None:
     seeded(home / ".hmz", ["settings.yaml", "epics/w/old/epic.jsonl", "history.jsonl"])
-    seeded(home / ".config/humanize", ["settings.yaml"])
-    seeded(home / ".local/share/humanize", ["epics/w/new/epic.jsonl"])
-    (home / ".config/humanize/settings.yaml").write_text("mine")
+    seeded(home / ".config/hmz", ["settings.yaml"])
+    seeded(home / ".local/share/hmz", ["epics/w/new/epic.jsonl"])
+    (home / ".config/hmz/settings.yaml").write_text("mine")
 
     hmz.cache()
 
-    assert (home / ".config/humanize/settings.yaml").read_text() == "mine"
-    assert not (home / ".local/share/humanize/epics/w/old").exists()
-    assert (home / ".local/state/humanize/history.jsonl").exists()
+    assert (home / ".config/hmz/settings.yaml").read_text() == "mine"
+    assert not (home / ".local/share/hmz/epics/w/old").exists()
+    assert (home / ".local/state/hmz/history.jsonl").exists()
     assert sorted(one.name for one in (home / ".hmz").iterdir()) == [
         hmz.MOVED,
         "epics",
@@ -133,20 +150,18 @@ def test_nothing_is_merged_into_what_is_already_there(home: Path) -> None:
     ]
 
 
-def test_the_name_before_is_moved_after_the_one_since(home: Path) -> None:
-    seeded(home / ".hmz", ["settings.yaml"])
+def test_what_no_release_kept_is_not_moved(home: Path) -> None:
     seeded(home / ".humanize", ["settings.yaml", "history.jsonl"])
-    (home / ".hmz/settings.yaml").write_text("newer")
+    seeded(home / ".config/humanize", ["settings.toml"])
 
     hmz.config()
 
-    assert (home / ".config/humanize/settings.yaml").read_text() == "newer"
-    assert (home / ".local/state/humanize/history.jsonl").exists()
-    assert not (home / ".hmz").exists()
     assert sorted(one.name for one in (home / ".humanize").iterdir()) == [
-        hmz.MOVED,
+        "history.jsonl",
         "settings.yaml",
     ]
+    assert (home / ".config/humanize/settings.toml").exists()
+    assert not (home / ".config/hmz").exists()
 
 
 def test_into_custom_bases(
@@ -160,12 +175,12 @@ def test_into_custom_bases(
 
     for name, into in KEPT.items():
         base = {
-            ".config/humanize": "XDG_CONFIG_HOME",
-            ".local/share/humanize": "XDG_DATA_HOME",
-            ".local/state/humanize": "XDG_STATE_HOME",
-            ".cache/humanize": "XDG_CACHE_HOME",
+            ".config/hmz": "XDG_CONFIG_HOME",
+            ".local/share/hmz": "XDG_DATA_HOME",
+            ".local/state/hmz": "XDG_STATE_HOME",
+            ".cache/hmz": "XDG_CACHE_HOME",
         }[into]
-        assert (tmp_path / base / "humanize" / name).read_text() == name
+        assert (tmp_path / base / "hmz" / name).read_text() == name
     assert not (home / ".local").exists()
 
 
@@ -189,7 +204,7 @@ def test_what_could_not_be_moved_is_left_and_moved_by_the_next_process(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seeded(home / ".hmz", ["epics/w/x/epic.jsonl", "history.jsonl"])
-    held = home / ".local/share/humanize"
+    held = home / ".local/share/hmz"
     held.mkdir(parents=True)
     held.chmod(0o555)
     try:
@@ -197,7 +212,7 @@ def test_what_could_not_be_moved_is_left_and_moved_by_the_next_process(
     finally:
         held.chmod(0o755)
 
-    assert (home / ".local/state/humanize/history.jsonl").exists()
+    assert (home / ".local/state/hmz/history.jsonl").exists()
     assert (home / ".hmz/epics/w/x/epic.jsonl").exists()
     assert not (home / ".hmz" / hmz.MOVED).read_text()
 
@@ -209,17 +224,41 @@ def test_what_could_not_be_moved_is_left_and_moved_by_the_next_process(
     assert not (home / ".hmz").exists()
 
 
-def test_a_project_run_from_the_home_directory_is_not_the_home_before(
-    home: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_project_s_directory_of_another_name_is_not_moved(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seeded(home / ".humanize", ["history.jsonl", "server.json"])
-    monkeypatch.chdir(home)
+    seeded(tmp_path / "w" / ".humanize", ["flows/f/flow.py"])
+    monkeypatch.chdir(tmp_path / "w")
 
     assert hmz.here() == Path(".hmz")
 
-    assert (home / ".local/state/humanize/history.jsonl").exists()
-    assert not (home / ".hmz").exists()
-    assert (home / ".humanize" / "server.json").exists()
+    assert not (tmp_path / "w" / ".hmz").exists()
+    assert (tmp_path / "w" / ".humanize" / "flows/f/flow.py").exists()
+
+
+def test_the_machine_directory_is_hmz_in_the_runtime_directory_or_the_temporary_one(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+    import tempfile
+
+    run = tmp_path / "run"
+    run.mkdir(mode=0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
+    assert hmz.machine() == run / "hmz"
+    assert (run / "hmz").stat().st_mode & 0o777 == 0o700
+
+    for unusable in ("relative", str(tmp_path / "missing"), ""):
+        monkeypatch.setenv("XDG_RUNTIME_DIR", unusable)
+        assert hmz.machine() == Path(tempfile.gettempdir()) / f"hmz-{os.getuid()}"
+
+
+def test_a_scratch_directory_is_hmz_dot_something_and_private(tmp_path: Path) -> None:
+    made = hmz.scratch(tmp_path)
+
+    assert made.parent == tmp_path
+    assert made.name.startswith("hmz.")
+    assert made.stat().st_mode & 0o777 == 0o700
 
 
 def test_a_worktree_moved_with_envs_is_one_its_repository_still_finds(
@@ -239,7 +278,7 @@ def test_a_worktree_moved_with_envs_is_one_its_repository_still_finds(
 
     hmz.state()
 
-    now = home / ".local/state/humanize/envs/repo-1/worktrees/t"
+    now = home / ".local/state/hmz/envs/repo-1/worktrees/t"
     listed = subprocess.run(
         ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
         check=True,

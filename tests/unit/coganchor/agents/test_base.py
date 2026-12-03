@@ -732,7 +732,7 @@ def test_a_fenced_agent_may_not_write_humanizes_own_cache(
     fence = _walled(tmp_path, monkeypatch).fenced()
 
     assert fence is not None
-    cache = tmp_path / "user" / ".cache" / "humanize"
+    cache = tmp_path / "user" / ".cache" / "hmz"
     assert not fence.allows(cache / "shadows" / "planted.json", write=True)
     assert fence.allows(tmp_path / "user" / ".claude" / "x", write=True)
 
@@ -774,7 +774,7 @@ def test_stopping_a_fenced_agent_takes_its_scratch_and_its_homes_away(
     assert home is not None
     with open(os.path.join(fence.tmp, "left.bin"), "wb") as left:  # noqa: PTH118, PTH123
         left.write(b"what a turn wrote")
-    assert home.at.parent.name.startswith("hmz-home-")
+    assert home.at.parent.name.startswith("hmz.")
 
     agent.stop()
 
@@ -1449,7 +1449,7 @@ def test_a_native_turn_brings_back_sessions_kept_under_a_home_it_projects(
         ".credentials" in word for word in line if word.startswith("--bring")
     )
     (tell,) = [word for word in line if word.startswith("--tell=")]
-    assert "hmz-homes-" in tell
+    assert "hmz." in tell
 
 
 def test_a_journal_is_told_every_session_opened(tmp_path: Path) -> None:

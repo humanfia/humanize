@@ -204,7 +204,7 @@ def test_a_run_that_ended_leaves_no_agents_temporary_directory_behind() -> None:
     ran = hmz_exec("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
 
     assert ran.returncode == 0, ran.stderr
-    left = [one.name for one in Path(tempfile.gettempdir()).glob("hmz-*")]
+    left = [one.name for one in Path(tempfile.gettempdir()).glob("hmz.*")]
     assert left == []
 
 

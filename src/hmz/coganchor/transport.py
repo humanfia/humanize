@@ -75,13 +75,13 @@ log = logging.getLogger(__name__)
 #: that expands it is the one *inside* the line -- the whole line is quoted on its way across,
 #: so a `~` would arrive as a directory of that name -- and with `XDG_CACHE_HOME` as that
 #: machine's own environment has it, which is the only one that means anything there.
-REMOTE_CACHE = "${XDG_CACHE_HOME:-$HOME/.cache}/humanize"
+REMOTE_CACHE = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz"
 
 #: A far-side script leaving `$s` naming Humanize's state directory on a target reached over
-#: ssh or Slurm: `humanize` in that user's XDG state directory, an `XDG_STATE_HOME` that is not
-#: absolute being ignored as the XDG spec says. The `envs/` every released Humanize kept there
-#: in its home instead -- `$HUMANIZE_HOME`, a relative one under `$HOME`, or else `~/.hmz`, and
-#: before that `~/.humanize` -- is moved in first, where nothing is at `$s/envs` yet: never
+#: ssh or Slurm: `hmz` in that user's XDG state directory, an `XDG_STATE_HOME` that is not
+#: absolute being ignored as the XDG spec says. The `envs/` every release up to 0.3.0 kept
+#: there in its home instead -- `$HUMANIZE_HOME`, a relative one under `$HOME`, or else
+#: `~/.hmz` -- is moved in first, where nothing is at `$s/envs` yet: never
 #: merged into one that is there, and only where `df` puts both on one filesystem, so that the
 #: move is one rename rather than a copy a probe's deadline may cut in half. A move that fails
 #: leaves it where it was. The home it leaves empty goes, and each worktree it held is repaired,
@@ -89,19 +89,18 @@ REMOTE_CACHE = "${XDG_CACHE_HOME:-$HOME/.cache}/humanize"
 #: which is one rename that fails onto a directory something appeared at since it was looked
 #: for, rather than moving the old one into it.
 REMOTE_STATE = r"""s=${XDG_STATE_HOME:-}; case $s in /*) ;; *) s=$HOME/.local/state;; esac
-s=$s/humanize; o=${HUMANIZE_HOME:-.hmz}; case $o in /*) ;; *) o=$HOME/$o;; esac
+s=$s/hmz; o=${HUMANIZE_HOME:-.hmz}; case $o in /*) ;; *) o=$HOME/$o;; esac
 on() { df -P "$1" | awk 'NR == 2 { $2 = $3 = $4 = $5 = ""; print }'; }
-for o in "$o" "$HOME/.humanize"; do
-  [ ! -e "$s/envs" ] && [ -d "$o/envs" ] && mkdir -p "$s" \
+{ [ ! -e "$s/envs" ] && [ -d "$o/envs" ] && mkdir -p "$s" \
     && [ "$(on "$o/envs")" = "$(on "$s")" ] && { mv -T -- "$o/envs" "$s/envs" \
-      || { [ -e "$s/envs" ] || mv -- "$o/envs" "$s/envs"; }; } || continue
-  rmdir -- "$o"
-  for w in "$s"/envs/*/worktrees/*/; do git -C "$w" worktree repair >/dev/null; done
-done 2>/dev/null
+      || { [ -e "$s/envs" ] || mv -- "$o/envs" "$s/envs"; }; } \
+    && { rmdir -- "$o"
+      for w in "$s"/envs/*/worktrees/*/; do git -C "$w" worktree repair >/dev/null; done; }
+} 2>/dev/null
 """
 
 #: And in a container, which may have no home directory to speak of and is one user's anyway.
-CONTAINER_CACHE = "/tmp/humanize"  # noqa: S108
+CONTAINER_CACHE = "/tmp/hmz"  # noqa: S108
 
 #: What an Apple container's target is spelled with: `apple-container://NAME`, a container of
 #: this Mac's, which Apple's `container` reaches and no daemon stands between.
@@ -118,10 +117,10 @@ SLURM = "slurm"
 #: cross. A mirror underneath it would be a mirror no path was ever translated through, so the
 #: agent would find the workspace empty and every command it ran there would run in the wrong
 #: directory. `path_within` is what keeps the two apart, a sibling name not being a prefix.
-REMOTE_MIRRORS = "${XDG_CACHE_HOME:-$HOME/.cache}/humanize-mirrors"
+REMOTE_MIRRORS = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors"
 
 #: And the same, in a container.
-CONTAINER_MIRRORS = "/tmp/humanize-mirrors"  # noqa: S108
+CONTAINER_MIRRORS = "/tmp/hmz-mirrors"  # noqa: S108
 
 #: What a docker target may say after a `?` ahead of its endpoint, each `KEY=VALUE`: `user`
 #: once, the `UID[:GID]` every command there is run as; `env`, a `NAME=VALUE` each is run
@@ -228,9 +227,8 @@ def _prefaced(
 #: ordinary case -- checked to be as long as what
 #: was sent, so that a link cut half-way leaves nothing under the name, made `0700` and moved
 #: into place. Then every other build and half-written copy nobody has touched in `{days}`
-#: whole days and more goes, and so does any `humanize-*.pyz` archive an earlier Humanize,
-#: which shipped itself as Python, left there. `{cache}`, `{name}` and `{size}` are the far
-#: side's directory, the build's name there and its length in bytes.
+#: whole days and more goes. `{cache}`, `{name}` and `{size}` are the far side's directory,
+#: the build's name there and its length in bytes.
 _SHIPPING = (
     'c="{cache}"; mkdir -p "$c" || exit 1; p="$c/{name}"; '
     'if [ -f "$p" ]; then touch -c -h "$p"; else '
@@ -238,7 +236,7 @@ _SHIPPING = (
     'if cat > "$t" && n=$(wc -c < "$t") && [ $n -eq {size} ] && chmod 700 "$t" '
     '&& mv -f "$t" "$p"; then :; else rm -f "$t"; '
     'echo "Humanize: coganchor did not arrive whole at $p" >&2; exit 1; fi; fi; '
-    'find "$c" -maxdepth 1 -type f \\( -name "coganchor-*" -o -name "humanize-*.pyz*" \\) '
+    'find "$c" -maxdepth 1 -type f -name "coganchor-*" '
     '! -name "{name}" -mtime +{days} '
     "-exec rm -f {{}} + 2>/dev/null; exit 0"
 )
@@ -1178,7 +1176,7 @@ def _reuse(options: Sequence[tuple[str, str]] = ()) -> tuple[str, ...]:
         _reusing_held = ()
         said = os.environ.get("HUMANIZE_SSH_REUSE", "on").strip().lower()
         if said not in ("off", "0", "no", "false", ""):
-            name = f"humanize-ssh-{os.getuid()}"
+            name = f"hmz-ssh-{os.getuid()}"
             under = sockets(
                 len(f"/{name}/") + _CONTROL, os.environ.get("XDG_RUNTIME_DIR", "")
             )

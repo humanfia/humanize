@@ -264,5 +264,5 @@ def test_processes_racing_to_make_the_identity_end_with_one(tmp_path: Path) -> N
     assert len(printed) == 1
     (fingerprint,) = printed
     assert identity.is_fingerprint(fingerprint)
-    (kept,) = (tmp_path / "home" / "data" / "humanize" / "identity").iterdir()
+    (kept,) = (tmp_path / "home" / "data" / "hmz" / "identity").iterdir()
     assert sorted(one.name for one in kept.iterdir()) == ["cert.pem", "key.pem"]

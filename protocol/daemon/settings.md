@@ -182,12 +182,8 @@ being written.
 **4.3.1** Every write other than that of Section 5.7.2 MUST change exactly one thing: one machine
 key, one workspace's `flow` key together with one flow entry, one workspace entry removed, the
 whole value of `nous`, of `clis`, of `backup`, of `daemons`, of `notifications`, of `listen`, of
-`ice_servers` or of `easytier`, or one runtime; with these two exceptions:
-
-1. A write of `daemons` MUST also carry over into `easytier` the EasyTier entries Section 5.6.8
-   reads out of entries an earlier release wrote, in the same write.
-2. One change of the settings that gives both `listen` and `ice_servers` MUST write both in one
-   write.
+`ice_servers` or of `easytier`, or one runtime; except that one change of the settings that gives
+both `listen` and `ice_servers` MUST write both in one write.
 
 **4.3.2** A writer MUST hold the lock of Section 4.4 while it reads the file, makes its change and
 writes the file, and MUST write the file by atomic replacement.
@@ -320,23 +316,17 @@ desktop application keep their own, outside this file. The daemon MUST NOT read 
 [CONCEPTS]), or `""` until the daemon is first reached over a trusted route.
 
 **5.6.5** `routes` lists routes (Section 16.2 of [CONCEPTS]) in the order they are tried; an entry
-whose `id` is `""` MUST have a trusted route first, except an entry of `id` `""` and an `easytier:`
-route first, as Section 5.6.8 reads an earlier release's and writes it again, which MUST be kept,
-which a client MUST NOT dial until it is paired or reached over a trusted route (Section 5.6.4),
-and which MUST NOT be written otherwise.
+whose `id` is `""` MUST have a trusted route first.
 
 **5.6.6** An entry that is not valid under `/$defs/daemon`, or with a `name` an earlier entry has,
 MUST be ignored when read and MUST be removed at the next write of `daemons`.
 
 **5.6.7** The daemon of this machine MUST NOT be written in `daemons`.
 
-**5.6.8** An entry written by an earlier release, of the keys `name` and any of `via`, `host`,
-`user`, `port`, `identity_file`, `proxy_jump`, `options`, `alias`, `config`, `secret` and `peers`,
-MUST be read as the entry those keys reached: an `ssh` one as `id` `""` and one `stdio:ssh` route
-of its fields; an `easytier` one as `id` `""`, one `easytier:<name>` route and the EasyTier entry
-`<name>` of its `secret` and `peers` (Section 5.10). The next write of `daemons` MUST write it as
-Section 5.6.2 states and, in the same write, MUST add that EasyTier entry to `easytier` where
-`easytier` holds no entry `<name>`; an entry `<name>` that `easytier` holds MUST be kept as it is.
+**5.6.8** An entry written by an earlier release, of the keys `name` and any of `host`, `user`,
+`port`, `identity_file`, `proxy_jump`, `options`, `alias` and `config`, MUST be read as the entry
+those keys reached: `id` `""` and one `stdio:ssh` route of its fields. The next write of `daemons`
+MUST write it as Section 5.6.2 states.
 
 ### 5.7. `spelling`
 
@@ -731,10 +721,10 @@ and writes the file itself, under the lock of Section 4.4. "TUI" is the terminal
 | `ai_chan` | daemon, TUI | daemon, TUI | an Ai-chan conversation is made (Section 5.3.2) |
 | `every_epic` | TUI | TUI | the user switches the list of epics of the terminal interface between this workspace and this machine |
 | `notifications` | TUI | TUI | the user sets it on the notifications page of the terminal interface |
-| `daemons` | TUI, `hmz`, SDK; `hmz web` the entries Section 5.6.8 reads as EasyTier entries alone | TUI, `hmz`, SDK | the user adds, renames, pairs or removes a daemon, and a daemon of `id` `""` is first reached over a trusted route |
+| `daemons` | TUI, `hmz`, SDK | TUI, `hmz`, SDK | the user adds, renames, pairs or removes a daemon, and a daemon of `id` `""` is first reached over a trusted route |
 | `spelling` | every reader | every writer | every write (Section 4.3.6) |
 | `listen`, `ice_servers` | daemon | daemon | a client sets them |
-| `easytier` | daemon, `hmz`, SDK, `hmz web` | daemon; a writer of `daemons` | a client adds, changes or removes an EasyTier entry, and a write of `daemons` carries an earlier release's entry over (Section 5.6.8) |
+| `easytier` | daemon, `hmz`, SDK, `hmz web` | daemon | a client adds, changes or removes an EasyTier entry |
 | `sandbox`, `envs` | daemon | none | never (Section 5.11.1, Section 5.12.1) |
 | `chat.prefer`, `harness_sessions` | daemon, TUI | daemon, TUI | the user sets them |
 | `tui` | TUI | TUI | the user sets the theme, the appearance or the language of the terminal interface |

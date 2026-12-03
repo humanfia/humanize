@@ -91,7 +91,7 @@ Connect your page to a daemon on a second machine, `devbox`.
 
 ### On devbox
 
-Add a TCP listener to `~/.config/humanize/settings.toml` on `devbox`:
+Add a TCP listener to `~/.config/hmz/settings.toml` on `devbox`:
 
 ```toml
 listen = ["tcp://0.0.0.0:41817"]

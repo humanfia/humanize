@@ -93,11 +93,11 @@ def test_resolve_keeps_the_agents_own_state_and_humanizes_here(
         ".claude",
         ".claude.json",
         ".hmz",
-        ".humanize",
         ".cache/humanize",
-        ".config/humanize",
-        ".local/share/humanize",
-        ".local/state/humanize",
+        ".cache/hmz",
+        ".config/hmz",
+        ".local/share/hmz",
+        ".local/state/hmz",
     ):
         assert str(home / kept) in found.local_paths
     assert str(program) in found.local_programs
@@ -121,9 +121,9 @@ def test_resolve_keeps_humanizes_own_wherever_xdg_moves_it(
     found = resolve(["claude"])
 
     for under in ("conf", "data", "state", "cache"):
-        assert str(root / under / "humanize") in found.local_paths
+        assert str(root / under / "hmz") in found.local_paths
     # And the defaults still, where an earlier process may have left something.
-    assert str(root / "home" / ".local/state/humanize") in found.local_paths
+    assert str(root / "home" / ".local/state/hmz") in found.local_paths
 
 
 def test_resolve_ignores_a_relative_xdg_directory(

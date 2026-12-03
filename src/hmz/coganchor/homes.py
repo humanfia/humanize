@@ -508,7 +508,7 @@ def build(
     """
     said = os.environ if environ is None else environ
     real = spec.real(said)
-    at = Path(os.path.realpath(tempfile.mkdtemp(prefix="hmz-home-", dir=under)))
+    at = Path(os.path.realpath(tempfile.mkdtemp(prefix="hmz.", dir=under)))
     try:
         linked, held = _built(spec, said, real, at, answered, readable)
         for name, argument in spec.merges:

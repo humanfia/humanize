@@ -39,17 +39,25 @@ def _seeded(at: Path) -> Path:
     return kept
 
 
-@pytest.mark.parametrize("old", [".hmz", ".humanize"])
 def test_a_host_s_old_envs_are_moved_into_its_xdg_state_directory(
-    tmp_path: Path, old: str
+    tmp_path: Path,
 ) -> None:
-    _seeded(tmp_path / old)
+    _seeded(tmp_path / ".hmz")
 
     facts = facts_of(_ran(PROBE_SCRIPT, tmp_path))
 
-    assert facts.state == tmp_path / ".local" / "state" / "humanize"
-    assert (tmp_path / ".local/state/humanize/envs/x-0123/file").read_text() == "kept"
-    assert not (tmp_path / old).exists()
+    assert facts.state == tmp_path / ".local" / "state" / "hmz"
+    assert (tmp_path / ".local/state/hmz/envs/x-0123/file").read_text() == "kept"
+    assert not (tmp_path / ".hmz").exists()
+
+
+def test_envs_no_release_kept_are_not_moved(tmp_path: Path) -> None:
+    _seeded(tmp_path / ".humanize")
+
+    facts_of(_ran(PROBE_SCRIPT, tmp_path))
+
+    assert (tmp_path / ".humanize/envs/x-0123/file").is_file()
+    assert not (tmp_path / ".local/state/hmz/envs").exists()
 
 
 def test_the_state_directory_follows_an_absolute_xdg_state_home_only(
@@ -59,10 +67,10 @@ def test_the_state_directory_follows_an_absolute_xdg_state_home_only(
 
     said = _ran(PROBE_SCRIPT, tmp_path, XDG_STATE_HOME=f"{tmp_path}/st")
 
-    assert facts_of(said).state == tmp_path / "st" / "humanize"
-    assert (tmp_path / "st" / "humanize" / "envs" / "x-0123" / "file").is_file()
+    assert facts_of(said).state == tmp_path / "st" / "hmz"
+    assert (tmp_path / "st" / "hmz" / "envs" / "x-0123" / "file").is_file()
     said = _ran(PROBE_SCRIPT, tmp_path, XDG_STATE_HOME="st")
-    assert facts_of(said).state == tmp_path / ".local" / "state" / "humanize"
+    assert facts_of(said).state == tmp_path / ".local" / "state" / "hmz"
 
 
 @pytest.mark.parametrize("named", ["elsewhere", "{home}/elsewhere"])
@@ -74,7 +82,7 @@ def test_envs_under_a_humanize_home_that_was_set_are_moved_too(
 
     _ran(PROBE_SCRIPT, tmp_path, HUMANIZE_HOME=named.format(home=tmp_path))
 
-    assert (tmp_path / ".local/state/humanize/envs/x-0123/file").is_file()
+    assert (tmp_path / ".local/state/hmz/envs/x-0123/file").is_file()
     assert not (tmp_path / "elsewhere").exists()
     assert (tmp_path / ".hmz" / "envs").is_dir()
 
@@ -83,15 +91,15 @@ def test_envs_already_in_the_state_directory_are_never_merged_into(
     tmp_path: Path,
 ) -> None:
     old = _seeded(tmp_path / ".hmz")
-    _seeded(tmp_path / ".local" / "state" / "humanize").write_text("new")
+    _seeded(tmp_path / ".local" / "state" / "hmz").write_text("new")
 
     _ran(PROBE_SCRIPT, tmp_path)
 
     assert old.read_text() == "kept"
-    assert (tmp_path / ".local/state/humanize/envs/x-0123/file").read_text() == "new"
-    assert sorted(
-        p.name for p in (tmp_path / ".local/state/humanize/envs").iterdir()
-    ) == ["x-0123"]
+    assert (tmp_path / ".local/state/hmz/envs/x-0123/file").read_text() == "new"
+    assert sorted(p.name for p in (tmp_path / ".local/state/hmz/envs").iterdir()) == [
+        "x-0123"
+    ]
 
 
 def test_an_old_home_holding_more_than_envs_is_kept(tmp_path: Path) -> None:
@@ -100,7 +108,7 @@ def test_an_old_home_holding_more_than_envs_is_kept(tmp_path: Path) -> None:
 
     _ran(PROBE_SCRIPT, tmp_path)
 
-    assert (tmp_path / ".local/state/humanize/envs/x-0123/file").is_file()
+    assert (tmp_path / ".local/state/hmz/envs/x-0123/file").is_file()
     assert sorted(p.name for p in (tmp_path / ".hmz").iterdir()) == ["settings.yaml"]
 
 
@@ -109,8 +117,8 @@ def test_a_slurm_job_moves_and_names_the_same_directory(tmp_path: Path) -> None:
 
     said = _ran(f'{REMOTE_STATE}printf "%s\\n" "$s/envs"', tmp_path)
 
-    assert said == f"{tmp_path}/.local/state/humanize/envs\n"
-    assert (tmp_path / ".local/state/humanize/envs/x-0123/file").is_file()
+    assert said == f"{tmp_path}/.local/state/hmz/envs\n"
+    assert (tmp_path / ".local/state/hmz/envs/x-0123/file").is_file()
 
 
 def test_a_worktree_that_was_moved_is_still_its_repository_s(tmp_path: Path) -> None:
@@ -135,6 +143,6 @@ def test_a_worktree_that_was_moved_is_still_its_repository_s(tmp_path: Path) -> 
         text=True,
         check=True,
     ).stdout
-    moved = tmp_path / ".local/state/humanize/envs/p-0123/worktrees/w"
+    moved = tmp_path / ".local/state/hmz/envs/p-0123/worktrees/w"
     assert f"worktree {moved.resolve()}\n" in listed
     assert "prunable" not in listed

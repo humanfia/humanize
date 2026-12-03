@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import hmz
 from hmz.daemon import where
 
 
@@ -29,14 +30,14 @@ def test_at_is_a_private_directory_of_this_users() -> None:
     assert where.at() == found
 
 
-def test_a_folderless_workspace_is_a_new_private_directory_of_the_machines() -> None:
-    # Section 7.7.8 of [DAEMON-FILES].
+def test_a_folderless_workspace_is_a_new_private_directory_of_the_state() -> None:
+    # Section 4.17 of [DAEMON-FILES].
     made = [Path(where.nofolder()), Path(where.nofolder())]
     try:
         assert made[0] != made[1]
         for one in made:
             assert one.is_dir()
-            assert one.parent == where.at().resolve() / "nofolder"
+            assert one.parent == hmz.state().resolve() / "nofolder"
             assert stat.S_IMODE(one.stat().st_mode) == 0o700
             assert where.folderless(one)
     finally:
@@ -45,11 +46,14 @@ def test_a_folderless_workspace_is_a_new_private_directory_of_the_machines() -> 
 
 
 def test_only_a_directory_made_for_no_folder_is_folderless(tmp_path: Path) -> None:
-    holding = where.at().resolve() / "nofolder"
+    holding = hmz.state().resolve() / "nofolder"
     tmp = Path(tempfile.gettempdir()).resolve()
 
     assert where.folderless(str(holding / "tmpab12cd34"))
-    # As an earlier hmz made one, straight in the temporary directory.
+    # As 0.3 made one, in its machine directory, and 0.2 straight in the temporary directory.
+    assert where.folderless(
+        tmp / f"humanize-{os.getuid()}" / "nofolder" / "tmpab12cd34"
+    )
     assert where.folderless(tmp / "hmz-ab12_d34")
     assert not where.folderless(tmp / "hmz-project")
     assert not where.folderless(tmp / "deeper" / "hmz-ab12_d34")

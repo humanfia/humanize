@@ -63,7 +63,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
     )
     yield found
     # The daemon `hmz daemon connect --stdio` started there, which outlives its client.
-    pid = where.held(found.tmp / f"humanize-{os.getuid()}").get("pid")
+    pid = where.held(found.tmp / f"hmz-{os.getuid()}").get("pid")
     if isinstance(pid, int):
         with contextlib.suppress(OSError):
             os.kill(pid, signal.SIGTERM)

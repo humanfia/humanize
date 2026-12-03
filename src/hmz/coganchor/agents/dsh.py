@@ -912,7 +912,7 @@ class DshSession(SessionBase):
           The directory, which stands as long as the runtime reading it does.
         """
         return tempfile.TemporaryDirectory(
-            prefix="hmz-dsh-", dir=fence.tmp if fence is not None else None
+            prefix="hmz.", dir=fence.tmp if fence is not None else None
         )
 
     def _skilled(

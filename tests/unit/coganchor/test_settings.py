@@ -16,7 +16,7 @@ from hmz.coganchor import settings
 def test_where_is_settings_toml_in_the_home() -> None:
     assert (
         settings.where()
-        == Path(os.environ["XDG_CONFIG_HOME"]) / "humanize" / "settings.toml"
+        == Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml"
     )
 
 

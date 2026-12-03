@@ -219,9 +219,7 @@ class Epics:
         """
         import tempfile
 
-        from hmz import machine
-
-        with tempfile.TemporaryDirectory(dir=machine()) as scratch:
+        with tempfile.TemporaryDirectory(prefix="hmz.") as scratch:
             _, document = self.traced(epic, output=Path(scratch) / "trace.json")
         return transcribed(document)
 

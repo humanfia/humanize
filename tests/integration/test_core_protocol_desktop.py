@@ -357,7 +357,7 @@ def _files() -> list[tuple[str, list[str], str, list[str]]]:
             "4.7.1",
             ["`daemon.json`"],
             "src/install.rs",
-            ['"${TMPDIR:-/tmp}/humanize-$(id -u)/daemon.json"'],
+            ['"$t/hmz-$u/daemon.json"', '"$t/humanize-$u/daemon.json"'],
         ),
         (
             "4.7.2",

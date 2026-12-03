@@ -306,7 +306,7 @@ impl Scratch {
         })
     }
 
-    /// The fence's own, or a fresh `hmz-fence-XXXXXX` under the temporary directory.
+    /// The fence's own, or a fresh `hmz.XXXXXX` under the temporary directory.
     fn of(fence: &Fence) -> Result<Scratch, String> {
         if !fence.tmp.is_empty() {
             return Ok(Scratch {
@@ -314,7 +314,7 @@ impl Scratch {
                 made: false,
             });
         }
-        Scratch::fresh("hmz-fence-")
+        Scratch::fresh("hmz.")
     }
 }
 

@@ -65,7 +65,7 @@ pub const PROFILES: &[AgentProfile] = &[
     },
     AgentProfile {
         name: Cow::Borrowed("litellm"),
-        state_paths: &["~/.local/state/humanize/litellm"],
+        state_paths: &["~/.local/state/hmz/litellm"],
     },
     AgentProfile {
         name: Cow::Borrowed("mcode"),
@@ -109,18 +109,19 @@ pub const PROFILES: &[AgentProfile] = &[
 
 /// Per-user state of *any* agent, never mirrored (`statepaths.COMMON_STATE_PATHS`):
 /// Humanize's own configuration, data, state and cache where the XDG specification puts them
-/// by default (the providers a turn may run as among them), and what its home was called
-/// before. Wherever an [`XDG_HOMES`] variable moves one of the four, it is kept there too.
+/// by default (the providers a turn may run as among them), and what releases up to 0.3.0 kept
+/// instead: their home and their cache. Wherever an [`XDG_HOMES`] variable moves one of the
+/// four, it is kept there too.
 pub const COMMON_STATE_PATHS: &[&str] = &[
     "~/.hmz",
-    "~/.humanize",
     "~/.cache/humanize",
-    "~/.config/humanize",
-    "~/.local/share/humanize",
-    "~/.local/state/humanize",
+    "~/.cache/hmz",
+    "~/.config/hmz",
+    "~/.local/share/hmz",
+    "~/.local/state/hmz",
 ];
 
-/// The variables that move those four, each a directory Humanize's own is `humanize` in
+/// The variables that move those four, each a directory Humanize's own is `hmz` in
 /// (`statepaths._XDG_HOMES`).
 pub const XDG_HOMES: &[&str] = &[
     "XDG_CONFIG_HOME",
@@ -209,7 +210,7 @@ pub fn resolve(argv: &[OsString]) -> io::Result<Resolved> {
             .iter()
             .filter_map(|one| env_string(one))
             .filter(|moved| moved.starts_with('/'))
-            .map(|moved| normpath(&format!("{}/humanize", moved.trim_end_matches('/')))),
+            .map(|moved| normpath(&format!("{}/hmz", moved.trim_end_matches('/')))),
     );
     // Only the agent's own runtime stays here; work helpers such as ripgrep go to the
     // target. A program kept in its own state directory is its runtime (grok re-execs its

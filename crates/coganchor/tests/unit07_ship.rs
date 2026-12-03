@@ -118,7 +118,7 @@ fn installs_once_and_reuses_it() {
 
     let path = ship::installed(&road).unwrap();
     let digest = ship::digest(&world.build).unwrap();
-    let cache = world.home.join(".cache/humanize");
+    let cache = world.home.join(".cache/hmz");
     assert_eq!(
         path,
         cache.join(format!("coganchor-{digest}")).to_str().unwrap()

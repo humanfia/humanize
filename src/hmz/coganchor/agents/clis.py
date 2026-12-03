@@ -140,8 +140,8 @@ class Shelf:
         """Makes the directory and starts serving on the socket inside it."""
         self._closed.clear()
         self._where = tempfile.TemporaryDirectory(
-            prefix="humanize-clis-",
-            dir=sockets(len("/humanize-clis-XXXXXXXX/cli.sock")),
+            prefix="hmz.",
+            dir=sockets(len("/hmz.XXXXXXXX/cli.sock")),
             ignore_cleanup_errors=True,
         )
         # Inside a directory this user alone may enter, as a toolbox's is: the socket is a way

@@ -52,7 +52,7 @@ fn a_fenced_program_writes_only_what_the_fence_writes() {
     assert!(!outside.join("no").exists());
     // The scratch was made for the one run, and is gone.
     let scratch = said.lines().last().unwrap();
-    assert!(scratch.contains("hmz-fence-"), "{scratch}");
+    assert!(scratch.contains("hmz."), "{scratch}");
     assert!(!std::path::Path::new(scratch).exists());
 }
 

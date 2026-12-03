@@ -109,7 +109,7 @@ def _face_file(html: str) -> Path:
     global _faces  # noqa: PLW0603 -- one directory a process, made once
     temporary = Path(tempfile.gettempdir())
     if _faces is None or _faces.parent != temporary or not _faces.is_dir():
-        _faces = Path(tempfile.mkdtemp(prefix="hmz-faces-", dir=temporary))
+        _faces = Path(tempfile.mkdtemp(prefix="hmz.", dir=temporary))
     at = _faces / f"{hashlib.sha256(html.encode()).hexdigest()}.html"
     at.write_text(html, encoding="utf-8")
     return at

@@ -725,7 +725,7 @@ class Hosts:
 def swept(workspace: str, held: Collection[str]) -> None:
     """Removes a folderless workspace's directory once nothing is left of it.
 
-    Kept while an epic or a chat of it is recorded or a host stands in it (Section 7.7.8 of
+    Kept while an epic or a chat of it is recorded or a host stands in it (Section 4.17 of
     [DAEMON-FILES]); a workspace that is somebody's folder is never touched.
 
     Args:

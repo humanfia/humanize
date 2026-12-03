@@ -105,7 +105,7 @@ Humanize saves the CLI immediately for all folders and names it after the execut
 
 ### In settings.toml
 
-Add an entry under `clis` in `~/.config/humanize/settings.toml` to also declare what the CLI needs when a flow restricts it:
+Add an entry under `clis` in `~/.config/hmz/settings.toml` to also declare what the CLI needs when a flow restricts it:
 
 ```toml
 [clis.my-agent]

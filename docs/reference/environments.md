@@ -69,7 +69,7 @@ Machines reached over `ssh` require Linux or macOS on x86-64 or aarch64, `/bin/s
 
 ## Saved runtimes
 
-Save machines under `runtimes.<backend>.<name>` in `~/.config/humanize/settings.toml`. Start each name with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. Omitted fields take their defaults.
+Save machines under `runtimes.<backend>.<name>` in `~/.config/hmz/settings.toml`. Start each name with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. Omitted fields take their defaults.
 
 ```toml
 [runtimes.ssh.build-box]

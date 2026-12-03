@@ -389,7 +389,7 @@ class Gateway:
             raise subprocess.CalledProcessError(1, argv, "", str(why)) from why
         # A directory of its own, which `mkdtemp` makes this user's alone, and the file in it
         # this user's alone from the moment it exists: it holds the account.
-        self._folder = tempfile.mkdtemp(prefix="hmz-gateway-")
+        self._folder = tempfile.mkdtemp(prefix="hmz.")
         config = os.path.join(self._folder, "config.yaml")  # noqa: PTH118
         descriptor = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as written:

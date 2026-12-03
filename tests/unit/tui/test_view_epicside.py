@@ -363,7 +363,7 @@ async def test_with_no_session_open_there_is_nobody_to_ask() -> None:
 
 def _written(temporary: Path, hashed: str) -> list[Path]:
     """The faces of one hash written under a temporary directory."""
-    return list(temporary.glob(f"hmz-faces-*/{hashed}.html"))
+    return list(temporary.glob(f"hmz.*/{hashed}.html"))
 
 
 def _note(side: Side) -> str:
@@ -411,7 +411,7 @@ async def test_details_list_the_faces_and_enter_opens_one_in_the_browser(
         # Where no browser opens, where the face was written is said instead.
         await pilot.press("down", "enter")
         await _settled(pilot, lambda: "No browser opened" in _note(side))
-        assert "hmz-faces" in _note(side)
+        assert "hmz." in _note(side)
 
 
 async def test_details_with_no_face_draw_no_faces() -> None:

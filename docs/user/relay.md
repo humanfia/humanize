@@ -44,7 +44,7 @@ relay.example.com {
 
 ## Register a daemon at the relay
 
-On the daemon's machine, add listeners to `~/.config/humanize/settings.toml`. The daemon opens them as soon as you save the file.
+On the daemon's machine, add listeners to `~/.config/hmz/settings.toml`. The daemon opens them as soon as you save the file.
 
 ```toml
 listen = [
@@ -123,7 +123,7 @@ turn:turn.example.com:3478 alex not-a-real-key
 
 Join multiple URLs for one server with commas. A URL starts with `stun:`, `stuns:`, `turn:`, or `turns:`. Saved credentials appear as `••••` and stay unchanged unless you edit them. Saving reconnects the daemon with the new servers.
 
-**On the daemon**, add `ice_servers` to `~/.config/humanize/settings.toml`:
+**On the daemon**, add `ice_servers` to `~/.config/hmz/settings.toml`:
 
 ```toml
 [[ice_servers]]

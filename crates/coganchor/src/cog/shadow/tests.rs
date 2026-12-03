@@ -855,7 +855,7 @@ fn a_registry_kept_before_is_moved_to_where_it_is_now() {
     let was = tmp.join("cache/humanize/shadows");
     fs::create_dir_all(&was).unwrap();
     fs::write(was.join("0123456789abcdef.json"), b"{}").unwrap();
-    let now = tmp.join("state/humanize/shadows");
+    let now = tmp.join("state/hmz/shadows");
 
     registry::settle(&was, &now);
 

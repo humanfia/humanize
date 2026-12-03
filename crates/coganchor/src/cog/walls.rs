@@ -238,11 +238,11 @@ fn expanduser(path: &str) -> String {
     }
 }
 
-/// `tempfile.mkdtemp(prefix="hmz-fence-")`: a new directory only this user may enter.
+/// `tempfile.mkdtemp(prefix="hmz.")`: a new directory only this user may enter.
 fn scratch() -> io::Result<PathBuf> {
     let under = std::env::temp_dir();
     loop {
-        let at = under.join(format!("hmz-fence-{:08x}", rand::random::<u32>()));
+        let at = under.join(format!("hmz.{:08x}", rand::random::<u32>()));
         match std::fs::DirBuilder::new().mode(0o700).create(&at) {
             Ok(()) => return Ok(at),
             Err(why) if why.kind() == io::ErrorKind::AlreadyExists => continue,

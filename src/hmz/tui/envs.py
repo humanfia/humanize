@@ -1991,7 +1991,7 @@ async def _edits_outside(host: App[Any], desk: Desk, path: str) -> None:
     say = desk.reach.say
     read = await _read(desk, path, cap=sys.maxsize)
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
-    with tempfile.TemporaryDirectory(prefix="hmz-env-") as kept:
+    with tempfile.TemporaryDirectory(prefix="hmz.") as kept:
         copy = Path(kept) / (posixpath.basename(path) or "file")
         copy.write_bytes(read.data)
         with handed_over(cast("App[None]", host)):

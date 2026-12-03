@@ -4942,7 +4942,7 @@ class AgentBase(ABC):
         if not tmp:
             with self._starting:
                 if self._scratch is None:
-                    self._scratch = tempfile.mkdtemp(prefix="hmz-fence-")
+                    self._scratch = tempfile.mkdtemp(prefix="hmz.")
                     self._sweeping.append(weakref.finalize(self, _swept, self._scratch))
                 tmp = self._scratch
         # And the flow's command lines, once there are any: the scripts on the PATH and the
@@ -5616,7 +5616,7 @@ class AgentBase(ABC):
 
         with self._holding:
             if self._told is None:
-                made = tempfile.mkdtemp(prefix="hmz-homes-")
+                made = tempfile.mkdtemp(prefix="hmz.")
                 weakref.finalize(self, shutil.rmtree, made, ignore_errors=True)
                 self._told = Path(made)
             return self._told
@@ -5730,7 +5730,7 @@ class AgentBase(ABC):
 
         with self._holding:
             if self._homes is None:
-                made = os.path.realpath(tempfile.mkdtemp(prefix="hmz-home-"))
+                made = os.path.realpath(tempfile.mkdtemp(prefix="hmz."))
                 self._sweeping.append(weakref.finalize(self, _swept, made))
                 self._homes = Path(made)
             return self._homes
