@@ -71,7 +71,7 @@ Clicking **Add** claims the pairing code immediately. Humanize saves the machine
 
 ![The Daemons list: Local and devbox, both up, with the device studio under devbox](/shots/user-daemons-list.svg)
 
-Each row displays **Name**, **Kind**, **Address** (the routes), and **State**. Click **Connect** when a machine is not up. Click **Remove** and confirm to forget the machine locally without changing anything on the remote host. For a daemon running inside WSL, the `Local` row and the daemon bar show the distribution name followed by `(WSL)`, such as `Ubuntu (WSL)`, instead of the host name.
+Each row displays **Name**, **Kind**, **Address** (the routes), and **State**. Click **Connect** when a machine is not up. Click **Remove** and confirm to forget the machine locally without changing anything on the remote host. For a daemon running inside WSL, the `Local` row, the **Daemon** menu, and the daemon bar's tooltip show the distribution name followed by `(WSL)`, such as `Ubuntu (WSL)`, instead of the host name. The daemon bar itself shows only the daemon's name; point at it to see the host.
 
 | State | Meaning |
 | --- | --- |

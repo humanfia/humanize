@@ -1886,7 +1886,7 @@ one MUST fail.
 view, every dialog, the `Daemon` pages of Settings and a workspace's settings MUST be of the daemon
 shown, which is chosen as Section 3.4.2.4.1 states.
 
-**3.13.13** The daemon bar MUST show the daemon shown, its host, whether it is reached, and the number of epics going on it, a chat (Section 3.5.10) and an Ai-chan conversation (Section 20 of [DAEMON-AGENTS])
+**3.13.13** The daemon bar MUST show the daemon shown by its name alone, its host only in its tooltip, whether it is reached, and the number of epics going on it, a chat (Section 3.5.10) and an Ai-chan conversation (Section 20 of [DAEMON-AGENTS])
 not counted.
 
 **3.13.14** A click on the daemon bar MUST open its menu: `Daemon`, which opens beside it every

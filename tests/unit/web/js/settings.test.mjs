@@ -73,6 +73,15 @@ test('the daemon shown is chosen at the foot of the sidebar and under Daemons, a
   assert.deepEqual(calling(/\?daemon=/), [])
 })
 
+test('the daemon bar draws the daemon by its name alone, its host said only in its tooltip', () => {
+  const bar = /function daemonBar\(\) \{[\s\S]*?\n\}\n/.exec(read('sidebar.js'))?.[0]
+  assert.ok(bar)
+  assert.match(bar, /h\('span', \{ class: 'side-daemon' \}, title\)/)
+  assert.doesNotMatch(bar, /daemon-host|side-host/)
+  assert.match(bar, /el\.title = \[named\(name\), hosts\.get\(name\)/)
+  assert.doesNotMatch(read('style.css'), /\.side-host\b/)
+})
+
 test('a new epic and a new chat name no daemon and offer none', () => {
   for (const view of ['views/new.js', 'views/newchat.js', 'chips/environment.js', 'composer.js', 'views/search.js', 'views/flows.js', 'views/envs.js']) {
     const text = read(view)
