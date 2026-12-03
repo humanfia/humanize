@@ -22,9 +22,8 @@ the interface asks, because only the interface has somebody to ask; a headless r
 the answer is already yes and is silent otherwise. And only a process that started reporting
 reports: the interface, `hmz exec`, a host, or a program that called `Hmz().reports()`. One that
 only crashes says nothing -- a script that never asked to report is not one
-that reports because somebody once answered yes in a terminal. `HUMANIZE_SENTRY=on|off`
-answers for one process without writing anything down, which is what a scripted install and
-this suite use.
+that reports because somebody once answered yes in a terminal. `enable_sentry` in the settings
+file is the answer, which is what a scripted install and this suite write.
 
 **Nothing is sent twice.** A crash is reported once per process for each kind of error at each
 place it is raised, and a halt once per run: a loop failing the same way a thousand times is
@@ -39,7 +38,6 @@ report is the layers' own to say, and each says it by handing over a callable --
 from __future__ import annotations
 
 import contextlib
-import os
 import re
 import sysconfig
 import threading
@@ -74,11 +72,6 @@ DSN = "https://cd097c311af7e8db070f593f62697d62@o4511914126344192.ingest.us.sent
 #: as halted. Long enough that a turn thinking hard is not one, and short enough that a run
 #: wedged on a lock nobody will let go of is.
 HALT = 300.0
-
-#: What answers the question for one process without writing anything down: `on` or `off`.
-#: For a scripted install, for CI, and for this suite -- a run under it neither reports nor
-#: asks, whatever the settings file says.
-SAYS = "HUMANIZE_SENTRY"
 
 #: What is sent, in the words the question is asked in and the words `/settings` repeats. This
 #: is the promise: whatever is not on this list does not leave the machine, and the scrubbing
@@ -212,16 +205,10 @@ def enabled() -> bool | None:
     what :func:`asked` and the settings menu say when they change it.
 
     Returns:
-      What the environment says for this process, else what was written down, else None --
-      which is a machine nobody has put the question to yet, and is not a no. Only the
-      interface turns that into a question; everything else reads it as silence and reports
-      nothing.
+      What was written down, else None -- which is a machine nobody has put the question to
+      yet, and is not a no. Only the interface turns that into a question; everything else
+      reads it as silence and reports nothing.
     """
-    said = os.environ.get(SAYS, "").strip().lower()
-    if said in ("on", "1", "true", "yes"):
-        return True
-    if said in ("off", "0", "false", "no"):
-        return False
     if not _answered:
         from hmz.runtime.settings import Settings
 

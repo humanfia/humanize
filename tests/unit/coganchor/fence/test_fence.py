@@ -785,7 +785,7 @@ def test_needs_names_coganchor_where_none_is_built_here(
 
     # Not a sandbox this process is in, nor a kernel's lack: the program is not here.
     assert "a coganchor built for this machine" in told
-    assert "HUMANIZE_COGANCHOR" in told
+    assert "the setting coganchor" in told
     assert "Seatbelt" not in told
     assert "Landlock" not in told
 

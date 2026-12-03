@@ -28,6 +28,7 @@ from hmz.runtime.epic import CHATTED, SESSIONS, epics, forked, note, read, under
 from hmz.runtime.epic import chats as held_in
 from hmz.runtime.runner import Refused
 from hmz.sdk import Hmz
+from tests.conftest import setting
 from tests.integration.doubles_core import (
     AGENT,
     MODEL,
@@ -151,7 +152,7 @@ def test_a_session_is_carried_on_from_where_it_stood_when_its_state_kept_it(
 def test_a_kept_session_the_clis_home_went_on_with_is_not_put_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_SESSIONS", "off")
+    setting("sessions_in_epic", value=False)
     _said(_remembers(tmp_path, "-p", "then=the word is mango"))
     (told,) = started(tmp_path)
     (held,) = (tmp_path / "claude").glob(f"projects/*/{told['session']}.jsonl")

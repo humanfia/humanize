@@ -13,6 +13,7 @@ import pytest
 import hmz.daemon.link
 from hmz.daemon.link import Link, linked, reached, remote
 from hmz.runtime import Refused
+from tests.conftest import setting
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -432,7 +433,7 @@ def test_reached_says_hello_and_attaches(daemon_: _Daemon, tmp_path: Path) -> No
 def test_reached_names_a_frontend_nobody_named(
     daemon_: _Daemon, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_NAME", "dana")
+    setting("name", value="dana")
     reached(tmp_path, "/w", kind="sdk")
 
     assert daemon_.calls[0][1]["name"] == "dana@sdk"

@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 import hmz.coganchor
-from hmz.coganchor import releases
+from hmz.coganchor import releases, settings
+from tests.conftest import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -27,7 +28,7 @@ def _pypi(at: Path, version: str) -> Path:
 @pytest.fixture
 def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     at = _pypi(tmp_path / "pypi.json", "0.3.0")
-    monkeypatch.setenv(releases.WHENCE, str(at))
+    setting(releases.WHENCE, value=str(at))
     return at
 
 
@@ -54,7 +55,7 @@ def test_fetch_keeps_the_newest_release(source: Path) -> None:
 def test_newer_is_only_a_release_past_the_running_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, newest: str, newer: str | None
 ) -> None:
-    monkeypatch.setenv(releases.WHENCE, str(_pypi(tmp_path / "pypi.json", newest)))
+    setting(releases.WHENCE, value=str(_pypi(tmp_path / "pypi.json", newest)))
     releases.fetch()
     assert releases.newer() == newer
 
@@ -70,7 +71,7 @@ def test_a_source_tree_is_behind_no_release(
 
 
 def test_turned_off_it_asks_nothing() -> None:
-    assert os.environ[releases.WHENCE] == "off"
+    assert settings.source(releases.WHENCE, otherwise="on") == ""
     assert releases.fetch() is None
     releases.refresh(wait=True)
     assert releases.latest() is None
@@ -82,7 +83,7 @@ def test_an_answer_with_no_release_keeps_nothing(
 ) -> None:
     at = tmp_path / "pypi.json"
     at.write_text(body)
-    monkeypatch.setenv(releases.WHENCE, str(at))
+    setting(releases.WHENCE, value=str(at))
     assert releases.fetch() is None
     assert releases.latest() is None
 

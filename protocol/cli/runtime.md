@@ -112,10 +112,7 @@ condition the clause states.
 **3.1.1** A variable set to the empty string MUST be treated as unset unless Section 3 says
 otherwise.
 
-**3.1.2** Where Section 3 lists `on`, `off`, `true`, `false`, `yes`, `no`, `none`, `0` or `1` as
-values, the command line MUST compare them as switch values.
-
-**3.1.3** A variable Section 3 does not name MUST NOT change what the command line does, except
+**3.1.2** A variable Section 3 does not name MUST NOT change what the command line does, except
 the variable `--env` of `hmz accounts` ([HMZ-ACCOUNTS]) or `--secret-env` of `hmz easytier`
 ([HMZ-EASYTIER]) names on its command line, and except a variable of a program the command line
 starts, which that program reads on its own account.
@@ -127,10 +124,6 @@ clause the last column names states:
 
 | Variable | Read by | Type and grammar | Default | Effect | Clause |
 | --- | --- | --- | --- | --- | --- |
-| `HUMANIZE_SENTRY` | `hmz exec` | `on`, `1`, `true`, `yes`; `off`, `0`, `false`, `no` | the answer kept | overrides whether error reports are sent | 3.3.1 |
-| `HUMANIZE_RELEASES` | `hmz update` | a URL holding `://`; a path; `off`, `0`, `no`, `none` or the empty string | `https://pypi.org/pypi/hmz/json` | where the newest release is learned | 3.3.2 |
-| `HUMANIZE_NAME` | every command that reaches a daemon | text | the login name | the user's name as other interfaces show it | 3.3.3 |
-| `HUMANIZE_SSH_REUSE` | a command opening a `stdio:ssh` route | `off`, `0`, `no`, `false` or the empty string | sharing on | turns off ssh connection sharing | 3.3.4 |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | every command | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | where the home is | 3.4.1 |
 | `XDG_RUNTIME_DIR` | every command | an absolute path | `<tmp>` | this machine's own directory; where ssh control sockets are | 3.4.2 |
 | `TMPDIR`, `TEMP`, `TMP` | every command | a path | `/tmp`, `/var/tmp`, `/usr/tmp` | this machine's own directory | 3.4.3 |
@@ -142,21 +135,8 @@ clause the last column names states:
 
 ### 3.3. hmz's own variables
 
-**3.3.1** `HUMANIZE_SENTRY` MUST decide the effective answer of `hmz exec` for that process alone:
-`on`, `1`, `true` or `yes` MUST make it yes, `off`, `0`, `false` or `no` MUST make it no, and any
-other value, or none, MUST leave it the answer `enable_sentry` keeps (Section 4.2); it MUST NOT
-write any setting.
-
-**3.3.2** `HUMANIZE_RELEASES` MUST name the URL, where it holds `://`, or else the file from which
-`hmz update` learns the newest release; set to `off`, `0`, `no`, `none` or the empty string it MUST
-make the release source one that cannot be asked (Section 7.2.3).
-
-**3.3.3** `HUMANIZE_NAME` MUST name the user, in place of the login name, in the name by which the
-other interfaces of an epic show what a command of this process did to it.
-
-**3.3.4** `HUMANIZE_SSH_REUSE` set to `off`, `0`, `no`, `false` or the empty string MUST stop the
-command line from sharing one ssh connection between the `ssh` commands it runs to one destination
-(Section 8.3.4).
+**3.3.1** The command line MUST NOT read a variable of hmz's own: what a user sets for it is a key
+of the settings file (Section 4).
 
 ### 3.4. Directories
 
@@ -201,7 +181,7 @@ except as the following table states:
 ## 4. The Settings File
 
 **4.1** The command line MUST read of the settings file ([DAEMON-SETTINGS]) the keys
-`enable_sentry`, `daemons` and `easytier` alone, and MUST write `daemons` alone; it
+`enable_sentry`, `daemons`, `easytier`, `releases`, `name`, `ssh_reuse` and `easytier_core` alone, and MUST write `daemons` alone; it
 MUST read and change every other setting through a daemon ([METHODS]), never in the file.
 
 **4.2** `hmz exec` MUST read `enable_sentry` as the answer kept (Section 4.2), an
@@ -223,6 +203,22 @@ fails, or that finds the file unreadable, MUST be refused with an error that nam
 
 **4.6** The command line MUST read a settings file that does not exist or is unreadable as an empty
 table, and such a file MUST NOT stop any command from starting.
+
+**4.7** `hmz update` MUST read `releases` (Section 5.16 of [DAEMON-SETTINGS]) as the release source:
+the URL, where it holds `://`, or else the file from which it learns the newest release, `false` or
+the empty string making the release source one that cannot be asked (Section 7.2.3).
+
+**4.8** Every command that reaches a daemon MUST read `name` (Section 5.21 of [DAEMON-SETTINGS]) as
+the user's name, in place of the login name, in the name by which the other interfaces of an epic
+show what a command of this process did to it.
+
+**4.9** A command opening a `stdio:ssh` route MUST read `ssh_reuse` (Section 5.22 of
+[DAEMON-SETTINGS]); `false` MUST stop it sharing one ssh connection between the `ssh` commands it
+runs to one destination (Section 8.3.4).
+
+**4.10** A command opening an `easytier:` route MUST read `easytier_core` (Section 5.24 of
+[DAEMON-SETTINGS]), and run the existing binary it names in place of the one it keeps (Section
+8.5.1); one that names no existing file MUST be ignored.
 
 ## 5. Files
 
@@ -367,10 +363,10 @@ under the conditions of the clause the last column names:
 
 | # | Destination | Port | Protocol | Trigger | Data sent | Turned off by | Clause |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| C1 | `https://pypi.org/pypi/hmz/json`, or the URL `HUMANIZE_RELEASES` names | 443 | HTTPS GET | `hmz update` | the request alone, `User-Agent: humanize` | `HUMANIZE_RELEASES=off` | 7.2 |
+| C1 | `https://pypi.org/pypi/hmz/json`, or the URL the setting `releases` names | 443 | HTTPS GET | `hmz update` | the request alone, `User-Agent: humanize` | the setting `releases = false` | 7.2 |
 | C2 | the index PyPI serves to `uv`, `pipx` or `pip` | 443 | HTTPS | `hmz update` running an installer | what that installer sends | not running `hmz update` | 7.2.4 |
 | C3 | `https://o4511914126344192.ingest.us.sentry.io` | 443 | HTTPS POST | a crash report or a halt report | Section 9.4 of [DAEMON] | an effective answer other than yes | 7.3 |
-| C4 | `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier:` route where the binary is not kept | the request alone | a kept binary | 7.4.5 |
+| C4 | `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier:` route where the binary is not kept | the request alone | a kept binary, or the setting `easytier_core` naming one | 7.4.5 |
 | C5 | each node URL of the EasyTier entry, and the other end of the network | the node's; any | `tcp`, `udp`, `ws`, `wss`, `quic` or `wg` of EasyTier | an `easytier:` route opened | EasyTier's protocol, the derived network name, pinned mutual TLS inside | closing the route | 7.4 |
 | C6 | the `{ws-url}` of a `relay:` route | the URL's | WebSocket, `ws` or `wss` | a `relay:` route opened | joins, the carrier's bytes | closing the route | 7.5 |
 | C7 | `tcp://{host}:{port}`, `ws://…`, `wss://…` of a route | the route's | TCP; WebSocket | a route opened | pinned mutual TLS | closing the route | 7.5.3 |
@@ -385,8 +381,8 @@ pre-releases.
 
 **7.2.2** `hmz update` MUST ask whatever release `<mdir>/releases.json` keeps, however old.
 
-**7.2.3** `HUMANIZE_RELEASES` set to a URL MUST replace the destination; set to a path it MUST make
-`hmz update` read that file and connect to nothing; set to `off`, `0`, `no`, `none` or the empty
+**7.2.3** The setting `releases` (Section 4.7) set to a URL MUST replace the destination; set to a
+path it MUST make `hmz update` read that file and connect to nothing; set to `false` or the empty
 string it MUST make `hmz update` connect to nothing and read the release source as one that cannot
 be asked (Section 3.2.2 of [HMZ-UPDATE]).
 
@@ -397,7 +393,7 @@ installer does.
 
 **7.3.1** The command line MUST send error reports to `o4511914126344192.ingest.us.sentry.io` alone,
 over HTTPS, and only where the effective answer is yes; no setting MUST change the destination, and
-`enable_sentry` and `HUMANIZE_SENTRY` MUST only switch reporting on and off.
+`enable_sentry` MUST only switch reporting on and off.
 
 **7.3.2** `hmz exec` MUST start reporting as it starts, where the effective answer is yes (Section
 3.14 of [HMZ-EXEC]). Every other command MUST start reporting no earlier than the first report it
@@ -514,8 +510,8 @@ batch mode holds. The one remote command MUST be that of Section 8.3.2.
 **8.3.4** `<sharing>` MUST be `-o ControlMaster=auto -o ControlPersist=120 -o
 ControlPath=<dir>/hmz-ssh-<uid>/%C[-<8 hex digits>]`, the suffix a digest of the route's own
 options, `<dir>` the directory `XDG_RUNTIME_DIR` names, else `<tmp>`, and `hmz-ssh-<uid>` a
-directory of mode `0700` owned by the user, unless `HUMANIZE_SSH_REUSE` turns it off (Section
-3.3.4).
+directory of mode `0700` owned by the user, unless the setting `ssh_reuse` turns it off (Section
+4.9).
 
 **8.3.5** For `stdio:wsl[:<distro>]`, the command line on Windows MUST run `wsl.exe [-d <distro>]
 --exec /bin/sh -c 'exec "${SHELL:-/bin/sh}" -lc …'`, the command of Section 8.3.2.
@@ -563,7 +559,7 @@ and `~/.config` otherwise or where that command fails.
 ### 8.5. `easytier-core`
 
 **8.5.1** For an `easytier:` route the command line MUST run the `easytier-core` of the release it
-keeps (Section 5.5) as:
+keeps (Section 5.5), or the existing binary the setting `easytier_core` names (Section 4.10), as:
 
 ```text
 easytier-core --network-name <name> --no-tun true --private-mode true --listeners tcp://0.0.0.0:0 udp://0.0.0.0:0 --dhcp true --tcp-whitelist 0 --udp-whitelist 0 --port-forward tcp://127.0.0.1:<local>/10.144.144.1:41817 --peers <node>…
@@ -599,8 +595,8 @@ document on which the security of a user's machine and work depends.
 - **Secrets.** No secret is on a command line the command line builds; the EasyTier secret reaches
   `easytier-core` in its environment, and in a derived form alone (Section 8.2.2, Section 8.5.2).
   The device's private key is kept unencrypted with mode `0600` (Section 5.4).
-- **Destinations named by a variable.** `HUMANIZE_RELEASES` moves the connection `hmz update` makes
-  elsewhere, or turns it off (Section 7.2.3).
+- **Destinations named by a setting.** The setting `releases` moves the connection `hmz update`
+  makes elsewhere, or turns it off (Section 7.2.3).
 - **Remote daemons.** An untrusted route is opened only to a daemon whose id is pinned, over pinned
   mutual TLS (Section 6.2); `ssh` runs in batch mode and answers no prompt (Section 7.6, Section
   8.3.7); hmz is installed on no other machine (Section 8.7.2).

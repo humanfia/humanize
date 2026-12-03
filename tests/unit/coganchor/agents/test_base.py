@@ -49,6 +49,7 @@ from hmz.coganchor.faking import FakeCli, FakeCommand, FakeTool
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers.store import Provider
+from tests.conftest import setting
 from tests.unit.coganchor.agents.doubles_core import (
     Scripted,
     Steered,
@@ -963,7 +964,7 @@ class _Run:
 def supervised(monkeypatch: pytest.MonkeyPatch) -> None:
     """A machine whose turns are supervised, so a run keeps its agents' sessions itself."""
     monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: True)
-    monkeypatch.delenv(KEEPING, raising=False)
+    setting(KEEPING, value=True)
 
 
 #: What the Claude conversation `_claude_kept` keeps was told.
@@ -1088,10 +1089,10 @@ def test_a_conversation_kept_otherwise_where_it_is_brought_in_is_left_as_it_is(
     monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: True)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "home"))
     if keeping == "the run":
-        monkeypatch.delenv(KEEPING, raising=False)
+        setting(KEEPING, value=True)
         into = tmp_path / "epic" / "claude"
     else:
-        monkeypatch.setenv(KEEPING, "off")
+        setting(KEEPING, value=False)
         into = tmp_path / "home"
     _claude_kept(tmp_path / "snapshot")
     held = into / "projects" / "-where-it-was-had" / "told.jsonl"
@@ -1357,7 +1358,7 @@ def test_a_machine_that_cannot_supervise_keeps_sessions_through_the_virtual_home
 ) -> None:
     """Linked into the run from the home each process starts in, and supervised by nothing."""
     monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: False)
-    monkeypatch.delenv(KEEPING, raising=False)
+    setting(KEEPING, value=True)
     user = tmp_path / "home"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(user))
     monkeypatch.setenv("CODEX_HOME", str(user))
@@ -1385,7 +1386,7 @@ def test_a_cli_keeping_sessions_below_its_home_keeps_them_there_unsupervised(
 ) -> None:
     """Kimi's `server/events` is no name a link of its home can stand for."""
     monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: False)
-    monkeypatch.delenv(KEEPING, raising=False)
+    setting(KEEPING, value=True)
     agent = Scripted(backend="kimi")
     agent.epic = _Run(tmp_path / "epic")
 
@@ -1401,13 +1402,13 @@ def test_where_an_agent_keeps_its_sessions(tmp_path: Path) -> None:
     assert agent.kept() == tmp_path / "double"
     agent.keeps = None
     assert agent.keeps is None
-    assert KEEPING == "HUMANIZE_SESSIONS"
+    assert KEEPING == "sessions_in_epic"
 
 
 def test_sessions_logged_on_another_machine_are_kept_in_the_run_as_copies(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv(KEEPING, raising=False)
+    setting(KEEPING, value=True)
     native = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
     afar = AnchorConfig(target="ssh://box", harness="ssh://gpu", workspace="/w")
     here = AnchorConfig(target="tcp://box:9", workspace="/w", native=True)
@@ -1419,14 +1420,14 @@ def test_sessions_logged_on_another_machine_are_kept_in_the_run_as_copies(
         agent.keeps = tmp_path
         assert agent.anchor == anchor
         assert (agent.kept() == tmp_path / "claude") is copied
-    monkeypatch.setenv(KEEPING, "off")
+    setting(KEEPING, value=False)
     assert agent.kept() != tmp_path / "claude"
 
 
 def test_a_native_turn_brings_back_sessions_kept_under_a_home_it_projects(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv(KEEPING, raising=False)
+    setting(KEEPING, value=True)
     team = Provider(cli="claude", name="team")
     (team.at / "home").mkdir(parents=True)
     (team.at / "home" / ".credentials.json").write_text("{}")

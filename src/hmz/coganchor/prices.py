@@ -15,8 +15,8 @@ whatever CLI you have, so answering nothing is the ordinary case rather than the
 A `$0.00` against a model nobody priced would be a lie about a bill.
 
 And one rule turns the other way: **a price that is not a number stops everything**. A list
-with a `NaN` or an infinity in it -- a malformed snapshot, a hand-written `HUMANIZE_PRICES`
-file -- is not a list to price some models from and shrug at the rest: one such figure added
+with a `NaN` or an infinity in it -- a malformed snapshot, a file the setting `prices`
+names -- is not a list to price some models from and shrug at the rest: one such figure added
 to a run's spend makes it a spend no cost cap can hold, and the turns after it would run on
 the person's money with nothing counting. So `price` and `cost` raise :class:`PriceError`
 for as long as the list is like that, and a run is refused before its first turn rather than
@@ -65,7 +65,7 @@ SOURCE = "https://openllmprices.com/data/prices.json"
 #: What names another file or another URL to read instead, and what turns the fetching off
 #: altogether -- which is what an air-gapped install wants, and what this suite is run under
 #: so that no test ever reaches the network.
-WHENCE = "HUMANIZE_PRICES"
+WHENCE = "prices"
 
 #: How old what is kept may get before a refresh is worth making. A vendor's price moves a
 #: few times a year, so a day is far oftener than it needs to be and cheap besides: the fetch
@@ -157,7 +157,7 @@ _read_from: tuple[str, float] | None = None
 #: Why the list last fetched was refused, by where it would have been kept and where it was
 #: fetched from: a list that is not kept is still one that was wrong, and serving what was
 #: kept before it as though nothing had happened would hide that. Another home, or another
-#: source -- `HUMANIZE_PRICES=off` among them -- is another list, which this says nothing of.
+#: source -- `prices = false` among them -- is another list, which this says nothing of.
 _refused: dict[tuple[str, str], str] = {}
 #: Whether a fetch is already running, and when one was last attempted: a source that is down
 #: must not be asked again on every redraw of a screen.
@@ -499,13 +499,10 @@ def _refusing(whence: str) -> bool:
 
 
 def _whence() -> str:
-    """The source, which an environment variable may point elsewhere or turn off entirely."""
-    said = os.environ.get(WHENCE)
-    if said is None:
-        return SOURCE
-    return (
-        "" if said.strip().lower() in {"", "off", "0", "no", "none"} else said.strip()
-    )
+    """The source, which the setting `prices` may point elsewhere or turn off entirely."""
+    from hmz.coganchor import settings
+
+    return settings.source(WHENCE, otherwise=SOURCE)
 
 
 def _fresh() -> bool:
@@ -813,7 +810,7 @@ def _finite(named: str, kind: str, rate: float) -> float:
     if not math.isfinite(dollars):
         msg = (
             f"prices {named}'s {kind} tokens at {dollars!r} dollars, which is not a "
-            f"number; point {WHENCE} at a list that prices it, or set {WHENCE}=off"
+            f"number; point the setting {WHENCE} at a list that prices it, or set it to false"
         )
         raise PriceError(msg)
     return dollars

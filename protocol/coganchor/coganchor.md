@@ -151,6 +151,8 @@ coganchor --version
 coganchor [<mode>] -h | --help
 ```
 
+Every mode also takes `--no-ssh-reuse`, before or after the mode (Section 3.2.11).
+
 ### 3.2. Rules common to every mode
 
 **3.2.1** `coganchor` MUST have exactly the modes `cog`, `anchor`, `broker`, `host` and `internal`, and
@@ -169,10 +171,7 @@ list `internal`.
 `hmz: <reason>` and a line feed to standard error.
 
 **3.2.6** The log level of `cog`, `anchor`, `broker` and `host` MUST be `--log-level` where given,
-else `HUMANIZE_LOG` read as a switch value where it is one of `debug`, `info`, `warning` and
-`error`, else `info` for `broker` and `warning` for `cog`, `anchor` and `host`. A `HUMANIZE_LOG` that is not empty
-and is none of these MUST be reported once as `hmz: ignoring HUMANIZE_LOG='<value>', which is not
-one of debug, info, warning, error` on standard error and ignored.
+else `info` for `broker` and `warning` for `cog`, `anchor` and `host`.
 
 **3.2.7** A log line MUST be written to standard error as `<YYYY-MM-DD HH:MM:SS,mmm> hmz <LEVEL>
 <message>`, the time local, `<LEVEL>` one of `DEBUG`, `INFO`, `WARNING` and `ERROR`.
@@ -194,7 +193,12 @@ MUST be a usage error.
 
 **3.2.10** A secret MUST NOT be read from a command line where a file can carry it: a process that
 starts `coganchor` with a token MUST pass it as `--token-file <file>`, a file only the user can
-read, or in `HUMANIZE_TOKEN`, and never as `--token` (Section 9.6).
+read or a descriptor `/dev/fd/<n>` it inherits, and never as `--token` nor in its environment
+(Section 9.6).
+
+**3.2.11** `--no-ssh-reuse`, given before or after the mode, MUST make every `ssh` command
+`coganchor` runs open a connection of its own, sharing none ([COGANCHOR-RUNTIME]); without it,
+`coganchor` shares them. An option of any mode MUST NOT be read from an environment variable.
 
 ### 3.3. `coganchor cog`
 
@@ -203,12 +207,12 @@ names, as Section 8 states, and MUST take exactly the options of the following t
 
 | Option | Value | Repeatable | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `--target` | a target spelling | no | `HUMANIZE_TARGET`, else `local` | where the work lands |
-| `--harness` | `local`, `same`, or a target spelling | no | `HUMANIZE_HARNESS`, else `local` | where the harness runs; `same` is the target |
-| `--broker` | a host name or address | no | `HUMANIZE_RENDEZVOUS`, else empty | where the two machines of a session whose harness and target differ meet |
+| `--target` | a target spelling | no | `local` | where the work lands |
+| `--harness` | `local`, `same`, or a target spelling | no | `local` | where the harness runs; `same` is the target |
+| `--broker` | a host name or address | no | empty | where the two machines of a session whose harness and target differ meet |
 | `--workspace` | a path | no | the working directory | the workspace as the target names it |
 | `--remote-path` | a path | no | none | the directory standing in for the target's copy of the workspace |
-| `--shadow` | a path | no | `HUMANIZE_SHADOW`, else the workspace | the mirror directory on the harness machine |
+| `--shadow` | a path | no | the workspace | the mirror directory on the harness machine |
 | `--local-path` | a path | yes | none | a path answered by the harness machine |
 | `--local-exec` | a path | yes | none | a program run on the harness machine |
 | `--redirect` | `FROM=TO`, two absolute paths | yes | none | answer `FROM` with `TO` |
@@ -216,7 +220,7 @@ names, as Section 8 states, and MUST take exactly the options of the following t
 | `--private` | a variable name | yes | none | a variable not passed to commands run on the target |
 | `--net` | `local` or `remote` | no | `local` | where the agent's own TCP connections leave from |
 | `--net-allow` | `HOST[:PORT]` | yes | none | a destination whose connections leave from the harness machine under `--net remote` |
-| `--token` | a secret | no | `HUMANIZE_TOKEN` | the secret the serving half expects |
+| `--token` | a secret | no | none | the secret the serving half expects |
 | `--token-file` | a file | no | none | a file holding that secret, read verbatim; it wins over `--token` |
 | `--force` | none | no | off | use the mirror directory even where Section 8.6.1 refuses it |
 | `--native` | none | no | off | run the program installed on the target instead of the harness machine's |
@@ -294,11 +298,10 @@ as the half `serve` (Section 5), MUST then serve one session link inside TLS who
 ticket, and MUST exit with status 0 when it ends.
 
 **3.4.7** `--peer` given with `--token` or `--token-file` MUST write `hmz: --token cannot be given
-with --peer, whose ticket is the secret` and exit with status 2, and `--peer` MUST NOT read
-`HUMANIZE_TOKEN`.
+with --peer, whose ticket is the secret` and exit with status 2.
 
 **3.4.8** The token of `--stdio` and `--listen` MUST be `--token-file`'s content, else `--token`,
-else `HUMANIZE_TOKEN`; an empty token MUST be read as none.
+else none; an empty token MUST be read as none.
 
 **3.4.9** Interrupted from the keyboard, `coganchor anchor` MUST stop every program and tunnel its
 session links started and exit with status 0.
@@ -394,7 +397,8 @@ without handing it over, every connection whose peer's user id is not its own.
 
 **3.9.5** The host MUST start the worker in a process group of its own, with `/dev/null` as its
 descriptor 0, the host's descriptors 1 and 2 as its own, as its descriptor 3 one end of a
-Unix-domain stream socket pair whose other end the host keeps, and no other descriptor of the host.
+Unix-domain stream socket pair whose other end the host keeps, and no other descriptor of the host;
+no variable names that descriptor to it.
 
 **3.9.6** For each connection it accepts, the host MUST send one byte, `c`, on its end of the pair,
 carrying the connection's descriptor as `SCM_RIGHTS`, and MUST then close its own copy; it MUST
@@ -412,8 +416,8 @@ signal that ended it.
 **3.9.9** Once the worker ends, the host MUST close the host socket and remove its path, and MUST
 send `SIGKILL` to what is left of the worker's process group. Where the worker's status is not 0,
 the host MUST then run `<program>` with `<args>` once more, as the **settle run**: in a process
-group of its own, with `COGANCHOR_SETTLE` set to the worker's status, without descriptor 3 and
-without `COGANCHOR_HOST_FD`, `SIGTERM` reaching it as Section 3.9.7 states; a settle run that has
+group of its own, with `--settle=<status>` after `<args>`, `<status>` the worker's status, without
+descriptor 3, `SIGTERM` reaching it as Section 3.9.7 states; a settle run that has
 not ended within 60 seconds MUST be killed with its process group.
 
 **3.9.10** The host record MUST be a JSON object of mode `0600`, written by atomic replacement as

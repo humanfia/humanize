@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import os
+import shutil
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,12 @@ from typing import Any
 import pytest
 
 from hmz.coganchor import settings
+
+
+@pytest.fixture(autouse=True)
+def _no_file() -> None:
+    """No config directory, rather than the settings file every test's home starts with."""
+    shutil.rmtree(settings.where().parent, ignore_errors=True)
 
 
 def test_where_is_settings_toml_in_the_home() -> None:

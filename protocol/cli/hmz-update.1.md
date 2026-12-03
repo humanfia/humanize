@@ -47,8 +47,8 @@ of `uv` or `pipx` found on `PATH`, or `<python>`.
 
 ### 3.2. Updating
 
-**3.2.1** After Section 3.1, `hmz update` MUST ask PyPI, or the source `HUMANIZE_RELEASES` names,
-for the newest release of hmz, excluding pre-releases (Section 7.2 of [CLI-RUNTIME]). Where standard
+**3.2.1** After Section 3.1, `hmz update` MUST ask PyPI, or the source the setting `releases` names
+(Section 4.7 of [CLI-RUNTIME]), for the newest release of hmz, excluding pre-releases (Section 7.2 of [CLI-RUNTIME]). Where standard
 error is a terminal and escapes are allowed (Section 3.6 of [HMZ]), `hmz update` MUST draw a spinner
 saying `asking PyPI for the newest release` on standard error while it asks, and MUST take it down
 once answered.
@@ -104,7 +104,6 @@ status 0, as Section 3.4.1 of [HMZ] states for every command, and MUST update no
 
 | Variable | Effect |
 | --- | --- |
-| `HUMANIZE_RELEASES` | Where the newest release is learned (Section 3.3.2 of [CLI-RUNTIME]) |
 | `PATH` | Where `uv` and `pipx` are found (Section 3.6.1 of [CLI-RUNTIME]) |
 | `NO_COLOR`, `FORCE_COLOR`, `TERM` | Whether the spinner of Section 3.2.1 is drawn (Section 3.5.1 of [CLI-RUNTIME]) |
 
@@ -113,6 +112,7 @@ status 0, as Section 3.4.1 of [HMZ] states for every command, and MUST update no
 | Path | Read or written | Clause |
 | --- | --- | --- |
 | `<mdir>/releases.json` | written with the newest release learned | Section 5.6 of [CLI-RUNTIME] |
+| `<config>/settings.toml` | read, for `releases` alone | Section 4.7 of [CLI-RUNTIME] |
 | `<mdir>/daemon.json`, `<mdir>/daemon.sock` | read and connected to, for Section 3.2.8 | Section 6.1.6 of [CLI-RUNTIME] |
 
 ## 8. STANDARD STREAMS

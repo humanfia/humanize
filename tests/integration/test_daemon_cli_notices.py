@@ -20,6 +20,7 @@ from hmz.coganchor.fence import BWRAP, able
 from hmz.daemon import where
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
+from tests.conftest import QUIET
 from tests.integration.doubles_core import AGENT, install
 from tests.integration.doubles_daemon import Heard, hosting, until
 
@@ -197,7 +198,9 @@ def test_ai_chan_is_talked_to_renamed_and_forgotten(
     if sys.platform == "linux":
         # Landlock cannot keep her off the daemon's socket (Section 20.3.2 of daemon/agents.md).
         config().mkdir(parents=True, exist_ok=True)
-        (config() / "settings.toml").write_text('sandbox = {backend = "bwrap"}\n')
+        (config() / "settings.toml").write_text(
+            QUIET + 'sandbox = {backend = "bwrap"}\n'
+        )
     assert _said(capsys, "ai", "list") == {"conversations": []}
 
     made = _said(capsys, "ai", "new", "hello there", "--nous", AGENT, "--wait")

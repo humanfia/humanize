@@ -124,7 +124,8 @@ def test_the_same_machine_supervises_its_own_work_as_a_local_target(
     assert not any(word.startswith("--harness") for word in words)
     assert "--force" in words
     assert PROGRAM in words[3]
-    assert f'HUMANIZE_SHADOW="{REMOTE_MIRRORS}/' in words[3]
+    assert f'v0="{REMOTE_MIRRORS}/' in words[3]
+    assert '"$m" --shadow "$v0" "$@"' in words[3]
     assert broker == []
 
 
@@ -138,7 +139,7 @@ def test_a_container_user_supervises_in_a_mirror_of_their_own(
     assert line[:7] == ["docker", "exec", "-i", "-u", "7", "box", "/w"]
     assert line[7:9] == ["/bin/sh", "-c"]
     script = line[9]
-    assert f'HUMANIZE_SHADOW="{CONTAINER_MIRRORS}-7/' in script
+    assert f'v0="{CONTAINER_MIRRORS}-7/' in script
     assert f'[ -O "{CONTAINER_MIRRORS}-7" ]' in script
     assert "--target=local:/srv/w" in line
     assert broker == []
@@ -151,7 +152,7 @@ def test_a_named_mirror_is_used_as_it_is(
     words = options_of(afar(config, ["a"]))
     assert "--shadow=/m" in words
     assert "--force" not in words
-    assert "HUMANIZE_SHADOW" not in words[3]
+    assert "--shadow" not in words[3]
 
 
 def test_one_workspace_on_one_target_keeps_one_mirror(
@@ -159,7 +160,7 @@ def test_one_workspace_on_one_target_keeps_one_mirror(
 ) -> None:
     def mirror(config: AnchorConfig) -> str:
         script = options_of(afar(config, ["a"]))[3]
-        return script.split('HUMANIZE_SHADOW="', 1)[1].split('"', 1)[0]
+        return script.split('v0="', 1)[1].split('"', 1)[0]
 
     first = mirror(AnchorConfig(harness="same", target="ssh://box", workspace="/w"))
     again = mirror(AnchorConfig(harness="same", target="ssh://box", workspace="/w"))

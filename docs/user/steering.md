@@ -92,7 +92,7 @@ Connect any number of windows, web pages, and terminals to the same epic to talk
 
 ![The Frontends section of the epic panel, listing this page and a terminal](/shots/user-steering-frontends.svg)
 
-Each interface uses your login name and its type, such as `alex@tui` or `alex@web`. Set the environment variable `HUMANIZE_NAME` to replace the login name. Duplicate names get a number, such as `#2` or `#3`.
+Each interface uses your login name and its type, such as `alex@tui` or `alex@web`. Set `name` in [settings.toml](/reference/settings) to replace the login name. Duplicate names get a number, such as `#2` or `#3`.
 
 Every interface sees every line. A line, an answer or an epic started from another interface carries that interface's name. Each question takes one answer: the first answer wins, and other interfaces see who answered. Stopping the epic stops it everywhere.
 

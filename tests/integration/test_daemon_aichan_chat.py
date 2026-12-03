@@ -21,6 +21,7 @@ from hmz.coganchor.fence import BWRAP, able
 from hmz.daemon import where
 from hmz.reach.pipes import SocketPipe
 from hmz.rpc import PROTOCOL, Peer
+from tests.conftest import QUIET
 from tests.integration.doubles_core import AGENT, install
 from tests.integration.doubles_daemon import Heard, hosting, until
 
@@ -49,7 +50,9 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     if sys.platform == "linux":
         # Landlock cannot keep her off the daemon's socket (Section 20.3.2 of daemon/agents.md).
         config().mkdir(parents=True, exist_ok=True)
-        (config() / "settings.toml").write_text('sandbox = {backend = "bwrap"}\n')
+        (config() / "settings.toml").write_text(
+            QUIET + 'sandbox = {backend = "bwrap"}\n'
+        )
     with hosting():
         yield at
 

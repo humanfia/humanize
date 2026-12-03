@@ -27,7 +27,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.gateway import gatewayable
 from hmz.coganchor.providers import Provider
-from tests.conftest import rehome
+from tests.conftest import rehome, setting
 from tests.integration.doubles_agents import (
     Endpoint,
     Standins,
@@ -206,7 +206,7 @@ def test_an_agy_that_exits_mid_turn_fails_it(agy: Standins) -> None:
 def test_a_hung_turn_is_ended_by_the_watchdog(
     agy: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "1")
+    setting("watchdog", value=1)
 
     with pytest.raises(Failed):
         AntigravityCLIAgent(CONFIG).new()("hang")

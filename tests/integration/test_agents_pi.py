@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import shutil
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -31,7 +32,6 @@ from tests.integration.doubles_agents import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 CONFIG = PiAgentConfig(model="openai-codex/stand-in", effort="high")
 
@@ -422,7 +422,9 @@ def test_a_callback_offered_is_run_here_when_the_model_reaches_for_it(
     assert session('use humanize_shout {"word": "hi"}') == "HI"
     assert session("use humanize_refuse") == "failed: ValueError: not today"
     assert heard == ["hi"]
-    assert str(pi.calls()[0].flag("--extension")).endswith("pi_tools.cjs")
+    extension = Path(str(pi.calls()[0].flag("--extension")))
+    assert extension.name == "tools.cjs"
+    assert "pi_tools.cjs" in extension.read_text(encoding="utf-8")
 
     session.offers(None)
 

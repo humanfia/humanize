@@ -115,9 +115,6 @@ program the interface starts, which that program reads on its own account.
 **3.1.2** A variable set to the empty string MUST be treated as unset unless this section says
 otherwise.
 
-**3.1.3** Where this section lists `on`, `off`, `true`, `false`, `yes`, `no`, `none`, `0` or `1` as
-values, the interface MUST compare them as switch values.
-
 ### 3.2. The variables
 
 **3.2.1** The interface's process MUST read the following variables, each as the clause the last
@@ -125,11 +122,6 @@ column names states:
 
 | Variable | Type and grammar | Default | Effect | Clause |
 | --- | --- | --- | --- | --- |
-| `HUMANIZE_SENTRY` | `on`, `1`, `true`, `yes`; `off`, `0`, `false`, `no` | the answer kept | overrides whether error reports are sent | 3.3.1 |
-| `HUMANIZE_RELEASES` | a URL holding `://`; a path; `off`, `0`, `no`, `none` or the empty string | `https://pypi.org/pypi/hmz/json` | where the newest release is learned | 3.3.2 |
-| `HUMANIZE_PRICES` | a URL holding `://`; a path; `off`, `0`, `no`, `none` or the empty string | `https://openllmprices.com/data/prices.json` | where model prices are refreshed from | 3.3.3 |
-| `HUMANIZE_NAME` | text | the login name | the user's name in the interface name | 3.3.4 |
-| `HUMANIZE_EASYTIER` | a path | the downloaded binary | the `easytier-core` the interface runs | 3.3.5 |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | where the home is | 3.4.1 |
 | `XDG_RUNTIME_DIR` | an absolute path | `<tmp>` | where the machine directory is | 3.4.2 |
 | `TMPDIR`, `TEMP`, `TMP` | a path | `/tmp`, `/var/tmp`, `/usr/tmp` | the temporary directory | 3.4.2 |
@@ -145,24 +137,8 @@ column names states:
 
 ### 3.3. hmz's own variables
 
-**3.3.1** `HUMANIZE_SENTRY` set to `on`, `1`, `true` or `yes` MUST make the answer in effect yes,
-and set to `off`, `0`, `false` or `no` MUST make it no, for the interface's process alone and
-whatever `enable_sentry` holds; it MUST NOT write any setting. Unset or holding any other value, it
-MUST leave the answer in effect to `enable_sentry` (Section 4.3).
-
-**3.3.2** `HUMANIZE_RELEASES` MUST name the URL, where it holds `://`, or else the file, from which
-the interface learns the newest release (Section 6.2); set to `off`, `0`, `no`, `none` or the empty
-string it MUST turn asking off.
-
-**3.3.3** `HUMANIZE_PRICES` MUST name the URL, where it holds `://`, or else the file, from which
-the interface refreshes the price list (Section 6.4); set to `off`, `0`, `no`, `none` or the empty
-string it MUST turn refreshing off.
-
-**3.3.4** `HUMANIZE_NAME` MUST name the user, in place of the login name, in the interface name
-(Section 2.23 of [TUI]).
-
-**3.3.5** `HUMANIZE_EASYTIER` MUST name an EasyTier binary for the interface to run in place of the
-one it downloads (Section 6.6); one that names no existing file MUST be ignored.
+**3.3.1** The interface's process MUST NOT read a variable of hmz's own: what the user sets for it
+is a key of the settings file (Section 4.3.6 to Section 4.3.10).
 
 ### 3.4. Directories
 
@@ -282,6 +258,10 @@ keys of the following table, each written only when its row says:
 | `tui` | Section 32.5 of [TUI] | the user chooses a theme, an appearance or a language |
 | `daemons` | the daemons of other machines (Section 5.2) | the user adds, edits, pairs or removes a daemon, and a daemon of `id` `""` is first reached over a trusted route |
 | `easytier` | the EasyTier entry an `easytier:` route names (Section 7.8) | never |
+| `releases` | the release source (Section 4.3.7) | never |
+| `prices` | the source of the price list (Section 4.3.8) | never |
+| `name` | the interface name (Section 4.3.9) | never |
+| `easytier_core` | the `easytier-core` the interface runs (Section 4.3.10) | never |
 | `workspaces.<path>.flow`, `workspaces.<path>.flows.<flow>` | the setup of `/flow` and the New epic page | a flow's setup is saved or an epic is started from the New epic page |
 | `workspaces.<path>.chat.agent` | the chat agent of Section 3.1 of [TUI] | a chat is started, or a chat's agent changed, from the interface |
 | `workspaces.<path>` | Section 19.11 of [TUI] | **Forget** is saved, which removes it whole |
@@ -303,6 +283,24 @@ error. Where a write of `daemons` or `notifications` fails, or the file is unrea
 MUST refuse the change with an error that names the file.
 
 **4.3.5** The interface MUST NOT read or write `tui` of the settings of another machine's daemon.
+
+**4.3.6** The answer in effect whether error reports are sent MUST be the answer `enable_sentry`
+keeps (Section 5.1 of [DAEMON-SETTINGS]); no variable overrides it.
+
+**4.3.7** `releases` (Section 5.16 of [DAEMON-SETTINGS]) MUST name the URL, where it holds `://`, or
+else the file, from which the interface learns the newest release (Section 6.2); `false` or the
+empty string MUST turn asking off.
+
+**4.3.8** `prices` (Section 5.17 of [DAEMON-SETTINGS]) MUST name the URL, where it holds `://`, or
+else the file, from which the interface refreshes the price list (Section 6.4); `false` or the
+empty string MUST turn refreshing off.
+
+**4.3.9** `name` (Section 5.21 of [DAEMON-SETTINGS]) MUST name the user, in place of the login name,
+in the interface name (Section 2.23 of [TUI]).
+
+**4.3.10** `easytier_core` (Section 5.24 of [DAEMON-SETTINGS]) MUST name an EasyTier binary for the
+interface to run in place of the one it downloads (Section 6.6); one that names no existing file
+MUST be ignored.
 
 ### 4.4. Prompt history
 
@@ -331,11 +329,11 @@ nothing; the user MAY delete it at any time.
 ### 4.6. Caches
 
 **4.6.1** `<mdir>/prices.json` MUST be written as Section 7.4.1 and Section 4.6.1
-state, from the source of Section 3.3.3, where it is older than 24 hours and the interface asks for
+state, from the source of Section 4.3.8, where it is older than 24 hours and the interface asks for
 prices.
 
 **4.6.2** `<mdir>/releases.json` MUST be the JSON object `{"latest": <string>}`, the newest release
-of hmz the source of Section 3.3.2 names, written by atomic replacement on each successful ask
+of hmz the source of Section 4.3.7 names, written by atomic replacement on each successful ask
 (Section 6.2), which replaces the release kept.
 
 **4.6.3** The interface MUST read `<state>/web-port`, which `hmz web` writes, as the port of the
@@ -428,12 +426,12 @@ of the following table, each under the conditions of the clause the last column 
 
 | Destination | Port | Protocol | Trigger | Data sent | Turned off by | Clause |
 | --- | --- | --- | --- | --- | --- | --- |
-| `https://pypi.org/pypi/hmz/json`, or the URL `HUMANIZE_RELEASES` names | 443 | HTTPS GET | the interface starting, where the release kept is older than 24 hours | the request alone, `User-Agent: humanize` | `HUMANIZE_RELEASES=off` | 6.2 |
+| `https://pypi.org/pypi/hmz/json`, or the URL the setting `releases` names | 443 | HTTPS GET | the interface starting, where the release kept is older than 24 hours | the request alone, `User-Agent: humanize` | the setting `releases = false` | 6.2 |
 | `https://github.com/humanfia/flowverse` and the URL of each added flowverse | 443, or 22 for an ssh URL | git over HTTPS or ssh | the interface starting; a fetch the user asks for | git's requests for the head at depth 1 | cannot be turned off | 6.3 |
 | the repository of a flow, `https://github.com/{owner}/{repo}` or the URL its index names | 443, or 22 | git over HTTPS or ssh | installing or updating a flow | git's requests | not installing flows | 6.3.3 |
-| `https://openllmprices.com/data/prices.json`, or the URL `HUMANIZE_PRICES` names | 443 | HTTPS GET | the interface starting, where the list kept is older than 24 hours | the request alone, `User-Agent: humanize` | `HUMANIZE_PRICES=off` | 6.4 |
-| `https://o4511914126344192.ingest.us.sentry.io` | 443 | HTTPS POST | a crash report or a halt report | Section 6.5.3 | `enable_sentry` not true, or `HUMANIZE_SENTRY=off` | 6.5 |
-| `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier:` route where the binary is not kept | the request alone | `HUMANIZE_EASYTIER` naming a binary | 6.6.1 |
+| `https://openllmprices.com/data/prices.json`, or the URL the setting `prices` names | 443 | HTTPS GET | the interface starting, where the list kept is older than 24 hours | the request alone, `User-Agent: humanize` | the setting `prices = false` | 6.4 |
+| `https://o4511914126344192.ingest.us.sentry.io` | 443 | HTTPS POST | a crash report or a halt report | Section 6.5.3 | `enable_sentry` not true | 6.5 |
+| `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier:` route where the binary is not kept | the request alone | the setting `easytier_core` naming a binary | 6.6.1 |
 | each node URL of the EasyTier entry, and the other end of the network | the node's; any | EasyTier's | an `easytier:` route | EasyTier's protocol, the derived network name, pinned mutual TLS inside | removing the route | 6.6.2 |
 | the host of a `stdio:ssh` route | 22, or the port given | ssh | a route opened; a probe; an install | ssh's | not naming the host | 7.5 |
 | `https://astral.sh/uv/0.12.24/install.sh`, and what it and `uv` download, from the remote machine | 443 | HTTPS | installing hmz on a `stdio:ssh` host the user said yes to | the requests alone | answering **Not now** | 7.6 |
@@ -448,8 +446,8 @@ release kept is absent or older than 24 hours.
 **6.2.2** A source that does not answer, or answers with no valid version, MUST be read as having no
 newest release, and MUST leave the release kept unchanged.
 
-**6.2.3** `HUMANIZE_RELEASES` set to a URL MUST replace the destination, and set to a path MUST make
-the interface read that file and connect to nothing.
+**6.2.3** The setting `releases` set to a URL MUST replace the destination, and set to a path MUST
+make the interface read that file and connect to nothing (Section 4.3.7).
 
 ### 6.3. Flowverses and flows
 
@@ -468,13 +466,13 @@ MUST be the URL the user added, `{owner}/{repo}` standing for `https://github.co
 humanize`, given up after 20 seconds, only where the list kept is absent or older than 24 hours,
 and at most once an hour.
 
-**6.4.2** `HUMANIZE_PRICES` set to a path MUST make the interface read that file and connect to
-nothing.
+**6.4.2** The setting `prices` set to a path MUST make the interface read that file and connect to
+nothing (Section 4.3.8).
 
 ### 6.5. Error reports
 
 **6.5.1** The interface MUST send error reports to `o4511914126344192.ingest.us.sentry.io` alone,
-over HTTPS, and only while the answer in effect is yes (Section 3.3.1); no setting MUST change the
+over HTTPS, and only while the answer in effect is yes (Section 4.3.6); no setting MUST change the
 destination.
 
 **6.5.2** The interface MUST send only the crash reports and the halt reports Section 9.3 of
@@ -492,7 +490,7 @@ The interface MUST NOT attach to it the address it is sent from.
 `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip`,
 `{asset}` one of `macos-aarch64`, `macos-x86_64`, `linux-x86_64`, `linux-aarch64` and
 `windows-x86_64`, MUST check the zip against the SHA-256 it pins for that asset, and MUST download
-none where `HUMANIZE_EASYTIER` names an existing binary.
+none where the setting `easytier_core` names an existing binary (Section 4.3.10).
 
 **6.6.2** The `easytier-core` the interface starts MUST connect to each node the EasyTier entry
 names, and to the other end of the network directly where it can, and MUST listen on
@@ -616,8 +614,8 @@ commands that check out the revision the index names.
 
 ### 7.8. `easytier-core`
 
-**7.8.1** The interface MUST run the `easytier-core` of Section 6.6.1, or the existing binary
-`HUMANIZE_EASYTIER` names, as:
+**7.8.1** The interface MUST run the `easytier-core` of Section 6.6.1, or the existing binary the
+setting `easytier_core` names (Section 4.3.10), as:
 
 ```text
 easytier-core --network-name <name> --no-tun true --private-mode true --listeners tcp://0.0.0.0:0 udp://0.0.0.0:0 --dhcp true --tcp-whitelist 0 --udp-whitelist 0 --port-forward tcp://127.0.0.1:<local>/10.144.144.1:41817 --peers <node>…
@@ -648,10 +646,11 @@ MUST be removed once the editor has exited and the copy has been read back.
 This section states no requirement of its own. It names the properties stated elsewhere in this
 document on which the security of a user's machine and work depends.
 
-- **Programs named by a variable.** `HUMANIZE_EASYTIER`, `VISUAL` and `EDITOR` make the interface
-  run the program they name (Section 3.3.5 and Section 3.6.3); whoever sets them chooses what runs.
-- **Destinations named by a variable.** `HUMANIZE_RELEASES` and `HUMANIZE_PRICES` move a connection
-  elsewhere or turn it off (Section 3.3.2 and Section 3.3.3).
+- **Programs named by a variable or a setting.** `VISUAL` and `EDITOR`, and the setting
+  `easytier_core`, make the interface run the program they name (Section 3.6.3 and Section 4.3.10);
+  whoever sets them chooses what runs.
+- **Destinations named by a setting.** The settings `releases` and `prices` move a connection
+  elsewhere or turn it off (Section 4.3.7 and Section 4.3.8).
 - **Secrets.** No secret is on a command line the interface builds (Section 7.2.2); a login
   command's secret goes on its standard input, and the EasyTier secret reaches `easytier-core` only
   derived and in its environment (Section 7.8.2).

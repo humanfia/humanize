@@ -514,9 +514,9 @@ class Slurm(MachineBase):
 
         `coganchor` is put there by `srun` once the job runs, named by the build for the node's
         platform -- which nobody has asked it yet, so the script asks and waits for that one --
-        and run with no Python, whatever `python` says. The secret is set in the script rather
-        than on a command line, which anybody on the node could read; :meth:`submit` keeps the
-        script off `sbatch`'s own.
+        and run with no Python, whatever `python` says. The secret is in the script, handed to
+        the anchor on a descriptor rather than on a command line, which anybody on the node
+        could read; :meth:`submit` keeps the script off `sbatch`'s own.
 
         It exports the workspace and :data:`_DERIVED`, which every connection to it shares: a
         fence drawn again on the node is drawn around what is exported, so not `/`. The `envs/`
@@ -525,15 +525,19 @@ class Slurm(MachineBase):
         config = self._config
         if config.via != TCP:
             return _IDLE
+        # Handed to the anchor on a descriptor: written by the shell's own `printf` to a file
+        # `mktemp` makes `0600`, opened as descriptor 3, and removed before anything else runs.
         secret = (
-            f"HUMANIZE_TOKEN={shlex.quote(self.token or '')}; export HUMANIZE_TOKEN; "
+            't=$(mktemp "${TMPDIR:-/tmp}/hmz.XXXXXXXX") || exit 1; '
+            f'printf %s {shlex.quote(self.token or "")} > "$t"; exec 3< "$t"; rm -f "$t"; '
         )
         if config.python:
             log.debug("job %s names a Python, which coganchor has no use for", self.job)
         serving = ["anchor", "--listen", "0.0.0.0:0", "--export", config.workspace]
         return (
             f"{secret}{REMOTE_STATE}{awaiting(REMOTE_CACHE)}; "
-            f'touch -c -h "$p"; exec "$p" {shlex.join(serving)} --export {_DERIVED}'
+            f'touch -c -h "$p"; exec "$p" {shlex.join(serving)} --export {_DERIVED} '
+            "--token-file /dev/fd/3"
         )
 
     def _labelled(self) -> str:

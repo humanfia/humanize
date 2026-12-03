@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor import binary, fence
+from tests.conftest import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -28,7 +29,7 @@ def _coganchor(_coganchor_stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> No
     nothing: it must not depend on whether this checkout has a build of the crate, or where
     one is. A test about finding the build says for itself what the variable names.
     """
-    monkeypatch.setenv(binary.VARIABLE, str(_coganchor_stand_in))
+    setting(binary.VARIABLE, value=str(_coganchor_stand_in))
 
 
 @pytest.fixture(autouse=True)

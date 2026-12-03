@@ -216,7 +216,7 @@ A target identifies a destination machine for `hmz internal anchor --target` and
 
 Humanize automatically starts its server on `local`, `ssh`, `docker`, `apple-container`, and `slurm` targets. `tcp` and `peer` targets must already be running.
 
-A `tcp://` or `peer://` session runs over TLS 1.3 with ALPN `hmz-anchor`. On startup, the server generates a self-signed P-256 certificate in memory, requiring no configuration or certificate files. Neither side sends the shared secret (`--token`, `--token-file`, `HUMANIZE_TOKEN`, or the `peer://` ticket). Instead, each side proves possession with an HMAC bound to the server's public key. Sessions to other targets run unwrapped over a pipe. A server or client built before this TLS layer cannot connect to one built with it.
+A `tcp://` or `peer://` session runs over TLS 1.3 with ALPN `hmz-anchor`. On startup, the server generates a self-signed P-256 certificate in memory, requiring no configuration or certificate files. Neither side sends the shared secret (`--token`, `--token-file`, or the `peer://` ticket). Instead, each side proves possession with an HMAC bound to the server's public key. Sessions to other targets run unwrapped over a pipe. A server or client built before this TLS layer cannot connect to one built with it.
 
 ::: warning
 An `env` option on a `docker://` target appears in command lines and logs. Do not pass secrets in it.

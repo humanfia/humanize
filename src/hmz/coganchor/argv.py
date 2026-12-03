@@ -32,9 +32,10 @@ def render(config: AnchorConfig, argv: Sequence[str]) -> list[str]:
     Raises:
       FileNotFoundError: Where there is no `coganchor` for this machine.
     """
-    from hmz.coganchor import binary
+    from hmz.coganchor import binary, transport
 
-    return [str(binary.here()), "cog", *options(config), *argv]
+    unshared = [] if transport.reused() else ["--no-ssh-reuse"]
+    return [str(binary.here()), *unshared, "cog", *options(config), *argv]
 
 
 def options(config: AnchorConfig) -> list[str]:

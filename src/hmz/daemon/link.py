@@ -492,11 +492,11 @@ def dialed(
 
 def _named(name: str, kind: str) -> str:
     """What a frontend is called: its name, or whoever is at this end and its kind."""
-    import os
-
     if name:
         return name
-    user = os.environ.get("HUMANIZE_NAME", "")
+    from hmz.coganchor import settings
+
+    user = settings.text("name")
     if not user:
         import getpass
 

@@ -10,7 +10,6 @@ import hashlib
 import http.client
 import io
 import json
-import os
 import platform
 import stat
 import subprocess
@@ -22,7 +21,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz import cache
-from hmz.coganchor import easytier
+from hmz.coganchor import easytier, settings
+from tests.conftest import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -46,7 +46,7 @@ class _Answer(io.BytesIO):
 
 @pytest.fixture
 def linux(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(easytier.WHICH, raising=False)
+    setting(easytier.WHICH, value="")
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
 
@@ -101,14 +101,14 @@ def test_a_named_binary_is_used(
 ) -> None:
     named = tmp_path / "easytier-core"
     named.write_bytes(CORE)
-    monkeypatch.setenv(easytier.WHICH, str(named))
+    setting(easytier.WHICH, value=str(named))
     assert easytier.binary() == named
 
 
 def test_a_named_binary_that_is_not_there_is_ignored(
     release: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(easytier.WHICH, str(tmp_path / "missing"))
+    setting(easytier.WHICH, value=str(tmp_path / "missing"))
     assert (
         easytier.binary() == cache() / "easytier" / easytier.VERSION / "easytier-core"
     )
@@ -177,14 +177,14 @@ def test_a_named_binary_may_start_at_home(
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     (tmp_path / "easytier-core").write_bytes(CORE)
-    monkeypatch.setenv(easytier.WHICH, "~/easytier-core")
+    setting(easytier.WHICH, value="~/easytier-core")
     assert easytier.binary() == tmp_path / "easytier-core"
 
 
 def test_a_platform_without_a_release_is_an_os_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv(easytier.WHICH, raising=False)
+    setting(easytier.WHICH, value="")
     monkeypatch.setattr(platform, "system", lambda: "Plan9")
     with pytest.raises(OSError, match="no release for Plan9"):
         easytier.binary()
@@ -218,7 +218,7 @@ class _Started:
 def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Started:
     named = tmp_path / "easytier-core"
     named.write_bytes(CORE)
-    monkeypatch.setenv(easytier.WHICH, str(named))
+    setting(easytier.WHICH, value=str(named))
     recorder = _Started()
     monkeypatch.setattr(subprocess, "Popen", recorder)
     return recorder
@@ -226,7 +226,7 @@ def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Started:
 
 def _common(started: _Started) -> None:
     name, hidden = easytier.network(SECRET)
-    assert started.argv[0] == os.environ[easytier.WHICH]
+    assert started.argv[0] == settings.text(easytier.WHICH)
     assert "--no-tun" in started.argv
     assert started.argv[started.argv.index("--network-name") + 1] == name
     assert started.env["ET_NETWORK_SECRET"] == hidden
@@ -375,7 +375,7 @@ def _answers(
 def test_the_community_nodes_are_read_from_the_status_page(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv(easytier.NODES, "http://kuma.test/")
+    setting(easytier.NODES, value="http://kuma.test/")
     _kuma(
         monkeypatch,
         _answers(
@@ -416,7 +416,7 @@ def test_the_community_nodes_are_read_from_the_status_page(
 def test_nodes_whose_heartbeats_cannot_be_read_are_unknown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv(easytier.NODES, "http://kuma.test")
+    setting(easytier.NODES, value="http://kuma.test")
     _kuma(
         monkeypatch,
         _answers(
@@ -434,7 +434,7 @@ def test_nodes_whose_heartbeats_cannot_be_read_are_unknown(
 def test_the_status_page_is_easytiers_own_by_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv(easytier.NODES, raising=False)
+    setting(easytier.NODES, value="")
     base = "https://easytier.gd.nkbpal.cn"
     asked = _kuma(monkeypatch, _answers(base, b'{"publicGroupList": []}', b"{}"))
     assert easytier.community() == []
@@ -453,14 +453,14 @@ def test_the_status_page_is_easytiers_own_by_default(
 def test_a_page_that_cannot_be_read_says_why(
     monkeypatch: pytest.MonkeyPatch, page: bytes | Exception, said: str
 ) -> None:
-    monkeypatch.setenv(easytier.NODES, "http://kuma.test")
+    setting(easytier.NODES, value="http://kuma.test")
     _kuma(monkeypatch, _answers("http://kuma.test", page, b"{}"))
     with pytest.raises(OSError, match=said):
         easytier.community()
 
 
 def test_only_an_http_status_page_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(easytier.NODES, "file:///etc")
+    setting(easytier.NODES, value="file:///etc")
     asked = _kuma(monkeypatch, {})
     with pytest.raises(OSError, match="is not an http URL"):
         easytier.community()
@@ -470,7 +470,7 @@ def test_only_an_http_status_page_is_read(monkeypatch: pytest.MonkeyPatch) -> No
 def test_the_known_nodes_are_offered_where_the_page_cannot_be_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv(easytier.NODES, "http://kuma.test")
+    setting(easytier.NODES, value="http://kuma.test")
     _kuma(
         monkeypatch, _answers("http://kuma.test", urllib.error.URLError("gone"), b"{}")
     )
@@ -488,7 +488,7 @@ def test_a_known_node_the_page_lists_is_listed_once_as_it_says(
         "publicGroupList": [{"monitorList": [{"id": 1, "name": f"Here/{address}"}]}]
     }
     beats = {"heartbeatList": {"1": [{"status": 1}]}, "uptimeList": {"1_24": 0.5}}
-    monkeypatch.setenv(easytier.NODES, "http://kuma.test")
+    setting(easytier.NODES, value="http://kuma.test")
     _kuma(
         monkeypatch,
         _answers(

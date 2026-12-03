@@ -32,6 +32,7 @@ from hmz.coganchor.agents.codex import sandboxing, strict, turning
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers import Provider
+from tests.conftest import setting
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, fenceable
 
 if TYPE_CHECKING:
@@ -1344,7 +1345,7 @@ def test_a_recalled_thread_is_forked_by_a_codex_run_here_for_another_machine(
     """
     home = tmp_path / "home"
     monkeypatch.setenv("CODEX_HOME", str(home))
-    monkeypatch.setenv(KEEPING, "off")
+    setting(KEEPING, value=False)
     mirror = tmp_path / "mirror"
     (mirror / "desk").mkdir(parents=True)
     rollout = Path("sessions", "2026", "10", "13", "rollout-2026-10-13-told.jsonl")

@@ -64,6 +64,7 @@ __all__ = [
     "coganchor_command",
     "connect",
     "idling",
+    "reused",
     "serve_line",
     "ssh_flags",
 ]
@@ -143,8 +144,8 @@ _SSH_OPTIONS = ("-T", "-o", "BatchMode=no", "-o", "ServerAliveInterval=30")
 #: key exchange and an authentication of its own. A turn against a remote target opens several
 #: -- ship the program, start the serving half, and whatever the harness itself needs -- so
 #: this is most of the difference between an anchored turn starting now and starting in a
-#: second. It is on unless `HUMANIZE_SSH_REUSE` says `off`, `0`, `no` or `false` -- trimmed and in
-#: any case -- or is set and empty, which is for a machine whose sshd refuses multiplexing.
+#: second. It is on unless the setting `ssh_reuse` is `false`, which is for a machine whose sshd
+#: refuses multiplexing.
 _SSH_REUSE = ("-o", "ControlMaster=auto", "-o", "ControlPersist=120")
 
 #: What a control socket's path spends after its directory: `%C`, ssh's 40-digit digest, the
@@ -169,9 +170,10 @@ def coganchor_command(
     Args:
       args: What follows the program's name, its mode first.
       program: Where it is, as the *target's* shell will read it.
-      setting: Variables to export first, whose values are read by the shell on the far side
-        -- which is the only way to name that machine's home directory, since everything in
-        `args` crosses as the word it already is.
+      setting: Options and their values to give it after its mode, each value read by the
+        shell on the far side -- which is the only way to name that machine's home directory,
+        since everything in `args` crosses as the word it already is -- and made a directory
+        there first.
       owned: Directories that have to be the far side's user's alone before anything else
         runs, as that machine's shell spells them: each is made, refused where it is a link
         or another user's, and made `0700`.
@@ -179,7 +181,12 @@ def coganchor_command(
     Returns:
       The argv to run over there.
     """
-    script = f'touch -c -h "{program}" 2>/dev/null; exec "{program}" "$@"'
+    given = "".join(
+        f' {option} "$v{index}"' for index, (option, _) in enumerate(setting)
+    )
+    mode = 'm="$1"; shift; ' if setting else ""
+    run = f'"$m"{given} "$@"' if setting else '"$@"'
+    script = f'touch -c -h "{program}" 2>/dev/null; {mode}exec "{program}" {run}'
     return ["/bin/sh", "-c", _prefaced(script, setting, owned), "coganchor", *args]
 
 
@@ -199,10 +206,8 @@ def _prefaced(
     # In front of what runs rather than inside it -- and `mkdir` with it, since a directory
     # named by one of these is one the far side has to have and nothing over there is going to
     # make it first.
-    for name, value in setting:
-        script = (
-            f'{name}="{value}"; export {name}; mkdir -p "${name}" || exit 1; ' + script
-        )
+    for index, (_, value) in reversed(list(enumerate(setting))):
+        script = f'v{index}="{value}"; mkdir -p "$v{index}" || exit 1; ' + script
     # Before the settings, whose directories may be inside these. Once one is checked nobody
     # else can move or remove it from under this user, a shared `/tmp` being sticky.
     for path in reversed(owned):
@@ -967,9 +972,9 @@ class Road:
 
         Args:
           argv: What follows `hmz`, e.g. `["internal", "anchor", "serve", "--stdio"]`.
-          setting: Variables the far side exports before running it, and makes a directory
-            of each -- which is how a mirror lands under that machine's own home rather than
-            under a path this machine guessed for it.
+          setting: Options the far side gives it after its mode, each with a value its shell
+            reads and makes a directory of -- which is how a mirror lands under that machine's
+            own home rather than under a path this machine guessed for it.
 
         Returns:
           The local command to spawn.
@@ -1156,6 +1161,13 @@ def _machine(spelled: str) -> str:
 _reusing_held: tuple[str, ...] | None = None
 
 
+def reused() -> bool:
+    """Whether ssh connections are shared: the setting `ssh_reuse`, on unless it is `false`."""
+    from hmz.coganchor import settings
+
+    return settings.switch("ssh_reuse", otherwise=True)
+
+
 def _reuse(options: Sequence[tuple[str, str]] = ()) -> tuple[str, ...]:
     """The options that let the second `ssh` to a host ride the first one's connection.
 
@@ -1174,8 +1186,7 @@ def _reuse(options: Sequence[tuple[str, str]] = ()) -> tuple[str, ...]:
     global _reusing_held  # noqa: PLW0603 -- one answer per process, for a question with one
     if _reusing_held is None:
         _reusing_held = ()
-        said = os.environ.get("HUMANIZE_SSH_REUSE", "on").strip().lower()
-        if said not in ("off", "0", "no", "false", ""):
+        if reused():
             name = f"hmz-ssh-{os.getuid()}"
             under = sockets(
                 len(f"/{name}/") + _CONTROL, os.environ.get("XDG_RUNTIME_DIR", "")
@@ -1274,7 +1285,7 @@ def connect(target: Target, exports: list[str], token: str | None = None) -> Tra
         # not coming is a delay per syscall the agent makes.
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         # The handshake within the same 30 seconds a step; the session as long as it lasts.
-        # An empty token is none, as an empty `$HUMANIZE_TOKEN` is to the serving half.
+        # An empty token is none, as an empty token file is to the serving half.
         sealed = tls.dial(sock, token.encode() if token else None, target.describe())
         sock.settimeout(None)
         return Transport(Channel.from_pipe(sealed, sealed.bound))
@@ -1282,34 +1293,40 @@ def connect(target: Target, exports: list[str], token: str | None = None) -> Tra
         raise ConnectionError(
             f"{target.describe()} is a meeting for one session, which coganchor keeps"
         )
-    return _spawn(serve_line(target, exports), token)
+    return _spawn(
+        serve_line(target, exports), token if target.scheme == "local" else None
+    )
 
 
 def _spawn(command: list[str], token: str | None) -> Transport:
     """Start a child that serves over its own stdin and stdout.
 
-    The token travels in the environment the child inherits, which works for
-    ``local``; with none, the child is kept from one this process happens to have
-    exported, which it would require and never be shown.  For ``ssh`` and
-    ``docker`` the child is the client rather than
-    the target and neither forwards the environment, so those sessions are
-    authenticated by ssh and by the docker socket themselves and the token goes
-    unused.
+    The token, for a ``local`` serving half, is read by it off a pipe this process hands it
+    as `--token-file /dev/fd/<n>`: never on its command line, nor in an environment another
+    process of the user's can read. For ``ssh`` and ``docker`` the child is the client rather
+    than the target, so those sessions are authenticated by ssh and by the docker socket
+    themselves and no token is handed over.
     """
     log.debug("starting the target: %s", " ".join(command))
-    env = dict(os.environ)
+    handed: tuple[int, ...] = ()
     if token:
-        env["HUMANIZE_TOKEN"] = token
-    else:
-        env.pop("HUMANIZE_TOKEN", None)
-    process = subprocess.Popen(
-        command,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=None,
-        env=env,
-        close_fds=True,
-    )
+        reading, writing = os.pipe()
+        os.write(writing, token.encode())
+        os.close(writing)
+        handed = (reading,)
+        command = [*command, "--token-file", f"/dev/fd/{reading}"]
+    try:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=None,
+            close_fds=True,
+            pass_fds=handed,
+        )
+    finally:
+        for one in handed:
+            os.close(one)
     assert process.stdin is not None  # noqa: S101
     assert process.stdout is not None  # noqa: S101
     return Transport(Channel(process.stdout, process.stdin), process)

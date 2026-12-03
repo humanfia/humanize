@@ -25,7 +25,6 @@ from __future__ import annotations
 import atexit
 import contextlib
 import logging
-import os
 import queue
 import secrets
 import socket
@@ -103,7 +102,7 @@ _SHARING = threading.Lock()
 def shared(advertise: str = "") -> tuple[str, int]:
     """The broker this process holds, started on first use and kept for the rest of the run.
 
-    `coganchor broker`, listening on every interface at the port `HUMANIZE_RENDEZVOUS_PORT`
+    `coganchor broker`, listening on every interface at the port the setting `rendezvous.port`
     names, else any free one -- which it says on its stderr, where it is read off. Started
     again where the one started before has gone, and ended as this process exits.
 
@@ -117,14 +116,21 @@ def shared(advertise: str = "") -> tuple[str, int]:
 
     Raises:
       OSError: If there is no `coganchor` for this machine, or it cannot listen.
-      ValueError: If `HUMANIZE_RENDEZVOUS_PORT` is not a number.
+      ValueError: If the setting `rendezvous.port` is not a whole number.
     """
+    from hmz.coganchor import settings
+
     global _here  # noqa: PLW0603 -- one per process is the point
     with _SHARING:
         if _here is None or _here[0].poll() is not None:
-            _here = _started(int(os.environ.get("HUMANIZE_RENDEZVOUS_PORT", "0")))
+            said = settings.number("rendezvous", "port") or 0
+            if said != int(said):
+                msg = f"rendezvous.port is {said}, not a port"
+                raise ValueError(msg)
+            _here = _started(int(said))
         _, port = _here
-        return advertise or os.environ.get("HUMANIZE_RENDEZVOUS") or _facing(), port
+        host = settings.text("rendezvous", "host")
+        return advertise or host or _facing(), port
 
 
 def _started(port: int) -> tuple[subprocess.Popen[bytes], int]:

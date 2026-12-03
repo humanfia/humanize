@@ -20,6 +20,7 @@ from hmz import cli, config
 from hmz.runtime.epic import Epic
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
+from tests.conftest import QUIET
 from tests.integration.doubles_daemon import hosting, project
 
 if TYPE_CHECKING:
@@ -45,7 +46,8 @@ def bare(tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q", "--bare", str(at)], check=True)
     config().mkdir(parents=True, exist_ok=True)
     (config() / "settings.toml").write_text(
-        tomlkit.dumps(
+        QUIET
+        + tomlkit.dumps(
             {"backup": {"targets": [{"name": "t", "url": str(at)}], "defaults": ["t"]}}
         )
     )

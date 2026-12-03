@@ -4,7 +4,7 @@
 
 Run from the repository root, and commit what it writes beside it:
 
-    HUMANIZE_SSH_REUSE=off uv run python crates/coganchor/tests/unit07_targets.py
+    uv run python crates/coganchor/tests/unit07_targets.py
 
 `tests/unit07_targets.rs` reads the file and checks the Rust port makes the same of each:
 the same spelling back, the same fields, the same road and the same refusals.
@@ -13,7 +13,11 @@ the same spelling back, the same fields, the same road and the same refusals.
 import json
 import pathlib
 
+from hmz.coganchor import transport
 from hmz.coganchor.transport import Road, Target
+
+# As the Rust side reads them: no connection reuse, whose control path is this machine's.
+transport.reused = lambda: False
 
 SPELLINGS = [
     "local",

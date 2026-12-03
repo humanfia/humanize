@@ -6,7 +6,7 @@ shared node, punch through whatever NAT is between them, and fall back to being 
 node where they cannot. EasyTier runs no such node of its own any more, so hmz names none: each
 end is told the nodes the user chose, and two ends meet only where they name one in common.
 :func:`community` reads the nodes the community shares, and how each has stood, from the Uptime
-Kuma status page EasyTier's own apps read (Astral, EasytierGame); `HUMANIZE_EASYTIER_NODES`
+Kuma status page EasyTier's own apps read (Astral, EasytierGame); the setting `easytier_nodes`
 names another Uptime Kuma server to read its page `easytier` from instead.
 
 Humanize runs one `easytier-core` on each end -- :func:`serving` beside a daemon that listens
@@ -35,9 +35,10 @@ a proof of membership but nothing that opens the daemon, which mutual TLS guards
 derived secret is handed to `easytier-core` in its environment
 (`ET_NETWORK_SECRET`), never on its command line, where any user of the machine could read it.
 
-`HUMANIZE_EASYTIER` names a binary to run instead of the downloaded one -- one installed by a
-package manager, or the stand-in this suite runs. EasyTier reads every flag from an `ET_`
-variable too, so none of those this process has is passed on: what it is told is what is here.
+The setting `easytier_core` names a binary to run instead of the downloaded one -- one
+installed by a package manager, or the stand-in this suite runs. EasyTier reads every flag from
+an `ET_` variable too, so none of those this process has is passed on: what it is told is what
+is here.
 """
 
 from __future__ import annotations
@@ -86,7 +87,7 @@ __all__ = [
 VERSION = "2.6.4"
 
 #: What names a binary to run instead of downloading one.
-WHICH = "HUMANIZE_EASYTIER"
+WHICH = "easytier_core"
 
 #: The port a daemon keeps its EasyTier listener on, on its loopback and so at the network's
 #: address.
@@ -99,7 +100,7 @@ PEERS: tuple[str, ...] = ()
 _MOST = 4 * 1024 * 1024
 
 #: What names the Uptime Kuma server the community's shared nodes are read from.
-NODES = "HUMANIZE_EASYTIER_NODES"
+NODES = "easytier_nodes"
 
 #: The Uptime Kuma server EasyTier's own apps read the community's shared nodes from.
 _KUMA = "https://easytier.gd.nkbpal.cn"
@@ -192,7 +193,9 @@ def community(timeout: float = 10) -> list[Node]:
     Raises:
       OSError: If the page cannot be read or is not a status page.
     """
-    base = (os.environ.get(NODES) or _KUMA).rstrip("/")
+    from hmz.coganchor import settings
+
+    base = (settings.text(NODES) or _KUMA).rstrip("/")
     page = _read(f"{base}/api/status-page/{_PAGE}", timeout)
     if not isinstance(_at(page, "publicGroupList"), list):
         msg = f"{base} has no status page {_PAGE}"
@@ -294,14 +297,16 @@ def binary(say: Callable[[str], object] | None = None) -> Path:
       say: What is told, as it happens, that a download is under way.
 
     Returns:
-      What `HUMANIZE_EASYTIER` names, or else the one kept in Humanize's cache.
+      What the setting `easytier_core` names, or else the one kept in Humanize's cache.
 
     Raises:
       OSError: If there is none and one cannot be downloaded: this machine is one EasyTier
         has no release for, the network failed, or what was downloaded is not what was
         pinned.
     """
-    said = os.environ.get(WHICH)
+    from hmz.coganchor import settings
+
+    said = settings.text(WHICH)
     if said and (named := Path(said).expanduser()).is_file():
         return named
     kept = cache() / "easytier" / VERSION
@@ -312,7 +317,7 @@ def binary(say: Callable[[str], object] | None = None) -> Path:
     if asset is None:
         msg = (
             f"EasyTier has no release for {platform.system()} {platform.machine()}; "
-            f"install easytier-core and name it in {WHICH}"
+            f"install easytier-core and name it in the setting {WHICH}"
         )
         raise OSError(msg)
     if say is not None:

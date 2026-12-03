@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz import machine
-from hmz.coganchor import prices
+from hmz.coganchor import prices, settings
+from tests.conftest import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -100,7 +101,7 @@ def _listing(**overrides: Any) -> dict[str, Any]:
 def _source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, said: object) -> Path:
     at = tmp_path / "prices-source.json"
     at.write_text(json.dumps(said), encoding="utf-8")
-    monkeypatch.setenv(prices.WHENCE, str(at))
+    setting(prices.WHENCE, value=str(at))
     return at
 
 
@@ -144,7 +145,7 @@ def test_nothing_is_priced_before_anything_is_kept() -> None:
 def test_refresh_turned_off_reaches_for_nothing(
     off: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(prices.WHENCE, off)
+    setting(prices.WHENCE, value=off)
     assert not prices.refresh(wait=True)
     assert not prices.where().exists()
     assert not prices.ready()
@@ -153,7 +154,7 @@ def test_refresh_turned_off_reaches_for_nothing(
 def test_refresh_keeps_the_newest_version_trimmed(listed: Path) -> None:
     kept = json.loads(listed.read_text(encoding="utf-8"))
     assert kept["date"] == "2026-09-01"
-    assert kept["source"] == os.environ[prices.WHENCE]
+    assert kept["source"] == settings.text(prices.WHENCE)
     assert set(kept["models"]) == {
         "claude-sonnet-5",
         "claude-haiku-4.5",
@@ -339,7 +340,7 @@ def test_refresh_from_a_file_that_is_not_json_keeps_nothing(
 ) -> None:
     at = tmp_path / "broken.json"
     at.write_text("{not json", encoding="utf-8")
-    monkeypatch.setenv(prices.WHENCE, str(at))
+    setting(prices.WHENCE, value=str(at))
     assert not prices.refresh(wait=True)
 
 
@@ -351,7 +352,7 @@ def test_a_source_that_cannot_be_read_leaves_what_was_kept(
 ) -> None:
     before = listed.read_bytes()
     _later(monkeypatch)
-    monkeypatch.setenv(prices.WHENCE, whence)
+    setting(prices.WHENCE, value=whence)
     assert not prices.refresh(wait=True)
     assert listed.read_bytes() == before
     assert prices.price("claude-sonnet-5") is not None
@@ -408,7 +409,9 @@ def test_a_fetched_price_that_is_not_a_number_refuses_every_price(
     assert not prices.refresh(wait=True)
     assert listed.read_bytes() == before  # not kept over a list of numbers
     for model in ("bad-model", "claude-sonnet-5", "never-heard-of-it"):
-        with pytest.raises(prices.PriceError, match=r"bad-model's output.*HUMANIZE_"):
+        with pytest.raises(
+            prices.PriceError, match=r"bad-model's output.*the setting prices"
+        ):
             prices.cost({"output": 1000}, model)
     with pytest.raises(prices.PriceError):
         prices.ready()
@@ -433,7 +436,7 @@ def test_a_refusal_is_of_its_source_alone(
     source.write_text(_bad("NaN"), encoding="utf-8")
     _later(monkeypatch)
     prices.refresh(wait=True)
-    monkeypatch.setenv(prices.WHENCE, "off")
+    setting(prices.WHENCE, value=False)
     assert prices.price("claude-sonnet-5") is not None
 
 
@@ -456,7 +459,7 @@ def test_ready_fetches_a_missing_list(
 def test_ready_with_a_fresh_list_fetches_nothing(
     listed: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(prices.WHENCE, "/nowhere/prices.json")
+    setting(prices.WHENCE, value="/nowhere/prices.json")
     assert prices.ready()
 
 
@@ -465,7 +468,7 @@ def test_ready_serves_a_stale_list_when_the_fetch_fails(
 ) -> None:
     long_ago = time.time() - 2 * prices.STALE
     os.utime(listed, (long_ago, long_ago))
-    monkeypatch.setenv(prices.WHENCE, "/nowhere/prices.json")
+    setting(prices.WHENCE, value="/nowhere/prices.json")
     assert prices.ready(stopped=lambda: False)
 
 

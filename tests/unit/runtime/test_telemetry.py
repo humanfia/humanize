@@ -17,9 +17,6 @@ from tests.unit.runtime import doubles_u12 as doubles
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
 
-#: What answers the question for one process, as the docs name it.
-SAYS = "HUMANIZE_SENTRY"
-
 
 class Scope:
     """One report's scope: the tags it was given and what was attached to it."""
@@ -94,7 +91,8 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[Sentry]:
 
 @pytest.fixture
 def on(monkeypatch: pytest.MonkeyPatch, sent: Sentry) -> Sentry:
-    monkeypatch.setenv(SAYS, "on")
+    doubles.store(monkeypatch, {"enable_sentry": True})
+    telemetry.again()
     return sent
 
 
@@ -118,26 +116,6 @@ def told() -> Iterator[Callable[[str, Callable[[], object]], None]]:
 # ------------------------------------------------------------------ the answer
 
 
-@pytest.mark.parametrize("said", ["on", "1", "true", "YES", " On "])
-def test_the_environment_says_yes_for_one_process(
-    said: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    doubles.store(monkeypatch, {"enable_sentry": False})
-    monkeypatch.setenv(SAYS, said)
-
-    assert telemetry.enabled() is True
-
-
-@pytest.mark.parametrize("said", ["off", "0", "false", "No"])
-def test_the_environment_says_no_for_one_process(
-    said: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    doubles.store(monkeypatch, {"enable_sentry": True})
-    monkeypatch.setenv(SAYS, said)
-
-    assert telemetry.enabled() is False
-
-
 @pytest.mark.parametrize(
     ("stored", "answer"),
     [({}, None), ({"enable_sentry": True}, True), ({"enable_sentry": False}, False)],
@@ -146,7 +124,6 @@ def test_otherwise_what_was_written_down_is_the_answer(
     stored: dict[str, Any], answer: bool | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     doubles.store(monkeypatch, stored)
-    monkeypatch.setenv(SAYS, "maybe")
 
     assert telemetry.enabled() is answer
 
@@ -155,7 +132,6 @@ def test_what_was_written_down_is_read_in_a_directory_since_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A daemon outlives the directory it was started in, and the answer is the machine's.
-    monkeypatch.delenv(SAYS)
     doubles.store(monkeypatch, {"enable_sentry": True})
     gone = tmp_path / "gone"
     gone.mkdir()
@@ -168,7 +144,6 @@ def test_what_was_written_down_is_read_in_a_directory_since_removed(
 def test_what_was_written_down_is_read_once_until_forgotten(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv(SAYS)
     held = doubles.store(monkeypatch, {"enable_sentry": True})
     assert telemetry.enabled() is True
 
@@ -182,7 +157,6 @@ def test_what_was_written_down_is_read_once_until_forgotten(
 def test_answering_yes_writes_it_down_and_starts_reporting(
     monkeypatch: pytest.MonkeyPatch, sent: Sentry
 ) -> None:
-    monkeypatch.delenv(SAYS)
     held = doubles.store(monkeypatch)
 
     telemetry.asked(enable_sentry=True)
@@ -196,7 +170,6 @@ def test_answering_yes_writes_it_down_and_starts_reporting(
 def test_answering_no_writes_it_down_and_stops_what_was_reporting(
     monkeypatch: pytest.MonkeyPatch, sent: Sentry
 ) -> None:
-    monkeypatch.delenv(SAYS)
     held = doubles.store(monkeypatch, {"enable_sentry": True})
     assert telemetry.start() is True
 
@@ -221,7 +194,6 @@ def test_nothing_starts_where_the_answer_is_no_or_nobody_asked(
 ) -> None:
     assert telemetry.start() is False
 
-    monkeypatch.delenv(SAYS)
     doubles.store(monkeypatch)
     telemetry.again()
     assert telemetry.start() is False

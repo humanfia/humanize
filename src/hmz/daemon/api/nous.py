@@ -8,7 +8,6 @@ terminal interface writes through the same object and into the same file.
 
 from __future__ import annotations
 
-import os
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
@@ -23,8 +22,8 @@ if TYPE_CHECKING:
 
 __all__ = ["METHODS", "clear", "listed", "rename", "scan", "scans", "write"]
 
-#: The variable that turns the scan a daemon makes as it starts off.
-SCAN = "HUMANIZE_SCAN"
+#: The setting that turns the scan a daemon makes as it starts off.
+SCAN = "scan_harnesses"
 
 #: How many harnesses a scan somebody asked for asks at once: asking one starts it.
 _AT_ONCE = 4
@@ -145,10 +144,11 @@ def scans() -> None:
     """Scans in the background, as a daemon starts: what was never asked, or long ago.
 
     On a thread of its own, one harness at a time, so that nothing the daemon serves waits
-    on it; `HUMANIZE_SCAN` set to `off`, `0`, `no`, `none` or nothing turns it off.
+    on it; the setting `scan_harnesses` set to `false` turns it off.
     """
-    said = os.environ.get(SCAN)
-    if said is not None and said.strip().lower() in {"", "off", "0", "no", "none"}:
+    from hmz.coganchor import settings
+
+    if not settings.switch(SCAN, otherwise=True):
         return
     threading.Thread(
         target=lambda: scan(_hmz(), stale=True), daemon=True, name="humanize-scan"

@@ -13,8 +13,10 @@ pub mod ship;
 pub mod target;
 
 use std::ffi::OsString;
-use std::io;
+use std::io::{self, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::os::fd::AsRawFd;
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -74,7 +76,7 @@ pub fn connect(target: &Target, exports: &[String], token: Option<&str>) -> io::
     match target.scheme.as_str() {
         "tcp" => {
             let stream = dial(&target.host, target.port.unwrap_or(0))?;
-            // An empty token is none, as an empty `$HUMANIZE_TOKEN` is to the anchor.
+            // An empty token is none, as an empty token file is to the anchor.
             let key = token
                 .filter(|token| !token.is_empty())
                 .map(|token| token.as_bytes().to_vec());
@@ -97,7 +99,9 @@ pub fn connect(target: &Target, exports: &[String], token: Option<&str>) -> io::
                 child: None,
             })
         }
-        _ => spawn(&serve_line(target, exports)?, token),
+        // Only a `local` anchor is this process's child; any other is behind `ssh` or `docker`.
+        "local" => spawn(&serve_line(target, exports)?, token),
+        _ => spawn(&serve_line(target, exports)?, None),
     }
 }
 
@@ -128,12 +132,14 @@ fn dial(host: &str, port: u16) -> io::Result<TcpStream> {
     Err(last)
 }
 
+/// The descriptor a child is handed its token on.
+const TOKEN_FD: i32 = 3;
+
 /// Starts a child serving over its own stdin and stdout. Port of `transport._spawn`.
 ///
-/// The token travels in the child's environment as `HUMANIZE_TOKEN`, never on its command
-/// line where any user of the machine could read it. That reaches a `local` anchor; for the
-/// others the child is the `ssh` or `docker` client, which does not forward it, and those
-/// sessions are authenticated by ssh and by the docker socket themselves.
+/// The token is read by the child off a pipe it is handed as descriptor 3, named to it as
+/// `--token-file /dev/fd/3`: never on its command line, nor in an environment, where another
+/// process of the user's could read it.
 fn spawn(command: &[OsString], token: Option<&str>) -> io::Result<Link> {
     let (program, args) = command
         .split_first()
@@ -151,10 +157,34 @@ fn spawn(command: &[OsString], token: Option<&str>) -> io::Result<Link> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
+    let mut handed = None;
     if let Some(token) = token.filter(|token| !token.is_empty()) {
-        run.env("HUMANIZE_TOKEN", token);
+        let (reading, writing) = nix::unistd::pipe()?;
+        for one in [&reading, &writing] {
+            nix::fcntl::fcntl(
+                one,
+                nix::fcntl::FcntlArg::F_SETFD(nix::fcntl::FdFlag::FD_CLOEXEC),
+            )?;
+        }
+        std::fs::File::from(writing).write_all(token.as_bytes())?;
+        let raw = reading.as_raw_fd();
+        // SAFETY: only async-signal-safe calls, between fork and exec.
+        unsafe {
+            run.pre_exec(move || {
+                if raw == TOKEN_FD {
+                    let flags = libc::fcntl(raw, libc::F_GETFD);
+                    libc::fcntl(raw, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
+                } else if libc::dup2(raw, TOKEN_FD) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        run.arg("--token-file").arg(format!("/dev/fd/{TOKEN_FD}"));
+        handed = Some(reading);
     }
     let mut child = run.spawn()?;
+    drop(handed);
     let stdin = child.stdin.take().expect("piped");
     let stdout = child.stdout.take().expect("piped");
     Ok(Link {
@@ -180,14 +210,14 @@ mod tests {
     }
 
     #[test]
-    fn the_token_goes_in_the_environment() {
+    fn the_token_goes_on_a_descriptor() {
         let dir = tempfile::tempdir().unwrap();
         let seen = dir.path().join("seen");
         let link = spawn(
             &[
                 OsString::from("sh"),
                 OsString::from("-c"),
-                OsString::from("printf '%s|%s' \"$HUMANIZE_TOKEN\" \"$*\" > \"$0\""),
+                OsString::from("printf '%s|%s' \"$(cat \"$2\")\" \"$1\" > \"$0\""),
                 seen.clone().into_os_string(),
             ],
             Some("s3cret"),
@@ -195,8 +225,8 @@ mod tests {
         .unwrap();
         let mut child = link.child.unwrap();
         child.wait().unwrap();
-        // In the environment, and nowhere on the command line.
-        assert_eq!(fs::read_to_string(&seen).unwrap(), "s3cret|");
+        // Read off the descriptor its command line names.
+        assert_eq!(fs::read_to_string(&seen).unwrap(), "s3cret|--token-file");
     }
 
     #[test]

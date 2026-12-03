@@ -32,7 +32,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.gateway import gatewayable
 from hmz.coganchor.providers import Provider
-from tests.conftest import rehome
+from tests.conftest import rehome, setting
 from tests.integration.doubles_agents import (
     MCP,
     Endpoint,
@@ -265,7 +265,7 @@ def test_a_grok_that_exits_mid_turn_fails_it(grok: Standins) -> None:
 def test_a_hung_turn_is_ended_by_the_watchdog(
     grok: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "1")
+    setting("watchdog", value=1)
 
     with pytest.raises(Failed):
         GrokBuildAgent(CONFIG).new()("hang")

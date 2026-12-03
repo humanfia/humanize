@@ -862,7 +862,7 @@ def test_broken_is_none_for_a_name_nothing_was_written_under() -> None:
 
 def test_speaking_reads_an_unreadable_file_as_nothing_added() -> None:
     at = settings.where()
-    at.parent.mkdir(parents=True)
+    at.parent.mkdir(parents=True, exist_ok=True)
     at.write_text("clis = [unclosed\n", encoding="utf-8")
     assert backends.speaking() == {}
 

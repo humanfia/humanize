@@ -85,7 +85,7 @@ Check **Frontends** in the app's **Epic** panel to see who is attached.
 
 ![The Frontends list in the Epic panel: a terminal and this page](/shots/user-leaving-frontends.svg)
 
-Each window uses your login name and interface type, such as `alex@tui` or `alex@web`, to label lines you type. Set `HUMANIZE_NAME` before starting `hmz` to change the name prefix. See [Talk to a running flow](/user/steering).
+Each window uses your login name and interface type, such as `alex@tui` or `alex@web`, to label lines you type. Set `name` in [settings.toml](/reference/settings) to change the name prefix. See [Talk to a running flow](/user/steering).
 
 ## Automatic shutdown
 

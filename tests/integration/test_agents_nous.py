@@ -35,6 +35,7 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.nous import Graph, Node, Nous
+from tests.conftest import setting
 from tests.integration.doubles_agents import (
     CODEX,
     Standins,
@@ -243,7 +244,7 @@ def test_a_place_fallen_back_to_that_the_watchdog_gives_up_on_fails_the_turn(
     # which is nothing.
     places.install("claude", CLAUDE_CRASHING)
     nous.then("claude/claude-stand-in", ["litellm/openai/stand-in"])
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "1")
+    setting("watchdog", value=1)
     for endpoint in serving():
         monkeypatch.setenv("OPENAI_BASE_URL", endpoint.url)
         monkeypatch.setenv("OPENAI_API_BASE", endpoint.url)

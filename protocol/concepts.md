@@ -1104,17 +1104,13 @@ time without any event from any of its agents.
 **11.6** The **answer** is the user's reply to the question whether hmz reports errors: **yes**,
 **no**, or **unanswered**.
 
-**11.7** The **override** is the environment variable `HUMANIZE_SENTRY`. Its value, ignoring case and
-surrounding white space, is **on** where it is `on`, `1`, `true` or `yes`, **off** where it is `off`,
-`0`, `false` or `no`, and no override otherwise.
-
-**11.8** The **sent list** is the following six statements, in these words: "the error and where in
+**11.7** The **sent list** is the following six statements, in these words: "the error and where in
 Humanize it occurred"; "which flow was running, and what each agent was configured to run"; "which
 coding agents are installed, and account names"; "which skills and flowverses are active, by name";
 "that a run went five minutes without any sign of progress"; "the version of Humanize, of Python,
 and the operating system and architecture".
 
-**11.9** The **never-sent list** is the following four statements, in these words: "nothing you
+**11.8** The **never-sent list** is the following four statements, in these words: "nothing you
 typed: no task, prompt, or command"; "no agent output, and nothing from any transcript or session
 log"; "no files, directory names, or paths outside Humanize itself"; "no keys, tokens, or account
 credentials -- not even environment variable names".
@@ -1127,7 +1123,7 @@ credentials -- not even environment variable names".
 pre-release, as the `info.version` field of `https://pypi.org/pypi/hmz/json` states.
 
 **12.3** The **release source** is where hmz asks for the newest release: the URL of Section 12.2, or
-the URL or file named by the environment variable `HUMANIZE_RELEASES`.
+the URL or file named by the setting `releases` of the settings file.
 
 **12.4** The **kept release** is the newest release as hmz last fetched it, kept for this machine.
 

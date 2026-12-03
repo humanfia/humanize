@@ -40,6 +40,17 @@ lists. It is normative. It is cited by the tag [DAEMON-SETTINGS].
   - [5.13. `chat`](#513-chat)
   - [5.14. `harness_sessions`](#514-harness_sessions)
   - [5.15. `tui`](#515-tui)
+  - [5.16. `releases`](#516-releases)
+  - [5.17. `prices`](#517-prices)
+  - [5.18. `scan_harnesses`](#518-scan_harnesses)
+  - [5.19. `sessions_in_epic`](#519-sessions_in_epic)
+  - [5.20. `watchdog`](#520-watchdog)
+  - [5.21. `name`](#521-name)
+  - [5.22. `ssh_reuse`](#522-ssh_reuse)
+  - [5.23. `rendezvous`](#523-rendezvous)
+  - [5.24. `easytier_core`](#524-easytier_core)
+  - [5.25. `easytier_nodes`](#525-easytier_nodes)
+  - [5.26. `coganchor`](#526-coganchor)
 - [6. Workspaces](#6-workspaces)
   - [6.1. Workspace entries](#61-workspace-entries)
   - [6.2. Flow entries](#62-flow-entries)
@@ -81,7 +92,8 @@ The following are out of scope of this document and are specified where cited:
 - What a walk of a turn through its nous does at run time ([DAEMON-AGENTS]).
 - The methods by which a client asks the daemon to read or write a key (`settings.get`,
   `settings.set`, `settings.forget` and the methods of each kind of entry, [METHODS]).
-- Every environment variable the daemon reads or sets ([DAEMON-ENVIRONMENT]).
+- Every environment variable the daemon reads or sets ([DAEMON-ENVIRONMENT]); hmz reads none of
+  its own in place of a key of this file.
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
@@ -253,8 +265,8 @@ conversion, and a reader MUST NOT report an error.
 
 **5.1.3** Reading `enable_sentry` MUST NOT write it.
 
-**5.1.4** `HUMANIZE_SENTRY` (Section 3.3.1 of [DAEMON-ENVIRONMENT]) MUST override `enable_sentry`
-as Section 9.1 of [DAEMON] states.
+**5.1.4** `enable_sentry` MUST be the only answer (Section 9.1 of [DAEMON]); no environment variable
+overrides it.
 
 ### 5.2. `details`
 
@@ -426,6 +438,90 @@ the language of the system; an absent value or a value the schema refuses MUST b
 
 **5.15.5** A write of one of `theme`, `appearance` and `language` MUST leave the other keys of
 `tui` as they are (Section 4.2.4), the keys the schema does not name included.
+
+### 5.16. `releases`
+
+**5.16.1** `releases` (`/properties/releases`) MUST name the URL, where it holds `://`, or else the
+file, from which hmz learns the newest release (Section 12 of [CONCEPTS]); absent, it MUST be read
+as `https://pypi.org/pypi/hmz/json`.
+
+**5.16.2** `releases` set to `false` or to the empty string MUST turn asking off (Section 10.1.1 of
+[DAEMON] and Section 4.3.3 of [DAEMON-NETWORK]).
+
+### 5.17. `prices`
+
+**5.17.1** `prices` (`/properties/prices`) MUST name the URL, where it holds `://`, or else the
+file, from which hmz refreshes model prices (Section 8.2 of [DAEMON-AGENTS]); absent, it MUST be read
+as `https://openllmprices.com/data/prices.json`.
+
+**5.17.2** `prices` set to `false` or to the empty string MUST turn refreshing off (Section 4.5.3 of
+[DAEMON-NETWORK]).
+
+### 5.18. `scan_harnesses`
+
+**5.18.1** `scan_harnesses` (`/properties/scan_harnesses`) set to `false` MUST turn off the scan the
+daemon makes of its installed harnesses as it starts (Section 3.7.1 of [DAEMON] and Section 5.3.1
+of [DAEMON-PROCESSES]); any other value MUST be read as `true`.
+
+### 5.19. `sessions_in_epic`
+
+**5.19.1** `sessions_in_epic` (`/properties/sessions_in_epic`) set to `false` MUST make every
+harness keep its sessions in its own home rather than in the epic (Section 8.5.6 of
+[DAEMON-FILES]); any other value MUST be read as `true`.
+
+### 5.20. `watchdog`
+
+**5.20.1** `watchdog` (`/properties/watchdog`), a number of seconds, MUST be the watchdog's window
+for every harness in place of each harness's own, a value of zero or less turning the watchdog off
+(Section 12.1 of [DAEMON-AGENTS]).
+
+**5.20.2** An absent `watchdog`, or one that is not a number, MUST leave each harness its own
+window.
+
+### 5.21. `name`
+
+**5.21.1** `name` (`/properties/name`) MUST be the name by which a client that gives no name of its
+own is shown to the other clients of an epic or a chat, in place of the login name of the user; an
+absent or empty `name` MUST be read as that login name, and where neither is known the name MUST be
+`somebody`.
+
+### 5.22. `ssh_reuse`
+
+**5.22.1** `ssh_reuse` (`/properties/ssh_reuse`) set to `false` MUST stop every `ssh` command hmz
+runs to one destination from sharing one connection with the others (Section 3.11 of
+[DAEMON-NETWORK] and Section 7.4 of [DAEMON-PROCESSES]); any other value MUST be read as `true`.
+
+**5.22.2** Where `ssh_reuse` is `false`, the daemon MUST start every `coganchor` of a session with
+`--no-ssh-reuse` (Section 6.2.1 of [DAEMON-PROCESSES]).
+
+### 5.23. `rendezvous`
+
+**5.23.1** `rendezvous.host` (`/properties/rendezvous/properties/host`) MUST name the host or
+address at which the two machines of a session whose harness and target differ meet; absent or
+empty, it MUST be read as the address of this machine that faces the target (Section 3.10 of
+[DAEMON-NETWORK]).
+
+**5.23.2** `rendezvous.port` (`/properties/rendezvous/properties/port`) MUST be the port of the
+`coganchor broker` the daemon starts on this machine, `0` or an absent value meaning any free port;
+a number that is not whole MUST fail the session.
+
+### 5.24. `easytier_core`
+
+**5.24.1** `easytier_core` (`/properties/easytier_core`) MUST name an `easytier-core` binary to run
+in place of the one hmz downloads (Section 4.7.1 of [DAEMON-NETWORK]); one that names no existing
+file MUST be ignored.
+
+### 5.25. `easytier_nodes`
+
+**5.25.1** `easytier_nodes` (`/properties/easytier_nodes`) MUST name the Uptime Kuma server whose
+status page `easytier` the daemon reads the shared EasyTier nodes from, in place of EasyTier's own,
+`https://easytier.gd.nkbpal.cn` (Section 4.7.2 of [DAEMON-NETWORK]).
+
+### 5.26. `coganchor`
+
+**5.26.1** `coganchor` (`/properties/coganchor`) MUST name a `coganchor` binary for the daemon to
+run on this machine in place of the build its installation carries (Section 6.1.1 of
+[DAEMON-PROCESSES]); one that names no existing file MUST be ignored.
 
 ## 6. Workspaces
 
@@ -728,6 +824,12 @@ and writes the file itself, under the lock of Section 4.4. "TUI" is the terminal
 | `sandbox`, `envs` | daemon | none | never (Section 5.11.1, Section 5.12.1) |
 | `chat.prefer`, `harness_sessions` | daemon, TUI | daemon, TUI | the user sets them |
 | `tui` | TUI | TUI | the user sets the theme, the appearance or the language of the terminal interface |
+| `releases` | daemon, TUI, `hmz` | none | never (Section 5.16) |
+| `prices` | daemon, TUI | none | never (Section 5.17) |
+| `name` | daemon, TUI, `hmz`, SDK | none | never (Section 5.21) |
+| `ssh_reuse` | daemon, `hmz`, `hmz web` | none | never (Section 5.22) |
+| `easytier_core` | daemon, TUI, `hmz`, `hmz web` | none | never (Section 5.24) |
+| `scan_harnesses`, `sessions_in_epic`, `watchdog`, `rendezvous`, `easytier_nodes`, `coganchor` | daemon | none | never (Section 5.18 to Section 5.26) |
 | `workspaces.<path>` | daemon, TUI | daemon, TUI | a workspace is added by its path (Section 6.1.4), and the user removes the workspace's settings (Section 6.1.8) |
 | `workspaces.<path>.flow`, `workspaces.<path>.flows.<flow>` | daemon, TUI | daemon, TUI | a flow's setup is saved (Section 6.3) |
 | `workspaces.<path>.chat.agent` | daemon, TUI | daemon, TUI | a chat is started, or a chat's agent is changed, through a client (Section 6.1.10) |
@@ -736,7 +838,8 @@ and writes the file itself, under the lock of Section 4.4. "TUI" is the terminal
 | `runtimes` | daemon | daemon | a client adds, changes, imports or removes a runtime |
 | `backup` | daemon | daemon | a client sets the backup targets or the defaults |
 
-**12.2** A component MUST NOT write `sandbox` or `envs` (Section 5.11.1, Section 5.12.1).
+**12.2** A component MUST NOT write `sandbox` or `envs` (Section 5.11.1, Section 5.12.1), nor any
+key of Section 5.16 to Section 5.26, each of which the user writes.
 
 ## 13. Constraints Beyond the Schema
 
