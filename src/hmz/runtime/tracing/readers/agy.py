@@ -27,6 +27,12 @@ off the corpus rather than off a schema:
 
 They are given names here and handed on under those, because a caller pricing a
 turn cannot be asked to know that field 3 of an unnamed message is the output.
+
+Field 11 of that message is the id of the response, and field 7 is no model --
+agy 1.5 writes an opaque `bot-<uuid>` there. The model is in the `gen_metadata`
+table, a row per model call, whose `data` keeps a copy of the call's usage
+message at 1.4 and the model at 1.19; a step finds its model by joining its
+response id on 1.4.11, and is left without one where nothing joins.
 """
 
 from __future__ import annotations
@@ -65,8 +71,12 @@ _COUNTS = {
     10: "answerTokens",
 }
 
-#: Where that message keeps what answered the step, and the id of the answer.
-_MODEL, _RESPONSE = 7, 11
+#: Where that message keeps the id of the answer.
+_RESPONSE = 11
+
+#: Where a `gen_metadata` row keeps its call (field 1), the call's usage message
+#: (field 4 of that) and the model that answered it (field 19 of that).
+_CALL, _CALL_USAGE, _CALL_MODEL = 1, 4, 19
 
 #: Where a step keeps when it began and when it was last written to.
 _BEGAN, _ENDED = 1, 6
@@ -203,6 +213,7 @@ def _actions(path: pathlib.Path, window: tuple[float, float]) -> list[Action]:
     connection.row_factory = sqlite3.Row
     try:
         rows = list(connection.execute("select * from steps order by idx"))
+        models = _models(connection)
     except sqlite3.Error:
         return []
     finally:
@@ -251,6 +262,7 @@ def _actions(path: pathlib.Path, window: tuple[float, float]) -> list[Action]:
             )
             continue
         counted = _wire.numbers(usage)
+        response = _wire.text(usage, _RESPONSE)
         actions.append(
             Action(
                 "think",
@@ -259,8 +271,8 @@ def _actions(path: pathlib.Path, window: tuple[float, float]) -> list[Action]:
                 max(began, ended),
                 truncate(
                     {
-                        "model": _wire.text(usage, _MODEL),
-                        "response": _wire.text(usage, _RESPONSE),
+                        "model": models.get(response, ""),
+                        "response": response,
                         "usage": {
                             name: counted[number]
                             for number, name in _COUNTS.items()
@@ -282,3 +294,22 @@ def _actions(path: pathlib.Path, window: tuple[float, float]) -> list[Action]:
                 )
             )
     return actions
+
+
+def _models(connection: sqlite3.Connection) -> dict[str, str]:
+    """The model of each response id, as the conversation's `gen_metadata` names it."""
+    try:
+        rows = connection.execute("select data from gen_metadata")
+    except sqlite3.Error:
+        # A build of agy that keeps no such table names no model.
+        return {}
+    models: dict[str, str] = {}
+    for (data,) in rows:
+        if not isinstance(data, (bytes, bytearray)):
+            continue
+        call = _wire.message(bytes(data), _CALL) or b""
+        response = _wire.text(_wire.message(call, _CALL_USAGE) or b"", _RESPONSE)
+        model = _wire.text(call, _CALL_MODEL)
+        if response and model:
+            models[response] = model
+    return models
