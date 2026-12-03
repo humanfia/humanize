@@ -676,6 +676,41 @@ def test_a_result_that_did_not_finish_the_turn_fails_it(
         _ = session.id
 
 
+_CEILING = (
+    "API Error: Claude's response exceeded the 128000 output token maximum. To configure "
+    "this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable."
+)
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        _result(_CEILING, is_error=True),
+        _result("", is_error=True, stop_reason="max_tokens"),
+        _result("", is_error=True, error="max_output_tokens"),
+        _result("", is_error=True, errors=[_CEILING]),
+    ],
+)
+def test_a_turn_at_the_models_output_token_maximum_is_cut_short_not_failed(
+    spawner: Spawner, claude: _Claude, tmp_path: Path, ending: dict[str, Any]
+) -> None:
+    aside = _assistant({"type": "text", "text": "aside"}) | {"parent_tool_use_id": "t9"}
+    claude.answers = [_says("halfway", aside, ending), _says("onwards")]
+    agent = _agent()
+    said: list[Any] = []
+    agent.watch(lambda _agent, _session, event: said.append(event))
+    session = agent.new(tmp_path)
+    assert session("go") == "halfway"
+    assert [one.text for one in said if one.kind == "notice"] == [
+        "turn cut off: the model's maximum of output tokens"
+    ]
+    # Taken once, and landed: the next turn carries on the same conversation, in the same
+    # process.
+    assert session("next") == "onwards"
+    assert len(spawner.started) == 1
+    assert _flag(spawner.last.args, "--session-id") == session.id
+
+
 def test_a_process_that_goes_away_fails_the_turn_with_what_it_said(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:

@@ -111,6 +111,11 @@ for line in sys.stdin:
     if said == "unfinished":
         result("it could not finish", error=True)
         sys.exit(1)
+    if said == "ceiling":
+        out({"type": "assistant", "message": {"content": [{"type": "text", "text": "halfway"}]}})
+        result("API Error: Claude's response exceeded the 128000 output token maximum.",
+               error=True)
+        continue
     if said == "refused":
         print("claude: not today", file=sys.stderr, flush=True)
         result("it would not", error=True)
@@ -303,6 +308,17 @@ def test_a_result_marked_as_an_error_is_a_failed_turn(claude: Standins) -> None:
     with pytest.raises(subprocess.CalledProcessError, match="it could not finish"):
         session("unfinished")
     assert session("unfinished", suppress=True) == ""
+
+
+def test_a_turn_at_the_models_output_token_maximum_lands_cut_short(
+    claude: Standins,
+) -> None:
+    session = ClaudeCodeAgent(CONFIG).new()
+
+    assert session("ceiling") == "halfway"
+    assert session("onwards") == "onwards"
+    assert len({one.pid for one in claude.calls()}) == 1
+    assert [one.stdin for one in claude.calls() if one.stdin] == ["ceiling", "onwards"]
 
 
 def test_a_failure_from_a_claude_still_up_is_said_without_waiting_on_it(
