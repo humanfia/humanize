@@ -409,25 +409,33 @@ fn touched(path: &Path) -> bool {
         .is_ok()
 }
 
+/// Whether ssh connections are shared, which `--no-ssh-reuse` turns off for the process
+/// ([`unshared`]).
+static SHARED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Turns ssh connection sharing off for this process, before anything is run over ssh.
+pub fn unshared() {
+    SHARED.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The ssh options that let every command to a host ride one connection, worked out once per
 /// process. Port of `transport._reuse`.
 pub fn ssh_reuse(options: &[(String, String)]) -> Vec<String> {
     static HELD: OnceLock<Vec<String>> = OnceLock::new();
     let base = HELD.get_or_init(|| {
         reuse_flags(
-            std::env::var("HUMANIZE_SSH_REUSE").ok().as_deref(),
+            SHARED.load(std::sync::atomic::Ordering::Relaxed),
             &std::env::var("XDG_RUNTIME_DIR").unwrap_or_default(),
         )
     });
     with_options(base, options)
 }
 
-/// The reuse options for a `HUMANIZE_SSH_REUSE` and `XDG_RUNTIME_DIR`: none where the first
-/// says `off`, `0`, `no` or `false` (trimmed, in any case) or is set and empty, and none where
-/// the control directory, `hmz-ssh-<uid>`, is not a directory of this user's alone.
-pub fn reuse_flags(said: Option<&str>, runtime: &str) -> Vec<String> {
-    let said = said.unwrap_or("on").trim().to_lowercase();
-    if ["off", "0", "no", "false", ""].contains(&said.as_str()) {
+/// The reuse options for whether connections are shared and an `XDG_RUNTIME_DIR`: none where
+/// they are not, and none where the control directory, `hmz-ssh-<uid>`, is not a directory of
+/// this user's alone.
+pub fn reuse_flags(shared: bool, runtime: &str) -> Vec<String> {
+    if !shared {
         return Vec::new();
     }
     let uid = nix::unistd::getuid().as_raw();
@@ -675,12 +683,10 @@ mod tests {
 
     #[test]
     fn reuse_is_off_when_said_so() {
-        for said in ["off", " NO ", "0", "false", ""] {
-            assert!(reuse_flags(Some(said), "").is_empty());
-        }
+        assert!(reuse_flags(false, "").is_empty());
         // Short enough for a socket path, as an XDG_RUNTIME_DIR is.
         let dir = tempfile::tempdir_in("/tmp").unwrap();
-        let flags = reuse_flags(None, dir.path().to_str().unwrap());
+        let flags = reuse_flags(true, dir.path().to_str().unwrap());
         let uid = nix::unistd::getuid().as_raw();
         assert_eq!(
             flags.last().unwrap(),

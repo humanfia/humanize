@@ -93,16 +93,17 @@ class Journal(Protocol):
         ...
 
 
-#: What says, for one process, that Humanize keeps no session of its own: `off`, `0` or `no`,
-#: and every CLI keeps its sessions where it always has, with nothing supervised on their
-#: account. For a machine that will not hand a tracee over, and for a suite of stand-ins that
-#: must not need one.
-KEEPING = "HUMANIZE_SESSIONS"
+#: The setting that says Humanize keeps no session of its own: `false`, and every CLI keeps its
+#: sessions where it always has, with nothing supervised on their account. For a machine that
+#: will not hand a tracee over, and for a suite of stand-ins that must not need one.
+KEEPING = "sessions_in_epic"
 
 
 def _unkept() -> bool:
-    """Whether this process was told to keep no session of its own (:data:`KEEPING`)."""
-    return os.environ.get(KEEPING, "").strip().lower() in ("off", "0", "no")
+    """Whether Humanize was told to keep no session of its own (:data:`KEEPING`)."""
+    from hmz.coganchor import settings
+
+    return not settings.switch(KEEPING, otherwise=True)
 
 
 #: What a directory of a CLI's kept sessions holds copies of conversations under, beside the
@@ -1765,7 +1766,9 @@ class SessionBase(ABC):
                     return
                 # Heard whether or not it is passed on, because what a turn cost is on it.
                 self._heard(answered)
-                if why := self._cutting():
+                # Or cut short by the backend rather than by us, which is the same thing to
+                # the turn: its edits are on disk and the conversation is open to the next.
+                if why := self._cutting() or answered.cut:
                     # The answer that was in flight has landed, and the turn stops on it
                     # rather than going round again -- which is what `next-response` is, and
                     # what an `immediately` that arrived a moment too late comes to. A hook
@@ -3576,7 +3579,7 @@ class StreamSessionBase(SessionBase):
                 # be said is a failed turn, and it says so the way every other one does --
                 # so that a flow catches turns rather than transports.
                 raise Failed(proc.poll() or 1, argv, "", str(gone)) from gone
-            said = ""
+            said = cut = ""
             spent: Counter[str] = Counter()
             costing = Usage()
             settled = False
@@ -3607,7 +3610,7 @@ class StreamSessionBase(SessionBase):
                             complained = "".join(self._complaints)
                             raise Failed(status, argv, event.text, complained)
                         if event.kind == "result":
-                            said = event.text
+                            said, cut = event.text, event.cut
                             # Every answer in the turn cost something, the ones to a word put in
                             # mid-turn included, and the turn is what all of it is charged to --
                             # counted by model and by kind, which are the same spending twice.
@@ -3663,7 +3666,7 @@ class StreamSessionBase(SessionBase):
                 # on the terminal it was run from. Something watching the agent has had it
                 # already, as the turn said it, and would then be shown it twice.
                 say(said, sys.stdout)
-            yield Event(kind="result", text=said, tokens=spent, spent=costing)
+            yield Event(kind="result", text=said, tokens=spent, spent=costing, cut=cut)
 
     def interject(self, text: str) -> None:
         """Says something to the agent now, whether or not a turn is running.
@@ -4896,6 +4899,7 @@ class AgentBase(ABC):
             return None
         import tempfile
         from dataclasses import replace
+        from pathlib import Path
 
         from hmz.coganchor import backends, homes, providers, statepaths
 
@@ -4918,8 +4922,15 @@ class AgentBase(ABC):
             if homes.virtual(profile) is not None:
                 writes.append(self._homing())
             # Wherever else it keeps its sign-in, which a token refreshed mid-turn is written
-            # back to: Claude's `~/.config/anthropic` beside its home, among them.
-            writes.extend(path for path, _ in profile.credentials())
+            # back to: Claude's `~/.config/anthropic` beside its home, among them. Not one
+            # under a root already written: a path named outright is one the fence will not
+            # let be unlinked as a directory, and `pi`'s `auth.json.lock` is one it removes.
+            roots = [Path(one) for one in writes]
+            writes.extend(
+                path
+                for path, _ in profile.credentials()
+                if not any(Path(path).is_relative_to(root) for root in roots)
+            )
             # Read where the flow's harness reads them (`providers.composed`), so both halves of
             # the fence let through the same hosts: out of the environment the turn runs
             # under, less what its provider hushes.
@@ -5464,7 +5475,7 @@ class AgentBase(ABC):
           This backend's directory in :attr:`keeps` where its turns keep their sessions there,
           or where what they log on another machine is copied to -- the target's own CLI, and
           one under a harness on a machine of its own -- and the CLI's own home where neither
-          is so: an agent no run drives, a process told `HUMANIZE_SESSIONS=off`, and a machine
+          is so: an agent no run drives, a machine set to `sessions_in_epic = false`, and a machine
           that cannot supervise a turn. For a backend nothing is written down about, its
           directory in :attr:`keeps`, or None where there is none and nothing says where its
           CLI keeps them.

@@ -43,8 +43,9 @@ daemon holds to its end.
 ### 3.2. Items
 
 **3.2.1** Each occurrence of `-a`, `-e` or `-p` MUST be split into items (Section 3.2.9 of [HMZ]) at
-every `,` that is followed, after optional white space, by a `<key>` of Section 3.6, optionally
-preceded by `budget.`, and then `=`; every other `,` MUST belong to the item that contains it.
+every `,` that is outside `[` `]` and is followed, after optional white space, by a `<key>` of
+Section 3.6, optionally preceded by `budget.`, and then `=`; every other `,` MUST belong to the item
+that contains it.
 
 **3.2.2** The items of every occurrence of one option MUST form one list, in the order written.
 
@@ -123,7 +124,7 @@ rest; an item with no `=` or with an empty `<role>` MUST be a usage error.
 
 **3.4.2** `<role>` MUST be a Python identifier.
 
-**3.4.3** The rest of an `-a` item MUST NOT contain `,`.
+**3.4.3** The rest of an `-a` item MUST NOT contain `,` outside `[` `]`.
 
 **3.4.4** `hmz exec` MUST take `<harness>`, and the `@<account>` that follows it, from the text
 before the first `/` of the rest, splitting that text at its first `@`.
@@ -373,7 +374,7 @@ with status 130 without writing a traceback.
 ### 3.14. Error reports
 
 **3.14.1** `hmz exec` MUST start reporting errors as it starts, where the effective answer whether
-error reports are sent is yes (Section 3.3.1 and Section 7.3 of [CLI-RUNTIME]), and MUST NOT
+error reports are sent is yes (Section 4.2 and Section 7.3 of [CLI-RUNTIME]), and MUST NOT
 report otherwise.
 
 **3.14.2** `hmz exec` MUST NOT ask whether error reports are sent, and MUST NOT write the answer.
@@ -455,7 +456,6 @@ command.
 | Variable | Effect |
 | --- | --- |
 | `NO_COLOR`, `FORCE_COLOR`, `TERM` | Whether escapes, the clock of Section 8.1.6 among them, are written (Section 3.5.1 of [CLI-RUNTIME]) |
-| `HUMANIZE_SENTRY` | Whether error reports are sent (Section 3.14, Section 3.3.1 of [CLI-RUNTIME]) |
 
 **6.1** An option of `hmz exec` MUST NOT have an equivalent environment variable.
 

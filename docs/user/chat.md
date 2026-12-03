@@ -18,7 +18,7 @@ Humanize Desktop and the web page work the same way.
 1. Click **New chat** in the sidebar, or press <kbd>⇧⌘O</kbd> (<kbd>ctrl+shift+O</kbd> on Windows and Linux).
 2. Type into **Message** and press <kbd>enter</kbd>. Press <kbd>shift+enter</kbd> to start a new line.
 
-The chat opens and takes the first line of your message as its title. In the background, a read-only copy of the chat's agent then writes a short title of at most 6 words from your message, which replaces it in the sidebar a few seconds later. If no title comes back within 2 minutes, the chat keeps the first line. Set `HUMANIZE_TITLES=off` to turn this off.
+The chat opens and takes the first line of your message as its title. In the background, a read-only copy of the chat's agent then writes a short title of at most 6 words from your message, which replaces it in the sidebar a few seconds later. If no title comes back within 2 minutes, the chat keeps the first line. Set `chat_titles = false` in [settings.toml](/reference/settings) to turn this off.
 
 If you have not picked an agent, sending opens the agent menu and says `Pick a nous for the chat.`
 
@@ -42,7 +42,7 @@ Once a chat starts, it keeps the environment, nous, permission and usage chips u
 
 ![An open chat in Humanize Desktop with its transcript, the bar across the top and the Details pane open at the right](/shots/user-chat-open.svg)
 
-Your messages appear on the right. The agent's answers appear beside a green dot. Tool calls and reasoning show as small grey lines; click a folded line to expand it. `Worked for` marks the end of each turn.
+Your messages appear on the right. The agent's answers appear beside a green dot. Both are shown as Markdown: headings, lists, tables, quotes, and code blocks that scroll sideways when they are wider than the chat. Links open in a new tab. Your own line breaks are kept as you typed them. Raw HTML that could run code or change the page is removed. If the page cannot load its Markdown renderer, messages are shown exactly as written. Tool calls and reasoning show as small grey lines; click a folded line to expand it. `Worked for` marks the end of each turn.
 
 Right-click any line to open **Copy** and **Copy thread**. Right-click a `!` shell line to choose **Copy** (the command and its output) or **Copy output** (the output alone). To use the keyboard, press <kbd>tab</kbd> to focus the conversation, press <kbd>↑</kbd> and <kbd>↓</kbd> to move between lines, and press <kbd>alt+enter</kbd> (<kbd>option+enter</kbd> on a Mac) or the menu key to open the line menu.
 

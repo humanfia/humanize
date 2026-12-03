@@ -77,6 +77,9 @@ const READS: &[&str] = &[
 /// The calls whose flags say whether they write or create, and where those flags are.
 const OPENS: &[&str] = &["open", "openat", "openat2"];
 
+/// `RENAME_NOREPLACE`: the one flag of a `renameat2` that is carried across filesystems.
+const RENAME_NOREPLACE: u64 = 1;
+
 /// What a syscall whose path could not be rewritten is failed with (`UNSWAPPABLE`).
 pub const UNSWAPPABLE: i32 = libc::EIO;
 
@@ -317,6 +320,96 @@ pub fn scratch(sp: u64, red_zone: u64, size: u64) -> u64 {
     sp.wrapping_sub(red_zone).wrapping_sub(size)
 }
 
+/// How a call that moves or links one path to another treats what it names: whether the source
+/// stays where it is (a link), and whether the destination may already be there (a rename
+/// without `RENAME_NOREPLACE`). `None` for every other call, and for a `renameat2` asking for
+/// what a copy cannot do (`RENAME_EXCHANGE`, `RENAME_WHITEOUT`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Moving {
+    pub keeps: bool,
+    pub replaces: bool,
+}
+
+impl Moving {
+    /// What `call`, with `flags` in its flags argument, moves (`renameat2`'s and `linkat`'s
+    /// fifth argument; ignored for the rest).
+    pub fn of(call: &PathCall, flags: u64) -> Option<Self> {
+        match call.name {
+            "rename" | "renameat" => Some(Moving {
+                keeps: false,
+                replaces: true,
+            }),
+            "renameat2" if flags & !RENAME_NOREPLACE == 0 => Some(Moving {
+                keeps: false,
+                replaces: flags == 0,
+            }),
+            "link" | "linkat" => Some(Moving {
+                keeps: true,
+                replaces: false,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Does what the call asked from `from` to `to`, which are on different filesystems
+    /// (`EXDEV` for the kernel): the file is copied into a new file beside `to`, renamed or
+    /// linked onto it, and `from` unlinked unless a link keeps it. `Ok(false)` where they are
+    /// on one filesystem after all, or `from` is not a regular file: the call is then left to
+    /// the kernel. A copy, so a link made this way is a file of its own.
+    pub fn across(self, from: &str, to: &str, unique: &str) -> io::Result<bool> {
+        use std::fs::{self, File, OpenOptions};
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        let mut source = match File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(from)
+        {
+            Ok(source) => source,
+            Err(why) if why.raw_os_error() == Some(libc::ELOOP) => return Ok(false),
+            Err(why) => return Err(why),
+        };
+        let was = source.metadata()?;
+        let Some(parent) = Path::new(to).parent() else {
+            return Ok(false);
+        };
+        if !was.is_file() || fs::metadata(parent)?.dev() == was.dev() {
+            return Ok(false);
+        }
+        // Nothing is written where `from` could not then be unlinked, as the kernel would
+        // refuse such a rename before changing anything.
+        if !self.keeps {
+            let here = Path::new(from).parent().unwrap_or(Path::new("/"));
+            nix::unistd::access(
+                here,
+                nix::unistd::AccessFlags::W_OK | nix::unistd::AccessFlags::X_OK,
+            )?;
+        }
+        let beside = format!("{to}.{unique}");
+        let mut copy = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(was.permissions().mode() & 0o7777)
+            .open(&beside)?;
+        let placed = io::copy(&mut source, &mut copy)
+            .and_then(|_| copy.sync_all())
+            .and_then(|()| {
+                if self.replaces {
+                    fs::rename(&beside, to)
+                } else {
+                    fs::hard_link(&beside, to).and_then(|()| fs::remove_file(&beside))
+                }
+            });
+        if let Err(why) = placed {
+            let _ = fs::remove_file(&beside);
+            return Err(why);
+        }
+        if !self.keeps {
+            fs::remove_file(from)?;
+        }
+        Ok(true)
+    }
+}
+
 /// `/dev/fd/...` spelled as what it links to, `/proc/self/fd/...`; any other path as it is.
 fn unaliased(path: String) -> String {
     match path.strip_prefix("/dev/fd/") {
@@ -545,12 +638,20 @@ impl Tracer {
         let mut dirty = false;
         // Read at the first path that is the table's, which is none at nearly every stop.
         let mut flags: Option<Option<u64>> = None;
+        // Where each path ends up, for a call that moves one to the other.
+        let mut reached: Vec<Option<String>> = Vec::new();
         for arg in call.args {
+            reached.push(None);
             let Ok(raw) = procfs::read_cstring(pid, regs.arg(arg.path)) else {
                 continue;
             };
             let raw = raw.as_bytes();
-            if raw.is_empty() || theirs(raw, &self.prefixes) {
+            if raw.is_empty() {
+                continue;
+            }
+            if theirs(raw, &self.prefixes) {
+                *reached.last_mut().expect("pushed above") =
+                    Some(String::from_utf8_lossy(raw).into_owned());
                 continue;
             }
             let said = String::from_utf8_lossy(raw);
@@ -560,6 +661,7 @@ impl Tracer {
                 Err(Unnamed::Skipped) => continue,
             };
             let Some((instead, kept)) = self.swaps.answer(&named) else {
+                *reached.last_mut().expect("pushed above") = Some(named);
                 continue;
             };
             // A name that is not text cannot be answered faithfully; failed, not let through.
@@ -583,12 +685,29 @@ impl Tracer {
             if confined(pid, &regs, call) {
                 return self.cancel(raw_pid, regs);
             }
+            *reached.last_mut().expect("pushed above") =
+                Some(instead.to_string_lossy().into_owned());
             match plant(pid, &mut regs, taken, arg.path, instead.as_os_str()) {
                 Some(room) => {
                     taken += room;
                     dirty = true;
                 }
                 None => return self.cancel(raw_pid, regs),
+            }
+        }
+        // A rename or link that an answered path has put across two filesystems is done here,
+        // as the kernel would have done it on one, and the call skipped with its outcome.
+        if dirty
+            && let Some(moving) = Moving::of(call, regs.arg(4))
+            && let [Some(from), Some(to)] = &reached[..]
+        {
+            match moving.across(from, to, &format!("coganchor-{raw_pid}")) {
+                Ok(false) => {}
+                Ok(true) => return self.skip(raw_pid, regs, 0),
+                Err(why) => {
+                    let code = why.raw_os_error().unwrap_or(libc::EIO);
+                    return self.skip(raw_pid, regs, code);
+                }
             }
         }
         if dirty {
@@ -655,9 +774,14 @@ impl Tracer {
     /// Fails a syscall whose path could not be rewritten (`_cancel`): skipped now, and
     /// [`UNSWAPPABLE`] planted at its exit stop, since the kernel overwrites the result of a
     /// skipped call.
-    fn cancel(&mut self, pid: i32, mut regs: ptrace::Regs) {
+    fn cancel(&mut self, pid: i32, regs: ptrace::Regs) {
+        self.skip(pid, regs, UNSWAPPABLE);
+    }
+
+    /// Skips a syscall, and plants `code` (an errno, or 0 for success) at its exit stop.
+    fn skip(&mut self, pid: i32, mut regs: ptrace::Regs, code: i32) {
         regs.set_syscall(-1);
-        self.owed.insert(pid, UNSWAPPABLE);
+        self.owed.insert(pid, code);
         if ptrace::setregs(Pid::from_raw(pid), &regs).is_err()
             || resume(libc::PTRACE_SYSCALL, pid, 0).is_err()
         {

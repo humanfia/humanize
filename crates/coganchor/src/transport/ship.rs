@@ -1,8 +1,9 @@
 //! Putting coganchor on a target. [Unit 7]
 //!
 //! The target is asked its `uname -sm` once; the binary built for that OS and architecture is
-//! found beside this one (`$COGANCHOR_BINARIES/<os>-<arch>/coganchor`, which `hmz` sets to the
-//! wheel's `bin/` directory) and piped down the road into `<cache>/coganchor-<digest16>`,
+//! found beside this one -- `<shelf>/<os>-<arch>/coganchor`, where this one is
+//! `<shelf>/<its os>-<its arch>/coganchor`, as the wheel's `bin/` directory lays them out -- and
+//! piped down the road into `<cache>/coganchor-<digest16>`,
 //! written aside and renamed, mode 0700, unless a file of that name is already there; files of
 //! that pattern untouched for 14 days are swept.
 //!
@@ -22,8 +23,9 @@ use sha2::{Digest, Sha256};
 
 use crate::transport::Road;
 
-/// The variable naming the directory of builds, one `<os>-<arch>/coganchor` per platform.
-pub const BINARIES: &str = "COGANCHOR_BINARIES";
+/// The directory of builds, one `<os>-<arch>/coganchor` per platform, where it is not the one
+/// this program sits in ([`shelve`]).
+static SHELF: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// How many hex digits of a binary's SHA-256 name it on a target. `transport._DIGEST`.
 pub const DIGEST: usize = 16;
@@ -189,12 +191,30 @@ pub fn here() -> Option<String> {
     )
 }
 
-/// The local build of coganchor for `platform`: `$COGANCHOR_BINARIES/<platform>/coganchor`
-/// where that is a file, else this very program where it was built for that platform.
+/// Makes `dir` the directory of builds for this process, in place of the one this program sits
+/// in: for a program embedding coganchor, and for tests.
+pub fn shelve(dir: impl Into<PathBuf>) {
+    *SHELF.lock().unwrap() = Some(dir.into());
+}
+
+/// The directory of builds: the one [`shelve`] named, else the one this program sits in where
+/// it is `<shelf>/<os>-<arch>/coganchor`, as the wheel lays its builds out.
+fn shelf() -> Option<PathBuf> {
+    if let Some(named) = SHELF.lock().unwrap().clone() {
+        return Some(named);
+    }
+    let me = myself().ok()?;
+    let platform = me.parent()?;
+    let named = platform.file_name()?.to_str()?;
+    (me.file_name()? == "coganchor" && named.contains('-'))
+        .then(|| platform.parent())?
+        .map(Path::to_path_buf)
+}
+
+/// The local build of coganchor for `platform`: `<shelf>/<platform>/coganchor` where that is
+/// a file, else this very program where it was built for that platform.
 pub fn build(platform: &str) -> io::Result<PathBuf> {
-    let listed = std::env::var_os(BINARIES)
-        .filter(|said| !said.is_empty())
-        .map(|dir| Path::new(&dir).join(platform).join("coganchor"));
+    let listed = shelf().map(|dir| dir.join(platform).join("coganchor"));
     if let Some(path) = &listed
         && path.is_file()
     {
@@ -210,7 +230,7 @@ pub fn build(platform: &str) -> io::Result<PathBuf> {
                 "no coganchor built for {platform}: {} is not a file",
                 path.display()
             ),
-            None => format!("no coganchor built for {platform}: {BINARIES} is not set"),
+            None => format!("no coganchor built for {platform}: no builds are beside this one"),
         },
     ))
 }

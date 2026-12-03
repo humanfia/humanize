@@ -97,14 +97,7 @@ def _humanize_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     one cannot patch: `git` there is told that GitHub is a directory that is not there, so
     that its clone fails at once, as `_clones_nothing_elsewhere` fails one here.
     """
-    rehome(monkeypatch, tmp_path / "xdg")
-    monkeypatch.setenv("HUMANIZE_SENTRY", "off")
-    monkeypatch.setenv("HUMANIZE_SHADOWS", str(tmp_path / "shadows"))
-    monkeypatch.setenv("HUMANIZE_PRICES", "off")
-    monkeypatch.setenv("HUMANIZE_RELEASES", "off")
-    monkeypatch.setenv("HUMANIZE_SCAN", "off")
-    # A chat titled by its first line: a title asked of a stand-in would say what it did.
-    monkeypatch.setenv("HUMANIZE_TITLES", "off")
+    rehome(monkeypatch, home_of(tmp_path))
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{tmp_path / 'no-github'}/.insteadOf")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
@@ -121,6 +114,34 @@ def _no_real_agents(_temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 _SEARCHED = os.pathsep.join(
     (str(Path(sys.executable).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin")
 )
+
+
+#: What every test's settings file starts with: no crash reports, and no price, release or
+#: harness scan fetched. A test writing a settings file of its own starts it with this.
+QUIET = (
+    "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\n"
+    # A chat titled by its first line: a title asked of a stand-in would say what it did.
+    "chat_titles = false\n"
+)
+
+
+def setting(*key: str, value: object) -> None:
+    """Sets one setting in the settings file of the home a test is in, leaving the rest.
+
+    Args:
+      key: Its key, after the keys of the tables it is in, outermost first.
+      value: What it is set to.
+    """
+    import tomlkit
+
+    at = Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml"
+    held = tomlkit.parse(at.read_text()) if at.is_file() else tomlkit.document()
+    table: Any = held
+    for one in key[:-1]:
+        table = table.setdefault(one, tomlkit.table())
+    table[key[-1]] = value
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.write_text(tomlkit.dumps(held))
 
 
 def places(under: Path) -> dict[str, str]:
@@ -140,8 +161,25 @@ def own(home: Path) -> dict[str, str]:
     return {one: str(home / otherwise) for one, otherwise in BASES.items()}
 
 
+def home_of(tmp_path: Path) -> Path:
+    """Where a test's home is: beside its temporary directory, which it leaves empty."""
+    return tmp_path.with_name(f"{tmp_path.name}.home")
+
+
+def quieted(under: Path) -> None:
+    """Starts the settings file of a home under one directory with :data:`QUIET`.
+
+    Where it has none yet: the home is as :func:`places` lays it out.
+    """
+    at = under / "config" / "hmz" / "settings.toml"
+    if not at.exists():
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_text(QUIET)
+
+
 def rehome(monkeypatch: pytest.MonkeyPatch, under: Path) -> None:
     """Moves a test's home under one directory (:func:`places`), until the test ends."""
+    quieted(under)
     for name, value in places(under).items():
         monkeypatch.setenv(name, value)
 
@@ -154,6 +192,7 @@ def homed(under: Path) -> Generator[Path]:
       Its data directory, which holds epics and chats.
     """
     was = {one: os.environ.get(one) for one in BASES}
+    quieted(under)
     os.environ |= places(under)
     try:
         yield under / "data" / "hmz"
@@ -234,14 +273,9 @@ def _suite_places(_temporary: Path, tmp_path_factory: pytest.TempPathFactory) ->
     os.environ |= places(_temporary / "home") | {
         "HOME": str(nobody),
         "PATH": _SEARCHED,
-        "HUMANIZE_SHADOWS": str(_temporary / "shadows"),
-        "HUMANIZE_SENTRY": "off",
-        "HUMANIZE_PRICES": "off",
-        "HUMANIZE_RELEASES": "off",
-        "HUMANIZE_SCAN": "off",
-        "HUMANIZE_TITLES": "off",
         "TMPDIR": str(between),
     }
+    quieted(_temporary / "home")
     tempfile.tempdir = str(between)
 
 

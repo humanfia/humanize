@@ -14,6 +14,7 @@ from hmz.coganchor.machines.docker import CPUS, GPUS, MEMORY
 from hmz.coganchor.machines.slurm import SRUN, TCP, Unplaced, jobs
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE, SUPERVISED
 from hmz.coganchor.transport import REMOTE_CACHE, REMOTE_STATE, Road, Target
+from tests.conftest import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -206,7 +207,7 @@ def built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A `coganchor` built for this machine, which is Linux on x86-64, as a node is."""
     program = tmp_path / "coganchor"
     program.write_bytes(b"\x7fELF")
-    monkeypatch.setenv(binary.VARIABLE, str(program))
+    setting(binary.VARIABLE, value=str(program))
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
     return program
@@ -231,11 +232,12 @@ def test_a_job_reached_over_tcp_runs_coganchor_and_is_dialled_with_its_secret(
     named = f"coganchor-{binary.digest(built)}"
     assert f'"Linux x86_64"|"Linux amd64") p="{REMOTE_CACHE}/{named}";;' in script
     assert script.endswith(
-        'exec "$p" anchor --listen 0.0.0.0:0 --export /w --export "$s/envs"\n'
+        'exec "$p" anchor --listen 0.0.0.0:0 --export /w --export "$s/envs" '
+        "--token-file /dev/fd/3\n"
     )
     assert REMOTE_STATE in script
     assert machine.token
-    assert f"HUMANIZE_TOKEN={machine.token}" in script
+    assert f"printf %s {machine.token} > " in script
     assert "/opt/py" not in script
     assert after(made, "--output") == ["/tmp/hmz-slurm-%j.out"]
     assert "--wrap" not in made

@@ -23,49 +23,40 @@ See [The daemon](/user/daemon).
 
 ## Humanize's own
 
-An empty value counts as unset unless the table says otherwise. Switch values are trimmed and case-insensitive.
+An empty value counts as unset.
 
 | Variable | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | Where Humanize keeps its settings, data, state and cache, each in a `hmz` folder. A relative path counts as unset. See [Files on disk](/reference/files). |
 | `HUMANIZE_HOME` | a path | unset | Read only to find the home a release up to 0.3.0 kept in that directory, which is moved into the four directories above before `~/.hmz` is. A relative path is taken from the current directory. See [Files on disk](/reference/files#moving-from-hmz). |
-| `HUMANIZE_NAME` | any text | your login name, else `somebody` | The name an interface attaches to the daemon under, as `<name>@<kind>`. |
-| `HUMANIZE_SENTRY` | `on`, `1`, `true`, `yes` or `off`, `0`, `false`, `no` | the `enable_sentry` setting | Turns error reports on or off for this process only. Writes nothing to settings. Ignores any other value. See [Report a problem](/user/reporting). |
-| `HUMANIZE_SESSIONS` | `off`, `0`, `no` | on | Off: each harness keeps its sessions in its own home, and Humanize keeps none inside the epic. |
-| `HUMANIZE_WATCHDOG` | seconds, as a number | `900`; `360` for `dsh` | How long a turn may stay silent before the watchdog acts. Applies to every harness. `0` or less turns the watchdog off. Ignores non-numeric values. |
-| `HUMANIZE_PRICES` | a URL or a file path; `off`, `0`, `no`, `none` or empty | `https://openllmprices.com/data/prices.json` | Source for the price list behind [cost](/user/usage) and money [budgets](/user/budgets), fetched at most once every 24 hours. An off value stops fetching. |
-| `HUMANIZE_RELEASES` | a URL or a file path; `off`, `0`, `no`, `none` or empty | `https://pypi.org/pypi/hmz/json` | Source for checking the newest release of `hmz`, at most once every 24 hours. An off value stops the lookup. |
-| `HUMANIZE_SCAN` | `off`, `0`, `no`, `none` or empty | on | Off: the daemon does not ask installed harnesses for their models at startup. Models appear only when you scan. |
-| `HUMANIZE_TITLES` | `off`, `0`, `no`, `none` or empty | on | Off: a new chat keeps the first line of its first message as its title, and its agent is not asked for a short one. |
-| `HUMANIZE_SSH_REUSE` | `off`, `0`, `no`, `false` or empty | on | On: every `ssh` Humanize runs to one host shares one connection (`ControlMaster=auto`, `ControlPersist=120`). Read once per process. |
-| `HUMANIZE_EASYTIER` | path to an `easytier-core` binary | EasyTier `2.6.4`, downloaded into the home on first use | The EasyTier binary used to reach or serve a daemon over EasyTier. Ignores paths that are not files. |
-| `HUMANIZE_EASYTIER_NODES` | URL of an Uptime Kuma server | `https://easytier.gd.nkbpal.cn` | Source for the list of shared community EasyTier nodes. |
-| `HUMANIZE_COGANCHOR` | path to a `coganchor` binary | the build shipped in the package | The `coganchor` run on this machine. Other machines still get the packaged builds. Ignores paths that are not files. |
-| `HUMANIZE_SHADOWS` | a path, `~` allowed | `$XDG_STATE_HOME/hmz/shadows`, else `~/.local/state/hmz/shadows` | Directory for records of local mirrors of remote workspaces. |
-| `HUMANIZE_RENDEZVOUS` | a host or address | this machine's outward-facing address | The address the two halves of a remote turn dial to meet. Also the default of `hmz internal anchor --broker`. |
-| `HUMANIZE_RENDEZVOUS_PORT` | an integer | `0`, any free port | The port of that meeting point. Listens on every interface. An empty or non-numeric value is an error. |
 
-## Internal commands
+Humanize reads no other variable of its own. What earlier releases read from a `HUMANIZE_*` variable is now a key of `settings.toml`, and Humanize hands its own programs what they need on their command line:
 
-These variables give defaults to flags of `hmz internal anchor`, which Humanize runs for itself. You do not normally set them. See [CLI](/reference/cli).
+| Earlier variable | Setting now |
+| --- | --- |
+| `HUMANIZE_SENTRY` | `enable_sentry` |
+| `HUMANIZE_RELEASES` | `releases` |
+| `HUMANIZE_PRICES` | `prices` |
+| `HUMANIZE_SCAN` | `scan_harnesses` |
+| `HUMANIZE_SESSIONS` | `sessions_in_epic` |
+| `HUMANIZE_WATCHDOG` | `watchdog` |
+| `HUMANIZE_NAME` | `name` |
+| `HUMANIZE_SSH_REUSE` | `ssh_reuse` |
+| `HUMANIZE_RENDEZVOUS`, `HUMANIZE_RENDEZVOUS_PORT` | `rendezvous.host`, `rendezvous.port` |
+| `HUMANIZE_EASYTIER` | `easytier_core` |
+| `HUMANIZE_EASYTIER_NODES` | `easytier_nodes` |
+| `HUMANIZE_COGANCHOR` | `coganchor` |
 
-| Variable | Flag | Default | Values |
-| --- | --- | --- | --- |
-| `HUMANIZE_TARGET` | `--target` | `local` | `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `tcp://HOST:PORT`, `peer://TICKET@HOST:PORT`, `local[:DIR]` |
-| `HUMANIZE_HARNESS` | `--harness` | `local` | `local`, or a target URL |
-| `HUMANIZE_SHADOW` | `--shadow` | the workspace | a path: the mirror directory on the harness's machine |
-| `HUMANIZE_TOKEN` | `--token` | none | the shared secret of a `tcp://` target. `hmz internal anchor serve` reads it too, except with `--peer`. Empty counts as none. |
-| `HUMANIZE_LOG` | `--log-level` | `warning`; `info` for `hmz internal anchor rendezvous` | `debug`, `info`, `warning`, `error`. Any other value is reported on standard error and ignored. |
+`HUMANIZE_SHADOWS`, `HUMANIZE_LOG` and the variables that gave `hmz internal anchor` its defaults are gone too: mirror records are always in `$XDG_STATE_HOME/hmz/shadows`, else `~/.local/state/hmz/shadows`, and the flags of `hmz internal anchor` take their defaults from nothing but the command line. See [Settings](/reference/settings).
 
 ## Desktop
 
 | Variable | Effect |
 | --- | --- |
-| `HUMANIZE_HMZ` | The `hmz` the app runs for this machine. When set, the app looks for no other `hmz` and installs none. On Windows, give a path inside WSL. |
 | `SHELL` | The login shell the app queries for its environment. Default `/bin/zsh`; on Windows, the shell of your WSL account. If the shell does not answer within 5 seconds, the app uses its own environment. |
-| `PATH` | On macOS, where the app finds `hmz` when `HUMANIZE_HMZ` is unset. The app adds `~/.local/bin`, `UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin` to it. On Windows, the app runs the `hmz` it installs in WSL instead. |
+| `PATH` | On macOS, where the app finds `hmz` when its `config.json` names none. The app adds `~/.local/bin`, `UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin` to it. On Windows, the app runs the `hmz` it installs in WSL instead. |
 
-See [Desktop app](/reference/desktop).
+The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds or installs is the key `hmz` of `config.json` in its data directory. See [Desktop app](/reference/desktop#the-hmz-to-run).
 
 ## Terminal and display
 
@@ -304,19 +295,16 @@ litellm
 
 ## Set by Humanize
 
-Humanize sets these variables for the programs it starts.
+Humanize sets these variables for the programs it starts. A token, a mirror directory and the tools a flow gives `pi` never travel in a variable: a token goes on a pipe or in a file only you can read, a mirror directory and the tools on the program's command line.
 
 | Variable | Set for | Value |
 | --- | --- | --- |
 | `HUMANIZE` | a harness started through `hmz internal anchor` | Humanize's version |
 | `HUMANIZE_TARGET` | the same | the target |
 | `HUMANIZE_WORKSPACE` | the same | the workspace as the target names it |
-| `HUMANIZE_SHADOW` | a harness placed on another machine | its mirror directory there |
-| `HUMANIZE_TOKEN` | a local `coganchor` serving one session, and the one a Slurm job serves over TCP | the session's token; removed locally when there is none |
 | `HUMANIZE_AICHAN_LINK` | [Ai-chan](/user/ai-chan)'s conversation, which refuses to start without it | the path of her scoped link to the daemon |
-| `COGANCHOR_BINARIES` | every `coganchor` | the directory of packaged builds copied to other machines |
 | the account's variables | every turn, sign-in, and model listing under an account | as the account holds them |
-| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | every `claude` turn | `1` |
+| `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | every `claude` turn | `1` |
 | `GROK_FOLDER_TRUST` | every `grok` turn | `0` |
 | `DSH_PERMISSION_MODE`, `DSH_HOME` | every `dsh` turn | `danger-full-access`; the home Humanize keeps for the agent |
 | `PKG_NATIVE_CACHE_PATH` | `dsh` turns inside the sandbox | the sandbox's scratch directory |
@@ -325,7 +313,6 @@ Humanize sets these variables for the programs it starts.
 | `NODE_COMPILE_CACHE` | `pi` and `qwen` turns on this machine, unless already set | a cache directory of Humanize's |
 | `NODE_OPTIONS`, `HMZ_PRELOAD_AT` | `kimi`, `pi`, `qwen`, and `mimo` turns on this machine that a flow hooks into | a `--require` added to `NODE_OPTIONS`; the address the preload reports to. The preload sets `HMZ_PRELOAD_IN` for the processes that turn starts. |
 | `PATH` | turns of an agent a flow gives command lines | a directory holding those commands, put first |
-| `HMZ_PI_TOOLS` | `pi` turns given tools by a flow | the command of the tool bridge, as JSON |
 | `TMPDIR`, `TMP`, `TEMP` | everything inside the sandbox | the sandbox's scratch directory |
 | `XDG_CACHE_HOME`, `UV_CACHE_DIR`, `npm_config_cache`, `PIP_CACHE_DIR`, `GOCACHE` | inside the sandbox, where the usual location is not writable | a directory under the scratch directory |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `https_proxy`, `http_proxy`, `all_proxy` | inside the sandbox with the network closed | the sandbox's proxy on `127.0.0.1`. Empties `NO_PROXY` and `no_proxy` and sets `NODE_USE_ENV_PROXY` to `1`. |

@@ -140,8 +140,10 @@ BUDGET = "budget"
 _WORD = rf"(?:{BUDGET}\.(?:graceful\.)?)?[A-Za-z_][\w-]*"
 
 #: Where one item of a flag ends and the next begins: a comma followed by a key and `=`,
-#: with any spaces between them, which are the separator's rather than the next item's.
-_ITEMS = re.compile(rf",\s*(?={_WORD}=)")
+#: with any spaces between them, which are the separator's rather than the next item's. A
+#: comma inside `[...]` is never one: cursor-agent's models carry their own `key=value`
+#: lists there, as `gemini-4-carbon[context=1m,reasoning_effort=high]`.
+_ITEMS = re.compile(rf",(?![^\[\]]*\])\s*(?={_WORD}=)")
 
 #: What a key is, which is what `_ITEMS` splits before.
 _KEY = re.compile(_WORD)

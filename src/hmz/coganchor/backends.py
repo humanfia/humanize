@@ -1666,6 +1666,9 @@ PROFILES = (
         # this backend's home for the newest rather than being handed a path per turn. Naming
         # one would move the log away from the only thing that looks at it.
         journal=("cli.log", "log/cli-*.log"),
+        # What it says in the result when its request did not reach the model -- a gateway
+        # timeout among them -- which none of the shared signs read.
+        signs=(Sign("dropped", r"network issue connecting to the server"),),
         efforts=_AGY,
         # Two places: the `skills/` of its own home, which is the global customization root it
         # loads whatever else it is doing, and `.agents/skills` under the workspace, which it
@@ -5436,6 +5439,10 @@ def _runnable(path: Path) -> bool:
     return path.is_file() and os.access(path, os.X_OK)
 
 
+#: What a model holds in brackets, where a `,` or `=` is its own rather than the line's.
+_BRACKETED = re.compile(r"\[[^\]]*\]")
+
+
 def read(spec: str) -> tuple[str, Profile, str, str, str]:
     """Reads one `-a` into the place it fills, the backend to drive, what at, and as whom.
 
@@ -5458,7 +5465,10 @@ def read(spec: str) -> tuple[str, Profile, str, str, str]:
       ValueError: If it is not that or names no backend there is. Unknown CLI names and
         missing models have separate messages so a command line can say what to fix.
     """
+    # The name's `=` comes before any `[`: one after it is a model's own, as cursor-agent's
+    # `gemini-4-carbon[context=1m]`.
     name, written, rest = spec.partition("=")
+    written = written if "[" not in name else ""
     name, spec = (name.strip(), rest) if written else ("", spec)
     if written and not name.isidentifier():
         raise ValueError(
@@ -5466,8 +5476,9 @@ def read(spec: str) -> tuple[str, Profile, str, str, str]:
             "field of the tuple of agents the flow declares, so it is a Python identifier"
         )
     # After the name and before anything else: a comma here is a list nobody split, and
-    # reading one would quietly make a model out of every agent after the first.
-    if "," in spec:
+    # reading one would quietly make a model out of every agent after the first. One inside
+    # `[...]` is a model's own, as cursor-agent's `gemini-4-carbon[context=1m,fast=false]`.
+    if "," in _BRACKETED.sub("", spec):
         raise ValueError(
             "expected one agent: a `,` separates several, each read on its own"
         )

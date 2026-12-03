@@ -191,18 +191,11 @@ def test_the_anchors_internal_commands_become_coganchor(
 
     monkeypatch.setattr(hmz.coganchor.binary, "found", lambda: Path("/opt/coganchor"))
     monkeypatch.setattr(os, "execv", execv)
-    # Set, so that what is set is taken off again after.
-    monkeypatch.setenv(hmz.coganchor.binary.BINARIES, "")
-    monkeypatch.delenv(hmz.coganchor.binary.BINARIES)
 
     with pytest.raises(_Became):
         main(["internal", *argv])
 
     assert became == [(Path("/opt/coganchor"), ["/opt/coganchor", *line])]
-    # Told where the builds for other machines are, to ship the one a target needs.
-    assert os.environ[hmz.coganchor.binary.BINARIES] == str(
-        hmz.coganchor.binary.shelf()
-    )
 
 
 @pytest.mark.parametrize("name", COGANCHOR)

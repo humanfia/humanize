@@ -33,7 +33,13 @@ from hmz.coganchor import backends
 from hmz.coganchor.homes import merged, merger
 
 from ._inputs import snapshot
-from .base import AgentBase, CommandSessionBase, SessionBase, StreamSessionBase
+from .base import (
+    DRAIN_SECONDS,
+    AgentBase,
+    CommandSessionBase,
+    SessionBase,
+    StreamSessionBase,
+)
 from .config import AgentConfig, Unserved
 from .event import Event, Failed, Saying, Usage
 
@@ -689,6 +695,9 @@ class AntigravityCLISession(StreamSessionBase):
         #: What the agent answered with, and what went wrong with it if anything did.
         self._said = ""
         self._failed: str | None = None
+        #: How much of the process's stderr its turns that landed had said: the process keeps
+        #: it across turns, and an earlier turn's is not a failed one's to be judged by.
+        self._earlier = 0
         #: The deltas it answers in, gathered into the answers they are pieces of: a step
         #: says its words a token at a time, and a paragraph is worth one row rather than
         #: one row a word.
@@ -774,6 +783,7 @@ class AntigravityCLISession(StreamSessionBase):
     def _restarted(self) -> None:
         """Records process inputs; native usage survives --conversation resumes."""
         self._launched = self._requested
+        self._earlier = 0
 
     def _write(self, text: str, ticket: str = "") -> str:
         """Encodes one prompt in Antigravity's event-tagged NDJSON format."""
@@ -797,7 +807,23 @@ class AntigravityCLISession(StreamSessionBase):
         if named := said.get("conversation_id"):
             self._announced = str(named)
         if said.get("event") == "result":
-            result = self._result(line)
+            try:
+                result = self._result(line)
+            except Failed as failed:
+                # Raised from inside the read, which is past where a turn is given what the
+                # agent said on stderr. That is where agy puts what went wrong in words a
+                # sign reads -- `AGY_ERROR: {"short_error": "... timeout ..."}` -- where the
+                # result says only that it could not reach the server. Ended first, as the
+                # turn would be: a process still up holds stderr open. This turn's lines
+                # only, and the result's own words last, where a long stderr cannot push
+                # them out of what a sign reads.
+                self._shut()
+                if self._draining is not None:
+                    self._draining.join(timeout=DRAIN_SECONDS)
+                complained = "".join(self._complaints[self._earlier :])
+                failed.stderr = "\n".join(filter(None, (complained, failed.stderr)))
+                raise
+            self._earlier = len(self._complaints)
             if self._id is None:
                 self._adopt(self._announced or self._read_session_id(line))
             yield result

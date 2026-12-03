@@ -422,7 +422,7 @@ protocol/cli/ state.
 - **Services.** `hmz daemon install` makes the daemon start at login and keeps it running with its
   listeners ([HMZ-DAEMON]).
 - **Programs hmz runs.** `hmz update` runs `uv`, `pipx` or pip as found on `PATH` or in the running
-  interpreter, and asks PyPI, or the source `HUMANIZE_RELEASES` names, for the newest release
+  interpreter, and asks PyPI, or the source the setting `releases` names, for the newest release
   ([HMZ-UPDATE]). A daemon with an `easytier:` listener can download EasyTier ([RPC]).
   `hmz web` opens a browser unless `--no-open` is given ([HMZ-WEB]).
 

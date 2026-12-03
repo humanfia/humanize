@@ -1123,7 +1123,7 @@ def needs(*, net: bool) -> str:
     if binary.found() is None:
         return (
             "a coganchor built for this machine: build crates/coganchor, or name a "
-            f"build with {binary.VARIABLE}"
+            f"build in the setting {binary.VARIABLE}"
         )
     if sys.platform == "darwin":
         return "Seatbelt, which a process already inside a sandbox cannot apply"

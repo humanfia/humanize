@@ -1,13 +1,12 @@
 //! Logging to standard error, in the shape `hmz` logs: `<time> hmz <LEVEL> <message>`.
 //!
-//! The level is `--log-level` where given, else `HUMANIZE_LOG`, else the command's default.
-//! A `HUMANIZE_LOG` that names no level is reported once and ignored.
+//! The level is `--log-level` where given, else the command's default.
 
 use std::io::Write;
 
 use tracing::Level;
 
-/// The levels `--log-level` and `HUMANIZE_LOG` accept.
+/// The levels `--log-level` accepts.
 pub const LEVELS: [&str; 4] = ["debug", "info", "warning", "error"];
 
 /// The level a spelling names, if it is one of [`LEVELS`].
@@ -21,30 +20,10 @@ pub fn level(said: &str) -> Option<Level> {
     })
 }
 
-/// Settles the level from the option, the environment and the default, and installs the
-/// logger. Says so on standard error when `HUMANIZE_LOG` names no level.
+/// Settles the level from the option and the default, and installs the logger.
 pub fn init(option: Option<&str>, default: &str) {
-    let chosen = match option {
-        Some(said) => said.to_owned(),
-        None => match std::env::var("HUMANIZE_LOG") {
-            Ok(raw) => {
-                let said = raw.trim().to_lowercase();
-                if level(&said).is_some() {
-                    said
-                } else {
-                    if !raw.trim().is_empty() {
-                        eprintln!(
-                            "hmz: ignoring HUMANIZE_LOG='{raw}', which is not one of {}",
-                            LEVELS.join(", ")
-                        );
-                    }
-                    default.to_owned()
-                }
-            }
-            Err(_) => default.to_owned(),
-        },
-    };
-    let max = level(&chosen).unwrap_or(Level::WARN);
+    let chosen = option.unwrap_or(default);
+    let max = level(chosen).unwrap_or(Level::WARN);
     let _ = tracing_subscriber::fmt()
         .with_max_level(max)
         .with_writer(std::io::stderr)

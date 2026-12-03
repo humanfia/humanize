@@ -29,21 +29,13 @@ pub const REGISTRY_DIR: &str = "~/.local/state/hmz/shadows";
 /// it is asked for (see [`settle`]).
 pub const FORMERLY: &str = "~/.cache/humanize/shadows";
 
-/// What points the registry somewhere else, for one process and everything it starts: for a
-/// machine that keeps its caches elsewhere, and for a test suite (`SHADOWS`).
-pub const SHADOWS: &str = "HUMANIZE_SHADOWS";
-
 /// The words protocol/coganchor/coganchor.md 8.6.2 has a mirror that cannot be kept refused with
 /// (`UNMIRRORED` in `hmz.coganchor.anchor`, whose caller added them in Python).
 pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 
-/// The registry directory: `$HUMANIZE_SHADOWS`, else `$XDG_STATE_HOME/hmz/shadows`, else
-/// [`REGISTRY_DIR`], `~` expanded. Only the last two take over a registry kept at [`FORMERLY`]:
-/// one the variable names is wherever it was put.
+/// The registry directory: `$XDG_STATE_HOME/hmz/shadows`, else [`REGISTRY_DIR`], `~`
+/// expanded; a registry kept at [`FORMERLY`] is moved there.
 pub(super) fn registry_dir() -> PathBuf {
-    if let Some(said) = std::env::var_os(SHADOWS).filter(|said| !said.is_empty()) {
-        return expand_user(&said);
-    }
     // A relative value is ignored, as the XDG specification has it.
     let at = match std::env::var_os("XDG_STATE_HOME").filter(|said| Path::new(said).is_absolute()) {
         Some(state) => Path::new(&state).join("hmz/shadows"),

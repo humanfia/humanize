@@ -682,7 +682,7 @@ class MiniMaxCodeAgent(AgentBase):
         may be. Landlock cannot grant one name inside a directory without granting the
         directory, so the lock is answered by a supervisor from :meth:`_locks`, which every
         fence of it lets be written: every fenced turn of it takes the same lock. So too where
-        no session is kept -- `HUMANIZE_SESSIONS=off`, or an agent no run drives -- since the
+        no session is kept -- `sessions_in_epic = false`, or an agent no run drives -- since the
         directory is made before a fenced turn is spawned whether or not a session is kept in
         it, and the lock is then all that is ever in it, the CLI taking it away again as it
         exits.

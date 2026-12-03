@@ -364,6 +364,10 @@ class Event:
       spent: The same cost, by the kind of token it went on rather than by model -- what a
         rate is read off. Only a `result` carries it, and its `total` is what `tokens` comes
         to: the two are the same spending counted two ways.
+      cut: On a `result`, why the backend cut the turn short of its own accord -- a response
+        that reached the model's maximum of output tokens -- or "" for a turn that ended as
+        it meant to. A turn so cut is cut off the way a budget cuts one off and is not taken
+        again; its `text` is what the agent had said by then.
     """
 
     kind: str
@@ -371,6 +375,7 @@ class Event:
     whose: str = ""
     tokens: Mapping[str, int] = field(default_factory=dict[str, int])
     spent: Usage = field(default_factory=Usage)
+    cut: str = ""
 
 
 @dataclass(frozen=True, slots=True)

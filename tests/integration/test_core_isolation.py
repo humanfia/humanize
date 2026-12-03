@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import hmz
+from tests.conftest import QUIET, home_of
 
 if TYPE_CHECKING:
     import pytest
@@ -24,7 +25,8 @@ def test_a_tests_home_and_temporary_directory_are_undone_to_the_suites(
 ) -> None:
     homes = (hmz.config, hmz.data, hmz.state, hmz.cache)
     assert [one() for one in homes] == [
-        tmp_path / "xdg" / kind / "hmz" for kind in ("config", "data", "state", "cache")
+        home_of(tmp_path) / kind / "hmz"
+        for kind in ("config", "data", "state", "cache")
     ]
     mine = hmz.machine()
 
@@ -38,9 +40,8 @@ def test_a_tests_home_and_temporary_directory_are_undone_to_the_suites(
     assert (between.name, between.parent) == ("between", suite.parent.parent.parent)
     assert tempfile.gettempdir() == str(between)
     assert hmz.machine() == between / mine.name
-    assert {
-        os.environ[f"HUMANIZE_{one}"] for one in ("SENTRY", "PRICES", "RELEASES")
-    } == {"off"}
+    kept = (suite.parent.parent / "config" / "hmz" / "settings.toml").read_text()
+    assert kept == QUIET
 
 
 def test_a_tests_home_directory_and_path_are_undone_to_the_suites(
@@ -76,7 +77,7 @@ def test_what_names_a_test_directory_in_their_home_is_found(
     (theirs / "flowverses").mkdir(parents=True)
     history = theirs / "history.jsonl"
     history.write_text('{"workspace": "/their/own/project"}\n')
-    (theirs / "settings.toml").write_text("listen = []\n")
+    (theirs / "settings.toml").write_text(QUIET + "listen = []\n")
     monkeypatch.setattr(conftest, "_THEIR_HOMES", (theirs,))
     marks = frozenset({str(tmp_path / "mine")})
     before = conftest.kept_there()

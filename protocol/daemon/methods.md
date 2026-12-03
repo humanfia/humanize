@@ -347,8 +347,8 @@ alone, and attach to the host of `slot` there.
 an `ai:` host key MUST be as Section 18.5.2 states.
 
 **5.1.5** A host MUST name a client by the `name` of `session.hello` where it is not `""`, else
-`<user>@<kind>`, `<user>` being `HUMANIZE_NAME` where set on the client's side, else the login name,
-else `somebody`; a name already attached MUST become `<name>#2`, `<name>#3` and on. The client's
+`<user>@<kind>`, `<user>` being the setting `name` (Section 5.21 of [DAEMON-SETTINGS]) where it is
+not empty, else the login name, else `somebody`; a name already attached MUST become `<name>#2`, `<name>#3` and on. The client's
 kind MUST be the `kind` of `session.hello`.
 
 **5.1.6** `epic.attach` MUST be refused 409 with `the frontend went while it was saying hello`

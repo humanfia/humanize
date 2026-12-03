@@ -302,7 +302,7 @@ def _files() -> list[tuple[str, list[str], str, list[str]]]:
             ['data.join("easytier").join(VERSION)'],
         ),
         (
-            "4.3.6",
+            "4.3.7",
             ["`easytier.json`"],
             "src/pipes/mod.rs",
             ['context.data.join("easytier.json")'],

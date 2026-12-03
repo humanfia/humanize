@@ -6,19 +6,17 @@ and nothing of the anchor runs as Python: a target needs no interpreter at all.
 
 The wheel carries a build for every platform a target can be, under `bin/<os>-<arch>/coganchor`
 beside this module, and :func:`found` is what reaches it: that build, else one in this
-checkout's `crates/coganchor/target`. `HUMANIZE_COGANCHOR` naming a build overrides both, for
-running one built elsewhere.
+checkout's `crates/coganchor/target`. The setting `coganchor` naming a build overrides both,
+for running one built elsewhere.
 """
 
 from __future__ import annotations
 
 import hashlib
-import os
 import platform
 from pathlib import Path
 
 __all__ = [
-    "BINARIES",
     "VARIABLE",
     "chosen",
     "digest",
@@ -31,12 +29,8 @@ __all__ = [
     "translated",
 ]
 
-#: The variable naming a built `coganchor` to run instead of the one this install carries.
-VARIABLE = "HUMANIZE_COGANCHOR"
-
-#: The variable telling a `coganchor` where the builds for other platforms are, so that one
-#: running here can ship the right one to a target: `<it>/<os>-<arch>/coganchor`.
-BINARIES = "COGANCHOR_BINARIES"
+#: The setting naming a built `coganchor` to run instead of the one this install carries.
+VARIABLE = "coganchor"
 
 #: The Rust target each `<os>-<arch>` is built for: static against musl, on Linux.
 _TRIPLES = {
@@ -95,7 +89,7 @@ def packaged(system: str, machine: str) -> Path | None:
 def found() -> Path | None:
     """The `coganchor` this machine runs.
 
-    The one `HUMANIZE_COGANCHOR` names, else the wheel's build for this machine, else a build
+    The one the setting `coganchor` names, else the wheel's build for this machine, else a build
     in this checkout's `crates/coganchor/target`.
 
     Returns:
@@ -124,10 +118,6 @@ def shelf() -> Path:
 def here() -> Path:
     """The `coganchor` this machine runs, for a line started here.
 
-    Every process started by such a line inherits :data:`BINARIES`, set where nobody set it
-    first: a harness started here ships the anchor on to its target itself, and may only find
-    the build for that target's platform on this shelf.
-
     Returns:
       Its path, as :func:`found` says it.
 
@@ -139,9 +129,8 @@ def here() -> Path:
         raise FileNotFoundError(
             f"no coganchor is built for this machine "
             f"({named(platform.system(), platform.machine()) or platform.machine()}); "
-            f"build crates/coganchor or set {VARIABLE}"
+            f"build crates/coganchor or name one in the setting {VARIABLE}"
         )
-    os.environ.setdefault(BINARIES, str(shelf()))
     return path
 
 
@@ -149,7 +138,7 @@ def shipped(system: str, machine: str) -> Path | None:
     """The build to put on a machine, as its `uname -sm` names it.
 
     The wheel's build for it, wherever the wheel carries one: what is copied to another machine
-    is what the install carries, whatever `HUMANIZE_COGANCHOR` names to run here. Where it
+    is what the install carries, whatever the setting `coganchor` names to run here. Where it
     carries none -- a checkout -- this machine's own where the target is the same OS and
     architecture, which is the one :func:`found` reaches, and otherwise one cross-built in this
     checkout's `crates/coganchor/target` for that machine's Rust target, as `cargo zigbuild
@@ -206,12 +195,14 @@ _DIGESTS: dict[tuple[str, int, int], str] = {}
 
 
 def chosen() -> Path | None:
-    """The `coganchor` `HUMANIZE_COGANCHOR` names, where it names a file.
+    """The `coganchor` the setting `coganchor` names, where it names a file.
 
     Returns:
-      Its path, or None where the variable is unset, empty or names nothing.
+      Its path, or None where the setting is unset, empty or names nothing.
     """
-    said = os.environ.get(VARIABLE, "").strip()
+    from hmz.coganchor import settings
+
+    said = settings.text(VARIABLE)
     if not said:
         return None
     path = Path(said).expanduser()

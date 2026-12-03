@@ -39,13 +39,12 @@ SKIPPED = (
 #: A variable's name, whole: not part of a longer word, and not ending in `_`, which a
 #: JavaScript global or a marker written between two `__` is (`__HMZ_ENV__`).
 VARIABLE = re.compile(
-    r"(?<![A-Za-z0-9_])(?:HUMANIZE|HMZ)_[A-Z0-9_]*[A-Z0-9](?![A-Za-z0-9_])"
+    r"(?<![A-Za-z0-9_])(?:HUMANIZE|HMZ|COGANCHOR)_[A-Z0-9_]*[A-Z0-9](?![A-Za-z0-9_])"
 )
 
 #: The names only a test module inside a source file spells, and why none is a variable hmz reads.
 TESTS_ONLY = {
     "HUMANIZE_X": "a variable a `coganchor` test hands a session, to see it passed through",
-    "HUMANIZE_QUIT_TEST": "marks the desktop application's test process that a test runs apart",
 }
 
 #: The sources whose URL literals are held to their documents: hmz's and `coganchor`'s. The

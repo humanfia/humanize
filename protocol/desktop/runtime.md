@@ -19,7 +19,6 @@ lists. It is normative. It is cited by the tag [DESKTOP-RUNTIME].
   - [3.1. Scope](#31-scope)
   - [3.2. Reading](#32-reading)
   - [3.3. The variables](#33-the-variables)
-  - [3.4. Variables of the app's own tests](#34-variables-of-the-apps-own-tests)
 - [4. Environments the App Gives the Programs It Starts](#4-environments-the-app-gives-the-programs-it-starts)
 - [5. Files](#5-files)
 - [6. Listeners](#6-listeners)
@@ -112,9 +111,8 @@ last column names states:
 | `HOME` | the login environment | a path | the user's home of the password database on macOS; `/` | the user's home; in WSL, the user's home there | 3.3.3 |
 | `PATH` | the login environment | a list of directories | the directories of Section 3.5.3 of [DESKTOP] alone | where `hmz`, `uv` and `ssh` are found | 3.3.4 |
 | `UV_TOOL_BIN_DIR` | the login environment | a directory | not added | one of the directories added to `PATH` | 3.3.4 |
-| `HUMANIZE_HMZ` | the app's own environment on Windows; the login environment | a path, of WSL on Windows | the `hmz` the app finds or installs | the `hmz` the app runs | 3.3.5 |
-| `COMPUTERNAME` | the app's own environment, on Windows | text | the empty string | this computer's host name | 3.3.6 |
-| `ProgramData` | the app's own environment, on Windows | a path | no picture | where the picture a notification shows is kept | 3.3.7 |
+| `COMPUTERNAME` | the app's own environment, on Windows | text | the empty string | this computer's host name | 3.3.5 |
+| `ProgramData` | the app's own environment, on Windows | a path | no picture | where the picture a notification shows is kept | 3.3.6 |
 
 **3.3.2** The login shell MUST be the program of Section 2.4. Local on macOS MUST be reached with
 `$SHELL` of the login environment, `/bin/sh` where it is unset (Section 8.4).
@@ -128,22 +126,12 @@ and for `uv` as Section 3.4.6 of [DESKTOP] states, only its absolute directories
 app MUST append to it each directory of Section 3.5.3 of [DESKTOP], `$UV_TOOL_BIN_DIR` among them
 where that is set, that it lacks.
 
-**3.3.5** `HUMANIZE_HMZ` MUST name the `hmz` the app runs, as Section 3.4.12 of [DESKTOP] states;
-on Windows the app MUST carry its own value into the login environment it gives WSL (Section 4.2).
-
-**3.3.6** On Windows, `COMPUTERNAME` MUST be this computer's host name in the common name of the
+**3.3.5** On Windows, `COMPUTERNAME` MUST be this computer's host name in the common name of the
 app's device certificate (Section 4.3 of [RPC]); on macOS that name MUST be the host name the
 system gives.
 
-**3.3.7** On Windows, `ProgramData` MUST name the directory under which the app keeps the picture
+**3.3.6** On Windows, `ProgramData` MUST name the directory under which the app keeps the picture
 its notifications show (Section 5.1.1); where it is unset, a notification MUST show no picture.
-
-### 3.4. Variables of the app's own tests
-
-**3.4.1** `HUMANIZE_QUIT_TEST` is read only by the test programs built from the app's source, so
-that a test of quitting (Section 3.10 of [DESKTOP]) runs in a process of its own, which the test
-program starts with `HUMANIZE_QUIT_TEST=1`. The app as released MUST NOT read it, and it MUST NOT
-change what the app does.
 
 ## 4. Environments the App Gives the Programs It Starts
 
@@ -154,15 +142,12 @@ table states:
 | --- | --- | --- |
 | Local's process on macOS (Section 8.4) | the login environment alone, every other variable removed | 8.4.1 |
 | every program the app runs in WSL with an environment: `hmz`, `uv`, `/bin/sh` asking WSL something | the login environment alone, given whole through `/usr/bin/env -i` | 8.5.2 |
-| Local's process on Windows (`stdio:wsl` without a distribution) | WSL's own, with `HUMANIZE_HMZ` set to the app's hmz, a path of WSL | 8.5.3 |
+| Local's process on Windows (`stdio:wsl` without a distribution) | WSL's own | 8.5.3 |
 | `wsl.exe` run to learn whether WSL is there | the app's own, with `WSL_UTF8=1` | 8.5.4 |
 | `easytier-core` | the app's own, every variable whose name begins with `ET_` removed, and `ET_NETWORK_SECRET` set to the derived secret | 8.7.2 |
 | the script that installs hmz on the host of a `stdio:ssh` route | that host's, with `UV_NO_MODIFY_PATH=1` and `$HOME/.local/bin` and `$HOME/.cargo/bin` put in front of `PATH` | 8.6.4 |
 
-**4.2** On Windows, the login environment MUST carry `HUMANIZE_HMZ` of the app's own environment
-where it is set, so that every `hmz` the app runs in WSL is the one it names.
-
-**4.3** The login environment MUST NOT keep `PWD`, `OLDPWD`, `SHLVL` or `_` of the login shell.
+**4.2** The login environment MUST NOT keep `PWD`, `OLDPWD`, `SHLVL` or `_` of the login shell.
 
 ## 5. Files
 
@@ -175,22 +160,24 @@ the clause the last column names states:
 | `.window-state.json` in the data directory | the app | the user's umask | the window moved or resized | by the user | Section 4.3.2 of [DESKTOP] |
 | `identity/key.pem`, `identity/cert.pem` in the data directory | the first pipe on an untrusted route | `0700` directory, `0600` files; the user alone on Windows | once | by the user | Section 4.3.3 of [DESKTOP] |
 | `easytier/<version>/` in the data directory | the first `easytier` route | executable by the user | once, after its check | by the user | Section 4.3.4 of [DESKTOP]; 7.4 |
-| `easytier.json` in the data directory | the page setting an EasyTier entry | `0600`; the user alone on Windows | each entry set or removed, by atomic replacement | by the user | Section 4.3.6 of [DESKTOP] |
+| `easytier.json` in the data directory | the page setting an EasyTier entry | `0600`; the user alone on Windows | each entry set or removed, by atomic replacement | by the user | Section 4.3.7 of [DESKTOP] |
+| `config.json` in the data directory | the user | the user's | never by the app | by the user | Section 4.3.6 of [DESKTOP] |
+| each former directory (Section 4.8.1 of [DESKTOP]), `ai.humanfia.humanize` of release 0.3 | the app of release 0.3 | as it was | never by the app | renamed to `ai.humanfia.hmz` before any other file is touched | Section 4.8 of [DESKTOP] |
 | `Humanize Desktop.log` in the log directory | the app | the user's umask | appended | over 40,000 bytes, replaced by an empty file | Section 4.4 of [DESKTOP] |
-| `/tmp/ai_humanfia_humanize_si.sock`, macOS | the app | a socket | while the app runs | as the app quits | Section 4.5.1 of [DESKTOP]; 6 |
+| `/tmp/ai_humanfia_hmz_si.sock`, macOS | the app | a socket | while the app runs | as the app quits | Section 4.5.1 of [DESKTOP]; 6 |
 | a file the page downloads, in the Downloads folder | the app | the user's umask | the download | never by the app | Section 4.5.2 of [DESKTOP] |
 | `tauri_current_app*`, `tauri_updated_app*`, macOS | the app | the user's umask | an update installed | as the installation ends | Section 4.5.3 of [DESKTOP] |
 | the web view's data stores | the web view | the system's | as the page stores | by the user | Section 4.5.5 and Section 4.5.9 of [DESKTOP] |
 | `%LOCALAPPDATA%\Humanize Desktop\`, Windows | the installer | the user alone | an install | an uninstall | Section 4.5.7 of [DESKTOP] |
 | an update's installer under the temporary directory of Windows | the app | the user alone | an update installed | not specified by this protocol | Section 4.5.8 of [DESKTOP] |
-| `%ProgramData%\ai.humanfia.humanize\logo.png`, Windows | the app | the system's | a notification, where it is missing or differs | never by the app | 5.1.1 |
+| `%ProgramData%\ai.humanfia.hmz\logo.png`, Windows | the app | the system's | a notification, where it is missing or differs | never by the app | 5.1.1 |
 | `~/.local/bin/uv` in WSL | the app | `0755` | an install where WSL has no `uv` | never by the app | Section 4.6.6 of [DESKTOP] |
 | `uv-receipt.toml` of the installed `hmz` in WSL | read only | — | — | — | Section 4.6.1 of [DESKTOP] |
 | `daemon.json` in `$XDG_RUNTIME_DIR/hmz`, or in `hmz-<uid>` or `humanize-<uid>` under `${TMPDIR:-/tmp}`, in WSL | read only | — | — | — | Section 4.7.1 of [DESKTOP] |
 | `daemon.json` in `$XDG_RUNTIME_DIR/hmz`, and in `hmz-<uid>` and `humanize-<uid>` under each temporary directory, of the host of a `stdio:ssh` route | read only | — | — | — | 8.6.3 |
 | a `.hmzepic` file opened with the app | read only | — | — | — | Section 4.7 of [DESKTOP] |
 
-**5.1.1** On Windows, `logo.png` in `ai.humanfia.humanize` under the directory `ProgramData`
+**5.1.1** On Windows, `logo.png` in `ai.humanfia.hmz` under the directory `ProgramData`
 names MUST be the Humanize mark, 256 by 256 pixels in PNG, which every user of the computer can
 read; the app MUST write it where it is missing or holds other bytes, and a toast MUST show it
 (Section 3.9.1 of [DESKTOP]). It is kept there, not in the data directory, because Windows shows
@@ -206,7 +193,7 @@ those of Section 5.1.
 ## 6. Listeners
 
 **6.1** On macOS, the app MUST hold, while it runs, the Unix-domain stream socket
-`/tmp/ai_humanfia_humanize_si.sock`, admitting by file mode the processes of the user, through
+`/tmp/ai_humanfia_hmz_si.sock`, admitting by file mode the processes of the user, through
 which a second copy of the app hands over to the first (Section 3.7.13 and Section 4.5.1 of
 [DESKTOP]); on Windows it MUST use objects of the Windows session and no socket (Section 4.5.6 of
 [DESKTOP]).
@@ -228,8 +215,8 @@ conditions of the clause the last column names; the web view's own connections f
 | # | Destination | Port | Protocol | Trigger | Data sent | Turned off by | Clause |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | D1 | `https://api.github.com/repos/humanfia/humanize/releases?per_page=30`, the `latest.json` of the newest release Section 3.11.2 of [DESKTOP] lets it take and the update that file names | 443 | HTTPS GET | 5 seconds after start, every 6 hours, `Check for Updates…` | the request alone | a development build | 7.2 |
-| D2 | `https://github.com/astral-sh/uv/releases/download/0.12.24/uv-{arch}-unknown-linux-gnu.tar.gz` | 443 | HTTPS GET | installing hmz in a WSL with no `uv`, on Windows | the request alone | `HUMANIZE_HMZ`; a development build | 7.3 |
-| D3 | the index PyPI serves to `uv`, and the Python `uv` fetches, from WSL | 443 | HTTPS | installing hmz in WSL, on Windows | what `uv` sends | `HUMANIZE_HMZ`; a development build | 7.3 |
+| D2 | `https://github.com/astral-sh/uv/releases/download/0.12.24/uv-{arch}-unknown-linux-gnu.tar.gz` | 443 | HTTPS GET | installing hmz in a WSL with no `uv`, on Windows | the request alone | an `hmz` `config.json` names; a development build | 7.3 |
+| D3 | the index PyPI serves to `uv`, and the Python `uv` fetches, from WSL | 443 | HTTPS | installing hmz in WSL, on Windows | what `uv` sends | an `hmz` `config.json` names; a development build | 7.3 |
 | D4 | `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier` route where the binary is not kept | the request alone | not opening an `easytier` route | 7.4 |
 | D5 | each node of the EasyTier entry of an `easytier` route, and the other end of its network | the node's; any | EasyTier's | an `easytier` route opened | EasyTier's protocol, the derived network name, pinned mutual TLS inside | closing the pipe | 7.4 |
 | D6 | `tcp://{host}:{port}` of a route | the route's | TCP | a `tcp` route opened | pinned mutual TLS | closing the pipe | 7.5 |
@@ -351,10 +338,11 @@ fallback of Section 2.3 where the shell does not answer within 5 seconds.
 
 ### 8.4. Local
 
-**8.4.1** On macOS, the app MUST reach Local by running `$SHELL -lc 'exec /bin/sh -c <q>'`, `$SHELL`
-of the login environment, `/bin/sh` where it is unset, from `HOME`, with the login environment
-alone, `<q>` adding `$HOME/.local/bin` behind `PATH` where `PATH` lacks it and running `exec
-"${HUMANIZE_HMZ:-hmz}" daemon connect --stdio`; the carrier MUST be its standard input and output
+**8.4.1** On macOS, the app MUST reach Local by running `$SHELL -lc 'exec /bin/sh -c <q> sh
+[<hmz>]'`, `$SHELL` of the login environment, `/bin/sh` where it is unset, from `HOME`, with the
+login environment alone, `<hmz>` the `hmz` `config.json` names (Section 4.3.6 of [DESKTOP]),
+quoted, where it names one, and `<q>` adding `$HOME/.local/bin` behind `PATH` where `PATH` lacks it
+and running `exec "${1:-hmz}" daemon connect --stdio`; the carrier MUST be its standard input and output
 as Section 3.4.11 of [RPC] states, and what it writes on standard error MUST go to the app's log.
 
 **8.4.2** The app MUST NOT run Local's process where it finds no `hmz` (Section 3.5.5 of
@@ -371,10 +359,9 @@ route.
 environment alone.
 
 **8.5.3** For `stdio:wsl[:<distro>]`, the app MUST run, through `wsl.exe` as Section 8.5.1 states,
-`/usr/bin/env [HUMANIZE_HMZ=<hmz>] /bin/sh -c <s>`, `<hmz>` the app's hmz for the default
-distribution alone, `<s>` printing its process id on standard error and then running, through WSL's
-login shell, `"${HUMANIZE_HMZ:-hmz}" daemon connect --stdio` with `$HOME/.local/bin` put in front of
-`PATH`.
+`/bin/sh -c <s> sh [<hmz>]`, `<hmz>` the app's hmz for the default distribution alone, `<s>`
+printing its process id on standard error and then running, through WSL's login shell, `"${1:-hmz}"
+daemon connect --stdio`, `$1` being `<hmz>`, with `$HOME/.local/bin` put in front of `PATH`.
 
 **8.5.4** The app MUST learn whether WSL is there by running `true` through `wsl.exe`, with
 `WSL_UTF8=1`, given up after 60 seconds; a failure MUST be read as Section 3.6.5 of [DESKTOP]
@@ -465,16 +452,16 @@ it as `hmz --version` in WSL, and the extras it was installed with by reading th
 `/bin/sh` that runs `uv` as a job of its own and, on a hangup, interrupts it and kills it where it
 has not stopped within 3 seconds, so that killing `wsl.exe` stops it as an interrupt would.
 
-**8.8.4** The app MUST start no installer on macOS, for a development build, or where
-`HUMANIZE_HMZ` is set (Section 4.6.2 of [DESKTOP]).
+**8.8.4** The app MUST start no installer on macOS, for a development build, or where `config.json`
+names an `hmz` (Section 4.6.2 of [DESKTOP]).
 
 ## 9. Security Considerations
 
 This section states no requirement of its own.
 
-- **Programs named by the environment.** Whoever sets `HUMANIZE_HMZ`, `SHELL`, `PATH` or
-  `UV_TOOL_BIN_DIR` in the app's environment or the login shell's profile chooses the `hmz` and
-  `uv` the app runs (Section 3.3).
+- **Programs named by the environment.** Whoever sets `SHELL`, `PATH` or `UV_TOOL_BIN_DIR` in the
+  app's environment or the login shell's profile, or writes `config.json` in the data directory,
+  chooses the `hmz` and `uv` the app runs (Section 3.3 and Section 4.3.6 of [DESKTOP]).
 - **Downloads.** `uv` and EasyTier are checked against SHA-256 digests the app pins (Section 7.3 and
   Section 7.4); the `uv` installer run on an ssh host and what `uv` fetches are fetched over HTTPS
   at a pinned version and not checked further (Section 7.3.2 and Section 8.6.4). An update of the
@@ -484,7 +471,7 @@ This section states no requirement of its own.
 - **Listeners.** The single-instance socket is the app's only listener; the `easytier-core` of an
   `easytier` route opens a TCP and a UDP port on every interface and lets no connection through
   from the network (Section 6 and Section 8.7).
-- **Fixed paths.** `/tmp/ai_humanfia_humanize_si.sock` on macOS, and `daemon.json` under WSL's
+- **Fixed paths.** `/tmp/ai_humanfia_hmz_si.sock` on macOS, and `daemon.json` under WSL's
   runtime or temporary directory on Windows, are fixed, predictable paths the app relies on (Section 5.1).
 
 ## 10. References

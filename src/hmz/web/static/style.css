@@ -350,12 +350,46 @@ code {
   height: 100dvh;
 }
 
+/* Folded, the sidebar keeps its column at no width, so that it slides shut and open again rather
+   than going at once. */
 .app.side-folded {
-  grid-template-columns: minmax(min(360px, 100%), 1fr) minmax(0, auto);
+  grid-template-columns: 0px minmax(min(360px, 100%), 1fr) minmax(0, auto);
 }
 
-.app.side-folded .sidebar {
-  display: none;
+/* Beside the view the sidebar and the panels slide: its column, and their width. They do from the
+   page's first frame on (`eased`), not into it, and not where motion is reduced. What a folded
+   sidebar or a shut panel holds keeps the width it is read at, cut off by its edge, and is out of
+   sight, of the keys and of what reads the page aloud once it has slid shut. */
+@media (min-width: 861px) {
+  .app.eased {
+    transition: grid-template-columns var(--dur-slow) var(--ease);
+  }
+
+  /* Dragged by its splitter, the sidebar follows the pointer with nothing easing it. */
+  .app.eased:has(.side-split.dragging) {
+    transition: none;
+  }
+
+  .sidebar {
+    overflow: hidden;
+    overflow: clip;
+  }
+
+  .sidebar > :not(.side-split) {
+    min-width: calc(var(--side-wide) - var(--border-w));
+  }
+
+  .app.side-folded .sidebar {
+    visibility: hidden;
+  }
+
+  .app.eased.side-folded .sidebar {
+    transition: visibility 0s linear var(--dur-slow);
+  }
+
+  .app.side-folded .side-split {
+    display: none;
+  }
 }
 
 .main {
@@ -725,7 +759,7 @@ code {
   font: 600 var(--text-xs) / 16px var(--sans);
 }
 
-/* Its words on one line: its name and host, then how it stands. */
+/* Its words on one line: its name, then how it stands. */
 .side-account-text {
   flex: 1 1 auto;
   min-width: 0;
@@ -742,7 +776,7 @@ code {
   font: 500 var(--text) / 20px var(--sans);
 }
 
-/* On the baseline its name and host stand on, its mark sitting on that line. */
+/* On the baseline its name stands on, its mark sitting on that line. */
 .side-state {
   flex: none;
   display: flex;
@@ -4210,6 +4244,32 @@ details.said-more > div {
   flex-direction: column;
 }
 
+/* Shut beside the view, it slides to no width: what it holds keeps the width a panel narrows to
+   at the least, cut off by its edge. */
+@media (min-width: 861px) {
+  .eased .inspector {
+    transition: width var(--dur-slow) var(--ease);
+  }
+
+  .inspector[hidden]:not(.unsettled) {
+    display: flex !important;
+    width: 0;
+    border-left-width: 0;
+    visibility: hidden;
+  }
+
+  .eased .inspector[hidden] {
+    transition:
+      width var(--dur-slow) var(--ease),
+      border-left-width 0s linear var(--dur-slow),
+      visibility 0s linear var(--dur-slow);
+  }
+
+  .inspector > .panel-body {
+    min-width: 280px;
+  }
+}
+
 /* At the middle of the head's row, over whatever that row holds. */
 .panel-close {
   position: absolute;
@@ -5630,19 +5690,36 @@ body:has(> .overlay > .dialog-settings) {
     left: 0;
     width: min(86vw, 300px);
     transform: translateX(-100%);
-    transition: transform var(--dur-slow) var(--ease);
+    visibility: hidden;
+    transition:
+      transform var(--dur-slow) var(--ease),
+      visibility 0s linear var(--dur-slow);
   }
 
   .app.side-open .sidebar {
     transform: none;
+    visibility: visible;
+    transition: transform var(--dur-slow) var(--ease);
   }
 
+  /* The scrim fades in as the drawer slides over it, and out as it slides away. */
   .scrim {
     display: block;
     position: fixed;
     inset: 0;
     z-index: var(--z-scrim);
     background: var(--scrim);
+    transition: opacity var(--dur-slow) var(--ease);
+  }
+
+  .scrim[hidden] {
+    display: block !important;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity var(--dur-slow) var(--ease),
+      visibility 0s linear var(--dur-slow);
   }
 
   .bar .bar-side {
@@ -5673,6 +5750,27 @@ body:has(> .overlay > .dialog-settings) {
     max-height: none;
     border-top: 0;
     border-radius: 0;
+  }
+
+  /* Shut, the sheet slides down out of the window and Ai-chan's drawer out at its right. */
+  .eased .inspector {
+    transition: transform var(--dur-slow) var(--ease);
+  }
+
+  .inspector[hidden]:not(.unsettled) {
+    display: flex !important;
+    visibility: hidden;
+    transform: translateY(100%);
+  }
+
+  .inspector.aichan[hidden] {
+    transform: translateX(100%);
+  }
+
+  .eased .inspector[hidden] {
+    transition:
+      transform var(--dur-slow) var(--ease),
+      visibility 0s linear var(--dur-slow);
   }
 
   /* A dialog fills the window and has no frame of its own. One that only asks stays a card in
@@ -6122,14 +6220,12 @@ input[aria-invalid='true'] {
 
 /* daemon bar */
 
-/* The daemon the page is of: its name, never cut while there is room for it, and its host,
-   which gives way first. They take what the row leaves, so how it stands ends the row. */
+/* The daemon the page is of, by its name alone, cut short only where the row has no room for
+   it. It takes what the row leaves, so how it stands ends the row. */
 .side-daemon {
   flex: 1 1 auto;
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  column-gap: var(--space-6);
   min-width: 0;
   height: 20px;
   overflow: hidden;
@@ -6138,18 +6234,6 @@ input[aria-invalid='true'] {
 .side-daemon b {
   flex: none;
   max-width: 100%;
-}
-
-/* The host fills what the name leaves and is cut short there; left with less than a few
-   letters' room it goes to a line of its own, which is not drawn. */
-.side-host {
-  flex: 1 1 4ch;
-  min-width: 4ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--text-xs) / 16px var(--mono);
-  color: var(--ink-3);
 }
 
 .dot.daemon-connecting,
@@ -6739,6 +6823,81 @@ pre.ask-plain {
   padding-left: var(--space-12);
   border-left: var(--border-strong);
   color: var(--ink-2);
+}
+
+/* What a person and an agent say, read as its Markdown (.ask-markdown sets code, quotes and
+   links): set as prose in the line's own type, its blocks a short gap apart, and what is wider
+   than the line -- a code block, a table -- scrolled across rather than wrapped or spilled. */
+.said .said-md {
+  white-space: normal;
+  line-height: inherit;
+}
+
+.said-md :is(p, ul, ol, blockquote, pre, table, hr) {
+  margin: 0 0 var(--space-8);
+}
+
+.said-md :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--space-16) 0 var(--space-8);
+  font-weight: 600;
+  line-height: inherit;
+}
+
+.said-md h1 {
+  font-size: var(--text-lg);
+}
+
+.said-md :is(ul, ol) {
+  padding-left: var(--space-24);
+}
+
+.said-md li + li {
+  margin-top: var(--space-2);
+}
+
+.said-md li > :is(p, ul, ol) {
+  margin: 0;
+}
+
+.said-md li:has(> input[type='checkbox']) {
+  list-style: none;
+}
+
+.said-md pre {
+  white-space: pre;
+}
+
+.said-md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--text);
+}
+
+.said-md :is(th, td) {
+  padding: var(--space-4) var(--space-8);
+  border: var(--border);
+  text-align: left;
+}
+
+.said-md th {
+  font-weight: 600;
+  background: var(--quiet);
+}
+
+.said-md hr {
+  border: 0;
+  border-top: var(--border);
+}
+
+.said-md img {
+  max-width: 100%;
+}
+
+/* What a person typed keeps its lines as they were broken. */
+.said.you .said-md :is(p, li) {
+  white-space: pre-wrap;
 }
 
 .ask-code {
@@ -7382,7 +7541,7 @@ pre.ask-plain {
   }
 
   .app.aichan-open.side-folded {
-    grid-template-columns: minmax(min(360px, 100% - 280px), 1fr) minmax(0, auto);
+    grid-template-columns: 0px minmax(min(360px, 100% - 280px), 1fr) minmax(0, auto);
   }
 }
 

@@ -37,7 +37,7 @@ const STATES = {
   }),
   missing: () => ({
     title: 'Not found',
-    lead: 'This build installs no Humanize CLI. Install hmz in WSL, or name one in HUMANIZE_HMZ, then retry.',
+    lead: 'This build installs no Humanize CLI. Install hmz in WSL, or name one as hmz in the config.json of the app, then retry.',
     buttons: ['retry', 'docs'],
   }),
 }

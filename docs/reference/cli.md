@@ -59,7 +59,7 @@ python -m hmz ...
 
 <!-- command list: end -->
 
-`hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). Outside `hmz internal`, no option has an environment-variable equivalent; `HUMANIZE_RELEASES` alone changes where `hmz update` looks.
+`hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](/reference/settings) changes where `hmz update` looks.
 
 `hmz`, `exec`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `relay`, `update`, `help` and `skills` do not, and neither does a command given `--daemon <name>` for another machine's daemon.
 
@@ -150,7 +150,7 @@ Pass `-f`, a budget, and a single `TASK` argument. Put options in any order, bef
 | `ROLE` | A role the flow declares. Specify each role once. |
 | `CLI` | A harness, such as `claude` or `codex`. |
 | `@ACCOUNT` | A saved account. Defaults to the machine's own login. |
-| `MODEL` | Passed to the harness unchecked. May contain `/` and `:`. |
+| `MODEL` | Passed to the harness unchecked. May contain `/` and `:`, and `,` inside `[...]`, as in `cursor-agent/gemini-4-carbon[context=1m,reasoning_effort=high]`. |
 | `:EFFORT` | The text after the last `:`, if it is an effort word. Empty or `auto` uses the harness default. |
 | `NOUS` | A value with no `/` names a virtual nous from settings. |
 
@@ -172,7 +172,7 @@ See [Environments and runtimes](/reference/environments).
 
 ### Params and the budget
 
-`-p KEY=VALUE` parses as the param's declared type, or as JSON. Items split only at commas followed by another `KEY=`, so `-p tags=a,b,c` is one item. Specify each key once.
+`-p KEY=VALUE` parses as the param's declared type, or as JSON. Items split only at commas outside `[...]` followed by another `KEY=`, so `-p tags=a,b,c` is one item. Specify each key once.
 
 Keys starting with `budget.` set the budget. At least one of the first three is required.
 
@@ -299,7 +299,7 @@ hmz update
 | Updated | `Updated hmz to <new>` | `0` |
 | Run from source, installed from a URL, installer missing or failed, PyPI not reached | A line starting `hmz update: ` on stderr. | `1` |
 
-The newest release is asked of PyPI, or of the URL or file `HUMANIZE_RELEASES` names. If that variable is `off`, `0`, `no`, `none` or empty, the command exits 1 with `hmz update: PyPI could not be asked for the newest release`.
+The newest release is asked of PyPI, or of the URL or file the setting [`releases`](/reference/settings) names. If that setting is `false` or empty, the command exits 1 with `hmz update: PyPI could not be asked for the newest release`.
 
 Running daemons continue on the old release until restarted. See [Install and update](/user/install).
 
@@ -5692,7 +5692,7 @@ hmz internal cli --at SOCKET --name NAME [-- WORDS...]
 
 Run `hmz internal COMMAND --help` for full options.
 
-`anchor`, `cred` and `fence` become the bundled `coganchor` binary, which takes the same options, reads the same variables and exits with the same statuses:
+`anchor`, `cred` and `fence` become the bundled `coganchor` binary, which takes the same options and exits with the same statuses. No option takes its default from an environment variable. Every one of them also takes `--no-ssh-reuse`, before or after the mode, which runs every `ssh` on a connection of its own; Humanize passes it when the setting `ssh_reuse` is `false`:
 
 | `hmz internal ...` | Runs |
 | --- | --- |
@@ -5743,7 +5743,7 @@ Run `hmz internal COMMAND --help` for full options.
 | --- | --- | --- | --- |
 | `--export` | `serve` | `VIRTUAL[:REAL]` | A directory to serve. Repeatable. At least one required. |
 | `--stdio` | `serve` | | Serves one session over standard input and output. |
-| `--listen` | `serve` | `[HOST:]PORT` | Serves sessions on this address. Host defaults to `127.0.0.1`. A host that is not loopback needs `--token`, `--token-file` or `HUMANIZE_TOKEN`; without one it is refused with `cannot listen on a non-loopback address without --token`. |
+| `--listen` | `serve` | `[HOST:]PORT` | Serves sessions on this address. Host defaults to `127.0.0.1`. A host that is not loopback needs `--token` or `--token-file`; without one it is refused with `cannot listen on a non-loopback address without --token`. |
 | `--peer` | `serve` | `TICKET@HOST:PORT` | Serves one session met through a broker. |
 | `--token` | `serve` | `TOKEN` | The secret a client must prove. Not with `--peer`, whose ticket is the secret. |
 | `--token-file` | `serve` | `FILE` | A file holding that secret. |

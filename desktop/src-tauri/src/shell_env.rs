@@ -5,7 +5,6 @@
 //! shell gives this account there.
 
 use std::collections::HashMap;
-use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 #[cfg(unix)]
@@ -49,11 +48,6 @@ pub fn login() -> Env {
             .map(OsString::as_os_str),
     );
     env.insert("PATH".into(), path);
-    // WSL is not handed this process's environment, so the hmz named in Windows is carried in.
-    #[cfg(windows)]
-    if let Some(named) = env::var_os(crate::hmz::OVERRIDE) {
-        env.insert(crate::hmz::OVERRIDE.into(), named);
-    }
     env
 }
 
@@ -61,7 +55,7 @@ pub fn login() -> Env {
 pub fn home(env: &Env) -> PathBuf {
     let home = env.get(OsStr::new("HOME")).map(PathBuf::from);
     #[cfg(unix)]
-    let home = home.or_else(env::home_dir);
+    let home = home.or_else(std::env::home_dir);
     home.unwrap_or_else(|| "/".into())
 }
 
@@ -73,7 +67,7 @@ fn script() -> String {
 /// `$SHELL -ilc`, answering its environment between two marks.
 #[cfg(unix)]
 fn captured() -> Option<Env> {
-    let shell = env::var_os("SHELL")
+    let shell = std::env::var_os("SHELL")
         .filter(|shell| !shell.is_empty())
         .unwrap_or_else(|| "/bin/zsh".into());
     let mut command = Command::new(shell);
@@ -83,7 +77,7 @@ fn captured() -> Option<Env> {
 
 #[cfg(unix)]
 fn own() -> Env {
-    env::vars_os().collect()
+    std::env::vars_os().collect()
 }
 
 /// `$SHELL -ilc` in WSL, where `wsl.exe` sets `SHELL` to the account's.
@@ -168,7 +162,7 @@ fn os(bytes: &[u8]) -> OsString {
 #[cfg(unix)]
 fn with_fallbacks(path: Option<&OsStr>, home: &Path, uv_tool_bin_dir: Option<&OsStr>) -> OsString {
     let mut dirs: Vec<PathBuf> = path
-        .map(|p| env::split_paths(p).collect())
+        .map(|p| std::env::split_paths(p).collect())
         .unwrap_or_default();
     let fallbacks = [
         Some(home.join(".local/bin")),
@@ -184,7 +178,7 @@ fn with_fallbacks(path: Option<&OsStr>, home: &Path, uv_tool_bin_dir: Option<&Os
         }
     }
     // No directory can hold the separator, so joining cannot fail.
-    env::join_paths(dirs).unwrap_or_else(|_| path.unwrap_or_default().to_owned())
+    std::env::join_paths(dirs).unwrap_or_else(|_| path.unwrap_or_default().to_owned())
 }
 
 /// WSL's `PATH`, then where `uv tool install` and Debian put programs, for whichever of them it

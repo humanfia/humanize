@@ -186,8 +186,7 @@ account variable of its harness kind that the account does not set (Section 16.4
 - under env location standalone and harness location local or env, `HUMANIZE`, `HUMANIZE_TARGET`
   and `HUMANIZE_WORKSPACE` (Section 6.7.2 of [DAEMON]);
 - under a routed account, the harness's own base-URL variable naming the gateway, the gateway's
-  key, and `127.0.0.1,localhost` appended to `NO_PROXY` and `no_proxy`;
-- `COGANCHOR_BINARIES`, naming the directory of Section 6.1.1.
+  key, and `127.0.0.1,localhost` appended to `NO_PROXY` and `no_proxy`.
 
 **5.1.6** A harness MUST NOT be started with a model, an effort, a mode or a tool list other than
 Section 4.4 and Section 6.2 of [DAEMON-AGENTS] give for the agent.
@@ -219,7 +218,7 @@ serves every turn of a session over its standard streams, and a process per turn
 
 | Kind | Variables |
 | --- | --- |
-| `claude` | `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, `CLAUDE_CODE_NO_MODEL_FALLBACK=1`; under a gateway `ANTHROPIC_BASE_URL`, and `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL` set to the model |
+| `claude` | `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, `CLAUDE_CODE_NO_MODEL_FALLBACK=1`; under a gateway `ANTHROPIC_BASE_URL`, and `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL` set to the model |
 | `codex` | under a gateway `CODEX_PROVIDER_URL` |
 | `opencode` | `OPENCODE_PERMISSION=<json>`; `OPENCODE_CONFIG_CONTENT=<json>` where tools or skills are given; under a gateway `OPENCODE_GATEWAY_URL` and `OPENCODE_GATEWAY_MODEL` |
 | `mimo` | `MIMOCODE_PERMISSION`, `MIMOCODE_CONFIG_CONTENT`; `MIMOCODE_DISABLE_CLAUDE_CODE=1` where confinement withholds `~/.claude.json`; under a gateway `MIMO_GATEWAY_MODEL` |
@@ -245,8 +244,8 @@ carried there as Section 6.3 states, the account's variables in its environment.
 
 **5.3.1** The daemon MUST hold, for each installed harness and each account it runs as, an answer to
 what it runs that is at most 7 days old, asked by the scan that starts as the daemon starts, one
-harness at a time, beside serving; `HUMANIZE_SCAN` set to `off`, `0`, `no`, `none` or the empty
-string MUST stop the scan.
+harness at a time, beside serving; the setting `scan_harnesses` set to `false` (Section 5.18 of
+[DAEMON-SETTINGS]) MUST stop the scan.
 
 **5.3.2** The listing command of each harness MUST be: `claude` an initializing `claude -p
 --input-format stream-json --output-format stream-json --verbose …`; `codex debug models`; `kimi
@@ -276,8 +275,8 @@ directory MUST exist exactly as long (Section 13.2 of [DAEMON-AGENTS]).
 
 **6.1.1** The `coganchor` the daemon runs on this machine MUST be the build its installed package
 carries at `bin/<os>-<arch>/coganchor` beside the package `hmz.coganchor`, `<os>-<arch>` one of
-`linux-x86_64`, `linux-aarch64`, `darwin-x86_64` and `darwin-aarch64`, or the existing file
-`HUMANIZE_COGANCHOR` names (Section 7.5 of [DAEMON-FILES]).
+`linux-x86_64`, `linux-aarch64`, `darwin-x86_64` and `darwin-aarch64`, or the existing file the
+setting `coganchor` names (Section 5.26 of [DAEMON-SETTINGS] and Section 7.5 of [DAEMON-FILES]).
 
 ### 6.2. On this machine
 
@@ -288,8 +287,8 @@ command line of [COGANCHOR]:
 | --- | --- |
 | `coganchor internal fence --policy=<json> --sandbox=<backend> -- <program> <args>…` | a confined harness (Section 6.2.2) |
 | `coganchor internal cred --map=<from>=<to>… --keep=<from>=<to>… -- <program> <args>…` | credential or session paths answered elsewhere (Section 6.2.3) |
-| `coganchor cog <options>… <program> <args>…` | a mirrored session, or a harness location not local (Section 6.2.4) |
-| `coganchor anchor --stdio --export <path>…` | a target on this machine |
+| `coganchor [--no-ssh-reuse] cog <options>… <program> <args>…` | a mirrored session, or a harness location not local (Section 6.2.4) |
+| `coganchor anchor --stdio --export <path>… [--token-file /dev/fd/<n>]` | a target on this machine (Section 6.2.5) |
 | `coganchor broker --listen 0.0.0.0:<port>` | a harness runtime (Section 3.10.2 of [DAEMON-NETWORK]) |
 | `coganchor host --socket <mdir>/hosts/<key>.sock --record <mdir>/hosts/<key>.json -- <python> -Pm hmz.daemon.detached worker <workspace> <slot>` | a host (Section 6.4) |
 
@@ -301,7 +300,12 @@ session path of the harness and the path the daemon answers it from (Section 8.4
 [DAEMON-FILES]).
 
 **6.2.4** `coganchor cog` MUST be given its token, where it has one, as `--token-file <file>`, a
-file only the user can read, and never as `--token`.
+file only the user can read, and never as `--token`; it MUST be given `--no-ssh-reuse` exactly where
+the setting `ssh_reuse` is `false` (Section 5.22 of [DAEMON-SETTINGS]).
+
+**6.2.5** A `coganchor anchor` the daemon starts on this machine with a token MUST be handed the
+token on a pipe it inherits as descriptor `<n>`, named to it as `--token-file /dev/fd/<n>`; the
+token MUST NOT be on its command line or in its environment.
 
 ### 6.3. On another machine
 
@@ -319,13 +323,29 @@ user), as Section 9.5 of [DAEMON-FILES] states, written there through the standa
 ```
 
 `<checks>` making each directory the session needs, refusing one that is a link or owned by
-another user, setting its mode to `0700`, and exporting the variables the session names; over `ssh`
+another user, and setting its mode to `0700`; over `ssh`
 this argument vector MUST be quoted into one remote command beginning `exec`, and over `docker
 exec`, `container exec` and `srun` passed word for word (Section 7 and Section 9).
 
 **6.3.3** A Slurm job reached over `tcp` MUST run `<program> anchor --listen 0.0.0.0:0 --export
-<workspace> --export <derived>`, its token in `HUMANIZE_TOKEN` of the job's script and on no
-command line.
+<workspace> --export <derived> --token-file /dev/fd/3`, its token held by the job's script alone
+and on no command line, as:
+
+```text
+t=$(mktemp "${TMPDIR:-/tmp}/hmz.XXXXXXXX") || exit 1; printf %s '<token>' > "$t"; exec 3< "$t"; rm -f "$t"; … exec "$p" anchor --listen 0.0.0.0:0 --export <workspace> --export <derived> --token-file /dev/fd/3
+```
+
+the file `mktemp` makes being of mode `0600` and removed before `coganchor` starts.
+
+**6.3.4** A `coganchor cog` the daemon runs on a harness machine other than this machine, for a
+session mirrored there, MUST be given its mirror directory as `--shadow`, the directory named as
+that machine's shell expands it and made there first:
+
+```text
+/bin/sh -c '<checks>; v0="<dir>"; mkdir -p "$v0" || exit 1; touch -c -h "<program>"; m="$1"; shift; exec "<program>" "$m" --shadow "$v0" "$@"' coganchor cog <options>… <program> <args>…
+```
+
+and MUST NOT be handed the mirror directory in a variable.
 
 ### 6.4. Hosts
 
@@ -333,7 +353,8 @@ command line.
 host` of its own, in the form of Section 6.2.1: `<key>` the first 16 lowercase hexadecimal digits of
 the SHA-256 of the workspace, a NUL byte and the host key, `<slot>` the host key, its standard
 output a pipe from which the daemon reads `listening <pid>`, its standard error appended to
-`<mdir>/daemon.log`, and its environment the daemon's.
+`<mdir>/daemon.log`, and its environment the daemon's. The worker MUST find its end of the pair
+`coganchor host` hands it as descriptor 3 (Section 3.9 of [COGANCHOR]), named by no variable.
 
 **6.4.2** A host, its worker and every program they start MUST NOT end because the daemon that
 started them ended, whatever ended it, `SIGKILL` included; the daemon MUST NOT signal a host as it
@@ -344,7 +365,8 @@ gone within 20 seconds of being closed (Section 10.4 of [METHODS]), and MUST NOT
 otherwise.
 
 **6.4.4** A worker whose status is not 0 MUST be followed by its settle run (Section 3.9.9 of
-[COGANCHOR]), which MUST write every epic and chat that was going on that host as ended `failed`
+[COGANCHOR]), `<python> -Pm hmz.daemon.detached worker <workspace> <slot> --settle=<status>`, the
+worker's line with how the worker ended after it, which MUST write every epic and chat that was going on that host as ended `failed`
 (Section 6.5.12 of [DAEMON-FILES]) and how the host ended into its `host.log`; what they made is a
 leftover (Section 7.1.10 of [CONCEPTS]).
 
@@ -361,7 +383,7 @@ KEYWORD=VALUE`, and `F` as `-F VALUE`, in the order written, ahead of the daemon
 
 **7.4** `<sharing>` MUST be `-o ControlMaster=auto -o ControlPersist=120 -o
 ControlPath=<dir>/hmz-ssh-<uid>/%C[-<8 hex digits>]`, the suffix a digest of the target's own
-options, unless `HUMANIZE_SSH_REUSE` turns it off (Section 3.11 of [DAEMON-NETWORK]).
+options, unless the setting `ssh_reuse` turns it off (Section 3.11 of [DAEMON-NETWORK]).
 
 **7.5** A destination starting with `-`, or holding a space, a tab, a line feed, a carriage return
 or a NUL, MUST NOT be passed to `ssh`.
@@ -441,7 +463,8 @@ commits it makes of an env, `GIT_AUTHOR_NAME=humanize`, `GIT_AUTHOR_EMAIL=humani
 ## 11. `easytier-core`
 
 **11.1** The daemon MUST run the `easytier-core` of the release it downloads (Section 4.7.1 of
-[DAEMON-NETWORK]), or the existing binary `HUMANIZE_EASYTIER` names, as:
+[DAEMON-NETWORK]), or the existing binary the setting `easytier_core` names (Section 5.24 of
+[DAEMON-SETTINGS]), as:
 
 ```text
 easytier-core --network-name <name> --no-tun true --private-mode true --listeners tcp://0.0.0.0:0 udp://0.0.0.0:0 --ipv4 10.144.144.1 --tcp-whitelist 41817 --udp-whitelist 0 --peers <node>…

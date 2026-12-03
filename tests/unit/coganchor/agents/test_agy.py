@@ -507,6 +507,31 @@ def test_a_result_that_did_not_succeed_fails_the_turn(
     assert failed.value.stderr == why
 
 
+def test_a_turn_that_did_not_reach_the_server_is_dropped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sentence = "There was a network issue connecting to the server, please try again."
+    complained = (
+        'AGY_ERROR: {"short_error": "request failed: Post \\"https://gw/v1/chat/'
+        'completions\\": net/http: timeout awaiting response headers", '
+        '"retryable": false}\n'
+    )
+    spawning(
+        monkeypatch,
+        answers=_answering(_result(None, status="FAILED", error=sentence)),
+        stderr=complained,
+    )
+    agent = _agent()
+    heard(agent)
+
+    with pytest.raises(Failed) as failed:
+        _turn(agent.new(tmp_path))
+
+    assert sentence in failed.value.stderr
+    assert "timeout awaiting response headers" in failed.value.stderr
+    assert failed.value.fault == "dropped"
+
+
 # --------------------------------------------------------------- through a LiteLLM gateway
 
 

@@ -28,6 +28,7 @@ from hmz.coganchor.agents.cursor import spelled
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.backends import Model
 from hmz.coganchor.fence import Fence
+from tests.conftest import setting
 from tests.unit.coganchor.agents.doubles_core import Run
 from tests.unit.coganchor.agents.doubles_u4 import Spawner, fenceable, offering
 
@@ -468,7 +469,7 @@ def test_a_failed_turn_raises_and_leaves_the_session_unopened(
 def test_a_chat_cursor_names_is_the_runs_though_its_turn_fails(
     spawner: Spawner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv(KEEPING, "off")
+    setting(KEEPING, value=False)
     spawner.answering([{"type": "system", "session_id": "c"}], err="no credit", code=1)
     agent = _cursor()
     agent.epic = run = Run(tmp_path)

@@ -22,6 +22,7 @@ from hmz.tui.flows import Flows
 from hmz.tui.pick import Backing, Does, Epics, Targets
 from hmz.tui.settings import Adjusts
 from hmz.tui.stored import Stored
+from tests.conftest import QUIET
 from tests.integration.doubles_tui import (
     OWN,
     RUNS,
@@ -67,7 +68,8 @@ def _bare(tmp_path: Path, name: str) -> Path:
 def _targets(*targets: dict[str, Any], defaults: tuple[str, ...] = ()) -> None:
     config().mkdir(parents=True, exist_ok=True)
     (config() / "settings.toml").write_text(
-        tomlkit.dumps(
+        QUIET
+        + tomlkit.dumps(
             {"backup": {"targets": list(targets), "defaults": list(defaults)}}
         )
     )

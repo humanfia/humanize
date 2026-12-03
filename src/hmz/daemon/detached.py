@@ -2,9 +2,9 @@
 
 Run as `python -Pm hmz.daemon.detached <telling> daemon`, `telling` the descriptor to say it is
 listening on; or, under a `coganchor host` of its own, as `... worker <workspace> <slot>`, which
-finds the pair its connections are handed over on as `COGANCHOR_HOST_FD`, and, where it is the
-settle run of a worker that died, `COGANCHOR_SETTLE` set to how that one ended. Never imported:
-it is a process's first frame.
+finds the pair its connections are handed over on as descriptor 3, or, where it is the settle
+run of a worker that died, is told how that one ended by `--settle=<status>` after them. Never
+imported: it is a process's first frame.
 """
 
 from __future__ import annotations
@@ -18,6 +18,10 @@ import threading
 #: How long a host process that is done is given to finish backing its epics up before it
 #: goes: within what a stop waits for it, so that a stop is never taken for one that failed.
 BACKING = 15.0
+
+
+#: The descriptor `coganchor host` hands a worker its end of the pair on.
+_PAIR = 3
 
 
 class _Terminated(BaseException):
@@ -68,19 +72,19 @@ def _hosts_in(workspace: str, slot: str) -> None:
 
     with contextlib.suppress(OSError, ValueError):
         signal.signal(signal.SIGTERM, closes)
-    pair = socket.socket(fileno=int(os.environ.pop("COGANCHOR_HOST_FD")))
+    pair = socket.socket(fileno=_PAIR)
     serves(held, workspace, handed(pair), slot=slot)
     # A backup of the last epic still going is let finish, for so long: nothing waits on it.
     hmz.backups.wait(BACKING)
 
 
-def _works(workspace: str, slot: str) -> None:
+def _works(workspace: str, slot: str, told: list[str]) -> None:
     """A host's worker, or its settle run, from the line it was started with, until it goes."""
     status = 0
     try:
         with contextlib.suppress(OSError, ValueError):
             signal.signal(signal.SIGHUP, signal.SIG_IGN)
-        settle = os.environ.pop("COGANCHOR_SETTLE", "")
+        settle = next((one.removeprefix("--settle=") for one in told), "")
         if settle:
             from hmz.daemon.carrying import settles
 
@@ -102,7 +106,7 @@ def _works(workspace: str, slot: str) -> None:
 def _main(argv: list[str]) -> None:
     """The process, from the line it was started with, until it goes."""
     if argv[0] == "worker":
-        _works(argv[1], argv[2])
+        _works(argv[1], argv[2], argv[3:])
     # Started leading a session of its own; a fork of it -- while it has no thread but this
     # one -- leads none, and so can never take a controlling terminal again.
     if os.fork() != 0:

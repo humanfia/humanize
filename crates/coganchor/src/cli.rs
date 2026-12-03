@@ -1,7 +1,6 @@
 //! The command line: `coganchor cog | anchor | broker | host | internal {fence, cred}`.
 //!
-//! `cog` takes every option `hmz internal anchor` takes, with the same defaults read from the
-//! same variables; `anchor` is `hmz internal anchor serve`; `broker` is `hmz internal anchor
+//! `cog` takes every option `hmz internal anchor` takes, with the same defaults; `anchor` is `hmz internal anchor serve`; `broker` is `hmz internal anchor
 //! rendezvous`. `hmz` keeps those older spellings as aliases that run this program.
 
 use std::ffi::OsString;
@@ -13,6 +12,9 @@ use clap::{Args, Parser, Subcommand};
 #[derive(Debug, Parser)]
 #[command(name = "coganchor", version, about, disable_help_subcommand = true)]
 pub struct Cli {
+    /// Run every ssh command on a connection of its own, sharing none.
+    #[arg(long, global = true)]
+    pub no_ssh_reuse: bool,
     #[command(subcommand)]
     pub mode: Mode,
 }
@@ -52,28 +54,13 @@ pub struct CogArgs {
     /// Where the work lands: ssh://[USER@]HOST[:PORT], docker://CONTAINER[@ENDPOINT],
     /// apple-container://NAME, slurm://JOBID, tcp://HOST:PORT, peer://TICKET@HOST:PORT, or
     /// local[:DIR].
-    #[arg(
-        long,
-        env = "HUMANIZE_TARGET",
-        default_value = "local",
-        value_name = "URL"
-    )]
+    #[arg(long, default_value = "local", value_name = "URL")]
     pub target: String,
     /// Where the harness runs: local, or a target URL of its own.
-    #[arg(
-        long,
-        env = "HUMANIZE_HARNESS",
-        default_value = "local",
-        value_name = "WHERE"
-    )]
+    #[arg(long, default_value = "local", value_name = "WHERE")]
     pub harness: String,
     /// Where the two halves meet when harness and target differ.
-    #[arg(
-        long,
-        env = "HUMANIZE_RENDEZVOUS",
-        default_value = "",
-        value_name = "HOST"
-    )]
+    #[arg(long, default_value = "", value_name = "HOST")]
     pub broker: String,
     /// The project directory as it exists on the target (default: this directory).
     #[arg(long, value_name = "PATH")]
@@ -82,7 +69,7 @@ pub struct CogArgs {
     #[arg(long, value_name = "PATH")]
     pub remote_path: Option<String>,
     /// Mirror directory on the harness's machine (default: the workspace).
-    #[arg(long, env = "HUMANIZE_SHADOW", value_name = "PATH")]
+    #[arg(long, value_name = "PATH")]
     pub shadow: Option<String>,
     /// A path that stays on this machine; repeatable.
     #[arg(long = "local-path", value_name = "PATH")]
@@ -106,7 +93,7 @@ pub struct CogArgs {
     #[arg(long = "net-allow", value_name = "HOST[:PORT]")]
     pub net_allow: Vec<String>,
     /// Shared secret expected by the target.
-    #[arg(long, env = "HUMANIZE_TOKEN", hide_env_values = true)]
+    #[arg(long)]
     pub token: Option<String>,
     /// A file holding the shared secret, read verbatim.
     #[arg(long, value_name = "FILE")]
@@ -141,7 +128,7 @@ pub struct CogArgs {
     /// Only ask the target what it is.
     #[arg(long)]
     pub check: bool,
-    /// One of debug, info, warning, error (default: $HUMANIZE_LOG, else warning).
+    /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
     /// The agent to run and its arguments.
@@ -169,14 +156,13 @@ pub struct AnchorArgs {
     /// Serve one session met through a broker.
     #[arg(long, value_name = "TICKET@HOST:PORT")]
     pub peer: Option<String>,
-    /// The secret a client must prove (default: $HUMANIZE_TOKEN, but not with --peer, whose
-    /// ticket is the secret).
+    /// The secret a client must prove (not with --peer, whose ticket is the secret).
     #[arg(long)]
     pub token: Option<String>,
     /// A file holding that secret, read verbatim.
     #[arg(long, value_name = "FILE")]
     pub token_file: Option<PathBuf>,
-    /// One of debug, info, warning, error (default: $HUMANIZE_LOG, else warning).
+    /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
 }
@@ -190,7 +176,7 @@ pub struct BrokerArgs {
     /// How long two halves try to reach each other directly before being relayed.
     #[arg(long, default_value_t = 4.0, value_name = "SECONDS")]
     pub punching: f64,
-    /// One of debug, info, warning, error (default: $HUMANIZE_LOG, else info).
+    /// One of debug, info, warning, error (default: info).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
 }
@@ -207,7 +193,7 @@ pub struct HostArgs {
     /// How long a stopped program is given before it is killed.
     #[arg(long, default_value_t = 20.0, value_name = "SECONDS")]
     pub stop_wait: f64,
-    /// One of debug, info, warning, error (default: $HUMANIZE_LOG, else warning).
+    /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
     /// The program to run and its arguments, after --.

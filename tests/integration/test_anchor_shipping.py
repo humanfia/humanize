@@ -19,6 +19,7 @@ import pytest
 
 from hmz.coganchor import binary
 from hmz.coganchor.transport import Road, Target, serve_line
+from tests.conftest import setting
 from tests.integration.doubles_anchor import Fakes, fakes
 
 if TYPE_CHECKING:
@@ -44,7 +45,7 @@ def program(tmp_path: Path, started: Path, monkeypatch: pytest.MonkeyPatch) -> P
     made.parent.mkdir()
     made.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{started}"\n')
     made.chmod(0o755)
-    monkeypatch.setenv(binary.VARIABLE, str(made))
+    setting(binary.VARIABLE, value=str(made))
     return made
 
 
@@ -148,7 +149,7 @@ def test_the_real_coganchor_runs_where_it_was_shipped(
     built = binary.found()
     if built is None:
         pytest.skip("no coganchor is built for this machine")
-    monkeypatch.setenv(binary.VARIABLE, str(built))
+    setting(binary.VARIABLE, value=str(built))
     road = Road.to(Target.parse(f"ssh://real-{tmp_path.name}"))
 
     said = subprocess.run(

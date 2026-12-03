@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -12,8 +14,6 @@ from hmz.runtime.chatting import titling
 from hmz.runtime.epic import Epic
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from hmz.coganchor.agents.base import SessionBase
 
 
@@ -94,22 +94,14 @@ def test_the_first_message_is_told_as_data() -> None:
 @pytest.mark.parametrize(
     ("said", "wanted"),
     [
-        (None, True),
-        ("on", True),
-        ("1", True),
-        ("off", False),
-        ("0", False),
-        ("No", False),
-        ("", False),
+        ("", True),
+        ("chat_titles = true\n", True),
+        ('chat_titles = "off"\n', True),
+        ("chat_titles = false\n", False),
     ],
 )
-def test_titles_are_generated_unless_turned_off(
-    said: str | None, wanted: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    if said is None:
-        monkeypatch.delenv(titling.TITLES, raising=False)
-    else:
-        monkeypatch.setenv(titling.TITLES, said)
+def test_titles_are_generated_unless_turned_off(said: str, wanted: bool) -> None:
+    (Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml").write_text(said)
     assert titling.wanted() is wanted
 
 

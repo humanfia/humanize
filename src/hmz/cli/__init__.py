@@ -355,9 +355,6 @@ def _coganchor(command: str, argv: list[str]) -> int:
 
     program = binary.found()
     if program is not None:
-        # And told where the builds for other machines are, as every `coganchor` started here
-        # is (`binary.here`): it ships the one a target needs from there.
-        os.environ.setdefault(binary.BINARIES, str(binary.shelf()))
         os.execv(program, [str(program), *binary.translated(command, argv)])  # noqa: S606
     print(
         "hmz: no coganchor is built for this machine "

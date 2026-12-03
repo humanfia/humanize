@@ -32,7 +32,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.watchdog import WATCHDOG
 from hmz.coganchor.gateway import gatewayable
 from hmz.coganchor.providers import Provider
-from tests.conftest import rehome
+from tests.conftest import rehome, setting
 from tests.integration.doubles_agents import (
     Endpoint,
     Standins,
@@ -318,7 +318,7 @@ def test_a_cut_off_held_up_past_its_turn_does_not_reach_the_next(
     # hold it until its turn is over and the next is running. It ends nothing of the next.
     read = "prompt = sys.stdin.read()\nnote(prompt)\n"
     mcode.install("mcode", MCODE.replace(read, read + STALLING, 1))
-    monkeypatch.setenv(WATCHDOG, "0.05" if by == "watchdog" else "0")
+    setting(WATCHDOG, value=0.05 if by == "watchdog" else 0)
     agent = MiniMaxCodeAgent(CONFIG)
     told, holding, spoke = threading.Event(), threading.Event(), threading.Event()
 

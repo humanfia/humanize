@@ -186,8 +186,7 @@ local account in this workspace is configured.
 ### 4.3. Reporting
 
 **4.3.1** `Hmz.reports()` MUST start reporting hmz's own failures where, and only where, the user
-has answered yes to reporting or `HUMANIZE_SENTRY` is `on`, and MUST return whether failures are
-being reported.
+has answered yes to reporting, and MUST return whether failures are being reported.
 
 **4.3.2** `Hmz.reports()` MUST NOT ask the user anything.
 
@@ -198,11 +197,8 @@ yes.
 **4.3.4** Where reporting cannot start, what a report carries cannot be gathered, or a report cannot
 be sent, every member of `hmz.sdk` MUST behave as it would without reporting.
 
-**4.3.5** The effective answer MUST be yes for the process where `HUMANIZE_SENTRY` is `on`, `1`,
-`true` or `yes`, and no where it is `off`, `0`, `false` or `no`, each compared ignoring case and
-surrounding space; where it holds anything else or is unset, the effective answer MUST be the
-answer kept in the settings file, an absent answer being no. `HUMANIZE_SENTRY` MUST NOT be written
-to any file.
+**4.3.5** The effective answer MUST be the answer kept in the settings file, an absent answer being
+no; no environment variable overrides it.
 
 **4.3.6** What a report carries and where it is sent MUST be as Section 7.2 of [SDK-RUNTIME] and
 Section 9.4 of [DAEMON] state.

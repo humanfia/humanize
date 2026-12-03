@@ -11,6 +11,7 @@ import pytest
 
 from hmz.daemon.api import nous
 from hmz.rpc import RpcError
+from tests.conftest import setting
 
 
 class _Book:
@@ -253,11 +254,10 @@ def test_the_scan_a_daemon_starts_with_is_turned_off_by_its_variable(
 
     monkeypatch.setattr(threading.Thread, "start", starts)
 
-    for said in ("off", "0", "No", ""):
-        monkeypatch.setenv("HUMANIZE_SCAN", said)
-        nous.scans()
+    setting(nous.SCAN, value=False)
+    nous.scans()
     assert started == []
 
-    monkeypatch.delenv("HUMANIZE_SCAN")
+    setting(nous.SCAN, value=True)
     nous.scans()
     assert started == ["humanize-scan"]

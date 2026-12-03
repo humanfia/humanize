@@ -1810,7 +1810,9 @@ class _AppServer:
         """Takes the server and its children down, leaving its threads on disk.
 
         Said to have stopped only once it is down and its home dropped: one still going down
-        is one its agent's own stop waits for rather than forgets.
+        is one its agent's own stop waits for rather than forgets. Down here means signalled
+        and waited on for a while: one that no signal reaches is let go of all the same, its
+        home with it, rather than holding the stop for ever.
         """
         with self._stopping:
             if self._stopped:
@@ -1832,16 +1834,24 @@ class _AppServer:
                     self._proc.wait(timeout=_STOP_SECONDS)
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(self._proc.pid, signal.SIGKILL)
-            # Reaped rather than left: a flow that runs agent after agent would otherwise
-            # gather a zombie for each one it let go of.
-            self._proc.wait()
+                # And the server itself, in case its group refused the signal.
+                with contextlib.suppress(OSError):
+                    self._proc.kill()
             try:
-                if self.home is not None:
-                    self.home.drop()
+                # Reaped rather than left: a flow that runs agent after agent would otherwise
+                # gather a zombie for each one it let go of. Waited on for a while rather than
+                # for ever: a server no signal reaches must not hold its agent's stop, and the
+                # flow's process with it, past the end of the flow.
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    self._proc.wait(timeout=_STOP_SECONDS)
             finally:
-                # Down whether or not its home would go: a group signalled again once reaped
-                # could be somebody else's by then.
-                self._stopped = True
+                try:
+                    if self.home is not None:
+                        self.home.drop()
+                finally:
+                    # Down whether or not its home would go: a group signalled again once
+                    # reaped could be somebody else's by then.
+                    self._stopped = True
 
     def _write(self, message: dict[str, Any]) -> None:
         """Puts one JSON-RPC message on the server's stdin.
@@ -3891,7 +3901,14 @@ class CodexAgent(AgentBase):
         return argv
 
     def stop(self) -> None:
-        """Takes no further turn, and takes down the servers a turn under way is waiting on."""
+        """Takes no further turn, and takes down the servers a turn under way is waiting on.
+
+        The servers first, so that closing the sessions never waits on one, and again after,
+        for one a session started while they closed. Said to be stopped before either, so
+        that a turn whose server goes down under it reads as stopped rather than as failed.
+        """
+        self._stopped = True
+        self._down()
         super().stop()
         self._down()
 

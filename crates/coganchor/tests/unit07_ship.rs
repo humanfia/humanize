@@ -74,10 +74,10 @@ fn world() -> &'static World {
             std::env::set_var("PATH", format!("{}:{path}", bin.display()));
             std::env::set_var("FAKE_HOME", &home);
             std::env::set_var("FAKE_CALLS", &calls);
-            std::env::set_var("HUMANIZE_SSH_REUSE", "off");
-            std::env::set_var(ship::BINARIES, &builds);
             std::env::remove_var("HUMANIZE_COGANCHOR");
         }
+        ship::shelve(&builds);
+        coganchor::transport::road::unshared();
         World {
             root,
             home,

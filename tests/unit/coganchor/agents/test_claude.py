@@ -35,6 +35,7 @@ from hmz.coganchor.agents.hooks import WAITING
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers import Provider
+from tests.conftest import setting
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, offering
 
 if TYPE_CHECKING:
@@ -244,6 +245,19 @@ def test_a_turn_never_lets_claude_fall_back_to_another_model(
     _agent().new(tmp_path)("hi")
 
     assert spawner.last.environ["CLAUDE_CODE_NO_MODEL_FALLBACK"] == "1"
+
+
+def test_a_fresh_session_reads_no_memory_an_earlier_one_saved(
+    spawner: Spawner,
+    claude: _Claude,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "0")
+
+    _agent().new(tmp_path)("hi")
+
+    assert spawner.last.environ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
 
 
 def test_an_agent_with_no_fence_is_told_nothing_of_a_grant(
@@ -660,6 +674,41 @@ def test_a_result_that_did_not_finish_the_turn_fails_it(
         session("go")
     with pytest.raises(RuntimeError):
         _ = session.id
+
+
+_CEILING = (
+    "API Error: Claude's response exceeded the 128000 output token maximum. To configure "
+    "this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable."
+)
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        _result(_CEILING, is_error=True),
+        _result("", is_error=True, stop_reason="max_tokens"),
+        _result("", is_error=True, error="max_output_tokens"),
+        _result("", is_error=True, errors=[_CEILING]),
+    ],
+)
+def test_a_turn_at_the_models_output_token_maximum_is_cut_short_not_failed(
+    spawner: Spawner, claude: _Claude, tmp_path: Path, ending: dict[str, Any]
+) -> None:
+    aside = _assistant({"type": "text", "text": "aside"}) | {"parent_tool_use_id": "t9"}
+    claude.answers = [_says("halfway", aside, ending), _says("onwards")]
+    agent = _agent()
+    said: list[Any] = []
+    agent.watch(lambda _agent, _session, event: said.append(event))
+    session = agent.new(tmp_path)
+    assert session("go") == "halfway"
+    assert [one.text for one in said if one.kind == "notice"] == [
+        "turn cut off: the model's maximum of output tokens"
+    ]
+    # Taken once, and landed: the next turn carries on the same conversation, in the same
+    # process.
+    assert session("next") == "onwards"
+    assert len(spawner.started) == 1
+    assert _flag(spawner.last.args, "--session-id") == session.id
 
 
 def test_a_process_that_goes_away_fails_the_turn_with_what_it_said(
@@ -1171,7 +1220,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Claude's own home, which is where its sessions are kept by an agent no run keeps."""
     at = tmp_path / "home"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(at))
-    monkeypatch.setenv(KEEPING, "off")
+    setting(KEEPING, value=False)
     return at
 
 

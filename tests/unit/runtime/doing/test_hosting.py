@@ -21,6 +21,7 @@ from hmz.runtime import Host, Refused, flowing
 from hmz.runtime.chatting import ChatEnd
 from hmz.runtime.doing import hosting
 from hmz.runtime.doing.hosting import record
+from tests.conftest import setting
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -622,7 +623,7 @@ def test_a_frontend_attaching_again_to_another_life_of_its_host_is_told_everythi
 def test_the_same_name_twice_is_told_apart(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_NAME", "dana")
+    setting("name", value="dana")
 
     first, second, third = Told(host), Told(host), Told(host, "dana@sdk")
 

@@ -111,11 +111,13 @@ $ hmz runs usage --days 7 --workspace .
 
 Humanize calculates cost at list price from the OpenLLMPrices list (`openllmprices.com`). It fetches the price list in the background, caches it locally, and refreshes it after 24 hours.
 
-| `HUMANIZE_PRICES` | Effect |
+The setting `prices` in [settings.toml](/reference/settings) chooses the source:
+
+| `prices` | Effect |
 | --- | --- |
 | not set | Fetch the list from OpenLLMPrices. |
 | a URL or a file path | Read that list instead. |
-| `off`, `0`, `no`, `none` or empty | Fetch nothing. |
+| `false` or `""` | Fetch nothing. |
 
 An unpriced model shows tokens and no money, never `$0.00`. It counts as zero against a cost limit; see [Budgets](/user/budgets) for how Humanize reports this.
 

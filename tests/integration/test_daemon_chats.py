@@ -41,6 +41,7 @@ from hmz.runtime.epic import (
     under,
 )
 from hmz.runtime.epic import chats as written_chats
+from tests.conftest import QUIET, setting
 from tests.integration.doubles_core import AGENT, MODEL, install, started
 from tests.integration.doubles_daemon import (
     WAITS,
@@ -639,7 +640,7 @@ def test_a_chat_is_renamed_and_keeps_its_title_as_it_is_carried_on(
 @pytest.fixture
 def titling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Peer]:
     """A client of a daemon that has a title generated for each new chat."""
-    monkeypatch.setenv("HUMANIZE_TITLES", "on")
+    setting("chat_titles", value=True)
     at = install(tmp_path, monkeypatch)
     del at
     with hosting():
@@ -942,7 +943,8 @@ def test_a_chat_is_backed_up_as_a_run_is(
     )
     config().mkdir(parents=True, exist_ok=True)
     (config() / "settings.toml").write_text(
-        tomlkit.dumps({"backup": {"targets": [{"name": "t", "url": str(bare)}]}})
+        QUIET
+        + tomlkit.dumps({"backup": {"targets": [{"name": "t", "url": str(bare)}]}})
     )
     code, why = _refused(user, "chat.backup", chat=name, to=["nowhere"])
     assert (code, "nowhere" in why) == (400, True)

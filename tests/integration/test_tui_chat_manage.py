@@ -21,6 +21,7 @@ from hmz.tui import Humanize
 from hmz.tui.chats import Archived, Deletes, Renames, Resumes
 from hmz.tui.pick import Acts
 from hmz.tui.settings import Adjusts
+from tests.conftest import QUIET
 from tests.integration.doubles_tui import (
     RUNS,
     SIZE,
@@ -235,7 +236,8 @@ def _target(tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q", "--bare", str(lab)], check=True)
     config().mkdir(parents=True, exist_ok=True)
     (config() / "settings.toml").write_text(
-        tomlkit.dumps(
+        QUIET
+        + tomlkit.dumps(
             {
                 "backup": {
                     "targets": [{"name": "lab", "url": str(lab)}],

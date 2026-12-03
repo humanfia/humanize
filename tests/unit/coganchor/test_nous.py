@@ -385,7 +385,7 @@ def test_every_reads_what_somebody_wrote_by_hand_forgivingly() -> None:
 
 def test_edges_written_by_hand_under_a_plain_on_are_read_and_kept() -> None:
     at = settings.where()
-    at.parent.mkdir(parents=True)
+    at.parent.mkdir(parents=True, exist_ok=True)
     at.write_text(
         "[nous.smart.graph]\n"
         'start = "first"\n'
@@ -411,7 +411,7 @@ def test_edges_written_by_hand_under_a_plain_on_are_read_and_kept() -> None:
 
 def test_an_unreadable_file_is_nothing_and_refuses_a_write() -> None:
     at = settings.where()
-    at.parent.mkdir(parents=True)
+    at.parent.mkdir(parents=True, exist_ok=True)
     at.write_text("nous = [unclosed\n", encoding="utf-8")
     assert nous.every() == []
     with pytest.raises(OSError, match="cannot be read"):

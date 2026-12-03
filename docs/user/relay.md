@@ -141,7 +141,7 @@ EasyTier is another way to reach a machine with no open port. Both machines join
 
 ![The Nodes field of the EasyTier form: listed shared nodes, each up or down with its uptime over 24 hours, two public nodes, and one node added by hand and ticked](/shots/user-relay-nodes.svg)
 
-The list loads from the EasyTier community status page and shows whether each node is **up** along with its 24-hour uptime. To read the `easytier` status page of another Uptime Kuma server, set `HUMANIZE_EASYTIER_NODES` to that server's URL. Two public nodes, `tcp://public.easytier.top:11010` and `tcp://easytier.public.kkrainbow.top:11010`, are always available even if the status page is unreachable.
+The list loads from the EasyTier community status page and shows whether each node is **up** along with its 24-hour uptime. To read the `easytier` status page of another Uptime Kuma server, set `easytier_nodes` in [settings.toml](/reference/settings) to that server's URL. Two public nodes, `tcp://public.easytier.top:11010` and `tcp://easytier.public.kkrainbow.top:11010`, are always available even if the status page is unreachable.
 
 To add your own node, type `tcp://host:port` (or `udp`, `ws`, `wss`, `quic`, or `wg`) and press **Add node** or <kbd>enter</kbd>. Tick at least one node that the other machine also uses.
 

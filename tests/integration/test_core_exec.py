@@ -23,6 +23,7 @@ import pytest
 
 from hmz.cli import main
 from hmz.sdk import Hmz
+from tests.conftest import setting
 from tests.integration.doubles_core import (
     AGENT,
     MODEL,
@@ -322,7 +323,7 @@ def test_a_price_that_is_not_a_number_refuses_the_run_before_its_first_turn(
             }
         )
     )
-    monkeypatch.setenv("HUMANIZE_PRICES", str(listed))
+    setting("prices", value=str(listed))
 
     ran = hmz_exec("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
 

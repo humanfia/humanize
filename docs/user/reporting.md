@@ -60,13 +60,13 @@ Select **What is sent** below it to view what a report includes without changing
 
 `hmz exec` never prompts you. It sends reports only if reporting is already turned on.
 
-Set `HUMANIZE_SENTRY` to `on` or `off` to override the setting for a single process without saving:
+In CI and scripted installs, write the answer into [settings.toml](/reference/settings) before `hmz` first starts, and `hmz` does not ask:
 
-```sh
-HUMANIZE_SENTRY=off hmz
+```toml
+enable_sentry = false
 ```
 
-Set `HUMANIZE_SENTRY=off` in CI and scripted installs. With the variable set, `hmz` does not ask at first start. While this variable overrides the saved answer, `/settings general` displays `HUMANIZE_SENTRY is set, overriding this setting for this run`.
+No environment variable overrides the saved answer.
 
 ### From Python
 

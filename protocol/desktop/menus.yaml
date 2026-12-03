@@ -3,7 +3,7 @@
 # window: the one window of Section 3.7.1, as it opens the first time (Section 3.7.8 keeps it
 #   from one launch to the next after that). Sizes are in logical pixels.
 #   title: the window's title until the splash or the page gives one (Section 3.7.7).
-#   size: {width, height} the window opens at where no size is kept (Section 4.3.8).
+#   size: {width, height} the window opens at where no size is kept (Section 4.3.9).
 #   minimum_size: {width, height} the window MUST NOT be made smaller than.
 #
 # macos: the menu bar on macOS (Section 3.7.9), menu by menu, left to right; each menu a

@@ -170,10 +170,10 @@ The watchdog pauses while a turn waits on a person for a permission request, a q
 
 | Setting | Effect |
 | --- | --- |
-| `HUMANIZE_WATCHDOG=120` | Sets the window to 120 seconds for every harness. |
-| `HUMANIZE_WATCHDOG=0` | Disables the watchdog (0 or negative). |
+| `watchdog = 120` | Sets the window to 120 seconds for every harness. |
+| `watchdog = 0` | Disables the watchdog (0 or negative). |
 
-Set this variable in the environment of the daemon holding the epic. A daemon that is already running does not pick it up from the `hmz exec` command line. See [The daemon](/user/daemon).
+Write the setting in the `settings.toml` of the machine whose daemon holds the epic. See [settings.toml](/reference/settings).
 
 ## Test a loop
 

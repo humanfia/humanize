@@ -10,7 +10,6 @@ that is blank, fails, or does not come in time leaves the title as it was, said 
 from __future__ import annotations
 
 import contextlib
-import os
 import re
 import threading
 from typing import TYPE_CHECKING
@@ -22,14 +21,11 @@ if TYPE_CHECKING:
 
 __all__ = ["PATIENCE", "TITLES", "asked", "gives", "titled", "wanted"]
 
-#: What turns generating titles off: `off`, `0`, `no`, `none` or the empty string.
-TITLES = "HUMANIZE_TITLES"
+#: The setting that turns generating titles off.
+TITLES = "chat_titles"
 
 #: How long the conversation asked has to answer, in seconds, before it is interrupted.
 PATIENCE = 120.0
-
-#: What `HUMANIZE_TITLES` is set to that turns generating titles off.
-_OFF = frozenset({"off", "0", "no", "none", ""})
 
 #: How many words a generated title holds, at most, and how many characters.
 _WORDS = 6
@@ -49,9 +45,10 @@ _LABEL = re.compile("^title\\s*[:\uff1a]\\s*", re.IGNORECASE)
 
 
 def wanted() -> bool:
-    """Whether titles are generated on this machine: unless `HUMANIZE_TITLES` turns them off."""
-    said = os.environ.get(TITLES)
-    return said is None or said.strip().lower() not in _OFF
+    """Whether titles are generated on this machine: unless the setting `chat_titles` is `false`."""
+    from hmz.coganchor import settings
+
+    return settings.switch(TITLES, otherwise=True)
 
 
 def asked(task: str) -> str:

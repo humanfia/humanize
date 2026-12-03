@@ -1,9 +1,10 @@
 // What a run said, as the terminal interface's transcript says it: an agent's words on a
 // bullet, your lines on the prompt's chevron, a tool on a bullet of its own, a turn closed by
 // how long it worked -- read off the records of a run going, or off the trace of one that is
-// written down.
+// written down. What a person and an agent say to each other is read as the Markdown it is
+// written in, made safe; where the page's Markdown bundle cannot be loaded, as it is written.
 
-import { blocks } from './asking/blocks.js'
+import { blocks, markdownBundle, markdownInto } from './asking/blocks.js'
 import { fieldsOf, kindOf, resolved, summaryOf } from './asking/logic.js'
 import { h, lasting } from './dom.js'
 import { t } from './i18n.js'
@@ -33,13 +34,20 @@ const GLYPHS = {
   refused: '✕',
 }
 
+/** What is said in Markdown: a person's words and an agent's, to each other. */
+const WRITTEN = new Set(['text', 'asks', 'you', 'btw'])
+
+// Loaded as the transcript is, so that its lines are drawn as Markdown from the first.
+markdownBundle()
+
 /** One line of a transcript. */
 export function line(kind, body, { who = '', folded = false } = {}) {
   const text = String(body ?? '')
+  const words = () => (WRITTEN.has(kind) ? markdownInto(h('div', { class: 'said-md' }), text) : text)
   const shown =
     folded || text.length > SHORT
-      ? h('details', { class: 'said-more' }, h('summary', {}, text.slice(0, 140).replace(/\s+/g, ' ') + (text.length > 140 ? '…' : '')), h('div', {}, text))
-      : text
+      ? h('details', { class: 'said-more' }, h('summary', {}, text.slice(0, 140).replace(/\s+/g, ' ') + (text.length > 140 ? '…' : '')), h('div', {}, words()))
+      : words()
   const said = h(
     'div',
     { class: ['said', kind], 'data-hmz': 'said' },
@@ -149,7 +157,8 @@ export function sayer(key, { chat = false, folded = false } = {}) {
     switch (record.type) {
       case 'said': {
         const toPerson = kind === 'person' && (record.to === `outworlder:${whom}` || record.role === whom || record.by === whom)
-        return mine || toPerson ? [line('you', record.text, { who: record.by ? t('{who} said', { who: record.by }) : '' })] : []
+        // A chat's own line is the user's, and names no one; a person's thread names who said it.
+        return mine || toPerson ? [line('you', record.text, { who: record.by && !chat ? t('{who} said', { who: record.by }) : '' })] : []
       }
       case 'asked':
         if (chat && record.mode === 'listen' && kind !== 'person') {
@@ -170,7 +179,7 @@ export function sayer(key, { chat = false, folded = false } = {}) {
           : []
       case 'answered':
         if (kind === 'person' && record.role === whom) return [line('you', answeredText(record, schemas), { who: record.by ? t('{who} answered', { who: record.by }) : t('answered') })]
-        return chat && kind !== 'person' && record.text ? [line('you', record.text, { who: record.by ? t('{who} said', { who: record.by }) : '' })] : []
+        return chat && kind !== 'person' && record.text ? [line('you', record.text)] : []
       // What a flow showed a person with nothing asked, in their thread.
       case 'shown':
         return (kind === 'person' && record.role === whom) || (kind === 'session' && (of(record) === key || key === `outworlder:${record.role}`)) ? [shown(record)] : []

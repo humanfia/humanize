@@ -149,15 +149,18 @@ mod tests {
     use std::process::Stdio;
     use std::time::Instant;
 
+    /// What the test process run apart is told it is by: one more name to run with `--exact`,
+    /// which names no test, so that it runs the one test and nothing else.
+    const APART: &str = "child::tests::apart";
+
     /// Quitting is for the whole process, so a test of it runs apart, in a test process of its
     /// own: true where this is the one that ran it there, and is done.
     fn apart(test: &str) -> bool {
-        if std::env::var_os("HUMANIZE_QUIT_TEST").is_some() {
+        if std::env::args().any(|one| one == APART) {
             return false;
         }
         let status = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", test])
-            .env("HUMANIZE_QUIT_TEST", "1")
+            .args(["--exact", test, APART])
             .stdout(Stdio::null())
             .status()
             .unwrap();

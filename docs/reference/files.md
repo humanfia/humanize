@@ -251,7 +251,7 @@ When the daemon starts, it moves every chat that an earlier release recorded und
 | `ai-<hex>.sock` | The socket of one Ai-chan conversation. Mode `0600`. | When that conversation's host goes |
 | `hosts/<key>.sock` | The socket of one host's `coganchor host`, which every daemon reaches that host through. Mode `0600`, in a directory of mode `0700`. | When the host's worker ends |
 | `hosts/<key>.json`, `hosts/<key>.json.lock` | The record of one `coganchor host`: `pid`, `worker`, `started`, `socket`, `state` (`running`, `settling`, `ended`), `status`; and its lock, held while it runs. Mode `0600`. | The record, once a daemon has read it as ended; the lock, never |
-| `prices.json` | The price list, fetched from the source `HUMANIZE_PRICES` names when older than 24 hours. | Never |
+| `prices.json` | The price list, fetched from the source the setting [`prices`](/reference/settings) names when older than 24 hours. | Never |
 | `releases.json` | `{"latest": "<version>"}`, the newest release of `hmz`. | Never |
 | `models/<cli>/<account>.json`, `models/<cli>/_local.json` | The model catalogue of one account, and of the CLI's own sign-in. | An account's, with the account |
 | `pinned/<url-digest>/<commit>/` | A `git` checkout for a flow reference pinned to a commit, or for a release being installed. | Never |
@@ -310,13 +310,13 @@ Humanize never writes CLI skills, hooks, commands, or instruction files into a w
 
 | Path | Holds |
 | --- | --- |
-| `<state>/shadows/<sha16>.json` | `{"shadow": "<path>", "target": "<machine>"}`: one mirror on this machine and the machine it mirrors. `HUMANIZE_SHADOWS` names another directory. |
+| `<state>/shadows/<sha16>.json` | `{"shadow": "<path>", "target": "<machine>"}`: one mirror on this machine and the machine it mirrors. |
 | `<state>/shadows/<sha16>.journal`, `<sha16>.live` | What the CLI processes using that mirror know of its files, and a marker that it is in use. Mode `0600`. |
 | `<state>/litellm/sessions/<id>.jsonl` | A session of the `litellm` agent that is not kept in an epic. |
 
 `<state>` is the state directory. Humanize never removes these files. You can delete them when no `hmz` process or daemon is running.
 
-Releases up to 0.3.0 kept these under `~/.cache/humanize/`. The first process that looks for `shadows/` (unless `HUMANIZE_SHADOWS` is set) or `litellm/` in the state directory and finds none moves the old one there. It never merges into a directory that already exists, and leaves the old one where it is if it cannot be moved.
+Releases up to 0.3.0 kept these under `~/.cache/humanize/`. The first process that looks for `shadows/` or `litellm/` in the state directory and finds none moves the old one there. It never merges into a directory that already exists, and leaves the old one where it is if it cannot be moved.
 
 ## A backup target
 

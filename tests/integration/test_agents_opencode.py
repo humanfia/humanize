@@ -25,6 +25,7 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.gateway import gatewayable
+from tests.conftest import setting
 from tests.integration.doubles_agents import (
     CHATTING,
     Endpoint,
@@ -197,7 +198,7 @@ def test_a_hung_run_is_ended_by_the_watchdog(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     standins(tmp_path, monkeypatch).install("opencode", OPENCODE)
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "1")
+    setting("watchdog", value=1)
 
     with pytest.raises(Failed):
         OpencodeAgent(OpencodeAgentConfig(model="opencode/m", effort="high")).new()(

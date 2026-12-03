@@ -50,9 +50,8 @@ from textual.message import Message
 from textual.widgets import Input, Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.runtime import telemetry
 from hmz.runtime.kept import Runs, read_back, written
-from hmz.runtime.telemetry import KEPT, SAYS, SENT
+from hmz.runtime.telemetry import KEPT, SENT
 from hmz.runtime.watching.notices import KINDS, prefer, preferences
 from hmz.words import LANGUAGES, speak, t
 
@@ -360,10 +359,6 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
     ) -> None:
         """Initializes the menu on what is remembered now.
 
-        What is written down rather than what is happening: the environment may answer the
-        reporting question for one run, and a menu that showed that would be a menu offering
-        to change a thing it cannot. The page says so under the list where the two differ.
-
         Args:
           agents: The backends offered here, and what each of them says it runs, which is
             what the nous page chooses a concrete nous out of.
@@ -376,7 +371,6 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         #: The General page, as the daemon aimed at keeps it (:meth:`_read_general`).
         self._sentry: bool | None = None
         self._sentry_was: bool | None = None
-        self._overridden = False
         self._details = self._details_was = False
         #: What a chat's `$<name>` means where it names both a native skill and a flow, for
         #: every chat that does not say for itself.
@@ -440,10 +434,6 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         said = _rpc(self._target, "settings.get")
         reports = said.get("reports")
         self._sentry = self._sentry_was = reports if isinstance(reports, bool) else None
-        # This process's reporting, which only Local's answer is: another daemon's is its own.
-        self._overridden = (
-            self._target == LOCAL_DAEMON and telemetry.enabled() is not self._sentry
-        )
         self._details = self._details_was = said.get("details") is True
         self._prefer = "flow" if said.get("prefer") == "flow" else "native"
         self._prefer_was = self._prefer
@@ -1314,18 +1304,6 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         self._was = landing
         self._drawn = listing.highlighted
         said = self._said
-        if (
-            not said
-            and self._tab == _EVERYWHERE
-            and self._overridden
-            and self._sentry == self._sentry_was
-        ):
-            said = escape(
-                t(
-                    "{name} is set in the environment and decides this while it is set.",
-                    name=SAYS,
-                )
-            )
         self.query_one("#tuning", Label).update(
             f"[$text-muted]{said}[/]" if said else ""
         )

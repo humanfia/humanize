@@ -1369,16 +1369,16 @@ and in Section 8.
 | `models` | object | yes | maps a model identifier to an object with the keys `provider` (string), `name` (string) and `per_million`, the last an object with the number keys `input`, `output`, `cache_read` and `cache_write` |
 
 **7.4.2** `hmz` MUST write `<mdir>/prices.json` by atomic replacement when it is older than 24 hours
-and a process of hmz asks for prices, from the source `HUMANIZE_PRICES` names (Section 3.3.3 of
-[DAEMON-ENVIRONMENT]), and MUST NOT write it from a source that gives any price that is not a finite
+and a process of hmz asks for prices, from the source the setting `prices` names (Section 5.17 of
+[DAEMON-SETTINGS]), and MUST NOT write it from a source that gives any price that is not a finite
 number.
 
 **7.4.3** `hmz` MUST remove, before each fetch of prices, every file `<mdir>/.prices.json.*.new` and
 `<mdir>/prices.json.*` older than 600 seconds.
 
 **7.4.4** `<mdir>/releases.json` MUST be the JSON object `{"latest": <string>}`, the newest release
-of `hmz` that the source `HUMANIZE_RELEASES` names (Section 3.3.2 of [DAEMON-ENVIRONMENT]); `hmz` MUST
-write it by atomic replacement.
+of `hmz` that the source the setting `releases` names (Section 5.16 of [DAEMON-SETTINGS]); `hmz`
+MUST write it by atomic replacement.
 
 **7.4.5** `<mdir>/models/<cli>/<account>.json` and `<mdir>/models/<cli>/_local.json` MUST hold the
 model catalogue of one account of the harness `<cli>`, and of the sign-in of that harness outside
@@ -1447,8 +1447,8 @@ time.
 **7.5.1** The `coganchor` builds that hmz runs and copies to a machine other than this machine MUST
 be those its installed package carries, at `bin/<os>-<arch>/coganchor` beside the package
 `hmz.coganchor`, where `<os>-<arch>` is one of `linux-x86_64`, `linux-aarch64`, `darwin-x86_64` and
-`darwin-aarch64`, except that `HUMANIZE_COGANCHOR` (Section 3.3.12 of [DAEMON-ENVIRONMENT]) MAY name
-another to run on this machine.
+`darwin-aarch64`, except that the setting `coganchor` (Section 5.26 of [DAEMON-SETTINGS]) MAY name
+another to run on this machine, which copies to another machine the builds [COGANCHOR] states.
 
 **7.5.2** `hmz` MUST NOT build, and MUST NOT keep in `<mdir>` or the cache directory, a bundle or a
 copy of `coganchor`.
@@ -1562,8 +1562,8 @@ only) and the directory `shadow`, and MUST remove it when the container, service
 `ssh` binds a control socket under, is at most 103 bytes long, and `/tmp` otherwise where `/tmp` is
 writable.
 
-**7.8.5** `hmz` MUST NOT create the directory of Section 7.8.3 where `HUMANIZE_SSH_REUSE` (Section
-3.3.8 of [DAEMON-ENVIRONMENT]) turns sharing off, MUST NOT remove it, and MUST NOT share connections where
+**7.8.5** `hmz` MUST NOT create the directory of Section 7.8.3 where the setting `ssh_reuse`
+(Section 5.22 of [DAEMON-SETTINGS]) turns sharing off, MUST NOT remove it, and MUST NOT share connections where
 it is not a directory owned by the user that no other user is permitted to read, write or enter.
 
 ### 7.9. The state directory
@@ -1778,8 +1778,8 @@ sessions in the directory of Section 7.7.5, and MUST NOT write them into the ear
 
 **8.5.6** `hmz` MUST NOT keep a session in an epic, other than one of `dsh` or `litellm`, where the
 harness machine can neither supervise the harness process nor link its kept paths as Section 8.5.7
-states, where the harness machine is not this machine, where `HUMANIZE_SESSIONS` (Section 3.3.5 of
-[DAEMON-ENVIRONMENT]) is `off`, `0` or `no`, or where the agent is driven outside any epic.
+states, where the harness machine is not this machine, where the setting `sessions_in_epic`
+(Section 5.19 of [DAEMON-SETTINGS]) is `false`, or where the agent is driven outside any epic.
 
 **8.5.7** Where this machine cannot supervise a harness process that runs in a virtual config home
 (Section 8.6) and whose kept paths are each a name directly under its harness home, `hmz` MUST keep

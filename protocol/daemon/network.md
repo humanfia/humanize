@@ -104,8 +104,8 @@ MUST open none of its own on the daemon's behalf but those the table names:
 | L11 | the daemon | Unix domain | `<mdir>/ai-<hex>.sock` | stream | none | the user (file mode); the programs of one Ai-chan conversation | `0600` | while an Ai-chan conversation's agent runs | 3.9.2 |
 | L17 | the LiteLLM gateway | `127.0.0.1` | any free port | TCP, HTTP/1.1 | none; a key of its own | holders of the gateway's key | — | while a routed account's agent runs | 3.9.6 |
 | L18 | `kimi web` | loopback | any free port, or the port configured | TCP, HTTP/1.1, WebSocket | Kimi Code's bearer token | holders of the token | — | while a `kimi` agent runs | 3.9.7 |
-| L21 | `coganchor broker` | `0.0.0.0` | `HUMANIZE_RENDEZVOUS_PORT`, else any free port | TCP | none | any TCP client | — | while a harness runtime is used | 3.10.2 |
-| L22 | `ssh` | Unix domain | `<dir>/hmz-ssh-<uid>/<hash>` | stream | none | the user (file mode) | directory `0700` | on; `HUMANIZE_SSH_REUSE=off` | 3.11 |
+| L21 | `coganchor broker` | `0.0.0.0` | the setting `rendezvous.port`, else any free port | TCP | none | any TCP client | — | while a harness runtime is used | 3.10.2 |
+| L22 | `ssh` | Unix domain | `<dir>/hmz-ssh-<uid>/<hash>` | stream | none | the user (file mode) | directory `0700` | on; the setting `ssh_reuse = false` | 3.11 |
 | L23 | `coganchor host` | Unix domain | `<mdir>/hosts/<key>.sock` | stream | none | the user (file mode and peer's user id) | socket `0600`, directory `0700` | while a host's worker runs | 3.12 |
 
 ### 3.3. The daemon's socket
@@ -219,14 +219,15 @@ releasing it, which the confinement then lets the harness listen on.
 ### 3.10. The broker
 
 **3.10.2** Where a harness runs on a harness runtime, the daemon MUST hold one `coganchor broker
---listen 0.0.0.0:<port>`, listening on every interface at the port `HUMANIZE_RENDEZVOUS_PORT`
+--listen 0.0.0.0:<port>`, listening on every interface at the port the setting `rendezvous.port`
 names, any free port where it names none, for as long as the daemon runs; the `coganchor anchor`
-on the harness runtime MUST be told to connect to it at the address `HUMANIZE_RENDEZVOUS` names,
-else at this machine's address that faces outward ([COGANCHOR]).
+on the harness runtime MUST be told to connect to it at the address the setting `rendezvous.host`
+names, else at this machine's address that faces outward (Section 5.23 of [DAEMON-SETTINGS] and
+[COGANCHOR]).
 
 ### 3.11. ssh connection sharing
 
-**3.11.1** Unless `HUMANIZE_SSH_REUSE` is `off`, `0`, `no`, `false` or set and empty, every `ssh`
+**3.11.1** Unless the setting `ssh_reuse` is `false` (Section 5.22 of [DAEMON-SETTINGS]), every `ssh`
 the daemon runs to an env machine or a harness runtime MUST share one master connection per
 destination and options, kept for 120 seconds after its last use, whose control socket is in a
 directory `hmz-ssh-<uid>` of mode `0700` owned by the user, under `XDG_RUNTIME_DIR` where set,
@@ -252,13 +253,13 @@ to on its own account is the harness's, and is stated in Section 4.13. A URI tem
 
 | # | Destination | Port | Protocol | Trigger | Data sent | Turned off by | Clause |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| O1 | `https://pypi.org/pypi/hmz/json`, or the URL `HUMANIZE_RELEASES` names | 443 | HTTPS GET | the daemon starting and every 24 hours, where the kept release is older than 24 hours | the request alone, `User-Agent: humanize` | `HUMANIZE_RELEASES=off` | 4.3 |
+| O1 | `https://pypi.org/pypi/hmz/json`, or the URL the setting `releases` names | 443 | HTTPS GET | the daemon starting and every 24 hours, where the kept release is older than 24 hours | the request alone, `User-Agent: humanize` | the setting `releases = false` | 4.3 |
 | O3 | `https://github.com/humanfia/flowverse` and the URL of each added flowverse | 443, or 22 for an ssh URL | git over HTTPS or ssh | the daemon starting; a fetch a client asks for | git's requests for the head at depth 1 | cannot be turned off | 4.4 |
 | O4 | the repository of a flow, `https://github.com/{owner}/{repo}` or the URL its index names | 443, or 22 | git over HTTPS or ssh | installing or updating a flow | git's requests | not installing flows | 4.4.4 |
-| O5 | `https://openllmprices.com/data/prices.json`, or the URL `HUMANIZE_PRICES` names | 443 | HTTPS GET | the first turn of an epic or a chat where the cached list is older than 24 hours | the request alone, `User-Agent: humanize` | `HUMANIZE_PRICES=off` | 4.5 |
-| O6 | `https://o4511914126344192.ingest.us.sentry.io` | 443 | HTTPS POST | a crash report or a halt report | Section 9.4 of [DAEMON] | `enable_sentry` not true, or `HUMANIZE_SENTRY=off`; off until the user says yes | 4.6 |
-| O7 | `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier:` listener where the binary is not kept | the request alone | `HUMANIZE_EASYTIER` naming a binary | 4.7.1 |
-| O8 | `https://easytier.gd.nkbpal.cn/api/status-page/easytier` and `…/api/status-page/heartbeat/easytier`, or those of the server `HUMANIZE_EASYTIER_NODES` names | 443 | HTTPS GET | a client calling the method `easytier.nodes` | the request alone, `User-Agent: humanize` | cannot be turned off; `HUMANIZE_EASYTIER_NODES` moves it | 4.7.2 |
+| O5 | `https://openllmprices.com/data/prices.json`, or the URL the setting `prices` names | 443 | HTTPS GET | the first turn of an epic or a chat where the cached list is older than 24 hours | the request alone, `User-Agent: humanize` | the setting `prices = false` | 4.5 |
+| O6 | `https://o4511914126344192.ingest.us.sentry.io` | 443 | HTTPS POST | a crash report or a halt report | Section 9.4 of [DAEMON] | `enable_sentry` not true; off until the user says yes | 4.6 |
+| O7 | `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier:` listener where the binary is not kept | the request alone | the setting `easytier_core` naming a binary | 4.7.1 |
+| O8 | `https://easytier.gd.nkbpal.cn/api/status-page/easytier` and `…/api/status-page/heartbeat/easytier`, or those of the server the setting `easytier_nodes` names | 443 | HTTPS GET | a client calling the method `easytier.nodes` | the request alone, `User-Agent: humanize` | cannot be turned off; the setting `easytier_nodes` moves it | 4.7.2 |
 | O9 | each node URL of the EasyTier entry, and the other end of the network | the node's; any | `tcp`, `udp`, `ws`, `wss`, `quic` or `wg` of EasyTier | an `easytier:` listener | EasyTier's protocol, the derived network name, pinned mutual TLS inside | removing the listener | 4.7.3 |
 | O10 | each STUN or TURN server of `ice_servers` | the server's | STUN, TURN [RFC8445] | a WebRTC join | ICE's requests | an empty list, the default | 4.8 |
 | O11 | the `{ws-url}` of a `relay:` or `webrtc:` listener | the URL's | WebSocket, `ws` or `wss` | the listener open | registration, joins, the carrier's bytes | removing the listener | 4.9 |
@@ -277,8 +278,8 @@ request requires.
 **4.3.2** The daemon MUST ask when it starts and every 24 hours while it runs, each only where the
 kept release (Section 7.4.4 of [DAEMON-FILES]) is absent or older than 24 hours.
 
-**4.3.3** `HUMANIZE_RELEASES` set to `off`, `0`, `no`, `none` or the empty string MUST stop every
-such request; set to a URL it MUST replace the destination, and set to a path it MUST make the
+**4.3.3** The setting `releases` (Section 5.16 of [DAEMON-SETTINGS]) set to `false` or to the empty
+string MUST stop every such request; set to a URL it MUST replace the destination, and set to a path it MUST make the
 daemon read that file and connect to nothing.
 
 ### 4.4. Flowverses and flows
@@ -299,14 +300,14 @@ machine's `git`.
 ### 4.5. The price list
 
 **4.5.1** The daemon MUST fetch the price list from `https://openllmprices.com/data/prices.json`, or
-the URL `HUMANIZE_PRICES` names, with `Accept: application/json` and `User-Agent: humanize`, given
+the URL the setting `prices` names, with `Accept: application/json` and `User-Agent: humanize`, given
 up after 20 seconds, as Section 8.3 of [DAEMON-AGENTS] states.
 
 **4.5.2** It MUST fetch once per epic and once per chat, before or beside its first turn, and only
 where the cached list is absent or older than 24 hours.
 
-**4.5.3** `HUMANIZE_PRICES` set to `off`, `0`, `no`, `none` or the empty string MUST stop every
-fetch; set to a path it MUST make the daemon read that file and connect to nothing.
+**4.5.3** The setting `prices` (Section 5.17 of [DAEMON-SETTINGS]) set to `false` or to the empty
+string MUST stop every fetch; set to a path it MUST make the daemon read that file and connect to nothing.
 
 ### 4.6. Error reports
 
@@ -315,7 +316,7 @@ fetch; set to a path it MUST make the daemon read that file and connect to nothi
 Section 9.1 of [DAEMON] is yes.
 
 **4.6.2** A setting MUST NOT change the destination; `enable_sentry` (Section 5.1 of
-[DAEMON-SETTINGS]) and `HUMANIZE_SENTRY` MUST only switch reporting on and off.
+[DAEMON-SETTINGS]) MUST only switch reporting on and off.
 
 **4.6.3** A report MUST hold what Section 9.4 of [DAEMON] lists and nothing that section
 forbids; the address it is sent from MUST NOT be attached to it by the daemon.
@@ -327,12 +328,13 @@ forbids; the address it is sent from MUST NOT be attached to it by the daemon.
 `{asset}` one of `macos-aarch64`, `macos-x86_64`, `linux-x86_64`, `linux-aarch64` and
 `windows-x86_64`, MUST check the zip against the SHA-256 it pins for that asset, and MUST keep it
 as Section 4.13 of [DAEMON-FILES] states; it MUST NOT download a binary it keeps, and MUST download
-none where `HUMANIZE_EASYTIER` names an existing binary.
+none where the setting `easytier_core` (Section 5.24 of [DAEMON-SETTINGS]) names an existing
+binary.
 
 **4.7.2** To answer the method `easytier.nodes` of [METHODS] with the shared nodes of EasyTier's
 community, the daemon MUST read `{base}/api/status-page/easytier` and
 `{base}/api/status-page/heartbeat/easytier`, `{base}` being `https://easytier.gd.nkbpal.cn` or the
-server `HUMANIZE_EASYTIER_NODES` names, each with `User-Agent: humanize`, given up after 10 seconds
+server the setting `easytier_nodes` (Section 5.25 of [DAEMON-SETTINGS]) names, each with `User-Agent: humanize`, given up after 10 seconds
 and at most 4 194 304 bytes read; it MUST offer `tcp://public.easytier.top:11010` and
 `tcp://easytier.public.kkrainbow.top:11010` besides, without connecting to them.
 
@@ -394,7 +396,7 @@ NOT carry that traffic, but where the network is cut and `coganchor internal fen
 
 **4.13.2** The scan the daemon makes of its installed harnesses as it starts (Section 5.3 of
 [DAEMON-PROCESSES]) MUST run each harness's own listing command, which MAY contact that harness's
-provider; `HUMANIZE_SCAN=off` MUST turn the scan off.
+provider; the setting `scan_harnesses = false` MUST turn the scan off.
 
 **4.13.3** A `litellm` turn MUST be made by the daemon itself: one streamed chat completion over
 HTTPS to the provider the model names, with the credentials of the daemon's environment or of the
@@ -457,8 +459,8 @@ document on which the security of a user's machine and work depends.
 - **Plain text.** The HTTP of the daemon's `ws://` listener and the listener of `coganchor broker`
   are not encrypted; what they carry is TLS that is. A user who exposes a `ws://` listener beyond a
   trusted network puts TLS in front of it (Section 3.4.3).
-- **Egress.** With no backup target, no EasyTier entry, no STUN or TURN server,
-  `HUMANIZE_RELEASES=off`, `HUMANIZE_PRICES=off`, `HUMANIZE_SCAN=off` and reporting off, the daemon
+- **Egress.** With no backup target, no EasyTier entry, no STUN or TURN server, the settings
+  `releases = false`, `prices = false` and `scan_harnesses = false`, and reporting off, the daemon
   itself still fetches flowverse indexes as it starts (Section 4.4.1); every other connection is
   the harnesses' own (Section 4.13.1).
 - **Secrets on the network.** The EasyTier secret never leaves the machine; a node learns a derived

@@ -140,7 +140,7 @@ Three harnesses do not report all their models, so Humanize supplies built-in li
 | `qwen` | `qwen3-coder-plus`, `qwen3-coder-flash` | Before any query, and for accounts without a custom endpoint |
 | `mcode` | MiniMax's own models | Appended after the providers you added |
 
-On startup, the daemon queries in the background every account it has never queried or last queried more than 7 days ago. Set `HUMANIZE_SCAN=off` to disable background scans. CLI queries time out after 180 seconds, and gateway queries time out after 20 seconds.
+On startup, the daemon queries in the background every account it has never queried or last queried more than 7 days ago. Set `scan_harnesses = false` in [settings.toml](/reference/settings) to disable background scans. CLI queries time out after 180 seconds, and gateway queries time out after 20 seconds.
 
 ## Good to know
 

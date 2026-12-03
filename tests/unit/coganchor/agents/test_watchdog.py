@@ -13,6 +13,7 @@ import pytest
 
 from hmz.coganchor import backends
 from hmz.coganchor.agents.watchdog import WATCHDOG, Watchdog, held, silence
+from tests.conftest import setting
 from tests.unit.coganchor.agents.doubles_core import Scripted
 
 if TYPE_CHECKING:
@@ -22,23 +23,20 @@ if TYPE_CHECKING:
 def test_silence_is_what_the_backend_wrote_down(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv(WATCHDOG, raising=False)
     claude = backends.named("claude")
     assert claude is not None
     assert silence("claude") == claude.silence
     assert silence("never-heard-of-it") == backends.UNKNOWN.silence
 
 
-@pytest.mark.parametrize(("said", "window"), [("12.5", 12.5), ("0", 0.0), ("-1", -1.0)])
-def test_the_environment_overrides_every_backend(
-    monkeypatch: pytest.MonkeyPatch, said: str, window: float
-) -> None:
-    monkeypatch.setenv(WATCHDOG, said)
+@pytest.mark.parametrize(("said", "window"), [(12.5, 12.5), (0, 0.0), (-1, -1.0)])
+def test_the_setting_overrides_every_backend(said: float, window: float) -> None:
+    setting(WATCHDOG, value=said)
     assert silence("claude") == window
 
 
-def test_an_unreadable_override_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(WATCHDOG, "soon")
+def test_an_unreadable_override_is_ignored() -> None:
+    setting(WATCHDOG, value="soon")
     claude = backends.named("claude")
     assert claude is not None
     assert silence("claude") == claude.silence

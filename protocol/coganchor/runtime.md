@@ -91,13 +91,7 @@ names states:
 
 | Variable | Read by | Value | Unset | Effect | Clause |
 | --- | --- | --- | --- | --- | --- |
-| `HUMANIZE_TARGET`, `HUMANIZE_HARNESS`, `HUMANIZE_RENDEZVOUS`, `HUMANIZE_SHADOW` | `cog` | as the option | the option's default | the default of `--target`, `--harness`, `--broker`, `--shadow` | 3.2.2 |
-| `HUMANIZE_TOKEN` | `cog`, `anchor` | a secret | no token | the default of `--token` | 3.2.3 |
-| `HUMANIZE_LOG` | `cog`, `anchor`, `broker`, `host` | `debug`, `info`, `warning`, `error` | the mode's default | the log level | 3.2.4 |
-| `HUMANIZE_SHADOWS` | `cog` | a path | `<state>/shadows` | where mirror records are kept | 3.2.5 |
-| `HUMANIZE_SSH_REUSE` | `cog` | `off`, `0`, `no`, `false`, or the empty string | sharing on | turns off ssh connection sharing | 3.2.6 |
-| `COGANCHOR_BINARIES` | `cog` | a directory | none | where builds for other machines are found | 3.2.7 |
-| `XDG_STATE_HOME` | `cog` | an absolute path | `~/.local/state` | where `<state>` is | 2.4 |
+| `XDG_STATE_HOME` | `cog` | an absolute path | `~/.local/state` | where `<state>` is | 2.4, 3.2.4 |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | `cog` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | where hmz's own directories, kept on the harness machine, are | 3.2.8 |
 | `XDG_RUNTIME_DIR` | `cog` | an absolute path | `<tmp>` | where `<mdir>` and ssh control sockets are | 2.3, 5.3 |
 | `TMPDIR`, `TEMP`, `TMP` | every mode | a path | `/tmp`, `/var/tmp`, `/usr/tmp` | `<tmp>`; the directory a fence permits writing with the workdir; where credentials are staged | 2.2, 5.2 |
@@ -106,28 +100,30 @@ names states:
 | `DOCKER_HOST` | `cog` | a docker endpoint | none | whether the `local` docker endpoint is this machine | 3.2.11 |
 | every name ending `_proxy` in any case, `NO_PROXY`, `no_proxy`, `REQUEST_METHOD` | `internal fence` | a URL; a list of hosts | none | the upstream proxy of the fence's proxy | 3.2.12 |
 
-**3.2.2** `HUMANIZE_TARGET`, `HUMANIZE_HARNESS`, `HUMANIZE_RENDEZVOUS` and `HUMANIZE_SHADOW` MUST be
-read by `coganchor cog` alone, as the value of the option of the same meaning where that option is
-not given (Section 3.3.1 of [COGANCHOR]).
+**3.2.2** An option of any mode MUST NOT take its default from a variable: `--target`, `--harness`,
+`--broker`, `--shadow` and `--token` of `coganchor cog`, and `--token` of `coganchor anchor`, are
+as their command line gives them or else as Section 3.3.1 and Section 3.4.8 of [COGANCHOR] state.
 
-**3.2.3** `HUMANIZE_TOKEN` MUST be read where neither `--token` nor `--token-file` is given, by
-`coganchor cog` and by `coganchor anchor` other than under `--peer` (Section 3.4.7 of
-[COGANCHOR]); an empty value MUST be read as no token.
+**3.2.3** The log level MUST be as Section 3.2.6 of [COGANCHOR] states, from no variable.
 
-**3.2.4** `HUMANIZE_LOG` MUST be read as Section 3.2.6 of [COGANCHOR] states.
+**3.2.4** The directory of mirror records MUST be `<state>/shadows` (Section 5.1), from no other
+variable than `XDG_STATE_HOME`.
 
-**3.2.5** `HUMANIZE_SHADOWS`, `~` expanded, MUST name the directory of mirror records where it is
-set (Section 5.1).
+**3.2.5** ssh connection sharing MUST be turned off by `--no-ssh-reuse` (Section 3.2.11 of
+[COGANCHOR]) alone, and by no variable (Section 5.3).
 
-**3.2.6** `HUMANIZE_SSH_REUSE` set to `off`, `0`, `no` or `false`, or set and empty, MUST stop
-`coganchor` sharing one ssh connection between the `ssh` commands it runs to one destination
-(Section 5.3).
+**3.2.6** A host's worker MUST be handed its end of the pair as descriptor 3, and a settle run the
+worker's status as its last argument `--settle=<status>` (Section 3.9.5 and Section 3.9.9 of
+[COGANCHOR]); neither is named in a variable.
 
-**3.2.7** `COGANCHOR_BINARIES` MUST name the directory holding `<os>-<arch>/coganchor` for each
-platform `coganchor` copies to a target, `<os>-<arch>` one of `linux-x86_64`, `linux-aarch64`,
-`darwin-x86_64` and `darwin-aarch64`. Where it is unset or holds no such file, a target of this
-machine's own platform MUST be given this `coganchor` program, and any other MUST fail with `no
-coganchor built for <platform>: COGANCHOR_BINARIES is not set`, or `…: <path> is not a file`.
+**3.2.7** The builds `coganchor` copies to a target MUST be those of its **shelf**, the directory
+`<shelf>` where this `coganchor` program is itself `<shelf>/<os>-<arch>/coganchor`, as the `bin/`
+directory of hmz's package lays them out: `<shelf>/<os>-<arch>/coganchor` for the target's
+platform, `<os>-<arch>` one of `linux-x86_64`, `linux-aarch64`, `darwin-x86_64` and
+`darwin-aarch64`. Where the program is not so placed, or the shelf holds no build for the target's
+platform, a target of this machine's own platform MUST be given this `coganchor` program, and any
+other MUST fail with `no coganchor built for <platform>: no builds are beside this one`, or `…:
+<path> is not a file`.
 
 **3.2.8** A `cog` MUST keep on the harness machine, never answering them through the mirror,
 `~/.hmz`, `~/.cache/humanize`, `~/.cache/hmz`, `~/.config/hmz`, `~/.local/share/hmz`,
@@ -160,14 +156,12 @@ starts it, but for the variables of the following table:
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `https_proxy`, `http_proxy`, `all_proxy`; `NO_PROXY`, `no_proxy`; `NODE_USE_ENV_PROXY` | a fenced program whose network is cut | `http://127.0.0.1:<port>`; the empty string; `1` | Section 6.6.3 of [COGANCHOR] |
 | the client's `env`, less the names of Section 4.7.4 of [COGANCHOR]; `PWD`; `TERM` | a command an anchor runs for `exec` | as that clause states | Section 4.7.4 of [COGANCHOR] |
 | `HUMANIZE`, `HUMANIZE_TARGET`, `HUMANIZE_WORKSPACE`, `PWD` | the agent a cog runs | the version of `coganchor`; the target as `--target` names it; the workspace; the directory the agent starts in | 4.3 |
-| `HUMANIZE_TOKEN` | an anchor a cog starts on its own machine | the token | 4.2 |
 | the variable `--home`'s `variable` names | the agent a cog runs with a virtual home | the virtual home | Section 3.3.6 of [COGANCHOR] |
 | `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH` removed | `docker` for an endpoint other than `local` | — | Section 8.1 |
-| `COGANCHOR_HOST_FD` | a host's worker | `3` | Section 3.9.5 of [COGANCHOR] |
-| `COGANCHOR_SETTLE` | a host's settle run | the worker's status | Section 3.9.9 of [COGANCHOR] |
 
-**4.2** A cog MUST hand a token to an anchor it starts on its own machine in `HUMANIZE_TOKEN` and
-on no command line; to an anchor reached over `ssh`, `docker exec`, `container exec` or `srun` it
+**4.2** A cog MUST hand a token to an anchor it starts on its own machine on a pipe the anchor
+inherits as descriptor 3, named to it as `--token-file /dev/fd/3`, and neither on its command line
+nor in its environment; to an anchor reached over `ssh`, `docker exec`, `container exec` or `srun` it
 MUST NOT hand the token, that carrier admitting the user itself.
 
 **4.3** A cog MUST set `HUMANIZE`, `HUMANIZE_TARGET`, `HUMANIZE_WORKSPACE` and `PWD` on the agent
@@ -183,8 +177,7 @@ it runs, over any value the environment it was started with holds.
 | `<shadows>/<sha16>.journal` | cogs using the mirror | `0600` | not specified | while the mirror is used | never by `coganchor` |
 | `<shadows>/<sha16>.live` | cogs using the mirror | `0600` | empty | while the mirror is used | never by `coganchor` |
 
-**5.1.1** `<shadows>` MUST be the directory `HUMANIZE_SHADOWS` names where it is set, and
-`<state>/shadows` otherwise.
+**5.1.1** `<shadows>` MUST be `<state>/shadows`.
 
 **5.1.2** For each mirror on the harness machine, `<shadows>` MUST hold `<sha16>.json`, `<sha16>`
 the first 16 lowercase hexadecimal digits of the SHA-256 of the mirror's absolute path.
@@ -204,7 +197,7 @@ mirror reads and writes it alike.
 **5.1.6** `coganchor` MUST NOT remove the files of Section 5.1 when it removes the mirror they
 describe; the user MAY delete them while no cog runs.
 
-**5.1.7** Where `HUMANIZE_SHADOWS` is unset and `<state>/shadows` does not exist, a directory
+**5.1.7** Where `<state>/shadows` does not exist, a directory
 `~/.cache/humanize/shadows` MUST be read as `<state>/shadows`, moved there by a rename, or across
 file systems by a copy renamed into place and the original removed; `coganchor` MUST NOT merge it
 into a `<state>/shadows` that exists, and MUST leave it where it is where it cannot be moved.
@@ -229,7 +222,7 @@ directory of the user whose `<pid>` no longer runs before it makes another.
 | --- | --- | --- | --- | --- | --- |
 | `<sdir>/hmz-ssh-<uid>/` | the first `ssh` sharing a connection | `0700` | control sockets | each connection | never by `coganchor` |
 
-**5.3.1** Unless `HUMANIZE_SSH_REUSE` turns it off, every `ssh` a cog runs to one destination with
+**5.3.1** Unless `--no-ssh-reuse` turns it off, every `ssh` a cog runs to one destination with
 one set of options MUST share one master connection, kept for 120 seconds after its last use, whose
 control socket is `<sdir>/hmz-ssh-<uid>/%C`, or `%C-<8 hexadecimal digits>` where the target
 has options, the suffix the first 8 hexadecimal digits of a SHA-256 of those options.
@@ -373,13 +366,13 @@ vector and no shell between, but where the table names `/bin/sh`:
 | Program | Started by | Machine | Trigger |
 | --- | --- | --- | --- |
 | `<program>` | `cog`, `internal fence`, `internal cred` | this machine; under `cog`, its commands on the target | the mode runs it |
-| `<program> <args>…` | `host` | this machine | the host starts, as its worker; the worker ends with a status other than 0, as its settle run |
+| `<program> <args>…`; `<program> <args>… --settle=<status>` | `host` | this machine | the host starts, as its worker; the worker ends with a status other than 0, as its settle run |
 | `/usr/bin/sandbox-exec -D<NAME>=<path>… -p <profile> -- <program> <args>…` | `internal fence` | macOS | a fence |
 | `<bwrap> --ro-bind / / --die-with-parent [--unshare-net] -- <bwrap> --version` | `internal fence`, `internal able` | Linux | asked once per process, whether `bwrap` starts |
 | `<bwrap> --die-with-parent --info-fd <fd> <mounts>… [--unshare-net] -- <program> <args>…` | `internal fence` | Linux | a fence under bubblewrap |
 | `coganchor internal fence --relay <dir> -- <program> <args>…` | `internal fence` inside `bwrap` | Linux | a fence under bubblewrap that cuts the network |
 | `coganchor internal fence --policy … -- <command>` | `anchor` | the target | an `exec` with a `fence` |
-| `coganchor anchor --stdio --export <export>…` | `cog` | this machine for `local`; the target through the carrier | a session on a target other than `tcp://` and `peer://` |
+| `coganchor anchor --stdio --export <export>… [--token-file /dev/fd/3]` | `cog` | this machine for `local`; the target through the carrier | a session on a target other than `tcp://` and `peer://` |
 | `ssh <target options>… -T -o BatchMode=no -o ServerAliveInterval=30 [<sharing>] [-p <port>] <login> 'exec <words>…'` | `cog` | this machine | an `ssh://` target |
 | `[env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH] docker (--host <host> \| --context <name>) [--tlsverify --tlscacert … --tlscert … --tlskey …] exec -i [-u <user>] [-e <NAME=VALUE>]… <container> [<exec words>…] <argv>…` | `cog` | this machine | a `docker://` target |
 | `container exec -i <container> <argv>…` | `cog` | this machine | an `apple-container://` target |
@@ -410,9 +403,8 @@ hex>]` as Section 5.3 states, and nothing where sharing is off.
 This section states no requirement of its own. It names the properties stated elsewhere in this
 document on which the security of a user's machine and work depends.
 
-- **Secrets in the environment.** A token reaches a local anchor in `HUMANIZE_TOKEN` and never on a
-  command line; any process of the same user that can read another's environment can read it
-  (Section 4.2).
+- **Secrets on a descriptor.** A token reaches a local anchor on a pipe it inherits, never on a
+  command line nor in an environment, which another process of the user reads (Section 4.2).
 - **What is exposed.** `coganchor broker` listens on every interface by default and admits anyone,
   carrying only TLS it cannot read; `coganchor anchor --listen` beyond loopback requires a token
   (Section 6).

@@ -298,7 +298,9 @@ def _no(
 
 def _user() -> str:
     """Who is at this end, which a frontend is named for until it says otherwise."""
-    said = os.environ.get("HUMANIZE_NAME", "")
+    from hmz.coganchor import settings
+
+    said = settings.text("name")
     if said:
         return said
     import getpass

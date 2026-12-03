@@ -224,21 +224,19 @@ impl Held {
         Ok(status)
     }
 
-    /// Starts the worker (with its end of the pair) or the settle run (with the status).
+    /// Starts the worker, with its end of the pair as descriptor [`WORKER_FD`], or the settle
+    /// run, with `--settle=<status>` after its arguments.
     fn spawn(&self, pair: Option<&OwnedFd>, settle: Option<i32>) -> io::Result<Child> {
         let mut command = Command::new(&self.command[0]);
         command
             .args(&self.command[1..])
             .stdin(Stdio::null())
-            .process_group(0)
-            .env_remove("COGANCHOR_HOST_FD")
-            .env_remove("COGANCHOR_SETTLE");
+            .process_group(0);
         if let Some(status) = settle {
-            command.env("COGANCHOR_SETTLE", status.to_string());
+            command.arg(format!("--settle={status}"));
         }
         if let Some(pair) = pair {
             let fd = pair.as_raw_fd();
-            command.env("COGANCHOR_HOST_FD", WORKER_FD.to_string());
             // SAFETY: dup2 and fcntl are async-signal-safe.
             unsafe {
                 command.pre_exec(move || {

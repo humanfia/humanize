@@ -209,8 +209,8 @@ buttons.
 
 **2.22** **Held change**: a change a menu keeps without applying it until it is saved.
 
-**2.23** **Interface name**: the name by which other interfaces see this interface: the value of
-`HUMANIZE_NAME`, else the login name, else `somebody`, followed by `@tui`, and followed by `#2`,
+**2.23** **Interface name**: the name by which other interfaces see this interface: the setting
+`name` ([TUI-RUNTIME]), else the login name, else `somebody`, followed by `@tui`, and followed by `#2`,
 `#3` and onward where another interface of the same epic has the same name.
 
 **2.24** **Idle**: the state in which no epic is going or stopping on the host this interface
@@ -1444,10 +1444,11 @@ what error reports include and exclude.
 
 **19.2.2** Once answered, **Error reports** MUST NOT return to unanswered.
 
-**19.2.3** Where `HUMANIZE_SENTRY` overrides error reporting, the General page MUST say so.
+**19.2.3** **Error reports** MUST show the answer `enable_sentry` keeps, which no variable
+overrides ([TUI-RUNTIME]).
 
 **19.2.4** **Error reports** saved as off MUST stop reporting in this process from then on, and
-saved as on MUST start it, `HUMANIZE_SENTRY` overriding both ([TUI-RUNTIME]).
+saved as on MUST start it.
 
 **19.2.5** The General page MUST hold what `settings.get` answers of the daemon the **Daemon**
 group is aimed at -- `details`, `prefer`, `harness_sessions` and `reports` for **Error reports**
@@ -1680,8 +1681,7 @@ unanswered, to ask at the next start, where the box is left by `esc` or a click 
 **19.13.2** The box MUST list what a report sends and what it never sends. Choosing **Yes** or
 **No** MUST keep that answer, and MUST start or stop reporting in this process from then on.
 
-**19.13.3** The box MUST NOT be opened where `HUMANIZE_SENTRY` overrides the answer
-([TUI-RUNTIME]).
+**19.13.3** The box MUST NOT be opened where the answer is yes or no ([TUI-RUNTIME]).
 
 **19.13.4** Where the answer in effect is yes, the interface MUST report as it starts. A reporter
 that cannot start, information that cannot be gathered and a report that cannot be sent MUST each
@@ -2892,7 +2892,7 @@ in this document that bear on security.
   brings in an epic from a saved backup target (Section 19.10.3). Exporting writes an archive of an
   epic where the user says (Section 17.2.6), and `upload` queues a backup of it to its targets
   (Section 17.2.7).
-- **Two or more interfaces.** An interface is named from `HUMANIZE_NAME`, else the login name (Section
+- **Two or more interfaces.** An interface is named from the setting `name`, else the login name (Section
   2.23), and lines, answers and epics of another interface are attributed by that name (Section
   9.10). `/claim` holds an outworlder for one interface (Section 7.16), `/afk` does not change an
   outworlder another interface holds (Section 7.15.3), and `/stop` and stopping on the way out stop
@@ -2902,8 +2902,8 @@ in this document that bear on security.
   epic's history (Section 7.20).
 - **Error reports.** The interface asks once whether hmz can report its own failures, saying what
   would be sent and what would not, and leaving the box leaves the question unanswered (Section
-  19.13.1); the General page holds the answer and says where `HUMANIZE_SENTRY` overrides it
-  (Section 19.2.1 and Section 19.2.3).
+  19.13.1); the General page holds the answer (Section 19.2.1 and Section
+  19.2.3).
 
 ## 35. References
 

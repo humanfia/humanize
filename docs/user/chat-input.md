@@ -48,7 +48,7 @@ On the new chat and new epic pages, only **Add files** is available because no C
 
 ### Mention a file
 
-Type `@` and the start of a path. The list shows files and directories from the chat's folder, worktree or runtime. Type `.` to include hidden names that start with `.`.
+Type `@` and the start of a path. The list shows files and directories from the chat's folder, worktree or runtime, matched ignoring case: `@readme` offers `README.md`. Type `.` to include hidden names that start with `.`.
 
 ![A message with @shop/c typed: the list offers cart.py, catalogue.py and checkout.py](/shots/user-chat-input-files.svg)
 

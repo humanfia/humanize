@@ -43,14 +43,7 @@ pub fn main(args: AnchorArgs) -> i32 {
         log::say("--token cannot be given with --peer, whose ticket is the secret");
         return exit::USAGE;
     }
-    // `$HUMANIZE_TOKEN` stands in for `--token` everywhere but a meeting, where whatever this
-    // process happened to inherit is no business of the session's.
-    let token = args.token.clone().or_else(|| {
-        std::env::var("HUMANIZE_TOKEN")
-            .ok()
-            .filter(|token| args.peer.is_none() && !token.is_empty())
-    });
-    let token = match cli::secret(token.as_deref(), args.token_file.as_deref()) {
+    let token = match cli::secret(args.token.as_deref(), args.token_file.as_deref()) {
         // An empty one is none: a non-loopback listener refuses it below, and a loopback one
         // asks nobody for anything.
         Ok(token) => token.filter(|token| !token.is_empty()),

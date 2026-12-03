@@ -28,6 +28,7 @@ import contextlib
 import hashlib
 import json
 import os
+import tempfile
 import threading
 import urllib.parse
 import uuid
@@ -120,7 +121,10 @@ _CACHE = ("compiled", "pi")
 #: module, and the variable it reads the bridge to them out of: pi takes an extension by path
 #: on its command line, and takes it under `--no-extensions` too.
 _TOOLS = Path(__file__).with_name("pi_tools.cjs")
-_BRIDGE = "HMZ_PI_TOOLS"
+#: The extension pi is handed for one process: `pi_tools.cjs`, told the bridge's argv.
+_EXTENSION = """"use strict";
+module.exports = (pi) => require({tools}).registers(pi, {argv});
+"""
 
 #: The tools of pi's own that write files, which are what an agent whose fence writes nothing
 #: is not given. Its shell is kept -- `bash`, and `powershell`, the same tool on Windows -- since
@@ -473,6 +477,8 @@ class PiSession(StreamSessionBase):
         #: The names of the callbacks the process now up was started with. The extension
         #: lists them once, as pi loads it, so a flow offering others is a pi started again.
         self._telling: tuple[str, ...] = ()
+        #: The directory the extension :meth:`_extension` writes is in, made with the first.
+        self._extending: tempfile.TemporaryDirectory[str] | None = None
         #: The provider an account on a gateway is declared as for the process about to
         #: start, as :func:`_gateway` names it, or None for an account on none.
         self._declaring: tuple[str, dict[str, Any]] | None = None
@@ -580,7 +586,7 @@ class PiSession(StreamSessionBase):
             argv.append("--no-extensions")
         self._telling = self._agent.toolbox.names()
         if self._telling:
-            argv += ["--extension", str(_TOOLS)]
+            argv += ["--extension", str(self._extension())]
         # Also wherever the fence cuts the network, which is where startup network work would
         # only be refused: not needed for a turn in 0.85.1, whose print and RPC modes do none,
         # but the grep and find tools fetch `rg` and `fd` from GitHub where this machine has
@@ -616,9 +622,27 @@ class PiSession(StreamSessionBase):
             # refused: the compile it would have saved is all that is lost.
             with contextlib.suppress(OSError):
                 added[_COMPILED] = str(machine().joinpath(*_CACHE))
-        if self._telling:
-            added[_BRIDGE] = json.dumps(self._agent.toolbox.command())
         return preloaded(self._agent, added)
+
+    def _extension(self) -> Path:
+        """The extension registering the flow's callbacks, written for the process to start.
+
+        In a directory of this session's own, removed with it: the bridge's argv is written
+        into it, so that nothing but the file pi is told to load says what to run.
+        """
+        if self._extending is None:
+            self._extending = tempfile.TemporaryDirectory(
+                prefix="hmz.", ignore_cleanup_errors=True
+            )
+        at = Path(self._extending.name) / "tools.cjs"
+        at.write_text(
+            _EXTENSION.format(
+                tools=json.dumps(str(_TOOLS)),
+                argv=json.dumps(self._agent.toolbox.command()),
+            ),
+            encoding="utf-8",
+        )
+        return at
 
     def _merges(self) -> tuple[tuple[str, str], ...]:
         """The provider :meth:`_command` held the turn to, for the home's `models.json`.

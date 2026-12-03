@@ -477,6 +477,12 @@ def test_trouble_reads_the_journal_last() -> None:
     assert backends.trouble("agy", "401", journal="status 429") == "refused"
 
 
+def test_agy_not_reaching_its_server_is_dropped() -> None:
+    said = "There was a network issue connecting to the server, please try again."
+    assert backends.trouble("agy", said) == "dropped"
+    assert backends.trouble("claude", said) == ""
+
+
 def test_trouble_reads_only_the_end_of_a_long_stream() -> None:
     said = "429 " + "x" * 10_000
     assert backends.trouble("claude", said) == ""
@@ -657,6 +663,15 @@ def test_program_as_a_path(tmp_path: Path) -> None:
         ("claude@work/m:low", "", "claude", "m", "low", "work"),
         ("kimi/moonshot/kimi-k3:max", "", "kimi", "moonshot/kimi-k3", "max", ""),
         ("mcode/custom:gw/m", "", "mcode", "custom:gw/m", "", ""),
+        (
+            "a=cursor-agent/g[context=1m,reasoning_effort=high]",
+            "a",
+            "cursor-agent",
+            "g[context=1m,reasoning_effort=high]",
+            "",
+            "",
+        ),
+        ("cursor-agent/g[context=1m]", "", "cursor-agent", "g[context=1m]", "", ""),
     ],
 )
 def test_read(
@@ -671,6 +686,7 @@ def test_read(
     [
         ("1bad=claude/m", "not a place a flow could declare"),
         ("claude/m,codex/n", "expected one agent"),
+        ("cursor-agent/g[x=1],y", "expected one agent"),
         ("claude@/m", "expected an account"),
         ("nobody/m", "unknown CLI 'nobody'; see the CLI reference"),
         ("claude", "missing model"),
@@ -862,7 +878,7 @@ def test_broken_is_none_for_a_name_nothing_was_written_under() -> None:
 
 def test_speaking_reads_an_unreadable_file_as_nothing_added() -> None:
     at = settings.where()
-    at.parent.mkdir(parents=True)
+    at.parent.mkdir(parents=True, exist_ok=True)
     at.write_text("clis = [unclosed\n", encoding="utf-8")
     assert backends.speaking() == {}
 

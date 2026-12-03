@@ -30,6 +30,7 @@ from hmz.coganchor.agents.kimi import LOG_LEVELS, READABLE
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.providers import Provider
+from tests.conftest import setting
 
 from .doubles_core import Run
 from .doubles_u4 import fenceable
@@ -737,7 +738,7 @@ def test_a_session_the_daemon_made_is_the_runs_though_it_is_refused_its_settings
     tmp_path: Path,
 ) -> None:
     del server
-    monkeypatch.setenv(KEEPING, "off")
+    setting(KEEPING, value=False)
     daemon.refused = {f"/sessions/{_SESSION}/profile"}
     agent = made()
     agent.epic = run = Run(tmp_path)
@@ -760,7 +761,7 @@ def test_a_fork_kimi_names_is_the_runs_though_the_fork_fails(
     tmp_path: Path,
 ) -> None:
     del daemon, server
-    monkeypatch.setenv(KEEPING, "off")
+    setting(KEEPING, value=False)
     agent = made()
     agent.epic = run = Run(tmp_path)
     session = agent.new(tmp_path)
@@ -789,7 +790,7 @@ def test_a_goal_that_fails_after_working_is_the_runs(
     tmp_path: Path,
 ) -> None:
     del server
-    monkeypatch.setenv(KEEPING, "off")
+    setting(KEEPING, value=False)
     daemon.ended = {"reason": "failed", "error": {"message": "the model fell over"}}
     agent = made()
     agent.epic = run = Run(tmp_path)

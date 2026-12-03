@@ -23,7 +23,7 @@ from hmz.coganchor import providers
 from hmz.coganchor.agents import DshAgent, DshAgentConfig, Failed, Unrecoverable
 from hmz.coganchor.agents.skills import Loaded, skills
 from hmz.coganchor.gateway import gatewayable
-from tests.conftest import rehome
+from tests.conftest import rehome, setting
 from tests.integration.doubles_agents import Endpoint, harnessed, kinds, serving
 
 if TYPE_CHECKING:
@@ -98,7 +98,7 @@ def test_a_refused_request_is_a_failed_turn_leaving_nothing_open(
 def test_a_model_gone_silent_is_given_up_on_by_the_watchdog(
     endpoint: Endpoint, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "1")
+    setting("watchdog", value=1)
 
     with pytest.raises(Failed):
         DshAgent(CONFIG).new()("hang")

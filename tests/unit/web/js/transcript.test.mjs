@@ -98,6 +98,16 @@ test('a turn of a session begins and ends naming whose it was, and a chat’s na
   assert.equal(sayer('Ada/1', { chat: true })(ends)[0].querySelector('.body').textContent, 'Worked for ?')
 })
 
+test('a line of the user in a chat names no one, and a session’s names who said it', () => {
+  const said = { type: 'said', session: 'Ada/1', text: 'hello', by: 'somebody@desktop' }
+  const [mine] = sayer('Ada/1', { chat: true })(said)
+  assert.deepEqual([mine.getAttribute('class'), mine.querySelector('.who'), mine.querySelector('.body').textContent], ['said you', null, 'hello'])
+  const [answered] = sayer('Ada/1', { chat: true })({ type: 'answered', text: 'yes', by: 'somebody@desktop' })
+  assert.deepEqual([answered.querySelector('.who'), answered.querySelector('.body').textContent], [null, 'yes'])
+  const [theirs] = sayer('Ada/1')(said)
+  assert.equal(theirs.querySelector('.who').textContent, 'somebody@desktop said')
+})
+
 test('a turn read off a trace opens on the prompt as a session, and on its person’s line as a chat', () => {
   const session = { key: 'Ada/1', actions: [{ category: 'turn', start: 1, name: 'turn 1', args: { prompt: 'hello' } }, { category: 'message', start: 2, name: 'message', args: { text: 'hi' } }] }
   const [turn, answer] = saidTraced(session)
@@ -121,4 +131,24 @@ test('a trace read again names each line by what it is drawn from, so that only 
   // A line whose words changed is another line, and no other is.
   const changed = tracedLines({ key: 'claude:s1', label: 'Ada/1', chat: true, actions: [turn, { ...answer, args: { text: 'hi there' } }, more] })
   assert.deepEqual(merged(next.map((one) => one.key), changed.map((one) => one.key)), { from: [0, -1, 2], dropped: [1] })
+})
+
+test('what a person and an agent say is drawn as Markdown, as written where the bundle cannot load', () => {
+  for (const kind of ['you', 'text', 'asks', 'btw']) {
+    const said = line(kind, '**bold** and `code`').querySelector('.said-md')
+    assert.ok(said, kind)
+    assert.ok(said.classList.contains('ask-markdown'), kind)
+    // No bundle here: the words stay as they were written.
+    assert.equal(said.querySelector('.ask-plain').textContent, '**bold** and `code`', kind)
+  }
+  // A long one is folded with its words, beginning as written, under its summary.
+  assert.ok(line('text', `# Title\n\n${'word '.repeat(200)}`).querySelector('details.said-more').querySelector('.said-md'))
+})
+
+test('what a tool, a turn or the flow says is not read as Markdown', () => {
+  for (const kind of ['tool', 'reasoning', 'notice', 'failed', 'ends']) {
+    const said = line(kind, '**not bold**')
+    assert.equal(said.querySelector('.said-md'), null, kind)
+    assert.ok(said.querySelector('.body').textContent.includes('**not bold**'), kind)
+  }
 })

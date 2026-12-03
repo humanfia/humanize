@@ -183,8 +183,6 @@ def test_a_broker_nobody_runs_cannot_be_met(tmp_path: Path) -> None:
 def test_the_broker_this_process_holds_is_started_once_and_said_as_asked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("HUMANIZE_RENDEZVOUS", raising=False)
-    monkeypatch.delenv("HUMANIZE_RENDEZVOUS_PORT", raising=False)
 
     host, port = rendezvous.shared("127.0.0.1")
     again, same = rendezvous.shared("broker.example")

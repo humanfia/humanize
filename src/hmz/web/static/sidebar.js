@@ -949,9 +949,9 @@ function hostOf(said) {
 }
 
 /**
- * The foot of the sidebar: the daemon the page is of -- its name, its host, how it stands and
- * how many epics are going on it -- opening a menu of every daemon, beside it, and the settings
- * and what the epics spent.
+ * The foot of the sidebar: the daemon the page is of -- its name, how it stands and how many
+ * epics are going on it, its host said only when it is pointed at -- opening a menu of every
+ * daemon, beside it, and the settings and what the epics spent.
  */
 function daemonBar() {
   /** Every daemon this browser keeps, Local first. */
@@ -967,7 +967,6 @@ function daemonBar() {
   // the text pressed on is gone.
   const avatar = h('span', { class: 'side-avatar', 'aria-hidden': 'true' }, '')
   const title = h('b', { 'data-hmz': 'daemon-name' }, '')
-  const host = h('span', { class: 'side-host', 'data-hmz': 'daemon-host' }, '')
   const dot = h('span', { 'aria-hidden': 'true' })
   const state = h('span', { class: 'side-state', 'data-hmz': 'state' }, dot, '')
   const say = (el, text) => el.lastChild.nodeValue === text || (el.lastChild.nodeValue = text)
@@ -976,7 +975,7 @@ function daemonBar() {
     'button',
     { class: 'side-account', type: 'button', 'data-hmz': 'daemon-bar' },
     avatar,
-    h('span', { class: 'side-account-text' }, h('span', { class: 'side-daemon' }, title, host), state),
+    h('span', { class: 'side-account-text' }, h('span', { class: 'side-daemon' }, title), state),
     badge,
   )
   /** Learns a daemon's host as it says hello, and Local's news of a newer release. */
@@ -1003,7 +1002,6 @@ function daemonBar() {
     const up = how === 'up'
     say(avatar, named(name).slice(0, 1).toUpperCase())
     say(title, named(name))
-    say(host, hosts.get(name) || '')
     el.title = [named(name), hosts.get(name), detail].filter(Boolean).join(' · ')
     el.dataset.state = how
     const going = live.of === name ? live.count : 0

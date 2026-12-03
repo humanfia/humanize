@@ -47,10 +47,10 @@ uv run pre-commit install
 - `uv sync --all-extras` makes `.venv` as `uv.lock` pins it, Python included. The tests import
   the extras; a plain `uv sync` removes them.
 - `cargo build` builds `coganchor`, which every agent's turn runs through. The tests find it
-  in `crates/coganchor/target/{release,debug}` and fail without it; `HUMANIZE_COGANCHOR` names
-  a build elsewhere. Build it again after changing the crate. A new `git worktree` has no build
-  of its own: build one there, or point `HUMANIZE_COGANCHOR` at another checkout's where the
-  worktree leaves the crate as it is. `pytest` says so over its run where it finds none.
+  in `crates/coganchor/target/{release,debug}` and fail without it; outside the tests, the
+  setting `coganchor` of `settings.toml` names a build elsewhere. Build it again after changing
+  the crate. A new `git worktree` has no build of its own: build one there. `pytest` says so over
+  its run where it finds none.
 - `pre-commit install` runs the hooks on each commit.
 
 Run tools through `uv run`, not `uvx`, so that you get the versions `uv.lock` pins. Check the
@@ -82,11 +82,14 @@ Much of `coganchor` (the supervisor, Landlock, seccomp) runs only on Linux. From
 machine with Docker, `crates/coganchor/dev/linux-test.sh [pytest arguments]` runs the crate's
 checks in a Linux container, then pytest against the binary it built.
 
-To open the desktop app from a checkout, with this checkout's `hmz`:
+To open the desktop app from a checkout, with this checkout's `hmz` named as the key `hmz` of the
+app's `config.json` (on macOS; it names the `hmz` of an installed app too, until you delete it):
 
 ```sh
 cd desktop && pnpm install
-HUMANIZE_HMZ="$PWD/../.venv/bin/hmz" pnpm dev
+mkdir -p ~/Library/"Application Support"/ai.humanfia.hmz
+printf '{"hmz": "%s"}\n' "$PWD/../.venv/bin/hmz" > ~/Library/"Application Support"/ai.humanfia.hmz/config.json
+pnpm dev
 ```
 
 ## What the code is held to
