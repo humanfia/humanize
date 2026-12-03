@@ -935,6 +935,11 @@ NOT read a credential of another account in its stead.
 staged copy (Section 7.2); a call that can change it MUST reach `<to>` itself. A `--keep` path
 MUST NOT be answered from a copy.
 
+**7.1.4** A rename or link of a regular file that answering a path puts across two filesystems
+MUST NOT fail with `EXDEV`: it MUST have the outcome it has where both of its paths are on one
+filesystem, save that a link is a copy of the file rather than the same file. A file moved or
+linked onto `<from>` lands on `<to>`, wherever the file came from.
+
 ### 7.2. Staged copies
 
 **7.2.1** A staged copy MUST be used only to answer a read, MUST be taken afresh once the file it
