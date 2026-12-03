@@ -8,7 +8,13 @@ import { test } from 'node:test'
 import { until } from './helpers.mjs'
 import { page } from './page.mjs'
 
-const bundle = "export const render = (md) => '<p>' + md + '</p>'"
+// The bundle loads only once the test lets it, so a line can be drawn before it has, however
+// fast the module loader is.
+let loaded
+globalThis.markdownLoads = new Promise((resolve) => {
+  loaded = resolve
+})
+const bundle = "await globalThis.markdownLoads; export const render = (md) => '<p>' + md + '</p>'"
 const hooks = `
 export async function resolve(specifier, context, next) {
   if (specifier === '/vendor/markdown.js') return { url: 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(bundle)}), shortCircuit: true }
@@ -28,6 +34,7 @@ test('a line drawn before the bundle loads is drawn by it once it has, a thread 
   body.replaceChildren(scroller)
   const said = early.querySelector('.said-md')
   assert.equal(said.querySelector('.ask-plain').textContent, 'said *early*')
+  loaded()
   await until(() => said.innerHTML)
   assert.equal(said.innerHTML, '<p>said *early*</p>')
   assert.equal(scroller.scrollTop, scroller.scrollHeight)
