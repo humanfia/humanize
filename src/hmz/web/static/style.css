@@ -350,12 +350,46 @@ code {
   height: 100dvh;
 }
 
+/* Folded, the sidebar keeps its column at no width, so that it slides shut and open again rather
+   than going at once. */
 .app.side-folded {
-  grid-template-columns: minmax(min(360px, 100%), 1fr) minmax(0, auto);
+  grid-template-columns: 0px minmax(min(360px, 100%), 1fr) minmax(0, auto);
 }
 
-.app.side-folded .sidebar {
-  display: none;
+/* Beside the view the sidebar and the panels slide: its column, and their width. They do from the
+   page's first frame on (`eased`), not into it, and not where motion is reduced. What a folded
+   sidebar or a shut panel holds keeps the width it is read at, cut off by its edge, and is out of
+   sight, of the keys and of what reads the page aloud once it has slid shut. */
+@media (min-width: 861px) {
+  .app.eased {
+    transition: grid-template-columns var(--dur-slow) var(--ease);
+  }
+
+  /* Dragged by its splitter, the sidebar follows the pointer with nothing easing it. */
+  .app.eased:has(.side-split.dragging) {
+    transition: none;
+  }
+
+  .sidebar {
+    overflow: hidden;
+    overflow: clip;
+  }
+
+  .sidebar > :not(.side-split) {
+    min-width: calc(var(--side-wide) - var(--border-w));
+  }
+
+  .app.side-folded .sidebar {
+    visibility: hidden;
+  }
+
+  .app.eased.side-folded .sidebar {
+    transition: visibility 0s linear var(--dur-slow);
+  }
+
+  .app.side-folded .side-split {
+    display: none;
+  }
 }
 
 .main {
@@ -4210,6 +4244,32 @@ details.said-more > div {
   flex-direction: column;
 }
 
+/* Shut beside the view, it slides to no width: what it holds keeps the width a panel narrows to
+   at the least, cut off by its edge. */
+@media (min-width: 861px) {
+  .eased .inspector {
+    transition: width var(--dur-slow) var(--ease);
+  }
+
+  .inspector[hidden]:not(.unsettled) {
+    display: flex !important;
+    width: 0;
+    border-left-width: 0;
+    visibility: hidden;
+  }
+
+  .eased .inspector[hidden] {
+    transition:
+      width var(--dur-slow) var(--ease),
+      border-left-width 0s linear var(--dur-slow),
+      visibility 0s linear var(--dur-slow);
+  }
+
+  .inspector > .panel-body {
+    min-width: 280px;
+  }
+}
+
 /* At the middle of the head's row, over whatever that row holds. */
 .panel-close {
   position: absolute;
@@ -5630,19 +5690,36 @@ body:has(> .overlay > .dialog-settings) {
     left: 0;
     width: min(86vw, 300px);
     transform: translateX(-100%);
-    transition: transform var(--dur-slow) var(--ease);
+    visibility: hidden;
+    transition:
+      transform var(--dur-slow) var(--ease),
+      visibility 0s linear var(--dur-slow);
   }
 
   .app.side-open .sidebar {
     transform: none;
+    visibility: visible;
+    transition: transform var(--dur-slow) var(--ease);
   }
 
+  /* The scrim fades in as the drawer slides over it, and out as it slides away. */
   .scrim {
     display: block;
     position: fixed;
     inset: 0;
     z-index: var(--z-scrim);
     background: var(--scrim);
+    transition: opacity var(--dur-slow) var(--ease);
+  }
+
+  .scrim[hidden] {
+    display: block !important;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity var(--dur-slow) var(--ease),
+      visibility 0s linear var(--dur-slow);
   }
 
   .bar .bar-side {
@@ -5673,6 +5750,27 @@ body:has(> .overlay > .dialog-settings) {
     max-height: none;
     border-top: 0;
     border-radius: 0;
+  }
+
+  /* Shut, the sheet slides down out of the window and Ai-chan's drawer out at its right. */
+  .eased .inspector {
+    transition: transform var(--dur-slow) var(--ease);
+  }
+
+  .inspector[hidden]:not(.unsettled) {
+    display: flex !important;
+    visibility: hidden;
+    transform: translateY(100%);
+  }
+
+  .inspector.aichan[hidden] {
+    transform: translateX(100%);
+  }
+
+  .eased .inspector[hidden] {
+    transition:
+      transform var(--dur-slow) var(--ease),
+      visibility 0s linear var(--dur-slow);
   }
 
   /* A dialog fills the window and has no frame of its own. One that only asks stays a card in
@@ -7382,7 +7480,7 @@ pre.ask-plain {
   }
 
   .app.aichan-open.side-folded {
-    grid-template-columns: minmax(min(360px, 100% - 280px), 1fr) minmax(0, auto);
+    grid-template-columns: 0px minmax(min(360px, 100% - 280px), 1fr) minmax(0, auto);
   }
 }
 

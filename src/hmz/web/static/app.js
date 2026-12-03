@@ -434,6 +434,8 @@ document.querySelector('.scrim').addEventListener('click', () => toggleSidebar(f
 // Beside the drawer the sidebar is on a narrow window, the scrim is over the bar the app's window is moved by.
 if (windowStrip()) document.querySelector('.scrim').after(windowStrip())
 if (kept('hmz-sidebar', '') === 'folded') document.querySelector('.app').classList.add('side-folded')
+// The sidebar and the panels slide open and shut from the page's first frame on, not into it.
+requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('.app').classList.add('eased')))
 
 // The chosen theme's pictures, after its colours, which theme.js painted before the page was.
 paint()

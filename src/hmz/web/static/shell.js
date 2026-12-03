@@ -323,11 +323,15 @@ function shown() {
 /**
  * How wide the view is left by the panels open in it and beside it. One open but not drawn yet
  * -- its view keeps it out of sight until it knows what it is of -- counts as wide as it will
- * be drawn, so that it gives way before it is seen rather than after.
+ * be drawn, so that it gives way before it is seen rather than after; and so does one still
+ * sliding open, as wide as a panel is drawn.
  */
 function left() {
   const main = app().querySelector('.main')
-  const wide = (node) => node.getBoundingClientRect().width || parseFloat(getComputedStyle(node).width) || 0
+  const wide = (node) => {
+    if (node.getAnimations?.().some((one) => one.transitionProperty === 'width')) return parseFloat(getComputedStyle(node).getPropertyValue('--panel-wide')) || 0
+    return node.getBoundingClientRect().width || parseFloat(getComputedStyle(node).width) || 0
+  }
   return shown().reduce((room, pane) => room - (main.contains(pane.node) ? wide(pane.node) : 0), main.getBoundingClientRect().width)
 }
 
@@ -387,7 +391,9 @@ export function sidePanel(label, { key = 'hmz-panel', open: first = true, hmz = 
   const node = h('aside', { class: ['inspector', kind], 'aria-label': label, 'data-hmz': hmz }, shut, body)
   const toggle = iconButton('panel', t('Toggle panel'), { class: 'panel-toggle' })
   const show = (open) => {
+    // Shut, it slides away still drawn: nothing in it is reached meanwhile.
     node.hidden = !open
+    node.inert = !open
     toggle.setAttribute('aria-pressed', String(open))
     told(open)
   }
