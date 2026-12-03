@@ -79,7 +79,7 @@ const CHAT = { title: 'hello', workspace: '/failed', workdir: '/failed', agent: 
 const api = await import('../../../../src/hmz/web/static/api.js')
 api.providers.splice(0, api.providers.length, provider(served))
 const { ask, chatAsk } = await import('../../../../src/hmz/web/static/held.js')
-const { chatting, lookedAt, markOf, watch } = await import('../../../../src/hmz/web/static/epic.js')
+const { chatting, lookedAt, markOf, over, watch } = await import('../../../../src/hmz/web/static/epic.js')
 
 after(async () => (await api.client('local')).close())
 
@@ -263,6 +263,28 @@ test('a chat the daemon says is gone is not there, whatever was kept of it', asy
     assert.equal(told[0].detail, had)
     await until(() => told.some((one) => one.status === 404))
     assert.deepEqual(told.at(-1), { detail: null, kept: false, status: 404 })
+  } finally {
+    stop()
+  }
+})
+
+test('a chat carried on whose host ends it before it is ever seen going is over, and one going is not', async () => {
+  // The run the host carried it on with failed at once (#1009): never live, and over.
+  /** @type {{live: boolean, over: boolean}[]} */
+  const failed = []
+  let stop = watch('c9', { workspace: '/failed', slot: 'chat:gh' }, (seen) => failed.push({ live: Boolean(seen.going && seen.going.live), over: over(seen) }), { chat: true })
+  try {
+    await until(() => failed.some((one) => one.over))
+    assert.deepEqual(failed.filter((one) => one.live), [])
+  } finally {
+    stop()
+  }
+  /** @type {{live: boolean, over: boolean}[]} */
+  const going = []
+  stop = watch('', { workspace: '/carried', slot: 'chat:kl' }, (seen) => going.push({ live: Boolean(seen.going && seen.going.live), over: over(seen) }))
+  try {
+    await until(() => going.some((one) => one.live))
+    assert.deepEqual(going.filter((one) => one.over), [])
   } finally {
     stop()
   }

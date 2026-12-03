@@ -43,7 +43,7 @@ import { lostSaid, unplaced } from '../places.js'
 import { composer as composed } from '../composer.js'
 import { archiving, retitling } from '../chat-actions.js'
 import { pathOf, worksIn } from '../chats.js'
-import { chatting as isChat, going as runOf, live, lookedAt, markOf, read as markRead, sessionsOf, took, watch, written } from '../epic.js'
+import { chatting as isChat, going as runOf, live, lookedAt, markOf, over, read as markRead, sessionsOf, took, watch, written } from '../epic.js'
 import { graph } from '../graph.js'
 import { bar, choice, dragged, keep, kept, menu, section as heading, sidePanel, submenu, tabbed } from '../shell.js'
 import { backedSaid, epicMenu, upload } from '../sidebar.js'
@@ -116,8 +116,8 @@ export function mount(root, { parts, query }) {
   let wokeAt = 0
   /** The look taken again once it may be brought up again, while one is waited for. */
   let wakeLater = 0
-  /** Whether a line said in that box is carrying the chat on, until it is followed going. */
-  let carryingOn = false
+  /** The slot of the host a line said in that box carries the chat on with, until it is followed going or is over. */
+  let carryingOn = ''
   /** The card of each question waiting, kept while it waits as it was asked of whom it was. */
   const cards = new Map()
   /** The cards of questions no longer waiting, each folded into what became of it until dismissed. */
@@ -743,8 +743,9 @@ export function mount(root, { parts, query }) {
     }
     // A chat always has its box: one no host is followed for is carried on by saying something
     // in it, as one a host holds is said it.
-    // Until the host carrying it on is followed, what was said is on its way: no second box.
-    if (going) carryingOn = false
+    // Until the host carrying it on is followed, what was said is on its way: no second box --
+    // nor after, once it went or its run ended without ever being followed going.
+    if (going || (over(seen) && held()?.slot === carryingOn)) carryingOn = ''
     const carried = !going && chat && !carryingOn
     if (carried && !carry) carry = carrying(detail)
     // Every line of a chat a host holds is said to it, an answer to what it asks included.
@@ -1127,7 +1128,7 @@ export function mount(root, { parts, query }) {
       carry = null
       // Its box is drawn no more: its chip is told nothing more of what the chat spends.
       usages.delete(box.usage)
-      carryingOn = true
+      carryingOn = started.slot
       stop()
       // What is drawn of it stands until the daemon says how it is now: nothing of it is emptied
       // to be read again (Section 3.6.12.2 of protocol/web/web.md).

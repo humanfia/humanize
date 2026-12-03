@@ -246,6 +246,16 @@ export function going(held) {
   return { number, started, ended, state, live: !ended && state !== 'idle', records, offset }
 }
 
+/**
+ * Whether the host followed is done with what it was followed for, going or not: its run ended,
+ * or the host went. A chat carried on that fails before it is ever seen going is so.
+ *
+ * @param {{held: object|null, going: object|null}} seen What `watch` tells.
+ */
+export function over(seen) {
+  return Boolean((seen.going && seen.going.ended) || (seen.held && seen.held.gone))
+}
+
 /** The turns of each session of a run going, read off the records the runs told. */
 export function turnsOf(records, offset) {
   const held = new Map()
