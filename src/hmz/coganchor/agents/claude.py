@@ -84,7 +84,10 @@ _FLEET = ("Task", "Agent")
 #: run, several to one message as before, and the turn ends when they have. And a turn the
 #: provider refuses stays refused on the model asked for, rather than Claude answering it
 #: quietly on another: Humanize falls back only where `agent.spec` says a turn may move to.
+#: And a fresh session remembers nothing of the last: the `projects/` it shares with the run's
+#: other sessions keeps transcripts to resume, not notes Claude would read into the next one.
 _TURN_ENV = {
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
     "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
     "CLAUDE_CODE_NO_MODEL_FALLBACK": "1",
 }

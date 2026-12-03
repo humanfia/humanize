@@ -315,7 +315,7 @@ Humanize sets these variables for the programs it starts.
 | `HUMANIZE_AICHAN_LINK` | [Ai-chan](/user/ai-chan)'s conversation, which refuses to start without it | the path of her scoped link to the daemon |
 | `COGANCHOR_BINARIES` | every `coganchor` | the directory of packaged builds copied to other machines |
 | the account's variables | every turn, sign-in, and model listing under an account | as the account holds them |
-| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | every `claude` turn | `1` |
+| `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | every `claude` turn | `1` |
 | `GROK_FOLDER_TRUST` | every `grok` turn | `0` |
 | `DSH_PERMISSION_MODE`, `DSH_HOME` | every `dsh` turn | `danger-full-access`; the home Humanize keeps for the agent |
 | `PKG_NATIVE_CACHE_PATH` | `dsh` turns inside the sandbox | the sandbox's scratch directory |
