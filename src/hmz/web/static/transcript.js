@@ -149,7 +149,8 @@ export function sayer(key, { chat = false, folded = false } = {}) {
     switch (record.type) {
       case 'said': {
         const toPerson = kind === 'person' && (record.to === `outworlder:${whom}` || record.role === whom || record.by === whom)
-        return mine || toPerson ? [line('you', record.text, { who: record.by ? t('{who} said', { who: record.by }) : '' })] : []
+        // A chat's own line is the user's, and names no one; a person's thread names who said it.
+        return mine || toPerson ? [line('you', record.text, { who: record.by && !chat ? t('{who} said', { who: record.by }) : '' })] : []
       }
       case 'asked':
         if (chat && record.mode === 'listen' && kind !== 'person') {
@@ -170,7 +171,7 @@ export function sayer(key, { chat = false, folded = false } = {}) {
           : []
       case 'answered':
         if (kind === 'person' && record.role === whom) return [line('you', answeredText(record, schemas), { who: record.by ? t('{who} answered', { who: record.by }) : t('answered') })]
-        return chat && kind !== 'person' && record.text ? [line('you', record.text, { who: record.by ? t('{who} said', { who: record.by }) : '' })] : []
+        return chat && kind !== 'person' && record.text ? [line('you', record.text)] : []
       // What a flow showed a person with nothing asked, in their thread.
       case 'shown':
         return (kind === 'person' && record.role === whom) || (kind === 'session' && (of(record) === key || key === `outworlder:${record.role}`)) ? [shown(record)] : []

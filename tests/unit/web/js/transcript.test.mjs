@@ -98,6 +98,16 @@ test('a turn of a session begins and ends naming whose it was, and a chat’s na
   assert.equal(sayer('Ada/1', { chat: true })(ends)[0].querySelector('.body').textContent, 'Worked for ?')
 })
 
+test('a line of the user in a chat names no one, and a session’s names who said it', () => {
+  const said = { type: 'said', session: 'Ada/1', text: 'hello', by: 'somebody@desktop' }
+  const [mine] = sayer('Ada/1', { chat: true })(said)
+  assert.deepEqual([mine.getAttribute('class'), mine.querySelector('.who'), mine.querySelector('.body').textContent], ['said you', null, 'hello'])
+  const [answered] = sayer('Ada/1', { chat: true })({ type: 'answered', text: 'yes', by: 'somebody@desktop' })
+  assert.deepEqual([answered.querySelector('.who'), answered.querySelector('.body').textContent], [null, 'yes'])
+  const [theirs] = sayer('Ada/1')(said)
+  assert.equal(theirs.querySelector('.who').textContent, 'somebody@desktop said')
+})
+
 test('a turn read off a trace opens on the prompt as a session, and on its person’s line as a chat', () => {
   const session = { key: 'Ada/1', actions: [{ category: 'turn', start: 1, name: 'turn 1', args: { prompt: 'hello' } }, { category: 'message', start: 2, name: 'message', args: { text: 'hi' } }] }
   const [turn, answer] = saidTraced(session)
