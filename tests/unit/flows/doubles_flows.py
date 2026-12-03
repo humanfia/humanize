@@ -1,7 +1,7 @@
 """The double the `hmz.flows` unit tests stand in for the runtime.
 
 `hmz.flows` names one thing outside itself, `hmz.runtime.flowing.engine`, and only when
-`flow`, `load` or `Outworlder.new` is called. `engine` puts a mock in its place.
+`flow`, `load`, `current_env` or `Outworlder.new` is called. `engine` puts a mock in its place.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from unittest import mock
 if TYPE_CHECKING:
     import pytest
 
-#: The module `flow`, `load` and `Outworlder.new` hand their calls to.
+#: The module `flow`, `load`, `current_env` and `Outworlder.new` hand their calls to.
 ENGINE = "hmz.runtime.flowing.engine"
 
 
@@ -28,7 +28,9 @@ class Defined:
 
 def engine(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     """Puts a mock engine in the runtime's place; its `define_flow` answers a `Defined`."""
-    double = mock.Mock(spec=["define_flow", "load_flow", "new_outworlder"])
+    double = mock.Mock(
+        spec=["current_env", "define_flow", "load_flow", "new_outworlder"]
+    )
 
     def define_flow(fn: Any, **declared: Any) -> Defined:
         return Defined(fn, declared)

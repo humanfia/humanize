@@ -74,7 +74,7 @@ async def capped(
     task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
 ) -> str:
     """Up to four rounds on a task, each turn held to a time limit of its own."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     session = await coder.spawn()
     turn = Budget(duration=datetime.timedelta(seconds=params.seconds), graceful=False)
     cut = 0
@@ -86,7 +86,6 @@ async def capped(
             await coder.run(
                 task if round == 0 else "Carry on.",
                 session=session,
-                env=workspace,
                 budget=turn,
             )
         except BudgetExceeded as spent:
@@ -123,7 +122,7 @@ async def polish(
     coder = agents["coder"]
     session = await coder.spawn()
     while True:
-        await coder.run(f"Polish: {task}", session=session, env=envs["workspace"])
+        await coder.run(f"Polish: {task}", session=session)
 
 
 @flow(agents=Agents, envs=Envs, params=FlowParams)
@@ -131,9 +130,9 @@ async def drafted(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """A draft, some polish under a budget of its own, then a summary."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     session = await coder.spawn()
-    await coder.run(task, session=session, env=workspace)
+    await coder.run(task, session=session)
     try:
         await polish(
             task,
@@ -144,7 +143,7 @@ async def drafted(
         )
     except BudgetExceeded:
         pass  # the polish spent its share; the next turn raises if the epic's is spent too
-    return await coder.run("Summarise the change.", session=session, env=workspace)
+    return await coder.run("Summarise the change.", session=session)
 ```
 
 `drafted` uses the same imports, `Agents`, and `Envs` as `capped`. `polish` loops until it spends its 300 tokens. Its next turn raises `OutputTokensExceeded`, which exits `polish` and reaches `drafted` at the `await`. `drafted` catches it and continues. An exception raised for a called flow's budget always has `own` set to `False`.

@@ -90,7 +90,6 @@ async def review(
     await reviewer.run(
         f"Write what is wrong with the diff to REVIEW.md.\\n\\n{task}",
         session=session,
-        env=envs["workspace"],
     )
 '''
 

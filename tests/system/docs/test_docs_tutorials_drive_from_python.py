@@ -61,7 +61,7 @@ async def ship(
 ) -> str:
     """A coder does the task, and a person decides whether it ships."""
     coder, human = agents["coder"], agents["human"]
-    said = await coder.run(task, session=await coder.spawn(), env=envs["workspace"])
+    said = await coder.run(task, session=await coder.spawn())
     decision = await human.run(
         "Ship this change?",
         session=await human.spawn(),

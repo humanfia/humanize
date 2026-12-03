@@ -91,14 +91,14 @@ async def best_of(
         tree = await workspace.derive_worktree()
         trees.append(tree)
         try:
-            await coder.run(
-                f"{task}\\n\\nYou are attempt {number} of {params.count}.",
-                session=await coder.spawn(),
-                env=tree,
-                budget=Budget(
-                    duration=timedelta(minutes=params.minutes), graceful=False
-                ),
-            )
+            with tree:
+                await coder.run(
+                    f"{task}\\n\\nYou are attempt {number} of {params.count}.",
+                    session=await coder.spawn(),
+                    budget=Budget(
+                        duration=timedelta(minutes=params.minutes), graceful=False
+                    ),
+                )
         except BudgetExceeded as error:
             if not error.own:
                 raise  # the run's own budget is spent

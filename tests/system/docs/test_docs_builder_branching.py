@@ -61,15 +61,13 @@ async def two_ways(
     coder, workspace = agents["coder"], envs["workspace"]
     base = await coder.spawn()
     await coder.run(
-        f"Read the code this needs. Change nothing yet.\\n\\n{task}",
-        session=base,
-        env=workspace,
+        f"Read the code this needs. Change nothing yet.\\n\\n{task}", session=base
     )
 
     async def attempt(way: str) -> str:
-        tree = await workspace.derive_worktree()
         branch = await coder.fork(base)
-        return await coder.run(f"Now do it {way}.", session=branch, env=tree)
+        with await workspace.derive_worktree():
+            return await coder.run(f"Now do it {way}.", session=branch)
 
     return await asyncio.gather(*(attempt(way) for way in WAYS))
 '''

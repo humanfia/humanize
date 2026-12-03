@@ -103,7 +103,7 @@ async def triage(
         f"{task}\n\nCall the `owner` tool to find the team that owns a file. "
         "File each problem with `tix file`; `tix --help` says how."
     )
-    await triager.run(prompt, session=await triager.spawn(), env=envs["workspace"])
+    await triager.run(prompt, session=await triager.spawn())
     return list(tickets)
 '''
 

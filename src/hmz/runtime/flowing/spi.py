@@ -200,8 +200,10 @@ class Placement:
         whoever ssh logs in as.
       machine: How coganchor reaches that machine for an agent whose turns land there, or
         None for this machine.
-      env: The environment role of the flow the turn was given, or "" for the run's own
-        workspace -- which is what tells two places on one machine apart to whoever watches.
+      env: The environment role of the flow the turn worked in, or "" for an environment
+        no role of the flow names -- the run's own workspace, or one a caller's default
+        handed down -- which is what tells two places on one machine apart to whoever
+        watches.
     """
 
     backend: EnvBackendKind

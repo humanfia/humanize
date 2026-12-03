@@ -58,7 +58,7 @@ async def capped(
     task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
 ) -> str:
     """Up to four rounds on a task, each turn held to a time limit of its own."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     session = await coder.spawn()
     turn = Budget(duration=datetime.timedelta(seconds=params.seconds), graceful=False)
     cut = 0
@@ -70,7 +70,6 @@ async def capped(
             await coder.run(
                 task if round == 0 else "Carry on.",
                 session=session,
-                env=workspace,
                 budget=turn,
             )
         except BudgetExceeded as spent:
@@ -111,7 +110,7 @@ async def polish(
     coder = agents["coder"]
     session = await coder.spawn()
     while True:
-        await coder.run(f"Polish: {task}", session=session, env=envs["workspace"])
+        await coder.run(f"Polish: {task}", session=session)
 
 
 @flow(agents=Agents, envs=Envs, params=FlowParams)
@@ -119,9 +118,9 @@ async def drafted(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """A draft, some polish under a budget of its own, then a summary."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     session = await coder.spawn()
-    await coder.run(task, session=session, env=workspace)
+    await coder.run(task, session=session)
     try:
         await polish(
             task,
@@ -132,7 +131,7 @@ async def drafted(
         )
     except BudgetExceeded:
         pass  # the polish spent its share; the next turn raises if the epic's is spent too
-    return await coder.run("Summarise the change.", session=session, env=workspace)
+    return await coder.run("Summarise the change.", session=session)
 '''
 
 #: What the coder says of the task, and of being told to carry on, round after round. The

@@ -70,18 +70,17 @@ async def polish(
     task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
 ) -> None:
     """Do the task, then review it for one thing."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     session = await coder.spawn()
-    await coder.run(task, session=session, env=workspace)
+    await coder.run(task, session=session)
     for _ in range(params.rounds):
         await coder.run(
             f"Review your change for {params.focus} only. Fix what you find.",
             session=session,
-            env=workspace,
         )
     if params.commit:
         how = f"the message {params.message!r}" if params.message else "your own message"
-        await coder.run(f"Commit your work with {how}.", session=session, env=workspace)
+        await coder.run(f"Commit your work with {how}.", session=session)
 ```
 
 Inside the flow, `params` is an instance of your class, never `None`. Unset fields hold their defaults.

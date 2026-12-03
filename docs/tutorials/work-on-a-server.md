@@ -132,7 +132,8 @@ async def on_box(
     """One agent does the task in an environment you choose."""
     builder = agents["builder"]
     session = await builder.spawn()
-    await builder.run(task, session=session, env=envs["box"])
+    with envs["box"]:
+        await builder.run(task, session=session)
 ```
 
 2. Click **New epic** and pick `@local/on_box`.

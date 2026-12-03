@@ -70,7 +70,7 @@ async def guarded(
     """Try the task, and put everything back if the check fails."""
     coder, workspace = agents["coder"], envs["workspace"]
     before = await workspace.snapshot("before-task")
-    await coder.run(task, session=await coder.spawn(), env=workspace)
+    await coder.run(task, session=await coder.spawn())
     status, _, _ = await workspace.exec(CHECK)
     if status == 0:
         print("check passed: change kept")
@@ -124,7 +124,8 @@ async def places(
     tree = await workspace.derive_worktree()
     trial = await workspace.derive_temp_clone("try-1")
     notes = await workspace.derive_scratch("notes")
-    said = await coder.run(task, session=await coder.spawn(), env=trial)
+    with trial:
+        said = await coder.run(task, session=await coder.spawn())
     await notes.write("try-1.md", said.encode())
     return str(tree.workdir)
 '''

@@ -60,9 +60,8 @@ async def polish(
 ) -> None:
     """Do the task, then read it over and fix it."""
     coder = agents["coder"]
-    workspace = envs["workspace"]
     session = await coder.spawn()
-    await coder.run(task, session=session, env=workspace)
+    await coder.run(task, session=session)
 '''
 )
 
@@ -83,11 +82,10 @@ async def polish(
 ) -> None:
     """Do the task, then read it over and fix it."""
     coder = agents["coder"]
-    workspace = envs["workspace"]
     session = await coder.spawn()
-    await coder.run(task, session=session, env=workspace)
+    await coder.run(task, session=session)
     for _ in range(params.rounds):
-        await coder.run(AGAIN, session=session, env=workspace)
+        await coder.run(AGAIN, session=session)
 '''
 )
 

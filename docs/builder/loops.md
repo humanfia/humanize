@@ -56,7 +56,7 @@ async def until_green(
     for _ in range(params.rounds):
         session = await coder.spawn()  # a fresh conversation every round
         try:
-            await coder.run(prompt, session=session, env=workspace)
+            await coder.run(prompt, session=session)
         except HarnessError:
             prompt = f"{task}\n\nThe last turn failed. Check what is already there."
             continue
@@ -86,12 +86,12 @@ Place `spawn` inside or outside the loop to control memory.
 # Fresh session per round: the agent starts from the prompt and the repository.
 for _ in range(params.rounds):
     session = await coder.spawn()
-    await coder.run(prompt, session=session, env=workspace)
+    await coder.run(prompt, session=session)
 
 # One long session: every round is one more turn of the same conversation.
 session = await coder.spawn()
 for _ in range(params.rounds):
-    await coder.run(prompt, session=session, env=workspace)
+    await coder.run(prompt, session=session)
 ```
 
 | | Fresh session per round | One long session |

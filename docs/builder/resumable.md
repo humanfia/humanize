@@ -45,14 +45,14 @@ async def in_rounds(
     task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
 ) -> int:
     """Work on the task in rounds, picking up at the round it stopped in."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     state = ctx.state
     assert state is not None  # a resumable flow always has one
     done = state["done"] if "done" in state else 0
     session = state["session"] if "session" in state else await coder.spawn()
     for n in range(done + 1, params.rounds + 1):
         prompt = f"{task}\n\nThis is round {n} of {params.rounds}."
-        await coder.run(prompt, session=session, env=workspace)
+        await coder.run(prompt, session=session)
         state["session"] = session  # the conversation as it stands now
         state["done"] = n  # on disk before this line returns
     return params.rounds

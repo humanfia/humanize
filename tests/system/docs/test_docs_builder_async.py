@@ -60,19 +60,18 @@ async def review_parts(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """One reviewer reads three files at once, then sums up."""
-    reviewer, workspace = agents["reviewer"], envs["workspace"]
+    reviewer = agents["reviewer"]
 
     async def review(part: str) -> str:
         session = await reviewer.spawn()  # one session per concurrent turn
         return await reviewer.run(
-            f"{task}\\n\\nLook only at shop/{part}.py.", session=session, env=workspace
+            f"{task}\\n\\nLook only at shop/{part}.py.", session=session
         )
 
     notes = await asyncio.gather(*(review(part) for part in PARTS))
     return await reviewer.run(
         "Sum up these reviews:\\n\\n" + "\\n\\n".join(notes),
         session=await reviewer.spawn(),
-        env=workspace,
     )
 '''
 

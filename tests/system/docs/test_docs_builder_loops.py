@@ -73,7 +73,7 @@ async def until_green(
     for _ in range(params.rounds):
         session = await coder.spawn()  # a fresh conversation every round
         try:
-            await coder.run(prompt, session=session, env=workspace)
+            await coder.run(prompt, session=session)
         except HarnessError:
             prompt = f"{task}\\n\\nThe last turn failed. Check what is already there."
             continue

@@ -39,12 +39,10 @@ async def finish(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """A coder does the task, then says what it changed in one line."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     session = await coder.spawn()
-    await coder.run(task, session=session, env=workspace)
-    line = await coder.run(
-        "Say what you changed in one line.", session=session, env=workspace
-    )
+    await coder.run(task, session=session)
+    line = await coder.run("Say what you changed in one line.", session=session)
     return f"{line} ({session.usage.output_tokens} tokens written)"
 ```
 
@@ -54,7 +52,7 @@ async def finish(
 | --- | --- |
 | `prompt` | What to tell the agent. |
 | `session=` | The session the turn is taken in. Required. |
-| `env=` | Where this turn works. `None`, the default, is the epic's own workspace. |
+| `env=` | Where this turn alone works, instead of the default environment. Still accepted; prefer `with`. |
 | `output_schema=` | A pydantic model to get back instead of text. See [Typed answers](/builder/shapes). |
 | `budget=` | A `Budget` for this turn alone. |
 
@@ -74,6 +72,19 @@ Open the epic in Humanize Desktop and select its session in the sidebar to see i
 ![Humanize Desktop with the epic open on the coder's session: the task and its answer, then the second prompt and its one-line answer; the side panel counts 2 turns and 1 session](/shots/builder-turns-thread.svg)
 
 *One session, two turns.*
+
+## Choose where turns work
+
+A turn works in the flow's default environment. At the top of an epic that is the epic's workspace: the directory the epic was started in. Make another environment the default with `with`:
+
+```python
+package = await workspace.derive_subdir(subdir="shop")
+with package:
+    await coder.run(task, session=session)  # works in shop/
+await coder.run("Say what you changed.", session=session)  # back in the workspace
+```
+
+`current_env()` returns the default environment. A flow you call starts in yours; see [Environment roles](/builder/environments#the-default-environment).
 
 ## Read the turn's answer
 
@@ -98,7 +109,7 @@ Sessions follow these rules:
 - Run concurrent turns by opening two sessions on the same agent. See [Concurrent turns](/builder/async).
 - Hold the session in a variable while you have turns left. You never close a session yourself; it closes when the flow call ends or nothing references it.
 - Open a fresh session inline with `session=await coder.spawn()` when a turn needs no memory of earlier ones.
-- Pass `env` on each turn, not on the session. Moving a session to another directory on a later turn works only on some harnesses; see [Machines and moving sessions](/builder/machines).
+- A session has no environment of its own; each turn works in the default environment of the moment it is taken. Moving a session to another directory on a later turn works only on some harnesses; see [Machines and moving sessions](/builder/machines).
 - Continue from one point in two directions by branching; see [Branch a conversation](/builder/branching).
 
 ## Cap one turn
@@ -114,7 +125,6 @@ try:
     notes = await coder.run(
         "Write the release notes.",
         session=session,
-        env=workspace,
         budget=Budget(duration=datetime.timedelta(minutes=5), graceful=False),
     )
 except BudgetExceeded as spent:
@@ -152,7 +162,7 @@ class Agents(AgentCollection):
 
 
 # in the flow function
-turn = asyncio.create_task(coder.run(task, session=session, env=workspace))
+turn = asyncio.create_task(coder.run(task, session=session))
 done, _ = await asyncio.wait({turn}, timeout=600)
 if not done:
     await coder.steer("Wrap up: keep what works and stop.", session=session)
@@ -194,9 +204,9 @@ Catch `HarnessError` to handle any failed turn. Every exception in the table exc
 from hmz.flows import HarnessError, HarnessThrottled
 
 try:
-    answer = await coder.run(task, session=session, env=workspace)
+    answer = await coder.run(task, session=session)
 except HarnessThrottled:
-    answer = await backup.run(task, session=await backup.spawn(), env=workspace)
+    answer = await backup.run(task, session=await backup.spawn())
 except HarnessError as failed:
     answer = f"The coder could not answer: {failed}"
 ```
@@ -230,7 +240,7 @@ Read `coder.sessions[0].steered` to inspect every steer sent to the session and 
 
 - Agents never pause for approval. Limit what a turn can do with role permissions and hooks; see [Skills and permissions](/builder/skills) and [Hooks](/builder/hooks).
 - Calling `steer` before the turn starts raises `SessionError`. Wait before steering, as shown in the example.
-- Omit `env` for a `litellm` agent; it has no workspace and raises `UnsupportedOperation` if given one.
+- A `litellm` agent has no workspace: it ignores the default environment, and raises `UnsupportedOperation` if given one with `env=`.
 - Passing an `env` that the epic did not provide to the flow raises `TypeError`.
 - Humanize calculates cost from its price table. A model missing from the table reports a cost of 0, so cap it with `duration` or `output_tokens`.
 - Repeat turns until a condition holds with [Loops](/builder/loops).

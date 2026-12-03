@@ -48,12 +48,10 @@ async def finish(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """A coder does the task, then says what it changed in one line."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     session = await coder.spawn()
-    await coder.run(task, session=session, env=workspace)
-    line = await coder.run(
-        "Say what you changed in one line.", session=session, env=workspace
-    )
+    await coder.run(task, session=session)
+    line = await coder.run("Say what you changed in one line.", session=session)
     return f"{line} ({session.usage.output_tokens} tokens written)"
 '''
 

@@ -172,7 +172,7 @@ ALLOWED: dict[str, set[str]] = {
 HANDED_THROUGH = ("hmz.flows", "hmz.runtime.flowing")
 
 #: The calls of the flow API that hand their work to the engine.
-HANDING = {"flow", "load", "new"}
+HANDING = {"current_env", "flow", "load", "new"}
 
 #: The one module of another layer the flow API imports at import: the values of a fake tool
 #: and a fake command line, one type each for a flow and for the drivers that offer them.

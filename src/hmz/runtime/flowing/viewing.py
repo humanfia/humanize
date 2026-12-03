@@ -171,6 +171,24 @@ CALLING: contextvars.ContextVar[Call | None] = contextvars.ContextVar(
     "hmz_flow_call", default=None
 )
 
+#: The environments `with env:` blocks open in this context have entered, innermost last:
+#: a task's, so that a block in one branch of a gather is no other branch's default.
+ENTERED: contextvars.ContextVar[tuple[EnvView, ...]] = contextvars.ContextVar(
+    "hmz_flow_entered", default=()
+)
+
+
+def default_env(node: Call) -> EnvView | None:
+    """The default environment of a flow call here, or None for the run's own workspace.
+
+    The innermost open `with` block's of this call, since a caller's blocks are the
+    caller's; else what the call inherited.
+    """
+    for view in reversed(ENTERED.get()):
+        if view._node is node:
+            return view
+    return node.default
+
 
 class _Line:
     """What an agent and every agent derived from it share: its hooks and its sessions.
@@ -424,6 +442,8 @@ class AgentView:
 
     def _placement(self, env: Env | None) -> Placement:
         """Where a turn given `env` works."""
+        if env is None and self._driver.harness is not HarnessKind.LITELLM:
+            env = default_env(self._node)
         if env is None:
             # The run's own workspace, which no role of the flow names.
             return dataclasses.replace(self._node.run.workspace().placement(), env="")
@@ -1202,6 +1222,17 @@ class EnvView:
 
     def __repr__(self) -> str:
         return f"<env {self._role}: {self._chain}>"
+
+    def __enter__(self) -> Self:
+        ENTERED.set((*ENTERED.get(), self))
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        entered = ENTERED.get()
+        for at in range(len(entered) - 1, -1, -1):
+            if entered[at] is self:
+                ENTERED.set(entered[:at] + entered[at + 1 :])
+                return
 
     @property
     def available(self) -> bool:

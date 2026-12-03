@@ -84,7 +84,7 @@ async def gate(
     reviewing = await reviewer.spawn(face=REVIEW)
     notes = task
     for _ in range(3):
-        await coder.run(notes, session=working, env=workspace)
+        await coder.run(notes, session=working)
         _, patch, _ = await workspace.exec(["git", "diff"])
         review = await reviewer.run(
             "Ship this change?",

@@ -60,8 +60,8 @@ async def careful(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """A coder pursues the task; a reviewer, if given, reads the change."""
-    coder, workspace = agents["coder"], envs["workspace"]
-    said = await coder.run(f"/goal {task}", session=await coder.spawn(), env=workspace)
+    coder = agents["coder"]
+    said = await coder.run(f"/goal {task}", session=await coder.spawn())
     reviewer = agents.get("reviewer")
     if reviewer is None:
         return said
@@ -69,7 +69,6 @@ async def careful(
     return await reader.run(
         "Review the change in this repository.",
         session=await reader.spawn(),
-        env=workspace,
     )
 '''
 

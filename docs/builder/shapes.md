@@ -51,22 +51,20 @@ async def checked(
 ) -> bool:
     """A coder works until a checker passes the change."""
     coder, checker = agents["coder"], agents["checker"]
-    workspace = envs["workspace"]
     work = await coder.spawn()
-    await coder.run(task, session=work, env=workspace)
+    await coder.run(task, session=work)
     for _ in range(3):
         try:
             check = await checker.run(
                 "Check the change in this repository.",
                 session=await checker.spawn(),
-                env=workspace,
                 output_schema=Check,
             )
         except OutputSchemaError:
             continue  # not a Check: ask again
         if check.passed:
             return True
-        await coder.run(check.notes, session=work, env=workspace)
+        await coder.run(check.notes, session=work)
     return False
 ```
 

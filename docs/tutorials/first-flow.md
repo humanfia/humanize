@@ -52,9 +52,8 @@ async def polish(
 ) -> None:
     """Do the task, then read it over and fix it."""
     coder = agents["coder"]
-    workspace = envs["workspace"]
     session = await coder.spawn()
-    await coder.run(task, session=session, env=workspace)
+    await coder.run(task, session=session)
 ```
 
 | Part | Meaning |
@@ -63,7 +62,7 @@ async def polish(
 | `Envs` | Where the agents work. `LocalEnv` is the folder you run the flow in. |
 | `@flow` | Marks the function as a flow. The file name, `polish`, is the name you run the flow by. The first line of the docstring is its description. |
 | `coder.spawn()` | Opens a session, which is one conversation with the agent. |
-| `coder.run()` | Takes one turn in the session: sends the text and waits for the agent to finish. |
+| `coder.run()` | Takes one turn in the session: sends the text and waits for the agent to finish. The agent works in the folder you run the flow in. |
 
 ## 2. Run it from the command line
 
@@ -92,11 +91,10 @@ async def polish(
 ) -> None:
     """Do the task, then read it over and fix it."""
     coder = agents["coder"]
-    workspace = envs["workspace"]
     session = await coder.spawn()
-    await coder.run(task, session=session, env=workspace)
+    await coder.run(task, session=session)
     for _ in range(2):
-        await coder.run(AGAIN, session=session, env=workspace)
+        await coder.run(AGAIN, session=session)
 ```
 
 Save the file and run the same command again. There is nothing to rebuild or restart: the next run uses the saved file and takes three turns.
@@ -116,11 +114,10 @@ async def polish(
 ) -> None:
     """Do the task, then read it over and fix it."""
     coder = agents["coder"]
-    workspace = envs["workspace"]
     session = await coder.spawn()
-    await coder.run(task, session=session, env=workspace)
+    await coder.run(task, session=session)
     for _ in range(params.rounds):
-        await coder.run(AGAIN, session=session, env=workspace)
+        await coder.run(AGAIN, session=session)
 ```
 
 Set the param with `-p`. If you omit it, `rounds` defaults to 2.

@@ -48,7 +48,7 @@ async def aim(
     """The task, set once as the agent's own goal."""
     worker = agents["worker"]
     session = await worker.spawn()
-    return await worker.run(f"/goal {task}", session=session, env=envs["workspace"])
+    return await worker.run(f"/goal {task}", session=session)
 ```
 
 Humanize passes the objective to the harness's native goal command instead of sending `/goal` to the model as text. The harness runs for as many turns as it needs, and `run` returns the agent's last message when the goal is met.
@@ -110,7 +110,7 @@ class Agents(AgentCollection):
 ```
 
 ```python
-await watcher.run("/loop 10m check CI", session=session, env=envs["workspace"])
+await watcher.run("/loop 10m check CI", session=session)
 ```
 
 Import `LoopCommandAgentMixin` from `hmz.flows`. To control a loop from your flow instead, write it in Python (see [Loops](/builder/loops)).

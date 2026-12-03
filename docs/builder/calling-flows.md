@@ -57,7 +57,6 @@ async def review(
     return await reviewer.run(
         f"Review the change for {params.focus}: {task}",
         session=session,
-        env=envs["workspace"],
     )
 
 
@@ -161,7 +160,7 @@ Your agent can only pass on capabilities that your own role declares. Because `g
 
 The called flow receives only what its own role declares: its mixins, permission, skills, tools, and command lines. It never receives extra capabilities held by your flow.
 
-Names in a mapping that the called flow does not declare are ignored. You can omit roles that the run provides automatically. An omitted `LocalEnv` role receives the epic's directory, which lets `envs={}` work for `goal`. An omitted `Outworlder` role receives the epic's person. To answer for the person from your flow instead, see [The person as an agent](/builder/outworlder).
+Names in a mapping that the called flow does not declare are ignored. You can omit roles that the run provides automatically. An omitted `LocalEnv` role receives the epic's directory, which lets `envs={}` work for `goal`. A called flow's turns work in your default environment at the moment of the call, granted no mixins: to run commands there, the called flow declares a role and you pass it. See [The default environment](/builder/environments#the-default-environment). An omitted `Outworlder` role receives the epic's person. To answer for the person from your flow instead, see [The person as an agent](/builder/outworlder).
 
 ## Pass params
 
