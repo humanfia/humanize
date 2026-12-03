@@ -681,6 +681,10 @@ cap of output tokens MUST NOT hold mid-turn.
 **7.7.2** A turn ended by its budget MUST keep its changes and MUST NOT be retried, and a budget's
 cut-off MUST prevail over a stop hook that would send the agent on.
 
+**7.7.3** On `claude`, a turn the harness ends because a response reached the model's maximum of
+output tokens MUST end as a turn ended by its budget, answering with what the agent had said by
+then, and MUST NOT be a failed turn.
+
 ## 8. Usage, Prices and Cost
 
 ### 8.1. Token usage

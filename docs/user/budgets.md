@@ -99,6 +99,8 @@ A flow can add tighter limits of its own: a budget for a subflow it calls, or a 
 
 A turn cut off by its own limit keeps its changes and does not run again. The epic continues if the flow chooses to. Flow authors can see [Budgets in a flow](/builder/budgets).
 
+A Claude turn whose response reaches the model's own output-token maximum ends the same way: it keeps its changes, answers with what the agent had said by then, and does not run again.
+
 ## Good to know
 
 - Set at least one of time, cost, or output tokens; the graceful switches alone do not make a budget.

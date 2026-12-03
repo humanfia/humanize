@@ -1765,7 +1765,9 @@ class SessionBase(ABC):
                     return
                 # Heard whether or not it is passed on, because what a turn cost is on it.
                 self._heard(answered)
-                if why := self._cutting():
+                # Or cut short by the backend rather than by us, which is the same thing to
+                # the turn: its edits are on disk and the conversation is open to the next.
+                if why := self._cutting() or answered.cut:
                     # The answer that was in flight has landed, and the turn stops on it
                     # rather than going round again -- which is what `next-response` is, and
                     # what an `immediately` that arrived a moment too late comes to. A hook
@@ -3576,7 +3578,7 @@ class StreamSessionBase(SessionBase):
                 # be said is a failed turn, and it says so the way every other one does --
                 # so that a flow catches turns rather than transports.
                 raise Failed(proc.poll() or 1, argv, "", str(gone)) from gone
-            said = ""
+            said = cut = ""
             spent: Counter[str] = Counter()
             costing = Usage()
             settled = False
@@ -3607,7 +3609,7 @@ class StreamSessionBase(SessionBase):
                             complained = "".join(self._complaints)
                             raise Failed(status, argv, event.text, complained)
                         if event.kind == "result":
-                            said = event.text
+                            said, cut = event.text, event.cut
                             # Every answer in the turn cost something, the ones to a word put in
                             # mid-turn included, and the turn is what all of it is charged to --
                             # counted by model and by kind, which are the same spending twice.
@@ -3663,7 +3665,7 @@ class StreamSessionBase(SessionBase):
                 # on the terminal it was run from. Something watching the agent has had it
                 # already, as the turn said it, and would then be shown it twice.
                 say(said, sys.stdout)
-            yield Event(kind="result", text=said, tokens=spent, spent=costing)
+            yield Event(kind="result", text=said, tokens=spent, spent=costing, cut=cut)
 
     def interject(self, text: str) -> None:
         """Says something to the agent now, whether or not a turn is running.

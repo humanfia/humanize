@@ -498,6 +498,30 @@ def _answer_to(line: str, named: str) -> dict[str, Any] | None:
     return response if response.get("request_id") == named else None
 
 
+#: What Claude says, in words, of a response that reached the model's output-token maximum.
+_CEILING = re.compile(r"exceeded the \d+ output token maximum")
+
+
+def _ceiling(said: dict[str, Any]) -> bool:
+    """Whether a Claude result ended its turn at the model's maximum of output tokens.
+
+    Claude continues a response cut off there by itself, and gives up once those continuations
+    run into the same wall, ending the turn with `is_error`. That is a cap on what one turn may
+    write, enforced by the provider rather than by us, and taking it again starts the model
+    thinking from the very point it ran out at. Read off the machine's signs where the result
+    carries them, and off the sentence Claude ends it with where it does not.
+    """
+    if not said.get("is_error"):
+        return False
+    if (
+        said.get("stop_reason") == "max_tokens"
+        or said.get("error") == "max_output_tokens"
+    ):
+        return True
+    errors = cast("list[Any]", said.get("errors") or [])
+    return any(_CEILING.search(str(it)) for it in (said.get("result"), *errors))
+
+
 def _result_failure(said: dict[str, Any]) -> str | None:
     """Explains why a Claude result did not finish its turn, or says that it did.
 
@@ -719,6 +743,9 @@ class ClaudeCodeSession(StreamSessionBase):
         #: The calls this turn has already said, by Claude's own id for each, so that the
         #: whole of one arriving a moment later as part of a message is not a second row.
         self._announced: set[str] = set()
+        #: What the agent itself has said in words this turn, an agent it started aside: the
+        #: answer of a turn Claude cut short, whose result carries none.
+        self._worded: list[str] = []
 
     def _holding(self) -> list[str]:
         """Which conversation this process is to be holding: this one, or a fork of another.
@@ -1031,7 +1058,7 @@ class ClaudeCodeSession(StreamSessionBase):
         self._counted, self._fed, self._seen = {}, Counter(), {}
         # And whatever was under the turn the last process was taking: it went with it.
         self._fleet = {}
-        self._reaching, self._announced = {}, set()
+        self._reaching, self._announced, self._worded = {}, set(), []
         self._answering = False
         self._ticket, self._lifecycle, self._ours, self._merged = "", False, None, False
         self._at = self.effort
@@ -1854,7 +1881,11 @@ class ClaudeCodeSession(StreamSessionBase):
                 return
             self._ours = None
             self._answering = False
-            if failure := _result_failure(said):
+            worded, self._worded = "\n".join(self._worded).strip(), []
+            # A turn cut short rather than a turn failed: it lands, as any other does, on
+            # what the agent had said by then.
+            cut = "the model's maximum of output tokens" if _ceiling(said) else ""
+            if not cut and (failure := _result_failure(said)):
                 # Claude has emitted `subtype: success` with `is_error: true`, so neither
                 # field is sufficient alone. The remaining reasons also guard a malformed
                 # success result that arrives while Claude is still asking to use a tool.
@@ -1876,14 +1907,17 @@ class ClaudeCodeSession(StreamSessionBase):
             self._reaching, self._announced = {}, set()
             yield Event(
                 kind="result",
-                text=str(said.get("result") or ""),
+                text=worded if cut else str(said.get("result") or ""),
                 tokens=tokens,
                 spent=risen,
+                cut=cut,
             )
         elif said.get("type") == "assistant":
             self._live(said)
             for part in said.get("message", {}).get("content", []):
                 if part.get("type") == "text" and part.get("text", "").strip():
+                    if not said.get("parent_tool_use_id"):
+                        self._worded.append(part["text"])
                     yield Event(kind="text", text=part["text"])
                 elif (
                     part.get("type") == "thinking" and part.get("thinking", "").strip()

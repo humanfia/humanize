@@ -550,6 +550,22 @@ def test_a_spent_budget_cuts_the_turn_short(when: str) -> None:
     ]
 
 
+def test_a_turn_the_backend_cut_short_answers_with_what_was_said() -> None:
+    agent = Scripted(
+        script=_said(
+            Event("text", "part one"),
+            Event("result", "part one", cut="the model's maximum of output tokens"),
+            named="s1",
+        )
+    )
+    said = heard(agent)
+    session = agent.new()
+    assert session("go") == "part one"
+    assert session.id == "s1"
+    notices = [one.text for one in said if one.kind == "notice"]
+    assert notices == ["turn cut off: the model's maximum of output tokens"]
+
+
 def test_a_spent_budget_that_fails_fails_for_good() -> None:
     agent = Scripted(script=_overspends())
     session = agent.new()
