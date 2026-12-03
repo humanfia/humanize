@@ -17,10 +17,22 @@ WORKSPACE = "/work/repo"
 def usage() -> bytes:
     counts = {1: 1300, 2: 100, 3: 30, 5: 50, 9: 10, 10: 20}
     held = b"".join(field(number, value) for number, value in counts.items())
-    return field(9, held + field(7, "gemini-x") + field(11, "resp-1"))
+    # agy 1.5 writes an opaque bot id at 7, not the model that answered.
+    bot = field(7, "bot-00000000-0000-0000-0000-000000000000")
+    return field(9, held + bot + field(11, "resp-1"))
 
 
-def conversation(home: Path, ident: str, steps: list[tuple[str, str, Any]]) -> Path:
+def call(response: str, model: str | bytes) -> bytes:
+    """A `gen_metadata` row: the call's usage message at 1.4, its model at 1.19."""
+    return field(1, field(4, field(2, 100) + field(11, response)) + field(19, model))
+
+
+def conversation(
+    home: Path,
+    ident: str,
+    steps: list[tuple[str, str, Any]],
+    calls: list[Any] | None = None,
+) -> Path:
     path = home / agy.CONVERSATIONS / f"{ident}.db"
     path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(path) as connection:
@@ -28,6 +40,11 @@ def conversation(home: Path, ident: str, steps: list[tuple[str, str, Any]]) -> P
         connection.executemany(
             "insert into steps values (?, ?, ?, ?)",
             [(at, kind, status, held) for at, (kind, status, held) in enumerate(steps)],
+        )
+        connection.execute("create table gen_metadata (idx, data)")
+        connection.executemany(
+            "insert into gen_metadata values (?, ?)",
+            enumerate([call("resp-1", "gemini-x")] if calls is None else calls),
         )
     connection.close()
     return path
@@ -205,14 +222,42 @@ def test_walk_stops_where_the_bytes_stop_making_sense(
     assert (step.category, step.start) == ("event", T0 + 1)
 
 
-def test_a_model_name_that_is_not_text_reads_as_none(tmp_path: Path) -> None:
-    broken = field(9, field(2, 5) + field(7, b"\xff\xfe"))
-    conversation(tmp_path, "c", [("A", "D", stamp(1, T0 + 1) + broken)])
+@pytest.mark.parametrize(
+    "calls",
+    [
+        pytest.param([], id="no-call-for-the-response"),
+        pytest.param([call("resp-2", "gemini-x")], id="another-response"),
+        pytest.param([call("resp-1", b"\xff\xfe")], id="model-not-text"),
+        pytest.param(["not bytes", b"\xff"], id="rows-not-a-call"),
+    ],
+)
+def test_a_step_no_call_names_has_no_model(tmp_path: Path, calls: list[Any]) -> None:
+    conversation(tmp_path, "c", [("A", "D", stamp(1, T0 + 1) + usage())], calls)
     [session] = agy.collect(tmp_path, None, None, ALL)
     [think] = session.actions
+    # Never the bot id at field 7, which no price list knows.
     assert think.args["model"] == ""
-    assert think.args["usage"] == {"promptTokens": 5}
+    assert think.args["response"] == "resp-1"
     assert "model" not in session.args
+
+
+def test_a_sparse_usage_message_counts_what_it_holds(tmp_path: Path) -> None:
+    sparse = field(9, field(2, 5) + field(7, b"\xff\xfe"))
+    conversation(tmp_path, "c", [("A", "D", stamp(1, T0 + 1) + sparse)])
+    [session] = agy.collect(tmp_path, None, None, ALL)
+    [think] = session.actions
+    assert think.args["usage"] == {"promptTokens": 5}
+    assert think.args["model"] == ""
+
+
+def test_a_build_without_gen_metadata_names_no_model(tmp_path: Path) -> None:
+    path = conversation(tmp_path, "c", [("A", "D", stamp(1, T0 + 1) + usage())])
+    with sqlite3.connect(path) as connection:
+        connection.execute("drop table gen_metadata")
+    connection.close()
+    [session] = agy.collect(tmp_path, None, None, ALL)
+    [think] = session.actions
+    assert (think.category, think.args["model"]) == ("llm", "")
 
 
 def test_a_conversation_says_what_was_said_and_answered(tmp_path: Path) -> None:
