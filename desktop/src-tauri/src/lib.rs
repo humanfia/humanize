@@ -9,6 +9,8 @@
 mod alert;
 mod child;
 mod chrome;
+mod config;
+mod former;
 mod hmz;
 #[cfg(windows)]
 mod install;
@@ -555,13 +557,15 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub fn run() {
+    // Before anything reads them: what the app of 0.3 kept, moved under this one's identifier.
+    former::moved();
     let app = tauri::Builder::default()
         // First: a second launch hands over to the first before anything else is set up.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             launched(app, argued(args, Path::new(&cwd)))
         }))
-        // To stdout and ~/Library/Logs/ai.humanfia.humanize, or on Windows
-        // %LOCALAPPDATA%\ai.humanfia.humanize\logs.
+        // To stdout and ~/Library/Logs/ai.humanfia.hmz, or on Windows
+        // %LOCALAPPDATA%\ai.humanfia.hmz\logs.
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)

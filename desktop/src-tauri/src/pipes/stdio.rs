@@ -165,15 +165,15 @@ fn piped(command: &mut Command) -> &mut Command {
 }
 
 /// What `"$SHELL" -lc` runs, through `sh` whatever that shell is, for `stdio:local`: the `hmz`
-/// on the `PATH` it gives, `$HOME/.local/bin` added where it lacks it, or the one
-/// `HUMANIZE_HMZ` names (Section 3.4.12 of [DESKTOP]), connecting.
+/// its first argument names (Section 3.4.12 of [DESKTOP]), or else the one on the `PATH` it
+/// gives, `$HOME/.local/bin` added where it lacks it, connecting.
 #[cfg(unix)]
-const LOCALLY: &str = r#"case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$PATH:$HOME/.local/bin"; export PATH ;; esac; exec "${HUMANIZE_HMZ:-hmz}" daemon connect --stdio"#;
+const LOCALLY: &str = r#"case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$PATH:$HOME/.local/bin"; export PATH ;; esac; exec "${1:-hmz}" daemon connect --stdio"#;
 
-/// `"$SHELL" -lc` running [`LOCALLY`], `/bin/sh` standing for `$SHELL` where it is not set, in
-/// the environment given, from `home`.
+/// `"$SHELL" -lc` running [`LOCALLY`] with the `hmz` named, where one is, `/bin/sh` standing
+/// for `$SHELL` where it is not set, in the environment given, from `home`.
 #[cfg(unix)]
-pub fn local(env: &crate::shell_env::Env) -> Command {
+pub fn local(env: &crate::shell_env::Env, named: Option<&std::path::Path>) -> Command {
     let shell = env
         .get(std::ffi::OsStr::new("SHELL"))
         .filter(|shell| !shell.is_empty())
@@ -182,7 +182,7 @@ pub fn local(env: &crate::shell_env::Env) -> Command {
     let mut command = Command::new(shell);
     command
         .arg("-lc")
-        .arg(format!("exec /bin/sh -c {}", quoted(LOCALLY)))
+        .arg(locally(named))
         .env_clear()
         .envs(env)
         .current_dir(crate::shell_env::home(env));
@@ -190,21 +190,32 @@ pub fn local(env: &crate::shell_env::Env) -> Command {
     command
 }
 
-/// What WSL runs for `stdio:wsl`: says its pid on its standard error, then becomes, through a
-/// login shell, the `hmz` `HUMANIZE_HMZ` names, or else the one it finds with `$HOME/.local/bin`
-/// put in front of its `PATH`, connecting.
-#[cfg(any(windows, test))]
-const IN_WSL: &str = r#"echo $$ >&2; exec "${SHELL:-/bin/sh}" -lc "exec /bin/sh -c 'PATH=\"\$HOME/.local/bin:\$PATH\"; export PATH; exec \"\${HUMANIZE_HMZ:-hmz}\" daemon connect --stdio'""#;
+/// What the login shell runs for `stdio:local`: [`LOCALLY`], handed the `hmz` named.
+#[cfg(unix)]
+fn locally(named: Option<&std::path::Path>) -> String {
+    let named = named.map(|named| quoted(&named.to_string_lossy()));
+    format!(
+        "exec /bin/sh -c {} sh {}",
+        quoted(LOCALLY),
+        named.unwrap_or_default()
+    )
+}
 
-/// `wsl.exe [-d <distro>] --exec … hmz daemon connect --stdio`, with `hmz`, a path in WSL,
-/// where one is given.
+/// What WSL runs for `stdio:wsl`: says its pid on its standard error, then becomes, through a
+/// login shell, the `hmz` its first argument names, or else the one it finds with
+/// `$HOME/.local/bin` put in front of its `PATH`, connecting.
+#[cfg(any(windows, test))]
+const IN_WSL: &str = r#"echo $$ >&2; exec "${SHELL:-/bin/sh}" -lc "exec /bin/sh -c 'PATH=\"\$HOME/.local/bin:\$PATH\"; export PATH; exec \"\${1:-hmz}\" daemon connect --stdio' sh \"\$1\"" sh "${1:-}""#;
+
+/// `wsl.exe [-d <distro>] --exec /bin/sh -c … sh [hmz]`, with `hmz`, a path in WSL, where one
+/// is given.
 #[cfg(windows)]
 pub fn wsl(distro: Option<&str>, hmz: Option<&str>) -> Command {
-    let mut command = crate::wsl::command_in(distro, "/usr/bin/env", None);
+    let mut command = crate::wsl::command_in(distro, "/bin/sh", None);
+    command.args(["-c", IN_WSL, "sh"]);
     if let Some(hmz) = hmz {
-        command.arg(format!("{}={hmz}", crate::hmz::OVERRIDE));
+        command.arg(hmz);
     }
-    command.args(["/bin/sh", "-c", IN_WSL]);
     piped(&mut command);
     command
 }
@@ -667,7 +678,7 @@ mod tests {
         let shell = home.path().join("shell");
         script(
             &shell,
-            "#!/bin/sh\n[ \"$1\" = -lc ] && exec /bin/sh -c \"$2\"\n",
+            "#!/bin/sh\n[ \"$1\" = -lc ] && { s=$2; shift 2; exec /bin/sh -c \"$s\" \"$@\"; }\n",
         );
         (home, elsewhere, shell)
     }
@@ -694,12 +705,12 @@ mod tests {
         assert!(pid.trim().parse::<u32>().is_ok(), "{pid}");
         // The hmz the app chose, where it names one.
         let out = Command::new("/bin/sh")
-            .args(["-c", IN_WSL])
+            .args(["-c", IN_WSL, "sh"])
+            .arg(elsewhere.join("hmz"))
             .env_clear()
             .env("HOME", home.path())
             .env("PATH", "/usr/bin:/bin")
             .env("SHELL", &shell)
-            .env("HUMANIZE_HMZ", elsewhere.join("hmz"))
             .output()
             .unwrap();
         assert_eq!(
@@ -734,33 +745,37 @@ mod tests {
             env
         };
         let said = |path: &str| {
-            let out = local(&env(path, Some(&shell))).output().unwrap();
+            let out = local(&env(path, Some(&shell)), None).output().unwrap();
             String::from_utf8(out.stdout).unwrap()
         };
         // The login shell's PATH first; ~/.local/bin after it, where it lacks it.
         let path = format!("{}:/usr/bin:/bin", elsewhere.display());
         assert_eq!(said(&path), "path hmz daemon connect --stdio\n");
         assert_eq!(said("/usr/bin:/bin"), "local hmz daemon connect --stdio\n");
-        let command = local(&env("/usr/bin:/bin", Some(&shell)));
+        let command = local(&env("/usr/bin:/bin", Some(&shell)), None);
         assert_eq!(command.get_program(), shell.as_os_str());
         assert_eq!(
             args(&command),
             [
                 "-lc".to_owned(),
-                format!("exec /bin/sh -c {}", quoted(LOCALLY))
+                format!("exec /bin/sh -c {} sh ", quoted(LOCALLY))
             ]
         );
         assert_eq!(command.get_current_dir(), Some(home.path()));
-        // The hmz HUMANIZE_HMZ names, where it is set.
-        let mut named = env("/usr/bin:/bin", Some(&shell));
-        named.insert("HUMANIZE_HMZ".into(), elsewhere.join("hmz").into());
-        let out = local(&named).output().unwrap();
+        // The hmz config.json names, where it names one.
+        let named = elsewhere.join("hmz");
+        let out = local(&env("/usr/bin:/bin", Some(&shell)), Some(&named))
+            .output()
+            .unwrap();
         assert_eq!(
             String::from_utf8(out.stdout).unwrap(),
             "path hmz daemon connect --stdio\n"
         );
         // /bin/sh where $SHELL is not set.
-        assert_eq!(local(&env("/usr/bin:/bin", None)).get_program(), "/bin/sh");
+        assert_eq!(
+            local(&env("/usr/bin:/bin", None), None).get_program(),
+            "/bin/sh"
+        );
     }
 
     #[cfg(unix)]

@@ -24,7 +24,7 @@ Only releases signed with the updater's key include the last three files. The ap
 | Property | macOS | Windows |
 | --- | --- | --- |
 | Name | `Humanize Desktop` (menu bar: `Humanize`) | `Humanize Desktop` |
-| Identifier | `ai.humanfia.humanize` | `ai.humanfia.humanize` |
+| Identifier | `ai.humanfia.hmz` | `ai.humanfia.hmz` |
 | Installed as | `Humanize Desktop.app`, dragged to Applications | `%LOCALAPPDATA%\Humanize Desktop\humanize.exe`, for the current user only, no administrator |
 | Signing | Apple Developer ID and notarized where the release has one, ad hoc otherwise | Not signed |
 | Page address inside the window | `tauri://localhost/` | `http://tauri.localhost/` |
@@ -32,7 +32,7 @@ Only releases signed with the updater's key include the last three files. The ap
 | Local daemon route | `stdio:local` | `stdio:wsl` |
 | Installs `hmz` | Never | In the default WSL distribution, at the app's own version |
 
-The app opens `.hmzepic` files (media type `application/vnd.hmz.epic+gzip`, macOS type identifier `ai.humanfia.humanize.epic`). The executable also takes a `.hmzepic` path as its argument, relative to the current directory. If the app is already running, the second launch hands the file to it: the running app imports the epic and comes forward.
+The app opens `.hmzepic` files (media type `application/vnd.hmz.epic+gzip`, macOS type identifier `ai.humanfia.hmz.epic`). The executable also takes a `.hmzepic` path as its argument, relative to the current directory. If the app is already running, the second launch hands the file to it: the running app imports the epic and comes forward.
 
 ```sh
 "/Applications/Humanize Desktop.app/Contents/MacOS/humanize" run.hmzepic   # macOS
@@ -62,7 +62,7 @@ Over an ssh route, the app also installs its own version of `hmz` on the host. S
 
 ### Data directory
 
-The data directory is `~/Library/Application Support/ai.humanfia.humanize/` on macOS and `%APPDATA%\ai.humanfia.humanize\` on Windows. The app stores only these entries in it:
+The data directory is `~/Library/Application Support/ai.humanfia.hmz/` on macOS and `%APPDATA%\ai.humanfia.hmz\` on Windows. The app stores only these entries in it, and reads one you write:
 
 | Entry | Holds |
 | --- | --- |
@@ -71,23 +71,42 @@ The data directory is `~/Library/Application Support/ai.humanfia.humanize/` on m
 | `identity/cert.pem` | The certificate of the app's device identity. Made again only if it does not match the key |
 | `easytier.json` | The EasyTier entries: each name with its secret and nodes. Readable by you alone |
 | `easytier/<version>/` | The EasyTier programs the app downloaded |
+| `config.json` | Yours to write; the app never writes it. See [The `hmz` to run](#the-hmz-to-run) |
 
-If you delete the data directory while the app is closed, the app generates a new device identity on next launch. Previously paired daemons will reject the app until you pair again, and your EasyTier entries and window placement are lost.
+If you delete the data directory while the app is closed, the app generates a new device identity on next launch. Previously paired daemons will reject the app until you pair again, and your EasyTier entries, window placement and `config.json` are lost.
 
 ### Other files
 
 | File | macOS | Windows |
 | --- | --- | --- |
-| Log, `Humanize Desktop.log` | `~/Library/Logs/ai.humanfia.humanize/` | `%LOCALAPPDATA%\ai.humanfia.humanize\logs\` |
-| Web view stores (preferences, remote daemons, WebRTC certificate) | `~/Library/WebKit/ai.humanfia.humanize/` and `~/Library/Caches/ai.humanfia.humanize/` | `%LOCALAPPDATA%\ai.humanfia.humanize\` |
-| Single-instance socket, while the app runs | `/tmp/ai_humanfia_humanize_si.sock` | None |
+| Log, `Humanize Desktop.log` | `~/Library/Logs/ai.humanfia.hmz/` | `%LOCALAPPDATA%\ai.humanfia.hmz\logs\` |
+| Web view stores (preferences, remote daemons, WebRTC certificate) | `~/Library/WebKit/ai.humanfia.hmz/` and `~/Library/Caches/ai.humanfia.hmz/` | `%LOCALAPPDATA%\ai.humanfia.hmz\EBWebView\` |
+| Single-instance socket, while the app runs | `/tmp/ai_humanfia_hmz_si.sock` | None |
 | Downloads from the page | `~/Downloads/` | The Downloads folder |
-| Notification logo | None | `%ProgramData%\ai.humanfia.humanize\logo.png` |
+| Notification logo | None | `%ProgramData%\ai.humanfia.hmz\logo.png` |
 | While an update installs | Temporary directories named `tauri_current_app…` and `tauri_updated_app…`, removed afterwards | The downloaded installer, in the Windows temporary directory |
 
 The app empties the log when it exceeds 40,000 bytes. The log records uv install output, opened and closed connections, and update check results. It contains no secrets.
 
 Downloads never overwrite existing files. If a name is taken, the app appends ` (1)`, ` (2)` and so on before the extension.
+
+### The `hmz` to run
+
+To make the app run a particular `hmz` for Local, write `config.json` in the data directory:
+
+```json
+{"hmz": "/home/you/src/humanize/.venv/bin/hmz"}
+```
+
+The app then runs that `hmz`, looks for no other, and installs nothing. On Windows, give a path inside WSL. An empty value, a missing file, or a file that is not such an object names none, and the app runs the `hmz` it finds or installs; a file that cannot be read or is not JSON is also noted in the log. The app never writes this file.
+
+### Files of release 0.3
+
+Release 0.3 of the app had the identifier `ai.humanfia.humanize`. When a later app starts, before it reads any of its files, it renames each folder named `ai.humanfia.humanize` that release left to `ai.humanfia.hmz` in the same place: under `~/Library/Application Support`, `~/Library/Logs`, `~/Library/WebKit` and `~/Library/Caches` on macOS, and under `%APPDATA%`, `%LOCALAPPDATA%` and `%ProgramData%` on Windows. Your device identity, EasyTier entries, window placement and the page's stored preferences carry over, so paired daemons still accept the app.
+
+A folder is moved only where nothing is at the new name yet: the two are never merged. A folder that cannot be moved stays where it is, the app says so on its standard error, and it starts afresh beside it.
+
+On Windows, an update also gives the Start menu and desktop shortcuts it keeps the new identifier, which notifications are shown under.
 
 The app writes to `hmz` directories only by running `hmz`. See [Files on disk](/reference/files).
 
@@ -143,13 +162,12 @@ At launch, the app queries your login shell (or the WSL login shell on Windows) 
 
 | Variable | Effect |
 | --- | --- |
-| `HUMANIZE_HMZ` | The `hmz` to run for Local. The app looks for no other and installs nothing. On Windows the value is a path inside WSL |
 | `SHELL` | The login shell that is asked. `/bin/zsh` where it is not set on macOS |
 | `PATH` | Where `hmz` and the coding agents are found. The app adds `~/.local/bin`, `$UV_TOOL_BIN_DIR`, `/opt/homebrew/bin` (macOS only), `/usr/local/bin`, `/usr/bin` and `/bin` where they are missing |
 | `UV_TOOL_BIN_DIR` | Added to `PATH` |
 | `HTTPS_PROXY`, `https_proxy`, `ALL_PROXY`, `all_proxy` | On Windows, the proxy for downloading `uv`. The first one set in the WSL login shell is used |
 
-For variables read by `hmz` itself, see [Environment variables](/reference/environment).
+The app reads no `HUMANIZE_HMZ`: name the `hmz` to run in `config.json` instead (see [The `hmz` to run](#the-hmz-to-run)). For variables read by `hmz` itself, see [Environment variables](/reference/environment).
 
 ## Building from source
 
@@ -162,7 +180,7 @@ The app is a Tauri 2 project in `desktop/`, built with pnpm. Run these in that d
 | `pnpm dmg-background` | Draws the disk image's backgrounds again. macOS only |
 | `pnpm nsis-images` | Draws the Windows installer's pictures again |
 
-A build from source has version `0.0.0`, which makes it a development build. Development builds install nothing on this machine, skip update checks, and run `HUMANIZE_HMZ` or the first `hmz` found on `PATH` or in the fallback directories above. Over `stdio:ssh` they replace no `hmz` on the host; where the host has none and the answer to `asking` is yes, they install the latest release there and use it.
+A build from source has version `0.0.0`, which makes it a development build. Development builds install nothing on this machine, skip update checks, and run the `hmz` that `config.json` names or the first `hmz` found on `PATH` or in the fallback directories above. Over `stdio:ssh` they replace no `hmz` on the host; where the host has none and the answer to `asking` is yes, they install the latest release there and use it.
 
 ## Commands the page may call
 

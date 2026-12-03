@@ -7,6 +7,16 @@
 ; A silent or passive install, which has no finish page, makes one regardless: taken back, unless
 ; this is an update keeping the one asked for before.
 !macro NSIS_HOOK_POSTINSTALL
+  ; An update keeps the shortcuts it finds, which an app of 0.3 made under its identifier of
+  ; then: each is told this one's, which its toasts are sent under.
+  ${If} $UpdateMode = 1
+    ${If} ${FileExists} "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+      !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+    ${EndIf}
+    ${If} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
+      !insertmacro SetLnkAppUserModelId "$DESKTOP\${PRODUCTNAME}.lnk"
+    ${EndIf}
+  ${EndIf}
   ${If} $UpdateMode <> 1
     ${If} $PassiveMode = 1
     ${OrIf} ${Silent}
