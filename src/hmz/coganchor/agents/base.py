@@ -4897,6 +4897,7 @@ class AgentBase(ABC):
             return None
         import tempfile
         from dataclasses import replace
+        from pathlib import Path
 
         from hmz.coganchor import backends, homes, providers, statepaths
 
@@ -4919,8 +4920,15 @@ class AgentBase(ABC):
             if homes.virtual(profile) is not None:
                 writes.append(self._homing())
             # Wherever else it keeps its sign-in, which a token refreshed mid-turn is written
-            # back to: Claude's `~/.config/anthropic` beside its home, among them.
-            writes.extend(path for path, _ in profile.credentials())
+            # back to: Claude's `~/.config/anthropic` beside its home, among them. Not one
+            # under a root already written: a path named outright is one the fence will not
+            # let be unlinked as a directory, and `pi`'s `auth.json.lock` is one it removes.
+            roots = [Path(one) for one in writes]
+            writes.extend(
+                path
+                for path, _ in profile.credentials()
+                if not any(Path(path).is_relative_to(root) for root in roots)
+            )
             # Read where the flow's harness reads them (`providers.composed`), so both halves of
             # the fence let through the same hosts: out of the environment the turn runs
             # under, less what its provider hushes.

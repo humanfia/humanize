@@ -760,3 +760,16 @@ def test_listed_reads_names_and_aliases_and_leaves_compact_to_its_command() -> N
         NativeCommand("/", "ship", "Ship it", "pass"),
     ]
     assert listed(None) == []
+
+
+def test_a_fence_names_no_credential_under_the_home_it_already_writes(
+    tmp_path: Path,
+) -> None:
+    # A path named outright may not be unlinked as a directory, and pi removes the
+    # `auth.json.lock` directory it locks its credentials with.
+    fence = _agent(fence=Fence(online=False)).fenced()
+
+    assert fence is not None
+    home = str(tmp_path / "home" / ".pi" / "agent")
+    assert home in fence.write
+    assert not any(one.startswith(home + "/") for one in fence.write)
