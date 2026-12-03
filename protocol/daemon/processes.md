@@ -218,7 +218,7 @@ serves every turn of a session over its standard streams, and a process per turn
 
 | Kind | Variables |
 | --- | --- |
-| `claude` | `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, `CLAUDE_CODE_NO_MODEL_FALLBACK=1`; under a gateway `ANTHROPIC_BASE_URL`, and `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL` set to the model |
+| `claude` | `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, `CLAUDE_CODE_NO_MODEL_FALLBACK=1`; under a gateway `ANTHROPIC_BASE_URL`, and `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL` set to the model |
 | `codex` | under a gateway `CODEX_PROVIDER_URL` |
 | `opencode` | `OPENCODE_PERMISSION=<json>`; `OPENCODE_CONFIG_CONTENT=<json>` where tools or skills are given; under a gateway `OPENCODE_GATEWAY_URL` and `OPENCODE_GATEWAY_MODEL` |
 | `mimo` | `MIMOCODE_PERMISSION`, `MIMOCODE_CONFIG_CONTENT`; `MIMOCODE_DISABLE_CLAUDE_CODE=1` where confinement withholds `~/.claude.json`; under a gateway `MIMO_GATEWAY_MODEL` |

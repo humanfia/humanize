@@ -247,6 +247,19 @@ def test_a_turn_never_lets_claude_fall_back_to_another_model(
     assert spawner.last.environ["CLAUDE_CODE_NO_MODEL_FALLBACK"] == "1"
 
 
+def test_a_fresh_session_reads_no_memory_an_earlier_one_saved(
+    spawner: Spawner,
+    claude: _Claude,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "0")
+
+    _agent().new(tmp_path)("hi")
+
+    assert spawner.last.environ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+
+
 def test_an_agent_with_no_fence_is_told_nothing_of_a_grant(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
