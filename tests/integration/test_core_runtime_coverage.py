@@ -45,7 +45,6 @@ VARIABLE = re.compile(
 #: The names only a test module inside a source file spells, and why none is a variable hmz reads.
 TESTS_ONLY = {
     "HUMANIZE_X": "a variable a `coganchor` test hands a session, to see it passed through",
-    "HUMANIZE_QUIT_TEST": "marks the desktop application's test process that a test runs apart",
 }
 
 #: The sources whose URL literals are held to their documents: hmz's and `coganchor`'s. The

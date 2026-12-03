@@ -53,11 +53,10 @@ Humanize reads no other variable of its own. What earlier releases read from a `
 
 | Variable | Effect |
 | --- | --- |
-| `HUMANIZE_HMZ` | The `hmz` the app runs for this machine. When set, the app looks for no other `hmz` and installs none. On Windows, give a path inside WSL. |
 | `SHELL` | The login shell the app queries for its environment. Default `/bin/zsh`; on Windows, the shell of your WSL account. If the shell does not answer within 5 seconds, the app uses its own environment. |
-| `PATH` | On macOS, where the app finds `hmz` when `HUMANIZE_HMZ` is unset. The app adds `~/.local/bin`, `UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin` to it. On Windows, the app runs the `hmz` it installs in WSL instead. |
+| `PATH` | On macOS, where the app finds `hmz` when its `config.json` names none. The app adds `~/.local/bin`, `UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin` to it. On Windows, the app runs the `hmz` it installs in WSL instead. |
 
-See [Desktop app](/reference/desktop).
+The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds or installs is the key `hmz` of `config.json` in its data directory. See [Desktop app](/reference/desktop#the-hmz-to-run).
 
 ## Terminal and display
 

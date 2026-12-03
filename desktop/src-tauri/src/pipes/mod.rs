@@ -365,7 +365,7 @@ impl Carried {
                     .local
                     .as_ref()
                     .ok_or("hmz is not installed on this machine.")?;
-                let kid = kids.spawn(&mut stdio::local(env))?;
+                let kid = kids.spawn(&mut stdio::local(env, crate::config::hmz().as_deref()))?;
                 stdio::carried(&kid, said, false)?
             }
             #[cfg(windows)]
@@ -538,7 +538,7 @@ async fn context(app: &AppHandle, route: &str) -> Context {
                 .env
                 .get_or_init(crate::shell_env::login)
                 .clone();
-            crate::hmz::find(&env).map(|_| env)
+            crate::hmz::find(&env, crate::config::hmz().as_deref()).map(|_| env)
         })
         .await
         .ok()

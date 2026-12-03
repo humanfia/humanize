@@ -49,11 +49,6 @@ pub fn login() -> Env {
             .map(OsString::as_os_str),
     );
     env.insert("PATH".into(), path);
-    // WSL is not handed this process's environment, so the hmz named in Windows is carried in.
-    #[cfg(windows)]
-    if let Some(named) = env::var_os(crate::hmz::OVERRIDE) {
-        env.insert(crate::hmz::OVERRIDE.into(), named);
-    }
     env
 }
 

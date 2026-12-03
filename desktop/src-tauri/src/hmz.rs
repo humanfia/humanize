@@ -1,4 +1,4 @@
-//! Finding an `hmz` where nothing installs one: the one `HUMANIZE_HMZ` names, or the first on
+//! Finding an `hmz` where nothing installs one: the one `config.json` names, or the first on
 //! `PATH` -- on this Mac for `stdio:local`, and in WSL on Windows for a development build.
 
 use std::ffi::OsStr;
@@ -12,19 +12,14 @@ use std::process::Stdio;
 
 use crate::shell_env::Env;
 
-/// Names the `hmz` to run, ahead of everything else (Section 3.4.12 of [DESKTOP]).
-pub const OVERRIDE: &str = "HUMANIZE_HMZ";
-
-/// The `hmz` `HUMANIZE_HMZ` names, or the first on `PATH`. On Windows, a Linux path in WSL.
-pub fn find(env: &Env) -> Option<PathBuf> {
-    first(candidates(env))
+/// The `hmz` `config.json` names (Section 3.4.12 of [DESKTOP]), or the first on `PATH`. On
+/// Windows, a Linux path in WSL.
+pub fn find(env: &Env, named: Option<&Path>) -> Option<PathBuf> {
+    first(candidates(env, named))
 }
 
-fn candidates(env: &Env) -> Vec<PathBuf> {
-    if let Some(named) = env
-        .get(OsStr::new(OVERRIDE))
-        .filter(|named| !named.is_empty())
-    {
+fn candidates(env: &Env, named: Option<&Path>) -> Vec<PathBuf> {
+    if let Some(named) = named {
         return vec![named.into()];
     }
     env.get(OsStr::new("PATH"))
@@ -88,20 +83,16 @@ mod tests {
 
     #[test]
     fn looks_where_it_is_told_then_along_path() {
-        let env = Env::from([
-            ("PATH".into(), "/a:relative:/b".into()),
-            (OVERRIDE.into(), "/named/hmz".into()),
-        ]);
-        assert_eq!(candidates(&env), [PathBuf::from("/named/hmz")]);
-        let env = Env::from([
-            ("PATH".into(), "/a:relative:/b".into()),
-            (OVERRIDE.into(), "".into()),
-        ]);
+        let env = Env::from([("PATH".into(), "/a:relative:/b".into())]);
         assert_eq!(
-            candidates(&env),
+            candidates(&env, Some(Path::new("/named/hmz"))),
+            [PathBuf::from("/named/hmz")]
+        );
+        assert_eq!(
+            candidates(&env, None),
             [PathBuf::from("/a/hmz"), PathBuf::from("/b/hmz")]
         );
-        assert!(candidates(&Env::new()).is_empty());
+        assert!(candidates(&Env::new(), None).is_empty());
     }
 
     #[cfg(unix)]
@@ -116,6 +107,6 @@ mod tests {
         }
         let path = std::env::join_paths(dirs.iter().map(|dir| dir.path())).unwrap();
         let env = Env::from([("PATH".into(), path)]);
-        assert_eq!(find(&env), Some(dirs[1].path().join("hmz")));
+        assert_eq!(find(&env, None), Some(dirs[1].path().join("hmz")));
     }
 }

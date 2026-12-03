@@ -38,6 +38,7 @@ It is normative. It is cited by the tag [DESKTOP].
   - [4.5. Other files the app creates](#45-other-files-the-app-creates)
   - [4.6. Installing hmz](#46-installing-hmz)
   - [4.7. Files the app reads](#47-files-the-app-reads)
+  - [4.8. Files of release 0.3](#48-files-of-release-03)
 - [5. Security Considerations](#5-security-considerations)
 - [6. References](#6-references)
   - [6.1. Normative References](#61-normative-references)
@@ -88,7 +89,7 @@ Out of scope:
 ### 3.2. Terminology
 
 **3.2.1** The **app** is the application named `Humanize Desktop`, for macOS and for Windows, with
-the identifier `ai.humanfia.humanize`.
+the identifier `ai.humanfia.hmz`.
 
 **3.2.2** The **app's version** is the release of hmz the app was built for.
 
@@ -158,6 +159,10 @@ none.
 
 **3.3.16** The installer MUST show the Humanize mark as its icon and on each of its pages.
 
+**3.3.17** Every shortcut to the app in the Start menu or on the desktop, `Humanize Desktop.lnk`,
+that an update keeps MUST carry the app's identifier as its application user model ID, the one
+the app's notifications are shown under, whichever identifier it carried before.
+
 ### 3.4. Installing hmz
 
 **3.4.1** On macOS, the app MUST NOT install hmz, uv or anything else outside its own data
@@ -200,8 +205,8 @@ the app's hmz once the daemon has gone, and MUST offer `Update now`, which insta
 what uv said, `Retry`, the documentation, and, where an hmz that can serve the app is there,
 `Continue`, which uses that hmz.
 
-**3.4.12** Where `HUMANIZE_HMZ` is set, the app MUST run the hmz it names, read as a path of WSL on
-Windows, MUST look for no other and MUST install nothing.
+**3.4.12** Where `config.json` in the data directory names an hmz (Section 4.3.6), the app MUST run
+that hmz, read as a path of WSL on Windows, MUST look for no other and MUST install nothing.
 
 **3.4.13** A development build MUST install nothing, and MUST run the first hmz it finds on `PATH`,
 then in `~/.local/bin`, `$UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and
@@ -448,7 +453,7 @@ MUST refuse an untrusted route for which the page gives no daemon id.
 Section 8.6 of [DESKTOP-RUNTIME] states, asking as Section 3.12.12 states.
 
 **3.12.6** An `easytier` route MUST be opened with the EasyTier entry of that name the app keeps
-(Section 4.3.6) and an EasyTier binary the app downloads into its data directory and checks against
+(Section 4.3.7) and an EasyTier binary the app downloads into its data directory and checks against
 the SHA-256 it pins (Section 7.4 of [DESKTOP-RUNTIME]); the app MUST let the page list, set and remove those entries, and
 MUST NOT give the page a secret.
 
@@ -504,8 +509,8 @@ those of the splash (Section 3.4 and Section 3.6), of Section 3.11.13 and Sectio
 Section 4 specifies every file and directory the app of **hmz** for macOS and for Windows
 creates, reads or leaves on the computer it runs on and, on Windows, in WSL: its data directory, its
 device identity, its EasyTier entries, its log, its window state, its single-instance socket, the
-installation of `hmz` it makes in WSL, the files it saves for the **user**, and the files of **hmz**
-it reads.
+installation of `hmz` it makes in WSL, the files it saves for the **user**, the files of **hmz**
+it reads, and what release 0.3 of the **app** left.
 
 Out of scope:
 
@@ -517,14 +522,14 @@ Out of scope:
 ### 4.2. Terminology
 
 **4.2.1** **App**: the macOS application bundle `Humanize Desktop.app`, whose bundle identifier is
-`ai.humanfia.humanize`, or on Windows the program `humanize.exe` of the identifier
-`ai.humanfia.humanize`.
+`ai.humanfia.hmz`, or on Windows the program `humanize.exe` of the identifier
+`ai.humanfia.hmz`.
 
-**4.2.2** **Data directory**: `~/Library/Application Support/ai.humanfia.humanize/` on macOS, and
-`%APPDATA%\ai.humanfia.humanize\` on Windows.
+**4.2.2** **Data directory**: `~/Library/Application Support/ai.humanfia.hmz/` on macOS, and
+`%APPDATA%\ai.humanfia.hmz\` on Windows.
 
-**4.2.3** **Log directory**: `~/Library/Logs/ai.humanfia.humanize/` on macOS, and
-`%LOCALAPPDATA%\ai.humanfia.humanize\logs\` on Windows.
+**4.2.3** **Log directory**: `~/Library/Logs/ai.humanfia.hmz/` on macOS, and
+`%LOCALAPPDATA%\ai.humanfia.hmz\logs\` on Windows.
 
 **4.2.4** **WSL**: the default distribution of the Windows Subsystem for Linux of the Windows user
 the **app** runs as (Section 3.2.7), which is **this machine** of the **app** on Windows.
@@ -549,19 +554,25 @@ downloaded (Section 3.12.6), only once they pass their check.
 **4.3.5** On Windows, the **app** MUST NOT keep `uv` in the data directory; on macOS, it MUST NOT
 download `uv` at all.
 
-**4.3.6** `easytier.json` in the data directory MUST be a JSON object mapping the name of each
+**4.3.6** `config.json` in the data directory MUST be written by the **user** alone, never by the
+**app**. Where it is a JSON object whose key `hmz` is a string holding other than whitespace, that
+string MUST name the `hmz` the **app** runs (Section 3.4.12), a path of WSL on Windows; where it
+is missing, or is any other JSON value, it MUST name no `hmz`; where it cannot be read or is not
+JSON, it MUST name no `hmz`, and the **app** MUST write why to its log.
+
+**4.3.7** `easytier.json` in the data directory MUST be a JSON object mapping the name of each
 EasyTier entry to `{secret, nodes}` (Section 5.10 of [DAEMON-SETTINGS]), with mode `0600` on macOS and
 readable by the Windows user alone on Windows, written by atomic replacement.
 
-**4.3.7** The **app** MUST NOT create in the data directory any entry other than those of Section
+**4.3.8** The **app** MUST NOT create in the data directory any entry other than those of Section
 4.3.
 
-**4.3.8** The **user** MAY delete the data directory while the **app** is not running; the **app**
+**4.3.9** The **user** MAY delete the data directory while the **app** is not running; the **app**
 MUST then make a new device identity, which every daemon it was paired with refuses until it is
-paired again, forget its EasyTier entries, download EasyTier again where it needs it, and open its
-window at its default size and position.
+paired again, forget its EasyTier entries, download EasyTier again where it needs it, open its
+window at its default size and position, and run the `hmz` it finds or installs.
 
-**4.3.9** Where `identity/cert.pem` is missing, or is not the certificate of the key in
+**4.3.10** Where `identity/cert.pem` is missing, or is not the certificate of the key in
 `identity/key.pem`, the **app** MUST write a new device certificate for that key, by atomic
 replacement; the device identity MUST be the one of `key.pem`, which is never rewritten.
 
@@ -583,7 +594,7 @@ bytes, and MUST NOT keep the replaced content.
 ### 4.5. Other files the app creates
 
 **4.5.1** On macOS, the **app** MUST hold, while it runs, the Unix-domain socket
-`/tmp/ai_humanfia_humanize_si.sock` through which a second copy of the **app** hands over to the
+`/tmp/ai_humanfia_hmz_si.sock` through which a second copy of the **app** hands over to the
 first.
 
 **4.5.2** The **app** MUST save each file the page downloads into the Downloads folder
@@ -599,7 +610,8 @@ directory or beside the **app**, and MUST remove them when the installation ends
 **4.5.4** On macOS, the **app** MUST NOT download an update of itself to a file.
 
 **4.5.5** The web view of the **app** MAY create the data stores macOS gives a web view of the
-bundle identifier `ai.humanfia.humanize`, in which the page keeps what it stores in the browser,
+bundle identifier `ai.humanfia.hmz`, `~/Library/WebKit/ai.humanfia.hmz/` and
+`~/Library/Caches/ai.humanfia.hmz/`, in which the page keeps what it stores in the browser,
 its remote daemons and its WebRTC certificate among them (Section 3.13.1 of [WEB]).
 
 **4.5.6** On Windows, the **app** MUST hand a second copy of itself over to the first through
@@ -612,7 +624,7 @@ objects of the Windows session that end with it, and MUST create no file for it.
 under the temporary directory of Windows while it installs that update.
 
 **4.5.9** On Windows, the web view of the **app** MAY create the data stores WebView2 keeps for it
-under `%LOCALAPPDATA%\ai.humanfia.humanize\`, in which the page keeps what it stores in the
+under `%LOCALAPPDATA%\ai.humanfia.hmz\EBWebView\`, in which the page keeps what it stores in the
 browser.
 
 **4.5.10** On Windows, the **app** MUST keep the picture its notifications show as Section 5.1.1 of
@@ -627,8 +639,8 @@ the Downloads folder but those of Section 4.5.
 and `<extras>` the extras, comma-separated, the installed `hmz` was installed with, read from its
 `uv-receipt.toml`; where it has none, the requirement is `hmz==<version>`.
 
-**4.6.2** The **app** MUST NOT install `hmz` where its version is `0.0.0`, where the environment
-variable `HUMANIZE_HMZ` is set, or on macOS.
+**4.6.2** The **app** MUST NOT install `hmz` where its version is `0.0.0`, where `config.json` in the
+data directory names an `hmz` (Section 4.3.6), or on macOS.
 
 **4.6.3** The **app** MUST NOT create, modify or remove any shell profile of the **user**.
 
@@ -651,12 +663,29 @@ the **daemon** runs there.
 
 **4.7.2** The **app** MUST open, as their viewer and owner, files with the extension `.hmzepic` and
 the media type `application/vnd.hmz.epic+gzip`, declaring the type identifier
-`ai.humanfia.humanize.epic`, conforming to `public.data`.
+`ai.humanfia.hmz.epic`, conforming to `public.data`.
 
 **4.7.3** The **app** MUST NOT modify a `.hmzepic` file it opens.
 
 **4.7.4** On Windows, the installer of the **app** MUST register the **app**, for the **user**
 alone, as the program that opens files with the extension `.hmzepic`.
+
+### 4.8. Files of release 0.3
+
+**4.8.1** A **former directory** is a directory named `ai.humanfia.humanize`, the identifier of the
+**app** of release 0.3, under `~/Library/Application Support/`, `~/Library/Logs/`,
+`~/Library/WebKit/` or `~/Library/Caches/` on macOS, or under `%APPDATA%`, `%LOCALAPPDATA%` or
+`%ProgramData%` on Windows.
+
+**4.8.2** Before the **app** reads or writes any file of Section 4 or of [DESKTOP-RUNTIME], each
+former directory MUST have been renamed to `ai.humanfia.hmz` under the same parent, where nothing
+was at that name.
+
+**4.8.3** The **app** MUST NOT merge a former directory into an `ai.humanfia.hmz` directory that is
+there, and MUST NOT modify, copy or remove a former directory but by the rename of Section 4.8.2.
+
+**4.8.4** Where a former directory cannot be renamed, the **app** MUST leave it where it is, MUST
+say so on its standard error, and MUST run as where no former directory was there.
 
 ## 5. Security Considerations
 
@@ -683,8 +712,8 @@ What the app runs and opens:
 
 - The app runs hmz on this Mac or in WSL, `ssh`, EasyTier, the login shell
   and, on Windows, `wsl.exe`, `uv` and the installer of an update (Section 3.4, Section 3.5, Section
-  3.11.12 and Section 3.12). Whoever sets `HUMANIZE_HMZ`, or the `PATH` of a development build,
-  chooses the hmz run (Section 3.4.12 and Section 3.4.13). No process of the app outlives it
+  3.11.12 and Section 3.12). Whoever writes `config.json` in the data directory, or sets the `PATH`
+  of a development build, chooses the hmz run (Section 3.4.12, Section 3.4.13 and Section 4.3.6). No process of the app outlives it
   (Section 3.10).
 - The app opens carriers only for the page, and secures every untrusted one with mutual TLS as its
   own device, pinning the daemon id the page gives (Section 3.12.2 and Section 3.12.3). The app's
@@ -707,7 +736,7 @@ What the window shows and lets the page do:
   is never modified (Section 4.7.3); importing one is subject to Section 3.6.8 of [WEB].
 
 Fixed, predictable paths the app relies on are the single-instance socket
-`/tmp/ai_humanfia_humanize_si.sock` on macOS (Section 4.5.1) and, on Windows, `daemon.json` under
+`/tmp/ai_humanfia_hmz_si.sock` on macOS (Section 4.5.1) and, on Windows, `daemon.json` under
 WSL's runtime or temporary directory (Section 4.7.1).
 
 ## 6. References

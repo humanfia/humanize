@@ -127,7 +127,7 @@ Every error screen includes a **Documentation** button that opens this page.
 | `WSL missing` | WSL or a Linux distribution is not installed, or WSL did not start within 60 seconds. | Run `wsl --install` in PowerShell, then click **Retry**. |
 | `Install failed` or `Update failed` | The installation failed. The window shows the last 12 lines of output. | Check your connection and click **Retry**. If a compatible `hmz` is already installed, click **Continue** to use it. |
 | `Update waiting` | Epics are running in an older, incompatible `hmz`. | Wait for the epics to finish so the app can update, or click **Update now** to update immediately (this may stop them). |
-| `Not found` | The app installs no `hmz` (a development build, or `HUMANIZE_HMZ` is set) and found none to run in WSL. | Install `hmz` in WSL, or point `HUMANIZE_HMZ` at one that exists, then click **Retry**. |
+| `Not found` | The app installs no `hmz` (a development build, or its `config.json` names one) and found none to run in WSL. | Install `hmz` in WSL, or set `hmz` in the app's `config.json` to one that exists, then click **Retry**. |
 
 ![The launch window saying WSL missing, with the installer's reason and the buttons Retry and Documentation](/shots/user-desktop-wsl-missing.svg)
 
@@ -148,31 +148,34 @@ Open `Humanize Desktop.log` to see connection events, installer output, and upda
 macOS:
 
 ```sh
-open ~/Library/Logs/ai.humanfia.humanize/"Humanize Desktop.log"
+open ~/Library/Logs/ai.humanfia.hmz/"Humanize Desktop.log"
 ```
 
 Windows (PowerShell):
 
 ```powershell
-notepad "$env:LOCALAPPDATA\ai.humanfia.humanize\logs\Humanize Desktop.log"
+notepad "$env:LOCALAPPDATA\ai.humanfia.hmz\logs\Humanize Desktop.log"
 ```
 
 ### Use a custom `hmz` binary
 
-Set `HUMANIZE_HMZ` to run a specific `hmz` binary for Local. The app then skips looking for or installing any other `hmz`. On Windows, provide a path inside WSL.
+Name a specific `hmz` binary for Local as the key `hmz` of `config.json` in the app's data directory. The app then skips looking for or installing any other `hmz`. On Windows, provide a path inside WSL. Quit the app, write the file, then open the app again.
 
 macOS:
 
 ```sh
-HUMANIZE_HMZ=~/src/humanize/.venv/bin/hmz "/Applications/Humanize Desktop.app/Contents/MacOS/humanize"
+mkdir -p ~/Library/"Application Support"/ai.humanfia.hmz
+echo '{"hmz": "/Users/you/src/humanize/.venv/bin/hmz"}' > ~/Library/"Application Support"/ai.humanfia.hmz/config.json
 ```
 
 Windows (PowerShell):
 
 ```powershell
-$env:HUMANIZE_HMZ = '/home/you/src/humanize/.venv/bin/hmz'
-& "$env:LOCALAPPDATA\Humanize Desktop\humanize.exe"
+New-Item -ItemType Directory -Force "$env:APPDATA\ai.humanfia.hmz" | Out-Null
+Set-Content "$env:APPDATA\ai.humanfia.hmz\config.json" '{"hmz": "/home/you/src/humanize/.venv/bin/hmz"}'
 ```
+
+Delete the file, or empty its `hmz`, to go back to the `hmz` the app finds or installs.
 
 For more fixes, see [Troubleshooting](/user/troubleshooting).
 

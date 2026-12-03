@@ -82,11 +82,14 @@ Much of `coganchor` (the supervisor, Landlock, seccomp) runs only on Linux. From
 machine with Docker, `crates/coganchor/dev/linux-test.sh [pytest arguments]` runs the crate's
 checks in a Linux container, then pytest against the binary it built.
 
-To open the desktop app from a checkout, with this checkout's `hmz`:
+To open the desktop app from a checkout, with this checkout's `hmz` named as the key `hmz` of the
+app's `config.json` (on macOS; it names the `hmz` of an installed app too, until you delete it):
 
 ```sh
 cd desktop && pnpm install
-HUMANIZE_HMZ="$PWD/../.venv/bin/hmz" pnpm dev
+mkdir -p ~/Library/"Application Support"/ai.humanfia.hmz
+printf '{"hmz": "%s"}\n' "$PWD/../.venv/bin/hmz" > ~/Library/"Application Support"/ai.humanfia.hmz/config.json
+pnpm dev
 ```
 
 ## What the code is held to

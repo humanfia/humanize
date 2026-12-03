@@ -118,7 +118,7 @@ pub enum Chosen {
     Ready(PathBuf),
     /// Of this other version, kept while the epics it holds run.
     Held(PathBuf, String),
-    /// None, where nothing installs one: `HUMANIZE_HMZ` is set, or the app is a development
+    /// None, where nothing installs one: `config.json` names an `hmz`, or the app is a development
     /// build (Section 3.4.12 and Section 3.4.13 of [DESKTOP]).
     Missing,
 }
@@ -154,11 +154,9 @@ pub fn choose(
         said: format!("{NO_WSL}: {why}"),
         keep: false,
     })?;
-    let named = env
-        .get(OsStr::new(hmz::OVERRIDE))
-        .is_some_and(|named| !named.is_empty());
-    let Some(pinned) = pep440(version).filter(|_| !named) else {
-        return Ok(hmz::find(env).map_or(Chosen::Missing, Chosen::Ready));
+    let named = crate::config::hmz();
+    let Some(pinned) = pep440(version).filter(|_| named.is_none()) else {
+        return Ok(hmz::find(env, named.as_deref()).map_or(Chosen::Missing, Chosen::Ready));
     };
     let failed = |said| Failed {
         updating: false,
