@@ -657,6 +657,15 @@ def test_program_as_a_path(tmp_path: Path) -> None:
         ("claude@work/m:low", "", "claude", "m", "low", "work"),
         ("kimi/moonshot/kimi-k3:max", "", "kimi", "moonshot/kimi-k3", "max", ""),
         ("mcode/custom:gw/m", "", "mcode", "custom:gw/m", "", ""),
+        (
+            "a=cursor-agent/g[context=1m,reasoning_effort=high]",
+            "a",
+            "cursor-agent",
+            "g[context=1m,reasoning_effort=high]",
+            "",
+            "",
+        ),
+        ("cursor-agent/g[context=1m]", "", "cursor-agent", "g[context=1m]", "", ""),
     ],
 )
 def test_read(
@@ -671,6 +680,7 @@ def test_read(
     [
         ("1bad=claude/m", "not a place a flow could declare"),
         ("claude/m,codex/n", "expected one agent"),
+        ("cursor-agent/g[x=1],y", "expected one agent"),
         ("claude@/m", "expected an account"),
         ("nobody/m", "unknown CLI 'nobody'; see the CLI reference"),
         ("claude", "missing model"),
