@@ -222,7 +222,7 @@ Events in `chat.jsonl`:
 | `event` | Written when | Keys |
 | --- | --- | --- |
 | `began` | The chat begins. Once, first. | `task` (the first message), `workspace`, `agents` (one entry, whose `agent` is `assistant`). Where they apply: `backup`, `prefer` (`native` or `flow`), `permission` (`read-only` or `danger-full-access`), `workdir` (the worktree it works in), `env` (the environment it began in, in place of `workdir`), `title`, `forked` (the chat it is a fork of), `adopted` (`<harness>:<id>`, the CLI session it was made from). |
-| `set` | The preference, agent, permission, environment or title changes, or the chat is archived or put back. | Any of `prefer`, `agents`, `permission`, `env`, `title`, `archived`. |
+| `set` | The preference, agent, permission, environment or title changes, a title is generated, or the chat is archived or put back. | Any of `prefer`, `agents`, `permission`, `env`, `title`, `auto_title` (the title its agent wrote from the first message), `archived`. |
 | `opened` | A session's CLI gave it an id. | As in an epic record. |
 | `reopened` | You send a message to a chat that had ended. | `task`, that message. |
 | `usage` | The chat ends. | As in an epic record. What a chat spent is the sum of its `usage` events. |
@@ -230,7 +230,7 @@ Events in `chat.jsonl`:
 | `ended` | The chat ends. | `how`: `stopped` or `failed`. |
 | `imported` | The chat was downloaded from a backup target. | `from`, `head`. |
 
-Take `prefer`, `agents`, `permission`, `env`, `title`, and `archived` from the last event that sets them, including `began`. `permission` defaults to `workspace-write`, and `title` defaults to the first line of `task`. A chat is ended only when an `ended` event follows its last `reopened` event.
+Take `prefer`, `agents`, `permission`, `env`, `title`, and `archived` from the last event that sets them, including `began`. `permission` defaults to `workspace-write`. Where no event gives `title`, the title is the last `auto_title`, and else the first line of `task`; a `title` always wins over an `auto_title`, whichever came later. A chat is ended only when an `ended` event follows its last `reopened` event.
 
 Forking a chat creates a new directory with a copy of `sessions/`. Adopting a CLI session copies its files into `sessions/<harness>/` in a new directory without modifying the CLI's original files.
 

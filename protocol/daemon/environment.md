@@ -98,6 +98,7 @@ last column names states:
 | `HUMANIZE_EASYTIER_NODES` | a URL | `https://easytier.gd.nkbpal.cn` | where the shared EasyTier nodes are read from | 3.3.11 |
 | `HUMANIZE_COGANCHOR` | a path | the build the installation carries | the `coganchor` the daemon runs on this machine | 3.3.12 |
 | `HUMANIZE_HOME` | a path | `~/.hmz` alone | read alone as where a release up to 0.3.0 kept its home, on this machine and on an `ssh` or Slurm target | 3.3.13 |
+| `HUMANIZE_TITLES` | `off`, `0`, `no`, `none` or the empty string | titles generated | turns off the titles generated for chats | 3.3.15 |
 | `COGANCHOR_BINARIES` | a directory | the directory of Section 6.1.1 of [DAEMON-PROCESSES] | where `coganchor` builds for other machines are found | 3.3.14 |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | where the home is | 3.4.1 |
 | `XDG_RUNTIME_DIR` | an absolute path | `<tmp>` | where the machine directory and ssh control sockets are | 3.4.2 |
@@ -174,6 +175,9 @@ such a release kept `envs/`, by the script that Section 9.3.2 of [DAEMON-FILES] 
 `coganchor` builds it copies to other machines; where it is unset in the daemon's environment, the
 daemon MUST read it as the directory of Section 6.1.1 of [DAEMON-PROCESSES] and MUST set it so in
 its own environment.
+
+**3.3.15** `HUMANIZE_TITLES` set to `off`, `0`, `no`, `none` or the empty string MUST turn off the
+titles generated for chats (Section 17.11.1.1 of [DAEMON-AGENTS]).
 
 ### 3.4. Directories
 

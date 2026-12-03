@@ -636,6 +636,54 @@ def test_a_chat_is_renamed_and_keeps_its_title_as_it_is_carried_on(
         again.close()
 
 
+@pytest.fixture
+def titling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Peer]:
+    """A client of a daemon that has a title generated for each new chat."""
+    monkeypatch.setenv("HUMANIZE_TITLES", "on")
+    at = install(tmp_path, monkeypatch)
+    del at
+    with hosting():
+        daemon.start()
+        peer, _ = dialed(where.at())
+        try:
+            yield peer
+        finally:
+            peer.close()
+
+
+def test_a_new_chat_is_given_a_title_its_assistant_writes_and_a_rename_outranks_it(
+    titling: Peer, tmp_path: Path
+) -> None:
+    project = tmp_path / "project"
+    link, _, _, name = _chat(project, "the word is papaya\nand nothing else")
+    # Asked of a read-only copy of its assistant, which the stand-in answers with what it did:
+    # its first line, cut to 6 words.
+    generated = "did: Title this conversation in at"
+    assert until(lambda: _row(titling, name)["title"] == generated)
+    whole = _row(titling, name)
+    # Nothing of the chat shows the conversation asked.
+    assert (whole["task"], len(whole["sessions"])) == (
+        "the word is papaya\nand nothing else",
+        1,
+    )
+    assert [
+        one["auto_title"] for one in _events(_directory(name)) if "auto_title" in one
+    ] == [generated]
+
+    titling.call("chat.rename", {"chat": name, "title": "Fruit salad"}, timeout=30)
+    assert _row(titling, name)["title"] == "Fruit salad"
+    _ended(link, titling, name)
+
+    # Carried on, it is asked for no title again, and keeps the one it was given.
+    again, _, _, carried = _chat(project, "what was the word?", agent="", resume=name)
+    try:
+        assert carried == name
+        assert _row(titling, name)["title"] == "Fruit salad"
+        assert sum("auto_title" in one for one in _events(_directory(name))) == 1
+    finally:
+        again.close()
+
+
 def test_a_chat_is_forked_into_a_new_one_that_goes_on_from_a_copy(
     project: Path, user: Peer, tmp_path: Path
 ) -> None:

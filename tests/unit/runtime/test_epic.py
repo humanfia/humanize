@@ -392,6 +392,24 @@ def test_a_chat_is_titled_by_its_first_line_until_it_is_set_and_says_where_it_wo
     assert ran.task == "\n fix the parser \nand then the tests"
 
 
+def test_a_generated_title_stands_in_for_the_first_line_and_never_for_one_set(
+    workspace: Path,
+) -> None:
+    with Epic("", "fix the parser", workspace, kind="chat", agents=[ASSISTANT]) as one:
+        epic.note(one.path, "set", **{epic.AUTO_TITLE: "Parser fix"})
+        one.stopped()
+    ran = epic.read(one.path)
+    assert ran is not None
+    assert ran.title == "Parser fix"
+
+    # Set, the title is the one set, whichever of the two was written last.
+    epic.note(one.path, "set", title="Mine")
+    epic.note(one.path, "set", **{epic.AUTO_TITLE: "Later one"})
+    ran = epic.read(one.path)
+    assert ran is not None
+    assert ran.title == "Mine"
+
+
 def _old_chat(workspace: Path, **began: Any) -> Path:
     """A chat as an earlier Humanize wrote it: an epic, of a workspace's epics."""
     at = epic.under(workspace) / "20260101T000000.000Z-0ldc4a"

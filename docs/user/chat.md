@@ -18,7 +18,7 @@ Humanize Desktop and the web page work the same way.
 1. Click **New chat** in the sidebar, or press <kbd>⇧⌘O</kbd> (<kbd>ctrl+shift+O</kbd> on Windows and Linux).
 2. Type into **Message** and press <kbd>enter</kbd>. Press <kbd>shift+enter</kbd> to start a new line.
 
-The chat opens and takes the first line of your message as its title.
+The chat opens and takes the first line of your message as its title. In the background, a read-only copy of the chat's agent then writes a short title of at most 6 words from your message, which replaces it in the sidebar a few seconds later. If no title comes back within 2 minutes, the chat keeps the first line. Set `HUMANIZE_TITLES=off` to turn this off.
 
 If you have not picked an agent, sending opens the agent menu and says `Pick a nous for the chat.`
 

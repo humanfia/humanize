@@ -89,6 +89,7 @@ if TYPE_CHECKING:
     from .tracing.profile import Profiler, Sampler
 
 __all__ = [
+    "AUTO_TITLE",
     "BACKED",
     "CHAT",
     "CHATTED",
@@ -200,6 +201,10 @@ CHAT = "chat"
 #: The file a chat's record is written to, inside the chat's directory (Section 17 of
 #: [DAEMON-AGENTS]).
 CHATTED = "chat.jsonl"
+
+#: The key of a chat record's `set` that gives the title generated for the chat, which any
+#: `title` set outranks (Section 6.12.6 of [DAEMON-FILES]).
+AUTO_TITLE = "auto_title"
 
 #: What a session opened as the account this machine is already signed into is written under.
 #: A word rather than the empty string it is configured as: this goes in a directory name and
@@ -383,7 +388,8 @@ class Ran(NamedTuple):
         "" where it goes by the person's.
       permission: A chat's permission (Section 17.2.1 of [DAEMON-AGENTS]), as it was last set, or ""
         where its record gives none: `workspace-write`, for a chat that has one.
-      title: A chat's title, as it was last set, else the first line of its first message.
+      title: A chat's title, as it was last set, else the one generated for it, else the first
+        line of its first message (Section 17.11.1 of [DAEMON-AGENTS]).
       archived: Whether a chat was last set archived.
       workdir: Where a chat's assistant works, where that is not its workspace, or "".
       env: The env a chat was last moved to, as `-e` spells one after `<role>=` (Section
@@ -1825,6 +1831,10 @@ def read(epic: Path) -> Ran | None:
     )
     task = str(began.get("task") or "")
     titled = next((one["title"] for one in reversed(said_so) if "title" in one), "")
+    # Beneath any title set, whenever either was written: a rename is never undone by it.
+    generated = next(
+        (one[AUTO_TITLE] for one in reversed(said_so) if AUTO_TITLE in one), ""
+    )
     agents: list[Drove] = []
     for one in cast("list[Any]", driven if isinstance(driven, list) else []):
         if not isinstance(one, dict):
@@ -1906,7 +1916,9 @@ def read(epic: Path) -> Ran | None:
         kind=kind,
         prefer=str(preferred or "") if kind == CHAT else "",
         permission=str(permitted or "") if kind == CHAT else "",
-        title=str(titled or "") or (task.strip().splitlines() or [""])[0].rstrip(),
+        title=str(titled or "")
+        or str(generated or "")
+        or (task.strip().splitlines() or [""])[0].rstrip(),
         archived=next(
             (one["archived"] is True for one in reversed(said_so) if "archived" in one),
             False,

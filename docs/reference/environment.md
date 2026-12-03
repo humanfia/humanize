@@ -36,6 +36,7 @@ An empty value counts as unset unless the table says otherwise. Switch values ar
 | `HUMANIZE_PRICES` | a URL or a file path; `off`, `0`, `no`, `none` or empty | `https://openllmprices.com/data/prices.json` | Source for the price list behind [cost](/user/usage) and money [budgets](/user/budgets), fetched at most once every 24 hours. An off value stops fetching. |
 | `HUMANIZE_RELEASES` | a URL or a file path; `off`, `0`, `no`, `none` or empty | `https://pypi.org/pypi/hmz/json` | Source for checking the newest release of `hmz`, at most once every 24 hours. An off value stops the lookup. |
 | `HUMANIZE_SCAN` | `off`, `0`, `no`, `none` or empty | on | Off: the daemon does not ask installed harnesses for their models at startup. Models appear only when you scan. |
+| `HUMANIZE_TITLES` | `off`, `0`, `no`, `none` or empty | on | Off: a new chat keeps the first line of its first message as its title, and its agent is not asked for a short one. |
 | `HUMANIZE_SSH_REUSE` | `off`, `0`, `no`, `false` or empty | on | On: every `ssh` Humanize runs to one host shares one connection (`ControlMaster=auto`, `ControlPersist=120`). Read once per process. |
 | `HUMANIZE_EASYTIER` | path to an `easytier-core` binary | EasyTier `2.6.4`, downloaded into the home on first use | The EasyTier binary used to reach or serve a daemon over EasyTier. Ignores paths that are not files. |
 | `HUMANIZE_EASYTIER_NODES` | URL of an Uptime Kuma server | `https://easytier.gd.nkbpal.cn` | Source for the list of shared community EasyTier nodes. |
