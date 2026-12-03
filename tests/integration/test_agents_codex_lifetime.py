@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import gc
+import os
 import threading
 import time
 import weakref
@@ -264,6 +265,33 @@ for line in sys.stdin:
     finally:
         agent.stop()
         _killed(codex)
+
+
+def test_stop_returns_and_drops_the_home_of_a_server_its_group_signal_misses(
+    codex: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A group that refuses the signal neither holds the stop nor keeps the virtual home."""
+    agent = CodexAgent(CONFIG)
+    _ = agent.server
+    refused: list[int] = []
+
+    def refuse(pgid: int, signum: int) -> None:
+        refused.append(signum)
+        raise PermissionError(pgid)
+
+    monkeypatch.setattr(os, "killpg", refuse)
+    stopping = threading.Thread(target=agent.stop)
+    try:
+        stopping.start()
+        stopping.join(30)
+        assert not stopping.is_alive()
+        assert refused
+        _reaped(codex)
+    finally:
+        monkeypatch.undo()
+        _killed(codex)
+        stopping.join(10)
+        agent.stop()
 
 
 def test_stop_reaps_a_transport_waiting_for_its_initialization_response(

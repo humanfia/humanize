@@ -62,6 +62,7 @@ where the run holds another copy of it, which is never replaced.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import contextlib
 import contextvars
 import dataclasses
@@ -2128,12 +2129,33 @@ class HarnessSession:
         self._asking.close()
         # As `asyncio.to_thread` would, in this context, on the loop's threads.
         shut = functools.partial(contextvars.copy_context().run, self._shut)
+        loop = asyncio.get_running_loop()
+        stopping: asyncio.Future[None] = loop.create_future()
+
+        def stop() -> None:
+            raised: Exception | None = None
+            try:
+                shut()
+            except Exception as error:  # noqa: BLE001  -- handed to whoever awaits the close
+                raised = error
+            finally:
+                _CLOSING.discard(threading.current_thread())
+                with contextlib.suppress(RuntimeError):  # the loop closed meanwhile
+                    loop.call_soon_threadsafe(_settle, stopping, raised)
+
+        # On a daemon thread of its own rather than the loop's executor, which the process
+        # waits on for up to 300 s as it exits: a stop that hangs is waited on as it exits for
+        # `_CLOSE_SECONDS` at most (:func:`_closed`), and by whoever awaits this for as long
+        # as they choose.
+        closing = threading.Thread(target=stop, name="hmz-session-close", daemon=True)
+        _CLOSING.add(closing)
         try:
-            stopping = asyncio.get_running_loop().run_in_executor(None, shut)
+            closing.start()
         except RuntimeError:
-            # The loop's threads are gone: the run is being torn down around this session,
-            # an interrupted one after its main task ended. The CLIs are stopped here instead,
-            # holding the loop for as long as that takes, rather than left running.
+            _CLOSING.discard(closing)
+            # No thread can be started: the interpreter is being torn down around this
+            # session. The CLIs are stopped here instead, holding the loop for as long as
+            # that takes, rather than left running.
             shut()
             return
         await stopping
@@ -2144,6 +2166,31 @@ class HarnessSession:
         for agent, session in self._left:
             _stopped(agent, session)
         self._left = []
+
+
+#: How long the process, as it exits, waits on the sessions still closing.
+_CLOSE_SECONDS: Final = 30.0
+
+#: The threads closing sessions now, which the process waits on as it exits.
+_CLOSING: set[threading.Thread] = set()
+
+
+@atexit.register
+def _closed() -> None:
+    """Waits a while on the sessions still closing, so their CLIs are stopped as it exits."""
+    deadline = time.monotonic() + _CLOSE_SECONDS
+    for closing in list(_CLOSING):
+        closing.join(max(0.0, deadline - time.monotonic()))
+
+
+def _settle(stopping: asyncio.Future[None], raised: Exception | None) -> None:
+    """Says a session's close is done, to whoever is still waiting on it."""
+    if stopping.done():
+        return
+    if raised is None:
+        stopping.set_result(None)
+    else:
+        stopping.set_exception(raised)
 
 
 def _stopped(agent: AgentBase, session: SessionBase) -> None:
