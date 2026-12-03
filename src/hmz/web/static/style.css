@@ -725,7 +725,7 @@ code {
   font: 600 var(--text-xs) / 16px var(--sans);
 }
 
-/* Its words on one line: its name and host, then how it stands. */
+/* Its words on one line: its name, then how it stands. */
 .side-account-text {
   flex: 1 1 auto;
   min-width: 0;
@@ -742,7 +742,7 @@ code {
   font: 500 var(--text) / 20px var(--sans);
 }
 
-/* On the baseline its name and host stand on, its mark sitting on that line. */
+/* On the baseline its name stands on, its mark sitting on that line. */
 .side-state {
   flex: none;
   display: flex;
@@ -6122,14 +6122,12 @@ input[aria-invalid='true'] {
 
 /* daemon bar */
 
-/* The daemon the page is of: its name, never cut while there is room for it, and its host,
-   which gives way first. They take what the row leaves, so how it stands ends the row. */
+/* The daemon the page is of, by its name alone, cut short only where the row has no room for
+   it. It takes what the row leaves, so how it stands ends the row. */
 .side-daemon {
   flex: 1 1 auto;
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  column-gap: var(--space-6);
   min-width: 0;
   height: 20px;
   overflow: hidden;
@@ -6138,18 +6136,6 @@ input[aria-invalid='true'] {
 .side-daemon b {
   flex: none;
   max-width: 100%;
-}
-
-/* The host fills what the name leaves and is cut short there; left with less than a few
-   letters' room it goes to a line of its own, which is not drawn. */
-.side-host {
-  flex: 1 1 4ch;
-  min-width: 4ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--text-xs) / 16px var(--mono);
-  color: var(--ink-3);
 }
 
 .dot.daemon-connecting,

@@ -49,7 +49,11 @@ def test_the_bar_names_the_daemon_and_its_picker_switches(
         kept(page, _FARM)
         bar = page.locator("[data-hmz=daemon-bar]")
         expect(bar.locator("[data-hmz=daemon-name]")).to_have_text("Local")
-        expect(bar.locator("[data-hmz=daemon-host]")).to_have_text(_HOST)
+        # Its host is not drawn beside its name, only said when the bar is pointed at.
+        expect(bar.locator("[data-hmz=daemon-host]")).to_have_count(0)
+        expect(bar).to_have_attribute(
+            "title", re.compile(rf"^Local · {re.escape(_HOST)}\b")
+        )
         expect(bar.locator("[data-hmz=state]")).to_have_text("idle")
 
         bar.click()
@@ -72,7 +76,11 @@ def test_the_bar_names_the_daemon_and_its_picker_switches(
         daemons.get_by_role("menuitem", name=re.compile(r"^lab")).click()
         page.wait_for_url(re.compile(r".*#/@lab/new/chat$"))
         expect(bar.locator("[data-hmz=daemon-name]")).to_have_text("lab")
-        expect(bar.locator("[data-hmz=daemon-host]")).to_have_text(_HOST)
+        # Its host is not drawn beside its name, only said when the bar is pointed at.
+        expect(bar.locator("[data-hmz=daemon-host]")).to_have_count(0)
+        expect(bar).to_have_attribute(
+            "title", re.compile(rf"^lab · {re.escape(_HOST)}\b")
+        )
         expect(bar).to_have_attribute("data-state", "up")
 
         # `farm` fails, saying why, and is offered to connect again.
