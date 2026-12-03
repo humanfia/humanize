@@ -93,6 +93,19 @@ test('a path after `@` is completed from its directory', () => {
   assert.deepEqual(items.map((one) => [one.insert, one.tag]), [['@src/hmz/', 'dir'], ['@src/hello.py ', 'file']])
 })
 
+test('a path after `@` is matched ignoring case, spelled as listed, the same letters first', () => {
+  const listed = [
+    { name: 'Src', dir: true },
+    { name: 'README.md', dir: false },
+    { name: 'src', dir: true },
+    { name: 'docs', dir: true },
+  ]
+  assert.deepEqual(pathItems('', 'readme', listed).map((one) => one.insert), ['@README.md '])
+  assert.deepEqual(pathItems('', 'Src', listed).map((one) => one.insert), ['@Src/', '@src/'])
+  assert.deepEqual(pathItems('', 'src', listed).map((one) => one.insert), ['@src/', '@Src/'])
+  assert.deepEqual(pathItems('', 'D', listed).map((one) => one.name), ['@docs/'])
+})
+
 test('a line is the page’s where hmz keeps its name or it names a flow; everything else is said', () => {
   assert.deepEqual(route('/settings', entries, 'native'), { kind: 'reserved', name: 'settings', rest: '' })
   assert.deepEqual(route('/btw what now?', entries, 'native'), { kind: 'reserved', name: 'btw', rest: 'what now?' })

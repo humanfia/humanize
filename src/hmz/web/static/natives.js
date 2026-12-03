@@ -153,11 +153,13 @@ export function pathParts(word) {
 
 /**
  * What `@` completes a path with, from a directory's listing (`paths.list`): its entries whose
- * names start as typed, a directory going on with `/`, a file ending the word.
+ * names start as typed, ignoring case, those starting with the very letters typed first, each
+ * spelled as listed, a directory going on with `/`, a file ending the word.
  */
 export function pathItems(dir, base, listed) {
-  return listed
-    .filter((one) => one.name.startsWith(base))
+  const lower = base.toLowerCase()
+  const fit = listed.filter((one) => one.name.toLowerCase().startsWith(lower))
+  return [...fit.filter((one) => one.name.startsWith(base)), ...fit.filter((one) => !one.name.startsWith(base))]
     .map((one) => ({ source: 'path', insert: `@${dir}${one.name}${one.dir ? '/' : ' '}`, name: `@${dir}${one.name}${one.dir ? '/' : ''}`, about: '', tag: one.dir ? 'dir' : 'file', hint: '', refused: false }))
 }
 
