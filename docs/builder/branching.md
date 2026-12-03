@@ -51,22 +51,20 @@ async def two_ways(
     coder, workspace = agents["coder"], envs["workspace"]
     base = await coder.spawn()
     await coder.run(
-        f"Read the code this needs. Change nothing yet.\n\n{task}",
-        session=base,
-        env=workspace,
+        f"Read the code this needs. Change nothing yet.\n\n{task}", session=base
     )
 
     async def attempt(way: str) -> str:
-        tree = await workspace.derive_worktree()
         branch = await coder.fork(base)
-        return await coder.run(f"Now do it {way}.", session=branch, env=tree)
+        with await workspace.derive_worktree():
+            return await coder.run(f"Now do it {way}.", session=branch)
 
     return await asyncio.gather(*(attempt(way) for way in WAYS))
 ```
 
 `fork` returns a new session of the same agent. The original session is unchanged, and forks never see each other's turns. The session you fork must have taken at least one turn.
 
-Calling `fork` sends nothing on its own. The fork is cut on its first turn, and that turn's `env` sets where the fork works. Each fork inherits the conversation history, effort, skills and tools, and tracks its own `usage`.
+Calling `fork` sends nothing on its own. The fork is cut on its first turn, and the environment that turn works in sets where the fork works. Each fork inherits the conversation history, effort, skills and tools, and tracks its own `usage`.
 
 Call `derive_worktree` to give each attempt its own checkout so they do not overwrite each other's files. See [Worktrees, clones and scratch](/builder/worktrees).
 
@@ -95,8 +93,8 @@ If your branches only answer questions and write no files, run their first turns
 careful = await coder.fork(base)
 quick = await coder.fork(base)
 plans = await asyncio.gather(
-    coder.run("How would you fix it carefully?", session=careful, env=workspace),
-    coder.run("How would you fix it quickly?", session=quick, env=workspace),
+    coder.run("How would you fix it carefully?", session=careful),
+    coder.run("How would you fix it quickly?", session=quick),
 )
 ```
 
@@ -120,7 +118,7 @@ Humanize raises an error either when you call `fork` or on the fork's first `run
 | --- | --- | --- |
 | `fork` | `SessionError` | The session is not this agent's, is closed, or has taken no turn. |
 | `fork` | `UnsupportedOperation` | The agent is an outworlder. |
-| The fork's first `run` | `UnsupportedOperation` | The harness does not fork, the turn's `env` is on another machine, or it is another directory on a harness that forks only in place. |
+| The fork's first `run` | `UnsupportedOperation` | The harness does not fork, the turn's environment is on another machine, or it is another directory on a harness that forks only in place. |
 | The fork's first `run` | `SessionError` | The session it was forked from has taken a turn since the fork, or the harness could not cut the fork. |
 | The fork's first `run` | `HarnessUnrecoverable` | The harness is `grok` and the role offers fake tools. |
 
@@ -130,10 +128,11 @@ Catch `UnsupportedOperation` and spawn a fresh session to keep a flow running on
 from hmz.flows import UnsupportedOperation
 
 branch = await coder.fork(base)
-try:
-    answer = await coder.run(prompt, session=branch, env=tree)
-except UnsupportedOperation:
-    answer = await coder.run(prompt, session=await coder.spawn(), env=tree)
+with tree:
+    try:
+        answer = await coder.run(prompt, session=branch)
+    except UnsupportedOperation:
+        answer = await coder.run(prompt, session=await coder.spawn())
 ```
 
 ## Test a branching flow
@@ -161,7 +160,7 @@ def test_both_ways_carry_the_reading() -> None:
 
 - Run a fork's first turn before the parent session takes another turn, or the fork's first turn raises `SessionError`. Call `fork` again to branch from the newer point. Turns in a fork never advance the parent session.
 - You can fork a fork after it takes at least one turn.
-- A `litellm` agent has no directory. Pass `env=None` for its turns and its forks' turns.
+- A `litellm` agent has no directory. It ignores the default environment, for its turns and its forks' turns.
 - `fork` copies a conversation. `derive` narrows an agent's permissions and holds no conversation. See [Agent roles](/builder/agents).
 - `fork` branches from a session in the current run. To branch from an earlier run, save the session in a resumable flow's state. See [Resumable flows](/builder/resumable).
-- To move a session to another directory without branching, pass a different `env` to its next turn. See [Machines and moving sessions](/builder/machines).
+- To move a session to another directory without branching, take its next turn inside `with` another environment. See [Machines and moving sessions](/builder/machines).

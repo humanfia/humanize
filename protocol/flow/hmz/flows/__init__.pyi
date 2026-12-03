@@ -155,6 +155,7 @@ __all__ = [
     "UserPromptSubmitHookResult",
     "WorktreeError",
     "allow",
+    "current_env",
     "deny",
     "flow",
     "load",
@@ -705,8 +706,12 @@ class Env(Protocol):
     @property
     def workdir(self) -> pathlib.PurePosixPath: ...
     async def derive_subdir(self, *, subdir: pathlib.PurePosixPath | str) -> Env: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(self, *exc: object) -> None: ...
 
 class LocalEnv(Env, Protocol): ...
+
+def current_env() -> Env: ...
 
 class EnvBackendKind(StrEnum):
     LOCAL = "local"

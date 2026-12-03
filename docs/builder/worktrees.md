@@ -31,7 +31,7 @@ class Workspace(
     """The project, and what the flow may derive from it."""
 ```
 
-Every `derive_…` call returns a new environment on the same machine, with the same role and mixins as the original. Pass it to a turn to have an agent work there: `run(…, env=tree)`. Calling a method without declaring its mixin raises `CapabilityNotGranted`.
+Every `derive_…` call returns a new environment on the same machine, with the same role and mixins as the original. Enter it with `with tree:` to have the agents' turns work there. Calling a method without declaring its mixin raises `CapabilityNotGranted`.
 
 The examples below use `workspace = envs["workspace"]` and `coder = agents["coder"]`.
 
@@ -53,8 +53,8 @@ A worktree holds only committed files at `ref`, excluding uncommitted changes fr
 ## Make a temporary clone
 
 ```python
-trial = await workspace.derive_temp_clone("try-1")
-said = await coder.run(task, session=await coder.spawn(), env=trial)
+with await workspace.derive_temp_clone("try-1"):
+    said = await coder.run(task, session=await coder.spawn())
 ```
 
 This copies the workdir as it is now, including uncommitted and untracked files, and returns an environment at the copy. Use it for an attempt that must leave the project untouched, or when the workdir is not a git repository.
@@ -128,7 +128,7 @@ async def guarded(
     """Try the task, and put everything back if the check fails."""
     coder, workspace = agents["coder"], envs["workspace"]
     before = await workspace.snapshot("before-task")
-    await coder.run(task, session=await coder.spawn(), env=workspace)
+    await coder.run(task, session=await coder.spawn())
     status, _, _ = await workspace.exec(CHECK)
     if status == 0:
         print("check passed: change kept")
@@ -187,7 +187,7 @@ Use `FakeEnvDriver` with `run_fake` to keep worktrees, clones, scratch directori
 
 - `GitWorktreeEnvMixin` and `GitEnvMixin` require `git` on the machine's PATH and an existing git repository in the workdir. Humanize does not initialize repositories, and refuses the flow with `CapabilityMissing` before running if `git` is missing.
 - A temporary clone requires only `sh` and `cp`, unless the workdir is a linked git worktree, which also requires `git`.
-- Deriving a worktree does not move existing agent sessions into it. Pass the worktree as `env` on the next turn, and see [Machines and moving sessions](/builder/machines) for which agents can move conversations across directories.
+- Deriving a worktree does not move existing agent sessions into it. Take the next turn inside `with` the worktree, and see [Machines and moving sessions](/builder/machines) for which agents can move conversations across directories.
 - Worktrees are not cleaned up automatically, so deriving one per round leaves one per round on disk. Pass a fixed `dir` and remove it yourself, or use a temporary clone.
 - In a container that Humanize starts for the environment, derived directories live inside the container and are removed with it.
 - Type code that only snapshots and rewinds against `RewindableEnvMixin`, the interface `GitEnvMixin` implements, while still declaring `GitEnvMixin` on the role.

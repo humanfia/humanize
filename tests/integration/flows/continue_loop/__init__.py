@@ -37,6 +37,7 @@ async def continue_loop(
     """Send the task once, then keep nudging "continue" until the budget is spent."""
     agent, workspace = agents["agent"], envs["workspace"]
     session = await agent.spawn()
-    await agent.run(task, session=session, env=workspace)
-    while True:
-        await agent.run("continue", session=session, env=workspace)
+    with workspace:
+        await agent.run(task, session=session)
+        while True:
+            await agent.run("continue", session=session)

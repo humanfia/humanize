@@ -43,19 +43,18 @@ async def review_parts(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """One reviewer reads three files at once, then sums up."""
-    reviewer, workspace = agents["reviewer"], envs["workspace"]
+    reviewer = agents["reviewer"]
 
     async def review(part: str) -> str:
         session = await reviewer.spawn()  # one session per concurrent turn
         return await reviewer.run(
-            f"{task}\n\nLook only at shop/{part}.py.", session=session, env=workspace
+            f"{task}\n\nLook only at shop/{part}.py.", session=session
         )
 
     notes = await asyncio.gather(*(review(part) for part in PARTS))
     return await reviewer.run(
         "Sum up these reviews:\n\n" + "\n\n".join(notes),
         session=await reviewer.spawn(),
-        env=workspace,
     )
 ```
 
@@ -64,6 +63,8 @@ async def review_parts(
 One session takes one turn at a time; calling `run` on a busy session raises `SessionError`. Different sessions of the same agent can run at the same time, so call `spawn()` for each concurrent turn.
 
 Sharing a folder works here because the turns only read files. When concurrent turns write files, give each its own git worktree: see [Worktrees, clones and scratch](/builder/worktrees).
+
+Each task works in the default environment that held where it was started. To give one branch its own directory, enter `with` inside its coroutine, not around `gather`: a block entered in one task does not change another's. See [The default environment](/builder/environments#the-default-environment).
 
 ## Choose how to wait
 
@@ -91,7 +92,6 @@ Wrap your turn in an `asyncio.Semaphore` to cap concurrency. Humanize sets no ca
             return await reviewer.run(
                 f"{task}\n\nLook only at shop/{part}.py.",
                 session=await reviewer.spawn(),
-                env=workspace,
             )
 
     notes = await asyncio.gather(*(review(part) for part in PARTS))

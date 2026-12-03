@@ -60,7 +60,7 @@ async def fix(
     session = await coder.spawn()
     prompt = task
     for _ in range(params.rounds):
-        await coder.run(prompt, session=session, env=workspace)
+        await coder.run(prompt, session=session)
         status, out, _ = await workspace.exec(["pytest", "-q"])
         if status == 0:
             break

@@ -89,6 +89,7 @@ from .viewing import (
     Made,
     OutworlderView,
     Source,
+    default_env,
     limits_of,
 )
 
@@ -156,6 +157,35 @@ _RUNS: set[Run] = set()
 def current() -> Call | None:
     """The flow call running here, or None outside every run."""
     return CALLING.get()
+
+
+#: What an inherited default environment is granted: no mixin, since no role declared it.
+_BARE = Grant.of(frozenset())
+
+
+def _inherited(view: EnvView | None, node: Call) -> EnvView | None:
+    """A caller's default environment, as the callee `node` inherits it: granted nothing."""
+    if view is None:
+        return None
+    return EnvView(view._driver, _BARE, node, "", view._chain)
+
+
+def current_env() -> EnvView:
+    """The default environment of the flow call running here, which is `current_env()`.
+
+    Raises:
+      FlowRuntimeError: Outside every flow call.
+    """
+    node = CALLING.get()
+    if node is None:
+        raise FlowRuntimeError("current_env() is called outside every flow call")
+    view = default_env(node)
+    if view is None:
+        run = node.run
+        driver = run.workspace()
+        assert run.here_chain is not None  # noqa: S101 -- set with the driver
+        view = EnvView(driver, _BARE, node, "", run.here_chain)
+    return view
 
 
 # -------------------------------------------------------------------------------- flows
@@ -415,6 +445,7 @@ class FlowImpl:
         parent.live += 1
         if budget is not None and budget.duration is not None:
             node.arm(budget)
+        node.default = _inherited(default_env(parent), node)
         failed: BaseException | None = None
         token = CALLING.set(node)
         try:
@@ -870,6 +901,7 @@ class Call:
         "clock",
         "cost",
         "deadline",
+        "default",
         "depth",
         "ended",
         "impl",
@@ -920,6 +952,8 @@ class Call:
         self.res: dict[int, Releasable] | None = None
         self.seqs: dict[str, int] | None = None
         self._record: LiveCall | None = None
+        #: The default environment it inherited, or None for the run's own workspace.
+        self.default: EnvView | None = None
 
     def __repr__(self) -> str:
         return f"<call of {self.ref} at depth {self.depth}>"

@@ -96,21 +96,19 @@ async def review_loop(
 '''
 
 _FIRST = """    actor = agents["actor"]
-    await actor.run(f"/goal {task}", session=await actor.spawn(), env=envs["workspace"])
+    await actor.run(f"/goal {task}", session=await actor.spawn())
     return False
 """
 
 #: And the body the page replaces that turn with: the loop.
 _LOOP = """    actor, reviewer = agents["actor"], agents["reviewer"]
-    workspace = envs["workspace"]
     work = await actor.spawn()
     prompt = f"/goal {task}"
     for _ in range(params.rounds):
-        await actor.run(prompt, session=work, env=workspace)
+        await actor.run(prompt, session=work)
         verdict = await reviewer.run(
             f"Review the change in this repository. The goal: {task}",
             session=await reviewer.spawn(),
-            env=workspace,
             output_schema=Verdict,
         )
         if verdict.approved:

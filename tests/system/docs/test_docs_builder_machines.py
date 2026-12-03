@@ -66,7 +66,8 @@ async def train(
     """Do the task on a machine with a GPU."""
     coder, box = agents["coder"], envs["box"]
     session = await coder.spawn()
-    return await coder.run(task, session=session, env=box)
+    with box:
+        return await coder.run(task, session=session)
 '''
 
 #: The page's second flow, as the page prints it: one session, two places.
@@ -102,11 +103,9 @@ async def plan_then_build(
     """Plan in the project, then build in a worktree, in one conversation."""
     coder, workspace = agents["coder"], envs["workspace"]
     session = await coder.spawn()
-    await coder.run(
-        f"Plan this. Change nothing yet.\\n\\n{task}", session=session, env=workspace
-    )
-    tree = await workspace.derive_worktree()
-    return await coder.run("Now build it here.", session=session, env=tree)
+    await coder.run(f"Plan this. Change nothing yet.\\n\\n{task}", session=session)
+    with await workspace.derive_worktree():
+        return await coder.run("Now build it here.", session=session)
 '''
 
 #: What the coder says to the planning, and to the building.

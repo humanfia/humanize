@@ -66,12 +66,12 @@ async def second_try(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """A coder does the task, and tries once more if its harness fails."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     try:
-        answer = await coder.run(task, session=await coder.spawn(), env=workspace)
+        answer = await coder.run(task, session=await coder.spawn())
     except HarnessError as error:
         again = f"The last try failed: {error}. Try again. {task}"
-        answer = await coder.run(again, session=await coder.spawn(), env=workspace)
+        answer = await coder.run(again, session=await coder.spawn())
     return f"{answer} ({ctx.usage.output_tokens} output tokens)"
 ```
 
@@ -203,7 +203,7 @@ async def tidy(
     await workspace.write("STATUS", b"working\n")
     status = b"failed\n"
     try:
-        answer = await coder.run(task, session=await coder.spawn(), env=workspace)
+        answer = await coder.run(task, session=await coder.spawn())
         status = b"done\n"
         return answer
     except asyncio.CancelledError:

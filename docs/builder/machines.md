@@ -56,7 +56,8 @@ async def train(
     """Do the task on a machine with a GPU."""
     coder, box = agents["coder"], envs["box"]
     session = await coder.spawn()
-    return await coder.run(task, session=session, env=box)
+    with box:
+        return await coder.run(task, session=session)
 ```
 
 | Mixin | Attribute | Meaning | Default once the mixin is declared |
@@ -95,7 +96,7 @@ If your flow calls another flow with an undersized environment, the call raises 
 
 ## Move a session between environments
 
-Pass a new environment to `env=` on the next turn of the same session. Because `env=` belongs to the turn, the conversation moves with it.
+Take the next turn of the same session inside `with` another environment. A session has no environment of its own: each turn works in the default environment of its moment, so the conversation moves with it.
 
 ```python
 # .hmz/flows/plan_then_build/__init__.py
@@ -130,11 +131,9 @@ async def plan_then_build(
     """Plan in the project, then build in a worktree, in one conversation."""
     coder, workspace = agents["coder"], envs["workspace"]
     session = await coder.spawn()
-    await coder.run(
-        f"Plan this. Change nothing yet.\n\n{task}", session=session, env=workspace
-    )
-    tree = await workspace.derive_worktree()
-    return await coder.run("Now build it here.", session=session, env=tree)
+    await coder.run(f"Plan this. Change nothing yet.\n\n{task}", session=session)
+    with await workspace.derive_worktree():
+        return await coder.run("Now build it here.", session=session)
 ```
 
 The second turn retains the plan and writes its edits in the worktree. The harness forks the conversation into the new directory, so the run records a second conversation starting with the full history of the first.
@@ -157,7 +156,7 @@ hmz exec -f @local/plan_then_build -a coder=claude/claude-haiku-4-5 -p budget.ou
 
 ### Where a session can move
 
-| The next turn's `env` is | What happens |
+| The next turn's environment is | What happens |
 | --- | --- |
 | The same environment | The session continues. |
 | Another workdir on the same machine | `claude`, `codex` and `kimi` move the conversation there. Other harnesses raise `UnsupportedOperation`. |
@@ -253,6 +252,6 @@ Call `allocations(endpoint="local")` to list running Humanize Docker containers 
 - Setting `CUDA_VISIBLE_DEVICES` to an empty string on `local` or `ssh` reports 0 GPUs.
 - A `docker` runtime attached to an already-running container ignores `_image`.
 - A `LocalEnv` role always uses the local workspace; passing a remote environment to a callee's `LocalEnv` role raises `CapabilityMissing`.
-- A `litellm` agent does not accept `env=` and raises `UnsupportedOperation` for any environment.
+- A `litellm` agent ignores the default environment, and raises `UnsupportedOperation` for an environment given to its turn.
 - Running an agent's CLI on a different machine than its workspace raises `UnsupportedOperation` if the project configuration launches programs such as hooks or MCP servers. See [The sandbox](/user/sandbox).
 - In tests, `run_fake` provides a large enough fake machine for any omitted role. Pass `FakeEnvDriver(gpu_count=0)` to trigger `ResourceUnmet`. See [Test a flow](/builder/testing).

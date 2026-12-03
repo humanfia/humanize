@@ -72,7 +72,7 @@ async def sign_off(
     workspace = envs["workspace"]
     working = await coder.spawn()
     asking = await reviewer.spawn()
-    said = await coder.run(task, session=working, env=workspace)
+    said = await coder.run(task, session=working)
     while True:
         _, patch, _ = await workspace.exec(["git", "diff"])
         review = await reviewer.run(
@@ -83,7 +83,7 @@ async def sign_off(
         )
         if review.verdict == "approve":
             return "approved"
-        said = await coder.run(review.notes, session=working, env=workspace)
+        said = await coder.run(review.notes, session=working)
 ```
 
 Three parts define the question:

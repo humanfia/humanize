@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from hmz.flows import (
@@ -12,7 +14,11 @@ from hmz.flows import (
     LocalEnv,
     RewindableEnvMixin,
     ShellEnvMixin,
+    current_env,
 )
+
+if TYPE_CHECKING:
+    from unittest import mock
 
 
 @pytest.mark.parametrize(
@@ -50,3 +56,12 @@ def test_an_unknown_backend_is_refused() -> None:
 )
 def test_a_protocol_builds_on_what_it_widens(protocol: type, base: type) -> None:
     assert base in protocol.__mro__
+
+
+def test_the_default_environment_is_the_runtimes(engine: mock.Mock) -> None:
+    assert current_env() is engine.current_env.return_value
+    engine.current_env.assert_called_once_with()
+
+
+def test_an_environment_is_a_context_manager() -> None:
+    assert {"__enter__", "__exit__"} <= set(dir(Env))

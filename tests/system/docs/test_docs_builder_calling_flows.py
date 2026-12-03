@@ -68,7 +68,6 @@ async def review(
     return await reviewer.run(
         f"Review the change for {params.focus}: {task}",
         session=session,
-        env=envs["workspace"],
     )
 
 

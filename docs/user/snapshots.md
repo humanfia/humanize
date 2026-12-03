@@ -81,11 +81,11 @@ git for-each-ref refs/hmz/snapshots
 Take and rewind snapshots in a flow through an environment whose role declares `GitEnvMixin`:
 
 ```python
-repo = envs["workspace"]
-ref = await repo.snapshot("before")
-said = await coder.run(task, session=session, env=repo)
-if "failed" in said:
-    await repo.rewind(ref)
+with envs["workspace"] as repo:
+    ref = await repo.snapshot("before")
+    said = await coder.run(task, session=session)
+    if "failed" in said:
+        await repo.rewind(ref)
 ```
 
 See [Worktrees, clones and scratch](/builder/worktrees).

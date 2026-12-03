@@ -85,14 +85,14 @@ async def best_of(
         tree = await workspace.derive_worktree()
         trees.append(tree)
         try:
-            await coder.run(
-                f"{task}\n\nYou are attempt {number} of {params.count}.",
-                session=await coder.spawn(),
-                env=tree,
-                budget=Budget(
-                    duration=timedelta(minutes=params.minutes), graceful=False
-                ),
-            )
+            with tree:
+                await coder.run(
+                    f"{task}\n\nYou are attempt {number} of {params.count}.",
+                    session=await coder.spawn(),
+                    budget=Budget(
+                        duration=timedelta(minutes=params.minutes), graceful=False
+                    ),
+                )
         except BudgetExceeded as error:
             if not error.own:
                 raise  # the run's own budget is spent
@@ -113,7 +113,7 @@ Each call to `attempt` runs six steps:
 
 1. `derive_worktree()` creates a worktree under `~/.local/state/humanize/envs/` checked out at your project's current commit, excluding uncommitted changes, and returns it as an environment.
 2. `coder.spawn()` opens a dedicated session so the turns can run in parallel.
-3. `env=tree` runs the turn inside the worktree instead of your project.
+3. `with tree:` runs the turn inside the worktree instead of your project. Each attempt enters it in its own task, so the attempts do not change each other's directory.
 4. `budget=` caps the turn on top of the run budget, and `graceful=False` stops the agent the moment the minutes are up.
 5. `BudgetExceeded` with `own` set drops the timed-out attempt and continues; without `own`, the whole run's budget is spent and the flow re-raises the error.
 6. The three `exec` calls stage the worktree's changes, run your check, and count the changed lines.

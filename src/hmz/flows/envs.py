@@ -48,6 +48,7 @@ __all__ = [
     "SequenceNotStr",
     "ShellEnvMixin",
     "TemporaryClonedDirEnvMixin",
+    "current_env",
 ]
 
 
@@ -142,6 +143,39 @@ class Env(Protocol):
           EnvError: If the directory could not be made.
         """
         ...
+
+    def __enter__(self) -> Self:
+        """Makes this the default environment until the block is left.
+
+        A turn given no `env` inside the block works here, and so does a flow called inside
+        it, granted nothing on it. Blocks nest; leaving one restores the default it found.
+
+        Returns:
+          This environment.
+        """
+        ...
+
+    def __exit__(self, *exc: object) -> None:
+        """Restores the default environment the block was entered with."""
+        ...
+
+
+def current_env() -> Env:
+    """The default environment: where a turn given no `env` works, at this point of the flow.
+
+    The environment of the innermost open `with env:` block of this flow call, or else the
+    one the call inherited -- its caller's default when it was called, or the epic's
+    workspace for the top call. An inherited one is granted no mixin.
+
+    Returns:
+      The environment.
+
+    Raises:
+      FlowRuntimeError: Outside every flow call.
+    """
+    from hmz.runtime.flowing.engine import current_env as current
+
+    return current()
 
 
 class LocalEnv(Env, Protocol):

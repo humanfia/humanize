@@ -29,10 +29,10 @@ class Params(FlowParams):
 
 @flow(agents=Agents, envs=Envs, params=Params)
 async def ralph(task, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext):
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     session = await coder.spawn()
     for _ in range(params.rounds):
-        await coder.run(task, session=session, env=workspace)
+        await coder.run(task, session=session)
 ```
 
 Most names here are type-checker protocols. At run time, the runtime passes objects that match these protocols. You get only what you declare: using an undeclared capability raises `CapabilityNotGranted`.
@@ -213,12 +213,12 @@ Properties and methods:
 | `role` | Role key in the flow's `AgentCollection`. |
 | `provider` | Account the turns run under, or `""` for the local CLI login. |
 | `spawn` | Opens a new session. The CLI process starts on the first turn. |
-| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets the working environment (`None` uses the run workspace). `budget` caps this turn within the flow's budget. |
+| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `budget` caps this turn within the flow's budget. |
 | `fork` | Returns a new session branched from `session`, leaving the original untouched. Raises `SessionError` if `session` belongs to another agent, has ended, or has no turns. |
 | `derive` | Returns a copy of the agent narrowed to a stricter permission or a subset of skills. Raises `CapabilityNotGranted` if either widens the grant. |
 | `on_session_start`, `on_user_prompt_submit`, `on_pre_tool_use`, `on_notification`, `on_stop`, `on_session_end` | Registers a hook for all sessions of this agent, replacing any previous hook for that event. Pass `None` to remove it. See [Hooks](#hooks). |
 
-`run` raises `CapabilityNotGranted` if you use `/goal` or `/loop` without its mixin, `BudgetExceeded` when a budget runs out, `SessionError` if the session belongs to another agent or has ended, `UnsupportedOperation` if the harness cannot move the conversation to `env`, or `HarnessError` if the turn fails.
+`run` raises `CapabilityNotGranted` if you use `/goal` or `/loop` without its mixin, `BudgetExceeded` when a budget runs out, `SessionError` if the session belongs to another agent or has ended, `UnsupportedOperation` if the harness cannot move the conversation to the turn's environment, or `HarnessError` if the turn fails.
 
 ### Session
 
@@ -269,7 +269,7 @@ Use a harness-typed role to require a specific CLI and all mixins in its row. Pa
 | `OhMyPiAgent` | `OMP` | `omp` | `FakeTool`, `Steering`, `AskUserHook` |
 | `AntigravityAgent` | `AGY` | `agy` | `FakeTool` |
 | `DeepSeekHarnessAgent` | `DSH` | `dsh` | `FakeTool`, `GoalCommand` |
-| `LiteLLMAgent` | `LITELLM` | `litellm` | None. Direct model call with no CLI or tools; `env` on turns must be `None`. |
+| `LiteLLMAgent` | `LITELLM` | `litellm` | None. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
 | `Agent` | `ACP` | `acp` | None. Custom CLI driven over the Agent Client Protocol. |
 
 When a `GrokBuildAgent` role declares `_tools`, using `output_schema`, taking the first turn of a fork, running a turn with `network=False`, or using a permission that cannot write the workdir raises `HarnessUnrecoverable`.
@@ -369,10 +369,11 @@ Guides: [Environment roles](/builder/environments), [Worktrees, clones and scrat
 | Name | Meaning |
 | --- | --- |
 | `EnvCollection` | `TypedDict` base class for declaring environment roles. Mark optional roles `NotRequired`. |
-| `Env` | A working directory on a machine. |
+| `Env` | A working directory on a machine. Also a context manager: `with env:` makes it the default environment. |
 | `LocalEnv` | An `Env` bound automatically to the run's starting workspace. Cannot be passed with `-e`. |
 | `EnvBackendKind` | String enum of machine backends. |
 | `SequenceNotStr` | A sequence of strings (excluding `str` itself) used for argument lists. |
+| `current_env()` | Returns the default environment: where a turn without `env` works at this point. Raises `FlowRuntimeError` outside a flow call. |
 
 ### Env
 
@@ -385,6 +386,10 @@ class Env(Protocol):
     workdir: PurePosixPath
 
     async def derive_subdir(self, *, subdir: PurePosixPath | str) -> Env
+    def __enter__(self) -> Self
+    def __exit__(self, *exc: object) -> None
+
+def current_env() -> Env
 ```
 
 | Member | Meaning |
@@ -395,6 +400,9 @@ class Env(Protocol):
 | `role` | Role key in the flow's `EnvCollection`. |
 | `workdir` | Working directory path (absolute or `~/...`). |
 | `derive_subdir` | Returns an `Env` on the same machine at `subdir` inside `workdir`, creating the directory if needed. Raises `ValueError` if `subdir` is absolute or escapes `workdir`, or `EnvError` if creation fails. |
+| `__enter__`, `__exit__` | `with env:` makes this the default environment until the block is left, and returns it. Blocks nest; leaving one restores the default it found. The block holds in its `contextvars` context: tasks started inside see it, other tasks do not. |
+
+The default environment is that of the innermost open `with` block, or else the one the flow call inherited: the epic's workspace for the top call, or the caller's default at the moment of the call for a called flow. An inherited one has `role` `""` and grants no mixin; an environment entered with `with` keeps its own. A `litellm` agent ignores it. See [The default environment](/builder/environments#the-default-environment).
 
 | `EnvBackendKind` | Value | Machine |
 | --- | --- | --- |

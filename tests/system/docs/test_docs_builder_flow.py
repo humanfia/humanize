@@ -58,11 +58,11 @@ async def tidy(
     task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
 ) -> str:
     """Do the task, then read it over and fix it."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     session = await coder.spawn()
-    said = await coder.run(task, session=session, env=workspace)
+    said = await coder.run(task, session=session)
     for _ in range(params.rounds):
-        said = await coder.run(AGAIN, session=session, env=workspace)
+        said = await coder.run(AGAIN, session=session)
     return said
 
 
@@ -72,7 +72,7 @@ async def tidy_once(
 ) -> str:
     """Do the task in one turn."""
     coder = agents["coder"]
-    return await coder.run(task, session=await coder.spawn(), env=envs["workspace"])
+    return await coder.run(task, session=await coder.spawn())
 '''
 
 #: The same flow written wrong: its function does not take `ctx`.

@@ -74,7 +74,7 @@ async def approve(
     workspace = envs["workspace"]
     work = await coder.spawn()
     asking = await human.spawn()
-    said = await coder.run(task, session=work, env=workspace)
+    said = await coder.run(task, session=work)
     await human.show(
         (Markdown(text="The coder is done. Running the checks."),), session=asking
     )
@@ -96,9 +96,9 @@ async def approve(
     )
     if review.keep:
         title = await human.run("What should the commit say?", session=asking)
-        await coder.run(f"Commit the change as: {title or task}", session=work, env=workspace)
+        await coder.run(f"Commit the change as: {title or task}", session=work)
     else:
-        await coder.run(f"Undo the change. {review.notes}", session=work, env=workspace)
+        await coder.run(f"Undo the change. {review.notes}", session=work)
     return review.keep
 '''
 
@@ -151,7 +151,6 @@ async def judged(
         verdict = await judge.run(
             f"{asked.prompt}\\n\\n{patch}",
             session=judging,
-            env=envs["workspace"],
             output_schema=asked.output_schema,
         )
         return OutworlderRunHookResult(output=verdict)

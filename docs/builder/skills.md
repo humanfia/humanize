@@ -61,12 +61,10 @@ async def guarded(
 ) -> str:
     """A fenced coder does the task; a read-only reviewer checks it."""
     coder, reviewer = agents["coder"], agents["reviewer"]
-    workspace = envs["workspace"]
-    await coder.run(task, session=await coder.spawn(), env=workspace)
+    await coder.run(task, session=await coder.spawn())
     return await reviewer.run(
         "Review the change with the house-style skill.",
         session=await reviewer.spawn(),
-        env=workspace,
     )
 ```
 
@@ -194,7 +192,7 @@ scout = coder.derive(
 )
 plain = reviewer.derive(skills=())
 
-await scout.run("List what checkout imports.", session=await scout.spawn(), env=workspace)
+await scout.run("List what checkout imports.", session=await scout.spawn())
 ```
 
 | Argument | Meaning | Left out |

@@ -58,7 +58,7 @@ async def tested(
     coder = agents["coder"]
     coder.on_session_start(house_rules)
     coder.on_stop(until_tested)
-    return await coder.run(task, session=await coder.spawn(), env=envs["workspace"])
+    return await coder.run(task, session=await coder.spawn())
 ```
 
 Run the flow:

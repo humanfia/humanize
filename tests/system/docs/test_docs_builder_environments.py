@@ -80,7 +80,8 @@ async def tested(
     coder, workspace, reports = agents["coder"], envs["workspace"], envs["reports"]
     package = await workspace.derive_subdir(subdir="shop")
     session = await coder.spawn()
-    await coder.run(task, session=session, env=package)
+    with package:
+        await coder.run(task, session=session)
     code, out, err = await workspace.exec(["python3", "-m", "pytest", "-q"], timeout=600)
     await reports.write("tests/latest.txt", (out + err).encode())
     return "tests pass" if code == 0 else "tests fail"

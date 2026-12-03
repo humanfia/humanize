@@ -55,7 +55,7 @@ async def aim(
     """The task, set once as the agent's own goal."""
     worker = agents["worker"]
     session = await worker.spawn()
-    return await worker.run(f"/goal {task}", session=session, env=envs["workspace"])
+    return await worker.run(f"/goal {task}", session=session)
 '''
 
 #: What the worker does under the goal: it works, checks, works again, and calls it met.

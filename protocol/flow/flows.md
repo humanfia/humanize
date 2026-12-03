@@ -142,6 +142,9 @@ with every budget above it (Section 12.2).
 **2.21** **The epic's workspace environment**: the environment whose workdir is the workspace the
 epic was started in, on this machine.
 
+**2.22** **Default environment**: the environment a turn given no environment works in, at a point
+of a flow call, as Section 11.9 specifies.
+
 ## 3. Module surface
 
 ### 3.1. Importing
@@ -178,7 +181,7 @@ document constrains the wording of such a message unless the paragraph quotes th
 | Fake tools and command lines | `FakeTool`, `FakeCli`, `FakeCommand` | Section 6.6 |
 | Permissions | `Permission`, `PRESETS`, `Access`, `Rule`, `allow`, `read_only`, `deny` | Section 7 |
 | Budgets | `Budget`, `Graceful`, `Usage` | Section 12 |
-| Environments | `EnvCollection`, `Env`, `LocalEnv`, `EnvBackendKind`, `SequenceNotStr` | Section 11 |
+| Environments | `EnvCollection`, `Env`, `LocalEnv`, `EnvBackendKind`, `SequenceNotStr`, `current_env` | Section 11 |
 | Environment mixins | `ShellEnvMixin`, `BashEnvMixin`, `FilesEnvMixin`, `GitWorktreeEnvMixin`, `TemporaryClonedDirEnvMixin`, `ScratchDirEnvMixin`, `RewindableEnvMixin`, `GitEnvMixin`, `CPUEnvMixin`, `MemoryEnvMixin`, `GPUEnvMixin`, `ImageEnvMixin` | Section 11.5 to Section 11.8 |
 | Hooks | `HookKind`, `HookFn`, `HookParams`, `HookResult`, `HOOK_TYPES`, and `<Moment>HookParams`, `<Moment>HookResult` for each of the eleven moments | Section 9 |
 | Exceptions | `FlowException` and every class under it | Section 15 |
@@ -730,8 +733,8 @@ both.
 
 **8.1.2** `spawn` MUST raise `FlowCancelled` where the flow call's caller or the epic has ended.
 
-**8.1.3** A session MUST hold a conversation and no environment. Each turn of a session MUST name
-the environment it works in.
+**8.1.3** A session MUST hold a conversation and no environment. Each turn of a session MUST work
+in one environment.
 
 **8.1.4** `Session.agent` MUST be the agent whose conversation the session is. `Session.usage`
 MUST be what the session's turns have spent, as of the moment it is read.
@@ -748,8 +751,8 @@ closed exactly once. Closing a session MUST fire `SESSION_END` (Section 9).
 `session`, working in `env`, and MUST return the text of the agent's last message, or, where
 `output_schema` is given, an instance of `output_schema`.
 
-**8.2.2** `env=None` MUST mean the epic's workspace environment. A turn of a `litellm` agent MUST
-be given `env=None`.
+**8.2.2** `env=None` MUST mean the default environment (Section 11.9) at the moment `run` is called.
+A turn of a `litellm` agent MUST be given `env=None`, and MUST NOT depend on the default environment.
 
 **8.2.3** `budget`, where given, MUST limit this turn alone, in addition to every budget above it
 (Section 12.2).
@@ -1250,6 +1253,32 @@ or job is specified in Section 7 of [DAEMON].
 **11.8.5** A flow that declares `GitEnvMixin` or `GitWorktreeEnvMixin` for an environment whose
 machine has no `git` on its `PATH`, or `BashEnvMixin` for one with no `bash`, MUST be refused with
 `CapabilityMissing` before any agent of the epic starts.
+
+### 11.9. The default environment
+
+**11.9.1** At every point of a flow call there MUST be exactly one default environment: the
+environment of the innermost `with` block (Section 11.9.2) of that flow call that is open in the
+current context, or, where none is, the flow call's inherited environment.
+
+**11.9.2** An environment used as a context manager, in `with env:`, MUST be the default environment
+of the flow call it was handed to from the moment the block is entered until the moment it is left,
+and `__enter__` MUST return the environment. Blocks MAY nest, and one environment MAY be entered more
+than once; leaving a block MUST restore the default environment that held where it was entered.
+
+**11.9.3** A `with` block MUST hold in the context it was entered in, as a `contextvars` value does:
+a task started inside the block MUST see it, and a block entered in one task MUST NOT change the
+default environment of another task.
+
+**11.9.4** The inherited environment of the top call MUST be the epic's workspace environment. The
+inherited environment of a callee MUST be its caller's default environment at the moment the callee
+is called. A `with` block of a caller MUST NOT otherwise reach the callee.
+
+**11.9.5** An inherited environment MUST be granted no environment mixin and MUST have `role` `""`,
+whatever the caller was granted on it. An environment entered with
+`with` MUST keep its own grant and role.
+
+**11.9.6** `current_env()` MUST return the default environment. It MUST raise `FlowRuntimeError`
+outside every flow call.
 
 ## 12. Budgets and usage
 

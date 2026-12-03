@@ -38,6 +38,7 @@ async def ralph_loop(
 ) -> None:
     """The task again and again, a fresh session every round."""
     agent = agents["agent"]
-    while True:
-        session = await agent.spawn()
-        await agent.run(task, session=session, env=envs["workspace"])
+    with envs["workspace"]:
+        while True:
+            session = await agent.spawn()
+            await agent.run(task, session=session)

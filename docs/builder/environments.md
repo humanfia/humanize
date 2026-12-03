@@ -54,7 +54,8 @@ async def tested(
     coder, workspace, reports = agents["coder"], envs["workspace"], envs["reports"]
     package = await workspace.derive_subdir(subdir="shop")
     session = await coder.spawn()
-    await coder.run(task, session=session, env=package)
+    with package:
+        await coder.run(task, session=session)
     code, out, err = await workspace.exec(["python3", "-m", "pytest", "-q"], timeout=600)
     await reports.write("tests/latest.txt", (out + err).encode())
     return "tests pass" if code == 0 else "tests fail"
@@ -66,7 +67,28 @@ async def tested(
 | `Env` | The user running the flow. It can be on this machine, an ssh host, a container or a Slurm job. |
 | `NotRequired[...]` | The user running the flow, or nobody. Read it with `envs.get("role")`, which returns `None` when omitted. |
 
-Pass `env=` to a turn to set where the agent works. Mixins apply only to methods the flow calls directly. An agent does not need mixins to work in an environment.
+`with package:` makes the agents' turns work in `package`. Mixins apply only to methods the flow calls directly. An agent does not need mixins to work in an environment.
+
+## The default environment
+
+A turn works in the default environment. At the top of an epic, the default is the epic's workspace: the directory the epic was started in, or a new folderless one with `hmz epic start --scratch`.
+
+Use any environment handed to the flow as a context manager to make it the default until the block ends. `with` returns the environment:
+
+```python
+with envs["reports"] as reports:
+    await coder.run("Summarise the last test report.", session=session)
+    data = await reports.read("tests/latest.txt")
+```
+
+| Rule | What it means |
+| --- | --- |
+| Blocks nest. | Leaving a block restores the default that held where it was entered. |
+| Tasks inherit. | A task started inside a block, such as with `asyncio.gather` or a `TaskGroup`, sees it. A block entered in one task does not change another task's default. Enter the block inside each branch to give branches different defaults. |
+| `current_env()` | Returns the default environment. Raises `FlowRuntimeError` outside a flow call. |
+| Called flows inherit. | A flow you call starts in your default environment at the moment of the call. |
+| The inherited default grants nothing. | A called flow gets the environment with role `""` and no mixins, whatever you declared on it. Its agents can work there, but `current_env().exec(...)` raises `CapabilityNotGranted`. To run commands, the called flow declares a role. An environment entered with `with` keeps its own role and mixins. |
+| `litellm` ignores it. | A `litellm` agent has no directory and works nowhere. |
 
 ## Properties on every environment
 
@@ -87,7 +109,8 @@ Call `derive_subdir` to get an environment rooted in a subdirectory of the paren
 
 ```python
 package = await workspace.derive_subdir(subdir="shop")
-await coder.run(task, session=session, env=package)
+with package:
+    await coder.run(task, session=session)
 ```
 
 `subdir` must be a relative path inside the workdir. An absolute path, or one that climbs out of the workdir with `..`, raises `ValueError`. A directory that cannot be created raises `EnvError`.
@@ -201,4 +224,4 @@ If a machine lacks support for a mixin, the run fails with `CapabilityMissing`. 
 - Each command runs in its own process group. A timeout, a cancelled flow or the environment closing kills the whole group.
 - `EnvCommandTimeout` includes `stdout` and `stderr` with the output written before the command was killed.
 - Every environment error subclasses `EnvError`. See [Context, errors and cleanup](/builder/context).
-- A turn without `env=` runs in the epic's workspace.
+- A turn outside every `with` block runs in the epic's workspace, or in the caller's default environment for a called flow.

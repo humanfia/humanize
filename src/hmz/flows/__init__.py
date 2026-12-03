@@ -26,8 +26,9 @@ in and the params it takes, and is handed exactly those::
     async def ralph(task, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext):
         coder, workspace = agents["coder"], envs["workspace"]
         session = await coder.spawn()
-        for _ in range(params.rounds):
-            await coder.run(task, session=session, env=workspace)
+        with workspace:
+            for _ in range(params.rounds):
+                await coder.run(task, session=session)
 
 What is here is types: the protocols a flow's agents, environments, sessions and context
 answer to (:mod:`~hmz.flows.agents`, :mod:`~hmz.flows.envs`, :mod:`~hmz.flows.defining`),
@@ -36,9 +37,9 @@ and the face it is asked in (:mod:`~hmz.flows.asking`, :mod:`~hmz.flows.faces`),
 everything a flow can catch (:mod:`~hmz.flows.errors`), with the fake tools and command
 lines a role hands its agent, which are :mod:`hmz.coganchor.faking`'s own -- one type each,
 whichever side holds it. The objects a flow is handed are the runtime's, and answer to these
-structurally. Three things here hand their call to :mod:`hmz.runtime.flowing` when it is
-made: :func:`flow`, :func:`load` and `Outworlder.new` -- so importing this costs pydantic and
-nothing of Humanize's own but that one light module.
+structurally. Four things here hand their call to :mod:`hmz.runtime.flowing` when it is
+made: :func:`flow`, :func:`load`, :func:`current_env` and `Outworlder.new` -- so importing
+this costs pydantic and nothing of Humanize's own but that one light module.
 """
 
 from __future__ import annotations
@@ -105,6 +106,7 @@ from .envs import (
     SequenceNotStr,
     ShellEnvMixin,
     TemporaryClonedDirEnvMixin,
+    current_env,
 )
 from .errors import (
     BudgetExceeded,
@@ -330,6 +332,7 @@ __all__ = [
     "UserPromptSubmitHookResult",
     "WorktreeError",
     "allow",
+    "current_env",
     "deny",
     "flow",
     "load",

@@ -81,12 +81,10 @@ async def guarded(
 ) -> str:
     """A fenced coder does the task; a read-only reviewer checks it."""
     coder, reviewer = agents["coder"], agents["reviewer"]
-    workspace = envs["workspace"]
-    await coder.run(task, session=await coder.spawn(), env=workspace)
+    await coder.run(task, session=await coder.spawn())
     return await reviewer.run(
         "Review the change with the house-style skill.",
         session=await reviewer.spawn(),
-        env=workspace,
     )
 '''
 
@@ -101,8 +99,8 @@ Check that every public function has a docstring and a test, and that no price i
 
 #: The same flow whose reviewer is derived with a permission wider than its own.
 _WIDENED = _GUARDED.replace(
-    "    await coder.run(task, session=await coder.spawn(), env=workspace)\n",
-    "    await coder.run(task, session=await coder.spawn(), env=workspace)\n"
+    "    await coder.run(task, session=await coder.spawn())\n",
+    "    await coder.run(task, session=await coder.spawn())\n"
     '    reviewer = reviewer.derive(permission=Permission(preset="workspace-write"))\n',
 )
 

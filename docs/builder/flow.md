@@ -44,11 +44,11 @@ async def tidy(
     task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
 ) -> str:
     """Do the task, then read it over and fix it."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    coder = agents["coder"]
     session = await coder.spawn()
-    said = await coder.run(task, session=session, env=workspace)
+    said = await coder.run(task, session=session)
     for _ in range(params.rounds):
-        said = await coder.run(AGAIN, session=session, env=workspace)
+        said = await coder.run(AGAIN, session=session)
     return said
 
 
@@ -58,7 +58,7 @@ async def tidy_once(
 ) -> str:
     """Do the task in one turn."""
     coder = agents["coder"]
-    return await coder.run(task, session=await coder.spawn(), env=envs["workspace"])
+    return await coder.run(task, session=await coder.spawn())
 ```
 
 The three classes declare an agent role named `coder`, an environment role named `workspace`, and a parameter named `rounds`. The rest is standard Python.
@@ -85,7 +85,7 @@ Your flow function takes the task first, followed by four required keyword argum
 | --- | --- |
 | `task` | The prompt string (`str`). |
 | `agents` | The mapped agents by role, such as `agents["coder"]`. See [Sessions and turns](/builder/turns). |
-| `envs` | The mapped environments by role, such as `envs["workspace"]`. A `LocalEnv` role points to the directory where the run started. |
+| `envs` | The mapped environments by role, such as `envs["workspace"]`. A `LocalEnv` role points to the directory where the run started. Turns work there unless the flow enters another with `with`; see [The default environment](/builder/environments#the-default-environment). |
 | `params` | The validated `FlowParams` subclass instance, such as `params.rounds`. |
 | `ctx` | Run metadata and state: `ctx.budget`, `ctx.usage`, `ctx.flow`, `ctx.resumed`, and `ctx.state`. See [Context, errors and cleanup](/builder/context). |
 
