@@ -43,8 +43,9 @@ daemon holds to its end.
 ### 3.2. Items
 
 **3.2.1** Each occurrence of `-a`, `-e` or `-p` MUST be split into items (Section 3.2.9 of [HMZ]) at
-every `,` that is followed, after optional white space, by a `<key>` of Section 3.6, optionally
-preceded by `budget.`, and then `=`; every other `,` MUST belong to the item that contains it.
+every `,` that is outside `[` `]` and is followed, after optional white space, by a `<key>` of
+Section 3.6, optionally preceded by `budget.`, and then `=`; every other `,` MUST belong to the item
+that contains it.
 
 **3.2.2** The items of every occurrence of one option MUST form one list, in the order written.
 
@@ -123,7 +124,7 @@ rest; an item with no `=` or with an empty `<role>` MUST be a usage error.
 
 **3.4.2** `<role>` MUST be a Python identifier.
 
-**3.4.3** The rest of an `-a` item MUST NOT contain `,`.
+**3.4.3** The rest of an `-a` item MUST NOT contain `,` outside `[` `]`.
 
 **3.4.4** `hmz exec` MUST take `<harness>`, and the `@<account>` that follows it, from the text
 before the first `/` of the rest, splitting that text at its first `@`.

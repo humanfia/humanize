@@ -150,7 +150,7 @@ Pass `-f`, a budget, and a single `TASK` argument. Put options in any order, bef
 | `ROLE` | A role the flow declares. Specify each role once. |
 | `CLI` | A harness, such as `claude` or `codex`. |
 | `@ACCOUNT` | A saved account. Defaults to the machine's own login. |
-| `MODEL` | Passed to the harness unchecked. May contain `/` and `:`. |
+| `MODEL` | Passed to the harness unchecked. May contain `/` and `:`, and `,` inside `[...]`, as in `cursor-agent/gemini-4-carbon[context=1m,reasoning_effort=high]`. |
 | `:EFFORT` | The text after the last `:`, if it is an effort word. Empty or `auto` uses the harness default. |
 | `NOUS` | A value with no `/` names a virtual nous from settings. |
 
@@ -172,7 +172,7 @@ See [Environments and runtimes](/reference/environments).
 
 ### Params and the budget
 
-`-p KEY=VALUE` parses as the param's declared type, or as JSON. Items split only at commas followed by another `KEY=`, so `-p tags=a,b,c` is one item. Specify each key once.
+`-p KEY=VALUE` parses as the param's declared type, or as JSON. Items split only at commas outside `[...]` followed by another `KEY=`, so `-p tags=a,b,c` is one item. Specify each key once.
 
 Keys starting with `budget.` set the budget. At least one of the first three is required.
 

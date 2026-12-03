@@ -377,6 +377,17 @@ def test_parse_agents_reads_each_agent(read: list[str]) -> None:
     assert read == ["coder=claude/opus:high", "reviewer=codex@work/gpt"]
 
 
+def test_parse_agents_keeps_a_comma_inside_brackets(read: list[str]) -> None:
+    specs = parse_agents(
+        ["a=cursor-agent/g[context=1m,reasoning_effort=high],b=codex/gpt"]
+    )
+    assert [spec.model for spec in specs] == [
+        "g[context=1m,reasoning_effort=high]",
+        "gpt",
+    ]
+    assert read == ["a=cursor-agent/g[context=1m,reasoning_effort=high]", "b=codex/gpt"]
+
+
 def test_parse_agents_takes_a_cli_added_by_hand_as_acp(read: list[str]) -> None:
     del read
     (spec,) = parse_agents(["x=mine/m"])
