@@ -6825,6 +6825,81 @@ pre.ask-plain {
   color: var(--ink-2);
 }
 
+/* What a person and an agent say, read as its Markdown (.ask-markdown sets code, quotes and
+   links): set as prose in the line's own type, its blocks a short gap apart, and what is wider
+   than the line -- a code block, a table -- scrolled across rather than wrapped or spilled. */
+.said .said-md {
+  white-space: normal;
+  line-height: inherit;
+}
+
+.said-md :is(p, ul, ol, blockquote, pre, table, hr) {
+  margin: 0 0 var(--space-8);
+}
+
+.said-md :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--space-16) 0 var(--space-8);
+  font-weight: 600;
+  line-height: inherit;
+}
+
+.said-md h1 {
+  font-size: var(--text-lg);
+}
+
+.said-md :is(ul, ol) {
+  padding-left: var(--space-24);
+}
+
+.said-md li + li {
+  margin-top: var(--space-2);
+}
+
+.said-md li > :is(p, ul, ol) {
+  margin: 0;
+}
+
+.said-md li:has(> input[type='checkbox']) {
+  list-style: none;
+}
+
+.said-md pre {
+  white-space: pre;
+}
+
+.said-md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--text);
+}
+
+.said-md :is(th, td) {
+  padding: var(--space-4) var(--space-8);
+  border: var(--border);
+  text-align: left;
+}
+
+.said-md th {
+  font-weight: 600;
+  background: var(--quiet);
+}
+
+.said-md hr {
+  border: 0;
+  border-top: var(--border);
+}
+
+.said-md img {
+  max-width: 100%;
+}
+
+/* What a person typed keeps its lines as they were broken. */
+.said.you .said-md :is(p, li) {
+  white-space: pre-wrap;
+}
+
 .ask-code {
   margin: 0;
   font: var(--text-sm)/20px var(--mono);

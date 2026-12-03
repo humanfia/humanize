@@ -38,7 +38,10 @@ class El extends EventTarget {
   }
   get classList() {
     const has = () => (this.attributes.class || '').split(' ').filter(Boolean)
-    return { contains: (name) => has().includes(name) }
+    return {
+      contains: (name) => has().includes(name),
+      add: (...names) => this.setAttribute('class', [...new Set([...has(), ...names])].join(' ')),
+    }
   }
   append(...kids) {
     for (const kid of kids) {
