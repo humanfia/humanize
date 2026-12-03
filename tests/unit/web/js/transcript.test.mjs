@@ -122,3 +122,23 @@ test('a trace read again names each line by what it is drawn from, so that only 
   const changed = tracedLines({ key: 'claude:s1', label: 'Ada/1', chat: true, actions: [turn, { ...answer, args: { text: 'hi there' } }, more] })
   assert.deepEqual(merged(next.map((one) => one.key), changed.map((one) => one.key)), { from: [0, -1, 2], dropped: [1] })
 })
+
+test('what a person and an agent say is drawn as Markdown, as written where the bundle cannot load', () => {
+  for (const kind of ['you', 'text', 'asks', 'btw']) {
+    const said = line(kind, '**bold** and `code`').querySelector('.said-md')
+    assert.ok(said, kind)
+    assert.ok(said.classList.contains('ask-markdown'), kind)
+    // No bundle here: the words stay as they were written.
+    assert.equal(said.querySelector('.ask-plain').textContent, '**bold** and `code`', kind)
+  }
+  // A long one is folded with its words, beginning as written, under its summary.
+  assert.ok(line('text', `# Title\n\n${'word '.repeat(200)}`).querySelector('details.said-more').querySelector('.said-md'))
+})
+
+test('what a tool, a turn or the flow says is not read as Markdown', () => {
+  for (const kind of ['tool', 'reasoning', 'notice', 'failed', 'ends']) {
+    const said = line(kind, '**not bold**')
+    assert.equal(said.querySelector('.said-md'), null, kind)
+    assert.ok(said.querySelector('.body').textContent.includes('**not bold**'), kind)
+  }
+})

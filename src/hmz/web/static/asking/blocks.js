@@ -16,10 +16,15 @@ const LINES = 400
 
 let markdown = null
 let vega = null
+/** The page's Markdown bundle once it has loaded, for what is drawn after to be drawn at once. */
+let markdownLoaded = null
 
 /** The page's Markdown bundle, loaded once, or null where it is not there. */
-function markdownBundle() {
-  markdown ??= import('/vendor/markdown.js').catch(() => null)
+export function markdownBundle() {
+  markdown ??= import('/vendor/markdown.js').then(
+    (bundle) => (markdownLoaded = bundle),
+    () => null,
+  )
   return markdown
 }
 
@@ -29,24 +34,39 @@ function vegaBundle() {
   return vega
 }
 
-/** Markdown drawn into `el`: read as written where the bundle is, else as its own text. */
+/**
+ * Markdown drawn into `el`: read as written where the bundle is, else as its own text. Once the
+ * bundle has loaded it is drawn at once, so that a line is never drawn twice; before, it is drawn
+ * as text and then again, a thread read at its end staying at its end.
+ */
 export function markdownInto(el, text) {
   el.classList.add('ask-markdown')
+  if (markdownLoaded && rendered(el, text)) return el
   fill(el, h('div', { class: 'ask-plain' }, text))
   markdownBundle().then((bundle) => {
-    if (!bundle || typeof bundle.render !== 'function') return
-    try {
-      // The bundle hands back HTML it has sanitised: nothing in it runs.
-      el.innerHTML = bundle.render(String(text))
-      for (const link of el.querySelectorAll('a[href]')) {
-        link.target = '_blank'
-        link.rel = 'noopener noreferrer'
-      }
-    } catch {
-      // Said as plain text, as it already is.
-    }
+    if (!bundle) return
+    const scroller = el.closest('.thread-scroll, .aichan-scroll')
+    const stuck = scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
+    if (rendered(el, text) && stuck) scroller.scrollTop = scroller.scrollHeight
   })
   return el
+}
+
+/** `text` drawn into `el` by the Markdown bundle, and whether it was. */
+function rendered(el, text) {
+  if (!markdownLoaded || typeof markdownLoaded.render !== 'function') return false
+  try {
+    // The bundle hands back HTML it has sanitised: nothing in it runs.
+    el.innerHTML = markdownLoaded.render(String(text))
+    for (const link of el.querySelectorAll('a[href]')) {
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+    }
+    return true
+  } catch {
+    // Said as plain text, as it already is.
+    return false
+  }
 }
 
 /**

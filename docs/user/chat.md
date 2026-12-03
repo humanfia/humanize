@@ -42,7 +42,7 @@ Once a chat starts, it keeps the environment, nous, permission and usage chips u
 
 ![An open chat in Humanize Desktop with its transcript, the bar across the top and the Details pane open at the right](/shots/user-chat-open.svg)
 
-Your messages appear on the right. The agent's answers appear beside a green dot. Tool calls and reasoning show as small grey lines; click a folded line to expand it. `Worked for` marks the end of each turn.
+Your messages appear on the right. The agent's answers appear beside a green dot. Both are shown as Markdown: headings, lists, tables, quotes, and code blocks that scroll sideways when they are wider than the chat. Links open in a new tab. Your own line breaks are kept as you typed them. Raw HTML that could run code or change the page is removed. If the page cannot load its Markdown renderer, messages are shown exactly as written. Tool calls and reasoning show as small grey lines; click a folded line to expand it. `Worked for` marks the end of each turn.
 
 Right-click any line to open **Copy** and **Copy thread**. Right-click a `!` shell line to choose **Copy** (the command and its output) or **Copy output** (the output alone). To use the keyboard, press <kbd>tab</kbd> to focus the conversation, press <kbd>↑</kbd> and <kbd>↓</kbd> to move between lines, and press <kbd>alt+enter</kbd> (<kbd>option+enter</kbd> on a Mac) or the menu key to open the line menu.
 
