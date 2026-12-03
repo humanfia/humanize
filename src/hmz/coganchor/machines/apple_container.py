@@ -373,7 +373,7 @@ class AppleContainer(MachineBase):
         # A mirror of its own, never the workspace, for the reason a docker container's is:
         # the target's copy *is* the workspace, mounted rather than mirrored.
         self._mirror = tempfile.TemporaryDirectory(
-            prefix="humanize-", ignore_cleanup_errors=True
+            prefix="hmz.", ignore_cleanup_errors=True
         )
         name = config.name or Path(self._mirror.name).name
         target = Target.parse(f"{APPLE}://{name}")

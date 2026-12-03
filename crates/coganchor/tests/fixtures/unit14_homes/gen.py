@@ -180,7 +180,7 @@ def run(case: dict[str, Any]) -> dict[str, Any]:
             home = build(Virtual.loads(dumps), environ, under=root)
         except Exception as error:  # noqa: BLE001 -- whatever it refuses with
             left = sorted(
-                one.name for one in root.iterdir() if one.name.startswith("hmz-home-")
+                one.name for one in root.iterdir() if one.name.startswith("hmz.")
             )
             return {
                 "dumps": unplaced(dumps, str(root), "{at}"),

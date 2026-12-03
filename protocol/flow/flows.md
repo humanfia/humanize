@@ -1218,8 +1218,8 @@ A `ref` that is empty or starts with `-` MUST be refused.
 repository, oldest first by the second they were taken in, and by name within one second. Every
 worktree of one repository MUST share them.
 
-**11.7.5** Ignored files, and a `.hmz/` or `.humanize/` directory at the top of the worktree, MUST
-be neither recorded by `snapshot` nor removed by `rewind`.
+**11.7.5** Ignored files, and a `.hmz/` directory at the top of the worktree, MUST be neither
+recorded by `snapshot` nor removed by `rewind`.
 
 **11.7.6** hmz MUST NOT remove the ref of a snapshot, other than by replacing it as Section
 11.7.2 specifies.

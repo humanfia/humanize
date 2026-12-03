@@ -1534,7 +1534,7 @@ class Run:
             if journal is not None:
                 conversing = (journal.path.parent / SESSIONS, False)
             else:
-                conversing = (Path(tempfile.mkdtemp(prefix="hmz-sessions-")), True)
+                conversing = (Path(tempfile.mkdtemp(prefix="hmz.")), True)
             self.conversing = conversing
         return conversing[0]
 

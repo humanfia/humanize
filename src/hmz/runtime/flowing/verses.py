@@ -3,7 +3,7 @@
 A flowverse is an index: a git repository of `flows/<flow>/<version>/flow.yaml` for the flows
 it lists bare and `flows/<user>/<flow>/<version>/flow.yaml` for the ones it lists under their
 owner, one manifest per release of a flow, saying which repository and commit that release is
-(:mod:`index`). It is cloned into `~/.local/share/humanize/flowverses/<name>/index/`, and holds
+(:mod:`index`). It is cloned into `~/.local/share/hmz/flowverses/<name>/index/`, and holds
 no code: what runs is what somebody chose to install out of it, which is kept beside the clone, in
 `installed/`, and offered under the flowverse's name. Fetching an index again changes what may
 be installed, and never what runs.

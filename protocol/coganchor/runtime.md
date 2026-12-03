@@ -54,20 +54,21 @@ The conventions for numbering and citation are those of [README](../README.md).
 name that is a directory the user can write in and enter, and otherwise the first of `/tmp`,
 `/var/tmp` and `/usr/tmp` that is one.
 
-**2.3** **Machine directory** (`<mdir>`): `<tmp>/humanize-<uid>`, `<uid>` the numeric user
-identifier of the process.
+**2.3** **Machine directory** (`<mdir>`): `hmz` in the directory `XDG_RUNTIME_DIR` names where
+that is an absolute path naming a directory owned by the user, and `<tmp>/hmz-<uid>` otherwise,
+`<uid>` the numeric user identifier of the process.
 
-**2.4** **State directory** (`<state>`): `humanize/` in the directory `XDG_STATE_HOME` names where
-it is an absolute path, and `~/.local/state/humanize/` otherwise.
+**2.4** **State directory** (`<state>`): `hmz/` in the directory `XDG_STATE_HOME` names where it
+is an absolute path, and `~/.local/state/hmz/` otherwise.
 
-**2.5** **Binary cache** (`<cache>`) of a target: `${XDG_CACHE_HOME:-$HOME/.cache}/humanize` as the
-shell `coganchor` runs there expands it, on an `ssh` or `slurm` target; `/tmp/humanize` in a
-container; `/tmp/humanize-<user>` in a docker container whose target names the user `<user>`.
+**2.5** **Binary cache** (`<cache>`) of a target: `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` as the
+shell `coganchor` runs there expands it, on an `ssh` or `slurm` target; `/tmp/hmz` in a container;
+`/tmp/hmz-<user>` in a docker container whose target names the user `<user>`.
 
 **2.6** **Mirror root** (`<mirrors>`) of a harness machine other than the machine that placed the
-harness there: `${XDG_CACHE_HOME:-$HOME/.cache}/humanize-mirrors` as the shell there expands it, on
-an `ssh` or `slurm` target; `/tmp/humanize-mirrors` in a container; `/tmp/humanize-mirrors-<user>`
-in a docker container whose target names the user `<user>`.
+harness there: `${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors` as the shell there expands it, on an
+`ssh` or `slurm` target; `/tmp/hmz-mirrors` in a container; `/tmp/hmz-mirrors-<user>` in a docker
+container whose target names the user `<user>`.
 
 **2.7** A variable is **set** where it is in the environment with a value that is not the empty
 string, and **unset** otherwise, except where this document gives the empty string an effect.
@@ -98,8 +99,8 @@ names states:
 | `COGANCHOR_BINARIES` | `cog` | a directory | none | where builds for other machines are found | 3.2.7 |
 | `XDG_STATE_HOME` | `cog` | an absolute path | `~/.local/state` | where `<state>` is | 2.4 |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | `cog` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | where hmz's own directories, kept on the harness machine, are | 3.2.8 |
-| `XDG_RUNTIME_DIR` | `cog` | an absolute path | `<tmp>` | where ssh control sockets are | 5.3 |
-| `TMPDIR`, `TEMP`, `TMP` | every mode | a path | `/tmp`, `/var/tmp`, `/usr/tmp` | `<tmp>`; the directory a fence permits writing with the workdir | 2.2 |
+| `XDG_RUNTIME_DIR` | `cog` | an absolute path | `<tmp>` | where `<mdir>` and ssh control sockets are | 2.3, 5.3 |
+| `TMPDIR`, `TEMP`, `TMP` | every mode | a path | `/tmp`, `/var/tmp`, `/usr/tmp` | `<tmp>`; the directory a fence permits writing with the workdir; where credentials are staged | 2.2, 5.2 |
 | `HOME` | every mode | a path | the password database's home | the user's home | 3.2.9 |
 | `PATH` | every mode | a list of directories | `/bin:/usr/bin` | where programs are found | 3.2.10 |
 | `DOCKER_HOST` | `cog` | a docker endpoint | none | whether the `local` docker endpoint is this machine | 3.2.11 |
@@ -129,8 +130,9 @@ machine's own platform MUST be given this `coganchor` program, and any other MUS
 coganchor built for <platform>: COGANCHOR_BINARIES is not set`, or `…: <path> is not a file`.
 
 **3.2.8** A `cog` MUST keep on the harness machine, never answering them through the mirror,
-`~/.hmz`, `~/.humanize`, `humanize` in each of the four XDG directories, and `humanize` in the
-directory each of `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` names.
+`~/.hmz`, `~/.cache/humanize`, `~/.cache/hmz`, `~/.config/hmz`, `~/.local/share/hmz`,
+`~/.local/state/hmz`, and `hmz` in the directory each of `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
+`XDG_STATE_HOME` and `XDG_CACHE_HOME` names where it is an absolute path.
 
 **3.2.9** `HOME` MUST name the user's home where it is set; where it is unset, `coganchor` MUST
 take the home of the system's password database, and `/` where it has none.
@@ -211,10 +213,10 @@ into a `<state>/shadows` that exists, and MUST leave it where it is where it can
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `/dev/shm/hmz-<pid>-<16 hex>-<8 hex>/` | `coganchor internal cred` on Linux | `0700`, files `0600` | copies `<n>.<name>` | each read of a changed credential | the staging process ends |
+| `<tmp>/hmz.<pid>-<16 hex>-<8 hex>/` | `coganchor internal cred` on Linux | `0700`, files `0600` | copies `<n>.<name>` | each read of a changed credential | the staging process ends |
 
 **5.2.1** `coganchor internal cred` MUST stage the copies of Section 7.2 of [COGANCHOR] in
-`/dev/shm/hmz-<pid>-<16 hexadecimal digits>-<8 hexadecimal digits>/`, made with mode `0700` and
+`<tmp>/hmz.<pid>-<16 hexadecimal digits>-<8 hexadecimal digits>/`, made with mode `0700` and
 never opened where it exists, as files `<n>.<name>` of mode `0600` no larger than 1 048 576 bytes
 each, `<pid>` the staging process.
 
@@ -225,11 +227,11 @@ directory of the user whose `<pid>` no longer runs before it makes another.
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `<sdir>/humanize-ssh-<uid>/` | the first `ssh` sharing a connection | `0700` | control sockets | each connection | never by `coganchor` |
+| `<sdir>/hmz-ssh-<uid>/` | the first `ssh` sharing a connection | `0700` | control sockets | each connection | never by `coganchor` |
 
 **5.3.1** Unless `HUMANIZE_SSH_REUSE` turns it off, every `ssh` a cog runs to one destination with
 one set of options MUST share one master connection, kept for 120 seconds after its last use, whose
-control socket is `<sdir>/humanize-ssh-<uid>/%C`, or `%C-<8 hexadecimal digits>` where the target
+control socket is `<sdir>/hmz-ssh-<uid>/%C`, or `%C-<8 hexadecimal digits>` where the target
 has options, the suffix the first 8 hexadecimal digits of a SHA-256 of those options.
 
 **5.3.2** `<sdir>` MUST be `XDG_RUNTIME_DIR` where set, else `<tmp>`, where the longest control
@@ -257,7 +259,7 @@ owned by the user, or is writable by its group or by others.
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
 | `<cache>/coganchor-<digest16>` | a cog reaching the target | `0700` | the build for the target's platform | once per build | untouched for more than 14 days, at a later copy |
-| `<cache>/coganchor-<digest16>.humanize-<pid>-<n>.tmp` | a copy in progress | `0700` | partial binary | during the copy | renamed into place |
+| `<cache>/coganchor-<digest16>.hmz-<pid>-<n>.tmp` | a copy in progress | `0700` | partial binary | during the copy | renamed into place |
 
 **5.5.1** `<cache>/coganchor-<digest16>`, `<digest16>` the first 16 lowercase hexadecimal digits
 of the SHA-256 of its content, MUST be the build of Section 3.2.7 for the platform the target's
@@ -271,7 +273,7 @@ not owned by that user.
 **5.5.3** A binary of that name that is a regular file owned by the user, of the build's size and,
 where the target has `sha256sum` or `shasum`, of its digest, MUST be kept and only have its
 modification time set; any other MUST be written to
-`<cache>/coganchor-<digest16>.humanize-<pid>-<n>.tmp`, checked as above and renamed into place,
+`<cache>/coganchor-<digest16>.hmz-<pid>-<n>.tmp`, checked as above and renamed into place,
 and one that fails the check MUST be removed and fail the session with `coganchor: what arrived at
 <path> is not coganchor-<digest16>`.
 
@@ -285,8 +287,8 @@ and one that fails the check MUST be removed and fail the session with `cogancho
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
 | `<mirrors>/<sha16>/` on a harness machine | a harness placed there | umask mode | mirror of the workspace | while a harness uses it | never by `coganchor` |
-| `<file>.humanize-fetch` in a mirror | a fetch of `<file>` | umask mode | partial content | during the fetch | renamed into place |
-| `<file>.humanize-<pid>-<n>.tmp` beside a file | an anchor's `write` | umask mode | the file's new content | each write | renamed over the file; removed where the write fails |
+| `<file>.hmz-fetch` in a mirror | a fetch of `<file>` | umask mode | partial content | during the fetch | renamed into place |
+| `<file>.hmz-<pid>-<n>.tmp` beside a file | an anchor's `write` | umask mode | the file's new content | each write | renamed over the file; removed where the write fails |
 
 **5.6.1** A mirror on a harness machine that is not the machine placing the harness MUST be at
 `<mirrors>/<sha16>/`, `<sha16>` 16 lowercase hexadecimal digits of a SHA-256 of the workspace, the
@@ -295,7 +297,7 @@ delete it while no harness uses it.
 
 **5.6.2** On every harness machine holding a mirror, the cog MUST write the records of Section 5.1.
 
-**5.6.3** A killed anchor MAY leave a `<file>.humanize-<pid>-<n>.tmp`; the user MAY delete it at
+**5.6.3** A killed anchor MAY leave a `<file>.hmz-<pid>-<n>.tmp`; the user MAY delete it at
 any time.
 
 ### 5.7. Directories a fence makes
@@ -331,7 +333,7 @@ and MUST NOT make the directories that hold them.
 | `coganchor anchor --listen` | `--listen`'s host, `127.0.0.1` by default | `--listen`'s port, `0` any free port | TCP | TLS 1.3, server certificate only, key proof | holders of the token | it runs |
 | `coganchor broker` | `--listen`'s host, `0.0.0.0` by default | `--listen`'s port, `0` any free port | TCP | none | any TCP client | it runs |
 | `coganchor anchor --peer`, `coganchor cog` with a `peer://` target | every interface | the port said in `at` | TCP | none until the greeting; then TLS 1.3 | the other half | `punch` seconds of a meeting |
-| `ssh` a cog runs | Unix domain | `<sdir>/humanize-ssh-<uid>/%C[-<8 hex>]` | stream | none | the user (file mode) | sharing is on |
+| `ssh` a cog runs | Unix domain | `<sdir>/hmz-ssh-<uid>/%C[-<8 hex>]` | stream | none | the user (file mode) | sharing is on |
 | `coganchor host` | Unix domain | `--socket` | stream | none | the user (file mode and peer's user id) | its worker runs |
 
 **6.2** Under `--net remote`, a cog MUST, for each destination the agent process itself connects

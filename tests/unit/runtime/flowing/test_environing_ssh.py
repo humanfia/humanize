@@ -50,7 +50,7 @@ def test_what_a_host_says_about_itself_is_read() -> None:
 @pytest.mark.parametrize(
     ("said", "resources", "state"),
     [
-        ("home=/h\n", Resources(1, 0, 0, 0), "/h/.local/state/humanize"),
+        ("home=/h\n", Resources(1, 0, 0, 0), "/h/.local/state/hmz"),
         (
             "home=/h\nstate=rel\ncpus=0\nmemory=4096\n",
             Resources(1, 4096, 0, 0),
@@ -59,7 +59,7 @@ def test_what_a_host_says_about_itself_is_read() -> None:
         (
             "home=/h\ncpus=many\nmemkb=x\nmemory=y\n",
             Resources(1, 0, 0, 0),
-            "/h/.local/state/humanize",
+            "/h/.local/state/hmz",
         ),
     ],
     ids=["nothing-but-home", "a-mac", "nonsense"],

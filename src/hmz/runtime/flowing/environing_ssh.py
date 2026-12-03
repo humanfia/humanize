@@ -128,7 +128,7 @@ def facts_of(said: str) -> _Facts:
     if not home.startswith("/"):
         raise EnvConnectionError(f"the host did not say where its home is: {said!r}")
     state = PurePosixPath(home) / PurePosixPath(
-        values.get("state") or ".local/state/humanize"
+        values.get("state") or ".local/state/hmz"
     )
     cpus = int(values["cpus"]) if values.get("cpus", "").isdigit() else 1
     if values.get("memkb", "").isdigit():

@@ -53,7 +53,7 @@ def rooted(words):
     root = os.environ.get("FAKE_ROOT", "")
     if not root:
         return list(words)
-    return [w.replace("/tmp/humanize", root + "/tmp/humanize") for w in words]
+    return [w.replace("/tmp/hmz", root + "/tmp/hmz") for w in words]
 
 def stall_if(key):
     if key in os.environ.get("FAKE_STALLED", "").split(","):
@@ -283,7 +283,7 @@ class Fakes:
       bin: The directory on the front of `PATH`.
       log: The JSON-lines log every fake appends to.
       home: The `HOME` a command sent over `ssh` runs with.
-      root: Where a container's `/tmp/humanize...` really is.
+      root: Where a container's `/tmp/hmz...` really is.
       answers: What `docker` and `container` answer each subcommand with, as JSON.
       kept: Where a detached `run` keeps its container, once a test stalls the daemon.
       swarm: Where a swarm (`swarm`) keeps its services, or None for no swarm.

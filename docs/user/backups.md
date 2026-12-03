@@ -121,7 +121,7 @@ Add `--json` to any of them for one JSON document, and run `hmz backup COMMAND -
 | 2 | The command line could not be read. |
 | 3 | The daemon could not be reached, or the uploads did not finish within `--timeout` seconds. They carry on in the daemon. |
 
-You can also configure targets in `~/.config/humanize/settings.toml`. See [settings.toml](/reference/settings) for all keys.
+You can also configure targets in `~/.config/hmz/settings.toml`. See [settings.toml](/reference/settings) for all keys.
 
 ```toml
 [backup]

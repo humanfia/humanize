@@ -216,32 +216,27 @@ def test_litellm_keeps_its_conversations_in_the_state_home(
     litellm = backends.named("litellm")
     assert litellm is not None
     monkeypatch.delenv("XDG_STATE_HOME", raising=False)
-    assert litellm.directory() == home / ".local/state/humanize/litellm"
+    assert litellm.directory() == home / ".local/state/hmz/litellm"
     monkeypatch.setenv("XDG_STATE_HOME", str(home / "st"))
-    assert litellm.directory() == home / "st/humanize/litellm"
+    assert litellm.directory() == home / "st/hmz/litellm"
     # A relative one is no XDG directory at all.
     monkeypatch.setenv("XDG_STATE_HOME", "st")
-    assert litellm.directory() == home / ".local/state/humanize/litellm"
+    assert litellm.directory() == home / ".local/state/hmz/litellm"
 
 
 def test_a_home_kept_elsewhere_before_is_moved_once(home: Path) -> None:
     old = home / ".cache/humanize"
     (old / "litellm/sessions").mkdir(parents=True)
     (old / "litellm/sessions/a.jsonl").write_text("{}\n", encoding="utf-8")
-    (old / "displaced/box").mkdir(parents=True)
     profile = _profile(
         home_var="",
         home_dir="state/litellm",
-        formerly=(
-            (".cache/humanize/litellm", "litellm"),
-            (".cache/humanize/displaced", "displaced"),
-        ),
+        formerly=((".cache/humanize/litellm", "litellm"),),
     )
 
     at = profile.directory()
 
     assert (at / "sessions/a.jsonl").read_text(encoding="utf-8") == "{}\n"
-    assert (home / "state/displaced/box").is_dir()
     assert not (old / "litellm").exists()
     assert not (old / "displaced").exists()
 
@@ -886,7 +881,7 @@ def test_speaking_reads_another_homes_file_afresh(
 ) -> None:
     said = {"one": 'clis.aaa-agent = ["aaa"]\n', "two": 'clis.bbb-agent = ["bbb"]\n'}
     for name, text in said.items():
-        at = tmp_path / name / "humanize" / "settings.toml"
+        at = tmp_path / name / "hmz" / "settings.toml"
         at.parent.mkdir(parents=True)
         at.write_text(text, encoding="utf-8")
         # The same size and the same moment: only the path tells the two apart.

@@ -59,7 +59,7 @@ Give a role no network in a flow to restrict its connections (`network=False`, s
 
 ## Choose the backend on Linux
 
-Set `sandbox.backend` in `~/.config/humanize/settings.toml` to pin a backend on Linux. You must edit this file by hand; the change applies from the next turn, with no restart.
+Set `sandbox.backend` in `~/.config/hmz/settings.toml` to pin a backend on Linux. You must edit this file by hand; the change applies from the next turn, with no restart.
 
 ```toml
 [sandbox]

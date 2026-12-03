@@ -95,7 +95,7 @@ MUST open none of its own on the daemon's behalf but those the table names:
 
 | # | Opened by | Address | Port or path | Transport | Security | Admitted | Unix mode | Default; how to change | Clause |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| L1 | the daemon | Unix domain | `<mdir>/daemon.sock` | stream | none | the user (file mode) | socket `0600`, directory `0700` | always; `TMPDIR` moves `<tmp>` | 3.3 |
+| L1 | the daemon | Unix domain | `<mdir>/daemon.sock` | stream | none | the user (file mode) | socket `0600`, directory `0700` | always; `XDG_RUNTIME_DIR` or `TMPDIR` moves `<mdir>` | 3.3 |
 | L2 | the daemon | the address of the spec | the port of the spec, `0` any free port | TCP | pinned mutual TLS | any client; a paired device to act | — | none; `listen`, a `tcp://…` spec the daemon is started with | 3.4.2 |
 | L3 | the daemon | the address of the spec | the port of the spec, `0` any free port | TCP, HTTP/1.1 WebSocket [RFC6455] | pinned mutual TLS in binary messages | any client; a paired device to act | — | none; `listen`, a `ws://…` spec | 3.4.3 |
 | L4 | the daemon | `127.0.0.1` | `41817` | TCP | pinned mutual TLS | members of the EasyTier network | — | none; `listen`, an `easytier:<name>` spec | 3.4.4 |
@@ -105,7 +105,7 @@ MUST open none of its own on the daemon's behalf but those the table names:
 | L17 | the LiteLLM gateway | `127.0.0.1` | any free port | TCP, HTTP/1.1 | none; a key of its own | holders of the gateway's key | — | while a routed account's agent runs | 3.9.6 |
 | L18 | `kimi web` | loopback | any free port, or the port configured | TCP, HTTP/1.1, WebSocket | Kimi Code's bearer token | holders of the token | — | while a `kimi` agent runs | 3.9.7 |
 | L21 | `coganchor broker` | `0.0.0.0` | `HUMANIZE_RENDEZVOUS_PORT`, else any free port | TCP | none | any TCP client | — | while a harness runtime is used | 3.10.2 |
-| L22 | `ssh` | Unix domain | `<dir>/humanize-ssh-<uid>/<hash>` | stream | none | the user (file mode) | directory `0700` | on; `HUMANIZE_SSH_REUSE=off` | 3.11 |
+| L22 | `ssh` | Unix domain | `<dir>/hmz-ssh-<uid>/<hash>` | stream | none | the user (file mode) | directory `0700` | on; `HUMANIZE_SSH_REUSE=off` | 3.11 |
 | L23 | `coganchor host` | Unix domain | `<mdir>/hosts/<key>.sock` | stream | none | the user (file mode and peer's user id) | socket `0600`, directory `0700` | while a host's worker runs | 3.12 |
 
 ### 3.3. The daemon's socket
@@ -229,7 +229,7 @@ else at this machine's address that faces outward ([COGANCHOR]).
 **3.11.1** Unless `HUMANIZE_SSH_REUSE` is `off`, `0`, `no`, `false` or set and empty, every `ssh`
 the daemon runs to an env machine or a harness runtime MUST share one master connection per
 destination and options, kept for 120 seconds after its last use, whose control socket is in a
-directory `humanize-ssh-<uid>` of mode `0700` owned by the user, under `XDG_RUNTIME_DIR` where set,
+directory `hmz-ssh-<uid>` of mode `0700` owned by the user, under `XDG_RUNTIME_DIR` where set,
 else under `<tmp>`, else under `/tmp` where the path would exceed 103 bytes.
 
 **3.11.2** Where that directory is not a directory owned by the user with no permission for group

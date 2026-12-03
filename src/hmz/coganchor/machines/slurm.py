@@ -337,7 +337,7 @@ class Slurm(MachineBase):
             raise FileNotFoundError(errno.ENOENT, "no sbatch command here", "sbatch")
         if self._mirror is None:
             self._mirror = tempfile.TemporaryDirectory(
-                prefix="humanize-", ignore_cleanup_errors=True
+                prefix="hmz.", ignore_cleanup_errors=True
             )
         name = config.name or Path(self._mirror.name).name
         # A script holding the secret is read by `sbatch` from its stdin: `--wrap` would put
@@ -501,12 +501,12 @@ class Slurm(MachineBase):
 
     def _said(self) -> str:
         """Where on its node the job's batch step writes what its serving half says."""
-        return f"/tmp/humanize-slurm-{self.job}.out"  # noqa: S108 -- the node's, and its own
+        return f"/tmp/hmz-slurm-{self.job}.out"  # noqa: S108 -- the node's, and its own
 
     def _output(self) -> list[str]:
         """Where the job's batch step writes: nowhere, unless its serving half is to say."""
         if self._config.via == TCP:
-            return ["--output", "/tmp/humanize-slurm-%j.out"]  # noqa: S108
+            return ["--output", "/tmp/hmz-slurm-%j.out"]  # noqa: S108
         return ["--output", os.devnull]
 
     def _script(self) -> str:

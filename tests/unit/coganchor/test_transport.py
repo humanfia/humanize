@@ -635,7 +635,7 @@ def test_coganchor_is_shipped_once_per_machine_named_by_its_digest(
     assert 't="$p.$$"' in script
     assert f"-eq {len(fed)} ]" in script
     assert 'chmod 700 "$t"' in script
-    assert '-name "coganchor-*" -o -name "humanize-*.pyz*"' in script
+    assert '-name "coganchor-*" ! -name' in script
     assert "-mtime +13" in script
     assert line[:4] == ["docker", "exec", "-i", "shipped-once"]
     assert line[-5:] == ["coganchor", "anchor", "--stdio", "--export", "/w"]

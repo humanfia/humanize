@@ -237,13 +237,13 @@ def test_a_job_reached_over_tcp_runs_coganchor_and_is_dialled_with_its_secret(
     assert machine.token
     assert f"HUMANIZE_TOKEN={machine.token}" in script
     assert "/opt/py" not in script
-    assert after(made, "--output") == ["/tmp/humanize-slurm-%j.out"]
+    assert after(made, "--output") == ["/tmp/hmz-slurm-%j.out"]
     assert "--wrap" not in made
     assert machine.token not in " ".join(made)
     (shipping,) = [one for one in runs.called("srun") if named in one[-1]]
     assert shipping[:2] == ["srun", "--jobid=42"]
     (cat, _) = runs.called("/bin/cat")
-    assert cat[-1] == "/tmp/humanize-slurm-42.out"
+    assert cat[-1] == "/tmp/hmz-slurm-42.out"
     assert cat[:2] == ["srun", "--jobid=42"]
     assert anchor.target == "tcp://n7:40124"
     assert anchor.token == machine.token

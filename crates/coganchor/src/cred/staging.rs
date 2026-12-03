@@ -1,11 +1,10 @@
-//! Read-only copies of credential files under `/dev/shm`, for lookups the tracer answers
+//! Read-only copies of credential files in the temporary directory, for lookups the tracer answers
 //! without touching the account's own files. Port of `hmz.coganchor.providers._staging`.
 //! [Unit 15]
 //!
 //! A CLI asks about its credential hundreds of times a turn (pi reads its `auth.json` six to
 //! eight hundred times), and the answer is the same every time. So the file is copied once into
-//! a directory of this run's own on `/dev/shm`, which is memory, and the reads are answered
-//! there. A call that could change a credential is not: a refreshed token has to be durable the
+//! a directory of this run's own in the temporary directory, and the reads are answered there. A call that could change a credential is not: a refreshed token has to be durable the
 //! moment it is written, so writes reach the account's own file and drop the copy, and the next
 //! read makes a new one.
 //!
@@ -24,12 +23,9 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// Where copies are kept: a tmpfs wherever Linux has POSIX shared memory (`_ROOT`).
-pub const ROOT: &str = "/dev/shm";
-
 /// What a run's own directory is called before its process id (`_CALLED`); `_MINE` reads it
-/// back as `hmz-<pid>-`.
-const CALLED: &str = "hmz-";
+/// back as `hmz.<pid>-`.
+const CALLED: &str = "hmz.";
 
 /// How large a credential can be before it is left where it is (`_MOST`): a token is hundreds
 /// of bytes, and something of megabytes is a CLI's history rather than its account.
@@ -60,7 +56,7 @@ struct Held {
 /// The copies one redirected run answers reads from, and the directory they are in.
 #[derive(Debug)]
 pub struct Staging {
-    /// Where this run's directories go: [`ROOT`] outside tests.
+    /// Where this run's directories go: the temporary directory outside tests.
     root: PathBuf,
     /// This run's directory, made with the first copy.
     at: Option<PathBuf>,
@@ -69,7 +65,7 @@ pub struct Staging {
     /// How many copies have been made, which names the next: a copy is never written over,
     /// so a process holding the old one open goes on reading the token it opened.
     made: u64,
-    /// Whether copying is possible here at all (no `/dev/shm`, or a full one, is not).
+    /// Whether copying is possible here at all (a temporary directory that is full is not).
     can: bool,
 }
 
@@ -80,9 +76,10 @@ impl Default for Staging {
 }
 
 impl Staging {
-    /// A run that has copied nothing and made no directory, copying under [`ROOT`].
+    /// A run that has copied nothing and made no directory, copying under the temporary
+    /// directory.
     pub fn new() -> Self {
-        Self::under(ROOT)
+        Self::under(crate::transport::road::temporary())
     }
 
     /// The same, copying under `root`.
@@ -228,7 +225,7 @@ impl Staging {
     }
 
     /// This run's directory, made the first time there is something to put in it (`_where`):
-    /// `hmz-<pid>-<16 hex>-<8 hex>`, `0700`, made rather than opened, so a name somebody got
+    /// `hmz.<pid>-<16 hex>-<8 hex>`, `0700`, made rather than opened, so a name somebody got
     /// in first with is refused and another is taken.
     fn place(&mut self) -> Option<PathBuf> {
         if self.at.is_some() || !self.can {
@@ -256,7 +253,8 @@ impl Staging {
     }
 }
 
-/// The process id a directory name under [`ROOT`] says made it (`_MINE`: `hmz-(\d+)-`).
+/// The process id a directory name under the temporary directory says made it (`_MINE`:
+/// `hmz.(\d+)-`).
 pub fn maker(name: &str) -> Option<&str> {
     let rest = name.strip_prefix(CALLED)?;
     let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
@@ -440,10 +438,10 @@ mod tests {
     #[test]
     fn a_directory_left_by_a_dead_run_is_swept_and_a_live_ones_is_not() {
         let shm = tempfile::tempdir().unwrap();
-        let dead = shm.path().join(format!("hmz-{}-abc-x", i32::MAX - 1));
-        let live = shm.path().join(format!("hmz-{}-abc-x", std::process::id()));
-        let other = shm.path().join("hmz-x-abc");
-        let huge = shm.path().join("hmz-99999999999999999999-abc");
+        let dead = shm.path().join(format!("hmz.{}-abc-x", i32::MAX - 1));
+        let live = shm.path().join(format!("hmz.{}-abc-x", std::process::id()));
+        let other = shm.path().join("hmz.x-abc");
+        let huge = shm.path().join("hmz.99999999999999999999-abc");
         for dir in [&dead, &live, &other, &huge] {
             fs::create_dir(dir).unwrap();
         }
@@ -456,9 +454,9 @@ mod tests {
 
     #[test]
     fn the_maker_is_read_off_the_name() {
-        assert_eq!(maker("hmz-123-abc"), Some("123"));
-        assert_eq!(maker("hmz-123"), None);
-        assert_eq!(maker("hmz--1-"), None);
-        assert_eq!(maker("xhmz-1-"), None);
+        assert_eq!(maker("hmz.123-abc"), Some("123"));
+        assert_eq!(maker("hmz.123"), None);
+        assert_eq!(maker("hmz.-1-"), None);
+        assert_eq!(maker("xhmz.1-"), None);
     }
 }

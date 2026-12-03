@@ -132,7 +132,7 @@ clause the last column names states:
 | `HUMANIZE_NAME` | every command that reaches a daemon | text | the login name | the user's name as other interfaces show it | 3.3.3 |
 | `HUMANIZE_SSH_REUSE` | a command opening a `stdio:ssh` route | `off`, `0`, `no`, `false` or the empty string | sharing on | turns off ssh connection sharing | 3.3.4 |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | every command | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | where the home is | 3.4.1 |
-| `XDG_RUNTIME_DIR` | a command opening a `stdio:ssh` route | an absolute path | `<tmp>` | where ssh control sockets are | 3.4.2 |
+| `XDG_RUNTIME_DIR` | every command | an absolute path | `<tmp>` | this machine's own directory; where ssh control sockets are | 3.4.2 |
 | `TMPDIR`, `TEMP`, `TMP` | every command | a path | `/tmp`, `/var/tmp`, `/usr/tmp` | this machine's own directory | 3.4.3 |
 | `HOME` | every command | a path | the user's home of the password database | the user's home | 3.4.4 |
 | a harness's home variables | `hmz skills` | a path | `HOME` and the harness's own default | where the user's own harness home is | 3.4.5 |
@@ -163,12 +163,12 @@ command line from sharing one ssh connection between the `ssh` commands it runs 
 **3.4.1** `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` MUST locate the
 home as Section 5.2.1 states; a value that is not an absolute path MUST be treated as unset.
 
-**3.4.2** `XDG_RUNTIME_DIR` MUST locate the directory of ssh control sockets (Section 8.3.4); the
-command line MUST NOT locate the machine directory by it.
+**3.4.2** `XDG_RUNTIME_DIR` MUST locate the machine directory as Section 5.3.1 states, and the
+directory of ssh control sockets (Section 8.3.4).
 
 **3.4.3** The first of `TMPDIR`, `TEMP` and `TMP` that names a directory the user can write in, else
 the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is one, MUST be the temporary directory `<tmp>`
-that the machine directory is in (Section 5.3).
+that the machine directory is in where `XDG_RUNTIME_DIR` does not locate it (Section 5.3).
 
 **3.4.4** `HOME` MUST name the user's home directory; where it is unset, the command line MUST take
 the home the system's password database gives.
@@ -201,7 +201,7 @@ except as the following table states:
 ## 4. The Settings File
 
 **4.1** The command line MUST read of the settings file ([DAEMON-SETTINGS]) the keys
-`enable_sentry`, `daemons` and `easytier` alone, and MUST write `daemons` and `easytier` alone; it
+`enable_sentry`, `daemons` and `easytier` alone, and MUST write `daemons` alone; it
 MUST read and change every other setting through a daemon ([METHODS]), never in the file.
 
 **4.2** `hmz exec` MUST read `enable_sentry` as the answer kept (Section 4.2), an
@@ -215,11 +215,10 @@ daemon kept with the `id` `""` is first reached over a trusted route, which writ
 answered with.
 
 **4.4** The command line MUST read `easytier` (Section 4.4) to open an
-`easytier:` route, and MUST write it only where a write of `daemons` carries an entry an earlier
-release wrote over into it (Section 5.6.8 of [DAEMON-SETTINGS]).
+`easytier:` route, and MUST NOT write it.
 
 **4.5** The command line MUST write the settings file under its lock and by atomic replacement, one
-change a write, as Section 4.5 states; a write of `daemons` or `easytier` that
+change a write, as Section 4.5 states; a write of `daemons` that
 fails, or that finds the file unreadable, MUST be refused with an error that names the file.
 
 **4.6** The command line MUST read a settings file that does not exist or is unreadable as an empty
@@ -235,13 +234,13 @@ the commands state those), each as the clause the last column names states:
 
 | Path | Touched by | Mode | Clause |
 | --- | --- | --- | --- |
-| `<config>/settings.toml`, `<config>/.settings.toml.lock` | a command writing `daemons` or `easytier` | `0600` | 4.5 |
+| `<config>/settings.toml`, `<config>/.settings.toml.lock` | a command writing `daemons` | `0600` | 4.5 |
 | `<mdir>` | every command reaching this machine's daemon | `0700` | 5.3 |
 | `<mdir>/daemon.log` | a command starting this machine's daemon, opened for appending | `0600` | 6.1.4 |
 | `<mdir>/releases.json` | `hmz update` | umask mode | 5.6 |
 | `<data>/identity/<machine>/`, `key.pem` and `cert.pem` in it | a command opening an untrusted route or claiming a pairing code | `0700`; `0600` | 5.4 |
 | `<cache>/easytier/<version>/` | a command opening an `easytier:` route | umask mode | 5.5 |
-| `<dir>/humanize-ssh-<uid>/` and the control sockets in it | `ssh` a command starts for a `stdio:ssh` route | `0700` | 8.3.4 |
+| `<dir>/hmz-ssh-<uid>/` and the control sockets in it | `ssh` a command starts for a `stdio:ssh` route | `0700` | 8.3.4 |
 | the archive `hmz runs export` writes, and `.<file name>.<random>.new` beside it | `hmz runs export` | `0600` | 5.7 |
 | `~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist` | `hmz daemon install`, `hmz daemon uninstall`, on macOS | umask mode | 8.4.1 |
 | `<config>/systemd/user/hmz-daemon.service` | `hmz daemon install`, `hmz daemon uninstall`, on Linux | umask mode | 8.4.2 |
@@ -251,7 +250,7 @@ the socket `<mdir>/daemon.sock` of this machine's daemon (Section 6.1), and MUST
 
 ### 5.2. The home
 
-**5.2.1** `<config>`, `<data>`, `<state>` and `<cache>` MUST be `humanize` in the directory that
+**5.2.1** `<config>`, `<data>`, `<state>` and `<cache>` MUST be `hmz` in the directory that
 `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` respectively name where it
 is an absolute path, and in `$HOME/.config`, `$HOME/.local/share`, `$HOME/.local/state` and
 `$HOME/.cache` respectively otherwise.
@@ -262,8 +261,9 @@ path, and MUST NOT remove any of them.
 
 ### 5.3. The machine directory
 
-**5.3.1** `<mdir>` MUST be `<tmp>/humanize-<uid>`, `<uid>` the numeric user identifier of the
-process; the command line MUST create it with mode `0700` where it does not exist, the first time
+**5.3.1** `<mdir>` MUST be `hmz` in the directory `XDG_RUNTIME_DIR` names where that is an absolute
+path naming a directory owned by the user, and `<tmp>/hmz-<uid>` otherwise, `<uid>` the numeric
+user identifier of the process; the command line MUST create it with mode `0700` where it does not exist, the first time
 it needs an entry in it, and MUST NOT remove it.
 
 **5.3.2** The command line MUST refuse to use an `<mdir>` that is not a directory, is not owned by
@@ -326,7 +326,7 @@ input `/dev/null`, its standard output and standard error appended to `<mdir>/da
 directory. A daemon that has not come up 10 seconds after it was started is one that cannot be
 started.
 
-**6.1.5** Two processes of the command line whose temporary directories differ MUST reach different
+**6.1.5** Two processes of the command line whose machine directories differ MUST reach different
 daemons.
 
 **6.1.6** `hmz update` MUST read whether a daemon is present as Section 6.1.2 states and MUST NOT
@@ -512,8 +512,8 @@ identity file, proxy jump and options as `-o IdentityFile=â€¦`, `-o ProxyJump=â€
 batch mode holds. The one remote command MUST be that of Section 8.3.2.
 
 **8.3.4** `<sharing>` MUST be `-o ControlMaster=auto -o ControlPersist=120 -o
-ControlPath=<dir>/humanize-ssh-<uid>/%C[-<8 hex digits>]`, the suffix a digest of the route's own
-options, `<dir>` the directory `XDG_RUNTIME_DIR` names, else `<tmp>`, and `humanize-ssh-<uid>` a
+ControlPath=<dir>/hmz-ssh-<uid>/%C[-<8 hex digits>]`, the suffix a digest of the route's own
+options, `<dir>` the directory `XDG_RUNTIME_DIR` names, else `<tmp>`, and `hmz-ssh-<uid>` a
 directory of mode `0700` owned by the user, unless `HUMANIZE_SSH_REUSE` turns it off (Section
 3.3.4).
 

@@ -380,7 +380,7 @@ pub fn build_with(
     })
 }
 
-/// `tempfile.mkdtemp(prefix="hmz-home-", dir=under)`: a directory of its own, `0700`.
+/// `tempfile.mkdtemp(prefix="hmz.", dir=under)`: a directory of its own, `0700`.
 fn mkdtemp(under: Option<&Path>) -> io::Result<PathBuf> {
     const CHARACTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
     let under = match under {
@@ -396,7 +396,7 @@ fn mkdtemp(under: Option<&Path>) -> io::Result<PathBuf> {
         let name: String = (0..8)
             .map(|_| CHARACTERS[rand::random_range(0..CHARACTERS.len())] as char)
             .collect();
-        let at = under.join(format!("hmz-home-{name}"));
+        let at = under.join(format!("hmz.{name}"));
         match fs::DirBuilder::new().mode(0o700).create(&at) {
             Ok(()) => return Ok(at),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,

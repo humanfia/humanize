@@ -89,7 +89,7 @@
     "argv": [
      "/bin/sh",
      "-c",
-     "umask 077; d=$(mktemp -d 2>/dev/null || mktemp -d -t humanize) || exit 1; chmod 700 \"$d\" || exit 1; printf %s \"$d\"",
+     "umask 077; d=$(mktemp -d \"${TMPDIR:-/tmp}/hmz.XXXXXXXX\" 2>/dev/null || mktemp -d -t hmz.XXXXXXXX) || exit 1; chmod 700 \"$d\" || exit 1; printf %s \"$d\"",
      "humanize"
     ],
     "program": null,

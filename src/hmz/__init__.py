@@ -23,17 +23,22 @@ __all__ = [
     "data",
     "here",
     "machine",
+    "scratch",
     "state",
     "working_in",
 ]
 
-#: What a project's own directory is called, and what it was called before -- as was the
-#: home directory's own, which every release before this one kept everything in.
+#: What a project's own directory is called -- as was the home directory's own, which every
+#: release up to 0.3.0 kept everything in.
 _NAME = ".hmz"
-_WAS = ".humanize"
 
-#: What Humanize's directory in each of the user's base directories is called.
-_OURS = "humanize"
+#: The variable that moved that home in every release up to 0.3.0: read only to find what such
+#: a release kept, and moved out of it.
+_FORMER = "HUMANIZE_HOME"
+
+#: What Humanize's directory in each of the user's base directories is called, and the prefix
+#: of every directory it makes for itself alone in the temporary directory.
+_OURS = "hmz"
 
 #: Each kind of directory, by the variable naming its base and the base where that names none.
 _BASES = {
@@ -43,14 +48,12 @@ _BASES = {
     "cache": ("XDG_CACHE_HOME", ".cache"),
 }
 
-#: Each entry a release kept in `~/.hmz`, by the kind of directory it is kept in now. What is
-#: not here -- `local/`, `server.json`, which nothing reads any more -- stays where it was.
+#: Each entry a release up to 0.3.0 kept in its home, by the kind of directory it is kept in
+#: now. What is not here -- `local/`, `server.json`, which nothing reads any more -- stays
+#: where it was.
 _KINDS = {
     "settings.yaml": "config",
     ".settings.yaml.lock": "config",
-    "settings.yaml.migrated": "config",
-    "settings.toml": "config",
-    ".settings.toml.lock": "config",
     "providers": "data",
     "epics": "data",
     "chats": "data",
@@ -58,8 +61,6 @@ _KINDS = {
     "flows": "data",
     "identity": "data",
     "ai": "data",
-    "publish": "data",
-    "trash": "data",
     "history.jsonl": "state",
     "web-port": "state",
     "envs": "state",
@@ -85,7 +86,7 @@ _WORKING: contextvars.ContextVar[pathlib.Path | None] = contextvars.ContextVar(
 def config() -> pathlib.Path:
     """Where Humanize keeps what the user set: the settings file.
 
-    `humanize` in `XDG_CONFIG_HOME`, or in `~/.config` where that names no absolute path.
+    `hmz` in `XDG_CONFIG_HOME`, or in `~/.config` where that names no absolute path.
 
     Returns:
       The directory. It is not made here: it is made by whatever writes into it.
@@ -97,7 +98,7 @@ def data() -> pathlib.Path:
     """Where Humanize keeps what it would lose something by losing.
 
     Epics and chats, accounts, flowverses and the user's own flows, this machine's identity
-    and Ai-chan's conversations: `humanize` in `XDG_DATA_HOME`, or in `~/.local/share` where
+    and Ai-chan's conversations: `hmz` in `XDG_DATA_HOME`, or in `~/.local/share` where
     that names no absolute path.
 
     Returns:
@@ -110,8 +111,8 @@ def state() -> pathlib.Path:
     """Where Humanize keeps what outlives a run and is no loss to lose.
 
     The prompt history, the port the web interface last listened on, what environments
-    derive from a workdir: `humanize` in `XDG_STATE_HOME`, or in `~/.local/state` where that
-    names no absolute path.
+    derive from a workdir, folderless workspaces: `hmz` in `XDG_STATE_HOME`, or in
+    `~/.local/state` where that names no absolute path.
 
     Returns:
       The directory. It is not made here: it is made by whatever writes into it.
@@ -122,7 +123,7 @@ def state() -> pathlib.Path:
 def cache() -> pathlib.Path:
     """Where Humanize keeps what it can fetch again: the EasyTier it downloaded.
 
-    `humanize` in `XDG_CACHE_HOME`, or in `~/.cache` where that names no absolute path.
+    `hmz` in `XDG_CACHE_HOME`, or in `~/.cache` where that names no absolute path.
 
     Returns:
       The directory. It is not made here: it is made by whatever writes into it.
@@ -133,10 +134,7 @@ def cache() -> pathlib.Path:
 def here() -> pathlib.Path:
     """Where Humanize keeps what is this project's own: its flows, and the runs exported here.
 
-    `.hmz` in the directory Humanize is being run in. One kept under the name it had before is
-    moved to it the first time it is asked for -- unless that is `~/.humanize`, which was no
-    project's but what every release kept everything in, and is emptied into the user's
-    directories by their rules (:func:`config` and the others) instead.
+    `.hmz` in the directory Humanize is being run in.
 
     Returns:
       The directory, relative to the one being run in -- or under the workspace
@@ -147,32 +145,32 @@ def here() -> pathlib.Path:
     at = working / _NAME if working is not None else pathlib.Path(_NAME)
     # Run from the home directory, `~/.hmz` is emptied first: what is left is that project's.
     state()
-    # Run in a directory since removed: there is nothing there to move.
-    with contextlib.suppress(OSError):
-        _project(at.absolute())
     return at
 
 
 def machine() -> pathlib.Path:
-    """Where Humanize keeps what is this machine's alone, made private where it is not yet.
+    """Where Humanize keeps what this machine's processes find each other by.
 
-    A home directory is shared by every machine that mounts it, and what is this machine's --
-    a process running here, an archive built here -- is nothing another machine can use: one
-    reading it would find a pid of somebody else's kernel, and take it for a run of its own
-    or a stale one. The temporary directory is the machine's, and one directory in it per
-    user, named for the user, is nobody else's. Not `XDG_RUNTIME_DIR`, which is the login
-    session's: it goes when the last session does, and what is kept here outlives the
-    terminal that started it.
+    The daemon's socket and record, its hosts', the locks every process takes: what is no
+    longer there after the machine restarts, and must be where every process of this user's on
+    this machine looks for it. `hmz` in `XDG_RUNTIME_DIR`, where that names a directory of this
+    user's; else `hmz-<uid>` in the temporary directory, which is the machine's and not the
+    home directory's, which many machines may share.
 
     Returns:
-      The directory.
+      The directory, made private where it is not yet.
 
     Raises:
       PermissionError: If what is there under its name is not a directory of this user's
         that nobody else can write. In a temporary directory everybody shares, that is
         somebody else's way of handing this user a file to trust as their own.
     """
-    mine = pathlib.Path(tempfile.gettempdir()) / f"humanize-{os.getuid()}"
+    if (instead := _INSTEAD.get("machine")) is not None:
+        mine = instead
+    elif (run := _running()) is not None:
+        mine = run / _OURS
+    else:
+        mine = pathlib.Path(tempfile.gettempdir()) / f"{_OURS}-{os.getuid()}"
     with contextlib.suppress(FileExistsError):
         mine.mkdir(mode=0o700)
     found = mine.lstat()
@@ -185,6 +183,32 @@ def machine() -> pathlib.Path:
             f"{mine} is not a directory only this user can write; remove it"
         )
     return mine
+
+
+def _running() -> pathlib.Path | None:
+    """`XDG_RUNTIME_DIR`, where it names an absolute directory of this user's, else None."""
+    said = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not os.path.isabs(said):  # noqa: PTH117
+        return None
+    try:
+        found = os.stat(said)  # noqa: PTH116
+    except OSError:
+        return None
+    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
+        return None
+    return pathlib.Path(said)
+
+
+def scratch(at: str | os.PathLike[str] | None = None) -> pathlib.Path:
+    """Makes a directory of the calling process's alone: `hmz.XXXXXXXX`, mode 0700.
+
+    Args:
+      at: The directory it is made in, or None for the temporary directory.
+
+    Returns:
+      The directory, which its maker removes.
+    """
+    return pathlib.Path(tempfile.mkdtemp(prefix=f"{_OURS}.", dir=at))
 
 
 def _kept(kind: str) -> pathlib.Path:
@@ -220,7 +244,10 @@ def _emptied(
     state: pathlib.Path,
     cache: pathlib.Path,
 ) -> None:
-    """Moves what a release kept in `~/.hmz`, and in `~/.humanize` before it, where it is now.
+    """Moves what a release up to 0.3.0 kept in its home where it is now.
+
+    That home is `HUMANIZE_HOME` where it is set -- a relative one from the directory being
+    run in, as those releases took it -- and `~/.hmz` otherwise; both are emptied.
 
     Once per process and set of places. Each entry is moved whole, and only while nothing is
     at its new place: where both are there the new one is the one in use, and the old one is
@@ -236,7 +263,10 @@ def _emptied(
       cache: Its cache directory.
     """
     into = {"config": config, "data": data, "state": state, "cache": cache}
-    for old in (home / _NAME, home / _WAS):
+    olds = [home / _NAME]
+    if said := os.environ.get(_FORMER):
+        olds.insert(0, pathlib.Path(said).absolute())
+    for old in olds:
         _out_of(old, into)
 
 
@@ -249,14 +279,15 @@ def _out_of(old: pathlib.Path, into: dict[str, pathlib.Path]) -> None:
     bases of a scratch directory's takes nothing of the user's into it.
 
     Args:
-      old: `~/.hmz` or `~/.humanize`. A link -- as a release's `hmz home move` left `~/.hmz`
-        -- is emptied where it leads.
+      old: The former home. A link is no release's home, and is left as it is.
       into: Each kind of directory, by its kind.
     """
+    if old.is_symlink() or not old.is_dir():
+        return
+    held = old
     try:
-        held = old.resolve(strict=True)
         marked = (held / MOVED).open("a+", encoding="utf-8")
-    except (OSError, RuntimeError):
+    except OSError:
         return
     with marked, contextlib.suppress(OSError):
         fcntl.flock(marked, fcntl.LOCK_EX)
@@ -276,8 +307,6 @@ def _out_of(old: pathlib.Path, into: dict[str, pathlib.Path]) -> None:
         if {one.name for one in held.iterdir()} == {MOVED}:
             (held / MOVED).unlink()
             held.rmdir()
-            if old.is_symlink():
-                old.unlink()
 
 
 def _moved_out(entry: pathlib.Path, into: pathlib.Path) -> bool:
@@ -330,37 +359,6 @@ def _repaired(moved: pathlib.Path) -> None:
                 check=False,
                 timeout=30,
             )
-
-
-@functools.cache
-def _project(at: pathlib.Path) -> None:
-    """Moves a project's own directory where what was there before is not `~/.humanize`.
-
-    Args:
-      at: The project's directory, whole.
-    """
-    was = at.with_name(_WAS).resolve()
-    # With `os.path`, which leaves a `~` with no home behind it as it is where `Path` raises:
-    # a machine with no home directory has no `~/.humanize` for a project to be mistaken for.
-    yours = pathlib.Path(os.path.expanduser("~/" + _WAS))  # noqa: PTH111
-    if was != yours.resolve():
-        _moved(at)
-
-
-def _moved(at: pathlib.Path) -> None:
-    """A project's own directory, with the one it was before moved to it where need be.
-
-    Moved in one rename, and only while nothing is at the new place: where both are there the
-    new one is the one in use, and the old one is left as it was rather than merged into it.
-
-    Args:
-      at: Where the directory is now, beside where it was.
-    """
-    # Nothing to move, or nowhere it could go -- a parent nobody may write, another device:
-    # either way the old one is left out of use rather than Humanize left unable to start.
-    with contextlib.suppress(OSError):
-        if not at.exists():
-            at.with_name(_WAS).rename(at)
 
 
 @contextlib.contextmanager

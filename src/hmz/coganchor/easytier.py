@@ -13,7 +13,7 @@ Humanize runs one `easytier-core` on each end -- :func:`serving` beside a daemon
 on `easytier:<name>`, :func:`joining` beside whoever opens it -- and neither needs anything
 installed: :func:`binary` downloads the release pinned here from EasyTier's own GitHub
 releases, checks it against the SHA-256 pinned beside it, and keeps it under
-`~/.cache/humanize/easytier/<VERSION>/`.
+`~/.cache/hmz/easytier/<VERSION>/`.
 
 Neither end makes a TUN device, which is what would need root. With `--no-tun` the serving end
 still answers the fixed virtual address it is given, and what reaches it there on a TCP port is

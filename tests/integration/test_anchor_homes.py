@@ -81,7 +81,7 @@ def test_the_flows_skills_are_put_on_the_harness_s_machine_for_its_home(
 
     ((name, there),) = _told(line).skills
     assert name == "review"
-    assert Path(there).is_relative_to(far.home / ".cache" / "humanize" / "skills")
+    assert Path(there).is_relative_to(far.home / ".cache" / "hmz" / "skills")
     assert (Path(there) / "SKILL.md").read_text() == "the flow's review\n"
     assert _told(line).variable == "CLAUDE_CONFIG_DIR"
 
@@ -102,7 +102,7 @@ def test_the_cli_runs_in_a_virtual_home_built_on_the_harness_s_machine(
     assert done.returncode == 0, done.stderr
     at, said = done.stdout.splitlines()
     assert said == "the flow's review"
-    assert Path(at).name.startswith("hmz-home-")
+    assert Path(at).name.startswith("hmz.")
     assert not Path(at).exists(), "taken away with the CLI"
     theirs = far.home / ".claude"
     assert json.loads((theirs / "settings.json").read_text()) == {"theirs": True}

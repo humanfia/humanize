@@ -179,7 +179,7 @@ account variable of its harness kind that the account does not set (Section 16.4
 
 - the account's variables (Section 16.4.1 of [DAEMON-AGENTS]);
 - where it runs with a virtual config home, its home variable pointing at a directory
-  `/tmp/hmz-home-<random>`: `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` for `claude`,
+  `<tmp>/hmz.<random>`: `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` for `claude`,
   `CODEX_HOME` for `codex`, `CURSOR_CONFIG_DIR` for `cursor-agent`, `DSH_HOME` for `dsh`,
   `GROK_HOME` for `grok`, `KIMI_CODE_HOME` for `kimi`, `PI_CODING_AGENT_DIR` for `pi`,
   `QWEN_HOME` for `qwen` and `XDG_DATA_HOME` for the others;
@@ -260,7 +260,7 @@ provider list --json`; `pi --list-models`; `omp models --json`; `agy models`; `g
 agent as:
 
 ```text
-<python> -m litellm.proxy.proxy_cli --config <tmp>/hmz-gateway-<random>/config.yaml --host 127.0.0.1 --port 0
+<python> -m litellm.proxy.proxy_cli --config <tmp>/hmz.<random>/config.yaml --host 127.0.0.1 --port 0
 ```
 
 the configuration file of mode `0600` holding its key and the account's credentials, its
@@ -307,8 +307,8 @@ file only the user can read, and never as `--token`.
 
 **6.3.1** The `coganchor` the daemon runs on a target other than this machine MUST be the build of
 Section 6.1.1 for the platform `uname -sm` reports there, at
-`${XDG_CACHE_HOME:-$HOME/.cache}/humanize/coganchor-<digest16>` with mode `0700`, or, in a
-container, at `/tmp/humanize/coganchor-<digest16>` (`/tmp/humanize-<user>/` where the target names a
+`${XDG_CACHE_HOME:-$HOME/.cache}/hmz/coganchor-<digest16>` with mode `0700`, or, in a
+container, at `/tmp/hmz/coganchor-<digest16>` (`/tmp/hmz-<user>/` where the target names a
 user), as Section 9.5 of [DAEMON-FILES] states, written there through the standard input of a
 `/bin/sh` script; a target for whose platform no build exists MUST fail the session.
 
@@ -360,7 +360,7 @@ ssh <target options>… -T -o BatchMode=no -o ServerAliveInterval=30 [<sharing>]
 KEYWORD=VALUE`, and `F` as `-F VALUE`, in the order written, ahead of the daemon's own.
 
 **7.4** `<sharing>` MUST be `-o ControlMaster=auto -o ControlPersist=120 -o
-ControlPath=<dir>/humanize-ssh-<uid>/%C[-<8 hex digits>]`, the suffix a digest of the target's own
+ControlPath=<dir>/hmz-ssh-<uid>/%C[-<8 hex digits>]`, the suffix a digest of the target's own
 options, unless `HUMANIZE_SSH_REUSE` turns it off (Section 3.11 of [DAEMON-NETWORK]).
 
 **7.5** A destination starting with `-`, or holding a space, a tab, a line feed, a carriage return

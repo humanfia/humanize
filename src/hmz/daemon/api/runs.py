@@ -22,7 +22,6 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -258,9 +257,9 @@ class Runs:
         Returns:
           The archive, `<name>.hmzepic`; whoever asked removes its directory once done.
         """
-        from hmz import machine
+        from hmz import scratch as made
 
-        scratch = Path(tempfile.mkdtemp(dir=machine()))
+        scratch = made()
         try:
             at, _ = self.hmz(ran).epics.bundled(ran.at, output=scratch)
         except Exception:

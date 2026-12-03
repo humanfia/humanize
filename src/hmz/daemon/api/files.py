@@ -20,17 +20,16 @@ import base64
 import binascii
 import secrets
 import shutil
-import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from hmz.rpc import Call, Handler, Peer
 
@@ -125,7 +124,7 @@ def taken(call: Call, handle: str) -> tuple[str, Path]:
 
 
 def _create(call: Call) -> dict[str, Any]:
-    from hmz import machine
+    from hmz import scratch
 
     name: str = call.params["name"]
     size: int = call.params["size"]
@@ -134,7 +133,7 @@ def _create(call: Call) -> dict[str, Any]:
             Code.INVALID_PARAMS,
             f"files.create takes size as integer from 0 to {LARGEST}.",
         )
-    at = Path(tempfile.mkdtemp(dir=machine())) / _BYTES
+    at = scratch() / _BYTES
     at.touch(mode=0o600)
     return {"handle": _made(_Open(call.peer, at, size, writes=True, name=name))}
 

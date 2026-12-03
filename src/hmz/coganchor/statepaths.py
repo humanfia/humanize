@@ -67,7 +67,7 @@ PROFILES: tuple[AgentProfile, ...] = (
     # but the conversations Humanize writes for it.
     AgentProfile(
         name="litellm",
-        state_paths=("~/.local/state/humanize/litellm",),
+        state_paths=("~/.local/state/hmz/litellm",),
     ),
     AgentProfile(
         name="mcode",
@@ -120,20 +120,20 @@ _BY_NAME = {profile.name: profile for profile in PROFILES}
 #: configuration, data, state and cache, where the XDG specification puts them
 #: by default -- the providers a turn may be run as among them, credentials that
 #: belong to this machine, never to the one the work lands on. ``~/.hmz`` and
-#: ``~/.humanize`` are what its home was called before, which is not moved where
-#: it cannot be and is no less this machine's for that. Wherever an ``XDG_*``
-#: variable moves one of the four, ``_XDG_HOMES`` says, and the directory it
-#: names is kept here too.
+#: ``~/.cache/humanize`` are where releases up to 0.3.0 kept their home and their
+#: cache, which is not moved where it cannot be and is no less this machine's for
+#: that. Wherever an ``XDG_*`` variable moves one of the four, ``_XDG_HOMES``
+#: says, and the directory it names is kept here too.
 COMMON_STATE_PATHS: tuple[str, ...] = (
     "~/.hmz",
-    "~/.humanize",
     "~/.cache/humanize",
-    "~/.config/humanize",
-    "~/.local/share/humanize",
-    "~/.local/state/humanize",
+    "~/.cache/hmz",
+    "~/.config/hmz",
+    "~/.local/share/hmz",
+    "~/.local/state/hmz",
 )
 
-#: The variables that move those four, each a directory Humanize's own is ``humanize`` in.
+#: The variables that move those four, each a directory Humanize's own is ``hmz`` in.
 _XDG_HOMES: tuple[str, ...] = (
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",
@@ -185,7 +185,7 @@ def resolve(command: list[str]) -> ResolvedAgent:
     ]
     # A relative value is ignored, as the XDG specification has it.
     local_paths.extend(
-        os.path.normpath(os.path.join(moved, "humanize"))
+        os.path.normpath(os.path.join(moved, "hmz"))
         for variable in _XDG_HOMES
         if os.path.isabs(moved := os.environ.get(variable, ""))
     )

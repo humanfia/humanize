@@ -470,7 +470,7 @@ impl FileWriter {
         fs::create_dir_all(&parent).map_err(|e| os(e, &parent))?;
         let seq = WRITERS.fetch_add(1, Ordering::Relaxed);
         let mut temp = OsString::from(real.as_os_str());
-        temp.push(format!(".humanize-{}-{seq}.tmp", std::process::id()));
+        temp.push(format!(".hmz-{}-{seq}.tmp", std::process::id()));
         let temp = PathBuf::from(temp);
         let file = File::create(&temp).map_err(|e| os(e, &temp))?;
         Ok(FileWriter {

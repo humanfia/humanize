@@ -335,7 +335,7 @@ mod tests {
     /// A directory short enough for a Unix socket, wherever the tests run.
     fn short() -> tempfile::TempDir {
         tempfile::Builder::new()
-            .prefix("hmz-relay-")
+            .prefix("hmz.")
             .tempdir_in("/tmp")
             .unwrap()
     }

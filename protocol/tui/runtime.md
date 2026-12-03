@@ -94,8 +94,9 @@ lower-casing its letters.
 
 **2.4** `<config>`, `<data>`, `<state>` and `<cache>` are the four directories of the home of
 [CONCEPTS], located as Section 3.4.1 states. `<tmp>` is the temporary directory of Section 3.4.2,
-and the **machine directory** `<mdir>` is `<tmp>/humanize-<uid>`, `<uid>` being the numeric user
-identifier of the process.
+and the **machine directory** `<mdir>` is `hmz` in the directory `XDG_RUNTIME_DIR` names where that
+is an absolute path naming a directory owned by the user, and `<tmp>/hmz-<uid>` otherwise, `<uid>`
+being the numeric user identifier of the process.
 
 **2.5** **Atomic replacement**, **UTC timestamp** and **umask mode** carry the meanings [CONCEPTS]
 gives them.
@@ -130,6 +131,7 @@ column names states:
 | `HUMANIZE_NAME` | text | the login name | the user's name in the interface name | 3.3.4 |
 | `HUMANIZE_EASYTIER` | a path | the downloaded binary | the `easytier-core` the interface runs | 3.3.5 |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | where the home is | 3.4.1 |
+| `XDG_RUNTIME_DIR` | an absolute path | `<tmp>` | where the machine directory is | 3.4.2 |
 | `TMPDIR`, `TEMP`, `TMP` | a path | `/tmp`, `/var/tmp`, `/usr/tmp` | the temporary directory | 3.4.2 |
 | `HOME` | a path | the user's home of the password database | the user's home | 3.4.3 |
 | `NO_COLOR`, `FORCE_COLOR`, `TERM` | text | unset | whether escapes are written; the theme | 3.5.1 |
@@ -164,15 +166,15 @@ one it downloads (Section 6.6); one that names no existing file MUST be ignored.
 
 ### 3.4. Directories
 
-**3.4.1** `<config>`, `<data>`, `<state>` and `<cache>` MUST be `humanize` in the directory that
+**3.4.1** `<config>`, `<data>`, `<state>` and `<cache>` MUST be `hmz` in the directory that
 `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` respectively name where it
 is an absolute path, and in `$HOME/.config`, `$HOME/.local/share`, `$HOME/.local/state` and
 `$HOME/.cache` respectively otherwise; a value that is not an absolute path MUST be treated as
 unset.
 
 **3.4.2** `<tmp>` MUST be the first of the directories `TMPDIR`, `TEMP` and `TMP` name that exists
-and the user can write in, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is one. The
-interface MUST NOT locate `<mdir>` by `XDG_RUNTIME_DIR`.
+and the user can write in, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is one.
+`XDG_RUNTIME_DIR` MUST locate `<mdir>` as Section 2.4 states.
 
 **3.4.3** `HOME` MUST name the user's home directory; where it is unset, the interface MUST take
 the home the system's password database gives.
@@ -244,7 +246,7 @@ entries of the following table, each as the clause the last column names states:
 | `<data>/identity/<machine>/key.pem`, `cert.pem` | read; written once | PEM | 4.9.1 |
 | `<cache>/easytier/<version>/` | read; written once | EasyTier's binaries | 4.9.2 |
 | `<mdir>/daemon.sock`, `<mdir>/daemon.json`, `<mdir>/daemon.log` | connected to; read; appended by the daemon it starts | socket; JSON; text | 5.1 |
-| `<tmp>/hmz-env-<random>/` | written; removed | a copy of one file of an env | 7.9.1 |
+| `<tmp>/hmz.<random>/` | written; removed | a copy of one file of an env | 7.9.1 |
 
 ### 4.2. The home and the machine directory
 
@@ -579,8 +581,9 @@ NUL.
 **7.6.1** Before opening a `stdio:ssh` route, the interface MUST run over the `ssh` of Section 7.5.1
 a `/bin/sh` script, with `$HOME/.local/bin` and `$HOME/.cargo/bin` in front of `PATH`, that prints
 the version `hmz --version` says, whether `hmz daemon connect --help` succeeds, and whether the
-process `daemon.json` names in `humanize-<uid>` under `$TMPDIR`, `$TEMP`, `$TMP`, the Darwin user
-temporary directory, `/tmp` or `/var/tmp` runs; it MUST be given up after 60 seconds.
+process `daemon.json` names runs, `daemon.json` looked for in `hmz` under `$XDG_RUNTIME_DIR` where
+that is an absolute path, then in `hmz-<uid>` and in `humanize-<uid>` under each of `$TMPDIR`,
+`$TEMP`, `$TMP`, the Darwin user temporary directory, `/tmp` and `/var/tmp`; it MUST be given up after 60 seconds.
 
 **7.6.2** Where the probe finds no hmz there, or one of another release, and the user has answered
 **Install** (Section 19.5.4 of [TUI]) where none was there, the interface MUST run there, given up
@@ -637,7 +640,7 @@ root.
 **7.9.1** `e` on a file of `/env` (Section 7.20.6 of [TUI]) MUST run the editor's command line,
 split as a POSIX shell splits words, with the path of a copy of the file as its last argument,
 handing it the terminal until it exits. The copy MUST be written into a directory
-`<tmp>/hmz-env-<random>/` of mode `0700`, `<random>` chosen so that the path does not exist, which
+`<tmp>/hmz.<random>/` of mode `0700`, `<random>` chosen so that the path does not exist, which
 MUST be removed once the editor has exited and the copy has been read back.
 
 ## 8. Security Considerations

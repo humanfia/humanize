@@ -62,7 +62,7 @@ def test_coganchor_is_shipped_over_ssh_once_and_started_as_the_anchor(
     second = serve_line(target, ["/w"])
     subprocess.run(second, check=True, stdin=subprocess.DEVNULL)
 
-    cache = far.home / ".cache" / "humanize"
+    cache = far.home / ".cache" / "hmz"
     landed = cache / _shipped(program)
     assert landed.read_bytes() == program.read_bytes()
     assert stat.S_IMODE(landed.stat().st_mode) == 0o700
@@ -84,7 +84,7 @@ def test_coganchor_in_a_container_lands_in_its_own_temp_as_its_user(
 
     subprocess.run(serve_line(target, ["/w"]), check=True, stdin=subprocess.DEVNULL)
 
-    cache = far.root / "tmp" / f"humanize-{os.getuid()}"
+    cache = far.root / "tmp" / f"hmz-{os.getuid()}"
     assert (cache / _shipped(program)).is_file()
     assert stat.S_IMODE(cache.lstat().st_mode) == 0o700
     assert started.read_text() == "anchor --stdio --export /w\n"
@@ -96,7 +96,7 @@ def test_coganchor_is_shipped_again_to_a_machine_that_has_lost_it(
     far: Fakes, program: Path, tmp_path: Path
 ) -> None:
     road = Road.to(Target.parse(f"ssh://lost-{tmp_path.name}"))
-    landed = far.home / ".cache" / "humanize" / _shipped(program)
+    landed = far.home / ".cache" / "hmz" / _shipped(program)
     road.shipped()
     landed.unlink()
 
@@ -109,13 +109,13 @@ def test_coganchor_is_shipped_again_to_a_machine_that_has_lost_it(
 def test_shipping_coganchor_sweeps_what_nobody_has_run_for_a_fortnight(
     far: Fakes, program: Path, tmp_path: Path
 ) -> None:
-    cache = far.home / ".cache" / "humanize"
+    cache = far.home / ".cache" / "hmz"
     cache.mkdir(parents=True)
     old, half, recent, other = (
         cache / "coganchor-0000000000000000",
         cache / "coganchor-1111111111111111.4242",
         cache / "coganchor-2222222222222222",
-        cache / "humanize-3333333333333333.pyz",
+        cache / "elsewhere-3333333333333333",
     )
     weeks = time.time() - 15 * 24 * 3600
     for one in (old, half, recent, other):
@@ -125,9 +125,9 @@ def test_shipping_coganchor_sweeps_what_nobody_has_run_for_a_fortnight(
 
     Road.to(Target.parse(f"ssh://swept-{tmp_path.name}")).shipped()
 
-    # And an archive an earlier Humanize, which shipped itself as Python, left there.
+    # And what is not a build is not swept.
     assert sorted(one.name for one in cache.iterdir()) == sorted(
-        [_shipped(program), recent.name]
+        [_shipped(program), recent.name, other.name]
     )
 
 
@@ -160,5 +160,5 @@ def test_the_real_coganchor_runs_where_it_was_shipped(
 
     assert said.returncode == 0, said.stderr
     assert "--export" in said.stdout
-    landed = far.home / ".cache" / "humanize" / _shipped(built)
+    landed = far.home / ".cache" / "hmz" / _shipped(built)
     assert landed.is_file()

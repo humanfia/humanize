@@ -53,7 +53,6 @@ import json
 import os
 import secrets
 import shutil
-import tempfile
 import threading
 import time
 import weakref
@@ -3271,9 +3270,9 @@ def _recalled(
     Returns:
       The conversation, and whether it is a fork carrying the history.
     """
-    from hmz import machine
+    from hmz import scratch as made
 
-    scratch = Path(tempfile.mkdtemp(prefix="aside-", dir=machine()))
+    scratch = made()
     agent.keeps = scratch
     held: SessionBase | None = None
     try:

@@ -84,7 +84,7 @@ pub(super) const FIND_PROGRAM: &str = r##"command -v -- "$1" 2>/dev/null || exit
 /// Making the directory a session's credentials live in on the target (`_MAKE_SESSION`):
 /// `mktemp -d`, made only its owner's again by the `umask` and the `chmod`; BSD's and GNU's
 /// spellings both.
-pub(super) const MAKE_SESSION: &str = r##"umask 077; d=$(mktemp -d 2>/dev/null || mktemp -d -t humanize) || exit 1; chmod 700 "$d" || exit 1; printf %s "$d""##;
+pub(super) const MAKE_SESSION: &str = r##"umask 077; d=$(mktemp -d "${TMPDIR:-/tmp}/hmz.XXXXXXXX" 2>/dev/null || mktemp -d -t hmz.XXXXXXXX) || exit 1; chmod 700 "$d" || exit 1; printf %s "$d""##;
 
 /// Writing one credential from what arrives on stdin (`_WRITE_PRIVATELY`): whatever was at the
 /// name goes first, and the file is `0600` before anything is in it.

@@ -106,7 +106,7 @@ def test_a_target_over_ssh_is_bootstrapped_once_and_served(
     second = anchor.check(config)
 
     assert first["entries"] == second["entries"] == 2
-    shipped = list((far.home / ".cache" / "humanize").glob("coganchor-*"))
+    shipped = list((far.home / ".cache" / "hmz").glob("coganchor-*"))
     assert len(shipped) == 1
     # Asked what it is, given the program and served, then served alone: `coganchor` is
     # shipped once per machine.
@@ -154,7 +154,7 @@ def test_a_docker_container_is_bootstrapped_in_its_own_temp_and_served(
     )
 
     assert found["entries"] == 2
-    assert list((far.root / "tmp" / "humanize").glob("coganchor-*"))
+    assert list((far.root / "tmp" / "hmz").glob("coganchor-*"))
     assert all(argv[:3] == ["exec", "-i", name] for argv in far.calls("docker"))
 
 
@@ -177,10 +177,10 @@ def test_a_container_target_naming_a_user_runs_all_as_it_with_its_variables_wrap
     found = anchor.check(AnchorConfig(target=target, workspace=str(workspace)))
 
     assert found["entries"] == 2
-    cache = far.root / "tmp" / f"humanize-{os.getuid()}"
+    cache = far.root / "tmp" / f"hmz-{os.getuid()}"
     assert list(cache.glob("coganchor-*"))
     assert stat.S_IMODE(cache.lstat().st_mode) == 0o700
-    assert not list((far.root / "tmp" / "humanize").glob("*"))
+    assert not list((far.root / "tmp" / "hmz").glob("*"))
     calls = far.calls("docker")
     assert len(calls) == 3  # asked what it is, shipped, then served
     for argv in calls:
@@ -203,12 +203,12 @@ def test_a_container_users_directory_that_another_could_change_is_refused(
 ) -> None:
     planted = tmp_path / "planted"
     planted.mkdir()
-    (far.root / "tmp" / f"humanize-{os.getuid()}").symlink_to(planted)
+    (far.root / "tmp" / f"hmz-{os.getuid()}").symlink_to(planted)
     target = f"docker://{_unique(tmp_path)}?user={os.getuid()}"
 
     with pytest.raises(
         ConnectionError,
-        match=rf"humanize-{os.getuid()} is not a directory this user owns",
+        match=rf"hmz-{os.getuid()} is not a directory this user owns",
     ):
         anchor.check(AnchorConfig(target=target, workspace=str(workspace)))
 
@@ -457,4 +457,4 @@ def test_many_sessions_reach_one_ssh_target_at_once(
         each.join(timeout=60)
 
     assert said == [2, 2, 2, 2]
-    assert len(list((far.home / ".cache" / "humanize").glob("coganchor-*"))) == 1
+    assert len(list((far.home / ".cache" / "hmz").glob("coganchor-*"))) == 1

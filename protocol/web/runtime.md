@@ -86,8 +86,9 @@ on this machine, located as Section 5.1 states.
 
 **2.4** The **temporary directory** (`<tmp>`) is the first of the directories `TMPDIR`, `TEMP` and
 `TMP` name that exists and that the server can write in, else the first of `/tmp`, `/var/tmp` and
-`/usr/tmp` that is one. The **machine directory** (`<mdir>`) is `<tmp>/humanize-<uid>`, `<uid>`
-being the numeric user identifier of the server.
+`/usr/tmp` that is one. The **machine directory** (`<mdir>`) is `hmz` in the directory
+`XDG_RUNTIME_DIR` names where that is an absolute path naming a directory owned by the user, and
+`<tmp>/hmz-<uid>` otherwise, `<uid>` being the numeric user identifier of the server.
 
 **2.5** A variable is **set** where it is in the server's environment with a value that is not the
 empty string, and **unset** otherwise. A **switch value** is a value compared after its surrounding
@@ -120,7 +121,7 @@ last column names states:
 | `DISPLAY`, `WAYLAND_DISPLAY` | text | unset | whether the server opens a browser | 3.3.5 |
 | `HUMANIZE_EASYTIER` | a path | the downloaded binary | the `easytier-core` the server runs | 3.3.6 |
 | `HUMANIZE_SSH_REUSE` | `off`, `0`, `no`, `false` or the empty string | sharing on | turns off ssh connection sharing | 3.3.7 |
-| `XDG_RUNTIME_DIR` | an absolute path | `<tmp>` | where ssh control sockets are | 3.3.8 |
+| `XDG_RUNTIME_DIR` | an absolute path | `<tmp>` | where the machine directory and ssh control sockets are | 3.3.8 |
 
 ### 3.3. What each variable does
 
@@ -145,8 +146,8 @@ it downloads (Section 6.7.4); one that names no existing file MUST be ignored.
 server from sharing one ssh connection between the `ssh` commands it runs to one destination
 (Section 5.8).
 
-**3.3.8** `XDG_RUNTIME_DIR` MUST locate the directory of ssh control sockets as Section 5.8.2
-states; the server MUST NOT locate the machine directory by it.
+**3.3.8** `XDG_RUNTIME_DIR` MUST locate the machine directory as Section 2.4 states, and the
+directory of ssh control sockets as Section 5.8.2 states.
 
 **3.3.9** The server MUST NOT read `HUMANIZE_NAME`: the page names itself to a daemon with an empty
 name, and the daemon names it ([DAEMON]). A daemon the server starts MUST receive the server's
@@ -167,9 +168,7 @@ otherwise:
 ## 4. Settings
 
 **4.1** The server MUST read, of the daemon's settings file of this machine (Section 4.5 of
-[DAEMON-FILES]), the key `easytier` (Section 4.1), and the EasyTier entries of
-`daemons` that an earlier release wrote there (Section 4.1), and no other key;
-an EasyTier entry of `easytier` MUST win over one of `daemons` of the same name.
+[DAEMON-FILES]), the key `easytier` (Section 4.1), and no other key.
 
 **4.2** The server MUST read the settings file afresh for each `/dial` of an `easytier:` route
 (Section 4.8.7 of [WEB]), and MUST NOT write the settings file.
@@ -181,7 +180,7 @@ an EasyTier entry of `easytier` MUST win over one of `daemons` of the same name.
 
 ### 5.1. Location
 
-**5.1.1** `<config>`, `<data>`, `<state>` and `<cache>` MUST be `humanize` in the directory that
+**5.1.1** `<config>`, `<data>`, `<state>` and `<cache>` MUST be `hmz` in the directory that
 `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` respectively name where it
 is an absolute path, and in `$HOME/.config`, `$HOME/.local/share`, `$HOME/.local/state` and
 `$HOME/.cache` respectively otherwise.
@@ -207,7 +206,7 @@ other file outside the browser:
 | `<data>/identity/<machine>/` | the first process to need the device identity | `0700` | directory | once | never by hmz | 5.7 |
 | `<data>/identity/<machine>/key.pem` | as above | `0600` | PKCS #8 in PEM, unencrypted | once, by atomic replacement | never by hmz | 5.7 |
 | `<data>/identity/<machine>/cert.pem` | as above | `0600` | X.509 certificate in PEM | with `key.pem` | never by hmz | 5.7 |
-| `<sdir>/humanize-ssh-<uid>/` | the first `ssh` sharing a connection | `0700` | control sockets | each connection | never by hmz | 5.8 |
+| `<sdir>/hmz-ssh-<uid>/` | the first `ssh` sharing a connection | `0700` | control sockets | each connection | never by hmz | 5.8 |
 
 **5.2.2** Atomic replacement, umask mode and the residue of a killed writer carry the meanings of
 [CONCEPTS]; a reader of a file the server writes by atomic replacement MUST observe either the
@@ -237,8 +236,8 @@ it needs an entry in it.
 user, or is writable by its group or by others, and MUST report that refusal as `<mdir> is not a
 directory only this user can write; remove it`.
 
-**5.5.3** The server MUST NOT remove `<mdir>`, MUST create again an entry of it that is missing
-where it next needs it, and MUST NOT locate it by `XDG_RUNTIME_DIR`.
+**5.5.3** The server MUST NOT remove `<mdir>`, and MUST create again an entry of it that is missing
+where it next needs it.
 
 ### 5.6. EasyTier binaries
 
@@ -268,11 +267,11 @@ directory, which is the daemon's ([DAEMON]).
 
 **5.8.1** Unless `HUMANIZE_SSH_REUSE` turns sharing off (Section 3.3.7), every `ssh` the server runs
 for one destination and one set of options MUST share one master connection, kept for 120 seconds
-after its last use, whose control socket is in `<sdir>/humanize-ssh-<uid>/`, with mode `0700`,
+after its last use, whose control socket is in `<sdir>/hmz-ssh-<uid>/`, with mode `0700`,
 named `%C` or `%C-<8 hexadecimal digits>`.
 
 **5.8.2** `<sdir>` MUST be `${XDG_RUNTIME_DIR:-<tmp>}` where the path
-`<sdir>/humanize-ssh-<uid>/%C-<8 hexadecimal digits>.<16 hexadecimal digits>` is at most 103 bytes
+`<sdir>/hmz-ssh-<uid>/%C-<8 hexadecimal digits>.<16 hexadecimal digits>` is at most 103 bytes
 long, and `/tmp` otherwise where `/tmp` is writable.
 
 **5.8.3** The server MUST NOT create that directory where sharing is off, MUST NOT remove it, and
@@ -510,7 +509,7 @@ where `<route options>` are, first, `-o BatchMode=yes -o ConnectTimeout=30`, the
 identity file, proxy jump and options as `-o IdentityFile=…`, `-o ProxyJump=…` and `-o
 <Keyword>=<value>` in the order given; `ssh` keeping the first value it is given for each option,
 batch mode holds. `<sharing>` MUST be `-o ControlMaster=auto -o ControlPersist=120 -o
-ControlPath=<sdir>/humanize-ssh-<uid>/%C[-<8 hex digits>]`, the suffix a digest of the route's own
+ControlPath=<sdir>/hmz-ssh-<uid>/%C[-<8 hex digits>]`, the suffix a digest of the route's own
 options, unless sharing is off (Section 5.8).
 
 **7.5.2** For probing the machine of a `stdio:ssh` route and installing hmz there (Section 7.7),
@@ -559,8 +558,9 @@ NOT reach it, and neither secret MUST be on its command line.
 **7.7.1** Before a `stdio:ssh` route is opened, the server MUST probe its machine: a `/bin/sh`
 script run over the `ssh` of Section 7.5.2, with `$HOME/.local/bin` and `$HOME/.cargo/bin` in front
 of `PATH`, that prints the version `hmz --version` says, whether `hmz daemon connect --help`
-succeeds, and whether the process `daemon.json` names in `humanize-<uid>` under `$TMPDIR`, `$TEMP`,
-`$TMP`, the Darwin user temporary directory, `/tmp` or `/var/tmp` runs; a probe that has not ended
+succeeds, and whether the process `daemon.json` names runs, `daemon.json` looked for in `hmz` under
+`$XDG_RUNTIME_DIR` where that is an absolute path, then in `hmz-<uid>` and in `humanize-<uid>` under
+each of `$TMPDIR`, `$TEMP`, `$TMP`, the Darwin user temporary directory, `/tmp` and `/var/tmp`; a probe that has not ended
 within 60 seconds MUST be read as failed.
 
 **7.7.2** What the server runs there MUST follow from the probe by the following table, `<wanted>`

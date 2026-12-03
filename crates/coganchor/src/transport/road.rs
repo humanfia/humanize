@@ -20,20 +20,20 @@ use sha2::{Digest, Sha256};
 use crate::transport::Target;
 use crate::transport::target::{APPLE, Endpoint, SLURM, ssh_flags};
 
-/// Where coganchor is cached on a target reached over ssh or srun: `humanize` in that user's
+/// Where coganchor is cached on a target reached over ssh or srun: `hmz` in that user's
 /// XDG cache directory, `$XDG_CACHE_HOME` and `$HOME` expanded by the far side's shell, rather
 /// than `~`. `transport.REMOTE_CACHE`.
-pub const REMOTE_CACHE: &str = "${XDG_CACHE_HOME:-$HOME/.cache}/humanize";
+pub const REMOTE_CACHE: &str = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz";
 
 /// Where a harness put on such a machine keeps its mirrors, beside the cache rather than in
 /// it (see `transport.REMOTE_MIRRORS` for why). `transport.REMOTE_MIRRORS`.
-pub const REMOTE_MIRRORS: &str = "${XDG_CACHE_HOME:-$HOME/.cache}/humanize-mirrors";
+pub const REMOTE_MIRRORS: &str = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors";
 
 /// And in a container. `transport.CONTAINER_CACHE`.
-pub const CONTAINER_CACHE: &str = "/tmp/humanize";
+pub const CONTAINER_CACHE: &str = "/tmp/hmz";
 
 /// `transport.CONTAINER_MIRRORS`.
-pub const CONTAINER_MIRRORS: &str = "/tmp/humanize-mirrors";
+pub const CONTAINER_MIRRORS: &str = "/tmp/hmz-mirrors";
 
 /// What every `ssh` carries: `-T`, the far side being a pipe, and a keepalive.
 /// `transport._SSH_OPTIONS`.
@@ -347,7 +347,7 @@ static SHIMS: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 /// The directory holding an `ssh` that tells the real one these options first, for docker's
 /// own ssh transport to find on `PATH`. Port of `transport._ssh_shim`: one per set of
-/// options, at `$TMPDIR/humanize-<uid>/docker-ssh/<sha16>/ssh`, written once and whole,
+/// options, at `<mdir>/docker-ssh/<sha16>/ssh`, written once and whole,
 /// touched each time it is used and written again if it has gone.
 pub fn ssh_shim(options: &[(String, String)]) -> io::Result<PathBuf> {
     let flags = ssh_flags(options)
@@ -424,14 +424,14 @@ pub fn ssh_reuse(options: &[(String, String)]) -> Vec<String> {
 
 /// The reuse options for a `HUMANIZE_SSH_REUSE` and `XDG_RUNTIME_DIR`: none where the first
 /// says `off`, `0`, `no` or `false` (trimmed, in any case) or is set and empty, and none where
-/// the control directory, `humanize-ssh-<uid>`, is not a directory of this user's alone.
+/// the control directory, `hmz-ssh-<uid>`, is not a directory of this user's alone.
 pub fn reuse_flags(said: Option<&str>, runtime: &str) -> Vec<String> {
     let said = said.unwrap_or("on").trim().to_lowercase();
     if ["off", "0", "no", "false", ""].contains(&said.as_str()) {
         return Vec::new();
     }
     let uid = nix::unistd::getuid().as_raw();
-    let name = format!("humanize-ssh-{uid}");
+    let name = format!("hmz-ssh-{uid}");
     let under = sockets(format!("/{name}/").len() + CONTROL, runtime);
     let control = under.join(&name);
     let _ = fs::DirBuilder::new().mode(0o700).create(&control);
@@ -527,12 +527,15 @@ pub fn temporary() -> PathBuf {
     PathBuf::from("/tmp")
 }
 
-/// This machine's own directory for this user, `<tmp>/humanize-<uid>`, made `0700` and
-/// refused where it is not a directory of this user's that nobody else can write. Port of
-/// `hmz.machine`.
+/// This machine's own directory for this user: `hmz` in `XDG_RUNTIME_DIR` where that names an
+/// absolute directory of this user's, else `<tmp>/hmz-<uid>`; made `0700` and refused where it
+/// is not a directory of this user's that nobody else can write. Port of `hmz.machine`.
 pub fn machine() -> io::Result<PathBuf> {
     let uid = nix::unistd::getuid().as_raw();
-    let mine = temporary().join(format!("humanize-{uid}"));
+    let mine = match running(uid) {
+        Some(run) => run.join("hmz"),
+        None => temporary().join(format!("hmz-{uid}")),
+    };
     match fs::DirBuilder::new().mode(0o700).create(&mine) {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
         _ => {}
@@ -548,6 +551,13 @@ pub fn machine() -> io::Result<PathBuf> {
         ));
     }
     Ok(mine)
+}
+
+/// `XDG_RUNTIME_DIR`, where it names an absolute directory of this user's.
+fn running(uid: u32) -> Option<PathBuf> {
+    let said = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    let found = fs::metadata(&said).ok()?;
+    (said.is_absolute() && found.is_dir() && found.uid() == uid).then_some(said)
 }
 
 /// `shlex.quote` on bytes: the word itself where it is only `[A-Za-z0-9_@%+=:,./-]`, `''` for
@@ -655,11 +665,11 @@ mod tests {
     #[test]
     fn caches_are_named_for_the_user() {
         let road = Road::to(&Target::parse("docker://box?user=7:8").unwrap());
-        assert_eq!(road.cache(), "/tmp/humanize-7");
-        assert_eq!(road.mirrors(), "/tmp/humanize-mirrors-7");
+        assert_eq!(road.cache(), "/tmp/hmz-7");
+        assert_eq!(road.mirrors(), "/tmp/hmz-mirrors-7");
         assert!(road.owned());
         let road = Road::to(&Target::parse("ssh://h").unwrap());
-        assert_eq!(road.cache(), "${XDG_CACHE_HOME:-$HOME/.cache}/humanize");
+        assert_eq!(road.cache(), "${XDG_CACHE_HOME:-$HOME/.cache}/hmz");
         assert!(!road.owned());
     }
 
@@ -674,7 +684,7 @@ mod tests {
         let uid = nix::unistd::getuid().as_raw();
         assert_eq!(
             flags.last().unwrap(),
-            &format!("ControlPath={}/humanize-ssh-{uid}/%C", dir.path().display())
+            &format!("ControlPath={}/hmz-ssh-{uid}/%C", dir.path().display())
         );
         // A digest of the options joins the name, as Python's `repr` of them spells them.
         let told = with_options(&flags, &[("F".into(), "/c".into())]);

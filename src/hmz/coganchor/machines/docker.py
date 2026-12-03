@@ -604,7 +604,7 @@ class Docker(MachineBase):
         # mirrored. Nothing of the work lives in the mirror, so it goes with the container,
         # which is named after it so that the two read as one thing wherever they turn up.
         self._mirror = tempfile.TemporaryDirectory(
-            prefix="humanize-", ignore_cleanup_errors=True
+            prefix="hmz.", ignore_cleanup_errors=True
         )
         name = config.name or Path(self._mirror.name).name
         # Read back rather than written out, so a container on the default names no daemon

@@ -991,7 +991,7 @@
           "routes": {
             "prefixItems": [
               {
-                "pattern": "^(unix:|stdio:(local$|ssh://|wsl)|easytier:)"
+                "pattern": "^(unix:|stdio:(local$|ssh://|wsl))"
               }
             ]
           }

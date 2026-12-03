@@ -36,6 +36,7 @@ lists. It is normative. It is cited by the tag [DAEMON-FILES].
   - [4.14. Device identity and paired devices](#414-device-identity-and-paired-devices)
   - [4.15. The web port](#415-the-web-port)
   - [4.16. Ai-chan](#416-ai-chan)
+  - [4.17. Folderless workspaces](#417-folderless-workspaces)
 - [5. The Workspace](#5-the-workspace)
   - [5.1. Scope](#51-scope)
   - [5.2. Terminology](#52-terminology)
@@ -63,7 +64,7 @@ lists. It is normative. It is cited by the tag [DAEMON-FILES].
   - [7.4. Caches in the machine directory](#74-caches-in-the-machine-directory)
   - [7.5. The `coganchor` builds](#75-the-coganchor-builds)
   - [7.6. The daemon's files](#76-the-daemons-files)
-  - [7.7. Scratch directories in the machine directory](#77-scratch-directories-in-the-machine-directory)
+  - [7.7. Scratch directories and locks](#77-scratch-directories-and-locks)
   - [7.8. Other process-private temporary directories](#78-other-process-private-temporary-directories)
   - [7.9. The state directory](#79-the-state-directory)
   - [7.10. Files hmz reads and never writes](#710-files-hmz-reads-and-never-writes)
@@ -126,9 +127,9 @@ of the shared glossary is that of [CONCEPTS].
 **2.1** The **home** of hmz on this machine is the four directories `<config>`, `<data>`, `<state>`
 and `<cache>` that Section 4.2 locates.
 
-**2.2** **Former home**: `$HOME/.hmz`, in which every earlier release of hmz kept everything Section
-4 places in the four directories of the home, and `$HOME/.humanize`, what it was called before that;
-each, where it is a symbolic link, the directory the link leads to.
+**2.2** **Former home**: the directory in which every release of hmz up to 0.3.0 kept everything
+Section 4 places in the four directories of the home: the directory `HUMANIZE_HOME` names where it is
+set and not empty, a relative value taken from the directory hmz is run in, and `$HOME/.hmz`.
 
 **2.3** **Workspace key** (`<ws>`), **atomic replacement** and **UTC timestamp** carry the meanings
 of Section 2.3, Section 2.4 and Section 14.7 of [CONCEPTS].
@@ -207,8 +208,8 @@ Out of scope:
 ### 4.2. Location
 
 **4.2.1** `<config>`, `<data>`, `<state>` and `<cache>` MUST be the absolute paths of the config
-directory, the data directory, the state directory and the cache directory of the home: `humanize`
-in the directory that `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME`
+directory, the data directory, the state directory and the cache directory of the home: `hmz` in
+the directory that `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME`
 respectively name where it is an absolute path, and in `$HOME/.config`, `$HOME/.local/share`,
 `$HOME/.local/state` and `$HOME/.cache` respectively otherwise. Section 9 also names directories of
 other machines `<state>` and `<cache>` (Section 9.2).
@@ -224,7 +225,7 @@ writes a file under it; the first writer of a file under one MUST create every m
 its path.
 
 **4.3.2** `hmz` MUST NOT create in `<config>`, `<data>`, `<state>` or `<cache>` any entry other than
-those specified in Section 4.4 to Section 4.16 and Section 7.9.
+those specified in Section 4.4 to Section 4.17 and Section 7.9.
 
 **4.3.3** `hmz` MUST NOT remove `<config>`, `<data>`, `<state>` or `<cache>`.
 
@@ -232,25 +233,25 @@ those specified in Section 4.4 to Section 4.16 and Section 7.9.
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `$HOME/.hmz/.moved`, `$HOME/.humanize/.moved` | the first `hmz` process to locate the home | umask mode | empty, then one line | every entry is moved or left | with the former home, where nothing else is left in it |
+| `.moved` in a former home | the first `hmz` process to locate the home | umask mode | empty, then one line | every entry is moved or left | with the former home, where nothing else is left in it |
 | `.<name>.<pid>.moving` beside a home directory | the process moving `<name>` | as the entry moved | the entry moved | during one move | renamed into place |
 
 **4.4.1** A former home whose file `.moved` holds no line MUST be read as holding entries to move
 into the home: the entries of the following table, each whole, to the same name in the directory
-the table gives it, those of `$HOME/.hmz` before those of `$HOME/.humanize`, and no other entry.
+the table gives it, those of the directory `HUMANIZE_HOME` names before those of `$HOME/.hmz`, and
+no other entry.
 The first process of hmz that locates the home and finds a former home in that state MUST leave
 each such entry in the home, or where Section 4.4.2 leaves it, holding `.moved` locked against
 every other process while it does so, and printing no message:
 
 | Entry | Directory |
 | --- | --- |
-| `settings.yaml`, `.settings.yaml.lock`, `settings.yaml.migrated`, `settings.toml`, `.settings.toml.lock` | `<config>` |
-| `providers/`, `epics/`, `chats/`, `flowverses/`, `flows/`, `identity/`, `ai/`, `publish/`, `trash/` | `<data>` |
+| `settings.yaml`, `.settings.yaml.lock` | `<config>` |
+| `providers/`, `epics/`, `chats/`, `flowverses/`, `flows/`, `identity/`, `ai/` | `<data>` |
 | `history.jsonl`, `web-port`, `envs/` | `<state>` |
 | `easytier/` | `<cache>` |
 
-> Informative: `publish/` and `trash/` are what a release of the 2026.11 line kept; `local/` and
-> `server.json` (Section 4.7.6, Section 4.12) are left where they are.
+> Informative: `local/` and `server.json` (Section 4.7.6, Section 4.12) are left where they are.
 
 **4.4.2** `hmz` MUST NOT move an entry whose name already exists in its directory, and MUST NOT
 merge two entries of one name: the entry already there is the one in use, and the one in the former
@@ -269,9 +270,8 @@ hmz is not running.
 worktree repair` run in it once it is in place, its failure ignored.
 
 **4.4.4** Where a former home holds nothing but `.moved` once its entries are moved, `hmz` MUST
-remove it, and where `$HOME/.hmz` or `$HOME/.humanize` is a symbolic link, the link as well. `hmz`
-MUST NOT touch `$HOME/.hmz.moved-<stamp>/` or `$HOME/.hmz.moving`, which a release's
-`hmz home move` left.
+remove it. A former home that is a symbolic link MUST be left as it is: `hmz` MUST NOT create
+`.moved` in it, move anything out of it or remove it.
 
 **4.4.5** Once its `.moved` holds a line, `hmz` MUST NOT move anything out of a former home,
 whatever the home is; `$HOME/.hmz` is then the workspace directory (Section 5) of the workspace
@@ -553,6 +553,27 @@ conversation, and after which the chat of each is a chat as any other.
 forgotten, in the order forgotten, with mode `0600`, written by atomic replacement by the daemon
 alone; a reader MUST take each as naming an Ai-chan conversation (Section 20.6.3 of [DAEMON-AGENTS]).
 
+### 4.17. Folderless workspaces
+
+| Path | Created by | Mode | Format | Written when | Removed when |
+| --- | --- | --- | --- | --- | --- |
+| `<state>/nofolder/` | the first epic or chat started in no directory | `0700` | directory | once | never by hmz |
+| `<state>/nofolder/<random>/` | an epic or chat started in no directory | `0700` | a workspace | the epic or chat starts | Section 4.17.2 |
+
+**4.17.1** `<state>/nofolder/<random>/` MUST be the directory of one folderless workspace (Section
+2.3.4 of [CONCEPTS]), made with mode `0700`, with `<state>/nofolder/` of mode `0700`, when an epic or
+a chat is started in no directory.
+
+**4.17.2** `hmz` MUST keep the directory of a folderless workspace while an epic or a chat of that
+workspace is recorded or a process of the daemon runs in it, and MUST remove it when the last such
+process exits with no epic and no chat of it recorded, and when its last chat is deleted with no
+epic of it recorded and no such process running in it.
+
+**4.17.3** A workspace MUST also be read as folderless, and Section 4.17.2 MUST hold of it, where it
+is a directory `<tmp>/humanize-<uid>/nofolder/<one>`, which release 0.3 made, or
+`<tmp>/hmz-<8 characters>`, each a lowercase letter, a digit or `_`, which release 0.2 made,
+`<uid>` being the numeric user identifier of the process.
+
 ## 5. The Workspace
 
 ### 5.1. Scope
@@ -588,30 +609,22 @@ there is one.
 
 **5.3.1** `hmz` MUST NOT create the workspace directory before it first writes a file under it.
 
-**5.3.2** Where `<workspace>/.hmz/` does not exist and `<workspace>/.humanize/` is a directory,
-`hmz` MUST rename `<workspace>/.humanize/` to `<workspace>/.hmz/` the first time a process looks for
-the workspace directory, unless `<workspace>/.humanize/` is `~/.humanize/`, a former home (Section
-4.4).
-
-**5.3.3** Where both `<workspace>/.hmz/` and `<workspace>/.humanize/` exist, `hmz` MUST use
-`<workspace>/.hmz/`, and MUST NOT read, modify, merge or remove `<workspace>/.humanize/`.
-
-**5.3.4** `<workspace>/.hmz/flows/` holds the flows of the flowverse `local`, each as
+**5.3.2** `<workspace>/.hmz/flows/` holds the flows of the flowverse `local`, each as
 `<flow>/__init__.py` with the files beside it, or as `<flow>.py`.
 
-**5.3.5** `hmz` MUST write into `<workspace>/.hmz/flows/` only where the user asks hmz to copy a
+**5.3.3** `hmz` MUST write into `<workspace>/.hmz/flows/` only where the user asks hmz to copy a
 flow into the workspace, by writing the copy into `<workspace>/.hmz/flows/.<flow>.<random>/` and
 renaming it to `<workspace>/.hmz/flows/<flow>/`.
 
-**5.3.6** `hmz` MUST NOT remove the workspace directory or any entry in it.
+**5.3.4** `hmz` MUST NOT remove the workspace directory or any entry in it.
 
-**5.3.7** `hmz` MUST NOT create in the workspace directory any entry other than those of Section
-5.3.4 and Section 5.3.5.
+**5.3.5** `hmz` MUST NOT create in the workspace directory any entry other than those of Section
+5.3.2 and Section 5.3.3.
 
-**5.3.8** `hmz` MUST NOT add the workspace directory to `.gitignore`, to `.git/info/exclude`, or to
+**5.3.6** `hmz` MUST NOT add the workspace directory to `.gitignore`, to `.git/info/exclude`, or to
 any other file of the workspace or the repository.
 
-**5.3.9** The user MAY delete the workspace directory at any time; the flows of the flowverse
+**5.3.7** The user MAY delete the workspace directory at any time; the flows of the flowverse
 `local` it held then no longer exist.
 
 ### 5.4. What hmz never places in a workspace
@@ -657,7 +670,7 @@ whose author and committer are `humanize <humanize@localhost>`.
 **5.6.2** The default `<name>` of a snapshot MUST be the moment of the snapshot in UTC formatted
 `YYYYMMDDTHHMMSS.ffffffZ`, followed by `-` and four random lowercase hexadecimal digits.
 
-**5.6.3** A snapshot MUST NOT include `.hmz/` or `.humanize/` at the top of the working tree.
+**5.6.3** A snapshot MUST NOT include `.hmz/` at the top of the working tree.
 
 **5.6.4** While it takes a snapshot, `hmz` MUST use a temporary index file
 `<index>.hmz-snapshot.<pid>` beside the index of the repository, and MUST remove it and its lock
@@ -670,8 +683,8 @@ in that worktree, the branch or a detached `HEAD`, to the commit recorded by the
 reflog message `hmz: rewind to <ref>`, and MUST discard any merge, cherry-pick or revert in
 progress.
 
-**5.6.7** Where a flow rewinds an env, `hmz` MUST NOT modify or remove `.hmz/` or `.humanize/` at
-the top of the working tree.
+**5.6.7** Where a flow rewinds an env, `hmz` MUST NOT modify or remove `.hmz/` at the top of the
+working tree.
 
 **5.6.8** Where a flow adds a `git` worktree of a repository, `git` records the worktree in the
 administrative directory of that repository; `hmz` MUST NOT remove that record.
@@ -1269,7 +1282,7 @@ where that destination exists.
 ### 7.1. Scope
 
 Section 7 specifies every file and directory hmz creates on this machine outside the home and
-outside any workspace: the machine directory in the temporary directory, the state directory, the
+outside any workspace: the machine directory, the state directory, the
 cache directory, the files of the daemon, the directories of ssh connection sharing, and the
 temporary directories hmz creates for one process. For each it states the path, the creator, the
 format, the mode, the lifetime and when the user can delete it.
@@ -1290,17 +1303,18 @@ Out of scope:
 variables `TMPDIR`, `TEMP` and `TMP` of the process of hmz that exists and is writable, and
 otherwise the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is.
 
-**7.2.2** **Machine directory** (`<mdir>`): the directory `<tmp>/humanize-<uid>`, where `<uid>` is
-the numeric user identifier of the process.
+**7.2.2** **Machine directory** (`<mdir>`): the directory `hmz` in the directory
+`XDG_RUNTIME_DIR` names where that is an absolute path of a directory owned by the user, and the
+directory `<tmp>/hmz-<uid>` otherwise, where `<uid>` is the numeric user identifier of the process.
 
-**7.2.3** **Cache directory**: the directory `humanize/` in the directory `XDG_CACHE_HOME` names
-where it is set to an absolute path, and `~/.cache/humanize/` otherwise.
+**7.2.3** **Cache directory**: the directory `hmz/` in the directory `XDG_CACHE_HOME` names where it
+is set to an absolute path, and `~/.cache/hmz/` otherwise.
 
-**7.2.4** **Process-private temporary directory**: a directory that hmz creates in `<tmp>` with a
-name of the stated prefix followed by `<random>`, with mode `0700`.
+**7.2.4** **Process-private temporary directory**: a directory that hmz creates in `<tmp>`, named
+`hmz.<random>`, with mode `0700`.
 
-**7.2.5** **State directory**: the directory `humanize/` in the directory `XDG_STATE_HOME` names
-where it is set to an absolute path, and `~/.local/state/humanize/` otherwise.
+**7.2.5** **State directory**: the directory `hmz/` in the directory `XDG_STATE_HOME` names where it
+is set to an absolute path, and `~/.local/state/hmz/` otherwise.
 
 ### 7.3. The machine directory
 
@@ -1317,16 +1331,15 @@ or is writable by its group or by others.
 **7.3.3** `hmz` MUST report the refusal of Section 7.3.2 as `<mdir> is not a directory only this
 user can write; remove it`.
 
-**7.3.4** `hmz` MUST NOT locate `<mdir>` by `XDG_RUNTIME_DIR`.
+**7.3.4** `hmz` MUST NOT remove `<mdir>`.
 
-**7.3.5** `hmz` MUST NOT remove `<mdir>`.
-
-**7.3.6** `hmz` MUST create again, when it next needs it, every entry of `<mdir>` that is missing;
+**7.3.5** `hmz` MUST create again, when it next needs it, every entry of `<mdir>` that is missing;
 the user MAY delete any entry of `<mdir>` while hmz is not running.
 
-> Informative: an operating system that cleans its temporary directory can empty `<mdir>`.
+> Informative: an operating system that cleans its temporary directory, or that removes
+> `XDG_RUNTIME_DIR` when the user's last login session ends, can empty or remove `<mdir>`.
 
-**7.3.7** `<mdir>` MUST contain no entries other than those specified in Section 7.4 to Section 7.8
+**7.3.6** `<mdir>` MUST contain no entries other than those specified in Section 7.4 to Section 7.8
 and in Section 8.
 
 ### 7.4. Caches in the machine directory
@@ -1439,9 +1452,6 @@ another to run on this machine.
 **7.5.2** `hmz` MUST NOT build, and MUST NOT keep in `<mdir>` or the cache directory, a bundle or a
 copy of `coganchor`.
 
-**7.5.3** The user MAY delete every `<mdir>/humanize-*.pyz` and `<mdir>/*.digest` that an earlier
-release of hmz left.
-
 ### 7.6. The daemon's files
 
 | Path | Created by | Mode | Format | Written when | Removed when |
@@ -1478,8 +1488,9 @@ at least once every 3600 seconds while it runs.
 **7.6.7** The user MUST NOT delete `<mdir>/daemon.sock`, `<mdir>/daemon.json` or
 `<mdir>/daemon.lock` while the daemon runs, and MAY delete `<mdir>/daemon.log` at any time.
 
-**7.6.8** Two processes of hmz whose temporary directories differ MUST use different files of
-Section 7.6, and so reach different daemons.
+**7.6.8** Two processes of hmz whose machine directories differ, by their `XDG_RUNTIME_DIR` or by
+their temporary directories (Section 7.2.2), MUST use different files of Section 7.6, and so reach
+different daemons.
 
 **7.6.9** `<mdir>/ai-<hex>.sock`, `<hex>` hexadecimal digits, MUST be a Unix-domain socket the
 daemon makes for one Ai-chan conversation (Section 20 of [DAEMON-AGENTS]), with mode `0600`; the daemon MUST
@@ -1493,30 +1504,29 @@ write. A daemon MUST read a record whose `state` is `ended` as how that host wen
 remove that record; it MUST NOT remove a record whose lock is held. The user MUST NOT delete
 `<mdir>/hosts/` while a host runs.
 
-### 7.7. Scratch directories in the machine directory
+### 7.7. Scratch directories and locks
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `<mdir>/tmp<random>/` | an import, an export or a trace computation of the daemon | `0700` | scratch | during the request | the request ends |
-| `<mdir>/aside-<random>/` | a side question recalling an earlier epic | umask mode | sessions | while the side question is open | it closes |
+| `<tmp>/hmz.<random>/` | an import, an export or a trace computation of the daemon | `0700` | scratch | during the request | the request ends |
+| `<tmp>/hmz.<random>/` | a side question recalling an earlier epic | `0700` | sessions | while the side question is open | it closes |
 | `<mdir>/.<runtime-kind>.<runtime>.lock` | a process using the runtime | umask mode | empty; a lock | never written | never by hmz |
-| `<mdir>/nofolder/<random>/` | an epic or chat started in no directory | `0700` | a workspace | the epic or chat starts | Section 7.7.8 |
 
 **7.7.1** `<mdir>/web-<port>.html` is an entry of the machine directory that `hmz web` owns; the
 daemon MUST NOT write or remove it.
 
 **7.7.2** The daemon MUST hold a `.hmzepic` archive a client uploads to it (the method
-`runs.import` of [METHODS]) in a directory `<mdir>/tmp<random>/` of mode `0700` while it imports
+`runs.import` of [METHODS]) in a process-private temporary directory while it imports
 it, and MUST remove that directory when the request ends.
 
 **7.7.3** The daemon MUST hold an archive a client downloads from it (the methods `runs.bundle` and
-`files.read` of [METHODS]) in a directory `<mdir>/tmp<random>/` of mode `0700`, and MUST remove
+`files.read` of [METHODS]) in a process-private temporary directory, and MUST remove
 that directory when the download ends or fails.
 
-**7.7.4** `hmz` MUST hold a trace it computes for a transcript in a directory `<mdir>/tmp<random>/`
-and MUST remove it when the computation ends.
+**7.7.4** `hmz` MUST hold a trace it computes for a transcript in a process-private temporary
+directory and MUST remove it when the computation ends.
 
-**7.7.5** `<mdir>/aside-<random>/` MUST hold the sessions of one side question that recalls a
+**7.7.5** A process-private temporary directory MUST hold the sessions of one side question that recalls a
 session of an earlier epic; `hmz` MUST remove it when the side question closes, when the interface
 that asked it disconnects, or when the process that holds it exits.
 
@@ -1527,37 +1537,27 @@ guards that runtime; `hmz` MUST NOT remove it.
 **7.7.7** `hmz` MUST NOT let more than one of its processes size, create or submit containers,
 services or jobs on one runtime at a time.
 
-**7.7.8** `<mdir>/nofolder/<random>/` MUST be the directory of one folderless workspace (Section
-2.3.4 of [CONCEPTS]), made with mode `0700`, with `<mdir>/nofolder/`, when an epic or a chat is
-started in no directory. `hmz` MUST keep it while an epic or a chat of that workspace is recorded
-or a process of the daemon runs in it, and MUST remove it when the last such
-process exits with no epic and no chat of it recorded, and when its last chat is deleted with no
-epic of it recorded and no such process running in it; `hmz` MUST do the same for a folderless
-workspace an earlier hmz made in the system's temporary directory.
-
 ### 7.8. Other process-private temporary directories
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `<tmp>/hmz-sessions-<random>/` | the process that runs an epic with no resume journal | `0700` | sessions | a flow first stores a session | the epic ends |
-| `<tmp>/humanize-<random>/` | a process opening a container, service or job | `0700` | `container`, `shadow/` | the unit is made | the unit is removed |
-| `<sdir>/humanize-ssh-<uid>/` | the first `ssh` sharing a connection | `0700` | control sockets | each connection | never by hmz |
+| `<tmp>/hmz.<random>/` | the process that runs an epic with no resume journal | `0700` | sessions | a flow first stores a session | the epic ends |
+| `<tmp>/hmz.<random>/` | a process opening a container, service or job | `0700` | `container`, `shadow/` | the unit is made | the unit is removed |
+| `<sdir>/hmz-ssh-<uid>/` | the first `ssh` sharing a connection | `0700` | control sockets | each connection | never by hmz |
 
-**7.8.1** `hmz` MUST create a process-private temporary directory with the prefix `hmz-sessions-`
-for an epic that has no resume journal when a flow of it first stores a session in its state, and
+**7.8.1** `hmz` MUST create a process-private temporary directory for an epic that has no resume journal when a flow of it first stores a session in its state, and
 MUST remove it when the epic ends.
 
 **7.8.2** `hmz` MUST create, for each container of a docker or Apple container env and for each
-swarm service or Slurm job of an env, a process-private temporary directory with the prefix
-`humanize-`, holding the file `container` (the container identifier, docker and Apple container
+swarm service or Slurm job of an env, a process-private temporary directory holding the file `container` (the container identifier, docker and Apple container
 only) and the directory `shadow`, and MUST remove it when the container, service or job is removed.
 
-**7.8.3** The directory of ssh connection sharing MUST be `<sdir>/humanize-ssh-<uid>/`, with mode
+**7.8.3** The directory of ssh connection sharing MUST be `<sdir>/hmz-ssh-<uid>/`, with mode
 `0700`, holding the control sockets `ssh` creates, named `%C` or `%C-<8 hexadecimal digits>`, which
 `ssh` removes 120 seconds after their last use.
 
 **7.8.4** `<sdir>` MUST be `${XDG_RUNTIME_DIR:-<tmp>}` where the path
-`<sdir>/humanize-ssh-<uid>/%C-<8 hexadecimal digits>.<16 hexadecimal digits>`, the longest name
+`<sdir>/hmz-ssh-<uid>/%C-<8 hexadecimal digits>.<16 hexadecimal digits>`, the longest name
 `ssh` binds a control socket under, is at most 103 bytes long, and `/tmp` otherwise where `/tmp` is
 writable.
 
@@ -1594,14 +1594,14 @@ objects with the keys of the following two tables:
 
 **7.9.11** Where a directory of the state directory listed below does not exist, `hmz` MUST move to
 it the directory of the cache directory of an earlier release that it replaces, the first time a
-process locates it: `litellm/` from `~/.cache/humanize/litellm/`, and `displaced/` from
-`~/.cache/humanize/displaced/`.
+process locates it: `litellm/` from `~/.cache/humanize/litellm/`.
 
 **7.9.12** `hmz` MUST NOT move a directory of Section 7.9.11 into one that exists, nor merge the
 two, and MUST leave it where it is where it cannot be moved.
 
 **7.9.13** The state directory MAY also hold `shadows/`, the mirror records that `coganchor` keeps
-([COGANCHOR]), which the daemon MUST NOT write or remove.
+([COGANCHOR]) and moves there once from `~/.cache/humanize/shadows`, which the daemon MUST NOT write
+or remove.
 
 ### 7.10. Files hmz reads and never writes
 
@@ -1668,7 +1668,7 @@ sub-directory is stated, and the default applies under `$HOME` otherwise:
 | `cursor-agent` | `CURSOR_CONFIG_DIR` | | `~/.cursor` |
 | `mcode` | `MINIMAX_DATA_DIR` | | `~/.minimax` |
 | `agy` | none | | `~/.gemini/antigravity-cli` |
-| `litellm` | `XDG_STATE_HOME` | `humanize/litellm` | `~/.local/state/humanize/litellm` (Section 7.9.9) |
+| `litellm` | `XDG_STATE_HOME` | `hmz/litellm` | `~/.local/state/hmz/litellm` (Section 7.9.9) |
 
 **8.3.2** `hmz` MUST NOT create, modify, replace or remove any user configuration file, on any
 machine.
@@ -1805,8 +1805,8 @@ the harnesses `grok`, `pi`, `omp`, `mcode`, `agy`, `cursor-agent` and `kimi` to 
 managed item, `hmz` MUST create a virtual config home on the harness machine before the process
 starts, as Section 5.2 of [DAEMON-AGENTS] states.
 
-**8.6.2** A virtual config home MUST be a directory under the temporary directory of the harness
-machine, of mode `0700`, owned by the user the harness process runs as.
+**8.6.2** A virtual config home MUST be a directory `hmz.<random>` under the temporary directory of
+the harness machine, of mode `0700`, owned by the user the harness process runs as.
 
 **8.6.3** A virtual config home MUST hold a copy of each configuration file of the real harness home
 that the harness rewrites while running, merged with the managed items of the process, a
@@ -1840,47 +1840,48 @@ of Section 8.7.
 
 ### 8.7. Process-private temporary directories of a harness process
 
-| Prefix | Holds | Mode | Removed when |
+| Path | Holds | Mode | Removed when |
 | --- | --- | --- | --- |
-| `humanize-hook-` | `hook.sock` | `0700` | the agent or session ends |
-| `humanize-tools-` | `tools.sock` | `0700` | the agent or session ends |
-| `humanize-preload-` | `said.sock` | `0700` | the agent or session ends |
-| `humanize-clis-` | `cli.sock`, `bin/` | `0700` | the agent or session ends |
-| `hmz-dsh-` | `humanize.patch.yml` | `0700` | the agent or session ends |
-| `hmz-gateway-` | `config.yaml` (`0600`) | `0700` | the agent or session ends |
-| `hmz-fence-` | the fenced process's temporary files, `cache/<variable>/` | `0700` | the agent or session ends |
-| `hmz-homes-` | one file per turn | `0700` | the agent or session ends; each file when its turn ends |
+| `<tmp>/hmz.<random>/` | `hook.sock` | `0700` | the agent or session ends |
+| `<tmp>/hmz.<random>/` | `tools.sock` | `0700` | the agent or session ends |
+| `<tmp>/hmz.<random>/` | `said.sock` | `0700` | the agent or session ends |
+| `<tmp>/hmz.<random>/` | `cli.sock`, `bin/` | `0700` | the agent or session ends |
+| `<tmp>/hmz.<random>/` | `humanize.patch.yml` | `0700` | the agent or session ends |
+| `<tmp>/hmz.<random>/` | `config.yaml` (`0600`) | `0700` | the agent or session ends |
+| `<tmp>/hmz.<random>/` | the fenced process's temporary files, `cache/<variable>/` | `0700` | the agent or session ends |
+| `<tmp>/hmz.<random>/` | one file per turn | `0700` | the agent or session ends; each file when its turn ends |
 
-**8.7.1** `hmz` MUST create the directories of Section 8.7 on the harness machine with mode `0700`,
-and MUST remove each when the agent or session it serves ends. A directory of Section 8.7.2 to
-Section 8.7.5 MUST be created in `/tmp` rather than `<tmp>` where the path of its socket would
-otherwise be longer than 103 bytes and `/tmp` is writable.
+**8.7.1** `hmz` MUST create the directories of Section 8.7 on the harness machine, each a
+process-private temporary directory `hmz.<random>` of mode `0700`, and MUST remove each when the
+agent or session it serves ends. A directory of Section 8.7.2 to Section 8.7.5 MUST be created in
+`/tmp` rather than `<tmp>` where the path of its socket would otherwise be longer than 103 bytes and
+`/tmp` is writable.
 
-**8.7.2** A directory with the prefix `humanize-hook-` MUST hold the Unix-domain socket `hook.sock`,
-which this protocol does not specify further.
+**8.7.2** One directory of Section 8.7 MUST hold the Unix-domain socket `hook.sock`, which this
+protocol does not specify further.
 
-**8.7.3** A directory with the prefix `humanize-tools-` MUST hold the Unix-domain socket
-`tools.sock`, which this protocol does not specify further.
+**8.7.3** One directory of Section 8.7 MUST hold the Unix-domain socket `tools.sock`, which this
+protocol does not specify further.
 
-**8.7.4** A directory with the prefix `humanize-preload-` MUST hold the Unix-domain socket
-`said.sock`, which this protocol does not specify further.
+**8.7.4** One directory of Section 8.7 MUST hold the Unix-domain socket `said.sock`, which this
+protocol does not specify further.
 
-**8.7.5** A directory with the prefix `humanize-clis-` MUST hold the Unix-domain socket `cli.sock`,
-which this protocol does not specify further, and the directory `bin/`, holding one executable shell script of mode `0700` for each command line a
+**8.7.5** One directory of Section 8.7 MUST hold the Unix-domain socket `cli.sock`, which this
+protocol does not specify further, and the directory `bin/`, holding one executable shell script of mode `0700` for each command line a
 flow defines; `hmz` MUST prepend `bin/` to the `PATH` of the harness process.
 
-**8.7.6** A directory with the prefix `hmz-dsh-` MUST hold `humanize.patch.yml`, the configuration
+**8.7.6** One directory of Section 8.7 MUST hold `humanize.patch.yml`, the configuration
 patch of one `dsh` process.
 
-**8.7.7** A directory with the prefix `hmz-gateway-` MUST hold `config.yaml`, of mode `0600`, the
+**8.7.7** One directory of Section 8.7 MUST hold `config.yaml`, of mode `0600`, the
 configuration of one LiteLLM gateway process (Section 5.5 of [DAEMON-PROCESSES]), including the
 credentials of its account.
 
-**8.7.8** A directory with the prefix `hmz-fence-` MUST be the temporary directory of a fenced
+**8.7.8** One directory of Section 8.7 MUST be the temporary directory of a fenced
 process, named to it in `TMPDIR`, `TMP` and `TEMP`, and MAY hold `cache/<variable>/` for each cache
 variable whose default location the fence does not let the process write.
 
-**8.7.9** A directory with the prefix `hmz-homes-` MUST hold, for each turn of a harness that runs
+**8.7.9** One directory of Section 8.7 MUST hold, for each turn of a harness that runs
 under harness location env on another machine under an account, one file named by 32 lowercase
 hexadecimal digits whose lines are `<VARIABLE>=<path>`, naming the directory on that machine in
 which each harness home variable of the turn points; `hmz` MUST remove each such file when its turn
@@ -1913,18 +1914,18 @@ Out of scope:
 Apple container, a swarm service, a Slurm job, a server reached over TCP, or this machine.
 
 **9.2.2** **State directory** (`<state>`): on this machine, `<state>` of Section 4.2.1; on an ssh
-host or a Slurm node, `<xdg-state>/humanize`, where `<xdg-state>` is `XDG_STATE_HOME` as the shell
+host or a Slurm node, `<xdg-state>/hmz`, where `<xdg-state>` is `XDG_STATE_HOME` as the shell
 hmz runs there has it where that is an absolute path, and `$HOME/.local/state` otherwise.
 
 **9.2.3** **Binary cache** (`<cache>`): the directory on a target that holds the `coganchor`
-binary: `${XDG_CACHE_HOME:-$HOME/.cache}/humanize` as the shell hmz runs there expands it on an ssh
-host and on a Slurm node; `/tmp/humanize` in a container; `/tmp/humanize-<user>` in a docker
+binary: `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` as the shell hmz runs there expands it on an ssh host
+and on a Slurm node; `/tmp/hmz` in a container; `/tmp/hmz-<user>` in a docker
 container whose runtime names the user `<user>` to execute as.
 
 **9.2.4** **Mirror root** (`<mirrors>`): the directory on a harness machine other than this machine
-that holds mirrors: `${XDG_CACHE_HOME:-$HOME/.cache}/humanize-mirrors` as the shell hmz runs there
-expands it on an ssh host and on a Slurm node; `/tmp/humanize-mirrors` in a container;
-`/tmp/humanize-mirrors-<user>` in a docker container whose runtime names the user `<user>`.
+that holds mirrors: `${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors` as the shell hmz runs there
+expands it on an ssh host and on a Slurm node; `/tmp/hmz-mirrors` in a container;
+`/tmp/hmz-mirrors-<user>` in a docker container whose runtime names the user `<user>`.
 
 **9.2.5** **Workdir digest**: lowercase hexadecimal digits of a BLAKE2b digest of the absolute path
 of a working directory.
@@ -1934,15 +1935,15 @@ of a working directory.
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
 | `<state>/envs/` on a target | the first env on it | umask mode | Section 9.4 | Section 9.4 | Section 9.4 |
-| `<file>.humanize-<pid>-<n>.tmp` beside a file written | a write on a target | umask mode | the file's new content | each write | renamed over the file |
+| `<file>.hmz-<pid>-<n>.tmp` beside a file written | a write on a target | umask mode | the file's new content | each write | renamed over the file |
 
 **9.3.1** `hmz` MUST create on a target only the entries Section 9 and Section 8 specify, besides
 the files the agents and the flow write as their work.
 
-**9.3.2** On an ssh host or a Slurm node where `<state>/envs` does not exist, the first of these that
-is a directory MUST be read as the `envs/` of a former release: `<old>/envs`, where `<old>` is
-`HUMANIZE_HOME` as the shell hmz runs there has it, a relative value taken under `$HOME`, and
-`$HOME/.hmz` where it is unset or empty; then `$HOME/.humanize/envs`. Once hmz has probed that host,
+**9.3.2** On an ssh host or a Slurm node where `<state>/envs` does not exist, `<old>/envs`, where it
+is a directory, MUST be read as the `envs/` of a release up to 0.3.0, `<old>` being `HUMANIZE_HOME`
+as the shell hmz runs there has it, a relative value taken under `$HOME`, and `$HOME/.hmz` where it
+is unset or empty. Once hmz has probed that host,
 and once the batch step of a Slurm job reached over TCP has started there, that directory MUST
 have been renamed to `<state>/envs` where `df -P` names one filesystem for it and `<state>` and no
 `<state>/envs` exists, never merged into one that exists; the directory it was in MUST then be
@@ -1954,7 +1955,7 @@ job.
 than `envs/`.
 
 **9.3.4** Where hmz writes a file on a target other than this machine, it MUST write it into
-`<file>.humanize-<pid>-<n>.tmp` beside it, where `<pid>` is the writing process and `<n>` a
+`<file>.hmz-<pid>-<n>.tmp` beside it, where `<pid>` is the writing process and `<n>` a
 sequence number, and rename that file over it; a killed writer MAY leave such a file, and the user
 MAY delete it at any time.
 
@@ -2021,8 +2022,7 @@ rewrite a binary whose name it already has.
 **9.5.4** `hmz` MUST update the modification time of the binary each time it runs it.
 
 **9.5.5** `hmz` MUST remove, each time it copies a binary to a `<cache>`, every other entry of that
-`<cache>` whose name begins with `coganchor-` or begins with `humanize-` and contains `.pyz`, and
-whose modification time is more than 14 days ago.
+`<cache>` whose name begins with `coganchor-` and whose modification time is more than 14 days ago.
 
 **9.5.6** The user MAY delete `<cache>` while hmz is not running on that target.
 
@@ -2046,7 +2046,7 @@ that no longer runs.
 | --- | --- | --- | --- |
 | container, swarm service or Slurm job of an env | opening the env | Section 9.7.1 | the env closes; its process is found gone |
 | GPU probe and working-directory owner probe containers | sizing a docker env | `humanize-gpus-<8 hex>`; not specified | on exit, automatically |
-| `/tmp/humanize-slurm-<job id>.out` on the node | a Slurm job of an env reached over TCP | as stated | never by hmz |
+| `/tmp/hmz-slurm-<job id>.out` on the node | a Slurm job of an env reached over TCP | as stated | never by hmz |
 
 **9.7.1** The name of a container, swarm service or Slurm job hmz creates for an env MUST be
 `<name_prefix>-<role>-<8 hexadecimal digits>` where the docker or swarm runtime sets `name_prefix`,
@@ -2075,7 +2075,7 @@ probing the owner of the working directory only with automatic removal on exit, 
 `humanize=<uid>`.
 
 **9.7.7** A Slurm job submitted for an env reached over TCP MUST write its output to
-`/tmp/humanize-slurm-<job id>.out` on its node; `hmz` MUST NOT remove that file.
+`/tmp/hmz-slurm-<job id>.out` on its node; `hmz` MUST NOT remove that file.
 
 **9.7.8** `hmz` MUST NOT write a batch script file for a Slurm job.
 
@@ -2083,12 +2083,12 @@ probing the owner of the working directory only with automatic removal on exit, 
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `mktemp -d` in the target's temporary directory | a turn under an account on another target | `0700`, files `0600` | `<variable>/<path>` credential copies | the turn starts | the turn ends |
+| `hmz.<random>/` in the target's temporary directory | a turn under an account on another target | `0700`, files `0600` | `<variable>/<path>` credential copies | the turn starts | the turn ends |
 
 **9.8.1** For each turn of a harness that runs natively on a target other than this machine under
 an account whose credential files are in its harness home, `hmz` MUST create on that target, with
-umask `077`, a directory by `mktemp -d` in the temporary directory of the target, and MUST give it
-mode `0700`.
+umask `077`, a directory by `mktemp -d "${TMPDIR:-/tmp}/hmz.XXXXXXXX"`, and by
+`mktemp -d -t hmz.XXXXXXXX` where that fails, and MUST give it mode `0700`.
 
 **9.8.2** The directory of Section 9.8.1 MUST hold each credential file of the account at
 `<variable>/<path>`, where `<variable>` is the lowercase name of the harness home variable and

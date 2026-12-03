@@ -44,7 +44,7 @@ pub use registry::{FORMERLY, REGISTRY_DIR, SHADOWS, UNMIRRORED};
 use ledger::Ledger;
 
 /// What a fetch is written to beside its file before it is moved over it (`_FETCH_SUFFIX`).
-pub const FETCH_SUFFIX: &str = ".humanize-fetch";
+pub const FETCH_SUFFIX: &str = ".hmz-fetch";
 
 /// Bound on symlink chasing, matching the kernel's own `ELOOP` limit (`_MAX_LINK_HOPS`).
 const MAX_LINK_HOPS: usize = 40;
@@ -880,7 +880,7 @@ fn normpath(path: &str) -> String {
 /// or was one of another target, unless `force` (protocol/coganchor/coganchor.md 8.6), with the
 /// kind [`io::ErrorKind::AlreadyExists`] (Python's `FileExistsError`). A mirror path that is not a
 /// directory, or cannot be made or recorded, is refused with a message beginning
-/// [`UNMIRRORED`]. Records live in `$HUMANIZE_SHADOWS`, else `$XDG_STATE_HOME/humanize/shadows`,
+/// [`UNMIRRORED`]. Records live in `$HUMANIZE_SHADOWS`, else `$XDG_STATE_HOME/hmz/shadows`,
 /// else [`REGISTRY_DIR`].
 pub fn prepare_shadow_root(root: &Path, force: bool, target: &str) -> io::Result<()> {
     registry::prepare_in(&registry::registry_dir(), root, force, target)

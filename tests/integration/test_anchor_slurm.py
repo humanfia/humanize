@@ -138,10 +138,7 @@ def test_a_job_reached_over_tcp_holds_what_is_derived_from_a_workdir(
 ) -> None:
     machine = _config(workspace, via=TCP).create()
     derived = (
-        cluster.home
-        / ".local/state/humanize/envs/project-0123456789ab"
-        / "scratch"
-        / "s"
+        cluster.home / ".local/state/hmz/envs/project-0123456789ab" / "scratch" / "s"
     )
 
     anchor = machine.start()
@@ -154,7 +151,7 @@ def test_a_job_reached_over_tcp_holds_what_is_derived_from_a_workdir(
             client.start(anchor.token)
             client.mkdir(str(derived), parents=True)
             with pytest.raises(OSError, match="outside every export"):
-                client.mkdir(str(cluster.home / ".local/state/humanize/other"))
+                client.mkdir(str(cluster.home / ".local/state/hmz/other"))
         finally:
             link.close()
         assert derived.is_dir()

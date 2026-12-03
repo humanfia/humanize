@@ -24,8 +24,7 @@ def test_a_tests_home_and_temporary_directory_are_undone_to_the_suites(
 ) -> None:
     homes = (hmz.config, hmz.data, hmz.state, hmz.cache)
     assert [one() for one in homes] == [
-        tmp_path / "xdg" / kind / "humanize"
-        for kind in ("config", "data", "state", "cache")
+        tmp_path / "xdg" / kind / "hmz" for kind in ("config", "data", "state", "cache")
     ]
     mine = hmz.machine()
 

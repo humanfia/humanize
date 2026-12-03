@@ -133,12 +133,10 @@ def test_hosts_of_the_ssh_config_are_offered_and_brought_in_once(
 def test_what_an_earlier_release_wrote_is_read_as_the_route_it_reached(
     held: dict[str, Any],
 ) -> None:
-    secret = "sixteen-bytes-ok"
     held["daemons"] = [
-        {"name": "cfg", "via": "ssh", "alias": "gpu", "host": "", "options": []},
+        {"name": "cfg", "alias": "gpu", "host": "", "options": []},
         {
             "name": "typed",
-            "via": "ssh",
             "host": "box",
             "user": "me",
             "port": 2222,
@@ -146,16 +144,11 @@ def test_what_an_earlier_release_wrote_is_read_as_the_route_it_reached(
             "proxy_jump": "",
             "options": [["Compression", "yes"]],
         },
+        # What no release wrote: an EasyTier daemon of an unreleased layout.
         {
             "name": "far",
             "via": "easytier",
-            "secret": secret,
-            "peers": ["tcp://node.example:11010"],
-        },
-        {
-            "name": "short",
-            "via": "easytier",
-            "secret": "short",
+            "secret": "sixteen-bytes-ok",
             "peers": ["tcp://node.example:11010"],
         },
         {"name": "cfg", "routes": ["stdio:local"], "id": ""},
@@ -172,35 +165,11 @@ def test_what_an_earlier_release_wrote_is_read_as_the_route_it_reached(
                 "stdio:ssh://me@box:2222?identity=~%2F.ssh%2Fid&option=Compression=yes"
             ],
         },
-        {"name": "far", "id": "", "routes": ["easytier:far"]},
     ]
     daemons.remove("cfg")
 
     assert held["daemons"] == daemons.all()
-    assert held["easytier"] == {
-        "far": {"secret": secret, "nodes": ["tcp://node.example:11010"]}
-    }
-
-
-def test_an_easytier_entry_already_written_is_kept_over_an_earlier_releases(
-    held: dict[str, Any],
-) -> None:
-    written = {"secret": "already-sixteen-b", "nodes": ["tcp://kept.example:11010"]}
-    held["easytier"] = {"far": written}
-    held["daemons"] = [
-        {
-            "name": "far",
-            "via": "easytier",
-            "secret": "sixteen-bytes-ok",
-            "peers": ["tcp://node.example:11010"],
-        },
-        {"name": "gone", "via": "ssh", "alias": "gpu", "host": "", "options": []},
-    ]
-
-    Daemons().remove("gone")
-
-    assert held["easytier"] == {"far": written}
-    assert held["daemons"] == [{"name": "far", "id": "", "routes": ["easytier:far"]}]
+    assert "easytier" not in held
 
 
 def test_local_stands_up_and_nothing_else_is_reached_unasked() -> None:
@@ -528,29 +497,6 @@ def test_a_daemon_that_answers_as_another_fails(
         ):
             remotes.client("box")
         assert held["daemons"][0]["id"] == _OTHER
-    finally:
-        remotes.close()
-
-
-def test_an_easytier_daemon_never_paired_fails_before_anything_is_fetched(
-    held: dict[str, Any], reached: list[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from hmz.coganchor import easytier
-
-    def binary(*_: object) -> None:
-        raise AssertionError("EasyTier is fetched for a daemon that cannot be reached")
-
-    monkeypatch.setattr(easytier, "binary", binary)
-    held["daemons"] = [
-        {"name": "p2p", "via": "easytier", "secret": "s" * 16, "peers": ["tcp://n:1"]}
-    ]
-    remotes = Remotes(version="1.2.3")
-    try:
-        with pytest.raises(
-            Unreached, match=r"^easytier:p2p needs the id of the daemon it reaches\.$"
-        ):
-            remotes.client("p2p")
-        assert reached == []
     finally:
         remotes.close()
 

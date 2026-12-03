@@ -5,7 +5,7 @@ description: Look up every key of settings.toml, with its type, its default and 
 
 # settings.toml
 
-Humanize stores its settings in `~/.config/humanize/settings.toml`: `settings.toml` under `$XDG_CONFIG_HOME/humanize`, or `~/.config/humanize` if `XDG_CONFIG_HOME` is unset. The interfaces write most keys for you; see [Settings](/user/settings).
+Humanize stores its settings in `~/.config/hmz/settings.toml`: `settings.toml` under `$XDG_CONFIG_HOME/hmz`, or `~/.config/hmz` if `XDG_CONFIG_HOME` is unset. The interfaces write most keys for you; see [Settings](/user/settings).
 
 ## File rules
 
@@ -171,7 +171,7 @@ Add remote daemons with `/settings daemons` or a pairing code. The app and brows
 | `id` | string | 52-character base32 daemon ID. `""` until filled in when the daemon first answers over a trusted route. |
 | `routes` | list of strings | Routes tried in order (at least one). While `id` is `""`, the first route must be trusted, such as `stdio:ssh://…`. See [Daemon and wire](/reference/daemon). |
 
-Entries with unknown keys, invalid values, or duplicate names are ignored and removed on the next write. The local daemon is never listed. Entries written by an earlier release (with `via`, `host`, and similar keys) are still read, and rewritten in this form on the next write.
+Entries with unknown keys, invalid values, or duplicate names are ignored and removed on the next write. The local daemon is never listed. Entries an earlier release wrote in its ssh form (with the keys `host`, `user`, `port`, `identity_file`, `proxy_jump`, `options`, `alias` and `config`) are still read, and rewritten in this form on the next write.
 
 ### `listen` {#listen}
 

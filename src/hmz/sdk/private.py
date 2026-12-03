@@ -45,8 +45,9 @@ __all__ = ["FAKE", "Fakes"]
 #: What a driver object is named by to the private daemon holding it.
 FAKE = "fake:"
 
-#: The kinds of directory the private daemon's home is, each in the place made for it.
-_HOMES = ("config", "data", "state", "cache")
+#: The kinds of directory the private daemon's home is, each in the place made for it, and its
+#: machine directory beside them.
+_HOMES = ("config", "data", "state", "cache", "machine")
 
 
 class Fakes:
@@ -138,9 +139,9 @@ class Fakes:
 class _Place:
     """The temporary home and machine directory of this process's private daemons.
 
-    Where Humanize keeps its home and its machine's directory is the process's -- its home
-    told to `hmz` alone (:data:`hmz._INSTEAD`), since the bases it is in are every program's,
-    and its machine's directory its `TMPDIR` -- which every thread shares: the private daemons
+    Where Humanize keeps its home and its machine's directory is the process's -- told to
+    `hmz` alone (:data:`hmz._INSTEAD`), since the bases they are in are every program's, and
+    the temporary directory its `TMPDIR` -- which every thread shares: the private daemons
     going at once share one place, made as the first comes up -- with a copy of the settings
     file -- and removed, epics and all, as the last goes, the process's own place put back.
     """
@@ -164,10 +165,10 @@ class _Place:
             self._holding += 1
             if self._holding > 1:
                 return
-            made = Path(tempfile.mkdtemp(prefix="hmz-private-"))
+            made = Path(tempfile.mkdtemp(prefix="hmz."))
             flows = hmz.data() / "flows"
             for kind in _HOMES:
-                (made / kind).mkdir()
+                (made / kind).mkdir(mode=0o700)
             (made / "tmp").mkdir()
             # The YAML one too, where it is not converted yet: the private home converts it.
             for name in ("settings.toml", "settings.yaml"):

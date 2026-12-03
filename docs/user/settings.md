@@ -149,7 +149,7 @@ Add `--json` for one JSON object. `hmz settings set --help` lists every setting 
 ## Where settings are kept
 
 - **App pages** are stored in the browser or the desktop app window. Each browser and device keeps its own values, and clearing site data resets them.
-- **Daemon pages and Workspace settings**, along with what you save in `/settings`, are stored by the daemon in `~/.config/humanize/settings.toml` and shared across all interfaces connected to that daemon. See [settings.toml](/reference/settings) for the keys. Account secrets are kept apart from that file, and both Usage pages and Archived chats only read what epics and chats recorded.
+- **Daemon pages and Workspace settings**, along with what you save in `/settings`, are stored by the daemon in `~/.config/hmz/settings.toml` and shared across all interfaces connected to that daemon. See [settings.toml](/reference/settings) for the keys. Account secrets are kept apart from that file, and both Usage pages and Archived chats only read what epics and chats recorded.
 - Notifications are stored per browser in the app, and in `settings.toml` for the terminal. The terminal's theme, appearance and language are stored under `tui` in the same file.
 
 ## Good to know

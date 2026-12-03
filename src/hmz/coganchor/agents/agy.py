@@ -914,7 +914,7 @@ class AntigravityCLISession(StreamSessionBase):
             # In the agent's own, which is what its fence lets agy read (:meth:`fenced`).
             agent = cast("AntigravityCLIAgent", self._agent)
             self._plugged = tempfile.TemporaryDirectory(
-                prefix="~humanize-agy-",
+                prefix="~hmz.",
                 dir=agent._plugins(),  # noqa: SLF001 -- its own agent's
                 ignore_cleanup_errors=True,
             )
@@ -1311,7 +1311,7 @@ class AntigravityCLIAgent(AgentBase):
         with self._starting:
             if self._plugging is None:
                 self._plugging = tempfile.TemporaryDirectory(
-                    prefix="~humanize-agy-", ignore_cleanup_errors=True
+                    prefix="~hmz.", ignore_cleanup_errors=True
                 )
             return Path(self._plugging.name).resolve()
 

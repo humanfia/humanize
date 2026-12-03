@@ -13,12 +13,12 @@ Every file and directory Humanize writes: the home, the machine directory, a wor
 
 | Root | Path | Holds |
 | --- | --- | --- |
-| Config directory | `${XDG_CONFIG_HOME:-~/.config}/humanize/` | Settings. |
-| Data directory | `${XDG_DATA_HOME:-~/.local/share}/humanize/` | Accounts, flowverses and installed flows, your own flows, epics, chats, this machine's identity, Ai-chan. |
-| State directory | `${XDG_STATE_HOME:-~/.local/state}/humanize/` | Prompt history, the last web port, directories derived from a working directory, mirror records and LiteLLM sessions. |
-| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/humanize/` | EasyTier binaries Humanize downloaded. |
+| Config directory | `${XDG_CONFIG_HOME:-~/.config}/hmz/` | Settings. |
+| Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, flowverses and installed flows, your own flows, epics, chats, this machine's identity, Ai-chan. |
+| State directory | `${XDG_STATE_HOME:-~/.local/state}/hmz/` | Prompt history, the last web port, directories derived from a working directory, folderless workspaces, mirror records and LiteLLM sessions. |
+| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | EasyTier binaries Humanize downloaded. |
 | Workspace directory | `<workspace>/.hmz/` | Flows of the flowverse `local`. |
-| Machine directory | `<tmp>/humanize-<uid>/` | The daemon's socket and log, caches, scratch. `<tmp>` is the first of `$TMPDIR`, `$TEMP`, `$TMP` that exists and is writable, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is. `<uid>` is your numeric user id. |
+| Machine directory | `$XDG_RUNTIME_DIR/hmz/`, else `<tmp>/hmz-<uid>/` | The daemon's socket and log, caches, locks. `$XDG_RUNTIME_DIR` counts only when it names an absolute path to a directory you own. `<tmp>` is the temporary directory: the first of `$TMPDIR`, `$TEMP`, `$TMP` that exists and is writable, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is. `<uid>` is your numeric user id. |
 
 The config, data, state and cache directories are the home. A variable that is empty or not an absolute path counts as unset. None of them is created before a file is written into it, and none is ever removed.
 
@@ -28,25 +28,24 @@ Placeholders on this page:
 | --- | --- |
 | `<config>`, `<data>`, `<state>`, `<cache>` | The config, data, state and cache directories. |
 | `<mdir>` | The machine directory. |
+| `<tmp>` | The temporary directory. |
 | `<ws>` | The workspace key: the workspace's absolute path, symbolic links resolved, with every character outside `[A-Za-z0-9]` replaced by `-`. `/home/alex/shop` becomes `-home-alex-shop`. |
 | `<stamp>-<hex6>` | The name of an epic or a chat: its start in UTC as `YYYYMMDDTHHMMSS.mmmZ`, then six random hexadecimal digits. |
 | `<machine>` | In the home: `/etc/machine-id` on Linux, the `IOPlatformUUID` on macOS, else the host name up to its first `.`. |
 
 Timestamps inside files are UTC (`YYYY-MM-DDTHH:MM:SS.mmmZ`) unless a row says otherwise. A killed writer leaves a file named `.<name>.<16 hex digits>.new` beside its target. You can delete it.
 
-If `<workspace>/.hmz` does not exist yet, Humanize renames `<workspace>/.humanize/` to `.hmz` on first access.
-
 ### Moving from `~/.hmz` {#moving-from-hmz}
 
-Releases up to and including v0.3.0 and v2026.11.11 kept everything in `~/.hmz/` (and before that in `~/.humanize/`). The first time a newer `hmz` runs, it moves each entry it knows into the directory it belongs in: `settings.yaml` (and `settings.toml`) to `<config>`, where `settings.yaml` is then converted to `settings.toml`; `providers/`, `epics/`, `chats/`, `flowverses/`, `flows/`, `identity/`, `ai/`, `publish/` and `trash/` to `<data>`; `history.jsonl`, `web-port` and `envs/` to `<state>`; `easytier/` to `<cache>`.
+Releases up to and including v0.3.0 kept everything in `~/.hmz/`, or in the directory `HUMANIZE_HOME` named (a relative one taken from the directory `hmz` was run in). The first time a newer `hmz` runs, it empties both, `HUMANIZE_HOME`'s first, moving each entry it knows into the directory it belongs in: `settings.yaml` and `.settings.yaml.lock` to `<config>`, where `settings.yaml` is then converted to `settings.toml`; `providers/`, `epics/`, `chats/`, `flowverses/`, `flows/`, `identity/` and `ai/` to `<data>`; `history.jsonl`, `web-port` and `envs/` to `<state>`; `easytier/` to `<cache>`.
 
 - An entry whose name already exists at its new place stays where it is. Nothing is merged.
 - `local/` and `server.json` stay in `~/.hmz/`. Delete them if you like.
-- If `~/.hmz` is a symbolic link, as `hmz home move` of the v2026.11 line leaves it, the directory it leads to is emptied, then removed with the link. `~/.hmz.moved-<stamp>/` and `~/.hmz.moving` are left alone.
+- A former home that is a symbolic link is left as it is.
 - An entry is copied beside its new place first and renamed into it, so a copy to another disk that stops partway never takes its place. If an entry cannot be moved, it stays, and the next run tries again.
 - Git worktrees moved with `envs/` are repaired with `git worktree repair`.
-- An emptied `~/.hmz` or `~/.humanize` is removed.
-- The move happens once: `~/.hmz/.moved` records it, whatever the `XDG_*` variables of a later run say. Afterwards `~/.hmz` is only the workspace directory of your home directory. Delete `~/.hmz/.moved` to have the next run move again.
+- An emptied former home is removed.
+- The move happens once: `.moved` in the former home records it, whatever the `XDG_*` variables of a later run say. Afterwards `~/.hmz` is only the workspace directory of your home directory. Delete that `.moved` to have the next run move again.
 
 See [Desktop app](/reference/desktop) for files specific to Humanize Desktop.
 
@@ -70,7 +69,8 @@ See [Desktop app](/reference/desktop) for files specific to Humanize Desktop.
 <state>/
 ├── history.jsonl
 ├── web-port
-└── envs/
+├── envs/
+└── nofolder/<random>/
 <cache>/
 └── easytier/<version>/
 ```
@@ -87,6 +87,7 @@ See [Desktop app](/reference/desktop) for files specific to Humanize Desktop.
 | `<data>/flowverses/<verse>/installed/[<owner>/]<flow>/` | One installed flow: the release's files, the skills it names by URL under `skills/<skill>/`, and `.installed.json`. | umask | The flow is no longer installed. |
 | `<data>/flows/` | Your own flows, of the flowverse `user`. Humanize writes here only when you copy a flow in by name. | umask | Your flows are gone. |
 | `<state>/envs/` | Directories derived from a working directory. See [Environment state](#environment-state). | umask | Copies, scratch and worktrees are gone. |
+| `<state>/nofolder/<random>/` | The working directory of an epic or a chat started in no folder. See [Folderless workspaces](#folderless-workspaces). | `0700` | The epic or chat has no files left in its folder. |
 | `<cache>/easytier/<version>/` | EasyTier binaries Humanize downloaded. | umask | Downloaded again when needed. |
 | `<data>/identity/<machine>/` | This machine's device identity and paired devices. See [Identity](#identity). | `0700` | The machine gets a new daemon id. Every client that pinned the old one refuses it. |
 | `<data>/ai/<machine>/` | Ai-chan conversations. See [Ai-chan](#ai-chan). | `0700` | Every conversation is forgotten. Each one's chat stays, as an ordinary chat. |
@@ -146,6 +147,10 @@ Removing the account deletes its directory.
 | `conversations.yaml` | A YAML list, one entry per conversation: `id`, `title`, `scope`, `workspace`, `epic`, `nous`, `preset`, `slot`, `record` (the name of the conversation's chat), `created`, `latest`, `updated`. Mode `0600`. |
 | `forgotten.yaml` | A YAML list of the `record` of each forgotten conversation. Mode `0600`. |
 | `<id>/` | The scratch directory of conversation `<id>`. Mode `0700`. Removed when the conversation is forgotten. |
+
+### Folderless workspaces {#folderless-workspaces}
+
+An epic or a chat started without a folder works in `<state>/nofolder/<random>/`, a directory of its own, which is removed once no chat or epic that used it remains. A workspace that 0.3 made at `<tmp>/humanize-<uid>/nofolder/<random>/`, or 0.2 at `<tmp>/hmz-<random>`, still counts as folderless.
 
 ### Environment state {#environment-state}
 
@@ -233,11 +238,9 @@ Deleting a chat removes its directory, or you can delete the directory directly 
 
 When the daemon starts, it moves every chat that an earlier release recorded under `<data>/epics/` to `<data>/chats/<ws>/`, renaming its `epic.jsonl` to `chat.jsonl`.
 
-A chat started without a folder uses `<mdir>/nofolder/<random>/`, which is removed once no chat or epic that used it remains.
-
 ## The machine directory
 
-`<mdir>` has mode `0700`. Humanize refuses to use it if you do not own it or if others can write to it. A cleaner of temporary files may empty it; Humanize recreates files as needed.
+`<mdir>` has mode `0700`. Humanize refuses to use it if you do not own it or if others can write to it. A cleaner of temporary files, or the end of your last login session where it is in `$XDG_RUNTIME_DIR`, may empty it; Humanize recreates files as needed.
 
 | Path | Holds | Removed |
 | --- | --- | --- |
@@ -259,29 +262,34 @@ A chat started without a folder uses `<mdir>/nofolder/<random>/`, which is remov
 | `tokens/<digest>` | One secret, for a command line that names a secret by file. Mode `0600`. | With the Slurm job it belongs to; any other, never |
 | `harness/` | An empty directory mounted as the working directory of a CLI placed in a container. | Never |
 | `.<kind>.<runtime>.lock` | A lock for one runtime. `<kind>` is `docker`, `swarm`, `slurm` or `apple-container`. | Never |
-| `nofolder/<random>/` | The working directory of an epic or a chat started in no folder. Mode `0700`. | With the last epic or chat that used it |
 | `web-<port>.html` | A page that redirects to `hmz web`, with its key. Mode `0600`. | When `hmz web` stops |
-| `tmp<random>/` | An archive being imported or exported, or a trace being computed. Mode `0700`. | When the request ends |
-| `aside-<random>/` | The sessions of one side question. | When the side question closes |
 
 Never delete `daemon.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
 
-`hmz` processes with different temporary directories connect to different daemons. See [Daemon and wire](/reference/daemon) and [Environment variables](/reference/environment).
+`hmz` processes with different machine directories connect to different daemons: with a different `XDG_RUNTIME_DIR`, or, where that names none, a different temporary directory. See [Daemon and wire](/reference/daemon) and [Environment variables](/reference/environment).
 
 ### Other temporary files
 
+Every directory Humanize makes for one process alone in the temporary directory is named `hmz.<random>/` and has mode `0700`. Each holds one of these:
+
+| Holds | Removed |
+| --- | --- |
+| An archive being imported or exported, or a trace being computed. | When the request ends |
+| The sessions of one side question. | When the side question closes |
+| The temporary directory of one sandboxed agent process. | When the agent ends |
+| The configuration home one CLI process runs with in place of its own: copies of the CLI's configuration files, and links to the rest of its real home. | When that process exits |
+| The sockets one CLI process reaches Humanize through. Under `/tmp` when the path would be too long for a socket. | When the agent or session ends |
+| The configuration of one `dsh` process, of one LiteLLM gateway process (with its account's credentials, mode `0600`), or the homes of turns run on another machine. | When the agent or session ends |
+| Sessions a flow stored in its state, for an epic with no resume journal. | When the epic ends |
+| A copy of a file of an environment while your editor has it open from the terminal interface. | When the editor closes |
+| The pages of faces the terminal interface opened in your browser. | Never |
+| The home and the temporary directory of the private daemons of one Python process, with a copy of `settings.toml`. | When the last of them closes |
+| The container id and a mirror for one container, service or job of an environment. | With the container, service or job |
+
 | Path | Holds | Removed |
 | --- | --- | --- |
-| `<tmp>/hmz-fence-<random>/` | The temporary directory of one sandboxed agent process. Mode `0700`. | When the agent ends |
-| `<tmp>/hmz-home-<random>/` | The configuration home one CLI process runs with in place of its own: copies of the CLI's configuration files, and links to the rest of its real home. Mode `0700`. | When that process exits |
-| `<tmp>/humanize-hook-<random>/`, `humanize-tools-<random>/`, `humanize-preload-<random>/`, `humanize-clis-<random>/` | The sockets one CLI process reaches Humanize through. Mode `0700`. Under `/tmp` when the path would be too long for a socket. | When the agent or session ends |
-| `<tmp>/hmz-dsh-<random>/`, `hmz-gateway-<random>/`, `hmz-homes-<random>/` | The configuration of one `dsh` process, of one LiteLLM gateway process (with its account's credentials, mode `0600`), and the homes of turns run on another machine. Mode `0700`. | When the agent or session ends |
-| `<tmp>/hmz-sessions-<random>/` | Sessions a flow stored in its state, for an epic with no resume journal. | When the epic ends |
-| `<tmp>/hmz-env-<random>/` | A copy of a file of an environment while your editor has it open from the terminal interface. | When the editor closes |
-| `<tmp>/hmz-private-<random>/` | The home and the temporary directory of the private daemons of one Python process, with a copy of `settings.toml`. | When the last of them closes |
-| `<tmp>/humanize-<random>/` | The container id and a mirror for one container, service or job of an environment. | With the container, service or job |
-| `${XDG_RUNTIME_DIR:-<tmp>}/humanize-ssh-<uid>/` | Shared ssh connections. Mode `0700`. Under `/tmp` when the path would be too long for a socket. | Each socket, 120 seconds after its last use |
-| `/dev/shm/hmz-<pid>-<16 hex digits>-<random>/` | Linux only. Copies of an account's credential files staged for one CLI process. Mode `0700`. | When that process ends |
+| `${XDG_RUNTIME_DIR:-<tmp>}/hmz-ssh-<uid>/` | Shared ssh connections. Mode `0700`. Under `/tmp` when the path would be too long for a socket. | Each socket, 120 seconds after its last use |
+| `<tmp>/hmz.<pid>-<16 hex digits>-<8 hex digits>/` | Linux only. Copies of an account's credential files staged for one CLI process. Mode `0700`. | When that process ends |
 
 ## A workspace
 
@@ -308,7 +316,7 @@ Humanize never writes CLI skills, hooks, commands, or instruction files into a w
 
 `<state>` is the state directory. Humanize never removes these files. You can delete them when no `hmz` process or daemon is running.
 
-Earlier releases kept these under `~/.cache/humanize/`. The first process that looks for `shadows/` (unless `HUMANIZE_SHADOWS` is set), `litellm/` or `displaced/` in the state directory and finds none moves the old one there. It never merges into a directory that already exists, and leaves the old one where it is if it cannot be moved.
+Releases up to 0.3.0 kept these under `~/.cache/humanize/`. The first process that looks for `shadows/` (unless `HUMANIZE_SHADOWS` is set) or `litellm/` in the state directory and finds none moves the old one there. It never merges into a directory that already exists, and leaves the old one where it is if it cannot be moved.
 
 ## A backup target
 
@@ -346,16 +354,16 @@ Humanize creates only the following files on remote machines running an environm
 
 | Path | Holds | Removed |
 | --- | --- | --- |
-| `${XDG_STATE_HOME:-$HOME/.local/state}/humanize/envs/` | As [Environment state](#environment-state), for environments on that machine. A relative `XDG_STATE_HOME` is ignored. | As there |
-| `${XDG_CACHE_HOME:-$HOME/.cache}/humanize/coganchor-<digest16>` | The `coganchor` binary for that machine. Mode `0700`. `/tmp/humanize/coganchor-<digest16>` in a container. | By a later install, once unused for 14 days |
-| `${XDG_CACHE_HOME:-$HOME/.cache}/humanize-mirrors/<sha16>/` | A CLI's mirror of the workspace, when the CLI runs on another machine than the environment. `/tmp/humanize-mirrors/<sha16>/` in a container. | Never |
-| `/tmp/humanize-slurm-<job id>.out` | Output of a Slurm job reached over TCP, on its node. | Never |
-| A `mktemp -d` directory | An account's credential files for one turn of a CLI running there. Mode `0700`, files `0600`. | When the turn ends |
-| `<file>.humanize-<pid>-<n>.tmp` beside a file | A file being written, before it is renamed into place. | On rename |
-| The directories of a CLI process, in that machine's temporary directory | As [Other temporary files](#other-temporary-files). | As there, except `hmz-fence-<random>/`, which is never removed |
+| `${XDG_STATE_HOME:-$HOME/.local/state}/hmz/envs/` | As [Environment state](#environment-state), for environments on that machine. A relative `XDG_STATE_HOME` is ignored. | As there |
+| `${XDG_CACHE_HOME:-$HOME/.cache}/hmz/coganchor-<digest16>` | The `coganchor` binary for that machine. Mode `0700`. `/tmp/hmz/coganchor-<digest16>` in a container, `/tmp/hmz-<user>/coganchor-<digest16>` in a Docker container run as a named user. | By a later install, once unused for 14 days |
+| `${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors/<sha16>/` | A CLI's mirror of the workspace, when the CLI runs on another machine than the environment. `/tmp/hmz-mirrors/<sha16>/` in a container, `/tmp/hmz-mirrors-<user>/<sha16>/` in a Docker container run as a named user. | Never |
+| `/tmp/hmz-slurm-<job id>.out` | Output of a Slurm job reached over TCP, on its node. | Never |
+| `${TMPDIR:-/tmp}/hmz.<random>/` | An account's credential files for one turn of a CLI running there. Mode `0700`, files `0600`. | When the turn ends |
+| `<file>.hmz-<pid>-<n>.tmp` beside a file | A file being written, before it is renamed into place. | On rename |
+| The directories of a CLI process, in that machine's temporary directory | As [Other temporary files](#other-temporary-files). | As there, except a sandboxed agent's temporary directory, which is never removed |
 | `shadows/` in that machine's state directory | The records of the mirrors on that machine, as [The state directory](#the-state-directory). | Never |
 
-Each variable is read from the environment Humanize's commands run with on that machine. On a Slurm node that environment has only `HOME` and `USER`. When Humanize first reaches an SSH host, and when a Slurm job starts, it moves the `envs/` an earlier version kept on that machine into the state directory above: the one in `$HUMANIZE_HOME` or `~/.hmz`, else the one in `~/.humanize`. It moves nothing if the state directory already has `envs/` or is on another filesystem. After moving, it removes the old directory if that leaves it empty and runs `git worktree repair` in each worktree it moved.
+Each variable is read from the environment Humanize's commands run with on that machine. On a Slurm node that environment has only `HOME` and `USER`. When Humanize first reaches an SSH host, and when a Slurm job starts, it moves the `envs/` an earlier version kept on that machine into the state directory above: the one in `$HUMANIZE_HOME` (a relative one under `$HOME`), else in `~/.hmz`. It moves nothing if the state directory already has `envs/` or is on another filesystem. After moving, it removes the old directory if that leaves it empty and runs `git worktree repair` in each worktree it moved.
 
 Containers, swarm services, and Slurm jobs are named `humanize-<runtime>-<role>-<hex8>`, or `<name_prefix>-<role>-<hex8>` if the runtime sets `name_prefix`. Each has the labels `humanize=<uid>`, `humanize.provider`, `humanize.role`, `humanize.host`, and `humanize.pid`, and is removed when the environment closes. See [Environments and runtimes](/reference/environments).
 

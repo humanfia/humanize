@@ -463,7 +463,7 @@ command.
 
 | Path | Read or written | Clause |
 | --- | --- | --- |
-| `<workspace>/.hmz/flows/` | read, for a flow of the flowverse `local` | Section 5.3.4 of [DAEMON-FILES] |
+| `<workspace>/.hmz/flows/` | read, for a flow of the flowverse `local` | Section 5.3.2 of [DAEMON-FILES] |
 | `<data>/flows/` | read, for a flow of the flowverse `user` | Section 4.9.1 of [DAEMON-FILES] |
 | the epic directory and its records | read, for what Section 8 writes | Section 6 of [DAEMON-FILES] |
 | `<config>/settings.toml` | read, for `enable_sentry` alone | Section 4.2 of [CLI-RUNTIME] |

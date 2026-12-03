@@ -146,7 +146,7 @@ hmz nous clear slow
 
 `set` keeps what you do not give it. Repeat `--graph` or `--then` to try several nous in turn, or pass one JSON graph of `start` and `nodes` for a balance node or per-fault edges; `hmz nous list --json` prints graphs in that form. See the [CLI reference](/reference/cli#hmz-nous).
 
-Humanize saves every nous in `~/.config/humanize/settings.toml` under `nous`. See [settings.toml](/reference/settings).
+Humanize saves every nous in `~/.config/hmz/settings.toml` under `nous`. See [settings.toml](/reference/settings).
 
 ## How faults work
 

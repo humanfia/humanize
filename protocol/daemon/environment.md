@@ -97,11 +97,11 @@ last column names states:
 | `HUMANIZE_EASYTIER` | a path | the downloaded binary | the `easytier-core` the daemon runs | 3.3.10 |
 | `HUMANIZE_EASYTIER_NODES` | a URL | `https://easytier.gd.nkbpal.cn` | where the shared EasyTier nodes are read from | 3.3.11 |
 | `HUMANIZE_COGANCHOR` | a path | the build the installation carries | the `coganchor` the daemon runs on this machine | 3.3.12 |
-| `HUMANIZE_HOME` | a path; a relative one under `HOME` | `.hmz` | read on an `ssh` or Slurm target alone: where a former release kept its `envs/` | 3.3.13 |
+| `HUMANIZE_HOME` | a path | `~/.hmz` alone | read alone as where a release up to 0.3.0 kept its home, on this machine and on an `ssh` or Slurm target | 3.3.13 |
 | `COGANCHOR_BINARIES` | a directory | the directory of Section 6.1.1 of [DAEMON-PROCESSES] | where `coganchor` builds for other machines are found | 3.3.14 |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | where the home is | 3.4.1 |
-| `XDG_RUNTIME_DIR` | an absolute path | `<tmp>` | where ssh control sockets are | 3.4.2 |
-| `TMPDIR`, `TEMP`, `TMP` | a path | `/tmp`, `/var/tmp`, `/usr/tmp` | this machine's own directory | 3.4.3 |
+| `XDG_RUNTIME_DIR` | an absolute path | `<tmp>` | where the machine directory and ssh control sockets are | 3.4.2 |
+| `TMPDIR`, `TEMP`, `TMP` | a path | `/tmp`, `/var/tmp`, `/usr/tmp` | the temporary directory, and the machine directory where `XDG_RUNTIME_DIR` does not place it | 3.4.3 |
 | `HOME` | a path | the user's home of the password database | the user's home | 3.4.4 |
 | `PATH` | a list of directories | `/bin:/usr/bin` | where programs are found | 3.5.1 |
 | `SHELL` | a path | `/bin/sh` | the login shell | 3.5.2 |
@@ -163,10 +163,12 @@ the daemon reads the shared EasyTier nodes from, in place of EasyTier's own (Sec
 in place of the build its installation carries (Section 6.1.1 of [DAEMON-PROCESSES]); one that
 names no existing file MUST be ignored.
 
-**3.3.13** The daemon MUST NOT read `HUMANIZE_HOME` on this machine. On an `ssh` or Slurm target,
-`HUMANIZE_HOME` of that target, a relative value taken under `HOME` and `.hmz` where it is unset,
-MUST be read as the home in which a former release kept `envs/`, by the script that Section 9.3.2
-of [DAEMON-FILES] states, and by nothing else.
+**3.3.13** `HUMANIZE_HOME` MUST be read only as the home in which a release up to 0.3.0 kept what
+it kept. On this machine, where it is set and not empty, a relative value taken from the directory
+hmz is run in, it MUST name a former home, which is emptied into the home before `$HOME/.hmz`
+(Section 4.4 of [DAEMON-FILES]). On an `ssh` or Slurm target, `HUMANIZE_HOME` of that target, a
+relative value taken under `HOME` and `.hmz` where it is unset, MUST be read as the home in which
+such a release kept `envs/`, by the script that Section 9.3.2 of [DAEMON-FILES] states.
 
 **3.3.14** `COGANCHOR_BINARIES` MUST name the directory in which the daemon looks for the
 `coganchor` builds it copies to other machines; where it is unset in the daemon's environment, the
@@ -179,13 +181,13 @@ its own environment.
 home as Section 4.2.1 of [DAEMON-FILES] states; a value that is not an absolute path MUST be
 treated as unset.
 
-**3.4.2** `XDG_RUNTIME_DIR` MUST locate the directory of ssh control sockets as Section 3.11 of
-[DAEMON-NETWORK] states; the daemon MUST NOT locate the machine directory by it (Section 7.3.4 of
-[DAEMON-FILES]).
+**3.4.2** `XDG_RUNTIME_DIR` MUST locate the machine directory as Section 7.2.2 of [DAEMON-FILES]
+states, and the directory of ssh control sockets as Section 3.11 of [DAEMON-NETWORK] states.
 
 **3.4.3** The first of `TMPDIR`, `TEMP` and `TMP` that names a directory the user can write in, else
 the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is one, MUST be the temporary directory `<tmp>`
-that this machine's own directory is in (Section 7.2.1 of [DAEMON-FILES]).
+(Section 7.2.1 of [DAEMON-FILES]), which holds the process-private temporary directories and, where
+`XDG_RUNTIME_DIR` does not place it, the machine directory.
 
 **3.4.4** `HOME` MUST name the user's home directory; where it is unset, the daemon MUST take the
 home the system's password database gives.
@@ -255,7 +257,7 @@ programs the second column names and as the clause the last column names states:
 | `PATH` | the daemon of `hmz daemon serve` and its service, and every program it starts | the login shell's, with the directories of that clause appended | Section 4.1.5 of [DAEMON-PROCESSES] |
 | `HUMANIZE_AICHAN_LINK` | every program the daemon starts for an Ai-chan conversation | the path of that conversation's scoped socket | 4.3.1 |
 | the account's variables; every other account variable of its kind removed | a harness | the account's | Section 16.4 of [DAEMON-AGENTS] |
-| `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `DSH_HOME`, `GROK_HOME`, `KIMI_CODE_HOME`, `PI_CODING_AGENT_DIR`, `QWEN_HOME`, `XDG_DATA_HOME` | a harness with a virtual config home | `/tmp/hmz-home-<random>` | Section 5.1.3 of [DAEMON-PROCESSES] |
+| `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `DSH_HOME`, `GROK_HOME`, `KIMI_CODE_HOME`, `PI_CODING_AGENT_DIR`, `QWEN_HOME`, `XDG_DATA_HOME` | a harness with a virtual config home | `<tmp>/hmz.<random>` | Section 5.1.3 of [DAEMON-PROCESSES] |
 | `HUMANIZE`, `HUMANIZE_TARGET`, `HUMANIZE_WORKSPACE` | a harness under env location standalone and harness location local or env | hmz's version, the target, the workspace | Section 6.7.2 of [DAEMON] |
 | the harness's base-URL variable, the gateway's key, `NO_PROXY`, `no_proxy` | a harness under a routed account | the gateway's URL and key; `127.0.0.1,localhost` appended | Section 5.1.3 of [DAEMON-PROCESSES] |
 | `COGANCHOR_BINARIES` | a harness; every `coganchor` process | the directory of Section 6.1.1 of [DAEMON-PROCESSES] | Section 5.1.3 of [DAEMON-PROCESSES] |

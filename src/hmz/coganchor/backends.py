@@ -578,7 +578,7 @@ _SETTLED: set[tuple[Path, Path]] = set()
 
 
 def _settle(was: Path, now: Path) -> None:
-    """Moves what a release before kept at `was` to `now`, once a process. Never raises.
+    """Moves what a release up to 0.3.0 kept at `was` to `now`, once a process. Never raises.
 
     Never into a `now` that is there: what it holds is what this release has written since,
     and the two are not merged. A rename, and across devices a copy made beside `now` and
@@ -923,7 +923,7 @@ class Profile:
         # A home of Humanize's own follows the XDG specification, which has a relative value
         # ignored; a CLI's follows whatever that CLI does, which for those here is to take it.
         if moved and not (
-            self.home_in.startswith("humanize/") and not Path(moved).is_absolute()
+            self.home_in.startswith("hmz/") and not Path(moved).is_absolute()
         ):
             home = Path(moved) / self.home_in
         else:
@@ -4411,14 +4411,10 @@ PROFILES = (
         # keeps its own under the run. State rather than cache: a conversation deleted is one
         # that can no longer be resumed.
         home_var="XDG_STATE_HOME",
-        home_in="humanize/litellm",
-        home_dir=".local/state/humanize/litellm",
-        # Where releases before kept these conversations, and the copies of an epic one moved
-        # out of its way -- both state, both kept under the cache until then.
-        formerly=(
-            (".cache/humanize/litellm", "litellm"),
-            (".cache/humanize/displaced", "displaced"),
-        ),
+        home_in="hmz/litellm",
+        home_dir=".local/state/hmz/litellm",
+        # Where releases up to 0.3.0 kept these conversations: under the cache.
+        formerly=((".cache/humanize/litellm", "litellm"),),
         # One file a conversation, a JSON line a message, with what each answer spent on its
         # line -- which is where the tally and the trace read it.
         logs=("sessions/{ident}.jsonl",),

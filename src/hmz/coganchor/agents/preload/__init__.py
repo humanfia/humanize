@@ -264,8 +264,8 @@ class Watch:
             self._closed.clear()
             try:
                 self._where = tempfile.TemporaryDirectory(
-                    prefix="humanize-preload-",
-                    dir=sockets(len("/humanize-preload-XXXXXXXX/said.sock")),
+                    prefix="hmz.",
+                    dir=sockets(len("/hmz.XXXXXXXX/said.sock")),
                     ignore_cleanup_errors=True,
                 )
                 # Inside a directory this user alone may enter: what is said on this socket is

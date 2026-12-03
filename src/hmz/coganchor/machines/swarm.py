@@ -439,7 +439,7 @@ class Swarm(MachineBase):
         manager = swarm_of(self._info(), str(self._endpoint))
         if self._mirror is None:
             self._mirror = tempfile.TemporaryDirectory(
-                prefix="humanize-", ignore_cleanup_errors=True
+                prefix="hmz.", ignore_cleanup_errors=True
             )
         name = config.name or Path(self._mirror.name).name
         try:

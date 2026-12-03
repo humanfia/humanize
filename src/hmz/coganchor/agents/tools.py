@@ -146,8 +146,8 @@ class Toolbox:
             # old answer and stop before it had taken anything.
             self._closed.clear()
             self._where = tempfile.TemporaryDirectory(
-                prefix="humanize-tools-",
-                dir=sockets(len("/humanize-tools-XXXXXXXX/tools.sock")),
+                prefix="hmz.",
+                dir=sockets(len("/hmz.XXXXXXXX/tools.sock")),
                 ignore_cleanup_errors=True,
             )
             # Inside a directory this user alone may enter: a socket is a way into this

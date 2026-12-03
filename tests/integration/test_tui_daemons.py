@@ -98,7 +98,7 @@ def host(
         pass
     yield found
     # The daemon `hmz daemon connect --stdio` started there, which outlives its client.
-    pid = where.held(found.tmp / f"humanize-{os.getuid()}").get("pid")
+    pid = where.held(found.tmp / f"hmz-{os.getuid()}").get("pid")
     if isinstance(pid, int):
         with contextlib.suppress(OSError):
             os.kill(pid, signal.SIGTERM)
@@ -123,7 +123,7 @@ async def test_a_daemon_is_added_and_its_epics_listed_and_exported(
     host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # And one started there in no folder, in a directory that machine made for it alone.
-    made = host.tmp.resolve() / f"humanize-{os.getuid()}" / "nofolder" / "tmpab12cd34"
+    made = host.humanize.resolve() / "state" / "hmz" / "nofolder" / "tmpab12cd34"
     made.mkdir(parents=True)
     with homed(host.humanize), Epic("ralph", "nowhere at all", made):
         pass

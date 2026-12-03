@@ -218,10 +218,15 @@ const THERE: &str = r#"export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; "#
 const PROBE: &str = r#"echo "hmz: $(hmz --version 2>/dev/null | sed -n 's/^hmz //p' | tail -n 1)"
 echo "connect: $(hmz daemon connect --help >/dev/null 2>&1 && echo yes || echo no)"
 daemon=none
+u=$(id -u)
+set --
+case ${XDG_RUNTIME_DIR:-} in /*) set -- "$XDG_RUNTIME_DIR/hmz" ;; esac
 for under in "$TMPDIR" "$TEMP" "$TMP" "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)" \
     /tmp /var/tmp; do
-  [ -n "$under" ] || continue
-  record="${under%/}/humanize-$(id -u)/daemon.json"
+  [ -n "$under" ] && set -- "$@" "${under%/}/hmz-$u" "${under%/}/humanize-$u"
+done
+for dir in "$@"; do
+  record="$dir/daemon.json"
   [ -e "$record" ] || continue
   if [ ! -r "$record" ]; then daemon=unknown; continue; fi
   pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$record" | head -n 1)

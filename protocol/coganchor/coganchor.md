@@ -573,7 +573,7 @@ time.
 **4.6.5** `read` of a directory MUST fail with `EISDIR`. The reply of `read` MUST describe the
 file as it was when opened, whatever happens to it while it is sent.
 
-**4.6.6** `write` MUST land the content on a sibling file `<real>.humanize-<pid>-<n>.tmp` and
+**4.6.6** `write` MUST land the content on a sibling file `<real>.hmz-<pid>-<n>.tmp` and
 rename it over the path on the client's end, so that the path holds the old content or the new and
 no other; MUST follow a symbolic link at the path; MUST make the directories above it; MUST give
 the file `mode` where given, else the mode the path already had; and MUST remove the sibling where
@@ -1090,7 +1090,7 @@ the target compared without its options (Section 8.6.1).
 mirror path that is not a directory or cannot be created or recorded (Section 8.6.2).
 
 **8.6.3** A mirror MUST hold only the files of the workspace it mirrors, and MAY hold, while the
-content of a file is being fetched, a file `<file>.humanize-fetch`.
+content of a file is being fetched, a file `<file>.hmz-fetch`.
 
 ## 9. Serving a Target
 

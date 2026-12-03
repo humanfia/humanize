@@ -108,7 +108,7 @@ Restart the daemon after changing your shell profile so agents see the update. R
 
 ## Find its files and log
 
-Look in `humanize-<uid>/` inside the system's temporary directory, where `<uid>` is your numeric user id. Only you can read that directory.
+Look in `hmz/` inside `$XDG_RUNTIME_DIR` where that is a directory of yours, and otherwise in `hmz-<uid>/` inside the system's temporary directory, where `<uid>` is your numeric user id. Only you can read that directory.
 
 | File | What it is |
 | --- | --- |

@@ -441,7 +441,7 @@ def test_your_flows_are_shown_where_they_are_in_use(
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path / "me"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "me" / "kept"))
-    assert verses.shown(USER) == "~/kept/humanize/flows"
+    assert verses.shown(USER) == "~/kept/hmz/flows"
     assert verses.shown(LOCAL) == ".hmz/flows"
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "elsewhere"))
-    assert verses.shown(USER) == str(tmp_path / "elsewhere" / "humanize" / "flows")
+    assert verses.shown(USER) == str(tmp_path / "elsewhere" / "hmz" / "flows")

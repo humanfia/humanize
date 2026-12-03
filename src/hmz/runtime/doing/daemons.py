@@ -3,9 +3,8 @@
 `Local` is always there and never written down. Every other daemon is kept in Humanize's one
 settings file under `daemons` (Section 5.6 of [DAEMON-SETTINGS]): its name, the daemon id this
 machine pins, `""` until it is first reached over a trusted carrier, and its routes, in the
-order they are tried. An entry an earlier release wrote -- an ssh host, or an EasyTier secret
-and its nodes -- is read as the `stdio:ssh` or `easytier:` route it reached, and written so at
-the next write.
+order they are tried. An entry 0.2 or 0.3 wrote -- an ssh host -- is read as the `stdio:ssh`
+route it reached, and written so at the next write.
 
 A daemon is reached when it is first asked for, or is told to connect, by racing its routes
 (`hmz.reach`), mutual TLS on an untrusted one (`hmz.trust`), and `session.hello` (`hmz.rpc`);
@@ -67,11 +66,9 @@ _NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 #: What an entry holds beside its name (Section 5.6.2 of [DAEMON-SETTINGS]).
 _FIELDS = frozenset({"id", "routes"})
 
-#: What an entry an earlier release wrote holds beside its name (Section 5.6.8 of
-#: [DAEMON-SETTINGS]).
+#: What an entry 0.2 or 0.3 wrote holds beside its name (Section 5.6.8 of [DAEMON-SETTINGS]).
 _EARLIER = frozenset(
     {
-        "via",
         "host",
         "user",
         "port",
@@ -80,8 +77,6 @@ _EARLIER = frozenset(
         "options",
         "alias",
         "config",
-        "secret",
-        "peers",
     }
 )
 
@@ -211,16 +206,12 @@ class Unreached(RuntimeError):  # noqa: N818 -- what it is, as `Refused` is name
         self.status = status
 
 
-def _checked(
-    name: str, fields: Mapping[str, Any], *, earlier: bool = False
-) -> dict[str, Any]:
+def _checked(name: str, fields: Mapping[str, Any]) -> dict[str, Any]:
     """One daemon as it is written down: its name, the id it is pinned to, and its routes.
 
     Args:
       name: What it is called.
       fields: `id`, `""` where absent, and `routes`.
-      earlier: Whether it may be an EasyTier daemon an earlier release wrote, which pinned no
-        id (Section 5.6.8 of [DAEMON-SETTINGS]): kept, though it is reached only once paired.
 
     Returns:
       It, as it is written.
@@ -250,35 +241,19 @@ def _checked(
         raise ValueError("Say routes as a list of at least one route.")
     said = cast("list[str]", routes)
     parsed = [Route.parse(one) for one in said]
-    if pinned == "" and not (
-        parsed[0].trusted or (earlier and parsed[0].kind == "easytier")
-    ):
+    if pinned == "" and not parsed[0].trusted:
         raise ValueError(f"{parsed[0]} needs the id of the daemon it reaches.")
     return {"name": name, "id": pinned, "routes": list(said)}
 
 
-def _migrated(
-    name: str, fields: Mapping[str, Any]
-) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """An entry an earlier release wrote, as the entry its keys reached and its EasyTier entry.
+def _migrated(name: str, fields: Mapping[str, Any]) -> dict[str, Any]:
+    """An entry 0.2 or 0.3 wrote, as the entry its ssh host reached.
 
     Raises:
       ValueError: If it reached nothing.
     """
-    from hmz.coganchor import easytier
     from hmz.reach import Route
 
-    if fields.get("via") == "easytier":
-        secret: object = fields.get("secret")
-        peers: object = fields.get("peers")
-        if not isinstance(secret, str) or not isinstance(peers, list) or not peers:
-            raise ValueError(f"{name} names no EasyTier network.")
-        network = {
-            "secret": easytier.checked(secret),
-            "nodes": [easytier.node(str(one)) for one in cast("list[object]", peers)],
-        }
-        routes = [f"easytier:{name}"]
-        return _checked(name, {"id": "", "routes": routes}, earlier=True), network
     options: Any = fields.get("options") or []
     pairs = (
         cast("dict[Any, Any]", options).items()
@@ -306,21 +281,20 @@ def _migrated(
         )
     except (TypeError, ValueError) as why:
         raise ValueError(f"{name} names no ssh host.") from why
-    return _checked(name, {"id": "", "routes": [str(route)]}), None
+    return _checked(name, {"id": "", "routes": [str(route)]})
 
 
-def _read(held: Mapping[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def _read(held: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Every daemon a reading of the settings file holds, in order, each checked.
 
     One that cannot be one -- written wrong by hand, or under a name taken before it -- is
     left out, and so is gone the next time the daemons are written.
 
     Returns:
-      The daemons, and the EasyTier entry of each an earlier release wrote one of, by name.
+      The daemons.
     """
     there: object = held.get(_KEY)
     kept: list[dict[str, Any]] = []
-    networks: dict[str, Any] = {}
     for one in cast("list[object]", there) if isinstance(there, list) else []:
         fields = dict(cast("dict[str, Any]", one)) if isinstance(one, dict) else {}
         name = fields.pop("name", None)
@@ -328,23 +302,21 @@ def _read(held: Mapping[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]
             continue
         try:
             if set(fields) <= _EARLIER:
-                entry, network = _migrated(name, fields)
+                entry = _migrated(name, fields)
             elif frozenset(fields) == _FIELDS:
-                entry, network = _checked(name, fields, earlier=True), None
+                entry = _checked(name, fields)
             else:
                 continue
         except ValueError:
             continue
         kept.append(entry)
-        if network is not None:
-            networks[name] = network
-    return kept, networks
+    return kept
 
 
 def _changes(change: Callable[[list[dict[str, Any]]], None]) -> None:
     """Makes one change to the daemons written down, and to nothing else in the file.
 
-    An entry an earlier release wrote is written as it is read, its EasyTier entry beside it.
+    An entry 0.2 or 0.3 wrote is written as it is read.
 
     Raises:
       OSError: If the file cannot be written.
@@ -352,13 +324,9 @@ def _changes(change: Callable[[list[dict[str, Any]]], None]) -> None:
     from hmz.coganchor import settings
 
     def changing(held: dict[str, Any]) -> None:
-        daemons, networks = _read(held)
+        daemons = _read(held)
         change(daemons)
         held[_KEY] = daemons
-        if networks:
-            written: object = held.get("easytier")
-            ours = cast("dict[str, Any]", written) if isinstance(written, dict) else {}
-            held["easytier"] = networks | ours
 
     settings.changes(changing)
 
@@ -391,7 +359,7 @@ class Daemons:
         """Every daemon written down, `{name, id, routes}`, in order."""
         from hmz.coganchor import settings
 
-        return _read(settings.read())[0]
+        return _read(settings.read())
 
     def find(self, name: str) -> dict[str, Any] | None:
         """The daemon written down under a name, or None where there is none."""
@@ -541,15 +509,12 @@ def _pins(name: str, daemon: str) -> None:
 
 
 def _networks() -> dict[str, EasyTier]:
-    """This machine's EasyTier entries, by name, an earlier release's daemons' among them."""
+    """This machine's EasyTier entries, by name."""
     from hmz.coganchor import settings
     from hmz.reach import EasyTier
 
-    held = settings.read()
-    written: object = held.get("easytier")
-    entries = _read(held)[1] | (
-        cast("dict[str, Any]", written) if isinstance(written, dict) else {}
-    )
+    written: object = settings.read().get("easytier")
+    entries = cast("dict[str, Any]", written) if isinstance(written, dict) else {}
     networks: dict[str, EasyTier] = {}
     for name, one in entries.items():
         entry = cast("dict[str, Any]", one) if isinstance(one, dict) else {}
@@ -581,18 +546,24 @@ _PATH = 'export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; '
 
 #: What is asked of a host before anything is started there: the version of its `hmz`,
 #: whether that has `hmz daemon connect`, and whether its daemon is running -- by the process
-#: `daemon.json` names in `humanize-<uid>` of any temporary directory one may have been
-#: started with, as Humanize Desktop tells -- `unknown` where that cannot be read.
+#: `daemon.json` names in `hmz` of `XDG_RUNTIME_DIR`, or in `hmz-<uid>` of any temporary
+#: directory one may have been started with, or in `humanize-<uid>` there where 0.3 started it,
+#: as Humanize Desktop tells -- `unknown` where that cannot be read.
 _PROBE = (
     _PATH
     + r"""
 echo "hmz: $(hmz --version 2>/dev/null | sed -n 's/^hmz //p' | tail -n 1)"
 echo "connect: $(hmz daemon connect --help >/dev/null 2>&1 && echo yes || echo no)"
 daemon=none
+u=$(id -u)
+set --
+case ${XDG_RUNTIME_DIR:-} in /*) set -- "$XDG_RUNTIME_DIR/hmz" ;; esac
 for under in "$TMPDIR" "$TEMP" "$TMP" "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)" \
     /tmp /var/tmp; do
-  [ -n "$under" ] || continue
-  record="${under%/}/humanize-$(id -u)/daemon.json"
+  [ -n "$under" ] && set -- "$@" "${under%/}/hmz-$u" "${under%/}/humanize-$u"
+done
+for dir in "$@"; do
+  record="$dir/daemon.json"
   [ -e "$record" ] || continue
   if [ ! -r "$record" ]; then daemon=unknown; continue; fi
   pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$record" | head -n 1)
@@ -1167,8 +1138,7 @@ class _Remote:
 
         def opening(route: Route) -> Pipe:
             if not (pinned or route.trusted):
-                # Refused before anything is fetched for it, as before its carrier opens: an
-                # EasyTier daemon an earlier release wrote is reached once paired.
+                # Refused before anything is fetched for it, as before its carrier opens.
                 raise ValueError(f"{route} needs the id of the daemon it reaches.")
             if route.kind == "ssh":
                 notes[route] = self._installed(route)

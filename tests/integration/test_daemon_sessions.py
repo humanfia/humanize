@@ -299,7 +299,7 @@ def test_a_client_reaches_the_daemon_of_another_machine_over_ssh(
         assert client.call("hosts.list") == {"held": []}
     finally:
         client.peer.close()
-        pid = where.held(host.tmp / f"humanize-{os.getuid()}").get("pid")
+        pid = where.held(host.tmp / f"hmz-{os.getuid()}").get("pid")
         if isinstance(pid, int):
             with contextlib.suppress(OSError):
                 os.kill(pid, 15)

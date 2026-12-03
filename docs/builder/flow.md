@@ -98,7 +98,7 @@ Place your flows in one of two folders. Humanize reads them directly without an 
 | Folder | Flowverse | Scope |
 | --- | --- | --- |
 | `.hmz/flows/` in the project | `local` | Runs started in this project. |
-| `~/.local/share/humanize/flows/` | `user` | All your projects on this machine. |
+| `~/.local/share/hmz/flows/` | `user` | All your projects on this machine. |
 
 A flow module can be a directory or a single file:
 
@@ -131,7 +131,7 @@ Qualify the name to target a specific source:
 | `tidy` | The nearest matching flow: project, user, official, then other flowverses alphabetically. |
 | `tidy:once` | The `once` flow inside the `tidy` module. |
 | `@local/tidy` | The project flow in `.hmz/flows/`. |
-| `@user/tidy` | Your user flow in `~/.local/share/humanize/flows/`. |
+| `@user/tidy` | Your user flow in `~/.local/share/hmz/flows/`. |
 | `@theirs/review` | A flow installed from the `theirs` flowverse. One that flowverse lists under a user is `@theirs/alice/kernel`. |
 | `alice/kernel` | A flow under user `alice` in the official flowverse. |
 | `./drafts/tidy` | A file path starting with `.`, `/`, or `~` pointing to a flow directory or `.py` file (with or without the extension). |
@@ -212,5 +212,4 @@ A valid flow meets these requirements:
 - Keep top-level module code fast because listing flows imports every flow entry point in your flow folders.
 - If a module fails to import, it still appears in flow lists by name without a description.
 - Files beside `__init__.py` are imported by their plain names, so those names are shared. Loading two flow directories with the same directory name, or the same sibling module name (two flows that each keep a `prompts.py`), in a single run raises `FlowLoadConflict`.
-- A project's `.humanize/` folder, the old name of `.hmz/`, is renamed to `.hmz/` the first time Humanize runs there, unless `.hmz/` already exists.
 - Legacy name formats like `local/tidy` or paths missing a leading `./` are rejected with a message showing the updated syntax.
