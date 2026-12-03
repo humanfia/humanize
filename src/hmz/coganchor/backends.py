@@ -1666,6 +1666,9 @@ PROFILES = (
         # this backend's home for the newest rather than being handed a path per turn. Naming
         # one would move the log away from the only thing that looks at it.
         journal=("cli.log", "log/cli-*.log"),
+        # What it says in the result when its request did not reach the model -- a gateway
+        # timeout among them -- which none of the shared signs read.
+        signs=(Sign("dropped", r"network issue connecting to the server"),),
         efforts=_AGY,
         # Two places: the `skills/` of its own home, which is the global customization root it
         # loads whatever else it is doing, and `.agents/skills` under the workspace, which it
