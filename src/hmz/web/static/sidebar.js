@@ -493,11 +493,8 @@ export function mountSidebar(root, context, where) {
               : [
                   rows.length
                     ? h('ul', { role: 'list' }, rows.map((run) => item(run, here, parts, unseen(run))))
-                    : [
-                        h('p', { class: 'side-quiet nested' }, t('Nothing here yet')),
-                        // What puts something in it, where its rows would be; a folder that went offers nothing.
-                        lost ? null : h('button', { class: 'side-more', type: 'button', 'data-hmz': 'group-empty-new', 'aria-describedby': `side-group-${at}`, onclick: () => (location.hash = hash(fresh)) }, t('New chat')),
-                      ],
+                    : // Said alone: what starts something in it is the `+` of its heading, and its menu.
+                      h('p', { class: 'side-quiet nested' }, t('Nothing here yet')),
                   last,
                 ],
         )
