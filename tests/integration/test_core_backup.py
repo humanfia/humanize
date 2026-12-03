@@ -20,7 +20,7 @@ from hmz.cli import main
 from hmz.runtime import backing
 from hmz.runtime.epic import logs, read
 from hmz.sdk import Hmz
-from tests.conftest import rehome
+from tests.conftest import QUIET, rehome
 from tests.integration.doubles_core import AGENT, hmz_exec, install, write_flow
 
 if TYPE_CHECKING:
@@ -68,7 +68,8 @@ def bare(tmp_path: Path) -> Path:
 def _targets(*targets: dict[str, object], defaults: tuple[str, ...] = ()) -> None:
     config().mkdir(parents=True, exist_ok=True)
     (config() / "settings.toml").write_text(
-        tomlkit.dumps(
+        QUIET
+        + tomlkit.dumps(
             {"backup": {"targets": list(targets), "defaults": list(defaults)}}
         )
     )

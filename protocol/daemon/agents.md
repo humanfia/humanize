@@ -699,14 +699,14 @@ MUST count only records made after the current epic opened that session.
 
 ### 8.2. The price list
 
-**8.2.1** The source of the price list MUST be as the following table maps the value of
-`HUMANIZE_PRICES`:
+**8.2.1** The source of the price list MUST be as the following table maps the setting `prices`
+(Section 5.17 of [DAEMON-SETTINGS]):
 
-| `HUMANIZE_PRICES` | Source |
+| `prices` | Source |
 | --- | --- |
-| unset | `https://openllmprices.com/data/prices.json` (OpenLLMPrices) |
+| absent | `https://openllmprices.com/data/prices.json` (OpenLLMPrices) |
 | a URL or a path | that URL or file |
-| `off`, `0`, `no`, `none` or the empty string | none: nothing is fetched |
+| `false` or the empty string | none: nothing is fetched |
 
 **8.2.2** The daemon MUST keep the price list for this machine alone (Section 7 of [DAEMON-FILES]),
 MUST fetch it again from its source once the copy kept is older than 24 hours, and MUST leave the
@@ -959,11 +959,11 @@ same epic budget as the original agent.
 ## 12. Watchdog
 
 **12.1** The watchdog window of a turn MUST be as the following table maps the harness kind and
-`HUMANIZE_WATCHDOG`:
+the setting `watchdog` (Section 5.20 of [DAEMON-SETTINGS]):
 
-| `HUMANIZE_WATCHDOG` | Window |
+| `watchdog` | Window |
 | --- | --- |
-| unset, or not a number | 900 s; 360 s for `dsh` |
+| absent, or not a number | 900 s; 360 s for `dsh` |
 | a positive number of seconds | that number of seconds |
 | zero or less | none: the watchdog is off |
 
@@ -2160,8 +2160,8 @@ document on which the security of a user's machine, credentials and work depends
   her scope root, writing it only under `danger-full-access`, writing her scratch directory, and
   never the machine directory that holds the daemon's socket (Section 20.3). A `daemon` scope's
   root is `/`, so a `daemon` conversation under `danger-full-access` can do whatever the user can.
-- **Prices.** Fetching the price list sends no data about the user, and `HUMANIZE_PRICES` turns it
-  off (Section 8.2.1).
+- **Prices.** Fetching the price list sends no data about the user, and the setting `prices` turns
+  it off (Section 8.2.1).
 
 ## 22. References
 

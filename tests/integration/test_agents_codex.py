@@ -34,7 +34,7 @@ from hmz.coganchor.faking import FakeCli, FakeCommand
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.gateway import gatewayable
 from hmz.coganchor.providers import Provider
-from tests.conftest import rehome
+from tests.conftest import rehome, setting
 from tests.integration.doubles_agents import (
     CODEX,
     Endpoint,
@@ -117,7 +117,7 @@ def test_a_run_keeps_its_threads_where_no_supervisor_answers_their_paths(
 ) -> None:
     """Linked from the server's virtual home into the run, and none of them in the user's."""
     monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: False)
-    monkeypatch.delenv("HUMANIZE_SESSIONS", raising=False)
+    setting("sessions_in_epic", value=True)
     agent = CodexAgent(CONFIG)
     agent.keeps = tmp_path / "epic"
     session = agent.new()
@@ -275,7 +275,7 @@ def test_a_server_that_dies_mid_turn_fails_the_turn(codex: Standins) -> None:
 def test_a_turn_that_has_gone_silent_is_ended_by_the_watchdog(
     codex: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "1")
+    setting("watchdog", value=1)
 
     with pytest.raises(Failed):
         CodexAgent(CONFIG).new()("hang")

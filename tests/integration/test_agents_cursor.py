@@ -19,6 +19,7 @@ from hmz.coganchor.agents import (
     Moment,
     Occasion,
 )
+from tests.conftest import setting
 from tests.integration.doubles_agents import Standins, kinds, standins
 
 if TYPE_CHECKING:
@@ -135,7 +136,7 @@ def test_a_run_that_exits_non_zero_is_a_failed_turn(cursor: Standins) -> None:
 def test_a_hung_run_is_ended_by_the_watchdog(
     cursor: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "1")
+    setting("watchdog", value=1)
 
     with pytest.raises(Failed):
         CursorAgent(CONFIG).new()("hang")

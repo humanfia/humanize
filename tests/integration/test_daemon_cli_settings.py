@@ -62,7 +62,8 @@ def test_each_setting_written_is_the_setting_read_back(
     hmz: Line, workspace: Path
 ) -> None:
     assert hmz.json("settings", "get", "details") == {"details": False}
-    assert hmz("settings", "get", "reports") == "null\n"
+    # Every test home starts with reports turned off (`tests.conftest.QUIET`).
+    assert hmz("settings", "get", "reports") == "false\n"
 
     assert hmz("settings", "set", "details", "on") == "Saved.\n"
     assert hmz("settings", "set", "reports", "off") == "Saved.\n"
@@ -293,7 +294,7 @@ def test_the_same_is_asked_through_the_sdk(workspace: Path) -> None:
     with Client.local() as client:
         kept = client.settings.set(details=True, listen=[])
         assert kept.details is True
-        assert kept.reports is None
+        assert kept.reports is False
         assert client.settings.get(str(workspace)).workspace == str(workspace.resolve())
         assert client.settings.forget(str(workspace)).forgot is False
         with pytest.raises(Refused, match="bogus is not a listener") as refused:

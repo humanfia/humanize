@@ -26,6 +26,7 @@ from hmz.tui.flows import Fetches, Uninstalls
 from hmz.tui.pick import Exporting, ImportingEpic
 from hmz.tui.views.flowspage import FlowsPage
 from hmz.tui.views.transfers import Download, Export, Import, moving
+from tests.conftest import QUIET
 from tests.integration.doubles_tui import (
     OWN,
     SIZE,
@@ -283,7 +284,7 @@ def _bare(tmp_path: Path) -> Path:
 def _targets(*targets: dict[str, Any]) -> None:
     config().mkdir(parents=True, exist_ok=True)
     (config() / "settings.toml").write_text(
-        tomlkit.dumps({"backup": {"targets": list(targets), "defaults": []}})
+        QUIET + tomlkit.dumps({"backup": {"targets": list(targets), "defaults": []}})
     )
 
 

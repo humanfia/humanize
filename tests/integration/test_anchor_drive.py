@@ -20,6 +20,7 @@ import pytest
 
 from hmz.coganchor import AnchorConfig, binary
 from hmz.coganchor.homes import Virtual
+from tests.conftest import setting
 from tests.integration.doubles_anchor import Fakes, fakes
 
 #: Long enough for a pipe, a handshake and a shell; short enough that a hang fails.
@@ -269,7 +270,7 @@ def test_a_native_turn_is_rendered_as_the_anchor_line() -> None:
 def test_a_turn_told_not_to_share_ssh_connections_opens_its_own(
     far: Fakes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_SSH_REUSE", "off")
+    setting("ssh_reuse", value=False)
     project = tmp_path / "project"
     project.mkdir()
     settings = AnchorConfig(

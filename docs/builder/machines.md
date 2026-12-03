@@ -221,7 +221,7 @@ Pass keyword arguments to construct a frozen `AnchorConfig`. These match the fla
 | `private` | `()` | Agent environment variables hidden from commands on the target. |
 | `net` | `"local"` | Network used for the agent's own connections: `local` or `remote`. Subprocesses always use the target's network. |
 | `net_allow` | `()` | `HOST[:PORT]` entries kept local when `net` is `remote`. |
-| `token` | `None` | Shared secret for a `tcp://` target. Falls back to `HUMANIZE_TOKEN`. |
+| `token` | `None` | Shared secret for a `tcp://` target. |
 | `fence` | `None` | Sandbox limits enforced on both machines. See [The sandbox](/user/sandbox). |
 | `hushes` | `()` | Native: environment variables unset on the target during the turn. |
 | `projects` | `()` | Native: `(variable, local directory)` credentials copied to the target for the turn and deleted afterward. |

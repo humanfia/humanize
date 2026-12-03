@@ -16,6 +16,7 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed, LiteLLMAgent, LiteLLMAgentConfig
+from tests.conftest import setting
 from tests.integration.doubles_agents import Endpoint, kinds, serving
 
 if TYPE_CHECKING:
@@ -108,7 +109,7 @@ def test_a_refused_request_is_a_failed_turn_leaving_nothing_open(
 def test_an_endpoint_gone_silent_is_given_up_on_by_the_watchdog(
     endpoint: Endpoint, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "1")
+    setting("watchdog", value=1)
 
     with pytest.raises(Failed):
         LiteLLMAgent(CONFIG).new()("hang")
@@ -120,7 +121,7 @@ def test_a_read_no_cut_can_free_is_given_up_on_all_the_same(
 ) -> None:
     # A read that closing the answer does not wake, as a socket shut under it on macOS
     # sometimes does not: the turn must end without waiting on it.
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "1")
+    setting("watchdog", value=1)
     released = threading.Event()
 
     def stuck(**asked: object) -> Iterator[object]:

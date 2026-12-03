@@ -12,7 +12,6 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
-import os
 import pathlib
 import time
 import urllib.error
@@ -31,7 +30,7 @@ SOURCE = "https://pypi.org/pypi/hmz/json"
 
 #: What names another URL or file to read instead, and what turns the asking off altogether
 #: -- which is what an air-gapped install wants, and what this suite is run under.
-WHENCE = "HUMANIZE_RELEASES"
+WHENCE = "releases"
 
 #: How old what is kept may get before it is asked again.
 STALE = 24 * 60 * 60.0
@@ -137,12 +136,10 @@ def fetch() -> str | None:
 
 
 def _whence() -> str:
-    """The source, which an environment variable may point elsewhere or turn off."""
-    said = os.environ.get(WHENCE)
-    if said is None:
-        return SOURCE
-    said = said.strip()
-    return "" if said.lower() in {"", "off", "0", "no", "none"} else said
+    """The source, which the setting `releases` may point elsewhere or turn off."""
+    from hmz.coganchor import settings
+
+    return settings.source(WHENCE, otherwise=SOURCE)
 
 
 def _fresh() -> bool:

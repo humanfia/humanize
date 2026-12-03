@@ -19,7 +19,7 @@ from hmz.coganchor import providers
 from hmz.coganchor.agents import Failed, FakeTool, QwenCodeAgent, QwenCodeAgentConfig
 from hmz.coganchor.agents.hooks import Moment
 from hmz.coganchor.gateway import gatewayable
-from tests.conftest import rehome
+from tests.conftest import rehome, setting
 from tests.integration.doubles_agents import (
     CHATTING,
     Endpoint,
@@ -198,7 +198,7 @@ def test_a_qwen_that_exits_mid_turn_fails_it(qwen: Standins) -> None:
 def test_a_hung_turn_is_ended_by_the_watchdog(
     qwen: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "1")
+    setting("watchdog", value=1)
 
     with pytest.raises(Failed):
         QwenCodeAgent(CONFIG).new()("hang")

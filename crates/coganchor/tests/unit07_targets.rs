@@ -12,8 +12,7 @@ use serde_json::Value;
 #[test]
 fn targets_read_as_python_reads_them() {
     // As the fixture was made: no connection reuse, whose control path is this machine's.
-    // The only test in this binary, so nothing else reads the environment meanwhile.
-    unsafe { std::env::set_var("HUMANIZE_SSH_REUSE", "off") };
+    coganchor::transport::road::unshared();
     let table: Vec<Value> =
         serde_json::from_str(include_str!("unit07_targets.json")).expect("the fixture");
     assert!(table.len() > 90);

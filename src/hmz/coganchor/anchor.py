@@ -111,8 +111,7 @@ class AnchorConfig:
       net: Where the agent's own connections go: `local`, so that its model provider stays
         reachable, or `remote`. What it spawns always uses the target's network.
       net_allow: Hosts to keep local anyway when `net` is remote, as `HOST[:PORT]`.
-      token: The shared secret a `tcp://` target expects. A spawned session falls back to
-        `$HUMANIZE_TOKEN` when this is None, the way the command line does.
+      token: The shared secret a `tcp://` target expects, or None for none.
       force: Whether to use a mirror directory that already holds unrelated files.
       native: Whether the agent's own CLI is the one already installed on the target, driven
         there. The other arrangement, and the opposite of everything above it: there is no

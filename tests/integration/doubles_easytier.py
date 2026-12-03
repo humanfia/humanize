@@ -28,6 +28,8 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from tests.conftest import setting
+
 if TYPE_CHECKING:
     from collections.abc import Generator
     from pathlib import Path
@@ -151,7 +153,7 @@ def faked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Core:
         )
     )
     core.path.chmod(0o755)
-    monkeypatch.setenv("HUMANIZE_EASYTIER", os.fspath(core.path))
+    setting("easytier_core", value=os.fspath(core.path))
     return core
 
 

@@ -10,8 +10,8 @@
 // `tools/call` through the bridge under the name the flow gave it, which is the callback
 // running in the flow's own process.
 //
-// The bridge's argv is in `HMZ_PI_TOOLS`, as JSON. Where it is not set this registers
-// nothing, so a pi that finds this file without Humanize behind it is the pi it was.
+// The bridge's argv is handed to `registers` by the extension pi is told to load, which
+// Humanize writes for each process; this file alone registers nothing.
 //
 // CommonJS so that it needs nothing from pi to load: pi's loader takes a module whose export
 // is the factory, and waits for one that is asynchronous, which is what lets the tools be
@@ -21,8 +21,7 @@
 const { spawn } = require("node:child_process");
 const readline = require("node:readline");
 
-module.exports = async function humanizeTools(pi) {
-  const argv = JSON.parse(process.env.HMZ_PI_TOOLS || "null");
+module.exports.registers = async function humanizeTools(pi, argv) {
   if (!Array.isArray(argv) || argv.length === 0) return;
   const bridge = spawn(argv[0], argv.slice(1), { stdio: ["pipe", "pipe", "inherit"] });
   const waiting = new Map();

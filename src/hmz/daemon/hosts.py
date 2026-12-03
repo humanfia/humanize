@@ -414,9 +414,10 @@ def _why(message: str) -> str:
 def _user() -> str:
     """Who is at this end, as a frontend is named for want of a name."""
     import getpass
-    import os
 
-    user = os.environ.get("HUMANIZE_NAME", "")
+    from hmz.coganchor import settings
+
+    user = settings.text("name")
     if not user:
         with contextlib.suppress(OSError, KeyError):
             user = getpass.getuser()

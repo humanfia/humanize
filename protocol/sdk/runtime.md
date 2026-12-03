@@ -81,9 +81,6 @@ Section 14 of [CONCEPTS] names, as the calling process locates them.
 **3.1.1** A variable set to the empty string MUST be read as unset, except where Section 3.3 says
 otherwise.
 
-**3.1.2** Where Section 3.3 lists `on`, `off`, `true`, `false`, `yes`, `no`, `0` or `1` as values,
-they MUST be compared ignoring case and surrounding white space.
-
 ### 3.2. The variables the SDK reads
 
 **3.2.1** The SDK MUST read exactly the variables of the following table in the calling process,
@@ -91,8 +88,6 @@ beside those a private daemon reads (Section 3.3.7):
 
 | Variable | Type and grammar | Default | Effect | Clause |
 | --- | --- | --- | --- | --- |
-| `HUMANIZE_SENTRY` | `on`, `1`, `true`, `yes`; `off`, `0`, `false`, `no` | the answer kept | overrides whether error reports are sent | 3.3.1 |
-| `HUMANIZE_NAME` | text | the login name | the user's name in the names of the clients of a private daemon | 3.3.2 |
 | `HUMANIZE_AICHAN_LINK` | the path of a Unix-domain socket | unset | the only socket a client of kind `ai-chan` dials | 3.3.3 |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | where the home is | 3.3.4 |
 | `XDG_RUNTIME_DIR` | an absolute path | `<tmp>` | where the machine directory is | 3.3.5 |
@@ -103,11 +98,11 @@ beside those a private daemon reads (Section 3.3.7):
 
 ### 3.3. What each variable does
 
-**3.3.1** `HUMANIZE_SENTRY` MUST decide the effective answer of Section 4.3.5 of [SDK] for the
-calling process alone, and MUST NOT be written to any file.
+**3.3.1** The SDK MUST NOT read a variable of hmz's own but `HUMANIZE_AICHAN_LINK`: what the user
+sets for it is a key of the settings file (Section 4).
 
-**3.3.2** `HUMANIZE_NAME` MUST name the user, in place of the login name, where a private daemon
-names a client that gave no name of its own.
+**3.3.2** Where a private daemon names a client that gave no name of its own, the setting `name`
+(Section 4.2) MUST name the user, in place of the login name.
 
 **3.3.3** `HUMANIZE_AICHAN_LINK` MUST be read as Section 6.3 states.
 
@@ -153,6 +148,7 @@ changing no key but those the write is of.
 | Key | Read by | Written by |
 | --- | --- | --- |
 | `enable_sentry` | `Hmz.reports` (Section 4.3.5 of [SDK]) | nothing |
+| `name` | a client naming itself to a daemon, and a private daemon naming a client (Section 3.3.2) | nothing |
 | `daemons` | `Hmz.daemons` (Section 14 of [SDK]) | `Daemons.write`, `Daemons.remove`, `Daemons.imported` |
 | `easytier` | `Hmz.daemons` | nothing |
 | `nous` | `NousBook` (Section 11 of [SDK]) | `NousBook.put`, `write`, `retrying`, `then`, `renamed`, `clear` |

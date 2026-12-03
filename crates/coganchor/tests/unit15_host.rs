@@ -116,7 +116,6 @@ fn every_connection_is_handed_to_the_worker_on_descriptor_three() {
     // The worker answers two connections, then ends.
     let worker = r#"
 import os, socket
-assert os.environ["COGANCHOR_HOST_FD"] == "3"
 pair = socket.socket(fileno=3)
 for n in range(2):
     byte, fds, _, _ = socket.recv_fds(pair, 1, 1)
@@ -147,8 +146,7 @@ fn a_worker_that_ignores_a_stop_is_killed_and_then_settled() {
     let (dir, socket, record) = place();
     let settled = dir.path().join("settled");
     let worker = format!(
-        "if [ -n \"$COGANCHOR_SETTLE\" ]; then \
-         [ -z \"$COGANCHOR_HOST_FD\" ] && echo \"$COGANCHOR_SETTLE\" > {}; exit 0; fi; \
+        "case \"$1\" in --settle=*) echo \"${{1#--settle=}}\" > {}; exit 0;; esac; \
          trap '' TERM; while :; do sleep 0.1; done",
         settled.display()
     );
@@ -156,7 +154,7 @@ fn a_worker_that_ignores_a_stop_is_killed_and_then_settled() {
         &socket,
         &record,
         &["--stop-wait", "0.5"],
-        &["/bin/sh", "-c", &worker],
+        &["/bin/sh", "-c", &worker, "sh"],
     );
     let pid = pid_of(&out);
     std::thread::sleep(Duration::from_millis(200));
@@ -176,10 +174,15 @@ fn a_worker_that_ends_well_is_not_settled() {
     let (dir, socket, record) = place();
     let settled = dir.path().join("settled");
     let worker = format!(
-        "if [ -n \"$COGANCHOR_SETTLE\" ]; then touch {}; fi; exit 0",
+        "case \"$1\" in --settle=*) touch {};; esac; exit 0",
         settled.display()
     );
-    pid_of(&host(&socket, &record, &[], &["/bin/sh", "-c", &worker]));
+    pid_of(&host(
+        &socket,
+        &record,
+        &[],
+        &["/bin/sh", "-c", &worker, "sh"],
+    ));
     assert_eq!(until(&record, "ended")["status"], 0);
     assert!(!settled.exists());
 }

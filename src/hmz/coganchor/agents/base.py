@@ -93,16 +93,17 @@ class Journal(Protocol):
         ...
 
 
-#: What says, for one process, that Humanize keeps no session of its own: `off`, `0` or `no`,
-#: and every CLI keeps its sessions where it always has, with nothing supervised on their
-#: account. For a machine that will not hand a tracee over, and for a suite of stand-ins that
-#: must not need one.
-KEEPING = "HUMANIZE_SESSIONS"
+#: The setting that says Humanize keeps no session of its own: `false`, and every CLI keeps its
+#: sessions where it always has, with nothing supervised on their account. For a machine that
+#: will not hand a tracee over, and for a suite of stand-ins that must not need one.
+KEEPING = "sessions_in_epic"
 
 
 def _unkept() -> bool:
-    """Whether this process was told to keep no session of its own (:data:`KEEPING`)."""
-    return os.environ.get(KEEPING, "").strip().lower() in ("off", "0", "no")
+    """Whether Humanize was told to keep no session of its own (:data:`KEEPING`)."""
+    from hmz.coganchor import settings
+
+    return not settings.switch(KEEPING, otherwise=True)
 
 
 #: What a directory of a CLI's kept sessions holds copies of conversations under, beside the
@@ -5464,7 +5465,7 @@ class AgentBase(ABC):
           This backend's directory in :attr:`keeps` where its turns keep their sessions there,
           or where what they log on another machine is copied to -- the target's own CLI, and
           one under a harness on a machine of its own -- and the CLI's own home where neither
-          is so: an agent no run drives, a process told `HUMANIZE_SESSIONS=off`, and a machine
+          is so: an agent no run drives, a machine set to `sessions_in_epic = false`, and a machine
           that cannot supervise a turn. For a backend nothing is written down about, its
           directory in :attr:`keeps`, or None where there is none and nothing says where its
           CLI keeps them.

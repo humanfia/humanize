@@ -33,6 +33,7 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.fence import Fence
 from hmz.runtime.chatting import resolve
+from tests.conftest import setting
 from tests.integration.doubles_agents import Standins, kinds, standins
 
 if TYPE_CHECKING:
@@ -341,7 +342,7 @@ def test_output_that_is_not_the_protocol_is_skipped_and_the_exit_fails_the_turn(
 def test_a_turn_that_has_gone_silent_is_ended_by_the_watchdog(
     claude: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "1")
+    setting("watchdog", value=1)
 
     with pytest.raises(Failed):
         ClaudeCodeAgent(CONFIG).new()("hang")

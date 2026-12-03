@@ -450,9 +450,9 @@ listener and no answer to a call waits on it, and MUST tell no client how a fetc
 
 | What | When | Turned off by |
 | --- | --- | --- |
-| the newest release of hmz (Section 10.1) | as it starts and every 24 hours while it runs, where the kept release is out of date | `HUMANIZE_RELEASES` (Section 10.1.1) |
+| the newest release of hmz (Section 10.1) | as it starts and every 24 hours while it runs, where the kept release is out of date | the setting `releases` (Section 10.1.1) |
 | the index of every flowverse | once, as it starts | nothing |
-| what each installed harness runs, as each account it runs as (Section 4 of [CONCEPTS]) | once, as it starts, for each harness and account that was never asked or was last asked more than 7 days before | `HUMANIZE_SCAN` set to `off`, `0`, `no`, `none` or the empty string |
+| what each installed harness runs, as each account it runs as (Section 4 of [CONCEPTS]) | once, as it starts, for each harness and account that was never asked or was last asked more than 7 days before | the setting `scan_harnesses` set to `false` (Section 5.18 of [DAEMON-SETTINGS]) |
 
 **3.7.2** The scan of Section 3.7.1 MUST ask one harness at a time, and a harness that does not
 answer MUST be left as it was.
@@ -636,8 +636,9 @@ pinned mutual TLS over it once it answers (Section 4.4 of [RPC]).
 **4.6.6** hmz MUST use the official release of EasyTier of the version it pins, for this machine's
 system and architecture, downloaded into its home, checked against the SHA-256 it pins, and reused
 once there; an EasyTier daemon MUST be `installing` while it downloads, saying `Downloading EasyTier
-<version>`, and `failed` with the reason where the download or the check fails. `HUMANIZE_EASYTIER`
-naming an existing binary MUST be used in its place.
+<version>`, and `failed` with the reason where the download or the check fails. The binary the setting
+`easytier_core` names, where it is an existing file, MUST be used in its place (Section 5.24 of
+[DAEMON-SETTINGS]).
 
 **4.6.7** An EasyTier entry MUST name at least one shared EasyTier node, as a URL
 `<protocol>://<host>:<port>` with protocol `tcp`, `udp`, `ws`, `wss`, `quic` or `wg`; an entry that
@@ -1896,7 +1897,7 @@ fails.
 ## 9. Error Reports
 
 Section 9 states the error reports hmz sends about itself. The report, crash report, halt report,
-reporting destination, answer, override, sent list, never-sent list and halt time are defined in
+reporting destination, answer, sent list, never-sent list and halt time are defined in
 Section 11 of [CONCEPTS]. Section 9.1 and Section 9.3 to Section 9.8 hold for a report sent by
 any hmz process; Section 9.2 states where the daemon reports.
 
@@ -1905,16 +1906,10 @@ any hmz process; Section 9.2 states where the daemon reports.
 **9.1.1** The answer MUST be kept as the setting `enable_sentry` of the home, shared by every
 workspace (Section 5.1 of [DAEMON-SETTINGS]); an absent setting MUST be read as unanswered.
 
-**9.1.2** The effective answer of a process MUST be the following mapping of the override
-`HUMANIZE_SENTRY`, compared ignoring case and surrounding space, and the kept answer:
+**9.1.2** The effective answer of a process MUST be the kept answer; no environment variable
+changes it.
 
-| Override | Effective answer |
-| --- | --- |
-| `on`, `1`, `true` or `yes` | yes, for that process alone |
-| `off`, `0`, `false` or `no` | no, for that process alone |
-| absent, or any other value | the kept answer |
-
-**9.1.3** The override MUST NOT write any setting.
+**9.1.3** Reading the answer MUST NOT write any setting.
 
 **9.1.4** A report MUST NOT be sent while the effective answer is no or unanswered.
 
@@ -2019,7 +2014,7 @@ release, release source, kept release, out of date and newer release are defined
 ### 10.1. Fetching the newest release
 
 **10.1.1** The daemon MUST fetch the newest release from the release source, and MUST NOT fetch it
-where `HUMANIZE_RELEASES` is `off`, `0`, `no`, `none` or empty, ignoring case.
+where the setting `releases` is `false` or empty (Section 5.16 of [DAEMON-SETTINGS]).
 
 **10.1.2** A fetch MUST send no data about the user, the machine or any workspace beyond what an
 HTTP request to the release source requires (Section 4.3 of [DAEMON-NETWORK]).
@@ -2082,8 +2077,8 @@ document on which the security of a user's machine, credentials and work depends
   answers with another (Section 4.3.3).
 - An EasyTier network is derived from a secret of at least 16 bytes that does not leave the machine
   it is set on and is not passed on any command line; EasyTier runs without root and without a
-  virtual network device, and the binary is checked against a pinned SHA-256 unless
-  `HUMANIZE_EASYTIER` names another (Section 4.6). Whoever holds the secret reaches the daemon's
+  virtual network device, and the binary is checked against a pinned SHA-256 unless the setting
+  `easytier_core` names another (Section 4.6). Whoever holds the secret reaches the daemon's
   port over the network, but is still held to mutual TLS and pairing there (Section 4.6.3).
 - `hmz daemon install` makes the daemon run at login and keeps it running, with every listener
   `listen` names, until `hmz daemon uninstall` (Section 3.6.7).
@@ -2113,8 +2108,8 @@ document on which the security of a user's machine, credentials and work depends
 - A report never holds what the user typed, agent output, transcripts, files or paths outside
   Humanize, credentials, environment variable names, the command line, frame variables, the host
   name or the user's identity, and its strings are scrubbed and cut (Section 9.5 and Section 9.6).
-- Fetching the newest release sends no data about the user, is turned off by `HUMANIZE_RELEASES`,
-  and the daemon installs no release (Section 10.1 and Section 10.2.2).
+- Fetching the newest release sends no data about the user, is turned off by the setting
+  `releases`, and the daemon installs no release (Section 10.1 and Section 10.2.2).
 
 ## 12. References
 

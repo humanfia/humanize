@@ -43,6 +43,17 @@ UNWRITTEN = {
     "sandbox": "hmz.coganchor.fence",
     "envs": "hmz.daemon.methods",
     "fallbacks": "hmz.coganchor.nous",
+    "releases": "hmz.coganchor.releases",
+    "prices": "hmz.coganchor.prices",
+    "scan_harnesses": "hmz.daemon.api.nous",
+    "sessions_in_epic": "hmz.coganchor.agents.base",
+    "watchdog": "hmz.coganchor.agents.watchdog",
+    "name": "hmz.daemon.link",
+    "ssh_reuse": "hmz.coganchor.transport",
+    "rendezvous": "hmz.coganchor.rendezvous",
+    "easytier_core": "hmz.coganchor.easytier",
+    "easytier_nodes": "hmz.coganchor.easytier",
+    "coganchor": "hmz.coganchor.binary",
 }
 
 #: The documents the suite writes by hand as fixtures, beside what the writers write.

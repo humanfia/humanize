@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import contextlib
 import enum
-import os
 import threading
 import time
 from typing import TYPE_CHECKING, Self
@@ -54,7 +53,7 @@ __all__ = ["Watchdog", "held", "silence"]
 #: the defaults are wrong -- a container that suspends, a gateway that queues for an hour, a
 #: test that cannot wait a quarter of one. Zero or less turns the watchdog off entirely,
 #: which is what Humanize did before there was one.
-WATCHDOG = "HUMANIZE_WATCHDOG"
+WATCHDOG = "watchdog"
 
 #: How often the clock is looked at. The windows are quarter-hours, so this is a thread asleep
 #: for all but a microsecond of its life; it is a second rather than a minute so that a wedge
@@ -113,7 +112,7 @@ def silence(backend: str) -> float:
       backend: What the CLI is called.
 
     Returns:
-      The window, in seconds: what the environment says if it says anything, and otherwise
+      The window, in seconds: what the setting `watchdog` says if it says anything, and otherwise
       what is written down about that backend. Zero or less for a watchdog turned off.
     """
     return _window(_profiled(backend))
@@ -132,10 +131,10 @@ def _window(profile: backends.Profile) -> float:
     Returns:
       The window, in seconds. Zero or less for a watchdog turned off.
     """
-    if said := os.environ.get(WATCHDOG, "").strip():
-        with contextlib.suppress(ValueError):
-            return float(said)
-    return profile.silence
+    from hmz.coganchor import settings
+
+    said = settings.number(WATCHDOG)
+    return profile.silence if said is None else said
 
 
 @contextlib.contextmanager

@@ -373,7 +373,7 @@ with status 130 without writing a traceback.
 ### 3.14. Error reports
 
 **3.14.1** `hmz exec` MUST start reporting errors as it starts, where the effective answer whether
-error reports are sent is yes (Section 3.3.1 and Section 7.3 of [CLI-RUNTIME]), and MUST NOT
+error reports are sent is yes (Section 4.2 and Section 7.3 of [CLI-RUNTIME]), and MUST NOT
 report otherwise.
 
 **3.14.2** `hmz exec` MUST NOT ask whether error reports are sent, and MUST NOT write the answer.
@@ -455,7 +455,6 @@ command.
 | Variable | Effect |
 | --- | --- |
 | `NO_COLOR`, `FORCE_COLOR`, `TERM` | Whether escapes, the clock of Section 8.1.6 among them, are written (Section 3.5.1 of [CLI-RUNTIME]) |
-| `HUMANIZE_SENTRY` | Whether error reports are sent (Section 3.14, Section 3.3.1 of [CLI-RUNTIME]) |
 
 **6.1** An option of `hmz exec` MUST NOT have an equivalent environment variable.
 

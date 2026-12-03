@@ -110,7 +110,7 @@ Every top-level key except `workspaces` applies to the whole machine.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `enable_sentry` | boolean | absent (unasked) | Send error reports. The terminal interface asks on first start. `HUMANIZE_SENTRY` overrides it for one process. See [Report a problem](/user/reporting). |
+| `enable_sentry` | boolean | absent (unasked) | Send error reports. The terminal interface asks on first start. No environment variable overrides it. See [Report a problem](/user/reporting). |
 | `details` | boolean | `false` | Show every tool call and thinking step of a turn, not only responses. Only `true` enables it. |
 | `harness_sessions` | boolean | `false` | Include standalone coding CLI sessions in a folder's chat list. Only `true` enables it. See [Continue sessions from other CLIs](/user/harness-sessions). |
 | `every_epic` | boolean | `false` | Make `/epics` in the terminal list epics from the whole machine, not only the current folder. Only `true` enables it. |
@@ -128,6 +128,18 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `clis` | mapping | `{}` | Custom coding CLIs. See [`clis`](#clis). |
 | `runtimes` | mapping | `{}` | Saved machines where environments run. See [`runtimes`](#runtimes). |
 | `backup` | mapping | no targets | Git repositories where epics are backed up. See [`backup`](#backup). |
+| `releases` | string or `false` | `"https://pypi.org/pypi/hmz/json"` | Where Humanize checks for its newest release, at most once every 24 hours: a URL (holding `://`) or a file path. `false` or `""` stops the check. Edited by hand only. |
+| `prices` | string or `false` | `"https://openllmprices.com/data/prices.json"` | Where the price list behind [cost](/user/usage) and money [budgets](/user/budgets) comes from, fetched at most once every 24 hours: a URL or a file path. `false` or `""` stops fetching. Edited by hand only. |
+| `scan_harnesses` | boolean | `true` | `false`: the daemon does not ask installed harnesses for their models as it starts; models appear only when you scan. Edited by hand only. |
+| `sessions_in_epic` | boolean | `true` | `false`: each harness keeps its sessions in its own home, and Humanize keeps none inside the epic. Edited by hand only. |
+| `watchdog` | number of seconds | absent: `900`; `360` for `dsh` | How long a turn may stay silent before the watchdog acts, for every harness. `0` or less turns the watchdog off. A value that is not a number is ignored. Edited by hand only. |
+| `name` | string | your login name, else `somebody` | The name an interface attaches to a daemon under, as `<name>@<kind>`. Edited by hand only. |
+| `ssh_reuse` | boolean | `true` | `true`: every `ssh` Humanize runs to one host shares one connection (`ControlMaster=auto`, `ControlPersist=120`). `false` turns sharing off, also for the `coganchor` a session starts. Edited by hand only. |
+| `rendezvous.host` | string | this machine's outward-facing address | The address the two halves of a remote turn dial to meet. Edited by hand only. |
+| `rendezvous.port` | integer | `0`, any free port | The port of that meeting point, which listens on every interface. A number that is not whole fails the session. Edited by hand only. |
+| `easytier_core` | string | EasyTier `2.6.4`, downloaded into the home on first use | Path of an `easytier-core` binary to use instead. Ignored when it names no file. Edited by hand only. |
+| `easytier_nodes` | string | `"https://easytier.gd.nkbpal.cn"` | URL of the Uptime Kuma server the list of shared community EasyTier nodes is read from. Edited by hand only. |
+| `coganchor` | string | the build shipped in the package | Path of a `coganchor` binary to run on this machine. Other machines still get the packaged builds. Ignored when it names no file. Edited by hand only. |
 | `spelling` | integer | absent | Format version for environment specs in this file. Every write sets it to `2`. Do not edit. |
 
 Set **Details**, **Harness sessions**, and **Error reports** in **Settings > General** in the app, or with `/settings general` in the terminal.

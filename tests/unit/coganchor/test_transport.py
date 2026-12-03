@@ -30,6 +30,7 @@ from hmz.coganchor.transport import (
     serve_line,
     ssh_flags,
 )
+from tests.conftest import setting
 
 # --------------------------------------------------------------------------- targets
 
@@ -336,13 +337,12 @@ def test_ssh_options_become_flags_in_order(
 # ----------------------------------------------------------------- the coganchor line
 
 
-def test_settings_are_exported_and_made_before_the_program_runs() -> None:
-    script = coganchor_command(
-        ["anchor"], "$HOME/c", setting=(("HUMANIZE_SHADOW", "$HOME/m"),)
-    )[2]
-    assert script.startswith(
-        'HUMANIZE_SHADOW="$HOME/m"; export HUMANIZE_SHADOW; mkdir -p "$HUMANIZE_SHADOW"'
-    )
+def test_settings_are_made_and_given_after_the_mode() -> None:
+    script = coganchor_command(["cog"], "$HOME/c", setting=(("--shadow", "$HOME/m"),))[
+        2
+    ]
+    assert script.startswith('v0="$HOME/m"; mkdir -p "$v0" || exit 1; ')
+    assert script.endswith('m="$1"; shift; exec "$HOME/c" "$m" --shadow "$v0" "$@"')
     assert "[ -O" not in script
 
 
@@ -350,7 +350,7 @@ def test_directories_owned_are_checked_and_closed_before_the_settings() -> None:
     script = coganchor_command(
         ["anchor"],
         "/tmp/c-7/coganchor-x",
-        setting=(("HUMANIZE_SHADOW", "/tmp/m-7/abc"),),
+        setting=(("--shadow", "/tmp/m-7/abc"),),
         owned=("/tmp/c-7", "/tmp/m-7"),
     )[2]
     assert script.startswith('mkdir -p "/tmp/c-7" && [ -d "/tmp/c-7" ]')
@@ -364,7 +364,7 @@ def test_directories_owned_are_checked_and_closed_before_the_settings() -> None:
     assert (
         script.index('[ -O "/tmp/c-7" ]')
         < script.index('[ -O "/tmp/m-7" ]')
-        < script.index("HUMANIZE_SHADOW=")
+        < script.index('v0="')
         < script.index("touch -c -h")
     )
 
@@ -514,9 +514,7 @@ def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     program = tmp_path / "coganchor"
     program.write_bytes(b"\x7fELF coganchor")
-    monkeypatch.setenv(binary.VARIABLE, str(program))
-    monkeypatch.setenv(binary.BINARIES, "")
-    monkeypatch.delenv(binary.BINARIES)
+    setting(binary.VARIABLE, value=str(program))
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
     return program
@@ -659,13 +657,14 @@ def test_a_harness_elsewhere_runs_coganchor_cog_with_its_settings(
 
     line = road.hmz(
         ["internal", "anchor", "--target=local", "claude"],
-        setting=(("HUMANIZE_SHADOW", f"{REMOTE_MIRRORS}/m"),),
+        setting=(("--shadow", f"{REMOTE_MIRRORS}/m"),),
     )
 
     said = shlex.split(line[-1])
     assert said[:3] == ["exec", "/bin/sh", "-c"]
     assert said[4:] == ["coganchor", "cog", "--target=local", "claude"]
-    assert f'HUMANIZE_SHADOW="{REMOTE_MIRRORS}/m"; export HUMANIZE_SHADOW' in said[3]
+    assert f'v0="{REMOTE_MIRRORS}/m"; mkdir -p "$v0"' in said[3]
+    assert '"$m" --shadow "$v0" "$@"' in said[3]
     assert f'"{REMOTE_CACHE}/{_named(build)}"' in said[3]
     road.forget()
 
@@ -696,7 +695,7 @@ def test_each_user_of_a_container_is_shipped_coganchor_into_their_own_directory(
     other.shipped()
     assert len(ran.asked) == asked + 4
     mirror = road.mirror("abc")
-    harness = road.hmz(["internal", "anchor"], setting=(("HUMANIZE_SHADOW", mirror),))
+    harness = road.hmz(["internal", "anchor"], setting=(("--shadow", mirror),))
     assert f'[ -O "{CONTAINER_CACHE}-1000" ]' in harness[-3]
     assert f'[ -O "{CONTAINER_MIRRORS}-1000" ]' in harness[-3]
     road.forget()
@@ -771,7 +770,6 @@ def test_coganchor_runs_locally_as_this_machines_build(build: Path) -> None:
     line = serve_line(Target.parse("local"), ["/a"])
 
     assert line == [str(build), "anchor", "--stdio", "--export", "/a"]
-    assert os.environ[binary.BINARIES] == str(binary.shelf())
 
 
 def test_coganchor_refuses_a_line_it_does_not_carry_out(build: Path) -> None:
@@ -783,13 +781,15 @@ def test_coganchor_refuses_a_line_it_does_not_carry_out(build: Path) -> None:
 
 def test_coganchor_line_touches_and_runs_the_program() -> None:
     line = coganchor_command(
-        ["anchor", "--stdio"], "$HOME/c/coganchor-x", setting=(("A", "/b"),)
+        ["anchor", "--stdio"], "$HOME/c/coganchor-x", setting=(("--a", "/b"),)
     )
 
     assert line[:2] == ["/bin/sh", "-c"]
     assert line[3:] == ["coganchor", "anchor", "--stdio"]
-    assert line[2].index('A="/b"') < line[2].index('touch -c -h "$HOME/c/coganchor-x"')
-    assert line[2].endswith('exec "$HOME/c/coganchor-x" "$@"')
+    assert line[2].index('v0="/b"') < line[2].index('touch -c -h "$HOME/c/coganchor-x"')
+    assert line[2].endswith('exec "$HOME/c/coganchor-x" "$m" --a "$v0" "$@"')
+    plain = coganchor_command(["anchor"], "$HOME/c/coganchor-x")[2]
+    assert plain.endswith('exec "$HOME/c/coganchor-x" "$@"')
 
 
 def test_a_container_idles_without_python() -> None:

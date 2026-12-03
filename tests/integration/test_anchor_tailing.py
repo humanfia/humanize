@@ -18,6 +18,7 @@ from hmz.coganchor.backends import named
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.tailing import EVERY, Tail, road
 from hmz.runtime.epic import Epic, logs, sessions, where
+from tests.conftest import setting
 from tests.integration.doubles_anchor import fakes
 from tests.integration.doubles_core import MODEL, install
 
@@ -40,7 +41,7 @@ def test_a_native_session_is_copied_into_the_epic_while_open_and_whole_after(
 ) -> None:
     project = install(tmp_path, monkeypatch)
     fakes(tmp_path, monkeypatch)
-    monkeypatch.delenv("HUMANIZE_SESSIONS", raising=False)
+    setting("sessions_in_epic", value=True)
     anchor = AnchorConfig(
         target=f"ssh://box-{tmp_path.name}", workspace=str(project), native=True
     )

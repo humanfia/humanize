@@ -34,6 +34,7 @@ from hmz.reach import (
     dial,
     race,
 )
+from tests.conftest import setting
 from tests.integration import doubles_easytier, doubles_ssh
 
 if TYPE_CHECKING:
@@ -157,7 +158,7 @@ def test_stdio_over_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
         f"here = stdio(); here.sendall(SYNC); "
         f"splice(here, dial('unix:{unix_echo}'))\"\n"
     )
-    monkeypatch.setenv("HUMANIZE_SSH_REUSE", "off")
+    setting("ssh_reuse", value=False)
     pipe = dial("stdio:ssh://me@box:2222?identity=~%2Fkey&option=ServerAliveCountMax=2")
     assert trusted(pipe)
     assert round_trip(pipe) == b"hello, daemon"
@@ -184,7 +185,7 @@ def test_stdio_over_ssh_that_cannot_reach_the_host_fails_with_what_ssh_said(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     doubles_ssh.faked(tmp_path, monkeypatch)
-    monkeypatch.setenv("HUMANIZE_SSH_REUSE", "off")
+    setting("ssh_reuse", value=False)
     pipe = dial("stdio:ssh://unreachable.example")
     with pytest.raises(ConnectionError, match="Could not resolve hostname"):
         pipe.recv(1)

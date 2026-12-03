@@ -5,6 +5,9 @@ use coganchor::cli::{Cli, Internal, Mode};
 
 fn main() {
     let cli = Cli::parse();
+    if cli.no_ssh_reuse {
+        coganchor::transport::road::unshared();
+    }
     let status = match cli.mode {
         Mode::Cog(args) => coganchor::cog::main(args),
         Mode::Anchor(args) => coganchor::anchor::main(args),

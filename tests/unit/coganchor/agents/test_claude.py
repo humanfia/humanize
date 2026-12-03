@@ -35,6 +35,7 @@ from hmz.coganchor.agents.hooks import WAITING
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers import Provider
+from tests.conftest import setting
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, offering
 
 if TYPE_CHECKING:
@@ -1171,7 +1172,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Claude's own home, which is where its sessions are kept by an agent no run keeps."""
     at = tmp_path / "home"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(at))
-    monkeypatch.setenv(KEEPING, "off")
+    setting(KEEPING, value=False)
     return at
 
 

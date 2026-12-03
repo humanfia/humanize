@@ -172,7 +172,7 @@ def afar(config: AnchorConfig, argv: Sequence[str]) -> list[str]:
         # than chosen -- the guard on a mirror exists to stop Humanize emptying a directory
         # somebody else named, and nobody named this one.
         mirror = road.mirror(_named(config, work))
-        setting.append(("HUMANIZE_SHADOW", mirror))
+        setting.append(("--shadow", mirror))
         inner = replace(inner, force=True)
     if inner.home is not None and inner.home.skills:
         inner = replace(inner, home=_carried(road, inner.home))

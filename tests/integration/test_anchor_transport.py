@@ -368,11 +368,18 @@ def test_a_client_refuses_a_listener_that_cannot_prove_its_secret(
             )
         # And through `coganchor cog`, which says so and exits 1.
         said = subprocess.run(
-            [str(binary.here()), "cog", "--check", "--target", target],
+            [
+                str(binary.here()),
+                "cog",
+                "--check",
+                "--target",
+                target,
+                "--token",
+                "s3cret",
+            ],
             capture_output=True,
             text=True,
             timeout=60,
-            env={**os.environ, "HUMANIZE_TOKEN": "s3cret"},
             cwd=workspace,
             check=False,
         )

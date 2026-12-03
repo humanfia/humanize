@@ -27,7 +27,7 @@ One epic is one run, and one directory::
         traces/<when>.trace.json        what was gathered of it afterwards, to be read
 
 A session a turn could not keep here -- one the target's own CLI took, one on a machine that
-cannot supervise a turn, one in a process told `HUMANIZE_SESSIONS=off` -- stays where its CLI
+cannot supervise a turn, one in a machine set to `sessions_in_epic = false` -- stays where its CLI
 keeps it, and the line that says it was opened says where that is. An epic written before
 sessions were kept holds a directory of links per session instead, and still reads back.
 

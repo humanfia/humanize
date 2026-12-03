@@ -104,9 +104,6 @@ created; its length and alphabet are not specified.
 **3.1.1** The server MUST treat a variable set to the empty string as unset, unless Section 3.3
 says otherwise.
 
-**3.1.2** Where Section 3.3 lists `on`, `off`, `true`, `false`, `yes`, `no`, `0` or `1` as values,
-the server MUST compare them as switch values.
-
 ### 3.2. The variables the server reads
 
 **3.2.1** The server MUST read exactly the variables of the following table, each as the clause the
@@ -119,9 +116,7 @@ last column names states:
 | `HOME` | a path | the user's home of the password database | the user's home | 3.3.3 |
 | `PATH` | a list of directories | `/bin:/usr/bin` | where programs are found | 3.3.4 |
 | `DISPLAY`, `WAYLAND_DISPLAY` | text | unset | whether the server opens a browser | 3.3.5 |
-| `HUMANIZE_EASYTIER` | a path | the downloaded binary | the `easytier-core` the server runs | 3.3.6 |
-| `HUMANIZE_SSH_REUSE` | `off`, `0`, `no`, `false` or the empty string | sharing on | turns off ssh connection sharing | 3.3.7 |
-| `XDG_RUNTIME_DIR` | an absolute path | `<tmp>` | where the machine directory and ssh control sockets are | 3.3.8 |
+| `XDG_RUNTIME_DIR` | an absolute path | `<tmp>` | where the machine directory and ssh control sockets are | 3.3.7 |
 
 ### 3.3. What each variable does
 
@@ -139,19 +134,11 @@ home the system's password database gives.
 **3.3.5** The server MUST open a browser (Section 7.4) only on a Mac, or where `DISPLAY` or
 `WAYLAND_DISPLAY` is set.
 
-**3.3.6** `HUMANIZE_EASYTIER` MUST name an EasyTier binary for the server to run in place of the one
-it downloads (Section 6.7.4); one that names no existing file MUST be ignored.
+**3.3.6** The server MUST NOT read a variable of hmz's own: what the user sets for it is a key of
+the settings file (Section 4).
 
-**3.3.7** `HUMANIZE_SSH_REUSE` set to `off`, `0`, `no`, `false` or the empty string MUST stop the
-server from sharing one ssh connection between the `ssh` commands it runs to one destination
-(Section 5.8).
-
-**3.3.8** `XDG_RUNTIME_DIR` MUST locate the machine directory as Section 2.4 states, and the
+**3.3.7** `XDG_RUNTIME_DIR` MUST locate the machine directory as Section 2.4 states, and the
 directory of ssh control sockets as Section 5.8.2 states.
-
-**3.3.9** The server MUST NOT read `HUMANIZE_NAME`: the page names itself to a daemon with an empty
-name, and the daemon names it ([DAEMON]). A daemon the server starts MUST receive the server's
-environment, `HUMANIZE_NAME` among it (Section 7.3.1).
 
 ### 3.4. The variables the server sets
 
@@ -168,13 +155,22 @@ otherwise:
 ## 4. Settings
 
 **4.1** The server MUST read, of the daemon's settings file of this machine (Section 4.5 of
-[DAEMON-FILES]), the key `easytier` (Section 4.1), and no other key.
+[DAEMON-FILES]), the keys `easytier`, `ssh_reuse` and `easytier_core` (Section 4.1), and no other
+key; it MUST NOT read `name`, since the page names itself to a daemon with an empty name and the
+daemon names it ([DAEMON]).
 
 **4.2** The server MUST read the settings file afresh for each `/dial` of an `easytier:` route
 (Section 4.8.7 of [WEB]), and MUST NOT write the settings file.
 
 **4.3** The page MUST read and write the settings of a daemon only through that daemon's methods
 ([METHODS]), and MUST keep its own settings in the browser alone (Section 3.11.3.5 of [WEB]).
+
+**4.4** `ssh_reuse` (Section 5.22 of [DAEMON-SETTINGS]) set to `false` MUST stop the server from
+sharing one ssh connection between the `ssh` commands it runs to one destination (Section 5.8).
+
+**4.5** `easytier_core` (Section 5.24 of [DAEMON-SETTINGS]) MUST name an EasyTier binary for the
+server to run in place of the one it downloads (Section 6.7.4); one that names no existing file
+MUST be ignored.
 
 ## 5. Files
 
@@ -265,7 +261,7 @@ directory, which is the daemon's ([DAEMON]).
 
 ### 5.8. ssh connection sharing
 
-**5.8.1** Unless `HUMANIZE_SSH_REUSE` turns sharing off (Section 3.3.7), every `ssh` the server runs
+**5.8.1** Unless the setting `ssh_reuse` turns sharing off (Section 4.4), every `ssh` the server runs
 for one destination and one set of options MUST share one master connection, kept for 120 seconds
 after its last use, whose control socket is in `<sdir>/hmz-ssh-<uid>/`, with mode `0700`,
 named `%C` or `%C-<8 hexadecimal digits>`.
@@ -394,8 +390,8 @@ connects to.
 `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip`,
 `{asset}` one of `macos-aarch64`, `macos-x86_64`, `linux-x86_64`, `linux-aarch64` and
 `windows-x86_64`, MUST check the zip against the SHA-256 it pins for that asset, and MUST keep it as
-Section 5.6 states; it MUST NOT download a binary it keeps, and MUST download none where
-`HUMANIZE_EASYTIER` names an existing binary.
+Section 5.6 states; it MUST NOT download a binary it keeps, and MUST download none where the
+setting `easytier_core` names an existing binary (Section 4.5).
 
 **6.7.5** `easytier-core` MUST connect to each node the EasyTier entry names, and to the other end
 of the network directly where it can, and MUST NOT connect to a node of hmz's own: hmz names none.
@@ -538,7 +534,7 @@ that the route cannot be reached from here.
 ### 7.6. `easytier-core`
 
 **7.6.1** The server MUST run the `easytier-core` of the release it downloads (Section 6.7.4), or
-the existing binary `HUMANIZE_EASYTIER` names, as:
+the existing binary the setting `easytier_core` names (Section 4.5), as:
 
 ```text
 easytier-core --network-name <name> --no-tun true --private-mode true --listeners tcp://0.0.0.0:0 udp://0.0.0.0:0 --dhcp true --tcp-whitelist 0 --udp-whitelist 0 --port-forward tcp://127.0.0.1:<local>/10.144.144.1:41817 --peers <node>…
@@ -610,8 +606,8 @@ This section states no requirement of its own.
 - **EasyTier.** The user's EasyTier secret stays on this machine; `easytier-core` gets a derived
   secret in its environment alone (Section 6.7.2 and Section 7.6.2). A node of the network sees the
   derived network name and the addresses of the ends, and nothing of the TLS it carries.
-- **Programs named by a variable.** `HUMANIZE_EASYTIER` and `PATH` choose what the server runs
-  (Section 3.3.4 and Section 3.3.6); whoever sets them chooses what runs.
+- **Programs named by a variable or a setting.** `PATH` and the setting `easytier_core` choose what
+  the server runs (Section 3.3.4 and Section 4.5); whoever sets them chooses what runs.
 - **Installing hmz.** hmz is installed only on the machine of a `stdio:ssh` route the user said yes
   to, from PyPI through `uv` (Section 7.7); `ssh` never asks for a password or a host key (Section
   6.8.2).

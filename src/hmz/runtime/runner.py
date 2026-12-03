@@ -664,7 +664,7 @@ class Runner:
         A run held to a cost cap waits for a stale or missing list before its first turn, held
         to the fetch's own timeout, since a cap over turns nothing priced is a cap that never
         bites; any other run has it fetched on a thread of its own, and what is kept serves it
-        meanwhile. Refused, like every fetch, by `HUMANIZE_PRICES=off`.
+        meanwhile. Refused, like every fetch, by `prices = false`.
 
         Asked once, and read every time it is asked: a list that gives a price that is not a
         finite number refuses the run whatever its budget, since one such figure makes its

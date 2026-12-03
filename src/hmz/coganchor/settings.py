@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, MutableMapping
     from pathlib import Path
 
-__all__ = ["changes", "read", "reading", "where"]
+__all__ = ["changes", "number", "read", "reading", "source", "switch", "text", "where"]
 
 log = logging.getLogger(__name__)
 
@@ -78,6 +78,58 @@ def read() -> dict[str, Any]:
     """
     held = reading()
     return {} if held is None else held
+
+
+def switch(*key: str, otherwise: bool) -> bool:
+    """A setting that is on or off: what the file says where it says `true` or `false`.
+
+    Args:
+      key: The key, and the keys of the tables it is in before it, outermost first.
+      otherwise: What it is where the file says neither.
+    """
+    said = _at(key)
+    return said if isinstance(said, bool) else otherwise
+
+
+def number(*key: str) -> float | None:
+    """A setting that is a number, or None where the file says none."""
+    said = _at(key)
+    if isinstance(said, bool) or not isinstance(said, int | float):
+        return None
+    return float(said)
+
+
+def text(*key: str) -> str:
+    """A setting that is text, stripped: "" where the file says none."""
+    said = _at(key)
+    return said.strip() if isinstance(said, str) else ""
+
+
+def source(*key: str, otherwise: str) -> str:
+    """Where something is fetched from: a URL holding `://`, or a path.
+
+    Args:
+      key: As :func:`switch` takes it.
+      otherwise: Where it is where the file says nothing.
+
+    Returns:
+      What the file says, `otherwise` where it says nothing, and "" -- fetching turned off --
+      where it says `false` or "".
+    """
+    said = _at(key)
+    if said is False:
+        return ""
+    return said.strip() if isinstance(said, str) else otherwise
+
+
+def _at(key: tuple[str, ...]) -> object:
+    """What the file holds under a key, nested in the tables before it; None for nothing."""
+    held: Any = read()
+    for one in key:
+        if not isinstance(held, dict):
+            return None
+        held = cast("dict[str, Any]", held).get(one)
+    return cast("object", held)
 
 
 def changes(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:

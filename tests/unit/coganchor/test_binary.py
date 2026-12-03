@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import platform
 from pathlib import Path
 
 import pytest
 
 from hmz.coganchor import binary
+from tests.conftest import setting
 
 
 @pytest.mark.parametrize(
@@ -35,7 +35,7 @@ def test_the_variable_chooses_a_file(
 ) -> None:
     program = tmp_path / "coganchor"
     program.write_text("")
-    monkeypatch.setenv(binary.VARIABLE, str(program))
+    setting(binary.VARIABLE, value=str(program))
     assert binary.chosen() == program
     assert binary.found() == program
 
@@ -43,11 +43,11 @@ def test_the_variable_chooses_a_file(
 def test_the_variable_naming_nothing_chooses_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(binary.VARIABLE, str(tmp_path / "absent"))
+    setting(binary.VARIABLE, value=str(tmp_path / "absent"))
     assert binary.chosen() is None
-    monkeypatch.setenv(binary.VARIABLE, "  ")
+    setting(binary.VARIABLE, value="  ")
     assert binary.chosen() is None
-    monkeypatch.delenv(binary.VARIABLE)
+    setting(binary.VARIABLE, value="")
     assert binary.chosen() is None
 
 
@@ -85,19 +85,16 @@ def built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A build the variable names, on a machine that is Linux on x86-64."""
     program = tmp_path / "coganchor"
     program.write_bytes(b"\x7fELF built")
-    monkeypatch.setenv(binary.VARIABLE, str(program))
+    setting(binary.VARIABLE, value=str(program))
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
-    # Set, so that what `here` sets is taken off again after.
-    monkeypatch.setenv(binary.BINARIES, "")
-    monkeypatch.delenv(binary.BINARIES)
     return program
 
 
 def test_without_the_variable_a_checkouts_own_build_is_found(
     built: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv(binary.VARIABLE)
+    setting(binary.VARIABLE, value="")
     target = Path(binary.__file__).resolve().parents[3] / "crates/coganchor/target"
     builds = (target / "release/coganchor", target / "debug/coganchor")
 
@@ -105,20 +102,9 @@ def test_without_the_variable_a_checkouts_own_build_is_found(
     assert binary.found() != built
 
 
-def test_here_is_the_build_and_tells_its_children_where_the_others_are(
-    built: Path,
-) -> None:
+def test_here_is_the_build(built: Path) -> None:
     assert binary.here() == built
-    assert os.environ[binary.BINARIES] == str(binary.shelf())
     assert binary.shelf().name == "bin"
-
-
-def test_here_leaves_a_shelf_somebody_named(
-    built: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv(binary.BINARIES, "/elsewhere")
-    binary.here()
-    assert os.environ[binary.BINARIES] == "/elsewhere"
 
 
 def test_here_without_a_build_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
