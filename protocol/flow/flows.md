@@ -183,8 +183,10 @@ document constrains the wording of such a message unless the paragraph quotes th
 | Fake tools and command lines | `FakeTool`, `FakeCli`, `FakeCommand` | Section 6.6 |
 | Permissions | `Permission`, `PRESETS`, `Access`, `Rule`, `allow`, `read_only`, `deny` | Section 7 |
 | Budgets | `Budget`, `Graceful`, `Usage` | Section 12 |
-| Environments | `EnvCollection`, `Env`, `LocalEnv`, `EnvBackendKind`, `SequenceNotStr`, `ExecResult`, `Deriving`, `current_env` | Section 11 |
+| Environments | `EnvCollection`, `Env`, `EnvBackendKind`, `SequenceNotStr`, `ExecResult`, `Deriving`, `current_env` | Section 11 |
+| Backend types | `LocalEnv`, `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv`, `ENV_BACKENDS`, `SshEnvPool`, `DockerEnvPool`, `SwarmEnvPool`, `AppleContainerEnvPool`, `SlurmEnvPool`, `ENV_POOL_BACKENDS` | Section 11.3, Section 11.10 |
 | Pools | `EnvPoolCollection`, `EnvPool`, `Acquiring`, `CPUEnvPoolMixin`, `MemoryEnvPoolMixin`, `GPUEnvPoolMixin` | Section 11.10 |
+| Common sets of environment and pool mixins | `WorkspaceEnvMixin`, `RepoEnvMixin`, `ComputeEnvMixin`, `AcceleratedEnvMixin`, `ComputeEnvPoolMixin`, `AcceleratedEnvPoolMixin` | Section 11.11 |
 | Environment mixins | `ShellEnvMixin`, `BashEnvMixin`, `FilesEnvMixin`, `SubdirEnvMixin`, `GitWorktreeEnvMixin`, `TemporaryClonedDirEnvMixin`, `ScratchDirEnvMixin`, `RewindableEnvMixin`, `GitEnvMixin`, `CPUEnvMixin`, `MemoryEnvMixin`, `GPUEnvMixin`, `ImageEnvMixin` | Section 11.5 to Section 11.8 |
 | Hooks | `HookKind`, `HookFn`, `HookParams`, `HookResult`, `HOOK_TYPES`, and `<Moment>HookParams`, `<Moment>HookResult` for each of the eleven moments | Section 9 |
 | Exceptions | `FlowException` and every class under it | Section 15 |
@@ -287,7 +289,8 @@ following holds:
     whitespace.
 14. A pool role type is neither `EnvPool[E]` nor a class deriving from it, for an `E` that is a
     subclass of `Env`.
-15. A pool role's `E` is `LocalEnv` or a subclass of it, or breaks item 5, 12 or 13.
+15. A pool role's `E` is `LocalEnv` or a subclass of it, or breaks item 5, 12, 13 or 22, or is
+    bound to another backend than its pool role type (Section 11.10.10).
 16. A pool role type's `max_cpu_count`, `total_cpu_count`, `max_memory`, `total_memory`,
     `max_gpu_count`, `total_gpu_count` or `max_gpu_memory`, where its mixin is declared, is neither
     `None` nor an `int` of at least 0, or is a `bool`, or is less than the amount `E` declares.
@@ -300,6 +303,9 @@ following holds:
 20. A collection declares a role named `get`, `items`, `keys` or `values`, or a role annotated as
     a type or `None` whose default is not `None`.
 21. A function annotation does not resolve (Section 4.1.8).
+22. An environment role type derives from two distinct backend environment types, or derives from
+    `AppleContainerEnv` and declares `GPUEnvMixin`.
+23. A pool role type derives from two distinct backend pool types.
 
 **4.1.10** Where one module defines two flows of one name, hmz MUST raise `FlowDefinitionError`
 when the module's flows are enumerated. Where two flow functions of one module bind one Python name,
@@ -1184,15 +1190,28 @@ released MUST do nothing. `release()` on a handed environment MUST raise `Capabi
 **11.2.4** Where an environment is on, and which role it fills, are not part of the flow API: a
 flow reads neither off an environment.
 
-### 11.3. `LocalEnv`
+### 11.3. Backend environment types
 
-**11.3.1** In the top call, hmz MUST fill every `LocalEnv` role with the epic's workspace
+**11.3.1** `ENV_BACKENDS` MUST be a read-only mapping from every `EnvBackendKind` to that
+backend's environment type: `LOCAL` to `LocalEnv`, `SSH` to `SshEnv`, `DOCKER` to `DockerEnv`,
+`SWARM` to `SwarmEnv`, `APPLE_CONTAINER` to `AppleContainerEnv` and `SLURM` to `SlurmEnv`.
+
+**11.3.2** Each backend environment type MUST derive from `Env`, `ShellEnvMixin`, `FilesEnvMixin`,
+`TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin`, and, for `docker`, `swarm` and
+`apple-container`, from `ImageEnvMixin`, and from no other mixin.
+
+**11.3.3** A role type deriving from a backend environment type is **bound** to that backend. A
+role bound to a backend MUST be filled only by an environment of that backend: hmz MUST refuse
+another backend's on the command line before the epic starts, MUST NOT move it to another backend
+by a fallback list ([DAEMON] Section 7.12), and MUST raise `CapabilityMissing` where a caller
+passes another backend's.
+
+**11.3.4** In the top call, hmz MUST fill every `LocalEnv` role with the epic's workspace
 environment, granted what the role declares. Such a role MUST NOT be given on the command line.
 
-**11.3.2** A caller MAY pass, for a callee's `LocalEnv` role, nothing or an environment on this
+**11.3.5** A caller MAY pass, for a callee's `LocalEnv` role, nothing or an environment on this
 machine. Where nothing is passed, the callee MUST be given the epic's workspace environment, granted
-what the callee's role declares. Passing an environment on another machine MUST raise
-`CapabilityMissing`.
+what the callee's role declares.
 
 ### 11.4. `EnvBackendKind` and `SequenceNotStr`
 
@@ -1379,7 +1398,7 @@ outside every flow call.
 pool's environment type. A role annotated `NotRequired[...]` MAY be left out.
 
 **11.10.2** A pool role MUST be filled by naming where its environments are brought up, as an
-environment role other than a `LocalEnv` role is filled. Environment roles and pool roles of one
+environment role other than a `LocalEnv` role is filled, bound as Section 11.10.10 states. Environment roles and pool roles of one
 flow share one set of names.
 
 **11.10.3** A request is the four amounts an acquire asks for: CPUs, memory, GPUs and memory per
@@ -1432,6 +1451,26 @@ Passing anything else MUST raise `RequirementError`; leaving out a required pool
 
 ## 12. Budgets and usage
 
+
+**11.10.10** `ENV_POOL_BACKENDS` MUST be a read-only mapping from every `EnvBackendKind` but
+`LOCAL` to that backend's pool type: `SshEnvPool`, `DockerEnvPool`, `SwarmEnvPool`,
+`AppleContainerEnvPool` and `SlurmEnvPool`. Each MUST be generic in an `E` bounded by that
+backend's environment type, MUST derive from `EnvPool[E]` and `ComputeEnvPoolMixin`, and, but
+`AppleContainerEnvPool`, from `AcceleratedEnvPoolMixin`. A pool role is bound to the backend its
+pool role type or its `E` is bound to, and is filled as Section 11.3.3 states.
+
+### 11.11. Common sets of environment and pool mixins
+
+**11.11.1** The common sets MUST derive from exactly these mixins, and from `Protocol`:
+
+| Common set | Mixins |
+| --- | --- |
+| `WorkspaceEnvMixin` | `ShellEnvMixin`, `FilesEnvMixin` |
+| `RepoEnvMixin` | `WorkspaceEnvMixin`, `GitEnvMixin` |
+| `ComputeEnvMixin` | `CPUEnvMixin`, `MemoryEnvMixin` |
+| `AcceleratedEnvMixin` | `ComputeEnvMixin`, `GPUEnvMixin` |
+| `ComputeEnvPoolMixin` | `CPUEnvPoolMixin`, `MemoryEnvPoolMixin` |
+| `AcceleratedEnvPoolMixin` | `ComputeEnvPoolMixin`, `GPUEnvPoolMixin` |
 ### 12.1. `Budget`, `Graceful` and `Usage`
 
 **12.1.1** `Budget.duration` MUST limit wall-clock time from the start of the flow call or turn

@@ -103,6 +103,8 @@ class EnvRole:
     max_gpu: Any = None
     total_gpu: Any = None
     max_gpu_memory: Any = None
+    backend: str = ""
+    """The only backend that may fill it, "" for any."""
 
 
 @dataclass(frozen=True)
@@ -228,6 +230,7 @@ def _declared(said: Mapping[str, Any]) -> Declared:
                 one.get("max_gpu"),
                 one.get("total_gpu"),
                 one.get("max_gpu_memory"),
+                one.get("backend") or "",
             )
             for one in said["envs"]
         ),

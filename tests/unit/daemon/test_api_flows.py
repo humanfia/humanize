@@ -15,6 +15,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from hmz.daemon.api import flows, flowverses, notices, paths, workspaces
+from hmz.flows import EnvBackendKind
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
@@ -304,6 +305,59 @@ def test_a_flows_params_carry_a_title_only_where_the_flow_wrote_one(
     assert fields["rounds"]["title"] == "Review rounds"
     assert fields["rounds"]["description"] == "how many"
     assert "title" not in fields["focus"]
+
+
+def test_an_environment_role_says_the_one_backend_that_can_fill_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Params(BaseModel):
+        pass
+
+    class Kept:
+        def agents(self, _: str) -> dict[str, Any]:
+            return {}
+
+        def __getattr__(self, _: str) -> Callable[[str], None]:
+            return lambda _flow: None
+
+    def env(name: str, backend: EnvBackendKind | None) -> object:
+        return SimpleNamespace(
+            name=name,
+            required=True,
+            auto=False,
+            cpu_count=1,
+            memory=0,
+            gpu_count=0,
+            image="",
+            backend=backend,
+        )
+
+    def declared(_: str) -> object:
+        return SimpleNamespace(
+            ref="mine",
+            description="",
+            resumable=False,
+            agents=[],
+            envs=[env("box", EnvBackendKind.DOCKER), env("any", None)],
+            pools=[],
+            params=Params,
+        )
+
+    def opened(_: object) -> object:
+        return SimpleNamespace(settings=Kept())
+
+    monkeypatch.setattr("hmz.runtime.Hmz", opened)
+    hmz = SimpleNamespace(
+        workspace="/w",
+        flows=SimpleNamespace(
+            all=lambda: [SimpleNamespace(name="mine")], declared=declared
+        ),
+        installed=list,
+    )
+
+    envs = flows.offered(hmz, "mine")["envs"]
+
+    assert [one["backend"] for one in envs] == ["docker", ""]
 
 
 @pytest.mark.parametrize(

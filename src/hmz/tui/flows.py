@@ -1777,8 +1777,17 @@ class Flows(Drafts[Chosen]):
         if self.opening():
             return
         was = self._envs.get(role, "")
+        declared = self._declared
+        bound = next(
+            (
+                str(one.backend or "")
+                for one in (declared.envs if declared is not None else ())
+                if one.name == role
+            ),
+            "",
+        )
         try:
-            said = await self._shown(Placing(role, was))
+            said = await self._shown(Placing(role, was, bound))
         finally:
             self.opened()
         if said is None or said == was:

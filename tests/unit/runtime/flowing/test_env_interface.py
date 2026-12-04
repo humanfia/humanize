@@ -42,6 +42,9 @@ class Notes(Env, FilesEnvMixin, SubdirEnvMixin): ...
 class Plain(LocalEnv, ShellEnvMixin): ...
 
 
+class Shell(Env, ShellEnvMixin): ...
+
+
 async def test_a_command_answers_a_result_that_reads_as_a_tuple() -> None:
     @flow
     async def ran(task: str, repo: Repo) -> list[Any]:
@@ -101,11 +104,22 @@ async def test_a_scratch_directory_is_typed_as_asked_and_never_as_git() -> None:
 
 async def test_derive_subdir_needs_its_mixin() -> None:
     @flow
-    async def plain(task: str, here: Plain) -> None:
+    async def bare(task: str, repo: Repo) -> None:
+        shell = await repo.derive_scratch("b", as_=Shell)
         with pytest.raises(CapabilityNotGranted, match="SubdirEnvMixin"):
-            await cast("Any", here).derive_subdir(subdir="x")
+            await cast("Any", shell).derive_subdir(subdir="x")
 
-    await run_fake(plain)
+    await run_fake(bare)
+
+
+async def test_the_workspace_is_granted_what_every_machine_serves() -> None:
+    @flow
+    async def plain(task: str, here: Plain) -> bool:
+        async with here.derive_subdir(subdir="x") as sub:
+            await sub.write("y", b"1")
+        return True
+
+    assert await run_fake(plain)
 
 
 def test_the_mixins_that_derive_a_directory_derive_subdirectories_too() -> None:

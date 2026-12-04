@@ -49,7 +49,6 @@ from hmz.flows import (
     CapabilityMissing,
     CostExceeded,
     DurationExceeded,
-    EnvBackendKind,
     FlowCancelled,
     FlowDefinitionError,
     FlowDepthExceeded,
@@ -152,7 +151,6 @@ REAP = 30.0
 _INF = math.inf
 
 #: The backend a `LocalEnv` role may be given an environment on.
-_LOCAL = EnvBackendKind.LOCAL
 
 #: What a role's memo answers for a grant it has not been offered yet.
 _UNSEEN: Any = object()
@@ -483,7 +481,7 @@ class FlowImpl:
             if (
                 type(given) is EnvView
                 and not role.resources
-                and (not role.auto or given._driver.backend == _LOCAL)
+                and (role.backend is None or given._driver.backend == role.backend)
             ):
                 grant = given._grant
                 if grant is role.grant or role._seen.get(grant, _UNSEEN) is None:
@@ -710,13 +708,7 @@ def _env(role: EnvRole, given: object, node: Call, flow: FlowImpl) -> EnvView:
             f"{flow.ref}: {role.name!r} was given {given!r}, which is not an environment "
             "the run handed out"
         )
-    driver = given._driver
-    if role.auto and driver.backend != _LOCAL:
-        raise CapabilityMissing(
-            f"{flow.ref}: {role.name!r} is a LocalEnv, and the environment given is "
-            f"{spelled(driver.backend, driver.provider, driver.workdir)}, which is not "
-            "this machine"
-        )
+    _on_backend(flow, role, given._driver)
     return _narrowed(
         role,
         given._driver,
@@ -762,12 +754,34 @@ def _narrowed(
     return EnvView(driver, role.grant, node, role.name, chain)
 
 
+def _on_backend(flow: FlowImpl, role: EnvRole, driver: EnvDriver) -> None:
+    """Refuses an environment on another backend than the one a role is typed as.
+
+    Raises:
+      CapabilityMissing: If it is, naming both.
+    """
+    if role.backend is None or driver.backend == role.backend:
+        return
+    where = spelled(driver.backend, driver.provider, driver.workdir)
+    if role.auto:
+        raise CapabilityMissing(
+            f"{flow.ref}: {role.name!r} is a LocalEnv, and the environment given is "
+            f"{where}, which is not this machine"
+        )
+    raise CapabilityMissing(
+        f"{flow.ref}: {role.name!r} is typed as {role.backend}'s own, and the "
+        f"environment given is {where}"
+    )
+
+
 def _serves_env(flow: FlowImpl, role: EnvRole, driver: EnvDriver) -> None:
     """Refuses an environment whose driver cannot do what a role declares.
 
     Raises:
-      CapabilityMissing: If it cannot, saying why where the machine is what is short.
+      CapabilityMissing: If it cannot, or is on another backend than the role is typed as,
+        saying why where the machine is what is short.
     """
+    _on_backend(flow, role, driver)
     lacking = role.capabilities - driver.capabilities
     if lacking:
         # A mixin served with a program of the machine's says which, since installing it

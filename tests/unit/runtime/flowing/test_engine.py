@@ -22,8 +22,10 @@ from hmz.flows import (
     ClaudeCodeAgent,
     CostExceeded,
     CPUEnvMixin,
+    DockerEnv,
     DurationExceeded,
     Env,
+    EnvBackendKind,
     EnvCollection,
     FilesEnvMixin,
     FlowContext,
@@ -205,6 +207,22 @@ async def wants_goal(
 @flow(agents=WantsClaude, envs=NoEnvs, params=Nothing)
 async def wants_claude(
     task: str, *, agents: WantsClaude, envs: NoEnvs, params: Nothing, ctx: FlowContext
+) -> None:
+    del task, agents, envs, params, ctx
+
+
+class WantsDocker(EnvCollection):
+    box: DockerEnv
+
+
+@flow(agents=AgentCollection, envs=WantsDocker, params=Nothing)
+async def docked(
+    task: str,
+    *,
+    agents: AgentCollection,
+    envs: WantsDocker,
+    params: Nothing,
+    ctx: FlowContext,
 ) -> None:
     del task, agents, envs, params, ctx
 
@@ -417,6 +435,11 @@ async def test_params_that_do_not_validate_are_refused(params: Any) -> None:
             "FilesEnvMixin",
         ),
         (
+            lambda: run_fake(docked, envs={"box": FakeEnvDriver()}),
+            CapabilityMissing,
+            "typed as docker's own",
+        ),
+        (
             lambda: run_fake(reads, envs={"nowhere": {}}),
             RequirementError,
             "declares no environment role",
@@ -434,6 +457,11 @@ async def test_a_run_that_does_not_meet_the_declaration_never_starts(
     with pytest.raises(raised, match=says):
         await run()
     assert running() == ()
+
+
+async def test_a_role_typed_as_a_backends_own_runs_on_it() -> None:
+    box = FakeEnvDriver(backend=EnvBackendKind.DOCKER)
+    assert await run_fake(docked, envs={"box": box}) is None
 
 
 async def test_run_flow_refuses_what_is_not_a_flow_or_a_budget() -> None:

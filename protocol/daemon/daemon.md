@@ -1588,7 +1588,9 @@ fallback list, in order, that holds it.
 
 **7.12.3** The daemon MUST NOT walk the fallback list of a runtime it fell back to.
 
-**7.12.4** An env that names no saved runtime MUST have no fallback.
+**7.12.4** An env that names no saved runtime MUST have no fallback. A runtime of another backend
+than the one the env's role is bound to ([FLOW] Section 11.3.3) MUST be passed over on the
+fallback list.
 
 **7.12.5** An env moved to a fallback runtime MUST use that runtime's saved workdir, else the
 workdir the env named.

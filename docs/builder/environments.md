@@ -65,6 +65,7 @@ async def tested(
 | --- | --- |
 | `LocalEnv` | Humanize, with the workspace the run started in. You cannot set it with `-e`. |
 | `Env` | The user running the flow. It can be on this machine, an ssh host, a container or a Slurm job. |
+| `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv` | The user running the flow, on that backend only. See [Environments](/reference/environments#backend-typed-roles). |
 | `Env \| None = None` (or `NotRequired[...]`) | The user running the flow, or nobody. Reads as `None` when omitted. |
 
 `with package:` makes the agents' turns work in `package`. Mixins apply only to methods the flow calls directly. An agent does not need mixins to work in an environment.
@@ -207,7 +208,7 @@ Pass the same role strings to `Hmz().run(...)`: `envs={"reports": "local/~/repor
 
 Humanize connects to every environment and verifies it before calling the flow function. The first failed check stops the run.
 
-1. Every required `Env` role is filled, and no `LocalEnv` role is set by the user.
+1. Every required `Env` role is filled, no `LocalEnv` role is set by the user, and every role typed as one backend's own is given that backend.
 2. Each machine is reachable and its workdir exists. Otherwise, Humanize raises `EnvConnectionError` or `EnvUnavailable`.
 3. Each machine supports every mixin its role declares. `BashEnvMixin` requires `bash` on the machine's PATH. `GitEnvMixin` and `GitWorktreeEnvMixin` require `git`. The other mixins on this page are always supported; hardware mixins are checked against the machine too, see [Machines and moving sessions](/builder/machines).
 

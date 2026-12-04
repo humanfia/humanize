@@ -22,6 +22,7 @@ runtime's own object, shaped however is fastest, and answers to these structural
 from __future__ import annotations
 
 from enum import StrEnum, auto
+from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -37,15 +38,25 @@ from .collecting import RoleCollection
 
 if TYPE_CHECKING:
     import pathlib
-    from collections.abc import Generator, Iterator, Sequence
+    from collections.abc import Generator, Iterator, Mapping, Sequence
     from types import TracebackType
 
 __all__ = [
+    "ENV_BACKENDS",
+    "ENV_POOL_BACKENDS",
+    "AcceleratedEnvMixin",
+    "AcceleratedEnvPoolMixin",
     "Acquiring",
+    "AppleContainerEnv",
+    "AppleContainerEnvPool",
     "BashEnvMixin",
     "CPUEnvMixin",
     "CPUEnvPoolMixin",
+    "ComputeEnvMixin",
+    "ComputeEnvPoolMixin",
     "Deriving",
+    "DockerEnv",
+    "DockerEnvPool",
     "Env",
     "EnvBackendKind",
     "EnvCollection",
@@ -61,12 +72,20 @@ __all__ = [
     "LocalEnv",
     "MemoryEnvMixin",
     "MemoryEnvPoolMixin",
+    "RepoEnvMixin",
     "RewindableEnvMixin",
     "ScratchDirEnvMixin",
     "SequenceNotStr",
     "ShellEnvMixin",
+    "SlurmEnv",
+    "SlurmEnvPool",
+    "SshEnv",
+    "SshEnvPool",
     "SubdirEnvMixin",
+    "SwarmEnv",
+    "SwarmEnvPool",
     "TemporaryClonedDirEnvMixin",
+    "WorkspaceEnvMixin",
     "current_env",
 ]
 
@@ -175,15 +194,6 @@ def current_env() -> Env:
     from hmz.runtime.flowing.engine import current_env as current
 
     return current()
-
-
-class LocalEnv(Env, Protocol):
-    """An environment the runtime fills itself: the workspace the run was started in.
-
-    A role typed as this, or as a subclass of it with mixins, needs no `-e`, and naming one
-    with `-e` is an error. A flow calling another passes its own, or leaves it out and the
-    callee gets the run's.
-    """
 
 
 class EnvCollection(RoleCollection[Env]):
@@ -803,3 +813,158 @@ class ScratchDirEnvMixin(SubdirEnvMixin, Protocol):
           ScratchError: If it could not be removed.
         """
         ...
+
+
+# ----------------------------------------------------------------------- the common sets
+
+
+class WorkspaceEnvMixin(ShellEnvMixin, FilesEnvMixin, Protocol):
+    """Runs commands in the workdir and reads and writes its files."""
+
+
+class RepoEnvMixin(WorkspaceEnvMixin, GitEnvMixin, Protocol):
+    """A workspace that is a git repository, snapshotted and rewound by git."""
+
+
+class ComputeEnvMixin(CPUEnvMixin, MemoryEnvMixin, Protocol):
+    """Declares how many CPUs, and how much memory, an environment must have."""
+
+
+class AcceleratedEnvMixin(ComputeEnvMixin, GPUEnvMixin, Protocol):
+    """Declares the CPUs, memory and GPUs an environment must have."""
+
+
+class ComputeEnvPoolMixin(CPUEnvPoolMixin, MemoryEnvPoolMixin, Protocol):
+    """Caps the CPUs and memory a pool's environments may ask for."""
+
+
+class AcceleratedEnvPoolMixin(ComputeEnvPoolMixin, GPUEnvPoolMixin, Protocol):
+    """Caps the CPUs, memory and GPUs a pool's environments may ask for."""
+
+
+# --------------------------------------------------------------------------- the backends
+
+
+class LocalEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+):
+    """An environment the runtime fills itself: the workspace the run was started in.
+
+    A role typed as this, or as a subclass of it with mixins, needs no `-e`, and naming one
+    with `-e` is an error. A flow calling another passes its own, or leaves it out and the
+    callee gets the run's. It is granted everything every machine serves.
+    """
+
+
+class SshEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+):
+    """An environment on a machine reached over ssh, and nowhere else."""
+
+
+class DockerEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+):
+    """An environment in a container of its own on a docker daemon, and nowhere else."""
+
+
+class SwarmEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+):
+    """An environment in a container of its own on a docker swarm, and nowhere else."""
+
+
+class AppleContainerEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+):
+    """An environment in a container of its own that Apple's `container` runs, and nowhere else.
+
+    It has no GPU, so a role typed as it cannot declare :class:`GPUEnvMixin`.
+    """
+
+
+class SlurmEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+):
+    """An environment in a job of its own on a Slurm cluster, and nowhere else."""
+
+
+class SshEnvPool[E: SshEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    """A pool whose environments are each brought up over ssh."""
+
+
+class DockerEnvPool[E: DockerEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    """A pool whose environments are each a container on a docker daemon."""
+
+
+class SwarmEnvPool[E: SwarmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    """A pool whose environments are each a container on a docker swarm."""
+
+
+class AppleContainerEnvPool[E: AppleContainerEnv](
+    EnvPool[E], ComputeEnvPoolMixin, Protocol
+):
+    """A pool whose environments are each a container Apple's `container` runs."""
+
+
+class SlurmEnvPool[E: SlurmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    """A pool whose environments are each a job on a Slurm cluster."""
+
+
+#: Each backend's own environment type, which is what a role typed as it asks for: that
+#: backend, and everything it serves on every machine.
+ENV_BACKENDS: Mapping[EnvBackendKind, type] = MappingProxyType(
+    {
+        EnvBackendKind.LOCAL: LocalEnv,
+        EnvBackendKind.SSH: SshEnv,
+        EnvBackendKind.DOCKER: DockerEnv,
+        EnvBackendKind.SWARM: SwarmEnv,
+        EnvBackendKind.APPLE_CONTAINER: AppleContainerEnv,
+        EnvBackendKind.SLURM: SlurmEnv,
+    }
+)
+
+#: Each backend's own pool type, but `local`'s: a pool's environments are each brought up
+#: for it, and the workspace the run started in is not.
+ENV_POOL_BACKENDS: Mapping[EnvBackendKind, type] = MappingProxyType(
+    {
+        EnvBackendKind.SSH: SshEnvPool,
+        EnvBackendKind.DOCKER: DockerEnvPool,
+        EnvBackendKind.SWARM: SwarmEnvPool,
+        EnvBackendKind.APPLE_CONTAINER: AppleContainerEnvPool,
+        EnvBackendKind.SLURM: SlurmEnvPool,
+    }
+)

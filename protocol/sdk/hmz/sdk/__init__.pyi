@@ -537,6 +537,7 @@ class EnvRole:
     image: str
     grant: Any
     resources: bool
+    backend: EnvBackendKind | None
 
 @type_check_only
 class PoolRole:
