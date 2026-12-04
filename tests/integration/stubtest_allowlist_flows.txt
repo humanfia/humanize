@@ -1,6 +1,6 @@
 # mypy synthesizes no `__type_params__` for a PEP 695 generic class of a stub, while the
 # runtime class has one.
-hmz\.flows\.(Acquiring|EnvPool|FlowFn|HookFn|PooledFlowFn|SequenceNotStr)\.__type_params__
+hmz\.flows\.(Acquiring|Deriving|EnvPool|FlowFn|HookFn|PooledFlowFn|SequenceNotStr)\.__type_params__
 # mypy counts a slotted dataclass's inherited fields into its `__slots__`, while the runtime
 # subclass slots only the fields it adds.
 hmz\.flows\.\w+HookParams\.__slots__

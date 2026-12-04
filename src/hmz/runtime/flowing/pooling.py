@@ -15,24 +15,22 @@ of by `release`, or else when that call ends.
 from __future__ import annotations
 
 import asyncio
-import collections.abc
 import dataclasses
 import itertools
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from hmz.flows import RequirementError
 
-from .viewing import EnvView, HeldEnv
+from .viewing import EnvView, HeldEnv, Pending
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine, Generator
-    from types import TracebackType
+    from collections.abc import Awaitable, Callable
 
     from .declaring import EnvRole, PoolRole
     from .engine import Call, FlowImpl
     from .spi import EnvDriver
 
-__all__ = ["Acquire", "Ask", "EnvSource", "Lease", "Pool", "PoolView", "pool_of"]
+__all__ = ["Ask", "EnvSource", "Lease", "Pool", "PoolView", "pool_of"]
 
 #: What opens an environment for one acquire: given the pool's environment role with the
 #: amounts this acquire asks for, the environment, probed and holding them.
@@ -176,7 +174,7 @@ class PoolView:
         memory: int | None = None,
         gpu_count: int | None = None,
         gpu_memory: int | None = None,
-    ) -> Acquire:
+    ) -> Pending:
         role = self._role
         env = role.env
         top = self._pool.role
@@ -212,7 +210,8 @@ class PoolView:
                     f"at once may ask for {total} together"
                 )
             said.append(amount)
-        return Acquire(self, Ask(*said))
+        ask = Ask(*said)
+        return Pending(lambda: self.acquired(ask))
 
     async def acquired(self, ask: Ask) -> EnvView:
         """An environment acquired for an ask already checked: what an `Acquire` awaits."""
@@ -263,69 +262,6 @@ def _held_to(flow: FlowImpl, role: EnvRole, driver: EnvDriver) -> None:
 
     _serves_env(flow, role, driver)
     meets(role, driver, flow)
-
-
-class Acquire(collections.abc.Coroutine[Any, Any, EnvView]):
-    """An acquire under way: a coroutine to await, or entered and released as it is left.
-
-    The whole of `collections.abc.Coroutine`, so whatever drives coroutines by hand --
-    `send`, `throw`, `close` -- drives it too. Nothing is acquired until it is first driven.
-    """
-
-    __slots__ = ("_ask", "_coro", "_env", "_view")
-
-    def __init__(self, view: PoolView, ask: Ask) -> None:
-        self._view = view
-        self._ask = ask
-        self._coro: Coroutine[Any, Any, EnvView] | None = None
-        self._env: EnvView | None = None
-
-    def __repr__(self) -> str:
-        return f"<acquiring {self._view!r}>"
-
-    def _inner(self) -> Coroutine[Any, Any, EnvView]:
-        coro = self._coro
-        if coro is None:
-            coro = self._coro = self._view.acquired(self._ask)
-        return coro
-
-    def __await__(self) -> Generator[Any, None, EnvView]:
-        return self._inner().__await__()
-
-    def send(self, value: Any, /) -> Any:
-        return self._inner().send(value)
-
-    def throw(
-        self,
-        typ: type[BaseException] | BaseException,
-        val: object = None,
-        tb: TracebackType | None = None,
-        /,
-    ) -> Any:
-        coro = self._inner()
-        if val is None and tb is None:
-            return coro.throw(typ)
-        return coro.throw(typ, val, tb)  # pyright: ignore[reportCallIssue, reportArgumentType, reportUnknownVariableType]
-
-    def close(self) -> None:
-        if self._coro is not None:
-            self._coro.close()
-
-    async def __aenter__(self) -> EnvView:
-        if self._env is not None or self._coro is not None:
-            raise RuntimeError("an acquire is awaited or entered once")
-        self._env = await self._inner()
-        return self._env
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        env = self._env
-        if env is not None:
-            await asyncio.shield(env.release())
 
 
 def pool_of(role: PoolRole, given: object, node: Call, flow: FlowImpl) -> PoolView:

@@ -92,16 +92,15 @@ with envs["reports"] as reports:
 
 ## Properties on every environment
 
-Every environment provides these properties and methods without a mixin.
+Every environment provides these without a mixin. Where it runs is the person's choice, made with `-e`; a flow never reads it.
 
 | Name | What it is |
 | --- | --- |
-| `env.role` | The role name, such as `"workspace"`. |
-| `env.backend` | An `EnvBackendKind`: `local`, `ssh`, `docker`, `swarm`, `apple-container` or `slurm`. |
-| `env.provider` | The ssh host or saved runtime name. `""` on this machine. |
 | `env.workdir` | The working directory for commands and relative paths, as a `PurePosixPath`. |
 | `env.available` | Whether the machine was reachable and the workdir existed when last checked. |
-| `await env.derive_subdir(subdir=...)` | Returns a new environment on the same machine, in a subdirectory of this one. |
+| `await env.release()` | Lets go of an environment the flow derived or acquired. |
+
+`derive_subdir` needs `SubdirEnvMixin` (which `ScratchDirEnvMixin`, `TemporaryClonedDirEnvMixin` and `GitWorktreeEnvMixin` include).
 
 ## Work in a subdirectory
 

@@ -74,7 +74,14 @@ async def test_roles_taken_one_by_one_are_named_by_their_parameters() -> None:
         helper: Agent | None = None,
     ) -> list[Any]:
         async with boxes.acquire() as one:
-            return [coder.role, box.role, spare, helper, params.rounds, one.role]
+            return [
+                coder.role,
+                str(box.workdir),
+                spare,
+                helper,
+                params.rounds,
+                str(one.workdir).startswith("/scratch/"),
+            ]
 
     said = _described(direct)
     assert [(one.name, one.required) for one in said.agents] == [
@@ -87,7 +94,7 @@ async def test_roles_taken_one_by_one_are_named_by_their_parameters() -> None:
     ]
     assert [one.name for one in said.pools] == ["boxes"]
     assert said.params is Params
-    assert await run_fake(direct) == ["coder", "box", None, None, 2, "boxes"]
+    assert await run_fake(direct) == ["coder", "/box", None, None, 2, True]
 
 
 async def test_collections_are_read_off_annotations_and_read_by_attribute_or_key() -> (
@@ -100,14 +107,22 @@ async def test_collections_are_read_off_annotations_and_read_by_attribute_or_key
         return [
             agents.coder.role,
             agents["coder"].role,
-            envs.box.role,
+            str(envs.box.workdir),
             envs.spare,
             dict(envs).keys() == {"box"},
             "boxes" in pools,
             ctx.resumed,
         ]
 
-    assert await run_fake(grouped) == ["coder", "coder", "box", None, True, True, False]
+    assert await run_fake(grouped) == [
+        "coder",
+        "coder",
+        "/box",
+        None,
+        True,
+        True,
+        False,
+    ]
 
 
 async def test_a_flow_written_with_flows_keywords_is_called_as_it_was() -> None:
@@ -135,11 +150,11 @@ async def test_each_may_be_given_to_flow_or_annotated_or_both() -> None:
 
     @flow(envs=Places)
     async def given(task: str, envs: Any) -> str:
-        return envs.box.role
+        return str(envs.box.workdir)
 
     assert _described(mixed).params is Params
     assert await run_fake(mixed) == 2
-    assert await run_fake(given) == "box"
+    assert await run_fake(given) == "/box"
 
 
 class Other(EnvCollection):
@@ -184,7 +199,7 @@ def test_what_does_not_make_a_flow_is_refused(
 # exists only once the module has run on -- in the module's own namespace, read when it is.
 @flow
 async def later(task: str, box: Later) -> str:
-    return box.role
+    return str(box.workdir)
 
 
 class Later(Env, ShellEnvMixin):

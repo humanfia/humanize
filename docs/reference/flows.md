@@ -392,12 +392,8 @@ Guides: [Environment roles](/builder/environments), [Worktrees, clones and scrat
 ```python
 class Env(Protocol):
     available: bool
-    backend: EnvBackendKind
-    provider: str
-    role: str
     workdir: PurePosixPath
 
-    async def derive_subdir(self, *, subdir: PurePosixPath | str) -> Env
     async def release(self) -> None
     def __enter__(self) -> Self
     def __exit__(self, *exc: object) -> None
@@ -408,11 +404,7 @@ def current_env() -> Env
 | Member | Meaning |
 | --- | --- |
 | `available` | Whether the machine was reachable and the workdir existed when last checked. |
-| `backend` | Machine backend kind. |
-| `provider` | Backend target: SSH host, container runtime, or `""` for local. |
-| `role` | Role key in the flow's `EnvCollection`. |
 | `workdir` | Working directory path (absolute or `~/...`). |
-| `derive_subdir` | Returns an `Env` on the same machine at `subdir` inside `workdir`, creating the directory if needed. Raises `ValueError` if `subdir` is absolute or escapes `workdir`, or `EnvError` if creation fails. |
 | `release` | Lets go of an environment the flow made: returns an acquired one to its pool, removes a temporary copy or scratch directory, and leaves a subdirectory or worktree in place. Releasing twice does nothing. Raises `CapabilityNotGranted` on an environment the flow was handed. |
 | `__enter__`, `__exit__` | `with env:` makes this the default environment until the block is left, and returns it. Blocks nest; leaving one restores the default it found. The block holds in its `contextvars` context: tasks started inside see it, other tasks do not. |
 
@@ -430,20 +422,26 @@ The default environment is that of the innermost open `with` block, or else the 
 ### Environment mixins that grant methods
 
 ```python
+class ExecResult(NamedTuple):
+    returncode: int
+    stdout: str
+    stderr: str
+
 class ShellEnvMixin(Protocol):
-    async def exec(self, argv: SequenceNotStr[str], *, timeout: float = 0) -> tuple[int, str, str]
+    async def exec(
+        self, argv: SequenceNotStr[str], *, timeout: float = 0, check: bool = False
+    ) -> ExecResult
 
 class BashEnvMixin(ShellEnvMixin, Protocol):
-    async def exec(self, script: str, *, timeout: float = 0) -> tuple[int, str, str]
+    async def exec(self, script: str, *, timeout: float = 0, check: bool = False) -> ExecResult
+    async def shell(self, script: str, *, timeout: float = 0, check: bool = False) -> ExecResult
 
 class FilesEnvMixin(Protocol):
     async def read(self, path: str) -> bytes
     async def write(self, path: str, data: bytes) -> None
 
-class GitWorktreeEnvMixin(Protocol):
-    async def derive_worktree(
-        self, *, ref: str | None = None, dir: PurePosixPath | str | None = None
-    ) -> Self
+class SubdirEnvMixin(Protocol):
+    def derive_subdir(self, *, subdir: PurePosixPath | str) -> Deriving[Self]
 
 class RewindableEnvMixin(Protocol):
     async def snapshot(self, name: str | None = None) -> str
@@ -452,19 +450,28 @@ class RewindableEnvMixin(Protocol):
 
 class GitEnvMixin(RewindableEnvMixin, Protocol): ...
 
-class TemporaryClonedDirEnvMixin(Protocol):
-    async def derive_temp_clone(self, id: str) -> Self
+class GitWorktreeEnvMixin(GitEnvMixin, SubdirEnvMixin, Protocol):
+    def derive_worktree(
+        self, *, ref: str | None = None, dir: PurePosixPath | str | None = None
+    ) -> Deriving[Self]
+
+class TemporaryClonedDirEnvMixin(SubdirEnvMixin, Protocol):
+    def derive_temp_clone(self, id: str) -> Deriving[Self]
     async def destroy_temp_clone(self, id: str) -> None
 
-class ScratchDirEnvMixin(Protocol):
-    async def derive_scratch(self, id: str) -> Self
+class ScratchDirEnvMixin(SubdirEnvMixin, Protocol):
+    def derive_scratch(self, id: str) -> Deriving[Self]
+    def derive_scratch[T: Env](self, id: str, *, as_: type[T]) -> Deriving[T]
     async def destroy_scratch(self, id: str) -> None
 ```
 
+A `Deriving` is a coroutine (every method of `collections.abc.Coroutine`) and an async context manager: `await` it for the environment, or `async with` it to release the environment when the block is left. Nothing is derived until it is first awaited, driven or entered.
+
 | Mixin | Method | Meaning |
 | --- | --- | --- |
-| `ShellEnvMixin` | `exec` | Runs one program directly in `workdir` without a shell and returns exit status, stdout, and stderr. `timeout` is in seconds (`0` means no limit). Raises `EnvCommandTimeout` or `EnvError`. |
-| `BashEnvMixin` | `exec` | Also accepts a script string to run via `bash -c`. Requires `bash` on the machine. A string `exec` on a role without this mixin raises `CapabilityNotGranted`. |
+| `ShellEnvMixin` | `exec` | Runs one program directly in `workdir` without a shell and returns an `ExecResult`, which unpacks as `(status, stdout, stderr)`. `timeout` is in seconds (`0` means no limit). `check=True` raises `EnvCommandFailed` on a non-zero status. Raises `EnvCommandTimeout` or `EnvError`. |
+| `BashEnvMixin` | `exec`, `shell` | Run a script string via `bash -c`. Requires `bash` on the machine. A string `exec` on a role without this mixin raises `CapabilityNotGranted`. |
+| `SubdirEnvMixin` | `derive_subdir` | An environment at `subdir` inside `workdir`, creating the directory if needed. Raises `ValueError` if `subdir` is absolute or escapes `workdir`, or `EnvError` if creation fails. |
 | `FilesEnvMixin` | `read` | Reads file bytes at a relative or absolute `path`. Raises `EnvFileNotFound` or `EnvPermissionDenied`. |
 | `FilesEnvMixin` | `write` | Writes bytes to `path`, creating parent directories. Raises `EnvPermissionDenied`. |
 | `GitWorktreeEnvMixin` | `derive_worktree` | Returns an environment in a new git worktree detached at `ref` (`None` uses current HEAD) in `dir` (`None` uses a fresh directory). Requires `git`. Raises `WorktreeError`. |
@@ -474,7 +481,7 @@ class ScratchDirEnvMixin(Protocol):
 | `GitEnvMixin` | `snapshots` | Lists saved snapshot refs from oldest to newest, shared across all worktrees of the repo. |
 | `TemporaryClonedDirEnvMixin` | `derive_temp_clone` | Returns an environment in a temporary copy of `workdir` keyed by `id`. Raises `TempCloneBusy` if another environment holds `id`. |
 | `TemporaryClonedDirEnvMixin` | `destroy_temp_clone` | Deletes the temporary copy for `id` and frees the ID. |
-| `ScratchDirEnvMixin` | `derive_scratch` | Returns an environment in an empty directory beside `workdir` keyed by `id`. Raises `ScratchError`. |
+| `ScratchDirEnvMixin` | `derive_scratch` | Returns an environment in an empty directory beside `workdir` keyed by `id`. With `as_`, it is granted exactly that type's mixins, which must be ones this environment was granted and no git ones, else `CapabilityMissing`. Raises `ScratchError`. |
 | `ScratchDirEnvMixin` | `destroy_scratch` | Deletes the scratch directory for `id`. Raises `ScratchError`. |
 
 Temporary clones and scratch directories are deleted when the flow call that created them ends, unless the run's top flow is resumable. `GitEnvMixin` ignores git-ignored files and a top-level `.hmz/` directory. Declaring `BashEnvMixin`, `GitWorktreeEnvMixin`, or `GitEnvMixin` on a machine without the required binary raises `CapabilityMissing` before the flow starts.
