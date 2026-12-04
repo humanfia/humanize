@@ -283,6 +283,18 @@ def _shown(flow: Declared) -> list[str]:
             "gpu": role.gpu,
             "image": role.image,
         }
+        if role.pool:
+            # A pool: each environment it hands out asks for the above, and one acquire,
+            # and every one held at once, for at most these.
+            asks |= {
+                "max_cpu": role.max_cpu,
+                "total_cpu": role.total_cpu,
+                "max_memory": role.max_memory,
+                "total_memory": role.total_memory,
+                "max_gpu": role.max_gpu,
+                "total_gpu": role.total_gpu,
+                "max_gpu_memory": role.max_gpu_memory,
+            }
         envs.append(
             [
                 role.name,
@@ -528,6 +540,46 @@ _DECLARED = (
     Field("envs[].memory", "string|null", "how much memory the role asks for, or null"),
     Field("envs[].gpu", "number|null", "how many GPUs the role asks for, or null"),
     Field("envs[].image", "string|null", "the image the role asks for, or null"),
+    Field(
+        "envs[].pool",
+        "boolean",
+        "whether the role is a pool the flow acquires environments from as it goes",
+    ),
+    Field(
+        "envs[].max_cpu",
+        "number|null",
+        "for a pool, the most CPUs one acquire may ask for, or null",
+    ),
+    Field(
+        "envs[].total_cpu",
+        "number|null",
+        "for a pool, the most CPUs its environments may ask for together, or null",
+    ),
+    Field(
+        "envs[].max_memory",
+        "number|null",
+        "for a pool, the most memory one acquire may ask for, or null",
+    ),
+    Field(
+        "envs[].total_memory",
+        "number|null",
+        "for a pool, the most memory its environments may ask for together, or null",
+    ),
+    Field(
+        "envs[].max_gpu",
+        "number|null",
+        "for a pool, the most GPUs one acquire may ask for, or null",
+    ),
+    Field(
+        "envs[].total_gpu",
+        "number|null",
+        "for a pool, the most GPUs its environments may ask for together, or null",
+    ),
+    Field(
+        "envs[].max_gpu_memory",
+        "number|null",
+        "for a pool, the most memory per GPU one acquire may ask for, or null",
+    ),
     Field(
         "params",
         "object",

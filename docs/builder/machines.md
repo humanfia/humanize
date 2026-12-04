@@ -94,6 +94,8 @@ Humanize refuses an undersized environment with `ResourceUnmet` before starting 
 
 If your flow calls another flow with an undersized environment, the call raises `ResourceUnmet`, which you can catch.
 
+To get machines while the flow runs, each with the resources one job needs, declare a [pool](/builder/pools) instead of a fixed environment role.
+
 ## Move a session between environments
 
 Take the next turn of the same session inside `with` another environment. A session has no environment of its own: each turn works in the default environment of its moment, so the conversation moves with it.

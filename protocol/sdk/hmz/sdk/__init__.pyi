@@ -506,8 +506,10 @@ class Declaration:
     agents: tuple[AgentRole, ...]
     envs: tuple[EnvRole, ...]
     params: type[FlowParams]
+    pools: tuple[PoolRole, ...]
     def agent(self, name: str) -> AgentRole | None: ...
     def env(self, name: str) -> EnvRole | None: ...
+    def pool(self, name: str) -> PoolRole | None: ...
 
 @type_check_only
 class AgentRole:
@@ -535,6 +537,20 @@ class EnvRole:
     image: str
     grant: Any
     resources: bool
+
+@type_check_only
+class PoolRole:
+    name: str
+    declared: Any
+    required: bool
+    env: EnvRole
+    max_cpu_count: int | None
+    total_cpu_count: int | None
+    max_memory: int | None
+    total_memory: int | None
+    max_gpu_count: int | None
+    total_gpu_count: int | None
+    max_gpu_memory: int | None
 
 @type_check_only
 class LiveCall:

@@ -1117,8 +1117,12 @@ Section 14.1.1 states, and MUST answer what the flow declares: `name`, `ref`, `d
 `resumable`, `resumes`, `agents` (each `name`, `required`, `auto`, `harness`, `permission`
 (`{preset, network, granular: [{path, access}]}`), `skills`, and `clis`: the CLIs installed on the
 daemon's machine that can fill it), `envs` (each `name`, `required`, `auto`, `cpu`, `memory`, `gpu`,
-`image`), `params` (its JSON schema) and `remembered` (`agents`, `envs`, `params`, `budget`,
-`profile_flow`, `profile_environment`, `backup`, as the workspace last set the flow up).
+`image` and `pool`: one per environment role, with `pool` `false`, then one per pool role, with
+`pool` `true`, `auto` `false`, `cpu`, `memory`, `gpu` and `image` its environment type's, and
+`max_cpu`, `total_cpu`, `max_memory`, `total_memory`, `max_gpu`, `total_gpu` and `max_gpu_memory`
+its caps, `null` for none), `params` (its JSON schema) and `remembered` (`agents`, `envs`,
+`params`, `budget`, `profile_flow`, `profile_environment`, `backup`, as the workspace last set the
+flow up).
 
 **14.2.2** A name that is not one of `flows.list` MUST be refused 404, `<name> is not a flow on
 offer here.`, and a flow that will not load 404.

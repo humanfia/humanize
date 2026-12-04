@@ -1217,7 +1217,11 @@ machine, start a container or service, or submit a job while the env is `made`; 
 it first probes the env.
 
 **7.1.2** The daemon MUST probe every env of an epic, and every harness runtime its harness settings
-name (Section 6.5), before any agent starts.
+name (Section 6.5), before any agent starts. An env of a pool role (Section 11.10 of [FLOW]) is not
+one of these: for a pool role the daemon MUST open no env before the flow starts, and MUST open,
+probe and hold to the request one env per acquire, at the spec the pool role was given, made for
+the pool's environment type with the request's amounts, falling back as Section 7.12 specifies.
+Such an env MUST be closed when it is released.
 
 **7.1.3** The daemon MUST bring up every env of an epic concurrently; the first refusal MUST stop
 the rest, and where two or more are refused the daemon MUST raise the refusal of the role that comes
@@ -2133,3 +2137,4 @@ document on which the security of a user's machine, credentials and work depends
 - **[COGANCHOR]** "The Humanize Protocol: coganchor",
   [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
 - **[RELAY]** "The Humanize Protocol: Relay", [`../relay/relay.md`](../relay/relay.md).
+- **[FLOW]** "The Humanize Protocol: The Flow API", [`../flow/flows.md`](../flow/flows.md).

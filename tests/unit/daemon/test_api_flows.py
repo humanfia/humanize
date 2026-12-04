@@ -286,6 +286,7 @@ def test_a_flows_params_carry_a_title_only_where_the_flow_wrote_one(
             resumable=False,
             agents=[],
             envs=[],
+            pools=[],
             params=Params,
         )
 

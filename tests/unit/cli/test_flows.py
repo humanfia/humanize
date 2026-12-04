@@ -56,6 +56,7 @@ def _env(name: str, **said: Any) -> Said:
         "memory": None,
         "gpu": None,
         "image": None,
+        "pool": False,
     }
     return Said(name=name, **(held | said))
 

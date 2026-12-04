@@ -179,16 +179,27 @@ class EnvRole:
     resources: bool = False
 
 
+@dataclass(frozen=True)
+class PoolRole:
+    name: str
+    env: EnvRole
+    required: bool = True
+
+
 @dataclass
 class Declaration:
     agents: tuple[AgentRole, ...] = ()
     envs: tuple[EnvRole, ...] = ()
+    pools: tuple[PoolRole, ...] = ()
 
     def agent(self, name: str) -> AgentRole | None:
         return next((one for one in self.agents if one.name == name), None)
 
     def env(self, name: str) -> EnvRole | None:
         return next((one for one in self.envs if one.name == name), None)
+
+    def pool(self, name: str) -> PoolRole | None:
+        return next((one for one in self.pools if one.name == name), None)
 
 
 class Params(pydantic.BaseModel):

@@ -44,6 +44,7 @@ import asyncio
 import contextlib
 import contextvars
 import dataclasses
+import functools
 import inspect
 import json
 import logging
@@ -139,6 +140,7 @@ if TYPE_CHECKING:
     )
 
     from .engine import Call, Run
+    from .pooling import Lease
     from .spi import (
         AgentDriver,
         EnvDriver,
@@ -1185,6 +1187,15 @@ class HeldEnv:
     made: tuple[int, str, str] | None = None
 
 
+def _let_go(run: Run, driver: EnvDriver) -> Callable[[], Awaitable[None]]:
+    """What releasing a derived environment hmz removes nothing of does: takes it off."""
+
+    async def let_go() -> None:
+        run.dropped_env(driver)
+
+    return let_go
+
+
 class EnvView:
     """An environment, as one flow is handed it: a driver, and what the role was granted.
 
@@ -1297,7 +1308,33 @@ class EnvView:
                 None if made is None else (id(self._driver), *made),
             )
         )
+        if made is None:
+            # A subdirectory or a worktree: nothing hmz made that it would remove, so
+            # releasing one only takes it off what the run holds.
+            run.releases[id(driver)] = _let_go(run, driver)
+        else:
+            kind, name = made
+            destroy = (
+                self.destroy_temp_clone
+                if kind == "temp_clone"
+                else self.destroy_scratch
+            )
+            run.releases[id(driver)] = functools.partial(destroy, name)
         return view
+
+    async def release(self) -> None:
+        run = self._node.run
+        driver = self._driver
+        releasing = run.releases.pop(id(driver), None)
+        if releasing is None:
+            if id(driver) in run.released:
+                return
+            raise CapabilityNotGranted(
+                f"{self._role}: the environment was handed to the flow, which may let go "
+                "of only what it acquired or derived"
+            )
+        run.released.add(id(driver))
+        await releasing()
 
     async def derive_subdir(self, *, subdir: PurePosixPath | str) -> EnvView:
         self._node.check()
@@ -1904,8 +1941,9 @@ class OutworlderView:
 
 
 #: Every resource a flow call made that goes when it does, by what makes one: a session
-#: closes, a temporary copy or scratch directory is removed.
-type Releasable = Opened | Made
+#: closes, a temporary copy or scratch directory is removed, an environment acquired from a
+#: pool is let go of.
+type Releasable = Opened | Made | Lease
 
 
 class Made:

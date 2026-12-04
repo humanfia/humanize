@@ -904,8 +904,11 @@ machine.
 **17.3.1** `Offer.whose` MUST be a flowverse, `local` or `user`; `Offer.name` MUST be the text `-f`
 takes.
 
-**17.3.2** `Declaration.params` MUST be the flow's `FlowParams` type; `Declaration.agent(name)` and
-`Declaration.env(name)` MUST return the role of that name, or `None`.
+**17.3.2** `Declaration.params` MUST be the flow's `FlowParams` type; `Declaration.agent(name)`,
+`Declaration.env(name)` and `Declaration.pool(name)` MUST return the role of that name, or `None`.
+`Declaration.pools` MUST hold one `PoolRole` per pool role the flow declares, none for a flow that
+declares no pools; `PoolRole.env` MUST be the pool's environment type, as an environment role of
+the pool's name.
 
 **17.3.3** `LiveCall.depth` MUST be `1` for the epic's flow; `LiveCall.since` MUST be in monotonic
 seconds; `LiveCall.id` MUST be `0` for none.

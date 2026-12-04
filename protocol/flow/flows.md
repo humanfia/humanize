@@ -173,7 +173,7 @@ document constrains the wording of such a message unless the paragraph quotes th
 
 | Group | Names | Section |
 | --- | --- | --- |
-| Defining | `flow`, `Flow`, `FlowFn`, `FlowParams`, `FlowContext`, `FlowState`, `load` | Section 4, Section 5, Section 13 |
+| Defining | `flow`, `Flow`, `FlowFn`, `PooledFlowFn`, `FlowParams`, `FlowContext`, `FlowState`, `load` | Section 4, Section 5, Section 13 |
 | Agents | `AgentCollection`, `Agent`, `Session`, `Outworlder`, `HarnessKind`, `HARNESS_AGENTS` | Section 6, Section 8, Section 10 |
 | Asking | `Markdown`, `Code`, `Diff`, `Table`, `Image`, `Json`, `Chart`, `Block`, `Face`, `FACE_GUIDE` | Section 10.5, Section 10.7 |
 | Harness protocols | `ClaudeCodeAgent`, `CodexAgent`, `CursorAgent`, `OpenCodeAgent`, `MiMoCodeAgent`, `MiniMaxCodeAgent`, `QwenCodeAgent`, `KimiCodeAgent`, `GrokBuildAgent`, `PiAgent`, `OhMyPiAgent`, `AntigravityAgent`, `DeepSeekHarnessAgent`, `LiteLLMAgent` | Section 6.4 |
@@ -182,6 +182,7 @@ document constrains the wording of such a message unless the paragraph quotes th
 | Permissions | `Permission`, `PRESETS`, `Access`, `Rule`, `allow`, `read_only`, `deny` | Section 7 |
 | Budgets | `Budget`, `Graceful`, `Usage` | Section 12 |
 | Environments | `EnvCollection`, `Env`, `LocalEnv`, `EnvBackendKind`, `SequenceNotStr`, `current_env` | Section 11 |
+| Pools | `EnvPoolCollection`, `EnvPool`, `Acquiring`, `CPUEnvPoolMixin`, `MemoryEnvPoolMixin`, `GPUEnvPoolMixin` | Section 11.10 |
 | Environment mixins | `ShellEnvMixin`, `BashEnvMixin`, `FilesEnvMixin`, `GitWorktreeEnvMixin`, `TemporaryClonedDirEnvMixin`, `ScratchDirEnvMixin`, `RewindableEnvMixin`, `GitEnvMixin`, `CPUEnvMixin`, `MemoryEnvMixin`, `GPUEnvMixin`, `ImageEnvMixin` | Section 11.5 to Section 11.8 |
 | Hooks | `HookKind`, `HookFn`, `HookParams`, `HookResult`, `HOOK_TYPES`, and `<Moment>HookParams`, `<Moment>HookResult` for each of the eleven moments | Section 9 |
 | Exceptions | `FlowException` and every class under it | Section 15 |
@@ -196,8 +197,9 @@ protocol states no other import path for them.
 **4.1.1** `flow` MUST return a decorator. The decorator, applied to a flow function, MUST return a
 flow object.
 
-**4.1.2** `agents` declares the flow's agent roles, `envs` its environment roles, and `params` its
-params model. A flow that takes no params MUST pass `FlowParams` itself.
+**4.1.2** `agents` declares the flow's agent roles, `envs` its environment roles, `params` its
+params model, and `pools` its pool roles, `None` declaring none. A flow that takes no params MUST
+pass `FlowParams` itself.
 
 **4.1.3** The flow's name MUST be `name` where `name` is not `None`, and the flow function's
 `__name__` otherwise. The flow's name MUST match the regular expression
@@ -219,17 +221,18 @@ NOT return a flow object:
 1. The function is not a coroutine function.
 2. The function's signature cannot be read.
 3. The function has no positional first parameter.
-4. The function accepts any of `agents`, `envs`, `params`, `ctx` neither as a keyword parameter nor
-   through `**kwargs`.
-5. The function has a parameter other than the first positional one and the four of item 4 that has
+4. The function accepts any of `agents`, `envs`, `params`, `ctx`, and `pools` where `pools` is not
+   `None`, neither as a keyword parameter nor through `**kwargs`.
+5. The function has a parameter other than the first positional one and those of item 4 that has
    no default.
 6. `agents` is not a subclass of `AgentCollection`.
 7. `envs` is not a subclass of `EnvCollection`.
 8. `params` is not a subclass of `FlowParams`.
 9. `params` declares a field or an alias named `budget`.
 10. The flow's name does not match the expression of Section 4.1.3.
+11. `pools` is neither `None` nor a subclass of `EnvPoolCollection`.
 
-**4.1.8** hmz MUST resolve the role annotations of `agents` and `envs` no earlier than the first
+**4.1.8** hmz MUST resolve the role annotations of `agents`, `envs` and `pools` no earlier than the first
 time the flow is called or described, against the global and local namespaces in which `flow` was
 called. Annotations written as strings, `from __future__ import annotations`, and collections
 declared inside a function MUST resolve. `NotRequired`, `Required`, `ReadOnly` and `Annotated`
@@ -257,6 +260,13 @@ following holds:
     mixin is declared, is not an `int` of at least 0, or is a `bool`.
 13. An environment role type's `_image`, where `ImageEnvMixin` is declared, is not a string without
     whitespace.
+14. A pool role type is neither `EnvPool[E]` nor a class deriving from it, for an `E` that is a
+    subclass of `Env`.
+15. A pool role's `E` is `LocalEnv` or a subclass of it, or breaks item 5, 12 or 13.
+16. A pool role type's `max_cpu_count`, `total_cpu_count`, `max_memory`, `total_memory`,
+    `max_gpu_count`, `total_gpu_count` or `max_gpu_memory`, where its mixin is declared, is neither
+    `None` nor an `int` of at least 0, or is a `bool`, or is less than the amount `E` declares.
+17. An environment role and a pool role have one name.
 
 **4.1.10** Where one module defines two flows of one name, hmz MUST raise `FlowDefinitionError`
 when the module's flows are enumerated. Where two flow functions of one module bind one Python name,
@@ -265,11 +275,13 @@ the later binding MUST replace the earlier.
 ### 4.2. `FlowFn`
 
 **4.2.1** hmz MUST call a flow function with the task as its first positional argument and
-`agents`, `envs`, `params` and `ctx` as keyword arguments.
+`agents`, `envs`, `params` and `ctx` as keyword arguments, and `pools` as a keyword argument
+exactly where the flow declares pools.
 
 **4.2.2** `agents` MUST be a mapping from role name to handed agent, holding one entry per agent
-role that was given or that hmz filled. `envs` MUST be the same for environment roles. A
-`NotRequired` role that was neither given nor filled MUST be absent from the mapping.
+role that was given or that hmz filled. `envs` MUST be the same for environment roles, and `pools`
+for pool roles. A `NotRequired` role that was neither given nor filled MUST be absent from the
+mapping.
 
 **4.2.3** `params` MUST be an instance of the flow's params model. `ctx` MUST be the flow call's
 `FlowContext`.
@@ -279,8 +291,9 @@ role that was given or that hmz filled. `envs` MUST be the same for environment 
 ### 4.3. `Flow`
 
 **4.3.1** `description` MUST be the flow's description (Section 4.1.4). `expected_agents`,
-`expected_envs` and `expected_params` MUST be the classes passed to `flow` as `agents`, `envs` and
-`params`. `resumable` MUST be the value passed to `flow` as `resumable`.
+`expected_envs`, `expected_params` and `expected_pools` MUST be the values passed to `flow` as
+`agents`, `envs`, `params` and `pools`. `resumable` MUST be the value passed to `flow` as
+`resumable`.
 
 **4.3.2** Calling a flow object is specified in Section 13.4.
 
@@ -1107,12 +1120,21 @@ paths resolve. It MUST be absolute, or start with `~/` for a directory under the
 **11.2.4** `available` MUST be whether the env machine was reachable and the workdir existed when
 hmz last checked.
 
-**11.2.5** `role` MUST be the key of the `EnvCollection` the environment fills.
+**11.2.5** `role` MUST be the key of the `EnvCollection` the environment fills, or of the
+`EnvPoolCollection` it was acquired from.
 
 **11.2.6** `derive_subdir(subdir=...)` MUST return an environment on the same machine, filling the
 same role with the same grant, whose workdir is `subdir` under this workdir, creating the directory
 where missing. It MUST raise `ValueError` where `subdir` is absolute or climbs out of this workdir,
 and `EnvError` where the directory cannot be made.
+
+**11.2.7** An environment the flow made is one it acquired (Section 11.10) or derived (Section
+11.2.6, Section 11.6); every other environment a flow holds was handed to it. `release()` on an
+environment the flow made MUST let go of it: an acquired one as Section 11.10.7 specifies, a
+temporary copy or a scratch directory as `destroy_temp_clone` or `destroy_scratch` of the
+environment it was derived from would, and a subdirectory or a worktree by removing nothing.
+Releasing an environment already released MUST do nothing. `release()` on a handed environment
+MUST raise `CapabilityNotGranted`.
 
 ### 11.3. `LocalEnv`
 
@@ -1279,6 +1301,66 @@ whatever the caller was granted on it. An environment entered with
 
 **11.9.6** `current_env()` MUST return the default environment. It MUST raise `FlowRuntimeError`
 outside every flow call.
+
+### 11.10. Pools
+
+**11.10.1** A flow author MUST declare a flow's pool roles as the keys of a subclass of
+`EnvPoolCollection`, passed to `flow` as `pools`, each annotated with its pool role type:
+`EnvPool[E]`, or a class deriving from `EnvPool[E]` and from any of the pool mixins. `E` is the
+pool's environment type. A role annotated `NotRequired[...]` MAY be left out.
+
+**11.10.2** A pool role MUST be filled by naming where its environments are brought up, as an
+environment role other than a `LocalEnv` role is filled. Environment roles and pool roles of one
+flow share one set of names.
+
+**11.10.3** A request is the four amounts an acquire asks for: CPUs, memory, GPUs and memory per
+GPU. One request is at most another where each of its four amounts is at most the other's. `E`'s
+amounts are those Section 11.8 reads off it, each `0` where its mixin is not declared, and `E`'s
+`_image` is the image every environment of the pool is started from.
+
+**11.10.4** The class attributes `max_cpu_count` and `total_cpu_count` of `CPUEnvPoolMixin`,
+`max_memory` and `total_memory` of `MemoryEnvPoolMixin`, and `max_gpu_count`, `total_gpu_count`
+and `max_gpu_memory` of `GPUEnvPoolMixin` are part of the public API, each `None` by default. hmz
+MUST read each only where its mixin is declared, and MUST read an attribute that is `None` or not
+read as no cap. A `max_` attribute caps one request's amount. A `total_` attribute caps the sum of
+that amount over every request held (Section 11.10.7). Memory per GPU has no total.
+
+**11.10.5** `acquire(...)` MUST make a request whose amounts are the arguments given and, for each
+left out, `E`'s. `acquire` MUST raise `ValueError` where a request's amount is less than `E`'s,
+more than the pool's `max_` cap, or more than the pool's `total_` cap; `TypeError` where an amount
+is not an `int` or is a `bool`. Nothing MUST be held for a request `acquire` refuses.
+
+**11.10.6** The value `acquire` returns MUST be an `Acquiring[E]`: a coroutine with every method of
+`collections.abc.Coroutine`, and an asynchronous context manager. Nothing MUST be acquired until it
+is first awaited, sent to, thrown into, or entered. Awaiting it or driving it to its end MUST yield
+the environment acquired. Entering it MUST yield the environment acquired, and leaving the block
+MUST release it, however the block is left. Closing it before it is driven MUST acquire nothing.
+
+**11.10.7** A request is held from when it is admitted until the environment acquired for it is
+released, or until the acquire fails or is cancelled. A request MUST be admitted only where every
+`total_` cap still holds with it held; until it can be, the acquire MUST wait, and the wait counts
+against every duration budget that holds the flow call. Every pool a callee is handed for a pool
+role MUST share what is held, and the `total_` caps, of the pool the epic's top call was handed.
+
+**11.10.8** An environment acquired MUST be brought up where the pool role was filled, with at
+least the request's amounts and from `E`'s image, falling back as an environment role does (Section
+7.12 of [DAEMON]); MUST have every mixin `E` declares served, raising `CapabilityMissing`
+otherwise; and MUST have a workdir of its own that is empty when it is acquired. `acquire` MUST
+raise `ResourceUnmet` where no runtime tried has the request's amounts, and `EnvError` where every
+runtime tried failed to bring one up. The environment MUST be granted exactly the mixins `E` declares, and MUST have
+`role` the pool role's name.
+
+**11.10.9** Releasing an acquired environment MUST remove its workdir, stop what was brought up
+for it, and stop holding its request. An acquired environment not yet released MUST be released
+when the flow call that acquired it and every flow call it started have ended, whether a flow
+journals the call or not.
+
+**11.10.10** A flow MUST NOT keep an acquired environment in its flow state. A resumed call holds
+no environment acquired by the run it resumes.
+
+**11.10.11** A nested call MAY be passed, for a callee's pool role, a pool the caller was handed.
+Passing anything else MUST raise `RequirementError`; leaving out a required pool role MUST raise
+`MissingRole`.
 
 ## 12. Budgets and usage
 

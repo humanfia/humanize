@@ -3253,6 +3253,14 @@ The flow's name and description, its ref, whether it is resumable, each agent ro
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |
 | `envs[].image` | `string\|null` | The image the role asks for, or null. |
+| `envs[].pool` | `boolean` | Whether the role is a pool the flow acquires environments from as it goes. |
+| `envs[].max_cpu` | `number\|null` | For a pool, the most CPUs one acquire may ask for, or null. |
+| `envs[].total_cpu` | `number\|null` | For a pool, the most CPUs its environments may ask for together, or null. |
+| `envs[].max_memory` | `number\|null` | For a pool, the most memory one acquire may ask for, or null. |
+| `envs[].total_memory` | `number\|null` | For a pool, the most memory its environments may ask for together, or null. |
+| `envs[].max_gpu` | `number\|null` | For a pool, the most GPUs one acquire may ask for, or null. |
+| `envs[].total_gpu` | `number\|null` | For a pool, the most GPUs its environments may ask for together, or null. |
+| `envs[].max_gpu_memory` | `number\|null` | For a pool, the most memory per GPU one acquire may ask for, or null. |
 | `params` | `object` | The flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE`. |
 | `remembered` | `object` | What the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`. |
 
@@ -3367,6 +3375,14 @@ One line saying the set-up was saved.
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |
 | `envs[].image` | `string\|null` | The image the role asks for, or null. |
+| `envs[].pool` | `boolean` | Whether the role is a pool the flow acquires environments from as it goes. |
+| `envs[].max_cpu` | `number\|null` | For a pool, the most CPUs one acquire may ask for, or null. |
+| `envs[].total_cpu` | `number\|null` | For a pool, the most CPUs its environments may ask for together, or null. |
+| `envs[].max_memory` | `number\|null` | For a pool, the most memory one acquire may ask for, or null. |
+| `envs[].total_memory` | `number\|null` | For a pool, the most memory its environments may ask for together, or null. |
+| `envs[].max_gpu` | `number\|null` | For a pool, the most GPUs one acquire may ask for, or null. |
+| `envs[].total_gpu` | `number\|null` | For a pool, the most GPUs its environments may ask for together, or null. |
+| `envs[].max_gpu_memory` | `number\|null` | For a pool, the most memory per GPU one acquire may ask for, or null. |
 | `params` | `object` | The flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE`. |
 | `remembered` | `object` | What the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`. |
 

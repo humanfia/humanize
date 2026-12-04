@@ -187,6 +187,7 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'Environment roles', link: '/builder/environments' },
         { text: 'Worktrees, clones and scratch', link: '/builder/worktrees' },
         { text: 'Machines and moving sessions', link: '/builder/machines' },
+        { text: 'Pools', link: '/builder/pools' },
       ],
     },
     {

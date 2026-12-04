@@ -72,12 +72,15 @@ from .declaring import (
     Declaration,
     EnvRole,
     Grant,
+    PoolRole,
     Refusal,
     agent_roles,
     checked_definition,
     env_roles,
+    pool_roles,
 )
 from .journaling import SESSIONS, FlowStateImpl, Journal, Past, digest
+from .pooling import Pool, PoolView, pool_of
 from .specs import spelled
 from .spi import ENV_TOOLS
 from .viewing import (
@@ -94,17 +97,19 @@ from .viewing import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Reversible
+    from collections.abc import Awaitable, Callable, Coroutine, Reversible
 
     from hmz.flows import (
         AgentCollection,
         EnvCollection,
+        EnvPoolCollection,
         Flow,
         FlowFn,
         Outworlder,
     )
 
     from .loading import FlowModule, Remote
+    from .pooling import EnvSource
     from .spi import (
         AgentDriver,
         EnvDriver,
@@ -216,6 +221,8 @@ class FlowImpl:
         "_eroles",
         "_order",
         "_params",
+        "_pools",
+        "_proles",
         "_roles",
         "_skilled",
         "description",
@@ -242,12 +249,15 @@ class FlowImpl:
         resumable: bool,
         globals_: Mapping[str, Any],
         locals_: Mapping[str, Any],
+        pools: type | None = None,
     ) -> None:
         """A flow, checked by :func:`define_flow`."""
         self.fn = fn
         self._agents = agents
         self._envs = envs
         self._params = params
+        self._pools = pools
+        self._proles: tuple[PoolRole, ...] = ()
         self.name = name
         self.description = description
         self.hidden = hidden
@@ -276,6 +286,10 @@ class FlowImpl:
     def expected_params(self) -> type[FlowParams]:
         return self._params
 
+    @property
+    def expected_pools(self) -> type[EnvPoolCollection] | None:
+        return self._pools
+
     def describe(self) -> Declaration:
         """Everything it declares, resolved.
 
@@ -292,6 +306,7 @@ class FlowImpl:
             agents=roles,
             envs=eroles,
             params=self._params,
+            pools=self._proles,
         )
 
     def declared(self) -> tuple[tuple[AgentRole, ...], tuple[EnvRole, ...]]:
@@ -303,7 +318,19 @@ class FlowImpl:
         roles = self._roles
         if roles is None:
             eroles = env_roles(self._envs, self.globals, self.locals)
+            proles = (
+                ()
+                if self._pools is None
+                else pool_roles(self._pools, self.globals, self.locals)
+            )
+            clash = {one.name for one in eroles} & {one.name for one in proles}
+            if clash:
+                raise FlowDefinitionError(
+                    f"{self.ref}: {', '.join(sorted(clash))} is both an environment and "
+                    "a pool role; the two share one set of names, as -e gives both"
+                )
             roles = agent_roles(self._agents, self.globals, self.locals)
+            self._proles = proles
             self._eroles = eroles
             self._skilled = tuple(one for one in roles if one.skills and not one.auto)
             self._order = (
@@ -357,6 +384,7 @@ class FlowImpl:
         envs: Mapping[str, Any],
         params: FlowParams,
         budget: Budget | None = None,
+        pools: Mapping[str, Any] | None = None,
     ) -> Any:
         parent = CALLING.get()
         if parent is None:
@@ -430,6 +458,16 @@ class FlowImpl:
                     )
                 continue
             env_views[name] = _env(role, given, node, self)
+        pool_views: dict[str, PoolView] = {}
+        for role in self._proles:
+            given = None if pools is None else pools.get(role.name)
+            if given is None:
+                if role.required:
+                    raise MissingRole(
+                        f"{self.ref}: no pool was given for {role.name!r}"
+                    )
+                continue
+            pool_views[role.name] = pool_of(role, given, node, self)
         if self._skilled:
             await self._bring(run)
             # The run may have ended while they were brought, and its journal with it.
@@ -449,6 +487,15 @@ class FlowImpl:
         failed: BaseException | None = None
         token = CALLING.set(node)
         try:
+            if self._pools is not None:
+                return await self.fn(
+                    task,
+                    agents=views,
+                    envs=env_views,
+                    params=params,
+                    pools=pool_views,
+                    ctx=node,
+                )
             return await self.fn(
                 task, agents=views, envs=env_views, params=params, ctx=node
             )
@@ -1443,6 +1490,8 @@ class Run:
         "pinned",
         "reapers",
         "recorder",
+        "released",
+        "releases",
         "roles",
         "skills",
         "specs",
@@ -1490,6 +1539,11 @@ class Run:
         self.due = False
         self.closing: set[asyncio.Task[None]] = set()
         self.derived: dict[int, EnvDriver] = {}
+        #: How to let go of each environment the flow made -- one it acquired or derived --
+        #: by its driver's `id`: what `release` on a view of it does.
+        self.releases: dict[int, Callable[[], Awaitable[None]]] = {}
+        #: The `id` of each driver released, which releasing again does nothing to.
+        self.released: set[int] = set()
         #: Every environment the run holds, by its driver's `id`, in the order it was first
         #: held: what the host's env panels list. Read from other threads under `lock`.
         self.held: dict[int, HeldEnv] = {}
@@ -1579,6 +1633,22 @@ class Run:
         """Lists an environment among those the run holds, unless it is already."""
         with self.lock:
             self.held.setdefault(id(env.driver), env)
+
+    def dropped_env(self, driver: EnvDriver) -> None:
+        """Takes an environment the flow let go of, and what came of it, off what is held."""
+        self.releases.pop(id(driver), None)
+        self.released.add(id(driver))
+        with self.lock:
+            gone = self.held.get(id(driver))
+            if gone is None:
+                return
+            self.held = {
+                key: one
+                for key, one in self.held.items()
+                if not (
+                    one.chain == gone.chain or one.chain.startswith(f"{gone.chain}#")
+                )
+            }
 
     def forget(self, driver: EnvDriver, kind: str, name: str) -> None:
         """Takes a destroyed temporary copy or scratch directory, and what came of it, off."""
@@ -1850,6 +1920,7 @@ def define_flow[
     resumable: bool,
     caller_globals: Mapping[str, Any],
     caller_locals: Mapping[str, Any],
+    pools: type[EnvPoolCollection] | None = None,
 ) -> Flow:  # fmt: skip
     """Makes a decorated function a flow, which is what `hmz.flows.flow` answers with.
 
@@ -1867,6 +1938,7 @@ def define_flow[
         docstring, or None where it has none.
       hidden: Whether to leave it out of the lists a person picks from.
       resumable: Whether a run of it can be picked up where it left off.
+      pools: Its `EnvPoolCollection` subclass, or None for a flow that declares no pools.
       caller_globals: The globals of the module the decorator was written in.
       caller_locals: The locals where it was written, which are the globals at the top of
         a module.
@@ -1879,13 +1951,20 @@ def define_flow[
         what it declares is not a flow's collections and params.
     """
     named, described = checked_definition(
-        fn, agents=agents, envs=envs, params=params, name=name, description=description
+        fn,
+        agents=agents,
+        envs=envs,
+        params=params,
+        name=name,
+        description=description,
+        pools=pools,
     )
     return FlowImpl(
         fn,
         agents=agents,
         envs=envs,
         params=params,
+        pools=pools,
         name=named,
         description=described,
         hidden=bool(hidden),
@@ -1957,6 +2036,7 @@ async def run_flow(
     resume: bool = False,
     local: EnvDriver | None = None,
     recorder: Recorder | None = None,
+    pools: Mapping[str, EnvSource] | None = None,
 ) -> Any:
     """Runs a flow at the top of a run, over drivers: what every way in calls.
 
@@ -1982,6 +2062,8 @@ async def run_flow(
       local: What fills `LocalEnv` roles, or None for the directory the process is in,
         opened when a role first needs it and closed with the run.
       recorder: What hears of every call and session as the run goes, or None.
+      pools: What opens an environment for each pool role, by role: for a flow that
+        declares pools.
 
     Returns:
       What the flow returned.
@@ -2001,7 +2083,7 @@ async def run_flow(
     if not isinstance(budget, Budget):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise TypeError(f"budget={budget!r} is not a Budget")
     roles, eroles = impl.declared()
-    said = fits(impl, agents=agents, envs=envs, params=params)
+    said = fits(impl, agents=agents, envs=envs, params=params, pools=pools)
     loop = asyncio.get_running_loop()
     run = Run(
         person=Source(outworlder, made=False, node=None),
@@ -2033,6 +2115,13 @@ async def run_flow(
     for name, view in env_views.items():
         run.holds(HeldEnv(name, view.chain, None, view.driver, view.grant.capabilities))
         run.roles[name] = view.driver
+    pool_views: dict[str, PoolView] | None = None
+    if impl.expected_pools is not None:
+        pool_views = {}
+        for role in impl.describe().pools:
+            source = (pools or {}).get(role.name)
+            if source is not None:
+                pool_views[role.name] = PoolView(Pool(role, source), role, top, impl)
     if local is not None:
         run.workspace()
     _RUNS.add(run)
@@ -2057,7 +2146,9 @@ async def run_flow(
             )
         token = CALLING.set(top)
         try:
-            return await impl(task, agents=views, envs=env_views, params=said)
+            return await impl(
+                task, agents=views, envs=env_views, params=said, pools=pool_views
+            )
         except asyncio.CancelledError:
             clock = top.clock
             expired = None if clock is None else clock.settle()
@@ -2106,6 +2197,7 @@ def fits(
     agents: Mapping[str, AgentDriver],
     envs: Mapping[str, EnvDriver],
     params: FlowParams | Mapping[str, Any],
+    pools: Mapping[str, object] | None = None,
 ) -> FlowParams:
     """Checks what a flow is about to be run on, as :func:`run_flow` does before it starts.
 
@@ -2114,6 +2206,7 @@ def fits(
       agents: A driver per agent role, less the `Outworlder` roles the runtime fills.
       envs: A driver per environment role, less the `LocalEnv` roles the runtime fills.
       params: The params, or a mapping of them to validate.
+      pools: What opens an environment for each pool role, by role.
 
     Returns:
       The params, validated.
@@ -2125,6 +2218,7 @@ def fits(
     roles, eroles = flow.declared()
     _given(flow, roles, agents, "agent")
     _given(flow, eroles, envs, "environment")
+    _given(flow, flow.describe().pools, pools or {}, "pool")
     for role in roles:
         driver = agents.get(role.name)
         if driver is not None:
@@ -2140,7 +2234,7 @@ def fits(
 
 def _given(
     flow: FlowImpl,
-    roles: tuple[AgentRole, ...] | tuple[EnvRole, ...],
+    roles: tuple[AgentRole, ...] | tuple[EnvRole, ...] | tuple[PoolRole, ...],
     given: Mapping[str, object],
     what: str,
 ) -> None:
@@ -2155,13 +2249,17 @@ def _given(
         role = declared.get(name)
         if role is None:
             raise RequirementError(f"{flow.ref} declares no {what} role {name!r}")
-        if role.auto:
+        if getattr(role, "auto", False):
             raise RequirementError(
                 f"{flow.ref}: the {what} role {name!r} is filled by the runtime, and "
                 "cannot be given"
             )
     for role in roles:
-        if role.required and not role.auto and role.name not in given:
+        if (
+            role.required
+            and not getattr(role, "auto", False)
+            and role.name not in given
+        ):
             raise MissingRole(f"{flow.ref}: no {what} was given for {role.name!r}")
 
 
