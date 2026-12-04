@@ -1,7 +1,3 @@
-# mypy does not read PEP 728 `extra_items`, so the stub cannot carry the attributes
-# typing_extensions sets on a TypedDict declared with it at runtime: the two of PEP 728, and on
-# the Pythons whose own TypedDict lacks them (3.12), the two of PEP 705 as well.
-hmz\.flows\.(Agent|Env|EnvPool)Collection\.__(closed|extra_items|mutable_keys|readonly_keys)__
 # mypy synthesizes no `__type_params__` for a PEP 695 generic class of a stub, while the
 # runtime class has one.
 hmz\.flows\.(Acquiring|EnvPool|FlowFn|HookFn|PooledFlowFn|SequenceNotStr)\.__type_params__
@@ -23,4 +19,4 @@ hmz\.flows\.FakeTool\.(schema|called)
 # The modules `hmz.flows` gathers its names from. A flow imports from `hmz.flows` alone, which
 # is all the protocol states; the modules stay importable because flows written against them
 # (`from hmz.flows.errors import ...`) are still about.
-hmz\.flows\.(agents|asking|defining|envs|errors|faces|hooks)(\..+)?
+hmz\.flows\.(agents|asking|collecting|defining|envs|errors|faces|hooks)(\..+)?

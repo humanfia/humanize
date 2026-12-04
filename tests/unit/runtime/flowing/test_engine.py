@@ -750,7 +750,7 @@ def test_define_flow_refuses_what_is_not_a_flow() -> None:
 
     with pytest.raises(FlowDefinitionError, match="async def"):
         define_flow(
-            sync,  # pyright: ignore[reportArgumentType]
+            sync,
             agents=AgentCollection,
             envs=EnvCollection,
             params=Nothing,

@@ -704,7 +704,7 @@ class HandsOn(AgentCollection):
 
 @flow(agents=HandsOn, envs=NoEnvs, params=Prompt)
 async def handing_on(
-    task: str, *, agents: Plain, envs: NoEnvs, params: Prompt, ctx: FlowContext
+    task: str, *, agents: HandsOn, envs: NoEnvs, params: Prompt, ctx: FlowContext
 ) -> tuple[str, object]:
     return await triaged(
         task, agents={"triager": agents["coder"]}, envs={}, params=params

@@ -42,27 +42,30 @@ Most names here are type-checker protocols. At run time, the runtime passes obje
 Guides: [Anatomy of a flow](/builder/flow), [Params](/builder/params), [Call another flow](/builder/calling-flows), [Resumable flows](/builder/resumable).
 
 ```python
+@overload
+def flow(fn: Callable[..., Coroutine[Any, Any, Any]], /) -> Flow
+@overload
 def flow(
     *,
-    agents: type[AgentCollection],
-    envs: type[EnvCollection],
-    params: type[FlowParams],
+    agents: type[AgentCollection] | None = None,
+    envs: type[EnvCollection] | None = None,
+    params: type[FlowParams] | None = None,
     name: str | None = None,
     description: str | None = None,
     hidden: bool = False,
     resumable: bool = False,
     pools: type[EnvPoolCollection] | None = None,
-) -> Callable[[FlowFn | PooledFlowFn], Flow]
+) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Flow]
 
 def load(ref: str) -> Flow
 ```
 
 | Name | Meaning |
 | --- | --- |
-| `flow` | Decorator that turns an async function into a flow. Raises `FlowDefinitionError` if the function or its declarations are invalid. |
+| `flow` | Decorator that turns an async function into a flow, used bare or with keyword arguments. What the flow takes is read off the function's parameter annotations (see [Declare what the flow takes](/builder/flow#declare-what-the-flow-takes)) and the keyword arguments, which must agree where both are given. Raises `FlowDefinitionError` if the function or its declarations are invalid. |
 | `load` | Returns the flow named by a ref, ready to call. Raises `FlowRefError`, `FlowNotFound`, `FlowLoadConflict` or `FlowDefinitionError`. |
-| `FlowFn` | The function `flow` decorates: `async def fn(task, *, agents, envs, params, ctx)`. |
-| `PooledFlowFn` | The function `flow` decorates where it declares `pools`: it also takes `pools`. |
+| `FlowFn` | The shape of a flow function written with collections by name: `async def fn(task, *, agents, envs, params, ctx)`. |
+| `PooledFlowFn` | The same, taking `pools` too. |
 | `Flow` | A callable flow, returned by `flow` and `load`. |
 | `FlowParams` | Pydantic base model for flow parameters. Subclass it with one field per parameter. Undeclared keys are refused, and a field named `budget` raises `FlowDefinitionError`. |
 | `FlowContext` | Information about the current flow call, passed as `ctx`. |
@@ -72,9 +75,9 @@ Arguments of `flow`:
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `agents` | required | Required agents, as an `AgentCollection` subclass. |
-| `envs` | required | Required environments, as an `EnvCollection` subclass. |
-| `params` | required | Configuration parameters, as a `FlowParams` subclass. |
+| `agents` | `None` | Agent roles, as an `AgentCollection` subclass. `None` reads them off the function. |
+| `envs` | `None` | Environment roles, as an `EnvCollection` subclass. `None` reads them off the function. |
+| `params` | `None` | Configuration parameters, as a `FlowParams` subclass. `None` reads them off the function, or `FlowParams` where it takes none. |
 | `pools` | `None` | Pools the flow acquires environments from as it goes, as an `EnvPoolCollection` subclass. See [Pools](#pools). |
 | `name` | `None` | Name in its module, used after the colon in a ref. `None` uses the function name. |
 | `description` | `None` | One-line summary. `None` uses the first line of the docstring. |
@@ -152,7 +155,7 @@ Guides: [Agent roles](/builder/agents), [Sessions and turns](/builder/turns), [B
 
 | Name | Meaning |
 | --- | --- |
-| `AgentCollection` | `TypedDict` base class for declaring agent roles. Mark optional roles `NotRequired`. |
+| `AgentCollection` | Base class for declaring agent roles as annotated attributes, read as attributes (`agents.coder`) or keys (`agents["coder"]`). Mark optional roles `Agent \| None = None` (or `NotRequired`). Read-only. |
 | `Agent` | A coding agent passed to the flow. |
 | `Session` | One conversation with one agent. Holds message history, not a working directory. |
 | `Outworlder` | The human user as an agent role. See [The person](#the-person). |
@@ -163,10 +166,10 @@ Guides: [Agent roles](/builder/agents), [Sessions and turns](/builder/turns), [B
 
 ```python
 class Agent(Protocol):
-    _permission: ClassVar[Permission] = Permission()
-    _skills: ClassVar[tuple[str, ...]] = ()
-    _tools: ClassVar[tuple[FakeTool, ...]] = ()
-    _clis: ClassVar[tuple[FakeCli, ...]] = ()
+    permission: ClassVar[Permission] = Permission()
+    skills: ClassVar[tuple[str, ...]] = ()
+    tools: ClassVar[tuple[FakeTool, ...]] = ()
+    clis: ClassVar[tuple[FakeCli, ...]] = ()
 
     effort: str
     harness: HarnessKind
@@ -204,10 +207,10 @@ Class attributes set on a role:
 
 | Attribute | Meaning |
 | --- | --- |
-| `_permission` | Access required by the role. The supplied agent must grant at least this, and sessions run with this exact permission. |
-| `_skills` | Skills given to the role's sessions: a skill name in the flow's `skills/` directory, or a git URL, which gives every skill of the repository, or the one named after `#<skill>`. |
-| `_tools` | Flow functions exposed as tools (`FakeTool`). Requires `FakeToolAgentMixin`. |
-| `_clis` | Flow CLIs (`FakeCli`) placed on the agent's PATH. Needs no mixin. Not supported on `litellm` agents. |
+| `permission` | Access required by the role. The supplied agent must grant at least this, and sessions run with this exact permission. |
+| `skills` | Skills given to the role's sessions: a skill name in the flow's `skills/` directory, or a git URL, which gives every skill of the repository, or the one named after `#<skill>`. |
+| `tools` | Flow functions exposed as tools (`FakeTool`). Requires `FakeToolAgentMixin`. |
+| `clis` | Flow CLIs (`FakeCli`) placed on the agent's PATH. Needs no mixin. Not supported on `litellm` agents. |
 
 Properties and methods:
 
@@ -241,7 +244,7 @@ Subclass these mixins on a role to request extra capabilities.
 
 | Mixin | Grants |
 | --- | --- |
-| `FakeToolAgentMixin` | Setting `_tools` on the role. |
+| `FakeToolAgentMixin` | Setting `tools` on the role. |
 | `GoalCommandAgentMixin` | Passing `/goal <objective>` to `run`, letting the harness loop until it meets the goal. |
 | `LoopCommandAgentMixin` | Passing `/loop <interval> <task>` to `run` for recurring harness tasks. |
 | `SteeringAgentMixin` | Calling `steer` to inject a prompt into a running turn. |
@@ -278,7 +281,7 @@ Use a harness-typed role to require a specific CLI and all mixins in its row. Pa
 | `LiteLLMAgent` | `LITELLM` | `litellm` | None. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
 | `Agent` | `ACP` | `acp` | None. Custom CLI driven over the Agent Client Protocol. |
 
-When a `GrokBuildAgent` role declares `_tools`, using `output_schema`, taking the first turn of a fork, running a turn with `network=False`, or using a permission that cannot write the workdir raises `HarnessUnrecoverable`.
+When a `GrokBuildAgent` role declares `tools`, using `output_schema`, taking the first turn of a fork, running a turn with `network=False`, or using a permission that cannot write the workdir raises `HarnessUnrecoverable`.
 
 ## Permissions
 
@@ -374,7 +377,7 @@ Guides: [Environment roles](/builder/environments), [Worktrees, clones and scrat
 
 | Name | Meaning |
 | --- | --- |
-| `EnvCollection` | `TypedDict` base class for declaring environment roles. Mark optional roles `NotRequired`. |
+| `EnvCollection` | Base class for declaring environment roles, read as `AgentCollection` is. |
 | `Env` | A working directory on a machine. Also a context manager: `with env:` makes it the default environment. |
 | `LocalEnv` | An `Env` bound automatically to the run's starting workspace. Cannot be passed with `-e`. |
 | `EnvBackendKind` | String enum of machine backends. |
@@ -482,11 +485,11 @@ Set these class attributes on a role. A machine with fewer CPUs, GPUs or less me
 
 | Mixin | Attribute | Default | Meaning |
 | --- | --- | --- | --- |
-| `CPUEnvMixin` | `_cpu_count` | `1` | Minimum logical CPUs. |
-| `MemoryEnvMixin` | `_memory` | `0` | Minimum RAM in bytes. |
-| `GPUEnvMixin` | `_gpu_count` | `1` | Minimum GPUs. |
-| `GPUEnvMixin` | `_gpu_memory` | `0` | Minimum VRAM per GPU in bytes. |
-| `ImageEnvMixin` | `_image` | `""` | Container image as taken by `docker run` (`""` uses the provider default, or `python:3.12-slim`). Must provide `/bin/sh`. Docker, Swarm, and Apple container environments only. |
+| `CPUEnvMixin` | `cpu_count` | `1` | Minimum logical CPUs. |
+| `MemoryEnvMixin` | `memory` | `0` | Minimum RAM in bytes. |
+| `GPUEnvMixin` | `gpu_count` | `1` | Minimum GPUs. |
+| `GPUEnvMixin` | `gpu_memory` | `0` | Minimum VRAM per GPU in bytes. |
+| `ImageEnvMixin` | `image` | `""` | Container image as taken by `docker run` (`""` uses the provider default, or `python:3.12-slim`). Must provide `/bin/sh`. Docker, Swarm, and Apple container environments only. |
 
 ### Pools
 
@@ -662,9 +665,9 @@ class FakeCli:
 
 | Name | Meaning |
 | --- | --- |
-| `FakeTool` | Flow function exposed as an agent tool via `_tools`. |
+| `FakeTool` | Flow function exposed as an agent tool via `tools`. |
 | `FakeCommand` | Subcommand of a `FakeCli`. |
-| `FakeCli` | Flow-defined CLI placed on the agent's PATH via `_clis`. |
+| `FakeCli` | Flow-defined CLI placed on the agent's PATH via `clis`. |
 
 | Member | Meaning |
 | --- | --- |

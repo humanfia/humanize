@@ -68,7 +68,7 @@ Check a flow's page in the [catalogue](https://humanfia.ai/flows/) or read its s
 
 ```python
 class Reviewer(Agent):
-    _permission = Permission("read-only", network=False, granular=(deny("~/.ssh"),))
+    permission = Permission("read-only", network=False, granular=(deny("~/.ssh"),))
 ```
 
 - **Path rules.** `allow(path)` grants read and write access to a path and everything under it. `read_only(path)` grants read access. `deny(path)` blocks all access. Paths must start with `.` (the working folder), `~` (your home directory) or `/`. The last matching rule wins.

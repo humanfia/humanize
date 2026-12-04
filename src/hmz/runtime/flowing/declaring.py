@@ -18,6 +18,7 @@ from __future__ import annotations
 import inspect
 import re
 import sys
+import types
 import typing
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ForwardRef, cast
@@ -49,6 +50,7 @@ from hmz.flows import (
     Outworlder,
     Permission,
 )
+from hmz.flows.collecting import RoleCollection
 
 from .specs import BUDGET
 from .spi import AGENT_CAPABILITIES, ENV_CAPABILITIES, capabilities_of
@@ -63,11 +65,13 @@ __all__ = [
     "Grant",
     "PoolRole",
     "Refusal",
+    "Signature",
     "agent_roles",
     "checked_definition",
     "env_roles",
     "pool_roles",
     "serves",
+    "signature_of",
 ]
 
 #: What a flow may be called: what a ref names it by after the colon, so nothing a ref
@@ -302,20 +306,25 @@ def checked_definition(
     name: object,
     description: str | None,
     pools: object = None,
-) -> tuple[str, str | None]:
+    globals_: Mapping[str, Any] | None = None,
+    locals_: Mapping[str, Any] | None = None,
+) -> tuple[str, str | None, Signature | None]:
     """Refuses what is not a flow, cheaply enough to run as a module is imported.
 
     Args:
       fn: The decorated function.
-      agents: What it declares as its agents.
-      envs: What it declares as its environments.
-      params: What it declares as its params.
+      agents: What `flow` was given as its agents, or None.
+      envs: Likewise its environments.
+      params: Likewise its params.
       name: The name it was given, or None.
-      pools: What it declares as its pools, or None for none.
       description: The description it was given, or None.
+      pools: Likewise its pools.
+      globals_: The namespace `flow` was written in.
+      locals_: The local one.
 
     Returns:
-      Its name and its description, defaults filled in.
+      Its name and its description, defaults filled in, and what it takes -- or None where
+      an annotation names what is not defined yet, to read the first time it is asked for.
 
     Raises:
       FlowDefinitionError: For a function that is not async or does not take what a flow
@@ -325,23 +334,50 @@ def checked_definition(
     called = getattr(fn, "__qualname__", repr(fn))
     if not inspect.iscoroutinefunction(fn):
         raise FlowDefinitionError(f"{called}: a flow is an `async def` function")
-    _takes(fn, called, pooled=pools is not None)
-    if pools is not None and not _derives(pools, EnvPoolCollection):
-        raise FlowDefinitionError(
-            f"{called}: pools={pools!r} is not an EnvPoolCollection subclass"
-        )
-    if not _derives(agents, AgentCollection):
-        raise FlowDefinitionError(
-            f"{called}: agents={agents!r} is not an AgentCollection subclass"
-        )
-    if not _derives(envs, EnvCollection):
-        raise FlowDefinitionError(
-            f"{called}: envs={envs!r} is not an EnvCollection subclass"
-        )
-    if not (isinstance(params, type) and issubclass(params, FlowParams)):
+    for given, base, kind in (
+        (agents, AgentCollection, "agents"),
+        (envs, EnvCollection, "envs"),
+        (pools, EnvPoolCollection, "pools"),
+    ):
+        if given is not None and not _derives(given, base):
+            raise FlowDefinitionError(
+                f"{called}: {kind}={given!r} is not an {base.__name__} subclass"
+            )
+    if params is not None and not (
+        isinstance(params, type) and issubclass(params, FlowParams)
+    ):
         raise FlowDefinitionError(
             f"{called}: params={params!r} is not a FlowParams subclass"
         )
+    try:
+        signed: Signature | None = signature_of(
+            fn,
+            explicit={"agents": agents, "envs": envs, "params": params, "pools": pools},
+            globals_=globals_ or {},
+            locals_=locals_ or {},
+            eager=True,
+        )
+    except Deferred:
+        signed = None
+    if signed is not None:
+        budgeted(signed.params, called)
+    named = fn.__name__ if name is None else name
+    if not isinstance(named, str) or not NAME.match(named):
+        raise FlowDefinitionError(
+            f"{called}: {named!r} is not a flow name: letters, digits, `_`, `.` and `-`"
+        )
+    if description is None:
+        doc = inspect.getdoc(fn)
+        description = doc.strip().splitlines()[0].strip() if doc else None
+    return named, description or None, signed
+
+
+def budgeted(params: type[FlowParams], called: str) -> None:
+    """Refuses params with a `budget`, which is the run's and no param's.
+
+    Raises:
+      FlowDefinitionError: If they have one.
+    """
     if any(
         BUDGET in (field, held.alias) for field, held in params.model_fields.items()
     ):
@@ -351,76 +387,342 @@ def checked_definition(
             f"{called}: {BUDGET!r} is the run's budget, given as -p {BUDGET}.<limit>=, "
             "and cannot be a param"
         )
-    named = fn.__name__ if name is None else name
-    if not isinstance(named, str) or not NAME.match(named):
-        raise FlowDefinitionError(
-            f"{called}: {named!r} is not a flow name: letters, digits, `_`, `.` and `-`"
-        )
-    if description is None:
-        doc = inspect.getdoc(fn)
-        description = doc.strip().splitlines()[0].strip() if doc else None
-    return named, description or None
 
 
-def _takes(fn: Callable[..., Any], called: str, *, pooled: bool = False) -> None:
-    """Refuses a function that cannot be called with a task and its keywords.
+#: The kinds of what a flow function takes besides its task, by the keyword `flow` takes
+#: each as, and the collection base a role of each kind is declared in.
+_KINDS = ("agents", "envs", "pools")
 
-    The four every flow is called with, and `pools` besides for one that declares pools.
+
+class Deferred(Exception):  # noqa: N818 -- not an error: a signature read later
+    """An annotation of the flow function names what does not exist yet: read it later."""
+
+
+@dataclass(frozen=True, slots=True)
+class Signature:
+    """What a flow function takes, read off `flow`'s keywords and its annotations.
+
+    Attributes:
+      agents: Its `AgentCollection` subclass: given, annotated, or made of its agent roles.
+      envs: Likewise its `EnvCollection` subclass.
+      params: Its `FlowParams` subclass; `FlowParams` itself for a flow that takes none.
+      pools: Its `EnvPoolCollection` subclass, or None for a flow that declares no pools.
+      collections: For each of `agents`, `envs`, `pools` and `params` the function takes as
+        one parameter, that parameter's name.
+      roles: For each role the function takes as a parameter of its own, the kind it is.
+      ctx: The parameter the call's context is passed as, or None.
+      loose: Whether it takes `**kwargs`, and so takes what it was not given a parameter
+        for by the keyword `flow` takes it as.
     """
+
+    agents: type
+    envs: type
+    params: type[FlowParams]
+    pools: type | None
+    collections: Mapping[str, str]
+    roles: Mapping[str, str]
+    ctx: str | None
+    loose: bool
+
+    def call(
+        self,
+        agents: Mapping[str, Any],
+        envs: Mapping[str, Any],
+        params: FlowParams,
+        pools: Mapping[str, Any] | None,
+        ctx: object,
+    ) -> dict[str, Any]:
+        """The keyword arguments the function is called with."""
+        made: dict[str, Any] = {}
+        given = {"agents": agents, "envs": envs, "pools": pools or {}}
+        kinds = {"agents": self.agents, "envs": self.envs, "pools": self.pools}
+        for kind, name in self.collections.items():
+            if kind == "params":
+                made[name] = params
+            else:
+                made[name] = cast("type", kinds[kind])(given[kind])
+        for role, kind in self.roles.items():
+            made[role] = given[kind].get(role)
+        if self.loose:
+            if "params" not in self.collections:
+                made.setdefault("params", params)
+            for kind in _KINDS:
+                held = kinds[kind]
+                if (
+                    held is not None
+                    and kind not in self.collections
+                    and kind not in self.roles.values()
+                ):
+                    made.setdefault(kind, held(given[kind]))
+        if self.ctx is not None:
+            made[self.ctx] = ctx
+        elif self.loose:
+            made.setdefault("ctx", ctx)
+        return made
+
+
+def signature_of(
+    fn: Callable[..., Any],
+    *,
+    explicit: Mapping[str, object],
+    globals_: Mapping[str, Any],
+    locals_: Mapping[str, Any],
+    eager: bool,
+) -> Signature:
+    """What a flow function takes, from `flow`'s keywords and the function's annotations.
+
+    Each of `agents`, `envs`, `params` and `pools` may be given to `flow`, annotated on a
+    parameter of the function, or both, which must then name one class. A parameter
+    annotated as an agent, environment or pool type is a role of its own, named as the
+    parameter; one annotated `X | None` with the default `None` may be left out. A parameter
+    named `agents`, `envs`, `params`, `pools` or `ctx` with no annotation that says otherwise
+    is what its name says, as flows written before annotations were read declare them.
+
+    Args:
+      fn: The flow function.
+      explicit: What `flow` was given for `agents`, `envs`, `params` and `pools`, each left
+        out or None where it was not.
+      globals_: The namespace `flow` was written in, which a string annotation is read in.
+      locals_: The local one.
+      eager: Whether this is read as the module is imported, when an annotation may name
+        what is not defined yet.
+
+    Raises:
+      Deferred: Where `eager` and an annotation cannot be read yet.
+      FlowDefinitionError: Where the function and `flow`'s keywords do not make a flow.
+    """
+    called = getattr(fn, "__qualname__", repr(fn))
     try:
         signature = inspect.signature(fn)
     except (TypeError, ValueError) as error:
         raise FlowDefinitionError(f"{called}: its signature cannot be read") from error
     kinds = inspect.Parameter
     listed = list(signature.parameters.values())
-    loose = any(one.kind is kinds.VAR_KEYWORD for one in listed)
-    positional = [
-        one
-        for one in listed
-        if one.kind in (kinds.POSITIONAL_ONLY, kinds.POSITIONAL_OR_KEYWORD)
-    ]
-    if not positional and not any(one.kind is kinds.VAR_POSITIONAL for one in listed):
+    if not listed or listed[0].kind not in (
+        kinds.POSITIONAL_ONLY,
+        kinds.POSITIONAL_OR_KEYWORD,
+        kinds.VAR_POSITIONAL,
+    ):
         raise FlowDefinitionError(
             f"{called}: a flow takes the task as its first argument"
         )
-    by_name = {
-        one.name
-        for one in listed[1:]
-        if one.kind in (kinds.POSITIONAL_OR_KEYWORD, kinds.KEYWORD_ONLY)
-    }
-    keywords = (*_KEYWORDS, "pools") if pooled else _KEYWORDS
-    for keyword in keywords:
-        if keyword not in by_name and not loose:
-            raise FlowDefinitionError(
-                f"{called}: a flow takes `{keyword}` as a keyword argument"
-            )
+    loose = any(one.kind is kinds.VAR_KEYWORD for one in listed)
+    collections: dict[str, str] = {}
+    annotated: dict[str, type] = {}
+    roles: dict[str, tuple[str, type, bool]] = {}
+    ctx: str | None = None
     for one in listed[1:]:
-        if (
-            one.kind not in (kinds.VAR_POSITIONAL, kinds.VAR_KEYWORD)
-            and one.name not in keywords
-            and one.default is inspect.Parameter.empty
-        ):
+        if one.kind in (kinds.VAR_POSITIONAL, kinds.VAR_KEYWORD):
+            continue
+        if one.kind is kinds.POSITIONAL_ONLY:
             raise FlowDefinitionError(
-                f"{called}: `{one.name}` has no default, and a flow is called with "
-                f"a task, {', '.join(keywords[:-1])} and {keywords[-1]} alone"
+                f"{called}: `{one.name}` is positional-only, and a flow is called with "
+                "its task alone by position"
             )
+        said = _annotation(fn, one, globals_, locals_, eager=eager)
+        kind, held, optional = _classified(said, one)
+        if optional and one.default is not None:
+            raise FlowDefinitionError(
+                f"{called}: `{one.name}` may be left out, and so takes the default None"
+            )
+        if kind is None and one.name in (*_KINDS, "params", "ctx"):
+            kind = one.name
+            held = None
+        if kind is None:
+            if one.default is inspect.Parameter.empty:
+                raise FlowDefinitionError(
+                    f"{called}: `{one.name}` has no default, and is neither a role nor "
+                    "what a flow is called with"
+                )
+            continue
+        if kind == "ctx":
+            if ctx is not None:
+                raise FlowDefinitionError(f"{called}: takes its context twice")
+            ctx = one.name
+        elif kind in ("agent", "env", "pool"):
+            roles[one.name] = (f"{kind}s", held, optional)  # pyright: ignore[reportArgumentType]
+        else:
+            if kind in collections:
+                raise FlowDefinitionError(
+                    f"{called}: takes its {kind} twice, as `{collections[kind]}` and "
+                    f"`{one.name}`"
+                )
+            collections[kind] = one.name
+            if held is not None:
+                annotated[kind] = held
+    resolved: dict[str, type | None] = {}
+    for kind in (*_KINDS, "params"):
+        given = explicit.get(kind)
+        held = annotated.get(kind)
+        direct = [name for name, (of, _, _) in roles.items() if of == kind]
+        if given is not None and held is not None and given is not held:
+            raise FlowDefinitionError(
+                f"{called}: {kind}={given!r} and the annotation of "
+                f"`{collections[kind]}`, {held!r}, are not one class"
+            )
+        if given is not None and direct:
+            raise FlowDefinitionError(
+                f"{called}: {kind}={given!r} given to flow, and "
+                f"{', '.join(f'`{one}`' for one in direct)} taken as roles of their own"
+            )
+        if direct and kind in collections:
+            raise FlowDefinitionError(
+                f"{called}: takes its {kind} both as `{collections[kind]}` and as "
+                "roles of their own"
+            )
+        if given is not None and kind not in collections and not loose:
+            raise FlowDefinitionError(
+                f"{called}: a flow takes `{kind}` as a keyword argument"
+            )
+        resolved[kind] = cast("type | None", given if given is not None else held)
+    for kind, base in (
+        ("agents", AgentCollection),
+        ("envs", EnvCollection),
+        ("pools", EnvPoolCollection),
+    ):
+        direct = {
+            name: (held, optional)
+            for name, (of, held, optional) in roles.items()
+            if of == kind
+        }
+        if direct:
+            resolved[kind] = _made(called, base, kind, direct)
+        elif resolved[kind] is None and kind != "pools":
+            resolved[kind] = base
+        elif resolved[kind] is None and kind == "pools" and "pools" in collections:
+            raise FlowDefinitionError(
+                f"{called}: `{collections['pools']}` says nothing of its pools; annotate "
+                "it with an EnvPoolCollection subclass, or give one to flow as pools="
+            )
+    params = resolved["params"] if resolved["params"] is not None else FlowParams
+    for kind, base in (
+        ("agents", AgentCollection),
+        ("envs", EnvCollection),
+        ("pools", EnvPoolCollection),
+    ):
+        held = resolved[kind]
+        if held is not None and not _derives(held, base):
+            raise FlowDefinitionError(
+                f"{called}: {kind}={held!r} is not an {base.__name__} subclass"
+            )
+    if not issubclass(params, FlowParams):
+        raise FlowDefinitionError(
+            f"{called}: params={params!r} is not a FlowParams subclass"
+        )
+    return Signature(
+        agents=cast("type", resolved["agents"]),
+        envs=cast("type", resolved["envs"]),
+        params=params,
+        pools=resolved["pools"],
+        collections=collections,
+        roles={name: of for name, (of, _, _) in roles.items()},
+        ctx=ctx,
+        loose=loose,
+    )
 
 
-#: What a flow is called with, besides its task.
-_KEYWORDS = ("agents", "envs", "params", "ctx")
+def _annotation(
+    fn: Callable[..., Any],
+    one: inspect.Parameter,
+    globals_: Mapping[str, Any],
+    locals_: Mapping[str, Any],
+    *,
+    eager: bool,
+) -> object:
+    """A parameter's annotation, read; None where it has none, or one that cannot be read.
+
+    An annotation that cannot be read is no declaration, unless the parameter has no other
+    way to be one -- a name no keyword of `flow` has -- and then it is read again later
+    (`eager`) or refused.
+    """
+    said: object = one.annotation
+    if said is inspect.Parameter.empty:
+        return None
+    if not isinstance(said, (str, ForwardRef)):
+        return said
+    text = said if isinstance(said, str) else said.__forward_arg__
+    namespace = dict(getattr(fn, "__globals__", {}))
+    namespace.update(globals_)
+    try:
+        return eval(text, namespace, dict(locals_))  # noqa: S307 -- an annotation is code
+    except Exception as error:
+        if one.name in (*_KINDS, "params", "ctx"):
+            # Typed with what is imported only for a type checker, as flows written before
+            # annotations were read often are: the name says what it is.
+            return None
+        if eager:
+            raise Deferred(text) from error
+        called = getattr(fn, "__qualname__", repr(fn))
+        raise FlowDefinitionError(
+            f"{called}: the annotation of `{one.name}`, {text!r}, cannot be resolved: "
+            f"{error}"
+        ) from error
+
+
+def _classified(said: object, one: inspect.Parameter) -> tuple[str | None, Any, bool]:
+    """What an annotation declares a parameter to be: its kind, the type, and whether optional.
+
+    The kind is `agents`, `envs`, `pools` or `params` for a collection or the params, `ctx`,
+    `agent`, `env` or `pool` for a role of its own, or None for an annotation that declares
+    none of these.
+    """
+    from hmz.flows import FlowContext
+
+    optional = False
+    args = typing.get_args(said)
+    if (
+        typing.get_origin(said) in (typing.Union, types.UnionType)
+        and type(None) in args
+    ):
+        rest = [arg for arg in args if arg is not type(None)]
+        if len(rest) != 1:
+            return None, None, False
+        said = rest[0]
+        optional = True
+    if said is FlowContext:
+        return "ctx", None, False
+    if typing.get_origin(said) is EnvPool or (
+        isinstance(said, type) and EnvPool in said.__mro__
+    ):
+        return "pool", said, optional
+    if not isinstance(said, type):
+        return None, None, False
+    held: type[object] = said
+    for kind, base in (
+        ("agents", AgentCollection),
+        ("envs", EnvCollection),
+        ("pools", EnvPoolCollection),
+    ):
+        if issubclass(held, base):
+            return kind, held, False
+    if issubclass(held, FlowParams):
+        return "params", held, False
+    if Agent in held.__mro__:
+        return "agent", held, optional
+    if Env in held.__mro__:
+        return "env", held, optional
+    del one
+    return None, None, False
+
+
+def _made(
+    called: str, base: type, kind: str, roles: Mapping[str, tuple[type, bool]]
+) -> type:
+    """A collection of the roles a flow function takes as parameters of their own."""
+    annotations: dict[str, Any] = {
+        name: typing.NotRequired[held] if optional else held
+        for name, (held, optional) in roles.items()
+    }
+    return type(
+        f"{called}.{kind}",
+        (base,),
+        {"__annotations__": annotations, "__module__": base.__module__},
+    )
 
 
 def _derives(cls: object, base: type) -> bool:
-    """Whether a class is `base` or a TypedDict declared as a subclass of it.
-
-    A TypedDict's MRO is `dict`'s, whatever it was declared to derive from, so the
-    declaration is read from `__orig_bases__` instead.
-    """
-    if cls is base:
-        return True
-    if not isinstance(cls, type) or not typing_extensions.is_typeddict(cls):
-        return False
-    return any(_derives(one, base) for one in getattr(cls, "__orig_bases__", ()))
+    """Whether a class is `base` or a subclass of it."""
+    return isinstance(cls, type) and issubclass(cls, base)
 
 
 # ------------------------------------------------------------------------- at first use
@@ -599,35 +901,66 @@ def _pool_caps(declared: object, where: str) -> tuple[int | None, ...]:
 def _keys(
     collection: type, globals_: Mapping[str, Any], locals_: Mapping[str, Any]
 ) -> list[tuple[str, type, bool]]:
-    """Each key of a TypedDict, the type it holds, and whether it is required.
+    """Each role of a collection, the type it holds, and whether it is required.
 
-    Read from the annotations rather than `__required_keys__` alone: under `from
-    __future__ import annotations` a `NotRequired[...]` is a string the class could not
-    look inside, and is only found by resolving it.
+    Read from the annotations of the collection and every collection it derives from, short
+    of the flow API's own: a role annotated `NotRequired[X]`, or `X | None` with the default
+    `None`, is not required. Under `from __future__ import annotations` either is a string
+    the class could not look inside, and is only found by resolving it.
+
+    Raises:
+      FlowDefinitionError: For a role that is not one class, and one named as what the
+        mapping itself reads (`get`, `items`, `keys`, `values`).
     """
-    annotations: dict[str, Any] = dict(getattr(collection, "__annotations__", {}))
-    required_keys: frozenset[str] = getattr(
-        collection, "__required_keys__", frozenset()
-    )
+    annotations: dict[str, tuple[type, Any]] = {}
+    for one in reversed(collection.__mro__):
+        if one.__module__ == RoleCollection.__module__ or one in _OWN_COLLECTIONS:
+            continue
+        if not issubclass(one, RoleCollection):
+            continue
+        for name, said in _own_annotations(cast("type", one)).items():
+            annotations[name] = (one, said)
     keys: list[tuple[str, type, bool]] = []
-    for name, said in annotations.items():
-        required = name in required_keys
+    for name, (owner, said) in annotations.items():
+        required = True
         declared: Any = said
         for _ in range(32):
             if isinstance(declared, (str, ForwardRef)):
-                declared = _resolved(collection, name, declared, globals_, locals_)
+                declared = _resolved(owner, name, declared, globals_, locals_)
                 continue
             origin = typing.get_origin(declared)
+            if origin is typing.ClassVar:
+                declared = None
+                break
             if origin in _NOT_REQUIRED:
                 required = False
             elif origin in _REQUIRED:
                 required = True
+            elif origin in (typing.Union, types.UnionType) and type(None) in (
+                args := typing.get_args(declared)
+            ):
+                rest = [arg for arg in args if arg is not type(None)]
+                if len(rest) != 1 or getattr(collection, name, ...) is not None:
+                    raise FlowDefinitionError(
+                        f"{collection.__qualname__}.{name}: an optional role is one "
+                        "type or None, with the default None"
+                    )
+                required = False
+                declared = rest[0]
+                continue
             elif origin not in _READ_ONLY and origin not in _ANNOTATED:
                 break
             declared = (
                 declared.__origin__
                 if origin in _ANNOTATED
                 else typing.get_args(declared)[0]
+            )
+        if declared is None:
+            continue
+        if name in RoleCollection.RESERVED:
+            raise FlowDefinitionError(
+                f"{collection.__qualname__}.{name}: a role may not be named {name!r}, "
+                "which the collection reads as a mapping"
             )
         if typing.get_origin(declared) is EnvPool:
             # A pool typed as `EnvPool[E]` itself rather than a class deriving from one:
@@ -641,6 +974,21 @@ def _keys(
             )
         keys.append((name, declared, required))
     return keys
+
+
+def _own_annotations(cls: type) -> dict[str, Any]:
+    """The annotations a class itself declares, a name not yet defined as a forward reference."""
+    if sys.version_info >= (3, 14):
+        import annotationlib
+
+        return dict(
+            annotationlib.get_annotations(cls, format=annotationlib.Format.FORWARDREF)
+        )
+    return dict(inspect.get_annotations(cls))
+
+
+#: The collections the flow API declares, whose own annotations are no roles.
+_OWN_COLLECTIONS = frozenset((AgentCollection, EnvCollection, EnvPoolCollection))
 
 
 def _resolved(
@@ -732,38 +1080,39 @@ def _agent_type(
             f"{where}: an Outworlder is whoever is outside the run, and has no harness "
             "or mixins"
         )
-    permission: object = getattr(declared, "_permission", Permission())
+    _known(declared, where)
+    permission, said = _field(declared, "permission", Permission(), where)
     if not isinstance(permission, Permission):
-        raise FlowDefinitionError(f"{where}._permission is not a Permission")
-    skills: object = getattr(declared, "_skills", ())
+        raise FlowDefinitionError(f"{where}.{said} is not a Permission")
+    skills, said = _field(declared, "skills", (), where)
     if not isinstance(skills, (tuple, list)) or not all(
         isinstance(one, str) and one.strip()
         for one in skills  # pyright: ignore[reportUnknownVariableType]
     ):
-        raise FlowDefinitionError(f"{where}._skills is not a tuple of skill names")
+        raise FlowDefinitionError(f"{where}.{said} is not a tuple of skill names")
     named = tuple(str(one) for one in skills)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
-    tools: object = getattr(declared, "_tools", ())
+    tools, said = _field(declared, "tools", (), where)
     if not isinstance(tools, (tuple, list)) or not all(
         isinstance(one, FakeTool)
         for one in tools  # pyright: ignore[reportUnknownVariableType]
     ):
-        raise FlowDefinitionError(f"{where}._tools is not a tuple of FakeTool")
+        raise FlowDefinitionError(f"{where}.{said} is not a tuple of FakeTool")
     offered = tuple(cast("list[FakeTool]", tools))
     if len({one.name for one in offered}) < len(offered):
-        raise FlowDefinitionError(f"{where}._tools names one tool twice")
+        raise FlowDefinitionError(f"{where}.{said} names one tool twice")
     if offered and FakeToolAgentMixin not in capabilities:
-        raise FlowDefinitionError(f"{where}._tools needs FakeToolAgentMixin")
-    clis: object = getattr(declared, "_clis", ())
+        raise FlowDefinitionError(f"{where}.{said} needs FakeToolAgentMixin")
+    clis, said = _field(declared, "clis", (), where)
     if not isinstance(clis, (tuple, list)) or not all(
         isinstance(one, FakeCli)
         for one in clis  # pyright: ignore[reportUnknownVariableType]
     ):
-        raise FlowDefinitionError(f"{where}._clis is not a tuple of FakeCli")
+        raise FlowDefinitionError(f"{where}.{said} is not a tuple of FakeCli")
     shelved = tuple(cast("list[FakeCli]", clis))
     if len({one.name for one in shelved}) < len(shelved):
-        raise FlowDefinitionError(f"{where}._clis names one command line twice")
+        raise FlowDefinitionError(f"{where}.{said} names one command line twice")
     if shelved and (auto or HarnessKind.LITELLM in harnesses):
-        raise FlowDefinitionError(f"{where}._clis needs an agent with a shell")
+        raise FlowDefinitionError(f"{where}.{said} needs an agent with a shell")
     known = (
         auto,
         harnesses[0] if harnesses else None,
@@ -791,24 +1140,31 @@ def _env_type(
         raise FlowDefinitionError(
             f"{where}: an environment cannot be declared with an agent's mixins"
         )
+    _known(declared, where)
     mro = declared.__mro__
     amounts: list[int] = []
     for mixin, attributes in (
-        (CPUEnvMixin, ("_cpu_count",)),
-        (MemoryEnvMixin, ("_memory",)),
-        (GPUEnvMixin, ("_gpu_count", "_gpu_memory")),
+        (CPUEnvMixin, ("cpu_count",)),
+        (MemoryEnvMixin, ("memory",)),
+        (GPUEnvMixin, ("gpu_count", "gpu_memory")),
     ):
         for attribute in attributes:
-            amount: object = getattr(declared, attribute, 0) if mixin in mro else 0
+            amount, said = (
+                _field(declared, attribute, getattr(mixin, attribute), where)
+                if mixin in mro
+                else (0, attribute)
+            )
             if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
                 raise FlowDefinitionError(
-                    f"{where}.{attribute} is not a whole number of at least 0"
+                    f"{where}.{said} is not a whole number of at least 0"
                 )
             amounts.append(amount)
     cpus, memory, gpus, gpu_memory = amounts
-    image: object = getattr(declared, "_image", "") if ImageEnvMixin in mro else ""
+    image, said = (
+        _field(declared, "image", "", where) if ImageEnvMixin in mro else ("", "image")
+    )
     if not isinstance(image, str) or not re.fullmatch(r"\S*", image):
-        raise FlowDefinitionError(f"{where}._image is not an image: {image!r}")
+        raise FlowDefinitionError(f"{where}.{said} is not an image: {image!r}")
     known = (
         LocalEnv in mro,
         capabilities,
@@ -821,6 +1177,66 @@ def _env_type(
     )
     _ENV_TYPES[declared] = known
     return known
+
+
+def _field(
+    declared: type, name: str, default: object, where: str
+) -> tuple[object, str]:
+    """A field a role type sets, under its name or the name it had before, `_` in front.
+
+    Read off the classes a flow wrote rather than the flow API's own, whose values are the
+    defaults.
+
+    Raises:
+      FlowDefinitionError: Where one class sets both names, to different things.
+    """
+    old = f"_{name}"
+    for klass in declared.__mro__:
+        if _ours(klass):
+            continue
+        own = klass.__dict__
+        if name in own and old in own and own[name] != own[old]:
+            raise FlowDefinitionError(
+                f"{where}: {name} and {old}, its name before, are set to different things"
+            )
+        if name in own:
+            return own[name], name
+        if old in own:
+            return own[old], old
+    return default, name
+
+
+def _ours(klass: type) -> bool:
+    """Whether a class is the flow API's own, or Python's, rather than one a flow wrote."""
+    module = klass.__module__
+    return module == "builtins" or module.startswith(("hmz.flows", "typing"))
+
+
+def _known(declared: type, where: str) -> None:
+    """Refuses a role type setting a field no base declares: a misspelt one, said nothing of.
+
+    Raises:
+      FlowDefinitionError: For one, naming it.
+    """
+    known: set[str] = set()
+    for klass in declared.__mro__:
+        if _ours(klass):
+            known.update(vars(klass))
+    for klass in declared.__mro__:
+        if _ours(klass):
+            continue
+        for name, value in vars(klass).items():
+            if (
+                name in known
+                or (name.startswith("__") and name.endswith("__"))
+                or name.startswith(("_abc_", "_is_protocol", "_is_runtime_protocol"))
+                or callable(value)
+                or isinstance(value, (property, staticmethod, classmethod))
+            ):
+                continue
+            raise FlowDefinitionError(
+                f"{where}.{name} is no field a role type declares; misspelt?"
+            )
 
 
 def serves(backend: str, role: AgentRole | None) -> bool:

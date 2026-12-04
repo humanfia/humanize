@@ -3,13 +3,12 @@ import dataclasses
 import datetime
 import os
 import pathlib
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Generator, Iterator, Mapping, Sequence
 from enum import StrEnum
 from types import TracebackType
 from typing import Any, ClassVar, Protocol, Self, SupportsIndex, overload
 
 import pydantic
-from typing_extensions import ReadOnly, TypedDict
 
 __all__ = [
     "FACE_GUIDE",
@@ -173,29 +172,21 @@ __all__ = [
 # Defining a flow
 
 @overload
-def flow[A: AgentCollection, E: EnvCollection, P: FlowParams](
-    *,
-    agents: type[A],
-    envs: type[E],
-    params: type[P],
-    name: str | None = None,
-    description: str | None = None,
-    hidden: bool = False,
-    resumable: bool = False,
-    pools: None = None,
-) -> Callable[[FlowFn[A, E, P]], Flow]: ...
+def flow(fn: Callable[..., Coroutine[Any, Any, Any]], /) -> Flow: ...
 @overload
-def flow[A: AgentCollection, E: EnvCollection, P: FlowParams, Q: EnvPoolCollection](
+def flow(
+    fn: None = None,
+    /,
     *,
-    agents: type[A],
-    envs: type[E],
-    params: type[P],
+    agents: type[AgentCollection] | None = None,
+    envs: type[EnvCollection] | None = None,
+    params: type[FlowParams] | None = None,
     name: str | None = None,
     description: str | None = None,
     hidden: bool = False,
     resumable: bool = False,
-    pools: type[Q],
-) -> Callable[[PooledFlowFn[A, E, P, Q]], Flow]: ...
+    pools: type[EnvPoolCollection] | None = None,
+) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Flow]: ...
 
 class FlowFn[A: AgentCollection, E: EnvCollection, P: FlowParams](Protocol):
     async def __call__(
@@ -229,11 +220,11 @@ class Flow(Protocol):
         self,
         task: str,
         *,
-        agents: AgentCollection,
-        envs: EnvCollection,
+        agents: Mapping[str, Agent],
+        envs: Mapping[str, Env],
         params: FlowParams,
         budget: Budget | None = None,
-        pools: EnvPoolCollection | None = None,
+        pools: Mapping[str, EnvPool[Any]] | None = None,
     ) -> Any: ...
 
 class FlowParams(pydantic.BaseModel):
@@ -261,9 +252,19 @@ class FlowState(Protocol):
 
 # Agents
 
-class AgentCollection(TypedDict, extra_items=ReadOnly[Agent]): ...  # type: ignore[call-arg]
+class AgentCollection(Mapping[str, Agent]):
+    def __init__(
+        self, roles: Mapping[str, Agent] | None = None, /, **named: Agent
+    ) -> None: ...
+    def __getitem__(self, key: str) -> Any: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __len__(self) -> int: ...
 
 class Agent(Protocol):
+    permission: ClassVar[Permission] = ...
+    skills: ClassVar[tuple[str, ...]] = ()
+    tools: ClassVar[tuple[FakeTool, ...]] = ()
+    clis: ClassVar[tuple[FakeCli, ...]] = ()
     _permission: ClassVar[Permission] = ...
     _skills: ClassVar[tuple[str, ...]] = ()
     _tools: ClassVar[tuple[FakeTool, ...]] = ()
@@ -727,7 +728,13 @@ FACE_GUIDE: str
 
 # Environments
 
-class EnvCollection(TypedDict, extra_items=ReadOnly[Env]): ...  # type: ignore[call-arg]
+class EnvCollection(Mapping[str, Env]):
+    def __init__(
+        self, roles: Mapping[str, Env] | None = None, /, **named: Env
+    ) -> None: ...
+    def __getitem__(self, key: str) -> Any: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __len__(self) -> int: ...
 
 class Env(Protocol):
     @property
@@ -776,7 +783,13 @@ class EnvPool[E: Env](Protocol):
         gpu_memory: int | None = None,
     ) -> Acquiring[E]: ...
 
-class EnvPoolCollection(TypedDict, extra_items=ReadOnly[EnvPool[Any]]): ...  # type: ignore[call-arg]
+class EnvPoolCollection(Mapping[str, EnvPool[Any]]):
+    def __init__(
+        self, roles: Mapping[str, EnvPool[Any]] | None = None, /, **named: EnvPool[Any]
+    ) -> None: ...
+    def __getitem__(self, key: str) -> Any: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __len__(self) -> int: ...
 
 def current_env() -> Env: ...
 
@@ -854,16 +867,21 @@ class RewindableEnvMixin(Protocol):
 class GitEnvMixin(RewindableEnvMixin, Protocol): ...
 
 class CPUEnvMixin(Protocol):
+    cpu_count: ClassVar[int] = 1
     _cpu_count: ClassVar[int] = 1
 
 class MemoryEnvMixin(Protocol):
+    memory: ClassVar[int] = 0
     _memory: ClassVar[int] = 0
 
 class GPUEnvMixin(Protocol):
+    gpu_count: ClassVar[int] = 1
     _gpu_count: ClassVar[int] = 1
+    gpu_memory: ClassVar[int] = 0
     _gpu_memory: ClassVar[int] = 0
 
 class ImageEnvMixin(Protocol):
+    image: ClassVar[str] = ""
     _image: ClassVar[str] = ""
 
 # Pool mixins
