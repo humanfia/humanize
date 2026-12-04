@@ -76,20 +76,25 @@ __all__ = [
     "HARNESS_AGENTS",
     "PRESETS",
     "Access",
+    "AcpAgent",
     "Agent",
     "AgentCollection",
     "AntigravityAgent",
     "AskUserHookAgentMixin",
+    "BlockingPreToolUseHookAgentMixin",
     "Budget",
     "ClaudeCodeAgent",
     "CodexAgent",
     "CursorAgent",
     "DeepSeekHarnessAgent",
     "FakeToolAgentMixin",
+    "ForkAgentMixin",
+    "ForkInPlaceAgentMixin",
     "GoalCommandAgentMixin",
     "Graceful",
     "GrokBuildAgent",
     "HarnessKind",
+    "InteractiveAgentMixin",
     "KimiCodeAgent",
     "LiteLLMAgent",
     "LoopCommandAgentMixin",
@@ -105,8 +110,10 @@ __all__ = [
     "Rule",
     "Session",
     "SteeringAgentMixin",
+    "SubagentHookAgentMixin",
     "SubagentStartHookAgentMixin",
     "SubagentStopHookAgentMixin",
+    "SupervisedAgentMixin",
     "Usage",
     "allow",
     "deny",
@@ -653,23 +660,6 @@ class Agent(Protocol):
         """
         ...
 
-    async def fork(self, session: Session) -> Session:
-        """A new session that carries on from where one of this agent's sessions is.
-
-        The fork is cut as its first turn goes, in the environment that turn works in.
-
-        Args:
-          session: The conversation to branch. It carries on unchanged.
-
-        Returns:
-          The new session.
-
-        Raises:
-          SessionError: If `session` is not one of this agent's, is over, or has taken no
-            turn to carry on from.
-        """
-        ...
-
     def on_session_start(
         self, fn: HookFn[SessionStartHookParams, SessionStartHookResult] | None
     ) -> None:
@@ -685,7 +675,12 @@ class Agent(Protocol):
     def on_pre_tool_use(
         self, fn: HookFn[PreToolUseHookParams, PreToolUseHookResult] | None
     ) -> None:
-        """Hangs a hook on the agent having reached for a tool."""
+        """Hangs a hook on the agent having reached for a tool.
+
+        Its `block` refuses the tool on a harness that gates tools through its hooks, and is
+        heard and refuses nothing on any other; a role declaring
+        :class:`BlockingPreToolUseHookAgentMixin` is filled only by one that gates.
+        """
         ...
 
     def on_notification(
@@ -859,6 +854,37 @@ class AgentCollection(RoleCollection[Agent]):
 # ------------------------------------------------------------------------------ the mixins
 
 
+class ForkInPlaceAgentMixin(Protocol):
+    """Lets a flow branch a session, the branch working in the workdir the session was in."""
+
+    async def fork(self, session: Session) -> Session:
+        """A new session that carries on from where one of this agent's sessions is.
+
+        The fork is cut as its first turn goes, in the environment that turn works in: the
+        same workdir as `session`'s last turn, or, granted :class:`ForkAgentMixin`, any
+        workdir on the same machine.
+
+        Args:
+          session: The conversation to branch. It carries on unchanged.
+
+        Returns:
+          The new session.
+
+        Raises:
+          SessionError: If `session` is not one of this agent's, is over, or has taken no
+            turn to carry on from.
+        """
+        ...
+
+
+class ForkAgentMixin(ForkInPlaceAgentMixin, Protocol):
+    """Lets a flow branch a session, or carry its next turn, into any workdir of its machine."""
+
+
+class BlockingPreToolUseHookAgentMixin(Protocol):
+    """Asks for a harness on which a `PRE_TOOL_USE` hook refuses a tool before it runs."""
+
+
 class FakeToolAgentMixin(Protocol):
     """Lets a role declare `_tools`, which its sessions offer the agent as tools of its own."""
 
@@ -936,11 +962,32 @@ class AskUserHookAgentMixin(Protocol):
         ...
 
 
+class SubagentHookAgentMixin(
+    SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+):
+    """Hears of the agent's subagents both starting and finishing."""
+
+
+class InteractiveAgentMixin(SteeringAgentMixin, AskUserHookAgentMixin, Protocol):
+    """Talks with the agent mid-turn: steering it, and answering what it asks."""
+
+
+class SupervisedAgentMixin(
+    InteractiveAgentMixin,
+    GoalCommandAgentMixin,
+    PermissionRequestHookAgentMixin,
+    Protocol,
+):
+    """Hands the agent an objective, talks with it mid-turn, and says whether each tool runs."""
+
+
 # ---------------------------------------------------------------------- the harnesses
 
 
 class ClaudeCodeAgent(
     Agent,
+    BlockingPreToolUseHookAgentMixin,
+    ForkAgentMixin,
     FakeToolAgentMixin,
     GoalCommandAgentMixin,
     LoopCommandAgentMixin,
@@ -956,6 +1003,7 @@ class ClaudeCodeAgent(
 
 class CodexAgent(
     Agent,
+    ForkAgentMixin,
     FakeToolAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
@@ -974,11 +1022,11 @@ class CursorAgent(
     """Cursor Agent, with everything it can do."""
 
 
-class OpenCodeAgent(Agent, FakeToolAgentMixin, Protocol):
+class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
     """opencode, with everything it can do."""
 
 
-class MiMoCodeAgent(Agent, FakeToolAgentMixin, Protocol):
+class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
     """MiMo Code, with everything it can do."""
 
 
@@ -988,12 +1036,19 @@ class MiniMaxCodeAgent(
     """MiniMax Code, with everything it can do."""
 
 
-class QwenCodeAgent(Agent, FakeToolAgentMixin, Protocol):
+class QwenCodeAgent(
+    Agent,
+    BlockingPreToolUseHookAgentMixin,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    Protocol,
+):
     """Qwen Code, with everything it can do."""
 
 
 class KimiCodeAgent(
     Agent,
+    ForkAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
@@ -1003,7 +1058,7 @@ class KimiCodeAgent(
     """Kimi Code, with everything it can do."""
 
 
-class GrokBuildAgent(Agent, FakeToolAgentMixin, Protocol):
+class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
     """Grok Build, with everything it can do.
 
     Its `_tools` reach it over ACP, the one way grok is given a tool of the flow's, and a turn
@@ -1014,13 +1069,23 @@ class GrokBuildAgent(Agent, FakeToolAgentMixin, Protocol):
 
 
 class PiAgent(
-    Agent, FakeToolAgentMixin, SteeringAgentMixin, AskUserHookAgentMixin, Protocol
+    Agent,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
 ):
     """pi, with everything it can do."""
 
 
 class OhMyPiAgent(
-    Agent, FakeToolAgentMixin, SteeringAgentMixin, AskUserHookAgentMixin, Protocol
+    Agent,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
 ):
     """Oh My Pi, with everything it can do."""
 
@@ -1033,13 +1098,17 @@ class DeepSeekHarnessAgent(Agent, FakeToolAgentMixin, GoalCommandAgentMixin, Pro
     """DeepSeek Harness, with everything it can do."""
 
 
-class LiteLLMAgent(Agent, Protocol):
+class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
     """A model called through litellm, with everything it can do: its turns take no `env`."""
+
+
+class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+    """A CLI added by hand, known by the protocol it speaks, with everything that serves."""
 
 
 #: Each harness's own protocol, which is what a role typed as it asks for: that harness, and
 #: every mixin it serves. A CLI added by hand is known by the protocol it speaks and nothing
-#: else, so it is a plain `Agent`.
+#: else, so it is an `AcpAgent`.
 HARNESS_AGENTS: Mapping[HarnessKind, type] = MappingProxyType(
     {
         HarnessKind.CLAUDE: ClaudeCodeAgent,
@@ -1056,6 +1125,6 @@ HARNESS_AGENTS: Mapping[HarnessKind, type] = MappingProxyType(
         HarnessKind.AGY: AntigravityAgent,
         HarnessKind.DSH: DeepSeekHarnessAgent,
         HarnessKind.LITELLM: LiteLLMAgent,
-        HarnessKind.ACP: Agent,
+        HarnessKind.ACP: AcpAgent,
     }
 )

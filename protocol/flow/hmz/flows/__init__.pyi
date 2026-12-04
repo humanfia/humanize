@@ -16,6 +16,7 @@ __all__ = [
     "HOOK_TYPES",
     "PRESETS",
     "Access",
+    "AcpAgent",
     "Acquiring",
     "Agent",
     "AgentCollection",
@@ -25,6 +26,7 @@ __all__ = [
     "AskUserHookResult",
     "BashEnvMixin",
     "Block",
+    "BlockingPreToolUseHookAgentMixin",
     "Budget",
     "BudgetExceeded",
     "CPUEnvMixin",
@@ -73,6 +75,8 @@ __all__ = [
     "FlowRefError",
     "FlowRuntimeError",
     "FlowState",
+    "ForkAgentMixin",
+    "ForkInPlaceAgentMixin",
     "GPUEnvMixin",
     "GPUEnvPoolMixin",
     "GitEnvMixin",
@@ -98,6 +102,7 @@ __all__ = [
     "HookResult",
     "Image",
     "ImageEnvMixin",
+    "InteractiveAgentMixin",
     "Json",
     "KimiCodeAgent",
     "LiteLLMAgent",
@@ -150,6 +155,7 @@ __all__ = [
     "SteeringAgentMixin",
     "StopHookParams",
     "StopHookResult",
+    "SubagentHookAgentMixin",
     "SubagentStartHookAgentMixin",
     "SubagentStartHookParams",
     "SubagentStartHookResult",
@@ -157,6 +163,7 @@ __all__ = [
     "SubagentStopHookParams",
     "SubagentStopHookResult",
     "SubdirEnvMixin",
+    "SupervisedAgentMixin",
     "Table",
     "TempCloneBusy",
     "TemporaryClonedDirEnvMixin",
@@ -290,7 +297,6 @@ class Agent(Protocol):
         skills: tuple[str, ...] | None = None,
     ) -> Self: ...
     async def spawn(self) -> Session: ...
-    async def fork(self, session: Session) -> Session: ...
     @overload
     async def run(
         self,
@@ -348,6 +354,11 @@ HARNESS_AGENTS: Mapping[HarnessKind, type]
 
 # Agent mixins
 
+class ForkInPlaceAgentMixin(Protocol):
+    async def fork(self, session: Session) -> Session: ...
+
+class ForkAgentMixin(ForkInPlaceAgentMixin, Protocol): ...
+class BlockingPreToolUseHookAgentMixin(Protocol): ...
 class FakeToolAgentMixin(Protocol): ...
 class GoalCommandAgentMixin(Protocol): ...
 class LoopCommandAgentMixin(Protocol): ...
@@ -378,10 +389,25 @@ class AskUserHookAgentMixin(Protocol):
         self, fn: HookFn[AskUserHookParams, AskUserHookResult] | None
     ) -> None: ...
 
+# Common sets of agent mixins
+
+class SubagentHookAgentMixin(
+    SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+): ...
+class InteractiveAgentMixin(SteeringAgentMixin, AskUserHookAgentMixin, Protocol): ...
+class SupervisedAgentMixin(
+    InteractiveAgentMixin,
+    GoalCommandAgentMixin,
+    PermissionRequestHookAgentMixin,
+    Protocol,
+): ...
+
 # Harness protocols
 
 class ClaudeCodeAgent(
     Agent,
+    BlockingPreToolUseHookAgentMixin,
+    ForkAgentMixin,
     FakeToolAgentMixin,
     GoalCommandAgentMixin,
     LoopCommandAgentMixin,
@@ -394,6 +420,7 @@ class ClaudeCodeAgent(
 ): ...
 class CodexAgent(
     Agent,
+    ForkAgentMixin,
     FakeToolAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
@@ -406,32 +433,50 @@ class CodexAgent(
 class CursorAgent(
     Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
 ): ...
-class OpenCodeAgent(Agent, FakeToolAgentMixin, Protocol): ...
-class MiMoCodeAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
+class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
 class MiniMaxCodeAgent(
     Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
 ): ...
-class QwenCodeAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class QwenCodeAgent(
+    Agent,
+    BlockingPreToolUseHookAgentMixin,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    Protocol,
+): ...
 class KimiCodeAgent(
     Agent,
+    ForkAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
     AskUserHookAgentMixin,
     Protocol,
 ): ...
-class GrokBuildAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
 class PiAgent(
-    Agent, FakeToolAgentMixin, SteeringAgentMixin, AskUserHookAgentMixin, Protocol
+    Agent,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
 ): ...
 class OhMyPiAgent(
-    Agent, FakeToolAgentMixin, SteeringAgentMixin, AskUserHookAgentMixin, Protocol
+    Agent,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
 ): ...
 class AntigravityAgent(Agent, FakeToolAgentMixin, Protocol): ...
 class DeepSeekHarnessAgent(
     Agent, FakeToolAgentMixin, GoalCommandAgentMixin, Protocol
 ): ...
-class LiteLLMAgent(Agent, Protocol): ...
+class LiteLLMAgent(Agent, ForkAgentMixin, Protocol): ...
+class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
 
 # Fake tools and fake command lines
 

@@ -13,15 +13,19 @@ from hmz.flows import (
     HARNESS_AGENTS,
     HOOK_TYPES,
     Agent,
+    AskUserHookAgentMixin,
     BashEnvMixin,
     ClaudeCodeAgent,
     EnvBackendKind,
+    ForkAgentMixin,
+    ForkInPlaceAgentMixin,
     GitWorktreeEnvMixin,
     GoalCommandAgentMixin,
     HarnessKind,
     HookKind,
     HookResult,
     ImageEnvMixin,
+    InteractiveAgentMixin,
     OutworlderAway,
     ShellEnvMixin,
     SteeringAgentMixin,
@@ -63,6 +67,15 @@ def test_a_roles_capabilities_are_read_off_its_bases_with_theirs() -> None:
     assert capabilities_of(Agent) == frozenset()
     assert capabilities_of(GitWorktreeEnvMixin) >= {GitWorktreeEnvMixin}
 
+    class Talker(Agent, InteractiveAgentMixin, ForkAgentMixin): ...
+
+    assert capabilities_of(Talker) == {
+        SteeringAgentMixin,
+        AskUserHookAgentMixin,
+        ForkAgentMixin,
+        ForkInPlaceAgentMixin,
+    }
+
 
 def test_every_harness_serves_exactly_what_its_protocol_declares() -> None:
     assert set(HARNESS_CAPABILITIES) == set(HARNESS_AGENTS)
@@ -70,7 +83,10 @@ def test_every_harness_serves_exactly_what_its_protocol_declares() -> None:
         assert HARNESS_CAPABILITIES[kind] == capabilities_of(protocol)
         assert HARNESS_CAPABILITIES[kind] <= AGENT_CAPABILITIES
     assert GoalCommandAgentMixin in capabilities_of(ClaudeCodeAgent)
-    assert HARNESS_CAPABILITIES[HarnessKind.ACP] == frozenset()
+    assert HARNESS_CAPABILITIES[HarnessKind.ACP] == {ForkInPlaceAgentMixin}
+    assert HARNESS_CAPABILITIES[HarnessKind.CURSOR_AGENT].isdisjoint(
+        {ForkInPlaceAgentMixin, ForkAgentMixin}
+    )
 
 
 # ------------------------------------------------------------------------------ one turn

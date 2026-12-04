@@ -33,6 +33,7 @@ from hmz.flows import (
     EnvCollection,
     FlowContext,
     FlowParams,
+    ForkAgentMixin,
     GitWorktreeEnvMixin,
     LocalEnv,
     flow,
@@ -41,8 +42,12 @@ from hmz.flows import (
 WAYS = ("as a percentage off the total", "as a fixed amount off the total")
 
 
+class Coder(Agent, ForkAgentMixin):
+    """Forks into worktrees of its own."""
+
+
 class Agents(AgentCollection):
-    coder: Agent
+    coder: Coder
 
 
 class Workspace(LocalEnv, GitWorktreeEnvMixin):

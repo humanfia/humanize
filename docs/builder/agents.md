@@ -76,6 +76,11 @@ Add a mixin to a role type for anything the flow does beyond `spawn`, `run`, `fo
 | `SubagentStopHookAgentMixin` | call `on_subagent_stop` |
 | `AskUserHookAgentMixin` | call `on_ask_user` |
 | `FakeToolAgentMixin` | set `tools` on the role. See [Tools the agent can call](/builder/tools) |
+| `ForkInPlaceAgentMixin` | call `fork`, the fork working where the session last did. See [Branch a conversation](/builder/branching) |
+| `ForkAgentMixin` | also fork, or move a session's later turn, into another directory |
+| `BlockingPreToolUseHookAgentMixin` | rely on `on_pre_tool_use` refusing a tool: only harnesses where it can fill the role. See [Hooks](/builder/hooks) |
+
+Three mixins bundle ones often needed together: `SubagentHookAgentMixin` (both subagent hooks), `InteractiveAgentMixin` (steering and `on_ask_user`), and `SupervisedAgentMixin` (interactive, `/goal`, and `on_permission_request`). Declaring one declares its parts.
 
 Mixins enforce a contract on both sides. Only a harness that supports every mixin on a role can fill it; any other is refused before the run starts:
 

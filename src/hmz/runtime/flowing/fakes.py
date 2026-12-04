@@ -68,6 +68,7 @@ import pydantic
 
 from hmz.flows import (
     AskUserHookAgentMixin,
+    BlockingPreToolUseHookAgentMixin,
     Budget,
     CostExceeded,
     DurationExceeded,
@@ -596,6 +597,9 @@ class FakeSession:
     async def tool(self, name: str, input: Mapping[str, Any] | None = None) -> bool:  # noqa: A002
         """Reaches for a tool: `PRE_TOOL_USE`, then `PERMISSION_REQUEST` where it is served.
 
+        `PRE_TOOL_USE` refuses it only on a harness that gates tools through it: one that
+        serves `BlockingPreToolUseHookAgentMixin`.
+
         Returns:
           Whether the tool would run.
         """
@@ -603,7 +607,9 @@ class FakeSession:
         pre: PreToolUseHookResult = await self._fire(
             HookKind.PRE_TOOL_USE, tool=name, input=said
         )  # pyright: ignore[reportAssignmentType]
-        allowed = not pre.block
+        allowed = not (
+            pre.block and BlockingPreToolUseHookAgentMixin in self.driver.capabilities
+        )
         if allowed and PermissionRequestHookAgentMixin in self.driver.capabilities:
             asked: PermissionRequestHookResult = await self._fire(
                 HookKind.PERMISSION_REQUEST, tool=name, input=said

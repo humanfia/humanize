@@ -26,6 +26,8 @@ from hmz.flows import (
     FilesEnvMixin,
     FlowContext,
     FlowParams,
+    ForkAgentMixin,
+    ForkInPlaceAgentMixin,
     GitEnvMixin,
     GitWorktreeEnvMixin,
     HarnessKind,
@@ -35,6 +37,7 @@ from hmz.flows import (
     OutworlderAway,
     OutworlderRunHookResult,
     Permission,
+    PreToolUseHookResult,
     ScratchDirEnvMixin,
     SessionError,
     ShellEnvMixin,
@@ -339,9 +342,17 @@ def test_a_hook_only_some_harnesses_reach_needs_its_mixin(hang: str) -> None:
         getattr(view, hang)(hook)
 
 
+async def test_fork_needs_a_fork_mixin_on_the_role() -> None:
+    view, _, _ = _agent()
+    session = await view.spawn()
+
+    with pytest.raises(CapabilityNotGranted, match="fork needs"):
+        await view.fork(session)
+
+
 async def test_a_session_is_opened_by_its_first_turn_and_owned_by_its_agent() -> None:
-    view, _, node = _agent(frozenset({SteeringAgentMixin}))
-    other, _, _ = _agent()
+    view, _, node = _agent(frozenset({SteeringAgentMixin, ForkInPlaceAgentMixin}))
+    other, _, _ = _agent(frozenset({ForkInPlaceAgentMixin}))
 
     session = await view.spawn()
 
@@ -487,6 +498,65 @@ async def test_a_model_called_directly_works_in_no_environment() -> None:
         await run_fake(model_in_env)
 
 
+class Brancher(Agent, ForkInPlaceAgentMixin): ...
+
+
+class InPlace(AgentCollection):
+    coder: Brancher
+
+
+class Mover(Agent, ForkAgentMixin): ...
+
+
+class Moving(AgentCollection):
+    coder: Mover
+
+
+@flow(agents=InPlace, envs=Repo, params=Prompt)
+async def branch_elsewhere(
+    task: str, *, agents: InPlace, envs: Repo, params: Prompt, ctx: FlowContext
+) -> str:
+    coder = agents["coder"]
+    session = await coder.spawn()
+    await coder.run("x", session=session, env=envs["repo"])
+    fork = await coder.fork(session)
+    return await coder.run("y", session=fork)
+
+
+@flow(agents=InPlace, envs=Repo, params=Prompt)
+async def move_in_place(
+    task: str, *, agents: InPlace, envs: Repo, params: Prompt, ctx: FlowContext
+) -> str:
+    coder = agents["coder"]
+    session = await coder.spawn()
+    await coder.run("x", session=session, env=envs["repo"])
+    return await coder.run("y", session=session)
+
+
+@flow(agents=Moving, envs=Repo, params=Prompt)
+async def move_anywhere(
+    task: str, *, agents: Moving, envs: Repo, params: Prompt, ctx: FlowContext
+) -> str:
+    coder = agents["coder"]
+    session = await coder.spawn()
+    await coder.run("x", session=session, env=envs["repo"])
+    fork = await coder.fork(session)
+    await coder.run("y", session=fork)
+    return await coder.run("z", session=session)
+
+
+@pytest.mark.parametrize("carried", [branch_elsewhere, move_in_place])
+async def test_carrying_a_session_into_another_workdir_needs_fork_agent_mixin(
+    carried: Any,
+) -> None:
+    with pytest.raises(CapabilityNotGranted, match="ForkAgentMixin"):
+        await run_fake(carried, agents={"coder": FakeAgentDriver()})
+
+
+async def test_a_role_granted_fork_agent_mixin_carries_a_session_anywhere() -> None:
+    assert await run_fake(move_anywhere, agents={"coder": "ok"}) == "ok"
+
+
 class Hooked(AgentCollection):
     coder: ClaudeCodeAgent
 
@@ -528,6 +598,54 @@ async def test_a_hook_is_heard_while_it_is_hung_and_not_once_taken_down() -> Non
         HookKind.USER_PROMPT_SUBMIT,
         HookKind.STOP,
     ]
+
+
+class Gated(AgentCollection):
+    coder: ClaudeCodeAgent
+
+
+class Heard(AgentCollection):
+    coder: Agent
+
+
+async def _refusing(params: Any) -> PreToolUseHookResult:
+    return PreToolUseHookResult(block=True, reason="no")
+
+
+async def _reaching(prompt: str, *, session: Any, **_: Any) -> str:
+    return str(await session.tool("rm"))
+
+
+@flow(agents=Gated, envs=NoEnvs, params=Prompt)
+async def gated(
+    task: str, *, agents: Gated, envs: NoEnvs, params: Prompt, ctx: FlowContext
+) -> str:
+    coder = agents["coder"]
+    coder.on_pre_tool_use(_refusing)
+    return await coder.run("x", session=await coder.spawn())
+
+
+@flow(agents=Heard, envs=NoEnvs, params=Prompt)
+async def heard_only(
+    task: str, *, agents: Heard, envs: NoEnvs, params: Prompt, ctx: FlowContext
+) -> str:
+    coder = agents["coder"]
+    coder.on_pre_tool_use(_refusing)
+    return await coder.run("x", session=await coder.spawn())
+
+
+async def test_a_pre_tool_use_hook_refuses_a_tool_where_the_harness_gates() -> None:
+    assert await run_fake(
+        gated, agents={"coder": FakeAgentDriver(reply=_reaching)}
+    ) == ("False")
+    # A plain role on a gating harness is refused all the same; on another, only heard.
+    assert await run_fake(
+        heard_only, agents={"coder": FakeAgentDriver(reply=_reaching)}
+    ) == ("False")
+    assert await run_fake(
+        heard_only,
+        agents={"coder": FakeAgentDriver(HarnessKind.CODEX, reply=_reaching)},
+    ) == ("True")
 
 
 class Note(pydantic.BaseModel):
@@ -762,8 +880,7 @@ async def test_the_runs_outworlder_answers_as_the_role_it_was_filled_for() -> No
         view.derive(permission="all")  # pyright: ignore[reportArgumentType]
     with pytest.raises(CapabilityNotGranted, match="no skills"):
         view.derive(skills=("x",))
-    with pytest.raises(UnsupportedOperation):
-        await view.fork(session)
+    assert not hasattr(view, "fork")
     with pytest.raises(CapabilityNotGranted, match=r"Outworlder\.new"):
         view.on_outworlder_run(None)
 
