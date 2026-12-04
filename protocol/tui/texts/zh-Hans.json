@@ -3674,6 +3674,7 @@
   "the number of the epic it belongs to": "the number of the epic it belongs to",
   "the number of the newest notice the daemon has made, 0 when there is none; `hmz notices follow --after` takes it": "the number of the newest notice the daemon has made, 0 when there is none; `hmz notices follow --after` takes it",
   "the one setting to print, a field of the JSON document such as `details` or `backup`; every setting where not given": "the one setting to print, a field of the JSON document such as `details` or `backup`; every setting where not given",
+  "the only backend that can fill the role, or empty for any": "the only backend that can fill the role, or empty for any",
   "the only harness that can fill the role, or empty for any": "the only harness that can fill the role, or empty for any",
   "the only values it takes, or an empty list for any": "the only values it takes, or an empty list for any",
   "the options commands share, each as an entry of `commands[].arguments`": "the options commands share, each as an entry of `commands[].arguments`",
