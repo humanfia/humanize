@@ -58,6 +58,7 @@ from hmz.flows import (
     SteeringAgentMixin,
     SubagentStartHookAgentMixin,
     SubagentStopHookAgentMixin,
+    SubdirEnvMixin,
     TemporaryClonedDirEnvMixin,
 )
 
@@ -137,6 +138,7 @@ ENV_CAPABILITIES: frozenset[type] = frozenset(
         GitWorktreeEnvMixin,
         TemporaryClonedDirEnvMixin,
         ScratchDirEnvMixin,
+        SubdirEnvMixin,
     }
 )
 

@@ -39,6 +39,7 @@ from hmz.flows import (
     SessionError,
     ShellEnvMixin,
     SteeringAgentMixin,
+    SubdirEnvMixin,
     TemporaryClonedDirEnvMixin,
     UnsupportedOperation,
     Usage,
@@ -213,7 +214,12 @@ async def test_what_is_derived_is_a_view_of_the_same_role_named_by_how_it_was_de
     None
 ):
     capabilities = frozenset(
-        {GitWorktreeEnvMixin, TemporaryClonedDirEnvMixin, ScratchDirEnvMixin}
+        {
+            GitWorktreeEnvMixin,
+            TemporaryClonedDirEnvMixin,
+            ScratchDirEnvMixin,
+            SubdirEnvMixin,
+        }
     )
     view, node = _env(capabilities)
 

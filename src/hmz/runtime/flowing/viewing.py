@@ -41,6 +41,7 @@ from __future__ import annotations
 # underscore keeps from flows rather than from them.
 # pyright: reportPrivateUsage=false
 import asyncio
+import collections.abc
 import contextlib
 import contextvars
 import dataclasses
@@ -61,9 +62,12 @@ from hmz.flows import (
     AskUserHookParams,
     BashEnvMixin,
     BudgetExceeded,
+    CapabilityMissing,
     CapabilityNotGranted,
     DurationExceeded,
     EnvBackendKind,
+    EnvCommandFailed,
+    ExecResult,
     FakeCli,
     FakeTool,
     FilesEnvMixin,
@@ -82,6 +86,7 @@ from hmz.flows import (
     PermissionRequestHookAgentMixin,
     PermissionRequestHookParams,
     PreToolUseHookParams,
+    RewindableEnvMixin,
     ScratchDirEnvMixin,
     SessionEndHookParams,
     SessionError,
@@ -94,6 +99,7 @@ from hmz.flows import (
     SubagentStartHookParams,
     SubagentStopHookAgentMixin,
     SubagentStopHookParams,
+    SubdirEnvMixin,
     TemporaryClonedDirEnvMixin,
     UnsupportedOperation,
     Usage,
@@ -113,9 +119,16 @@ from .spi import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+    from collections.abc import (
+        Awaitable,
+        Callable,
+        Coroutine,
+        Generator,
+        Mapping,
+        Sequence,
+    )
     from pathlib import PurePosixPath
-    from types import FrameType
+    from types import FrameType, TracebackType
 
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.flows import (
@@ -1200,6 +1213,106 @@ def _let_go(run: Run, driver: EnvDriver) -> Callable[[], Awaitable[None]]:
     return let_go
 
 
+class Pending(collections.abc.Coroutine[Any, Any, "EnvView"]):
+    """An environment on its way: a coroutine to await, or entered and released as it is left.
+
+    The whole of `collections.abc.Coroutine`, so whatever drives coroutines by hand --
+    `send`, `throw`, `close` -- drives it too. Nothing happens until it is first driven.
+    What a derive answers, and what an acquire from a pool does.
+    """
+
+    __slots__ = ("_coro", "_env", "_make")
+
+    def __init__(self, make: Callable[[], Coroutine[Any, Any, EnvView]]) -> None:
+        self._make = make
+        self._coro: Coroutine[Any, Any, EnvView] | None = None
+        self._env: EnvView | None = None
+
+    def _inner(self) -> Coroutine[Any, Any, EnvView]:
+        coro = self._coro
+        if coro is None:
+            coro = self._coro = self._make()
+        return coro
+
+    def __await__(self) -> Generator[Any, None, EnvView]:
+        return self._inner().__await__()
+
+    def send(self, value: Any, /) -> Any:
+        return self._inner().send(value)
+
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any:
+        coro = self._inner()
+        if val is None and tb is None:
+            return coro.throw(typ)
+        return coro.throw(typ, val, tb)  # pyright: ignore[reportCallIssue, reportArgumentType, reportUnknownVariableType]
+
+    def close(self) -> None:
+        if self._coro is not None:
+            self._coro.close()
+
+    async def __aenter__(self) -> EnvView:
+        if self._env is not None or self._coro is not None:
+            raise RuntimeError("an environment on its way is awaited or entered once")
+        self._env = await self._inner()
+        return self._env
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        env = self._env
+        if env is not None:
+            await asyncio.shield(env.release())
+
+
+def _succeeded(
+    result: ExecResult, *, check: bool, command: Sequence[str] | str
+) -> ExecResult:
+    """A command's result, or the refusal of one that failed where it was to succeed.
+
+    Raises:
+      EnvCommandFailed: If `check` and it exited with a status other than 0.
+    """
+    if check and result.returncode != 0:
+        said = command if isinstance(command, str) else " ".join(command)
+        failed = EnvCommandFailed(f"{said!r} exited with status {result.returncode}")
+        failed.returncode, failed.stdout, failed.stderr = result
+        raise failed
+    return result
+
+
+#: What a scratch directory is not, whatever the environment it was made beside is: a git
+#: repository, and so neither rewound nor given worktrees.
+_NOT_SCRATCH = frozenset((GitEnvMixin, GitWorktreeEnvMixin, RewindableEnvMixin))
+
+
+def _scratch_grant(role: str, grant: Grant, as_: type[Env]) -> Grant:
+    """The grant of a scratch directory typed as `as_`, made beside an env granted `grant`.
+
+    Raises:
+      CapabilityMissing: If `as_` declares a mixin the env was not granted, or a git one.
+    """
+    from .spi import capabilities_of
+
+    asked = capabilities_of(as_)
+    lacking = asked - (grant.capabilities - _NOT_SCRATCH)
+    if lacking:
+        raise CapabilityMissing(
+            f"{role}: a scratch directory typed {as_.__name__} cannot be "
+            + ", ".join(sorted(one.__name__ for one in lacking))
+            + ": it is no git repository, and has only what its environment was granted"
+        )
+    return Grant.of(asked)
+
+
 class EnvView:
     """An environment, as one flow is handed it: a driver, and what the role was granted.
 
@@ -1340,7 +1453,11 @@ class EnvView:
         run.released.add(id(driver))
         await releasing()
 
-    async def derive_subdir(self, *, subdir: PurePosixPath | str) -> EnvView:
+    def derive_subdir(self, *, subdir: PurePosixPath | str) -> Pending:
+        return Pending(lambda: self._subdir(subdir))
+
+    async def _subdir(self, subdir: PurePosixPath | str) -> EnvView:
+        self._need(SubdirEnvMixin, "derive_subdir")
         self._node.check()
         return self._derived(
             await self._driver.derive_subdir(subdir), f"subdir({subdir})"
@@ -1352,7 +1469,8 @@ class EnvView:
         argv: SequenceNotStr[str],
         *,
         timeout: float = 0,  # noqa: ASYNC109 -- the flow API's
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
 
     @overload
     async def exec(
@@ -1360,14 +1478,16 @@ class EnvView:
         script: str,
         *,
         timeout: float = 0,  # noqa: ASYNC109 -- the flow API's
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
 
     async def exec(
         self,
         *args: SequenceNotStr[str] | str,
         timeout: float = 0,  # noqa: ASYNC109 -- the flow API's
+        check: bool = False,
         **named: SequenceNotStr[str] | str,
-    ) -> tuple[int, str, str]:
+    ) -> ExecResult:
         if len(args) + len(named) != 1 or not set(named) <= {"argv", "script"}:
             raise TypeError("exec takes one command: an argv, or a script")
         command = args[0] if args else next(iter(named.values()))
@@ -1377,7 +1497,22 @@ class EnvView:
             self._need(ShellEnvMixin, "exec")
             command = list(command)
         self._node.check()
-        return await self._driver.exec(command, timeout=timeout)
+        return _succeeded(
+            ExecResult(*await self._driver.exec(command, timeout=timeout)),
+            check=check,
+            command=command,
+        )
+
+    async def shell(
+        self,
+        script: str,
+        *,
+        timeout: float = 0,  # noqa: ASYNC109 -- the flow API's
+        check: bool = False,
+    ) -> ExecResult:
+        if not isinstance(script, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise TypeError("shell takes one script, as a string")
+        return await self.exec(script, timeout=timeout, check=check)
 
     async def read(self, path: str) -> bytes:
         self._need(FilesEnvMixin, "read")
@@ -1389,12 +1524,19 @@ class EnvView:
         self._node.check()
         await self._driver.write(path, data)
 
-    async def derive_worktree(
+    def derive_worktree(
         self,
         *,
         ref: str | None = None,
         dir: PurePosixPath | str | None = None,  # noqa: A002 -- the flow API's
-    ) -> Self:
+    ) -> Pending:
+        return Pending(lambda: self._worktree(ref, dir))
+
+    async def _worktree(
+        self,
+        ref: str | None,
+        dir: PurePosixPath | str | None,  # noqa: A002
+    ) -> EnvView:
         self._need(GitWorktreeEnvMixin, "derive_worktree")
         self._node.check()
         derived = await self._driver.derive_worktree(ref=ref, dir=dir)
@@ -1415,7 +1557,10 @@ class EnvView:
         self._node.check()
         return await self._driver.snapshots()
 
-    async def derive_temp_clone(self, id: str) -> Self:  # noqa: A002 -- the flow API's
+    def derive_temp_clone(self, id: str) -> Pending:  # noqa: A002 -- the flow API's
+        return Pending(lambda: self._temp_clone(id))
+
+    async def _temp_clone(self, id: str) -> EnvView:  # noqa: A002 -- the flow API's
         self._need(TemporaryClonedDirEnvMixin, "derive_temp_clone")
         node = self._node
         node.check()
@@ -1431,12 +1576,24 @@ class EnvView:
         self._node.unmade(self._driver, "temp_clone", id)
         self._node.run.forget(self._driver, "temp_clone", id)
 
-    async def derive_scratch(self, id: str) -> Self:  # noqa: A002 -- the flow API's
+    def derive_scratch(
+        self,
+        id: str,  # noqa: A002 -- the flow API's
+        *,
+        as_: type[Env] | None = None,
+    ) -> Pending:
+        return Pending(lambda: self._scratch(id, as_))
+
+    async def _scratch(self, id: str, as_: type[Env] | None) -> EnvView:  # noqa: A002
         self._need(ScratchDirEnvMixin, "derive_scratch")
+        grant = self._grant
+        if as_ is not None:
+            grant = _scratch_grant(self._role, grant, as_)
         node = self._node
         node.check()
         derived = await self._driver.derive_scratch(id)
         view = self._derived(derived, f"scratch({id})", ("scratch", id))
+        view._grant = grant
         node.made(self, "scratch", id, view)
         return view
 

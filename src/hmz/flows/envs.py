@@ -26,6 +26,7 @@ from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
+    NamedTuple,
     Protocol,
     Self,
     SupportsIndex,
@@ -44,11 +45,13 @@ __all__ = [
     "BashEnvMixin",
     "CPUEnvMixin",
     "CPUEnvPoolMixin",
+    "Deriving",
     "Env",
     "EnvBackendKind",
     "EnvCollection",
     "EnvPool",
     "EnvPoolCollection",
+    "ExecResult",
     "FilesEnvMixin",
     "GPUEnvMixin",
     "GPUEnvPoolMixin",
@@ -62,6 +65,7 @@ __all__ = [
     "ScratchDirEnvMixin",
     "SequenceNotStr",
     "ShellEnvMixin",
+    "SubdirEnvMixin",
     "TemporaryClonedDirEnvMixin",
     "current_env",
 ]
@@ -118,44 +122,10 @@ class Env(Protocol):
         ...
 
     @property
-    def backend(self) -> EnvBackendKind:
-        """Which kind of machine it is on."""
-        ...
-
-    @property
-    def provider(self) -> str:
-        """Which machine of that kind: the ssh host, the container runtime, or "" here."""
-        ...
-
-    @property
-    def role(self) -> str:
-        """The role it fills in the flow's `EnvCollection`."""
-        ...
-
-    @property
     def workdir(self) -> pathlib.PurePosixPath:
         """The directory on that machine that commands run in and relative paths are under.
 
         Absolute, or `~/...` for one under the home directory of whoever ssh logs in as.
-        """
-        ...
-
-    async def derive_subdir(
-        self,
-        *,
-        subdir: pathlib.PurePosixPath | str,
-    ) -> Env:
-        """An environment on the same machine whose workdir is a directory under this one's.
-
-        Args:
-          subdir: Where, relative to this workdir. It is created if missing.
-
-        Returns:
-          The environment, filling this one's role and granted what this one was.
-
-        Raises:
-          ValueError: If `subdir` is absolute or climbs out of this workdir.
-          EnvError: If the directory could not be made.
         """
         ...
 
@@ -241,6 +211,39 @@ class Acquiring[E: Env](Protocol):
     acquires nothing. Entered instead, it is the same environment, released when the block is
     left however it is left. Nothing is acquired until it is first awaited, driven or
     entered, and it is awaited or entered once.
+    """
+
+    def __await__(self) -> Generator[Any, Any, E]: ...
+
+    def send(self, value: Any, /) -> Any: ...
+
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any: ...
+
+    def close(self) -> None: ...
+
+    async def __aenter__(self) -> E: ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+
+class Deriving[E](Protocol):
+    """An environment being derived: awaited, or entered with `async with`.
+
+    A coroutine, all of `collections.abc.Coroutine`, as :class:`Acquiring` is: awaited or
+    driven, it is the environment derived; closed before it is driven, it derives nothing.
+    Entered instead, it is the same environment, released (:meth:`Env.release`) when the
+    block is left however it is left. It is awaited or entered once.
     """
 
     def __await__(self) -> Generator[Any, Any, E]: ...
@@ -433,6 +436,40 @@ class ImageEnvMixin(Protocol):
     _image: ClassVar[str] = ""
 
 
+class SubdirEnvMixin(Protocol):
+    """Lets a flow work in a directory under the workdir, on the same machine."""
+
+    def derive_subdir(
+        self,
+        *,
+        subdir: pathlib.PurePosixPath | str,
+    ) -> Deriving[Self]:
+        """An environment on the same machine whose workdir is a directory under this one's.
+
+        Args:
+          subdir: Where, relative to this workdir. It is created if missing.
+
+        Returns:
+          The environment, filling this one's role and granted what this one was.
+
+        Raises:
+          ValueError: If `subdir` is absolute or climbs out of this workdir.
+          EnvError: If the directory could not be made.
+        """
+        ...
+
+
+class ExecResult(NamedTuple):
+    """How a command ended: its exit status, and what it wrote, decoded as UTF-8.
+
+    A tuple, so `code, out, err = await env.exec(...)` reads it as before.
+    """
+
+    returncode: int
+    stdout: str
+    stderr: str
+
+
 class ShellEnvMixin(Protocol):
     """Lets a flow run programs in the environment."""
 
@@ -441,17 +478,20 @@ class ShellEnvMixin(Protocol):
         argv: SequenceNotStr[str],
         *,
         timeout: float = 0,  # noqa: ASYNC109 -- the spec's, and the environment's to enforce
-    ) -> tuple[int, str, str]:
+        check: bool = False,
+    ) -> ExecResult:
         """Runs one program in the workdir, and waits for it.
 
         Args:
           argv: The program and its arguments, run as they are with no shell between.
           timeout: How many seconds it may take, or 0 for as long as it takes.
+          check: Whether an exit status other than 0 raises.
 
         Returns:
-          Its exit status, then what it wrote on stdout and on stderr, decoded as UTF-8.
+          Its exit status, and what it wrote on stdout and on stderr.
 
         Raises:
+          EnvCommandFailed: If `check` and it exited with a status other than 0.
           EnvCommandTimeout: If it ran past `timeout`. It has been killed.
           EnvError: If it could not be started at all.
         """
@@ -477,7 +517,8 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
         argv: SequenceNotStr[str],
         *,
         timeout: float = 0,  # noqa: ASYNC109 -- the spec's, and the environment's to enforce
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
 
     @overload
     async def exec(
@@ -485,7 +526,24 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
         script: str,
         *,
         timeout: float = 0,  # noqa: ASYNC109 -- the spec's, and the environment's to enforce
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
+
+    async def shell(
+        self,
+        script: str,
+        *,
+        timeout: float = 0,  # noqa: ASYNC109 -- the spec's, and the environment's to enforce
+        check: bool = False,
+    ) -> ExecResult:
+        """Runs a bash script in the workdir, as `exec` with a string does.
+
+        Raises:
+          EnvCommandFailed: If `check` and it exited with a status other than 0.
+          EnvCommandTimeout: If it ran past `timeout`. It has been killed.
+          EnvError: If bash could not be started.
+        """
+        ...
 
 
 class FilesEnvMixin(Protocol):
@@ -515,37 +573,6 @@ class FilesEnvMixin(Protocol):
 
         Raises:
           EnvPermissionDenied: If it may not be written.
-        """
-        ...
-
-
-class GitWorktreeEnvMixin(Protocol):
-    """Lets a flow check out more worktrees of the git repository the workdir is in.
-
-    The machine needs `git` on its PATH: a flow declaring this for an environment on one
-    without is refused, with :class:`~hmz.flows.CapabilityMissing`, before anything
-    runs.
-    """
-
-    async def derive_worktree(
-        self,
-        *,
-        ref: str | None = None,
-        dir: pathlib.PurePosixPath | str | None = None,  # noqa: A002 -- the spec's name
-    ) -> Self:
-        """An environment at a new worktree of this repository.
-
-        Args:
-          ref: What to check out, detached; None for what this workdir has checked out.
-          dir: Where, relative to the workdir or absolute; None for a fresh directory the
-            runtime picks.
-
-        Returns:
-          The environment, granted what this one was.
-
-        Raises:
-          WorktreeError: If the workdir is not in a repository, the ref is not known, or the
-            directory is taken.
         """
         ...
 
@@ -652,7 +679,41 @@ class GitEnvMixin(RewindableEnvMixin, Protocol):
         ...
 
 
-class TemporaryClonedDirEnvMixin(Protocol):
+class GitWorktreeEnvMixin(GitEnvMixin, SubdirEnvMixin, Protocol):
+    """Lets a flow check out more worktrees of the git repository the workdir is in.
+
+    A worktree is a git repository too, and a directory under it one as well: this is
+    :class:`GitEnvMixin` and :class:`SubdirEnvMixin` besides.
+
+    The machine needs `git` on its PATH: a flow declaring this for an environment on one
+    without is refused, with :class:`~hmz.flows.CapabilityMissing`, before anything
+    runs.
+    """
+
+    def derive_worktree(
+        self,
+        *,
+        ref: str | None = None,
+        dir: pathlib.PurePosixPath | str | None = None,  # noqa: A002 -- the spec's name
+    ) -> Deriving[Self]:
+        """An environment at a new worktree of this repository.
+
+        Args:
+          ref: What to check out, detached; None for what this workdir has checked out.
+          dir: Where, relative to the workdir or absolute; None for a fresh directory the
+            runtime picks.
+
+        Returns:
+          The environment, granted what this one was.
+
+        Raises:
+          WorktreeError: If the workdir is not in a repository, the ref is not known, or the
+            directory is taken.
+        """
+        ...
+
+
+class TemporaryClonedDirEnvMixin(SubdirEnvMixin, Protocol):
     """Lets a flow work in a throwaway copy of the workdir.
 
     Served on every machine, with nothing but `sh` and `cp`. The one copy that needs `git`
@@ -661,7 +722,7 @@ class TemporaryClonedDirEnvMixin(Protocol):
     :class:`~hmz.flows.EnvError`, rather than the flow being refused for it.
     """
 
-    async def derive_temp_clone(self, id: str) -> Self:  # noqa: A002 -- the spec's name
+    def derive_temp_clone(self, id: str) -> Deriving[Self]:  # noqa: A002 -- the spec's name
         """An environment at a temporary copy of the workdir.
 
         The copy is removed when the flow that made it ends, unless that flow is resumable
@@ -687,21 +748,47 @@ class TemporaryClonedDirEnvMixin(Protocol):
         ...
 
 
-class ScratchDirEnvMixin(Protocol):
+class ScratchDirEnvMixin(SubdirEnvMixin, Protocol):
     """Lets a flow keep files in an empty directory beside the workdir, on the same machine."""
 
-    async def derive_scratch(self, id: str) -> Self:  # noqa: A002 -- the spec's name
+    @overload
+    def derive_scratch(
+        self,
+        id: str,
+        *,
+        as_: None = None,
+    ) -> Deriving[Self]: ...
+
+    @overload
+    def derive_scratch[T: Env](
+        self,
+        id: str,
+        *,
+        as_: type[T],
+    ) -> Deriving[T]: ...
+
+    def derive_scratch(
+        self,
+        id: str,  # noqa: A002 -- the spec's name
+        *,
+        as_: type[Env] | None = None,
+    ) -> Deriving[Any]:
         """An environment at a scratch directory, empty when first made.
 
-        It is removed when the flow that made it ends, unless that flow is resumable.
+        It is removed when the flow that made it ends, unless that flow is resumable. A
+        scratch directory is no git repository, so `as_` says what it is instead: an `Env`
+        type whose mixins this one was granted, git's aside.
 
         Args:
           id: Which one. The same id is the same directory.
+          as_: Its type, or None for this one's, as before.
 
         Returns:
-          The environment, granted what this one was.
+          The environment, granted what `as_` declares, or what this one was.
 
         Raises:
+          CapabilityMissing: If `as_` declares a mixin this one was not granted, or a git
+            one.
           ScratchError: If it could not be made.
         """
         ...

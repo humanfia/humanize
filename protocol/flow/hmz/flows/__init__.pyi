@@ -6,7 +6,7 @@ import pathlib
 from collections.abc import Callable, Coroutine, Generator, Iterator, Mapping, Sequence
 from enum import StrEnum
 from types import TracebackType
-from typing import Any, ClassVar, Protocol, Self, SupportsIndex, overload
+from typing import Any, ClassVar, NamedTuple, Protocol, Self, SupportsIndex, overload
 
 import pydantic
 
@@ -38,11 +38,13 @@ __all__ = [
     "CostExceeded",
     "CursorAgent",
     "DeepSeekHarnessAgent",
+    "Deriving",
     "Diff",
     "DurationExceeded",
     "Env",
     "EnvBackendKind",
     "EnvCollection",
+    "EnvCommandFailed",
     "EnvCommandTimeout",
     "EnvConnectionError",
     "EnvError",
@@ -51,6 +53,7 @@ __all__ = [
     "EnvPool",
     "EnvPoolCollection",
     "EnvUnavailable",
+    "ExecResult",
     "Face",
     "FakeCli",
     "FakeCommand",
@@ -153,6 +156,7 @@ __all__ = [
     "SubagentStopHookAgentMixin",
     "SubagentStopHookParams",
     "SubagentStopHookResult",
+    "SubdirEnvMixin",
     "Table",
     "TempCloneBusy",
     "TemporaryClonedDirEnvMixin",
@@ -740,14 +744,7 @@ class Env(Protocol):
     @property
     def available(self) -> bool: ...
     @property
-    def backend(self) -> EnvBackendKind: ...
-    @property
-    def provider(self) -> str: ...
-    @property
-    def role(self) -> str: ...
-    @property
     def workdir(self) -> pathlib.PurePosixPath: ...
-    async def derive_subdir(self, *, subdir: pathlib.PurePosixPath | str) -> Env: ...
     async def release(self) -> None: ...
     def __enter__(self) -> Self: ...
     def __exit__(self, *exc: object) -> None: ...
@@ -755,6 +752,25 @@ class Env(Protocol):
 class LocalEnv(Env, Protocol): ...
 
 class Acquiring[E: Env](Protocol):
+    def __await__(self) -> Generator[Any, Any, E]: ...
+    def send(self, value: Any, /) -> Any: ...
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any: ...
+    def close(self) -> None: ...
+    async def __aenter__(self) -> E: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+class Deriving[E](Protocol):
     def __await__(self) -> Generator[Any, Any, E]: ...
     def send(self, value: Any, /) -> Any: ...
     def throw(
@@ -815,13 +831,24 @@ class SequenceNotStr[T](Protocol):
 
 # Environment mixins
 
+class SubdirEnvMixin(Protocol):
+    def derive_subdir(
+        self, *, subdir: pathlib.PurePosixPath | str
+    ) -> Deriving[Self]: ...
+
+class ExecResult(NamedTuple):
+    returncode: int
+    stdout: str
+    stderr: str
+
 class ShellEnvMixin(Protocol):
     async def exec(
         self,
         argv: SequenceNotStr[str],
         *,
         timeout: float = 0,  # noqa: ASYNC109
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
 
 class BashEnvMixin(ShellEnvMixin, Protocol):
     @overload
@@ -830,34 +857,27 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
         argv: SequenceNotStr[str],
         *,
         timeout: float = 0,  # noqa: ASYNC109
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
     @overload
     async def exec(
         self,
         script: str,
         *,
         timeout: float = 0,  # noqa: ASYNC109
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
+    async def shell(
+        self,
+        script: str,
+        *,
+        timeout: float = 0,  # noqa: ASYNC109
+        check: bool = False,
+    ) -> ExecResult: ...
 
 class FilesEnvMixin(Protocol):
     async def read(self, path: str) -> bytes: ...
     async def write(self, path: str, data: bytes) -> None: ...
-
-class GitWorktreeEnvMixin(Protocol):
-    async def derive_worktree(
-        self,
-        *,
-        ref: str | None = None,
-        dir: pathlib.PurePosixPath | str | None = None,  # noqa: A002
-    ) -> Self: ...
-
-class TemporaryClonedDirEnvMixin(Protocol):
-    async def derive_temp_clone(self, id: str) -> Self: ...  # noqa: A002
-    async def destroy_temp_clone(self, id: str) -> None: ...  # noqa: A002
-
-class ScratchDirEnvMixin(Protocol):
-    async def derive_scratch(self, id: str) -> Self: ...  # noqa: A002
-    async def destroy_scratch(self, id: str) -> None: ...  # noqa: A002
 
 class RewindableEnvMixin(Protocol):
     async def snapshot(self, name: str | None = None) -> str: ...
@@ -865,6 +885,25 @@ class RewindableEnvMixin(Protocol):
     async def snapshots(self) -> list[str]: ...
 
 class GitEnvMixin(RewindableEnvMixin, Protocol): ...
+
+class GitWorktreeEnvMixin(GitEnvMixin, SubdirEnvMixin, Protocol):
+    def derive_worktree(
+        self,
+        *,
+        ref: str | None = None,
+        dir: pathlib.PurePosixPath | str | None = None,  # noqa: A002
+    ) -> Deriving[Self]: ...
+
+class TemporaryClonedDirEnvMixin(SubdirEnvMixin, Protocol):
+    def derive_temp_clone(self, id: str) -> Deriving[Self]: ...  # noqa: A002
+    async def destroy_temp_clone(self, id: str) -> None: ...  # noqa: A002
+
+class ScratchDirEnvMixin(SubdirEnvMixin, Protocol):
+    @overload
+    def derive_scratch(self, id: str, *, as_: None = None) -> Deriving[Self]: ...
+    @overload
+    def derive_scratch[T: Env](self, id: str, *, as_: type[T]) -> Deriving[T]: ...
+    async def destroy_scratch(self, id: str) -> None: ...  # noqa: A002
 
 class CPUEnvMixin(Protocol):
     cpu_count: ClassVar[int] = 1
@@ -968,6 +1007,12 @@ class OutputSchemaError(HarnessError, ValueError): ...
 class SessionError(HarnessError): ...
 class UnsupportedOperation(HarnessError): ...
 class EnvError(FlowException): ...
+
+class EnvCommandFailed(EnvError):
+    returncode: int
+    stdout: str
+    stderr: str
+
 class EnvUnavailable(EnvError): ...
 class EnvConnectionError(EnvError, ConnectionError): ...
 class EnvCommandTimeout(EnvError, TimeoutError): ...

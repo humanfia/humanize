@@ -181,9 +181,9 @@ document constrains the wording of such a message unless the paragraph quotes th
 | Fake tools and command lines | `FakeTool`, `FakeCli`, `FakeCommand` | Section 6.6 |
 | Permissions | `Permission`, `PRESETS`, `Access`, `Rule`, `allow`, `read_only`, `deny` | Section 7 |
 | Budgets | `Budget`, `Graceful`, `Usage` | Section 12 |
-| Environments | `EnvCollection`, `Env`, `LocalEnv`, `EnvBackendKind`, `SequenceNotStr`, `current_env` | Section 11 |
+| Environments | `EnvCollection`, `Env`, `LocalEnv`, `EnvBackendKind`, `SequenceNotStr`, `ExecResult`, `Deriving`, `current_env` | Section 11 |
 | Pools | `EnvPoolCollection`, `EnvPool`, `Acquiring`, `CPUEnvPoolMixin`, `MemoryEnvPoolMixin`, `GPUEnvPoolMixin` | Section 11.10 |
-| Environment mixins | `ShellEnvMixin`, `BashEnvMixin`, `FilesEnvMixin`, `GitWorktreeEnvMixin`, `TemporaryClonedDirEnvMixin`, `ScratchDirEnvMixin`, `RewindableEnvMixin`, `GitEnvMixin`, `CPUEnvMixin`, `MemoryEnvMixin`, `GPUEnvMixin`, `ImageEnvMixin` | Section 11.5 to Section 11.8 |
+| Environment mixins | `ShellEnvMixin`, `BashEnvMixin`, `FilesEnvMixin`, `SubdirEnvMixin`, `GitWorktreeEnvMixin`, `TemporaryClonedDirEnvMixin`, `ScratchDirEnvMixin`, `RewindableEnvMixin`, `GitEnvMixin`, `CPUEnvMixin`, `MemoryEnvMixin`, `GPUEnvMixin`, `ImageEnvMixin` | Section 11.5 to Section 11.8 |
 | Hooks | `HookKind`, `HookFn`, `HookParams`, `HookResult`, `HOOK_TYPES`, and `<Moment>HookParams`, `<Moment>HookResult` for each of the eleven moments | Section 9 |
 | Exceptions | `FlowException` and every class under it | Section 15 |
 
@@ -1152,29 +1152,18 @@ runtime-filled MUST be given.
 paths resolve. It MUST be absolute, or start with `~/` for a directory under the home of the user an
 `ssh` login lands as.
 
-**11.2.2** `backend` MUST be the environment's `EnvBackendKind`.
-
-**11.2.3** `provider` MUST be `""` for `local`, and otherwise the name of the runtime, or for
-`ssh` the destination, the environment is on, as specified in Section 7 of [DAEMON].
-
-**11.2.4** `available` MUST be whether the env machine was reachable and the workdir existed when
+**11.2.2** `available` MUST be whether the env machine was reachable and the workdir existed when
 hmz last checked.
 
-**11.2.5** `role` MUST be the key of the `EnvCollection` the environment fills, or of the
-`EnvPoolCollection` it was acquired from.
+**11.2.3** An environment the flow made is one it acquired (Section 11.10) or derived (Section
+11.6); every other environment a flow holds was handed to it. `release()` on an environment the
+flow made MUST let go of it: an acquired one as Section 11.10.9 specifies, a temporary copy or a
+scratch directory as `destroy_temp_clone` or `destroy_scratch` of the environment it was derived
+from would, and a subdirectory or a worktree by removing nothing. Releasing an environment already
+released MUST do nothing. `release()` on a handed environment MUST raise `CapabilityNotGranted`.
 
-**11.2.6** `derive_subdir(subdir=...)` MUST return an environment on the same machine, filling the
-same role with the same grant, whose workdir is `subdir` under this workdir, creating the directory
-where missing. It MUST raise `ValueError` where `subdir` is absolute or climbs out of this workdir,
-and `EnvError` where the directory cannot be made.
-
-**11.2.7** An environment the flow made is one it acquired (Section 11.10) or derived (Section
-11.2.6, Section 11.6); every other environment a flow holds was handed to it. `release()` on an
-environment the flow made MUST let go of it: an acquired one as Section 11.10.7 specifies, a
-temporary copy or a scratch directory as `destroy_temp_clone` or `destroy_scratch` of the
-environment it was derived from would, and a subdirectory or a worktree by removing nothing.
-Releasing an environment already released MUST do nothing. `release()` on a handed environment
-MUST raise `CapabilityNotGranted`.
+**11.2.4** Where an environment is on, and which role it fills, are not part of the flow API: a
+flow reads neither off an environment.
 
 ### 11.3. `LocalEnv`
 
@@ -1197,7 +1186,9 @@ satisfied by `str`.
 ### 11.5. Running commands and files
 
 **11.5.1** `exec(argv)` MUST run one program, with its arguments as given and no shell between, in
-the workdir, and MUST return its exit status, its stdout and its stderr, decoded as UTF-8.
+the workdir, and MUST return an `ExecResult` of its exit status (`returncode`), its stdout
+(`stdout`) and its stderr (`stderr`), decoded as UTF-8. With `check=True`, an exit status other than
+`0` MUST raise `EnvCommandFailed`, carrying the three.
 
 **11.5.2** `timeout` MUST be in seconds, `0` meaning no limit. A program that runs past its
 timeout MUST be killed and `exec` MUST raise `EnvCommandTimeout`. A program that cannot be started
@@ -1206,6 +1197,7 @@ MUST make `exec` raise `EnvError`.
 **11.5.3** `exec(script)` with a `str` MUST run the script as `bash -c` would, in the workdir,
 with the same timeout, return value and exceptions as Section 11.5.1 and Section 11.5.2. A
 string `exec` on an environment whose grant lacks `BashEnvMixin` MUST raise `CapabilityNotGranted`.
+`shell(script)` MUST be the same as `exec(script)`.
 
 **11.5.4** `exec` MUST raise `TypeError` unless given exactly one command, positionally or as
 `argv=` or `script=`.
@@ -1223,37 +1215,55 @@ directories above it. It MUST raise `EnvPermissionDenied` for a file that cannot
 **11.5.8** `read` or `write` on an environment whose grant lacks `FilesEnvMixin` MUST raise
 `CapabilityNotGranted`.
 
-### 11.6. Worktrees, temporary copies and scratch directories
+### 11.6. Subdirectories, worktrees, temporary copies and scratch directories
 
 **11.6.1** Each environment derived by a method of this section MUST be on the same machine, fill
-the same role and carry the same grant as the environment it was derived from.
+the same role and carry the same grant as the environment it was derived from, but for a scratch
+directory derived with `as_` (Section 11.6.7).
 
-**11.6.2** `derive_worktree` MUST add a git worktree of the repository the workdir is in, with
+**11.6.2** Each `derive_*` method MUST return a `Deriving`: a coroutine with every method of
+`collections.abc.Coroutine`, and an asynchronous context manager. Nothing MUST be derived until it
+is first awaited, sent to, thrown into, or entered, and every exception of the method MUST be
+raised then. Awaiting it or driving it to its end MUST yield the environment derived. Entering it
+MUST yield the same, and leaving the block MUST release it (Section 11.2.3), however the block is
+left.
+
+**11.6.3** `derive_subdir(subdir=...)` MUST derive an environment whose workdir is `subdir` under
+this workdir, creating the directory where missing. It MUST raise `ValueError` where `subdir` is
+absolute or climbs out of this workdir, and `EnvError` where the directory cannot be made.
+`SubdirEnvMixin` grants it. `ScratchDirEnvMixin`, `TemporaryClonedDirEnvMixin` and
+`GitWorktreeEnvMixin` MUST each derive from `SubdirEnvMixin`, and `GitWorktreeEnvMixin` from
+`GitEnvMixin`.
+
+**11.6.4** `derive_worktree` MUST add a git worktree of the repository the workdir is in, with
 `ref` checked out detached, or what the workdir has checked out where `ref` is `None`, at `dir`,
 relative to the workdir or absolute, or at a fresh directory hmz picks where `dir` is `None`. hmz
 MUST NOT remove a worktree it added. `derive_worktree` MUST raise `WorktreeError` where the workdir
 is not in a git repository, `ref` is unknown, or `dir` is taken.
 
-**11.6.3** `derive_temp_clone(id)` MUST return an environment at a copy of the workdir. The same
+**11.6.5** `derive_temp_clone(id)` MUST derive an environment at a copy of the workdir. The same
 `id` from the same environment MUST be the same copy, made once. It MUST raise `TempCloneBusy` where
 another environment holds the copy under `id`, and `EnvError` where the copy fails.
 
-**11.6.4** `derive_temp_clone` MUST need nothing on the env machine but `sh` and `cp`, except that
+**11.6.6** `derive_temp_clone` MUST need nothing on the env machine but `sh` and `cp`, except that
 copying a workdir that is a linked git worktree MUST also need `git`; on a machine without `git`,
 that copy MUST raise `EnvError`.
 
-**11.6.5** `derive_scratch(id)` MUST return an environment at a directory beside the workdir on
+**11.6.7** `derive_scratch(id)` MUST derive an environment at a directory beside the workdir on
 the same machine, empty when first made. The same `id` MUST be the same directory. It MUST raise
-`ScratchError` where the directory cannot be made.
+`ScratchError` where the directory cannot be made. With `as_`, an `Env` subclass, the environment
+MUST be granted exactly the mixins `as_` declares, and `derive_scratch` MUST raise
+`CapabilityMissing` where `as_` declares a mixin this environment was not granted, or
+`GitEnvMixin`, `GitWorktreeEnvMixin` or `RewindableEnvMixin`.
 
-**11.6.6** `destroy_temp_clone(id)` and `destroy_scratch(id)` MUST remove the directory before they
+**11.6.8** `destroy_temp_clone(id)` and `destroy_scratch(id)` MUST remove the directory before they
 return and free `id`. Removing a directory that does not exist MUST do nothing. `destroy_scratch`
 MUST raise `ScratchError` where the directory cannot be removed.
 
-**11.6.7** Temporary copies and scratch directories MUST be removed when the flow call that made
+**11.6.9** Temporary copies and scratch directories MUST be removed when the flow call that made
 them and every flow call it started have ended, except as Section 5.4.6 specifies.
 
-**11.6.8** A method of this section on an environment whose grant lacks its mixin MUST raise
+**11.6.10** A method of this section on an environment whose grant lacks its mixin MUST raise
 `CapabilityNotGranted`.
 
 ### 11.7. Snapshots and rewinding
@@ -1336,9 +1346,8 @@ default environment of another task.
 inherited environment of a callee MUST be its caller's default environment at the moment the callee
 is called. A `with` block of a caller MUST NOT otherwise reach the callee.
 
-**11.9.5** An inherited environment MUST be granted no environment mixin and MUST have `role` `""`,
-whatever the caller was granted on it. An environment entered with
-`with` MUST keep its own grant and role.
+**11.9.5** An inherited environment MUST be granted no environment mixin, whatever the caller was
+granted on it. An environment entered with `with` MUST keep its own grant.
 
 **11.9.6** `current_env()` MUST return the default environment. It MUST raise `FlowRuntimeError`
 outside every flow call.
@@ -1388,8 +1397,7 @@ least the request's amounts and from `E`'s image, falling back as an environment
 7.12 of [DAEMON]); MUST have every mixin `E` declares served, raising `CapabilityMissing`
 otherwise; and MUST have a workdir of its own that is empty when it is acquired. `acquire` MUST
 raise `ResourceUnmet` where no runtime tried has the request's amounts, and `EnvError` where every
-runtime tried failed to bring one up. The environment MUST be granted exactly the mixins `E` declares, and MUST have
-`role` the pool role's name.
+runtime tried failed to bring one up. The environment MUST be granted exactly the mixins `E` declares.
 
 **11.10.9** Releasing an acquired environment MUST remove its workdir, stop what was brought up
 for it, and stop holding its request. An acquired environment not yet released MUST be released
@@ -1903,6 +1911,10 @@ removed.
 
 **15.4.12** The message of an `EnvError` about an environment on a saved runtime MUST name it
 `<backend>@<runtime>`, and one about an environment on a default provider `<backend>` alone.
+
+**15.4.13** `EnvCommandFailed(EnvError)` MUST be raised where a command run with
+`check=True` exited with a status other than `0` (Section 11.5.1); its `returncode`, `stdout` and
+`stderr` MUST be the command's.
 
 ## 16. Security Considerations
 

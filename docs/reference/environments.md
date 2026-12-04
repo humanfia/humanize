@@ -231,24 +231,24 @@ Base `Env` members:
 | Member | Meaning |
 | --- | --- |
 | `available` | Whether the machine was reached and the workdir existed on last check. |
-| `backend` | The backend (`EnvBackendKind`). |
-| `provider` | Provider name, or `""` for this machine. |
-| `role` | Role name. |
 | `workdir` | Working directory for commands. |
-| `await env.derive_subdir(subdir=...)` | Returns an environment in a subdirectory on the same machine, creating it if needed. |
+| `await env.release()` | Lets go of an environment the flow derived or acquired. |
 
 ### Capability mixins
 
 | Mixin | Adds | The machine needs |
 | --- | --- | --- |
-| `ShellEnvMixin` | `await env.exec(argv, timeout=0)` returns `(status, stdout, stderr)`. Runs directly without a shell. `timeout=0` disables the timeout. | — |
-| `BashEnvMixin` | `exec` also accepts a string to run via `bash -c`. | `bash` |
+| `ShellEnvMixin` | `await env.exec(argv, timeout=0, check=False)` returns an `ExecResult` (`returncode`, `stdout`, `stderr`; it unpacks as a tuple). Runs directly without a shell. `timeout=0` disables the timeout; `check=True` raises `EnvCommandFailed` on a non-zero status. | — |
+| `BashEnvMixin` | `await env.shell(script)`, and `exec` also accepts a string, to run via `bash -c`. | `bash` |
+| `SubdirEnvMixin` | `env.derive_subdir(subdir=...)`: an environment in a subdirectory, created if needed. | — |
 | `FilesEnvMixin` | `await env.read(path)` returns bytes. `await env.write(path, data)` writes a full file. | — |
-| `GitWorktreeEnvMixin` | `await env.derive_worktree(ref=None, dir=None)` returns an environment in a new detached worktree. | `git` |
+| `GitWorktreeEnvMixin` | `env.derive_worktree(ref=None, dir=None)`: an environment in a new detached worktree. Includes `GitEnvMixin` and `SubdirEnvMixin`. | `git` |
 | `GitEnvMixin` | `await env.snapshot(name=None)`, `await env.rewind(ref)`, `await env.snapshots()`. | `git` |
 | `RewindableEnvMixin` | Interface implemented by `GitEnvMixin`. Declare `GitEnvMixin` instead. | — |
-| `TemporaryClonedDirEnvMixin` | `await env.derive_temp_clone(id)`, `await env.destroy_temp_clone(id)`: creates and removes a throwaway copy of the workdir. | — |
-| `ScratchDirEnvMixin` | `await env.derive_scratch(id)`, `await env.destroy_scratch(id)`: creates and removes an empty directory on the same machine. | — |
+| `TemporaryClonedDirEnvMixin` | `env.derive_temp_clone(id)`, `await env.destroy_temp_clone(id)`: creates and removes a throwaway copy of the workdir. Includes `SubdirEnvMixin`. | — |
+| `ScratchDirEnvMixin` | `env.derive_scratch(id, as_=None)`, `await env.destroy_scratch(id)`: creates and removes an empty directory on the same machine; `as_` types it as an `Env` subclass without git. Includes `SubdirEnvMixin`. | — |
+
+Each `derive_*` returns a `Deriving`: `await` it for the environment, or use `async with env.derive_scratch("s") as scratch:` to release it when the block ends.
 
 If a machine lacks a required tool for a mixin, the run fails before starting with `CapabilityMissing`.
 

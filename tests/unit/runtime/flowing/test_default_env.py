@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import PurePosixPath
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -24,6 +24,9 @@ from hmz.flows import (
     flow,
 )
 from hmz.runtime.flowing.fakes import FakeAgentDriver, run_fake
+
+if TYPE_CHECKING:
+    from hmz.runtime.flowing.viewing import EnvView
 
 
 class Coder(AgentCollection):
@@ -120,7 +123,7 @@ async def callee(
     env = current_env()
     with pytest.raises(CapabilityNotGranted):
         await cast("Shell", env).exec(["true"])
-    return str(env.workdir), env.role
+    return str(env.workdir), cast("EnvView", env).role
 
 
 @flow(agents=Coder, envs=Two, params=Nothing)
