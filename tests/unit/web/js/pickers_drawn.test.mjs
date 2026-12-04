@@ -21,7 +21,7 @@ const served = daemon({
 })
 const api = await import('../../../../src/hmz/web/static/api.js')
 api.providers.splice(0, api.providers.length, provider(served))
-const { agentChoice, agentPicker, anyCli, harnessed, readBackends, virtualNous } = await import('../../../../src/hmz/web/static/pickers.js')
+const { agentChoice, agentPicker, anyCli, envPicker, harnessed, readBackends, virtualNous } = await import('../../../../src/hmz/web/static/pickers.js')
 
 after(async () => (await api.client('local')).close())
 
@@ -59,4 +59,15 @@ test('the virtual nous of the daemon are read beside its harnesses, and a harnes
   // A harness nobody installed has nothing to start from.
   assert.deepEqual(harnessed('codex'), { cli: 'codex', account: '', model: '', effort: '' })
   picked.leave()
+})
+
+test('an environment role typed as one backend is offered that backend alone', () => {
+  const offered = { envs: ['local', 'ssh', 'docker'] }
+  const bound = envPicker({ name: 'box', backend: 'docker' }, 'local/x', offered, [])
+  const free = envPicker({ name: 'any' }, '', offered, [])
+  body.append(bound.node, free.node)
+  const kinds = (made) => made.node.querySelector('select').kids.map((one) => one.value)
+  assert.deepEqual(kinds(bound), ['docker'])
+  assert.deepEqual(kinds(free), ['local', 'ssh', 'docker'])
+  assert.equal(bound.value(), 'docker/x')
 })

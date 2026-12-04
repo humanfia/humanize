@@ -3253,6 +3253,7 @@ The flow's name and description, its ref, whether it is resumable, each agent ro
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |
 | `envs[].image` | `string\|null` | The image the role asks for, or null. |
+| `envs[].backend` | `string` | The only backend that can fill the role, or empty for any. |
 | `envs[].pool` | `boolean` | Whether the role is a pool the flow acquires environments from as it goes. |
 | `envs[].max_cpu` | `number\|null` | For a pool, the most CPUs one acquire may ask for, or null. |
 | `envs[].total_cpu` | `number\|null` | For a pool, the most CPUs its environments may ask for together, or null. |
@@ -3375,6 +3376,7 @@ One line saying the set-up was saved.
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |
 | `envs[].image` | `string\|null` | The image the role asks for, or null. |
+| `envs[].backend` | `string` | The only backend that can fill the role, or empty for any. |
 | `envs[].pool` | `boolean` | Whether the role is a pool the flow acquires environments from as it goes. |
 | `envs[].max_cpu` | `number\|null` | For a pool, the most CPUs one acquire may ask for, or null. |
 | `envs[].total_cpu` | `number\|null` | For a pool, the most CPUs its environments may ask for together, or null. |

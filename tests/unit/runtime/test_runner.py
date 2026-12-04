@@ -19,6 +19,7 @@ from hmz.coganchor import prices, providers
 from hmz.flows import (
     Budget,
     BudgetExceeded,
+    EnvBackendKind,
     EnvError,
     FlowCancelled,
     FlowNotFound,
@@ -177,6 +178,7 @@ class EnvRole:
     required: bool = True
     auto: bool = False
     resources: bool = False
+    backend: EnvBackendKind | None = None
 
 
 @dataclass(frozen=True)
@@ -549,6 +551,20 @@ def test_environments_the_flow_cannot_take_are_refused(
 ) -> None:
     with pytest.raises(Refused, match=__import__("re").escape(says)):
         _runner(envs=envs)
+
+
+def test_a_role_typed_as_a_backends_own_takes_no_other_backend(
+    engine_: Flowing,
+) -> None:
+    engine_.impl.declared = Declaration(
+        agents=engine_.impl.declared.agents,
+        envs=(EnvRole("box", backend=EnvBackendKind.DOCKER),),
+    )
+
+    with pytest.raises(
+        Refused, match="typed as docker's own, and cannot be given a local"
+    ):
+        _runner(envs={"box": "local/x"})
 
 
 def test_an_environment_role_given_twice_is_refused(engine_: Flowing) -> None:

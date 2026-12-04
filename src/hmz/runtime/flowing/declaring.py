@@ -26,12 +26,15 @@ from typing import TYPE_CHECKING, Any, ForwardRef, cast
 import typing_extensions
 
 from hmz.flows import (
+    ENV_BACKENDS,
+    ENV_POOL_BACKENDS,
     HARNESS_AGENTS,
     Agent,
     AgentCollection,
     CPUEnvMixin,
     CPUEnvPoolMixin,
     Env,
+    EnvBackendKind,
     EnvCollection,
     EnvPool,
     EnvPoolCollection,
@@ -204,6 +207,8 @@ class EnvRole:
       image: What a container for it is started from; "" for the provider's.
       grant: What a view of an environment filling it is granted.
       resources: Whether it asks anything of the machine beyond one CPU.
+      backend: The only backend that may fill it, typed as that backend's own environment
+        type or pool type; None for any.
     """
 
     name: str
@@ -218,6 +223,7 @@ class EnvRole:
     image: str
     grant: Grant
     resources: bool
+    backend: EnvBackendKind | None = None
     _seen: dict[Grant, Refusal] = field(
         default_factory=dict[Grant, "Refusal"], repr=False
     )
@@ -779,8 +785,8 @@ def env_roles(
             raise FlowDefinitionError(
                 f"{collection.__qualname__}.{name}: {declared!r} is not an Env"
             )
-        auto, capabilities, cpus, memory, gpus, gpu_memory, image, grant = _env_type(
-            declared
+        auto, capabilities, cpus, memory, gpus, gpu_memory, image, grant, backend = (
+            _env_type(declared)
         )
         roles.append(
             EnvRole(
@@ -796,6 +802,7 @@ def env_roles(
                 image=image,
                 grant=grant,
                 resources=cpus > 1 or memory > 0 or gpus > 0 or gpu_memory > 0,
+                backend=backend,
             )
         )
     return tuple(roles)
@@ -821,14 +828,20 @@ def pool_roles(
             )
         if Env not in held.__mro__:
             raise FlowDefinitionError(f"{where}: {held!r} is not an Env")
-        auto, capabilities, cpus, memory, gpus, gpu_memory, image, grant = _env_type(
-            held
+        auto, capabilities, cpus, memory, gpus, gpu_memory, image, grant, backend = (
+            _env_type(held)
         )
         if auto:
             raise FlowDefinitionError(
                 f"{where}: a pool's environments are each brought up for it, and a "
                 "LocalEnv is the workspace the run started in"
             )
+        pooling = _pool_backend(declared, where)
+        if backend is not None and pooling is not None and backend != pooling:
+            raise FlowDefinitionError(
+                f"{where}: a pool for {pooling} cannot hand out environments for {backend}"
+            )
+        backend = backend or pooling
         env = EnvRole(
             name=name,
             declared=held,
@@ -842,6 +855,7 @@ def pool_roles(
             image=image,
             grant=grant,
             resources=cpus > 1 or memory > 0 or gpus > 0 or gpu_memory > 0,
+            backend=backend,
         )
         caps = _pool_caps(declared, where)
         for floor, cap, attribute in (
@@ -862,19 +876,46 @@ def pool_roles(
     return tuple(roles)
 
 
+def _pool_of(alias: object) -> bool:
+    """Whether a subscripted type is `EnvPool[...]` or one of a class deriving from it."""
+    origin = typing.get_origin(alias)
+    return isinstance(origin, type) and EnvPool in origin.__mro__
+
+
 def _pooled(declared: object) -> type | None:
-    """The environment type an `EnvPool[E]`, or a class deriving from one, is a pool of."""
-    if typing.get_origin(declared) is EnvPool:
+    """The environment type an `EnvPool[E]`, or a class deriving from one, is a pool of.
+
+    The first `E` given as a type, reading the pool's bases from the class a flow wrote down
+    to `EnvPool` itself: `SlurmEnvPool[Bench]` is a pool of `Bench`, not of its bound.
+    """
+    if _pool_of(declared):
         (held,) = typing.get_args(declared)
         return held if isinstance(held, type) else None
     if not isinstance(declared, type) or EnvPool not in declared.__mro__:
         return None
     for one in declared.__mro__:
         for base in getattr(one, "__orig_bases__", ()):
-            if typing.get_origin(base) is EnvPool:
+            if _pool_of(base):
                 (held,) = typing.get_args(base)
-                return held if isinstance(held, type) else None
+                if isinstance(held, type):
+                    return held
     return None
+
+
+def _pool_backend(declared: object, where: str) -> EnvBackendKind | None:
+    """The backend a pool type is bound to by the backend pool type among its bases, or None.
+
+    Raises:
+      FlowDefinitionError: Where it derives from two backends' pool types.
+    """
+    origin = typing.get_origin(declared) or declared
+    mro = origin.__mro__ if isinstance(origin, type) else ()
+    bound = [kind for kind, pool in ENV_POOL_BACKENDS.items() if pool in mro]
+    if len(bound) > 1:
+        raise FlowDefinitionError(
+            f"{where}: no pool is both {bound[0]}'s and {bound[1]}'s"
+        )
+    return bound[0] if bound else None
 
 
 def _pool_caps(declared: object, where: str) -> tuple[int | None, ...]:
@@ -1037,14 +1078,12 @@ _AGENT_TYPES: dict[
 
 #: The same for environment types.
 _ENV_TYPES: dict[
-    type, tuple[bool, frozenset[type], int, int, int, int, str, Grant]
+    type,
+    tuple[bool, frozenset[type], int, int, int, int, str, Grant, EnvBackendKind | None],
 ] = {}
 
-#: Each harness's own protocol, which a role typed as it asks for. `Agent` itself is the
-#: protocol of a CLI added by hand, and asks for nothing.
-_HARNESSES = {
-    protocol: kind for kind, protocol in HARNESS_AGENTS.items() if protocol is not Agent
-}
+#: Each harness's own protocol, which a role typed as it asks for.
+_HARNESSES = {protocol: kind for kind, protocol in HARNESS_AGENTS.items()}
 
 
 def _agent_type(
@@ -1129,7 +1168,9 @@ def _agent_type(
 
 def _env_type(
     declared: type,
-) -> tuple[bool, frozenset[type], int, int, int, int, str, Grant]:
+) -> tuple[
+    bool, frozenset[type], int, int, int, int, str, Grant, EnvBackendKind | None
+]:
     """What one environment type asks for, read off its bases and class attributes."""
     known = _ENV_TYPES.get(declared)
     if known is not None:
@@ -1165,6 +1206,16 @@ def _env_type(
     )
     if not isinstance(image, str) or not re.fullmatch(r"\S*", image):
         raise FlowDefinitionError(f"{where}.{said} is not an image: {image!r}")
+    bound = [kind for kind, env in ENV_BACKENDS.items() if env in mro]
+    if len(bound) > 1:
+        raise FlowDefinitionError(
+            f"{where}: no environment is both {bound[0]}'s and {bound[1]}'s"
+        )
+    backend = bound[0] if bound else None
+    if backend is EnvBackendKind.APPLE_CONTAINER and GPUEnvMixin in mro:
+        raise FlowDefinitionError(
+            f"{where}: an apple-container environment has no GPU to declare"
+        )
     known = (
         LocalEnv in mro,
         capabilities,
@@ -1174,6 +1225,7 @@ def _env_type(
         gpu_memory,
         image,
         Grant.of(capabilities),
+        backend,
     )
     _ENV_TYPES[declared] = known
     return known

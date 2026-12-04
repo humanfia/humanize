@@ -522,6 +522,11 @@ class Runner:
                 )
             except SpecError as why:
                 raise Refused(str(why)) from why
+            if role.backend is not None and said.backend != role.backend:
+                raise Refused(
+                    f"{named}: {name!r} is typed as {role.backend}'s own, and cannot be "
+                    f"given a {said.backend} environment"
+                )
             drivers[name] = said
             if isinstance(said, EnvSpec):
                 specs[name] = str(said).partition("=")[2]

@@ -278,6 +278,7 @@ def _shown(flow: Declared) -> list[str]:
             envs.append([role.name + t(" (the folder the epic runs in)")])
             continue
         asks = {
+            "backend": role.backend,
             "cpu": role.cpu,
             "memory": role.memory,
             "gpu": role.gpu,
@@ -540,6 +541,11 @@ _DECLARED = (
     Field("envs[].memory", "string|null", "how much memory the role asks for, or null"),
     Field("envs[].gpu", "number|null", "how many GPUs the role asks for, or null"),
     Field("envs[].image", "string|null", "the image the role asks for, or null"),
+    Field(
+        "envs[].backend",
+        "string",
+        "the only backend that can fill the role, or empty for any",
+    ),
     Field(
         "envs[].pool",
         "boolean",

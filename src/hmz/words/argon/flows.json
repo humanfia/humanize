@@ -246,6 +246,11 @@
    "text": "the image the role asks for, or null"
   },
   {
+   "wants": "JSON field envs[].backend: the only backend that can fill the role, or empty for any",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the only backend that can fill the role, or empty for any"
+  },
+  {
    "wants": "JSON field envs[].pool: whether the role is a pool the flow acquires environments from as it goes",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "whether the role is a pool the flow acquires environments from as it goes"

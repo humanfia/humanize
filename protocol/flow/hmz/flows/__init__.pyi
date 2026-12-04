@@ -11,16 +11,22 @@ from typing import Any, ClassVar, NamedTuple, Protocol, Self, SupportsIndex, ove
 import pydantic
 
 __all__ = [
+    "ENV_BACKENDS",
+    "ENV_POOL_BACKENDS",
     "FACE_GUIDE",
     "HARNESS_AGENTS",
     "HOOK_TYPES",
     "PRESETS",
+    "AcceleratedEnvMixin",
+    "AcceleratedEnvPoolMixin",
     "Access",
     "AcpAgent",
     "Acquiring",
     "Agent",
     "AgentCollection",
     "AntigravityAgent",
+    "AppleContainerEnv",
+    "AppleContainerEnvPool",
     "AskUserHookAgentMixin",
     "AskUserHookParams",
     "AskUserHookResult",
@@ -37,11 +43,15 @@ __all__ = [
     "ClaudeCodeAgent",
     "Code",
     "CodexAgent",
+    "ComputeEnvMixin",
+    "ComputeEnvPoolMixin",
     "CostExceeded",
     "CursorAgent",
     "DeepSeekHarnessAgent",
     "Deriving",
     "Diff",
+    "DockerEnv",
+    "DockerEnvPool",
     "DurationExceeded",
     "Env",
     "EnvBackendKind",
@@ -136,6 +146,7 @@ __all__ = [
     "PreToolUseHookParams",
     "PreToolUseHookResult",
     "QwenCodeAgent",
+    "RepoEnvMixin",
     "RequirementError",
     "ResourceUnmet",
     "RewindError",
@@ -151,6 +162,10 @@ __all__ = [
     "SessionStartHookParams",
     "SessionStartHookResult",
     "ShellEnvMixin",
+    "SlurmEnv",
+    "SlurmEnvPool",
+    "SshEnv",
+    "SshEnvPool",
     "StateNotSerializable",
     "SteeringAgentMixin",
     "StopHookParams",
@@ -164,6 +179,8 @@ __all__ = [
     "SubagentStopHookResult",
     "SubdirEnvMixin",
     "SupervisedAgentMixin",
+    "SwarmEnv",
+    "SwarmEnvPool",
     "Table",
     "TempCloneBusy",
     "TemporaryClonedDirEnvMixin",
@@ -171,6 +188,7 @@ __all__ = [
     "Usage",
     "UserPromptSubmitHookParams",
     "UserPromptSubmitHookResult",
+    "WorkspaceEnvMixin",
     "WorktreeError",
     "allow",
     "current_env",
@@ -794,8 +812,6 @@ class Env(Protocol):
     def __enter__(self) -> Self: ...
     def __exit__(self, *exc: object) -> None: ...
 
-class LocalEnv(Env, Protocol): ...
-
 class Acquiring[E: Env](Protocol):
     def __await__(self) -> Generator[Any, Any, E]: ...
     def send(self, value: Any, /) -> Any: ...
@@ -982,6 +998,79 @@ class GPUEnvPoolMixin(Protocol):
     max_gpu_count: ClassVar[int | None] = None
     total_gpu_count: ClassVar[int | None] = None
     max_gpu_memory: ClassVar[int | None] = None
+
+# Common sets of environment and pool mixins
+
+class WorkspaceEnvMixin(ShellEnvMixin, FilesEnvMixin, Protocol): ...
+class RepoEnvMixin(WorkspaceEnvMixin, GitEnvMixin, Protocol): ...
+class ComputeEnvMixin(CPUEnvMixin, MemoryEnvMixin, Protocol): ...
+class AcceleratedEnvMixin(ComputeEnvMixin, GPUEnvMixin, Protocol): ...
+class ComputeEnvPoolMixin(CPUEnvPoolMixin, MemoryEnvPoolMixin, Protocol): ...
+class AcceleratedEnvPoolMixin(ComputeEnvPoolMixin, GPUEnvPoolMixin, Protocol): ...
+
+# Backend environment and pool types
+
+class LocalEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+): ...
+class SshEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+): ...
+class DockerEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+): ...
+class SwarmEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+): ...
+class AppleContainerEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+): ...
+class SlurmEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+): ...
+class SshEnvPool[E: SshEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+class DockerEnvPool[E: DockerEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+class SwarmEnvPool[E: SwarmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+class AppleContainerEnvPool[E: AppleContainerEnv](
+    EnvPool[E], ComputeEnvPoolMixin, Protocol
+): ...
+class SlurmEnvPool[E: SlurmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+
+ENV_BACKENDS: Mapping[EnvBackendKind, type]
+ENV_POOL_BACKENDS: Mapping[EnvBackendKind, type]
 
 # Budgets and usage
 

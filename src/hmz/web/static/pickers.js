@@ -302,7 +302,7 @@ export function where({ backend, provider, workdir }) {
 /**
  * Where one environment works.
  *
- * @param {{name: string}} role The role.
+ * @param {{name: string, backend?: string}} role The role, and the only backend that may fill it, if any.
  * @param {string} kept Where it works now, as `-e` spells it.
  * @param {{envs: string[]}} offered The backends there are.
  * @param {{backend: string, name: string, workdir?: string}[]} runtimes The runtimes saved.
@@ -311,6 +311,9 @@ export function where({ backend, provider, workdir }) {
  */
 export function envPicker(role, kept, offered, runtimes, { folder = '' } = {}) {
   const chosen = placed(kept)
+  // A role typed as one backend's own is offered that backend alone.
+  const kinds = role.backend ? [role.backend] : offered.envs
+  if (role.backend && chosen.backend !== role.backend) Object.assign(chosen, { backend: role.backend, provider: '' })
   const backend = h('select', { 'aria-label': t('Backend for {role}', { role: role.name }), 'data-hmz': 'pick-backend' })
   const machine = h('select', { 'aria-label': t('Runtime for {role}', { role: role.name }), 'data-hmz': 'pick-runtime' })
   const host = h('input', { type: 'text', placeholder: 'user@host', 'aria-label': t('Host for {role}', { role: role.name }), hidden: true })
@@ -323,7 +326,7 @@ export function envPicker(role, kept, offered, runtimes, { folder = '' } = {}) {
   const node = h('div', { class: 'picker', 'data-hmz': 'env-picker' }, field(t('Backend'), backend), field(t('Runtime'), machine, host), h('div', { class: 'field' }, h('span', { class: 'label' }, t('Directory')), dir))
 
   function draw() {
-    fill(backend, offered.envs.map((one) => h('option', { value: one, selected: one === chosen.backend }, kindSaid(one)[0])))
+    fill(backend, kinds.map((one) => h('option', { value: one, selected: one === chosen.backend }, kindSaid(one)[0])))
     const mine = runtimes.filter((one) => one.backend === chosen.backend)
     const local = chosen.backend === 'local'
     machine.closest('.field').hidden = local

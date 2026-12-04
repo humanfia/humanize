@@ -393,6 +393,9 @@ async def settle(
     from .specs import fallbacks
 
     onward = fallbacks(spec)
+    if role is not None and role.backend is not None:
+        # A role typed as one backend's own is never moved onto another.
+        onward = [one for one in onward if one.backend == role.backend]
     refused: list[str] = []
     last: EnvError | ResourceUnmet | None = None
     for at, said in enumerate((spec, *onward)):

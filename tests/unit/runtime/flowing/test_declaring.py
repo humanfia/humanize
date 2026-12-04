@@ -11,12 +11,17 @@ from hmz.flows import (
     Agent,
     AgentCollection,
     AntigravityAgent,
+    AppleContainerEnv,
     ClaudeCodeAgent,
     CodexAgent,
     CPUEnvMixin,
     DeepSeekHarnessAgent,
+    DockerEnv,
     Env,
+    EnvBackendKind,
     EnvCollection,
+    EnvPool,
+    EnvPoolCollection,
     FakeCli,
     FakeCommand,
     FakeTool,
@@ -24,6 +29,7 @@ from hmz.flows import (
     FilesEnvMixin,
     FlowDefinitionError,
     FlowParams,
+    GitEnvMixin,
     GoalCommandAgentMixin,
     GPUEnvMixin,
     GrokBuildAgent,
@@ -39,7 +45,12 @@ from hmz.flows import (
     Permission,
     PiAgent,
     QwenCodeAgent,
+    RepoEnvMixin,
+    ScratchDirEnvMixin,
     ShellEnvMixin,
+    SlurmEnv,
+    SlurmEnvPool,
+    SshEnv,
 )
 from hmz.runtime.flowing.declaring import (
     AgentRole,
@@ -49,6 +60,7 @@ from hmz.runtime.flowing.declaring import (
     agent_roles,
     checked_definition,
     env_roles,
+    pool_roles,
     serves,
 )
 
@@ -452,6 +464,60 @@ def test_env_roles_refuse(collection: type, says: str) -> None:
         envs_of(collection)
 
 
+# ------------------------------------------------------------------- backend-typed roles
+
+
+class Box(DockerEnv, GPUEnvMixin):
+    image = "python:3.13"
+
+
+class Mac(AppleContainerEnv, GPUEnvMixin): ...
+
+
+class SshAndSlurm(SshEnv, SlurmEnv): ...
+
+
+class Repoed(Env, RepoEnvMixin): ...
+
+
+class Machines(EnvCollection):
+    box: Box
+    host: SshEnv
+    here: LocalEnv
+    common: Repoed
+
+
+def test_a_role_typed_as_a_backends_own_is_bound_to_it() -> None:
+    box, host, here, common = envs_of(Machines)
+    assert (box.backend, box.image, box.gpu_count) == (
+        EnvBackendKind.DOCKER,
+        "python:3.13",
+        1,
+    )
+    assert host.backend is EnvBackendKind.SSH
+    assert {ShellEnvMixin, FilesEnvMixin, ScratchDirEnvMixin} <= host.capabilities
+    assert (here.backend, here.auto) == (EnvBackendKind.LOCAL, True)
+    assert common.backend is None
+    assert common.capabilities == {ShellEnvMixin, FilesEnvMixin, GitEnvMixin}
+
+
+class OnMac(EnvCollection):
+    one: Mac
+
+
+class OnBoth(EnvCollection):
+    one: SshAndSlurm
+
+
+@pytest.mark.parametrize(
+    ("collection", "says"),
+    [(OnMac, "apple-container environment has no GPU"), (OnBoth, "both ssh's and")],
+)
+def test_a_backend_typed_role_is_checked(collection: type, says: str) -> None:
+    with pytest.raises(FlowDefinitionError, match=says):
+        envs_of(collection)
+
+
 # ---------------------------------------------------------------------- declaration
 
 
@@ -564,3 +630,47 @@ def test_checked_definition_refuses(
 ) -> None:
     with pytest.raises(FlowDefinitionError, match=says):
         check(fn, **said)
+
+
+class Job(SlurmEnv, GPUEnvMixin): ...
+
+
+class Jobs(SlurmEnvPool[Job]): ...
+
+
+class Anything(Env, ShellEnvMixin): ...
+
+
+class Jobbed(SlurmEnvPool[Anything]): ...  # pyright: ignore[reportInvalidTypeArguments]
+
+
+class Pools(EnvPoolCollection):
+    jobs: Jobs
+    jobbed: Jobbed
+    plain: EnvPool[Anything]
+
+
+def test_a_pool_typed_as_a_backends_own_is_bound_to_it() -> None:
+    jobs, jobbed, plain = pool_roles(Pools, HERE, {})
+    assert (jobs.env.declared, jobs.env.backend) == (Job, EnvBackendKind.SLURM)
+    assert (jobbed.env.declared, jobbed.env.backend) == (
+        Anything,
+        EnvBackendKind.SLURM,
+    )
+    assert jobs.max_gpu_count is None
+    assert plain.env.backend is None
+
+
+class Boxed(DockerEnv): ...
+
+
+class Mismatched(SlurmEnvPool[Boxed]): ...
+
+
+class BadPools(EnvPoolCollection):
+    one: Mismatched
+
+
+def test_a_pool_for_one_backend_cannot_hold_anothers_environments() -> None:
+    with pytest.raises(FlowDefinitionError, match="pool for slurm cannot hand out"):
+        pool_roles(BadPools, HERE, {})

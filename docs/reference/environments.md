@@ -54,6 +54,21 @@ Invalid specs stop `hmz exec` with exit status 2 and a message that says what is
 
 A `LocalEnv` role uses the directory where the run started and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
 
+### Backend-typed roles
+
+A role typed as one backend's own environment type takes only that backend: another backend on `-e` is refused before the run starts, a saved runtime's `fallback` list skips runtimes of other backends, and a calling flow passing another backend's environment raises `CapabilityMissing`. Each type already includes what every machine provides: `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin` (with `SubdirEnvMixin`). The container types also include `ImageEnvMixin`.
+
+| Type | Backend | Pool type |
+| --- | --- | --- |
+| `LocalEnv` | `local` | — |
+| `SshEnv` | `ssh` | `SshEnvPool[E]` |
+| `DockerEnv` | `docker` | `DockerEnvPool[E]` |
+| `SwarmEnv` | `swarm` | `SwarmEnvPool[E]` |
+| `AppleContainerEnv` | `apple-container` | `AppleContainerEnvPool[E]` |
+| `SlurmEnv` | `slurm` | `SlurmEnvPool[E]` |
+
+`AppleContainerEnv` cannot declare `GPUEnvMixin`. A pool type binds its pool, and its `E`, to its backend; each includes the CPU, memory and (except `AppleContainerEnvPool`) GPU pool caps. `ENV_BACKENDS` and `ENV_POOL_BACKENDS` map each `EnvBackendKind` to its type.
+
 ## Backends
 
 | Backend | What a role gets | Created | Removed |
@@ -248,6 +263,8 @@ Base `Env` members:
 | `TemporaryClonedDirEnvMixin` | `env.derive_temp_clone(id)`, `await env.destroy_temp_clone(id)`: creates and removes a throwaway copy of the workdir. Includes `SubdirEnvMixin`. | — |
 | `ScratchDirEnvMixin` | `env.derive_scratch(id, as_=None)`, `await env.destroy_scratch(id)`: creates and removes an empty directory on the same machine; `as_` types it as an `Env` subclass without git. Includes `SubdirEnvMixin`. | — |
 
+Two mixins bundle common sets: `WorkspaceEnvMixin` is `ShellEnvMixin` and `FilesEnvMixin`; `RepoEnvMixin` adds `GitEnvMixin` to it.
+
 Each `derive_*` returns a `Deriving`: `await` it for the environment, or use `async with env.derive_scratch("s") as scratch:` to release it when the block ends.
 
 If a machine lacks a required tool for a mixin, the run fails before starting with `CapabilityMissing`.
@@ -263,6 +280,8 @@ Set these class attributes on the role class to request hardware or images.
 | `GPUEnvMixin` | `gpu_count` | `1` | GPUs. |
 | `GPUEnvMixin` | `gpu_memory` | `0` | Bytes of memory per GPU. |
 | `ImageEnvMixin` | `image` | `""` | Container image for `docker`, `swarm`, and `apple-container`. Empty uses the runtime's `image`, then `python:3.12-slim`. |
+
+`ComputeEnvMixin` is `CPUEnvMixin` and `MemoryEnvMixin`; `AcceleratedEnvMixin` adds `GPUEnvMixin`. For pools, `ComputeEnvPoolMixin` and `AcceleratedEnvPoolMixin` bundle the pool caps the same way.
 
 | Backend | How resources apply |
 | --- | --- |

@@ -397,6 +397,7 @@ that is not `auto`, `-p <key>=VALUE` for each required param, `-p budget.cost=US
 | `envs[].memory` | string \| null | `how much memory the role asks for, or null` |
 | `envs[].gpu` | number \| null | `how many GPUs the role asks for, or null` |
 | `envs[].image` | string \| null | `the image the role asks for, or null` |
+| `envs[].backend` | string | `the only backend that can fill the role, or empty for any` |
 | `envs[].pool` | boolean | `whether the role is a pool the flow acquires environments from as it goes` |
 | `envs[].max_cpu` | number \| null | `for a pool, the most CPUs one acquire may ask for, or null` |
 | `envs[].total_cpu` | number \| null | `for a pool, the most CPUs its environments may ask for together, or null` |

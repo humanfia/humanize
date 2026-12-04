@@ -11142,22 +11142,26 @@ class Placing(Form[str]):
     have to take it apart to say it here.
     """
 
-    def __init__(self, role: str, spec: str = "") -> None:
+    def __init__(self, role: str, spec: str = "", backend: str = "") -> None:
         """Initializes the form on where the role is now.
 
         Args:
           role: The environment role.
           spec: Where it is now, as `-e` spells it after `<role>=`, or "" for nowhere yet --
             which starts on the first backend anything is saved for.
+          backend: The only backend the role may be filled by, typed as that backend's own,
+            or "" for any.
         """
         from hmz.flows import EnvBackendKind
 
         super().__init__()
         self._role = role
         self._local = EnvBackendKind.LOCAL.value
-        self._kinds = [kind.value for kind in EnvBackendKind]
+        self._kinds = [backend] if backend else [kind.value for kind in EnvBackendKind]
         envs = _hmz().runtimes
         read = _spelled(role, spec) if spec else None
+        if read is not None and read[0] not in self._kinds:
+            read = None
         # One that does not read is kept as it was written, for somebody to correct.
         raw = spec if read is None else ""
         if read is None:

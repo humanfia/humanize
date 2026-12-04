@@ -145,6 +145,7 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
                     "memory": role.memory,
                     "gpu": role.gpu_count,
                     "image": role.image,
+                    "backend": str(role.backend or ""),
                     "pool": False,
                 }
                 for role in flow.envs
@@ -160,6 +161,7 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
                     "memory": pool.env.memory,
                     "gpu": pool.env.gpu_count,
                     "image": pool.env.image,
+                    "backend": str(pool.env.backend or ""),
                     "pool": True,
                     "max_cpu": pool.max_cpu_count,
                     "total_cpu": pool.total_cpu_count,

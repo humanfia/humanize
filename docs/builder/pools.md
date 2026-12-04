@@ -67,6 +67,8 @@ async def tune(task: str, repo: Repo, benches: Benches) -> list[str]:
 
 Every cap is `None` by default, which is no cap. `E` cannot be a `LocalEnv`: that is the workspace the run started in, and there is only one.
 
+`ComputeEnvPoolMixin` bundles the CPU and memory caps, and `AcceleratedEnvPoolMixin` adds the GPU caps. To bind a pool to one backend, type it as that backend's pool type, such as `class Jobs(SlurmEnvPool[Job])`: it includes the caps, and `-e jobs=` then takes `slurm` only. See [Environments](/reference/environments#backend-typed-roles).
+
 ## Acquire and release
 
 `acquire()` asks for `E`'s own amounts; pass `cpu_count`, `memory`, `gpu_count` or `gpu_memory` to ask for more. Each acquire is a fresh environment with an empty workdir of its own.
