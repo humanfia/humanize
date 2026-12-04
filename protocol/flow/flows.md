@@ -194,12 +194,28 @@ protocol states no other import path for them.
 
 ### 4.1. `flow`
 
-**4.1.1** `flow` MUST return a decorator. The decorator, applied to a flow function, MUST return a
-flow object.
+**4.1.1** `flow` applied to a flow function (`@flow`) MUST return a flow object. `flow` called
+with keyword arguments only MUST return a decorator, which applied to a flow function MUST return
+a flow object.
 
-**4.1.2** `agents` declares the flow's agent roles, `envs` its environment roles, `params` its
-params model, and `pools` its pool roles, `None` declaring none. A flow that takes no params MUST
-pass `FlowParams` itself.
+**4.1.2** The flow's agent roles, environment roles, pool roles and params model are its four
+declarations. Each MUST be read from `flow`'s keyword of its name (`agents`, `envs`, `pools`,
+`params`), from the flow function's parameters, or from both. A parameter other than the first
+declares by its annotation:
+
+1. a subclass of `AgentCollection`, `EnvCollection` or `EnvPoolCollection`: every role of that
+   kind, as that collection;
+2. a subclass of `FlowParams`: the params model;
+3. `FlowContext`: the parameter the flow call's context is passed as;
+4. a subclass of `Agent`, of `Env`, or `EnvPool[E]` or a subclass of it: one role of that kind,
+   named as the parameter, required; and the same type or `None`, with the default `None`: one
+   such role that MAY be left out.
+
+A parameter whose annotation declares none of these, or that has no annotation, and that is named
+`agents`, `envs`, `pools`, `params` or `ctx`, MUST be read as what its name says. Where `flow` is
+given a keyword and a parameter annotation declares the same thing, the two MUST be one class. A
+flow that declares no agent or environment roles has none; one that declares no params model takes
+`FlowParams`; one that declares no pools declares none.
 
 **4.1.3** The flow's name MUST be `name` where `name` is not `None`, and the flow function's
 `__name__` otherwise. The flow's name MUST match the regular expression
@@ -220,21 +236,28 @@ NOT return a flow object:
 
 1. The function is not a coroutine function.
 2. The function's signature cannot be read.
-3. The function has no positional first parameter.
-4. The function accepts any of `agents`, `envs`, `params`, `ctx`, and `pools` where `pools` is not
-   `None`, neither as a keyword parameter nor through `**kwargs`.
-5. The function has a parameter other than the first positional one and those of item 4 that has
-   no default.
+3. The function has no positional first parameter, or another positional-only one.
+4. `flow` is given `agents`, `envs`, `params` or `pools`, and the function takes it neither as a
+   parameter (Section 4.1.2) nor through `**kwargs`.
+5. The function has a parameter other than the first that declares nothing (Section 4.1.2) and
+   has no default.
 6. `agents` is not a subclass of `AgentCollection`.
 7. `envs` is not a subclass of `EnvCollection`.
 8. `params` is not a subclass of `FlowParams`.
 9. `params` declares a field or an alias named `budget`.
 10. The flow's name does not match the expression of Section 4.1.3.
 11. `pools` is neither `None` nor a subclass of `EnvPoolCollection`.
+12. `flow`'s keyword and a parameter's annotation declare one thing as two classes.
+13. One kind of role is declared both as a collection and as roles of their own, or two parameters
+    declare one collection, the params model, or the context.
+14. A parameter declares a role that MAY be left out and its default is not `None`.
 
-**4.1.8** hmz MUST resolve the role annotations of `agents`, `envs` and `pools` no earlier than the first
-time the flow is called or described, against the global and local namespaces in which `flow` was
-called. Annotations written as strings, `from __future__ import annotations`, and collections
+**4.1.8** hmz MUST resolve the flow function's annotations as the decorator runs where they
+resolve then, and the role annotations of the collections no earlier than the first time the flow
+is called or described, against the global and local namespaces in which `flow` was called; a
+function annotation that does not resolve as the decorator runs MUST be resolved then. Item 12 of
+Section 4.1.9 MUST be raised where one still does not resolve, unless its parameter is read by its
+name (Section 4.1.2). Annotations written as strings, `from __future__ import annotations`, and collections
 declared inside a function MUST resolve. `NotRequired`, `Required`, `ReadOnly` and `Annotated`
 wrappers MUST be read through.
 
@@ -249,16 +272,16 @@ following holds:
    mixin.
 6. An agent role type derives from two distinct harness protocols.
 7. An `Outworlder` role type derives from a harness protocol or declares a mixin.
-8. An agent role type's `_permission` is not a `Permission`.
-9. An agent role type's `_skills` is not a tuple or list of non-empty strings.
-10. An agent role type's `_tools` is not a tuple or list of `FakeTool`, names two tools of one name,
+8. An agent role type's `permission` is not a `Permission`.
+9. An agent role type's `skills` is not a tuple or list of non-empty strings.
+10. An agent role type's `tools` is not a tuple or list of `FakeTool`, names two tools of one name,
     or is non-empty on a role type that does not declare `FakeToolAgentMixin`.
-11. An agent role type's `_clis` is not a tuple or list of `FakeCli`, names two command lines of one
+11. An agent role type's `clis` is not a tuple or list of `FakeCli`, names two command lines of one
     name, or is non-empty on a role type that is `LiteLLMAgent`, a subclass of it, or an
     `Outworlder`.
-12. An environment role type's `_cpu_count`, `_memory`, `_gpu_count` or `_gpu_memory`, where its
+12. An environment role type's `cpu_count`, `memory`, `gpu_count` or `gpu_memory`, where its
     mixin is declared, is not an `int` of at least 0, or is a `bool`.
-13. An environment role type's `_image`, where `ImageEnvMixin` is declared, is not a string without
+13. An environment role type's `image`, where `ImageEnvMixin` is declared, is not a string without
     whitespace.
 14. A pool role type is neither `EnvPool[E]` nor a class deriving from it, for an `E` that is a
     subclass of `Env`.
@@ -267,6 +290,14 @@ following holds:
     `max_gpu_count`, `total_gpu_count` or `max_gpu_memory`, where its mixin is declared, is neither
     `None` nor an `int` of at least 0, or is a `bool`, or is less than the amount `E` declares.
 17. An environment role and a pool role have one name.
+18. A class of a role type sets a field of Section 6.2.1 or Section 11.8.1 both under its name and
+    under its earlier name, to two values that are not equal.
+19. A class of a role type, other than a class of `hmz.flows`, sets a class attribute that is
+    neither a dunder name nor callable, nor a property, static method or class method, and that
+    no class of `hmz.flows` it derives from declares.
+20. A collection declares a role named `get`, `items`, `keys` or `values`, or a role annotated as
+    a type or `None` whose default is not `None`.
+21. A function annotation does not resolve (Section 4.1.8).
 
 **4.1.10** Where one module defines two flows of one name, hmz MUST raise `FlowDefinitionError`
 when the module's flows are enumerated. Where two flow functions of one module bind one Python name,
@@ -275,13 +306,16 @@ the later binding MUST replace the earlier.
 ### 4.2. `FlowFn`
 
 **4.2.1** hmz MUST call a flow function with the task as its first positional argument and
-`agents`, `envs`, `params` and `ctx` as keyword arguments, and `pools` as a keyword argument
-exactly where the flow declares pools.
+everything else as keyword arguments, one per parameter that declares something (Section 4.1.2):
+each collection as an instance of its class, the params, the context, and each role of its own as
+what fills it, `None` for one left out. A function that takes `**kwargs` MUST also be passed,
+under the names `agents`, `envs`, `params`, `ctx`, and `pools` where it declares pools, each of
+these it takes no parameter for.
 
-**4.2.2** `agents` MUST be a mapping from role name to handed agent, holding one entry per agent
-role that was given or that hmz filled. `envs` MUST be the same for environment roles, and `pools`
-for pool roles. A `NotRequired` role that was neither given nor filled MUST be absent from the
-mapping.
+**4.2.2** A collection MUST be a mapping from role name to what fills the role, holding one entry
+per role that was given or that hmz filled, and MUST give each of these as an attribute of the
+role's name; a role that MAY be left out and was neither given nor filled MUST be absent from the
+mapping and MUST read as `None` as an attribute. A collection MUST NOT be changed.
 
 **4.2.3** `params` MUST be an instance of the flow's params model. `ctx` MUST be the flow call's
 `FlowContext`.
@@ -430,26 +464,31 @@ same id MUST be given the same directory.
 
 ### 6.1. `AgentCollection`
 
-**6.1.1** A flow author MUST declare a flow's agent roles as the keys of a subclass of
-`AgentCollection`, each annotated with its role type.
+**6.1.1** A flow author MUST declare a flow's agent roles as Section 4.1.2 states: as parameters
+of the flow function, or as the annotated attributes of a subclass of `AgentCollection`, each
+annotated with its role type. The annotations of a collection's base classes, other than the
+classes of `hmz.flows`, MUST be read too.
 
-**6.1.2** A role annotated `NotRequired[...]` MAY be left out by whoever runs or calls the flow.
-Every other role that is not runtime-filled MUST be given.
+**6.1.2** A role annotated as its type or `None`, with the default `None`, or annotated
+`NotRequired[...]`, MAY be left out by whoever runs or calls the flow. Every other role that is not
+runtime-filled MUST be given.
 
 **6.1.3** An `Outworlder` role MUST be filled by hmz (Section 10.1) and MUST NOT be given on the
 command line.
 
 ### 6.2. `Agent`
 
-**6.2.1** The class attributes `_permission`, `_skills`, `_tools` and `_clis` are part of the
-public API. A flow author MUST declare a role's permission (Section 7), skills (Section 6.7),
-fake tools and fake command lines (Section 6.6) by setting these attributes on the role type. A
-role type that sets none of them MUST have `_permission` equal to `Permission()`, and `_skills`,
-`_tools` and `_clis` empty.
+**6.2.1** The class attributes `permission`, `skills`, `tools` and `clis` are part of the public
+API. A flow author MUST declare a role's permission (Section 7), skills (Section 6.7), fake tools
+and fake command lines (Section 6.6) by setting these attributes on the role type. Each MAY be set
+under its earlier name, `_permission`, `_skills`, `_tools` and `_clis`, which hmz MUST read as it
+reads the field: the first class of the role type's method resolution order, other than the
+classes of `hmz.flows`, that sets the field under either name gives it. A role type that sets none
+of them MUST have `permission` equal to `Permission()`, and `skills`, `tools` and `clis` empty.
 
-**6.2.2** A handed agent's sessions MUST run under exactly its role type's `_permission`, MUST be
-given exactly its role's skills, MUST offer exactly its role's `_tools`, and MUST put exactly its
-role's `_clis` on the agent's `PATH`.
+**6.2.2** A handed agent's sessions MUST run under exactly its role type's `permission`, MUST be
+given exactly its role's skills, MUST offer exactly its role's `tools`, and MUST put exactly its
+role's `clis` on the agent's `PATH`.
 
 **6.2.3** `role` MUST be the key of the `AgentCollection` the agent fills.
 
@@ -546,11 +585,11 @@ prompt to the harness unchanged and MUST NOT interpret any other slash command.
 `on_subagent_start`, `on_subagent_stop` and `on_ask_user` respectively. Calling one of these on an
 agent whose grant lacks its mixin MUST raise `CapabilityNotGranted`.
 
-**6.5.6** `FakeToolAgentMixin` MUST permit a role type to declare a non-empty `_tools`.
+**6.5.6** `FakeToolAgentMixin` MUST permit a role type to declare a non-empty `tools`.
 
 ### 6.6. Fake tools and fake command lines
 
-**6.6.1** Every session of an agent MUST offer each `FakeTool` of its role's `_tools` to the
+**6.6.1** Every session of an agent MUST offer each `FakeTool` of its role's `tools` to the
 harness as a tool named `name`, described by `about`, taking the JSON Schema of `takes`, or no
 arguments where `takes` is `None`.
 
@@ -573,7 +612,7 @@ offers fake tools MUST raise `UnsupportedOperation`.
 holds a character other than ASCII letters, digits, `.`, `_` and `-`; where `commands` is empty; or
 where two commands share a name.
 
-**6.6.7** Every session of an agent MUST put each `FakeCli` of its role's `_clis` on the `PATH` of
+**6.6.7** Every session of an agent MUST put each `FakeCli` of its role's `clis` on the `PATH` of
 every process of the harness, as a program called `name` taking a first argument naming one of
 `commands`.
 
@@ -591,7 +630,7 @@ it is, nothing for `None`, and any other value as JSON, then exit 0. A `SystemEx
 **6.6.10** `FakeCli.run(argv)` MUST return the exit status, stdout and stderr the program
 specified in Section 6.6.9 produces for `argv`, the words after the program's name.
 
-**6.6.11** Every harness other than `litellm` MUST serve `_clis` without a mixin. A `run` of a
+**6.6.11** Every harness other than `litellm` MUST serve `clis` without a mixin. A `run` of a
 `litellm` agent whose grant includes any fake command line MUST raise `UnsupportedOperation`.
 
 **6.6.12** Where `call` of a `FakeCommand` raises an exception other than `SystemExit`, the program
@@ -604,7 +643,7 @@ returned value that is neither a `str` nor `None` MUST be printed as JSON indent
 
 ### 6.7. Skills
 
-**6.7.1** Each entry of a role type's `_skills` MUST be either the name of a directory under the
+**6.7.1** Each entry of a role type's `skills` MUST be either the name of a directory under the
 flow directory's `skills/`, holding a `SKILL.md`, or a git URL, recognised by containing `#` or
 `://`. A git URL followed by `#<skill>` MUST select the one skill `skills/<skill>` of the
 repository; a git URL without `#` MUST select every skill under its `skills/`.
@@ -613,7 +652,7 @@ repository; a git URL without `#` MUST select every skill under its `skills/`.
 skill named and absent MUST raise `FlowDefinitionError`, as MUST a URL that cannot be fetched or
 names no skill of its repository. A single-file flow MUST have no skills of its own.
 
-**6.7.3** Where a flow's own `skills/` and a repository named in `_skills` hold a skill of one
+**6.7.3** Where a flow's own `skills/` and a repository named in `skills` hold a skill of one
 name, the role MUST be given the flow's own.
 
 **6.7.4** An installed flow's skills that its roles name by a URL written as a string literal MUST
@@ -1100,10 +1139,11 @@ and an SDK outworlder MUST be able to answer it from its schema alone.
 
 ### 11.1. `EnvCollection`
 
-**11.1.1** A flow author MUST declare a flow's environment roles as the keys of a subclass of
-`EnvCollection`, each annotated with its role type.
+**11.1.1** A flow author MUST declare a flow's environment roles as Section 4.1.2 states: as
+parameters of the flow function, or as the annotated attributes of a subclass of `EnvCollection`,
+each annotated with its role type.
 
-**11.1.2** A role annotated `NotRequired[...]` MAY be left out. Every other role that is not
+**11.1.2** A role that MAY be left out (Section 6.1.2) MAY be left out. Every other role that is not
 runtime-filled MUST be given.
 
 ### 11.2. `Env`
@@ -1253,19 +1293,20 @@ refuses.
 
 ### 11.8. Machine requirements
 
-**11.8.1** The class attributes `_cpu_count` of `CPUEnvMixin`, `_memory` of `MemoryEnvMixin`,
-`_gpu_count` and `_gpu_memory` of `GPUEnvMixin`, and `_image` of `ImageEnvMixin`, with the defaults
-the stubs give, are part of the public API. A flow author MUST declare what
-the env machine needs by setting them on a role type. hmz MUST read each attribute only where its
-mixin is declared.
+**11.8.1** The class attributes `cpu_count` of `CPUEnvMixin`, `memory` of `MemoryEnvMixin`,
+`gpu_count` and `gpu_memory` of `GPUEnvMixin`, and `image` of `ImageEnvMixin`, with the defaults
+the stubs give, are part of the public API. A flow author MUST declare what the env machine needs
+by setting them on a role type. Each MAY be set under its earlier name, with `_` in front, which
+hmz MUST read as Section 6.2.1 states. hmz MUST read each attribute only where its mixin is
+declared.
 
-**11.8.2** `_cpu_count` MUST be the fewest logical CPUs, `_memory` the fewest bytes of memory,
-`_gpu_count` the fewest GPUs, and `_gpu_memory` the fewest bytes of memory per GPU, that the env
+**11.8.2** `cpu_count` MUST be the fewest logical CPUs, `memory` the fewest bytes of memory,
+`gpu_count` the fewest GPUs, and `gpu_memory` the fewest bytes of memory per GPU, that the env
 machine is to have.
 
-**11.8.3** `_image` MUST be the image a `docker`, `swarm` or `apple-container` environment's
+**11.8.3** `image` MUST be the image a `docker`, `swarm` or `apple-container` environment's
 container is started from, as `docker run` takes it, and `""` for the provider's own image, or
-`python:3.12-slim` where the provider names none. `_image` MUST have no effect on `local`, `ssh` and
+`python:3.12-slim` where the provider names none. `image` MUST have no effect on `local`, `ssh` and
 `slurm` environments.
 
 **11.8.4** An environment given for a role that does not meet the role's declared resources MUST
@@ -1316,7 +1357,7 @@ flow share one set of names.
 **11.10.3** A request is the four amounts an acquire asks for: CPUs, memory, GPUs and memory per
 GPU. One request is at most another where each of its four amounts is at most the other's. `E`'s
 amounts are those Section 11.8 reads off it, each `0` where its mixin is not declared, and `E`'s
-`_image` is the image every environment of the pool is started from.
+`image` is the image every environment of the pool is started from.
 
 **11.10.4** The class attributes `max_cpu_count` and `total_cpu_count` of `CPUEnvPoolMixin`,
 `max_memory` and `total_memory` of `MemoryEnvPoolMixin`, and `max_gpu_count`, `total_gpu_count`
@@ -1568,7 +1609,7 @@ nothing of the callee ran and nothing was spent. hmz MUST raise:
 1. `MissingRole` where a required agent or environment role that is not runtime-filled is not given.
 2. `CapabilityMissing` where an agent or environment given lacks a mixin its role declares.
 3. `PermissionTooNarrow` where an agent given holds a permission that does not cover its role's
-   `_permission` (Section 7.2.8).
+   `permission` (Section 7.2.8).
 4. `HarnessMismatch` where a role typed as a harness protocol is given an agent of another harness.
 5. `CapabilityMissing` where a role typed `Outworlder` is given an agent that is not an outworlder.
 6. `ResourceUnmet` where an environment given does not meet its role's declared resources.
@@ -1576,7 +1617,7 @@ nothing of the callee ran and nothing was spent. hmz MUST raise:
    where a role is given that the callee does not declare.
 
 **13.4.8** A callee MUST be given exactly its declaration: each agent re-granted the callee role's
-mixins, `_permission`, `_skills`, `_tools` and `_clis`, and each environment the callee role's
+mixins, `permission`, `skills`, `tools` and `clis`, and each environment the callee role's
 mixins.
 
 **13.4.9** A callee's hooks and sessions MUST be its own. A session the caller opened MUST NOT be
@@ -1878,7 +1919,7 @@ document on which the security of a user's machine, credentials and work depends
 - `hmz.flows.Agent.derive` narrows and never widens: a permission the agent's own does not cover at
   any path or on the network, or a skill the agent was not granted, raises `CapabilityNotGranted`
   (Section 7.3.2).
-- A nested call given an agent whose permission does not cover the callee role's `_permission` is
+- A nested call given an agent whose permission does not cover the callee role's `permission` is
   refused with `PermissionTooNarrow` before anything of the callee runs (Section 13.4.7).
 - Every harness runs with approvals bypassed and with no model reviewing its actions, so an agent
   is limited only by its permission and by the hooks the flow hangs on it, and a

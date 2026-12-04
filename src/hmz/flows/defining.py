@@ -29,10 +29,10 @@ from typing import TYPE_CHECKING, Any, Protocol, overload
 import pydantic
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Coroutine, Mapping
 
-    from .agents import AgentCollection, Budget, Usage
-    from .envs import EnvCollection, EnvPoolCollection
+    from .agents import Agent, AgentCollection, Budget, Usage
+    from .envs import Env, EnvCollection, EnvPool, EnvPoolCollection
 
 __all__ = [
     "Flow",
@@ -158,11 +158,11 @@ class Flow(Protocol):
         self,
         task: str,
         *,
-        agents: AgentCollection,
-        envs: EnvCollection,
+        agents: Mapping[str, Agent],
+        envs: Mapping[str, Env],
         params: FlowParams,
         budget: Budget | None = None,
-        pools: EnvPoolCollection | None = None,
+        pools: Mapping[str, EnvPool[Any]] | None = None,
     ) -> Any:
         """Runs it, from inside another flow, and answers with what it returned.
 
@@ -257,64 +257,60 @@ def _caller(depth: int) -> tuple[dict[str, Any], Mapping[str, Any]]:
         del frame
 
 
-# No comma after the last type parameter, and so not formatted: CodeQL cannot parse one.
 @overload
-def flow[
-    TAgentCollection: AgentCollection,
-    TEnvCollection: EnvCollection,
-    TFlowParams: FlowParams
-](
-    *,
-    agents: type[TAgentCollection],
-    envs: type[TEnvCollection],
-    params: type[TFlowParams],
-    name: str | None = None,
-    description: str | None = None,
-    hidden: bool = False,
-    resumable: bool = False,
-    pools: None = None,
-) -> Callable[[FlowFn[TAgentCollection, TEnvCollection, TFlowParams]], Flow]: ...  # fmt: skip
+def flow(fn: Callable[..., Coroutine[Any, Any, Any]], /) -> Flow: ...
 
 
 @overload
-def flow[
-    TAgentCollection: AgentCollection,
-    TEnvCollection: EnvCollection,
-    TFlowParams: FlowParams,
-    TEnvPoolCollection: EnvPoolCollection
-](
-    *,
-    agents: type[TAgentCollection],
-    envs: type[TEnvCollection],
-    params: type[TFlowParams],
-    name: str | None = None,
-    description: str | None = None,
-    hidden: bool = False,
-    resumable: bool = False,
-    pools: type[TEnvPoolCollection],
-) -> Callable[
-    [PooledFlowFn[TAgentCollection, TEnvCollection, TFlowParams, TEnvPoolCollection]],
-    Flow,
-]: ...  # fmt: skip
-
-
 def flow(
+    fn: None = None,
+    /,
     *,
-    agents: type[AgentCollection],
-    envs: type[EnvCollection],
-    params: type[FlowParams],
+    agents: type[AgentCollection] | None = None,
+    envs: type[EnvCollection] | None = None,
+    params: type[FlowParams] | None = None,
     name: str | None = None,
     description: str | None = None,
     hidden: bool = False,
     resumable: bool = False,
     pools: type[EnvPoolCollection] | None = None,
-) -> Callable[[Any], Flow]:
+) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Flow]: ...
+
+
+def flow(
+    fn: Callable[..., Coroutine[Any, Any, Any]] | None = None,
+    /,
+    *,
+    agents: type[AgentCollection] | None = None,
+    envs: type[EnvCollection] | None = None,
+    params: type[FlowParams] | None = None,
+    name: str | None = None,
+    description: str | None = None,
+    hidden: bool = False,
+    resumable: bool = False,
+    pools: type[EnvPoolCollection] | None = None,
+) -> Any:
     """Makes an async function a flow, saying what it needs.
 
+    What it needs is read off the function's parameters, each declaring by its annotation
+    what it takes::
+
+        @flow
+        async def fix(task: str, coder: Coder, repo: Repo, params: Params) -> str: ...
+
+    a parameter annotated as an agent, environment or pool type is a role of that name, and
+    one annotated `X | None = None` a role that may be left out; one annotated as an
+    `AgentCollection`, `EnvCollection` or `EnvPoolCollection` subclass takes every role of
+    that kind at once, one annotated as a `FlowParams` subclass the params, and one annotated
+    `FlowContext` the call's context. Each of `agents`, `envs`, `params` and `pools` may be
+    given here instead, or as well -- and then it must be the class the annotation names. A
+    flow that takes no params needs say nothing of them.
+
     Args:
-      agents: The agents it needs, as an `AgentCollection` subclass.
-      envs: The environments it needs, as an `EnvCollection` subclass.
-      params: What it can be configured with, as a `FlowParams` subclass.
+      fn: The function, where the decorator is written bare (`@flow`).
+      agents: The agents it needs, as an `AgentCollection` subclass, or None.
+      envs: The environments it needs, as an `EnvCollection` subclass, or None.
+      params: What it can be configured with, as a `FlowParams` subclass, or None.
       name: What it is called in its module, which a ref names it by after the colon.
         None for the function's own name.
       description: One line saying what it does. None for the first line of the function's
@@ -327,7 +323,7 @@ def flow(
         subclass, or None for none -- and then it is called with no `pools`.
 
     Returns:
-      The decorator, which answers with the flow.
+      The flow, written bare; otherwise the decorator, which answers with it.
 
     Raises:
       FlowDefinitionError: From the decorator, if the function or what it declares is not
@@ -335,7 +331,7 @@ def flow(
     """
     caller_globals, caller_locals = _caller(1)
 
-    def define(fn: Any) -> Flow:
+    def define(fn: Callable[..., Coroutine[Any, Any, Any]]) -> Flow:
         from hmz.runtime.flowing.engine import define_flow
 
         return define_flow(
@@ -352,7 +348,7 @@ def flow(
             caller_locals=caller_locals,
         )
 
-    return define
+    return define if fn is None else define(fn)
 
 
 def load(ref: str) -> Flow:

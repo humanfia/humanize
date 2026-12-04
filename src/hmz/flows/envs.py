@@ -32,7 +32,7 @@ from typing import (
     overload,
 )
 
-from typing_extensions import ReadOnly, TypedDict
+from .collecting import RoleCollection
 
 if TYPE_CHECKING:
     import pathlib
@@ -216,16 +216,17 @@ class LocalEnv(Env, Protocol):
     """
 
 
-class EnvCollection(TypedDict, extra_items=ReadOnly[Env]):
-    """The environments a flow declares, one key per role.
+class EnvCollection(RoleCollection[Env]):
+    """The environments a flow declares, one attribute per role.
 
     Subclassed to declare roles, each typed as `Env` or a subclass carrying mixins::
 
         class Envs(EnvCollection):
             repo: Repo
-            scratch: NotRequired[Env]
+            scratch: Env | None = None
 
-    A `NotRequired` role may be left out by whoever runs the flow.
+    A role annotated `X | None = None` may be left out by whoever runs the flow, and reads
+    as `None` then; `NotRequired[X]` says the same, as collections declared it before.
     """
 
 
@@ -276,7 +277,7 @@ class EnvPool[E: Env](Protocol):
     together, may ask for::
 
         class Bench(Env, ShellEnvMixin, GPUEnvMixin):
-            _gpu_count = 1
+            gpu_count = 1
 
         class Benches(EnvPool[Bench], GPUEnvPoolMixin):
             max_gpu_count = 8
@@ -319,8 +320,8 @@ class EnvPool[E: Env](Protocol):
         ...
 
 
-class EnvPoolCollection(TypedDict, extra_items=ReadOnly[EnvPool[Any]]):
-    """The pools a flow declares, one key per role.
+class EnvPoolCollection(RoleCollection["EnvPool[Any]"]):
+    """The pools a flow declares, one attribute per role.
 
     Subclassed to declare roles, each typed as an `EnvPool` subclass::
 
@@ -378,9 +379,11 @@ class CPUEnvMixin(Protocol):
     """Declares how many CPUs an environment must have for the role.
 
     Attributes:
-      _cpu_count: The fewest logical CPUs the machine may have.
+      cpu_count: The fewest logical CPUs the machine may have.
     """
 
+    cpu_count: ClassVar[int] = 1
+    #: Its name before; still read.
     _cpu_count: ClassVar[int] = 1
 
 
@@ -388,9 +391,11 @@ class MemoryEnvMixin(Protocol):
     """Declares how much memory an environment must have for the role.
 
     Attributes:
-      _memory: The least memory the machine may have, in bytes.
+      memory: The least memory the machine may have, in bytes.
     """
 
+    memory: ClassVar[int] = 0
+    #: Its name before; still read.
     _memory: ClassVar[int] = 0
 
 
@@ -398,11 +403,15 @@ class GPUEnvMixin(Protocol):
     """Declares how many GPUs, and how large, an environment must have for the role.
 
     Attributes:
-      _gpu_count: The fewest GPUs the machine may have.
-      _gpu_memory: The least memory each of them may have, in bytes.
+      gpu_count: The fewest GPUs the machine may have.
+      gpu_memory: The least memory each of them may have, in bytes.
     """
 
+    gpu_count: ClassVar[int] = 1
+    #: Its name before; still read.
     _gpu_count: ClassVar[int] = 1
+    gpu_memory: ClassVar[int] = 0
+    #: Its name before; still read.
     _gpu_memory: ClassVar[int] = 0
 
 
@@ -415,10 +424,12 @@ class ImageEnvMixin(Protocol):
     whose `coganchor` is copied in and is what reaches into it.
 
     Attributes:
-      _image: The image, as `docker run` takes it; "" for the provider's own, or
+      image: The image, as `docker run` takes it; "" for the provider's own, or
         `python:3.12-slim` where that says none either.
     """
 
+    image: ClassVar[str] = ""
+    #: Its name before; still read.
     _image: ClassVar[str] = ""
 
 

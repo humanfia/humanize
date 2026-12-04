@@ -16,15 +16,9 @@ A pool role is typed as `EnvPool[E]`, where `E` is an `Env` subclass. `E`'s mixi
 import asyncio
 
 from hmz.flows import (
-    Agent,
-    AgentCollection,
     Env,
-    EnvCollection,
     EnvPool,
-    EnvPoolCollection,
     FilesEnvMixin,
-    FlowContext,
-    FlowParams,
     GPUEnvMixin,
     GPUEnvPoolMixin,
     ImageEnvMixin,
@@ -37,8 +31,8 @@ from hmz.flows import (
 class Bench(Env, ShellEnvMixin, FilesEnvMixin, GPUEnvMixin, ImageEnvMixin):
     """A machine to benchmark a kernel on."""
 
-    _gpu_count = 1
-    _image = "nvcr.io/nvidia/pytorch:26.10-py3"
+    gpu_count = 1
+    image = "nvcr.io/nvidia/pytorch:26.10-py3"
 
 
 class Benches(EnvPool[Bench], GPUEnvPoolMixin):
@@ -46,36 +40,16 @@ class Benches(EnvPool[Bench], GPUEnvPoolMixin):
     total_gpu_count = 16  # every bench held at once, at most 16 together
 
 
-class Agents(AgentCollection):
-    writer: Agent
-
-
 class Repo(LocalEnv, ShellEnvMixin, FilesEnvMixin): ...
 
 
-class Envs(EnvCollection):
-    repo: Repo
-
-
-class Pools(EnvPoolCollection):
-    benches: Benches
-
-
-@flow(agents=Agents, envs=Envs, params=FlowParams, pools=Pools)
-async def tune(
-    task: str,
-    *,
-    agents: Agents,
-    envs: Envs,
-    params: FlowParams,
-    pools: Pools,
-    ctx: FlowContext,
-) -> list[str]:
+@flow
+async def tune(task: str, repo: Repo, benches: Benches) -> list[str]:
     """Benchmark the kernel on four machines at once."""
-    source = await envs["repo"].read("kernel.cu")
+    source = await repo.read("kernel.cu")
 
     async def bench(gpus: int) -> str:
-        async with pools["benches"].acquire(gpu_count=gpus) as box:
+        async with benches.acquire(gpu_count=gpus) as box:
             await box.write("kernel.cu", source)
             _, out, _ = await box.exec("nvcc -O3 kernel.cu -o k && ./k")
             return out
@@ -83,7 +57,7 @@ async def tune(
     return await asyncio.gather(*(bench(gpus) for gpus in (2, 4, 4, 8)))
 ```
 
-A flow that declares pools passes `pools=` to `@flow` and takes `pools` as a keyword argument, beside `agents`, `envs`, `params` and `ctx`.
+`benches: Benches` declares a pool role named `benches`. Pools can also be grouped in an `EnvPoolCollection` subclass, taken as one parameter or given to `@flow` as `pools=`.
 
 | Mixin | Attributes | Caps |
 | --- | --- | --- |
@@ -97,8 +71,8 @@ Every cap is `None` by default, which is no cap. `E` cannot be a `LocalEnv`: tha
 
 `acquire()` asks for `E`'s own amounts; pass `cpu_count`, `memory`, `gpu_count` or `gpu_memory` to ask for more. Each acquire is a fresh environment with an empty workdir of its own.
 
-- **`async with pools["x"].acquire(...) as env:`** releases the environment when the block is left, however it is left.
-- **`env = await pools["x"].acquire(...)`** hands it to you; call `await env.release()` when you are done. Releasing twice does nothing.
+- **`async with benches.acquire(...) as env:`** releases the environment when the block is left, however it is left.
+- **`env = await benches.acquire(...)`** hands it to you; call `await env.release()` when you are done. Releasing twice does nothing.
 - An environment you never release is released when the flow call that acquired it ends.
 
 An acquire that would take the pool over a `total_` cap waits until enough is released, and the wait counts against the flow's duration budget. An acquire that asks for less than `E` declares, more than a `max_` cap, or more than a `total_` cap on its own raises `ValueError` straight away.
@@ -120,7 +94,7 @@ Every acquire is brought up on that runtime with the amounts it asks for, and mo
 A flow that calls another can pass it a pool it was handed, under the callee's own pool role. The callee's `max_` caps hold for its own acquires, and everything either flow holds counts against the caller's `total_` caps.
 
 ```python
-result = await sweep(task, agents=agents, envs=envs, params=params, pools={"boxes": pools["benches"]})
+result = await sweep(task, agents={}, envs={}, params=SweepParams(), pools={"boxes": benches})
 ```
 
 ## Test a flow with pools

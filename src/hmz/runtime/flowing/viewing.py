@@ -310,6 +310,10 @@ class AgentView:
     """
 
     #: What the flow API's protocol declares; a view's own is its `grant`.
+    permission: ClassVar[Permission] = Permission()
+    skills: ClassVar[tuple[str, ...]] = ()
+    tools: ClassVar[tuple[FakeTool, ...]] = ()
+    clis: ClassVar[tuple[FakeCli, ...]] = ()
     _permission: ClassVar[Permission] = Permission()
     _skills: ClassVar[tuple[str, ...]] = ()
     _tools: ClassVar[tuple[FakeTool, ...]] = ()
@@ -1670,6 +1674,10 @@ class OutworlderView:
     on to under other names: that is the one person the driver is away or here as.
     """
 
+    permission: ClassVar[Permission] = Permission()
+    skills: ClassVar[tuple[str, ...]] = ()
+    tools: ClassVar[tuple[FakeTool, ...]] = ()
+    clis: ClassVar[tuple[FakeCli, ...]] = ()
     _permission: ClassVar[Permission] = Permission()
     _skills: ClassVar[tuple[str, ...]] = ()
     _tools: ClassVar[tuple[FakeTool, ...]] = ()

@@ -35,7 +35,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Protocol, Self, cast, overload
 
 import pydantic
-from typing_extensions import ReadOnly, TypedDict
+
+from .collecting import RoleCollection
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -584,18 +585,24 @@ class Agent(Protocol):
     harness reaches; the mixins add the rest.
 
     Attributes:
-      _permission: What the role may touch. An agent given for it must hold at least this,
+      permission: What the role may touch. An agent given for it must hold at least this,
         and the flow's sessions run under exactly this.
-      _skills: The skills the role's sessions are given: a skill in the flow's own `skills/`
+      skills: The skills the role's sessions are given: a skill in the flow's own `skills/`
         by name, or one elsewhere as a git URL with `#<skill>`.
-      _tools: The flow's own functions the role's sessions offer the agent as tools, each
+      tools: The flow's own functions the role's sessions offer the agent as tools, each
         :class:`~hmz.flows.FakeTool` of a name of its own. Declaring any takes
         :class:`FakeToolAgentMixin`.
-      _clis: The flow's own command lines the role's sessions put on the agent's PATH, each
+      clis: The flow's own command lines the role's sessions put on the agent's PATH, each
         :class:`~hmz.flows.FakeCli` of a name of its own. Every harness with a shell runs
         them, so declaring any takes no mixin; a role declaring any is not litellm's.
     """
 
+    permission: ClassVar[Permission] = Permission()
+    skills: ClassVar[tuple[str, ...]] = ()
+    tools: ClassVar[tuple[FakeTool, ...]] = ()
+    clis: ClassVar[tuple[FakeCli, ...]] = ()
+    #: The names the four above had before; still read, and refused where both are set to
+    #: different things.
     _permission: ClassVar[Permission] = Permission()
     _skills: ClassVar[tuple[str, ...]] = ()
     _tools: ClassVar[tuple[FakeTool, ...]] = ()
@@ -834,16 +841,18 @@ class Outworlder(Agent, Protocol):
         ...
 
 
-class AgentCollection(TypedDict, extra_items=ReadOnly[Agent]):
-    """The agents a flow declares, one key per role.
+class AgentCollection(RoleCollection[Agent]):
+    """The agents a flow declares, one attribute per role.
 
     Subclassed to declare roles, each typed as `Agent` or a subclass carrying mixins::
 
         class Agents(AgentCollection):
             coder: Coder
-            reviewer: NotRequired[Agent]
+            reviewer: Agent | None = None
 
-    A `NotRequired` role may be left out by whoever runs the flow.
+    A role annotated `X | None = None` may be left out by whoever runs the flow, and reads
+    as `None` then; `NotRequired[X]` says the same, as collections declared it before.
+    A flow reads its agents as attributes (`agents.coder`) or by key (`agents["coder"]`).
     """
 
 

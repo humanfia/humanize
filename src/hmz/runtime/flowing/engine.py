@@ -74,10 +74,13 @@ from .declaring import (
     Grant,
     PoolRole,
     Refusal,
+    Signature,
     agent_roles,
+    budgeted,
     checked_definition,
     env_roles,
     pool_roles,
+    signature_of,
 )
 from .journaling import SESSIONS, FlowStateImpl, Journal, Past, digest
 from .pooling import Pool, PoolView, pool_of
@@ -104,7 +107,6 @@ if TYPE_CHECKING:
         EnvCollection,
         EnvPoolCollection,
         Flow,
-        FlowFn,
         Outworlder,
     )
 
@@ -216,14 +218,12 @@ class FlowImpl:
     """
 
     __slots__ = (
-        "_agents",
-        "_envs",
         "_eroles",
+        "_explicit",
         "_order",
-        "_params",
-        "_pools",
         "_proles",
         "_roles",
+        "_signed",
         "_skilled",
         "description",
         "fn",
@@ -240,23 +240,31 @@ class FlowImpl:
         self,
         fn: Callable[..., Coroutine[Any, Any, Any]],
         *,
-        agents: type,
-        envs: type,
-        params: type[FlowParams],
+        signed: Signature | None,
+        explicit: Mapping[str, object],
         name: str,
         description: str | None,
         hidden: bool,
         resumable: bool,
         globals_: Mapping[str, Any],
         locals_: Mapping[str, Any],
-        pools: type | None = None,
     ) -> None:
-        """A flow, checked by :func:`define_flow`."""
+        """A flow, checked by :func:`define_flow`.
+
+        Args:
+          fn: The flow function.
+          signed: What it takes, or None where that is read the first time it is asked for.
+          explicit: What `flow` was given for its agents, environments, params and pools.
+          name: What it is called.
+          description: One line saying what it does, or None.
+          hidden: Whether it is left out of lists.
+          resumable: Whether a run of it can be picked up.
+          globals_: The namespace `flow` was written in.
+          locals_: The local one.
+        """
         self.fn = fn
-        self._agents = agents
-        self._envs = envs
-        self._params = params
-        self._pools = pools
+        self._signed = signed
+        self._explicit = explicit
         self._proles: tuple[PoolRole, ...] = ()
         self.name = name
         self.description = description
@@ -273,6 +281,40 @@ class FlowImpl:
 
     def __repr__(self) -> str:
         return f"<flow {self.ref}>"
+
+    def signature(self) -> Signature:
+        """What its function takes, read the first time it is asked for.
+
+        Raises:
+          FlowDefinitionError: If the function and what `flow` was given make no flow.
+        """
+        signed = self._signed
+        if signed is None:
+            signed = self._signed = signature_of(
+                self.fn,
+                explicit=self._explicit,
+                globals_=self.globals,
+                locals_=self.locals,
+                eager=False,
+            )
+            budgeted(signed.params, getattr(self.fn, "__qualname__", self.name))
+        return signed
+
+    @property
+    def _agents(self) -> type:
+        return self.signature().agents
+
+    @property
+    def _envs(self) -> type:
+        return self.signature().envs
+
+    @property
+    def _params(self) -> type[FlowParams]:
+        return self.signature().params
+
+    @property
+    def _pools(self) -> type | None:
+        return self.signature().pools
 
     @property
     def expected_agents(self) -> type[AgentCollection]:
@@ -487,17 +529,9 @@ class FlowImpl:
         failed: BaseException | None = None
         token = CALLING.set(node)
         try:
-            if self._pools is not None:
-                return await self.fn(
-                    task,
-                    agents=views,
-                    envs=env_views,
-                    params=params,
-                    pools=pool_views,
-                    ctx=node,
-                )
             return await self.fn(
-                task, agents=views, envs=env_views, params=params, ctx=node
+                task,
+                **self.signature().call(views, env_views, params, pool_views, node),
             )
         except BaseException as error:
             failed = error
@@ -1903,17 +1937,12 @@ class Run:
 # ------------------------------------------------------------------- the entry points
 
 
-# No comma after the last type parameter, and so not formatted: CodeQL cannot parse one.
-def define_flow[
-    TAgentCollection: AgentCollection,
-    TEnvCollection: EnvCollection,
-    TFlowParams: FlowParams
-](
-    fn: FlowFn[TAgentCollection, TEnvCollection, TFlowParams],
+def define_flow(
+    fn: Callable[..., Any],
     *,
-    agents: type[TAgentCollection],
-    envs: type[TEnvCollection],
-    params: type[TFlowParams],
+    agents: type[AgentCollection] | None,
+    envs: type[EnvCollection] | None,
+    params: type[FlowParams] | None,
     name: str | None,
     description: str | None,
     hidden: bool,
@@ -1921,7 +1950,7 @@ def define_flow[
     caller_globals: Mapping[str, Any],
     caller_locals: Mapping[str, Any],
     pools: type[EnvPoolCollection] | None = None,
-) -> Flow:  # fmt: skip
+) -> Flow:
     """Makes a decorated function a flow, which is what `hmz.flows.flow` answers with.
 
     Cheap, since it runs at import: the collections' annotations are resolved later, the
@@ -1930,9 +1959,9 @@ def define_flow[
 
     Args:
       fn: The decorated function.
-      agents: Its `AgentCollection` subclass.
-      envs: Its `EnvCollection` subclass.
-      params: Its `FlowParams` subclass.
+      agents: Its `AgentCollection` subclass, or None for what its annotations say.
+      envs: Its `EnvCollection` subclass, likewise.
+      params: Its `FlowParams` subclass, likewise.
       name: What it is called in its module; None for `fn.__name__`.
       description: One line saying what it does; None for the first line of `fn`'s
         docstring, or None where it has none.
@@ -1950,7 +1979,7 @@ def define_flow[
       FlowDefinitionError: If `fn` is not an async function taking what a flow takes, or
         what it declares is not a flow's collections and params.
     """
-    named, described = checked_definition(
+    named, described, signed = checked_definition(
         fn,
         agents=agents,
         envs=envs,
@@ -1958,13 +1987,13 @@ def define_flow[
         name=name,
         description=description,
         pools=pools,
+        globals_=caller_globals,
+        locals_=caller_locals,
     )
     return FlowImpl(
         fn,
-        agents=agents,
-        envs=envs,
-        params=params,
-        pools=pools,
+        signed=signed,
+        explicit={"agents": agents, "envs": envs, "params": params, "pools": pools},
         name=named,
         description=described,
         hidden=bool(hidden),

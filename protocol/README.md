@@ -107,7 +107,8 @@ and its signature; [FLOWS] and [SDK] state their behaviour.
 
 **2.5** The underscore-prefixed class attributes that [FLOW-STUBS] declares on the role types of
 `hmz.flows` (`_permission`, `_skills`, `_tools`, `_clis`, `_cpu_count`, `_memory`, `_gpu_count`,
-`_gpu_memory` and `_image`) are public names of the flow API.
+`_gpu_memory` and `_image`) are public names of the flow API: the earlier names of `permission`,
+`skills`, `tools`, `clis`, `cpu_count`, `memory`, `gpu_count`, `gpu_memory` and `image`.
 
 ## 3. Conventions
 

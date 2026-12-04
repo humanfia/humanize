@@ -5,7 +5,7 @@ description: Write a flow function with @flow, put it where Humanize finds it, a
 
 # Anatomy of a flow
 
-A flow is an `async def` function decorated with `@flow`. The decorator declares the agents, environments, and parameters the flow needs. Humanize checks the run configuration against that declaration and passes the validated objects to your function.
+A flow is an `async def` function decorated with `@flow`. Its parameters declare the agents, environments, pools and parameters the flow needs: each is read off its type annotation. Humanize checks the run configuration against that declaration and passes the validated objects to your function.
 
 ![What a run gives is checked against what @flow declares, and the function is handed the task, agents, envs, params and ctx](/diagrams/builder-flow-1.svg)
 
@@ -14,37 +14,20 @@ A flow is an `async def` function decorated with `@flow`. The decorator declares
 Import everything from `hmz.flows` and save this file as `.hmz/flows/tidy/__init__.py` in your project:
 
 ```python
-from hmz.flows import (
-    Agent,
-    AgentCollection,
-    EnvCollection,
-    FlowContext,
-    FlowParams,
-    LocalEnv,
-    flow,
-)
+from hmz.flows import Agent, FlowContext, FlowParams, LocalEnv, flow
 
 AGAIN = "Read your change again. Fix anything wrong or missing."
-
-
-class Agents(AgentCollection):
-    coder: Agent
-
-
-class Envs(EnvCollection):
-    workspace: LocalEnv
 
 
 class Params(FlowParams):
     rounds: int = 1
 
 
-@flow(agents=Agents, envs=Envs, params=Params)
+@flow
 async def tidy(
-    task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
+    task: str, coder: Agent, workspace: LocalEnv, params: Params, ctx: FlowContext
 ) -> str:
     """Do the task, then read it over and fix it."""
-    coder = agents["coder"]
     session = await coder.spawn()
     said = await coder.run(task, session=session)
     for _ in range(params.rounds):
@@ -52,44 +35,66 @@ async def tidy(
     return said
 
 
-@flow(agents=Agents, envs=Envs, params=FlowParams, name="once")
-async def tidy_once(
-    task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
-) -> str:
+@flow(name="once")
+async def tidy_once(task: str, coder: Agent) -> str:
     """Do the task in one turn."""
-    coder = agents["coder"]
     return await coder.run(task, session=await coder.spawn())
 ```
 
-The three classes declare an agent role named `coder`, an environment role named `workspace`, and a parameter named `rounds`. The rest is standard Python.
+`coder: Agent` declares an agent role named `coder`, `workspace: LocalEnv` an environment role named `workspace`, and `params: Params` a parameter named `rounds`. The rest is standard Python.
+
+## Declare what the flow takes
+
+Every parameter after the task declares one thing, by its annotation:
+
+| Annotation | Declares | Passed as |
+| --- | --- | --- |
+| An `Agent` type, such as `Agent` or a role type of yours | An agent role named as the parameter | The agent |
+| An `Env` type, such as `LocalEnv` or a role type of yours | An environment role named as the parameter | The environment |
+| An `EnvPool[E]` type | A pool role named as the parameter. See [Pools](/builder/pools) | The pool |
+| Any of the three, `\| None`, with the default `None` | A role that may be left out | The role, or `None` |
+| An `AgentCollection`, `EnvCollection` or `EnvPoolCollection` subclass | Every role of that kind at once | An instance of the collection |
+| A `FlowParams` subclass | The settings. See [Params](/builder/params) | The validated params |
+| `FlowContext` | Nothing: the call's context | `ctx`. See [Context, errors and cleanup](/builder/context) |
+
+A flow that takes no parameters model gets `FlowParams`. A collection groups roles that several flows share, and is read by attribute, typed as each role is:
+
+```python
+from hmz.flows import AgentCollection, EnvCollection
+
+
+class Agents(AgentCollection):
+    coder: Agent
+    reviewer: Agent | None = None
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+
+
+@flow
+async def tidy(task: str, agents: Agents, envs: Envs, params: Params) -> str:
+    session = await agents.coder.spawn()
+    return await agents.coder.run(task, session=session)
+```
+
+Collections can also be given to `@flow` as `agents=`, `envs=`, `params=` and `pools=`, each on its own: given there only, given only as the annotation, or both, and then they must be the same class. A flow written as `@flow(agents=Agents, envs=Envs, params=Params)` with `async def tidy(task, *, agents, envs, params, ctx)` and reading `agents["coder"]` still works unchanged: a parameter named `agents`, `envs`, `pools`, `params` or `ctx` whose annotation declares nothing is read by its name.
+
+Any other parameter must have a default value. The function's return value becomes the result of the run, and is returned to any parent flow that calls it.
 
 ## `@flow` arguments
 
+`@flow` is used bare, or with any of these keyword arguments:
+
 | Argument | Description |
 | --- | --- |
-| `agents` | Required. An `AgentCollection` subclass defining the agent roles. See [Agent roles](/builder/agents). |
-| `envs` | Required. An `EnvCollection` subclass defining the environment roles. See [Environment roles](/builder/environments). |
-| `params` | Required. A `FlowParams` subclass defining the settings. Pass `FlowParams` itself for a flow with none. See [Params](/builder/params). |
+| `agents`, `envs`, `params`, `pools` | Optional. The collections and params model, as described above. |
 | `name` | The flow name inside its module. Defaults to the function name. Allows letters, digits, `_`, `.`, and `-`, and cannot start with `.` or `-`. |
 | `description` | The summary shown in flow pickers. Defaults to the first line of the function docstring. If the flow named after its module has neither, pickers show the first line of the module docstring. |
 | `hidden` | `True` hides the flow from pickers while keeping it runnable by name. Defaults to `False`. |
 | `resumable` | `True` allows resuming a stopped run and gives the flow persistent state. Defaults to `False`. See [Resumable flows](/builder/resumable). |
 
-The decorator returns a `Flow` object exposing `description`, `expected_agents`, `expected_envs`, `expected_params`, and `resumable`. Other flows can call this object directly; see [Call another flow](/builder/calling-flows).
-
-## Function arguments
-
-Your flow function takes the task first, followed by four required keyword arguments with these exact names:
-
-| Argument | Value |
-| --- | --- |
-| `task` | The prompt string (`str`). |
-| `agents` | The mapped agents by role, such as `agents["coder"]`. See [Sessions and turns](/builder/turns). |
-| `envs` | The mapped environments by role, such as `envs["workspace"]`. A `LocalEnv` role points to the directory where the run started. Turns work there unless the flow enters another with `with`; see [The default environment](/builder/environments#the-default-environment). |
-| `params` | The validated `FlowParams` subclass instance, such as `params.rounds`. |
-| `ctx` | Run metadata and state: `ctx.budget`, `ctx.usage`, `ctx.flow`, `ctx.resumed`, and `ctx.state`. See [Context, errors and cleanup](/builder/context). |
-
-Any additional parameters must have default values. The function's return value becomes the result of the run, and is returned to any parent flow that calls it.
+The decorator returns a `Flow` object exposing `description`, `expected_agents`, `expected_envs`, `expected_params`, `expected_pools`, and `resumable`. Other flows can call this object directly; see [Call another flow](/builder/calling-flows).
 
 ## Put the flow where Humanize finds it
 

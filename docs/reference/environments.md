@@ -52,7 +52,7 @@ hmz chat start -e ssh@build-box/~/shop "what does checkout do?"
 
 Invalid specs stop `hmz exec` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
 
-A `LocalEnv` role uses the directory where the run started and takes no `-e`. A role declared `NotRequired` may be left without one.
+A `LocalEnv` role uses the directory where the run started and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
 
 ## Backends
 
@@ -258,11 +258,11 @@ Set these class attributes on the role class to request hardware or images.
 
 | Mixin | Attribute | Default | Meaning |
 | --- | --- | --- | --- |
-| `CPUEnvMixin` | `_cpu_count` | `1` | CPUs. |
-| `MemoryEnvMixin` | `_memory` | `0` | Bytes of memory. |
-| `GPUEnvMixin` | `_gpu_count` | `1` | GPUs. |
-| `GPUEnvMixin` | `_gpu_memory` | `0` | Bytes of memory per GPU. |
-| `ImageEnvMixin` | `_image` | `""` | Container image for `docker`, `swarm`, and `apple-container`. Empty uses the runtime's `image`, then `python:3.12-slim`. |
+| `CPUEnvMixin` | `cpu_count` | `1` | CPUs. |
+| `MemoryEnvMixin` | `memory` | `0` | Bytes of memory. |
+| `GPUEnvMixin` | `gpu_count` | `1` | GPUs. |
+| `GPUEnvMixin` | `gpu_memory` | `0` | Bytes of memory per GPU. |
+| `ImageEnvMixin` | `image` | `""` | Container image for `docker`, `swarm`, and `apple-container`. Empty uses the runtime's `image`, then `python:3.12-slim`. |
 
 | Backend | How resources apply |
 | --- | --- |

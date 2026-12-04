@@ -90,11 +90,11 @@ class Offline(Agent):
 
 class Team(AgentCollection):
     coder: Goal
-    reviewer: NotRequired[Offline]
+    reviewer: NotRequired[Offline]  # pyright: ignore[reportInvalidTypeForm] -- read as before
     claude: ClaudeCodeAgent
     person: Outworlder
     plain: Annotated[Agent, "metadata"]
-    sure: Required[Agent]
+    sure: Required[Agent]  # pyright: ignore[reportInvalidTypeForm] -- read as before
 
 
 def test_agent_roles_read_each_key() -> None:
@@ -139,11 +139,11 @@ class Wrong(AgentCollection):
     nothing: Missing  # noqa: F821  # pyright: ignore[reportUndefinedVariable]
 
 
-class NotAnAgent(AgentCollection):  # pyright: ignore[reportIncompatibleVariableOverride]
+class NotAnAgent(AgentCollection):
     one: int
 
 
-class NotAClass(AgentCollection):  # pyright: ignore[reportIncompatibleVariableOverride]
+class NotAClass(AgentCollection):
     one: list[Agent]
 
 
@@ -192,7 +192,7 @@ class WithSkillsNotATuple(AgentCollection):
     one: SkillsNotATuple
 
 
-class EnvAsAgent(AgentCollection):  # pyright: ignore[reportIncompatibleVariableOverride]
+class EnvAsAgent(AgentCollection):
     one: Env
 
 
@@ -377,7 +377,7 @@ class Here(LocalEnv): ...
 
 class Places(EnvCollection):
     big: Big
-    files: NotRequired[Files]
+    files: NotRequired[Files]  # pyright: ignore[reportInvalidTypeForm] -- read as before
     one: OneCPU
     here: Here
     plain: Env
@@ -433,7 +433,7 @@ class WithAgentMixin(EnvCollection):
     one: AgentMixed
 
 
-class AgentAsEnv(EnvCollection):  # pyright: ignore[reportIncompatibleVariableOverride]
+class AgentAsEnv(EnvCollection):
     one: Agent
 
 
@@ -498,7 +498,11 @@ def check(fn: Callable[..., Any], **said: Any) -> tuple[str, str | None]:
         "description": None,
     }
     given.update(said)
-    return checked_definition(fn, **given)
+    return checked_definition(fn, **given)[:2]
+
+
+def test_a_flow_need_not_take_its_context() -> None:
+    assert check(no_ctx) == ("no_ctx", None)
 
 
 def test_checked_definition_fills_in_the_name_and_description() -> None:
@@ -543,7 +547,6 @@ class Unrelated(dict[str, Any]): ...
     [
         (sync, {}, "is an `async def`"),
         (no_task, {}, "takes the task"),
-        (no_ctx, {}, "takes `ctx`"),
         (extra, {}, "`more` has no default"),
         (a_flow, {"agents": Unrelated}, "is not an AgentCollection"),
         (a_flow, {"agents": Places}, "is not an AgentCollection"),

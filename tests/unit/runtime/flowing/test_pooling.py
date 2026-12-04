@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import collections.abc
-from typing import TYPE_CHECKING, Any, NotRequired, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -352,7 +352,7 @@ async def test_a_callee_given_no_pool_or_another_thing_is_refused() -> None:
 
 async def test_a_run_needs_every_required_pool_and_no_other() -> None:
     class Optional(EnvPoolCollection):
-        benches: NotRequired[Benches]
+        benches: Benches | None = None
 
     @_pooled
     async def tune(
