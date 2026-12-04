@@ -3,8 +3,9 @@ import dataclasses
 import datetime
 import os
 import pathlib
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from enum import StrEnum
+from types import TracebackType
 from typing import Any, ClassVar, Protocol, Self, SupportsIndex, overload
 
 import pydantic
@@ -16,6 +17,7 @@ __all__ = [
     "HOOK_TYPES",
     "PRESETS",
     "Access",
+    "Acquiring",
     "Agent",
     "AgentCollection",
     "AntigravityAgent",
@@ -27,6 +29,7 @@ __all__ = [
     "Budget",
     "BudgetExceeded",
     "CPUEnvMixin",
+    "CPUEnvPoolMixin",
     "CapabilityMissing",
     "CapabilityNotGranted",
     "Chart",
@@ -46,6 +49,8 @@ __all__ = [
     "EnvError",
     "EnvFileNotFound",
     "EnvPermissionDenied",
+    "EnvPool",
+    "EnvPoolCollection",
     "EnvUnavailable",
     "Face",
     "FakeCli",
@@ -67,6 +72,7 @@ __all__ = [
     "FlowRuntimeError",
     "FlowState",
     "GPUEnvMixin",
+    "GPUEnvPoolMixin",
     "GitEnvMixin",
     "GitWorktreeEnvMixin",
     "GoalCommandAgentMixin",
@@ -97,6 +103,7 @@ __all__ = [
     "LoopCommandAgentMixin",
     "Markdown",
     "MemoryEnvMixin",
+    "MemoryEnvPoolMixin",
     "MiMoCodeAgent",
     "MiniMaxCodeAgent",
     "MissingRole",
@@ -118,6 +125,7 @@ __all__ = [
     "PermissionRequestHookResult",
     "PermissionTooNarrow",
     "PiAgent",
+    "PooledFlowFn",
     "PreToolUseHookParams",
     "PreToolUseHookResult",
     "QwenCodeAgent",
@@ -164,6 +172,7 @@ __all__ = [
 
 # Defining a flow
 
+@overload
 def flow[A: AgentCollection, E: EnvCollection, P: FlowParams](
     *,
     agents: type[A],
@@ -173,11 +182,34 @@ def flow[A: AgentCollection, E: EnvCollection, P: FlowParams](
     description: str | None = None,
     hidden: bool = False,
     resumable: bool = False,
+    pools: None = None,
 ) -> Callable[[FlowFn[A, E, P]], Flow]: ...
+@overload
+def flow[A: AgentCollection, E: EnvCollection, P: FlowParams, Q: EnvPoolCollection](
+    *,
+    agents: type[A],
+    envs: type[E],
+    params: type[P],
+    name: str | None = None,
+    description: str | None = None,
+    hidden: bool = False,
+    resumable: bool = False,
+    pools: type[Q],
+) -> Callable[[PooledFlowFn[A, E, P, Q]], Flow]: ...
 
 class FlowFn[A: AgentCollection, E: EnvCollection, P: FlowParams](Protocol):
     async def __call__(
         self, task: str, *, agents: A, envs: E, params: P, ctx: FlowContext
+    ) -> Any: ...
+
+class PooledFlowFn[
+    A: AgentCollection,
+    E: EnvCollection,
+    P: FlowParams,
+    Q: EnvPoolCollection,
+](Protocol):
+    async def __call__(
+        self, task: str, *, agents: A, envs: E, params: P, pools: Q, ctx: FlowContext
     ) -> Any: ...
 
 class Flow(Protocol):
@@ -190,6 +222,8 @@ class Flow(Protocol):
     @property
     def expected_params(self) -> type[FlowParams]: ...
     @property
+    def expected_pools(self) -> type[EnvPoolCollection] | None: ...
+    @property
     def resumable(self) -> bool: ...
     async def __call__(
         self,
@@ -199,6 +233,7 @@ class Flow(Protocol):
         envs: EnvCollection,
         params: FlowParams,
         budget: Budget | None = None,
+        pools: EnvPoolCollection | None = None,
     ) -> Any: ...
 
 class FlowParams(pydantic.BaseModel):
@@ -706,10 +741,42 @@ class Env(Protocol):
     @property
     def workdir(self) -> pathlib.PurePosixPath: ...
     async def derive_subdir(self, *, subdir: pathlib.PurePosixPath | str) -> Env: ...
+    async def release(self) -> None: ...
     def __enter__(self) -> Self: ...
     def __exit__(self, *exc: object) -> None: ...
 
 class LocalEnv(Env, Protocol): ...
+
+class Acquiring[E: Env](Protocol):
+    def __await__(self) -> Generator[Any, Any, E]: ...
+    def send(self, value: Any, /) -> Any: ...
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any: ...
+    def close(self) -> None: ...
+    async def __aenter__(self) -> E: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+class EnvPool[E: Env](Protocol):
+    def acquire(
+        self,
+        *,
+        cpu_count: int | None = None,
+        memory: int | None = None,
+        gpu_count: int | None = None,
+        gpu_memory: int | None = None,
+    ) -> Acquiring[E]: ...
+
+class EnvPoolCollection(TypedDict, extra_items=ReadOnly[EnvPool[Any]]): ...  # type: ignore[call-arg]
 
 def current_env() -> Env: ...
 
@@ -798,6 +865,21 @@ class GPUEnvMixin(Protocol):
 
 class ImageEnvMixin(Protocol):
     _image: ClassVar[str] = ""
+
+# Pool mixins
+
+class CPUEnvPoolMixin(Protocol):
+    max_cpu_count: ClassVar[int | None] = None
+    total_cpu_count: ClassVar[int | None] = None
+
+class MemoryEnvPoolMixin(Protocol):
+    max_memory: ClassVar[int | None] = None
+    total_memory: ClassVar[int | None] = None
+
+class GPUEnvPoolMixin(Protocol):
+    max_gpu_count: ClassVar[int | None] = None
+    total_gpu_count: ClassVar[int | None] = None
+    max_gpu_memory: ClassVar[int | None] = None
 
 # Budgets and usage
 

@@ -443,6 +443,7 @@ async def run_fake(
     local: EnvDriver | None = None,
     journal: Path | None = None,
     resume: bool = False,
+    pools: Mapping[str, Callable[[EnvRole], Awaitable[EnvDriver]]] | None = None,
 ) -> Any
 
 FakeAgentDriver(harness=HarnessKind.CLAUDE, *, reply=None, model="fake", effort="",
@@ -458,7 +459,7 @@ FakeOutworlder(reply=None, *, away=False)
 
 | Name | What it is |
 | --- | --- |
-| `run_fake` | Runs a flow with fake drivers and returns the exact Python object returned by the flow. Omitted roles default to a fake replying `ok`. Omitting `budget` means unlimited. Raises `RequirementError`, `ParamsError`, or whatever the flow raises. |
+| `run_fake` | Runs a flow with fake drivers and returns the exact Python object returned by the flow. Omitted roles default to a fake replying `ok`. Omitting `budget` means unlimited. A pool role left out of `pools` opens an empty `FakeEnvDriver` per acquire, sized to what the acquire asks for; a function given for one is called per acquire with the pool's environment role and the amounts asked for. Raises `RequirementError`, `ParamsError`, or whatever the flow raises. |
 | `FakeAgentDriver` | Scripted agent. Records `sessions`, `prompts`, `live`, `peak`, `closed`. |
 | `FakeSession` | Single session on a `FakeAgentDriver`: `prompts`, `requests`, `steered`, `tools`, `turns`, `placement`, `closed`. |
 | `FakeEnvDriver` | In-memory working directory. Records `files`, `commands`, `machine`, `clones`, `scratches`, `closed`. |
@@ -492,7 +493,7 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `EnvSpec` | `role`, `backend`, `provider`, `workdir` |
 | `Opened` | `key` (`<agent>/<n>`), `role`, `agent`, `cli`, `model`, `person`, `env`, `harness` |
 | `Offer` | `whose`, `name`, `about` |
-| `Declaration` | `name`, `ref`, `description`, `hidden`, `resumable`, `agents`, `envs`, `params`; methods `agent(name)`, `env(name)` |
+| `Declaration` | `name`, `ref`, `description`, `hidden`, `resumable`, `agents`, `envs`, `params`, `pools`; methods `agent(name)`, `env(name)`, `pool(name)` |
 | `LiveCall` | `ref`, `name`, `depth`, `since`, `id`, `parent`, `task`, `resumable` |
 | `Flowverse` | `name`, `url`, `at`, `fetched`, `fixed` |
 | `Index` | `verse`, `releases`, `skipped`; methods `flows()`, `versions(flow)`, `release(flow, version)`, `newest(flow, spec="")` |

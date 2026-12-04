@@ -115,7 +115,9 @@ if TYPE_CHECKING:
         UserPromptSubmitHookResult,
     )
 
+    from .declaring import EnvRole
     from .engine import FlowImpl, Recorder
+    from .pooling import EnvSource
     from .spi import (
         AgentDriver,
         Ask,
@@ -137,6 +139,7 @@ __all__ = [
     "FakeSession",
     "Handler",
     "Reply",
+    "fake_pools",
     "filled",
     "run_fake",
 ]
@@ -1511,6 +1514,7 @@ async def run_fake(
     journal: Path | None = None,
     resume: bool = False,
     recorder: Recorder | None = None,
+    pools: Mapping[str, EnvSource] | None = None,
 ) -> Any:
     """Runs a flow on fakes, with a fake for every role nobody gave one for.
 
@@ -1530,6 +1534,8 @@ async def run_fake(
       journal: Where a resumable flow's journal is written, or None.
       resume: Whether to pick up the run `journal` holds.
       recorder: What hears of every call and session, or None.
+      pools: By pool role: what opens an environment for one acquire. A role left out
+        opens an empty :class:`FakeEnvDriver` per acquire, as large as the acquire asks.
 
     Returns:
       What the flow returned.
@@ -1558,7 +1564,42 @@ async def run_fake(
         resume=resume,
         local=FakeEnvDriver(workdir="/here") if local is None else local,
         recorder=recorder,
+        pools=fake_pools(impl, pools),
     )
+
+
+def fake_pools(
+    flow: FlowImpl, pools: Mapping[str, EnvSource] | None
+) -> dict[str, EnvSource]:
+    """What opens an environment for each pool role: as given, else an empty fake.
+
+    Whatever was given for a role the flow does not declare is passed on as it is, for
+    running it to refuse by name.
+    """
+    given: dict[str, EnvSource] = dict(pools or {})
+    sources: dict[str, EnvSource] = {}
+    for role in flow.describe().pools:
+        said = given.pop(role.name, None)
+        if said is None and not role.required:
+            continue
+        sources[role.name] = _fake_source(role.name) if said is None else said
+    sources.update(given)
+    return sources
+
+
+def _fake_source(name: str) -> EnvSource:
+    """Opens an empty fake per acquire, with what the acquire asks for."""
+
+    async def opened(role: EnvRole) -> EnvDriver:
+        return FakeEnvDriver(
+            workdir=f"/{name}",
+            cpu_count=max(role.cpu_count, 8),
+            memory=max(role.memory, 64 << 30),
+            gpu_count=role.gpu_count,
+            gpu_memory=role.gpu_memory,
+        )
+
+    return opened
 
 
 async def filled(

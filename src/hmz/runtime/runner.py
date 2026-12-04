@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from hmz.runtime.flowing.declaring import EnvRole
     from hmz.runtime.flowing.harbors import Harbors
     from hmz.runtime.flowing.harnesses import Listener
+    from hmz.runtime.flowing.pooling import EnvSource
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.runtime.flowing.spi import Placement
 
@@ -355,6 +356,13 @@ class Runner:
         #: before the flow is called, and closed with them.
         self._harbors = harbors()
         self._agents = agent_drivers(agents_given, self._harbors)
+        #: Where each pool role's environments are brought up, as `-e` gave it: one is
+        #: opened per acquire as the flow goes, never ahead of the run.
+        self._pooled: dict[str, Spec | EnvSource] = {
+            role: cast("Spec | EnvSource", envs_given.pop(role))
+            for role in list(envs_given)
+            if declared.pool(role) is not None
+        }
         self._envs, self._unopened = _env_drivers(envs_given, declared)
         #: What each environment role given as an `-e` was given as, which is what its
         #: runtime's fallback list is read off as it is probed.
@@ -470,11 +478,32 @@ class Runner:
         specs: dict[str, str] = {}
         for name, given_as in _by_role(given):
             role = self._declared.env(name)
+            pooled = self._declared.pool(name)
+            if role is None and pooled is not None:
+                role = pooled.env
+                if not isinstance(given_as, (str, EnvSpec)):
+                    # What opens one environment per acquire: a test's fakes.
+                    if not callable(given_as) or hasattr(given_as, "placement"):
+                        raise Refused(
+                            f"{named}: {name!r} is a pool, and is given where its "
+                            "environments are brought up, as "
+                            "-e ROLE=BACKEND[@PROVIDER]/WORKDIR"
+                        )
+                    if name in drivers:
+                        raise Refused(f"{named}: duplicate environment role {name!r}")
+                    drivers[name] = cast("EnvDriver", given_as)
+                    specs[name] = f"fake:{name}"
+                    continue
             if role is None:
                 raise Refused(
                     f"{named} has no environment role {name!r}; available "
                     "roles are "
-                    f"{_roles(one.name for one in self._declared.envs if not one.auto)}"
+                    + _roles(
+                        [
+                            *(one.name for one in self._declared.envs if not one.auto),
+                            *(one.name for one in self._declared.pools),
+                        ]
+                    )
                 )
             if role.auto:
                 raise Refused(
@@ -501,8 +530,10 @@ class Runner:
                 specs[name] = spelled(said.backend, said.provider, said.workdir)
         if missing := [
             one.name
-            for one in self._declared.envs
-            if one.required and not one.auto and one.name not in drivers
+            for one in (*self._declared.envs, *self._declared.pools)
+            if one.required
+            and not getattr(one, "auto", False)
+            and one.name not in drivers
         ]:
             raise Refused(
                 f"{named} needs an environment for {_roles(missing)}; specify "
@@ -855,6 +886,7 @@ class Runner:
                         or (self._journal is not None and self._journal[1]),
                         local=local,
                         recorder=recorder,
+                        pools=self._pool_sources(noticed),
                     )
                 except (RequirementError, ParamsError, FlowDefinitionError) as why:
                     # Refused by the engine before the flow was called: the drivers do not
@@ -915,7 +947,12 @@ class Runner:
         # All at once, since bringing one up may be waiting on a scheduler's queue; the
         # first refusal stops the rest, and the first of those in the order the roles were
         # declared is the one raised.
-        tasks = [asyncio.ensure_future(settled(name)) for name in list(self._places)]
+        tasks = [
+            asyncio.ensure_future(settled(name))
+            for name in list(self._places)
+            # A pool's environments are brought up as it acquires them, not before.
+            if name not in self._pooled
+        ]
         if not tasks:
             return
         try:
@@ -927,6 +964,50 @@ class Runner:
         for task in tasks:
             if not task.cancelled() and (error := task.exception()) is not None:
                 raise error
+
+    def _pool_sources(
+        self, noticed: Callable[[str], None] | None
+    ) -> dict[str, EnvSource]:
+        """What opens an environment for each pool role, at its `-e`, once per acquire.
+
+        Each is opened as an environment role's is -- for the pool's environment type, with
+        the amounts the acquire asks for -- probed, held to those amounts, and moved down
+        its runtime's fallback list where that runtime cannot hold it.
+        """
+        from hmz.flows import EnvError
+        from hmz.runtime.flowing.engine import meets
+        from hmz.runtime.flowing.environments import open_env, settle
+        from hmz.runtime.flowing.specs import EnvSpec
+
+        impl = self._impl
+
+        def source_of(spec: EnvSpec) -> EnvSource:
+            async def opened(role: EnvRole) -> EnvDriver:
+                driver: EnvDriver | EnvError
+                try:
+                    driver = open_env(spec, role)
+                except EnvError as why:
+                    driver = why
+
+                def fits(driver: EnvDriver) -> None:
+                    meets(role, driver, impl)
+
+                try:
+                    return (await settle(spec, driver, role, fits=fits, moved=noticed))[
+                        1
+                    ]
+                except BaseException:
+                    if not isinstance(driver, EnvError):
+                        with contextlib.suppress(Exception):
+                            await asyncio.shield(driver.close())
+                    raise
+
+            return opened
+
+        return {
+            role: source_of(said) if isinstance(said, EnvSpec) else said
+            for role, said in self._pooled.items()
+        }
 
     async def _placeable(self, local: EnvDriver) -> None:
         """Settles where each harness goes on every machine of the run, or refuses it.

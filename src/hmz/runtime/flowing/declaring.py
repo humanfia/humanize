@@ -29,18 +29,23 @@ from hmz.flows import (
     Agent,
     AgentCollection,
     CPUEnvMixin,
+    CPUEnvPoolMixin,
     Env,
     EnvCollection,
+    EnvPool,
+    EnvPoolCollection,
     FakeCli,
     FakeTool,
     FakeToolAgentMixin,
     FlowDefinitionError,
     FlowParams,
     GPUEnvMixin,
+    GPUEnvPoolMixin,
     HarnessKind,
     ImageEnvMixin,
     LocalEnv,
     MemoryEnvMixin,
+    MemoryEnvPoolMixin,
     Outworlder,
     Permission,
 )
@@ -56,10 +61,12 @@ __all__ = [
     "Declaration",
     "EnvRole",
     "Grant",
+    "PoolRole",
     "Refusal",
     "agent_roles",
     "checked_definition",
     "env_roles",
+    "pool_roles",
     "serves",
 ]
 
@@ -213,6 +220,38 @@ class EnvRole:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class PoolRole:
+    """One pool role a flow declares.
+
+    Attributes:
+      name: The key in the flow's `EnvPoolCollection`.
+      declared: The type the key is annotated with.
+      required: Whether the role must be filled; False for a `NotRequired` one.
+      env: What each environment acquired from it is: the pool's `E`, as an environment
+        role of the pool's name -- its mixins, its grant and the least it has.
+      max_cpu_count: The most CPUs one acquire may ask for, or None.
+      total_cpu_count: The most every environment held at once may ask for together.
+      max_memory: Likewise for memory, in bytes.
+      total_memory: Likewise.
+      max_gpu_count: Likewise for GPUs.
+      total_gpu_count: Likewise.
+      max_gpu_memory: The most memory per GPU one acquire may ask for, in bytes.
+    """
+
+    name: str
+    declared: type
+    required: bool
+    env: EnvRole
+    max_cpu_count: int | None
+    total_cpu_count: int | None
+    max_memory: int | None
+    total_memory: int | None
+    max_gpu_count: int | None
+    total_gpu_count: int | None
+    max_gpu_memory: int | None
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class Declaration:
     """Everything a flow declares, as a picker or a command line needs it.
 
@@ -225,6 +264,7 @@ class Declaration:
       agents: Its agent roles, in the order the collection declares them.
       envs: Its environment roles, likewise.
       params: Its params model.
+      pools: Its pool roles, likewise; none for a flow that declares no pools.
     """
 
     name: str
@@ -235,6 +275,7 @@ class Declaration:
     agents: tuple[AgentRole, ...]
     envs: tuple[EnvRole, ...]
     params: type[FlowParams]
+    pools: tuple[PoolRole, ...] = ()
 
     def agent(self, name: str) -> AgentRole | None:
         """The agent role of that name, or None."""
@@ -243,6 +284,10 @@ class Declaration:
     def env(self, name: str) -> EnvRole | None:
         """The environment role of that name, or None."""
         return next((one for one in self.envs if one.name == name), None)
+
+    def pool(self, name: str) -> PoolRole | None:
+        """The pool role of that name, or None."""
+        return next((one for one in self.pools if one.name == name), None)
 
 
 # ------------------------------------------------------------------------ at definition
@@ -256,6 +301,7 @@ def checked_definition(
     params: object,
     name: object,
     description: str | None,
+    pools: object = None,
 ) -> tuple[str, str | None]:
     """Refuses what is not a flow, cheaply enough to run as a module is imported.
 
@@ -265,6 +311,7 @@ def checked_definition(
       envs: What it declares as its environments.
       params: What it declares as its params.
       name: The name it was given, or None.
+      pools: What it declares as its pools, or None for none.
       description: The description it was given, or None.
 
     Returns:
@@ -278,7 +325,11 @@ def checked_definition(
     called = getattr(fn, "__qualname__", repr(fn))
     if not inspect.iscoroutinefunction(fn):
         raise FlowDefinitionError(f"{called}: a flow is an `async def` function")
-    _takes(fn, called)
+    _takes(fn, called, pooled=pools is not None)
+    if pools is not None and not _derives(pools, EnvPoolCollection):
+        raise FlowDefinitionError(
+            f"{called}: pools={pools!r} is not an EnvPoolCollection subclass"
+        )
     if not _derives(agents, AgentCollection):
         raise FlowDefinitionError(
             f"{called}: agents={agents!r} is not an AgentCollection subclass"
@@ -311,8 +362,11 @@ def checked_definition(
     return named, description or None
 
 
-def _takes(fn: Callable[..., Any], called: str) -> None:
-    """Refuses a function that cannot be called with a task and the four keywords."""
+def _takes(fn: Callable[..., Any], called: str, *, pooled: bool = False) -> None:
+    """Refuses a function that cannot be called with a task and its keywords.
+
+    The four every flow is called with, and `pools` besides for one that declares pools.
+    """
     try:
         signature = inspect.signature(fn)
     except (TypeError, ValueError) as error:
@@ -334,7 +388,8 @@ def _takes(fn: Callable[..., Any], called: str) -> None:
         for one in listed[1:]
         if one.kind in (kinds.POSITIONAL_OR_KEYWORD, kinds.KEYWORD_ONLY)
     }
-    for keyword in _KEYWORDS:
+    keywords = (*_KEYWORDS, "pools") if pooled else _KEYWORDS
+    for keyword in keywords:
         if keyword not in by_name and not loose:
             raise FlowDefinitionError(
                 f"{called}: a flow takes `{keyword}` as a keyword argument"
@@ -342,12 +397,12 @@ def _takes(fn: Callable[..., Any], called: str) -> None:
     for one in listed[1:]:
         if (
             one.kind not in (kinds.VAR_POSITIONAL, kinds.VAR_KEYWORD)
-            and one.name not in _KEYWORDS
+            and one.name not in keywords
             and one.default is inspect.Parameter.empty
         ):
             raise FlowDefinitionError(
                 f"{called}: `{one.name}` has no default, and a flow is called with "
-                "a task, agents, envs, params and ctx alone"
+                f"a task, {', '.join(keywords[:-1])} and {keywords[-1]} alone"
             )
 
 
@@ -444,6 +499,103 @@ def env_roles(
     return tuple(roles)
 
 
+def pool_roles(
+    collection: type, globals_: Mapping[str, Any], locals_: Mapping[str, Any]
+) -> tuple[PoolRole, ...]:
+    """The pool roles a collection declares.
+
+    Raises:
+      FlowDefinitionError: For a key whose annotation cannot be resolved or is not an
+        `EnvPool` of an `Env` other than a `LocalEnv`, a cap that is not a whole number,
+        and a cap under what the pool's environments declare they need.
+    """
+    roles: list[PoolRole] = []
+    for name, declared, required in _keys(collection, globals_, locals_):
+        where = f"{collection.__qualname__}.{name}"
+        held = _pooled(declared)
+        if held is None:
+            raise FlowDefinitionError(
+                f"{where}: {declared!r} is not an EnvPool of one environment type"
+            )
+        if Env not in held.__mro__:
+            raise FlowDefinitionError(f"{where}: {held!r} is not an Env")
+        auto, capabilities, cpus, memory, gpus, gpu_memory, image, grant = _env_type(
+            held
+        )
+        if auto:
+            raise FlowDefinitionError(
+                f"{where}: a pool's environments are each brought up for it, and a "
+                "LocalEnv is the workspace the run started in"
+            )
+        env = EnvRole(
+            name=name,
+            declared=held,
+            required=True,
+            auto=False,
+            capabilities=capabilities,
+            cpu_count=cpus,
+            memory=memory,
+            gpu_count=gpus,
+            gpu_memory=gpu_memory,
+            image=image,
+            grant=grant,
+            resources=cpus > 1 or memory > 0 or gpus > 0 or gpu_memory > 0,
+        )
+        caps = _pool_caps(declared, where)
+        for floor, cap, attribute in (
+            (cpus, caps[0], "max_cpu_count"),
+            (cpus, caps[1], "total_cpu_count"),
+            (memory, caps[2], "max_memory"),
+            (memory, caps[3], "total_memory"),
+            (gpus, caps[4], "max_gpu_count"),
+            (gpus, caps[5], "total_gpu_count"),
+            (gpu_memory, caps[6], "max_gpu_memory"),
+        ):
+            if cap is not None and cap < floor:
+                raise FlowDefinitionError(
+                    f"{where}.{attribute} is {cap}, under the {floor} each of its "
+                    "environments declares it needs"
+                )
+        roles.append(PoolRole(name, declared, required, env, *caps))
+    return tuple(roles)
+
+
+def _pooled(declared: object) -> type | None:
+    """The environment type an `EnvPool[E]`, or a class deriving from one, is a pool of."""
+    if typing.get_origin(declared) is EnvPool:
+        (held,) = typing.get_args(declared)
+        return held if isinstance(held, type) else None
+    if not isinstance(declared, type) or EnvPool not in declared.__mro__:
+        return None
+    for one in declared.__mro__:
+        for base in getattr(one, "__orig_bases__", ()):
+            if typing.get_origin(base) is EnvPool:
+                (held,) = typing.get_args(base)
+                return held if isinstance(held, type) else None
+    return None
+
+
+def _pool_caps(declared: object, where: str) -> tuple[int | None, ...]:
+    """A pool type's caps, in `PoolRole`'s order, each read only where its mixin is."""
+    mro = declared.__mro__ if isinstance(declared, type) else ()
+    caps: list[int | None] = []
+    for mixin, attributes in (
+        (CPUEnvPoolMixin, ("max_cpu_count", "total_cpu_count")),
+        (MemoryEnvPoolMixin, ("max_memory", "total_memory")),
+        (GPUEnvPoolMixin, ("max_gpu_count", "total_gpu_count", "max_gpu_memory")),
+    ):
+        for attribute in attributes:
+            cap: object = getattr(declared, attribute, None) if mixin in mro else None
+            if cap is not None and (
+                isinstance(cap, bool) or not isinstance(cap, int) or cap < 0
+            ):
+                raise FlowDefinitionError(
+                    f"{where}.{attribute} is not None or a whole number of at least 0"
+                )
+            caps.append(cap)
+    return tuple(caps)
+
+
 def _keys(
     collection: type, globals_: Mapping[str, Any], locals_: Mapping[str, Any]
 ) -> list[tuple[str, type, bool]]:
@@ -477,6 +629,11 @@ def _keys(
                 if origin in _ANNOTATED
                 else typing.get_args(declared)[0]
             )
+        if typing.get_origin(declared) is EnvPool:
+            # A pool typed as `EnvPool[E]` itself rather than a class deriving from one:
+            # what `pool_roles` reads `E` off.
+            keys.append((name, declared, required))
+            continue
         if not isinstance(declared, type):
             raise FlowDefinitionError(
                 f"{collection.__qualname__}.{name}: {declared!r} is not a class; a role "

@@ -246,6 +246,46 @@
    "text": "the image the role asks for, or null"
   },
   {
+   "wants": "JSON field envs[].pool: whether the role is a pool the flow acquires environments from as it goes",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "whether the role is a pool the flow acquires environments from as it goes"
+  },
+  {
+   "wants": "JSON field envs[].max_cpu: for a pool, the most CPUs one acquire may ask for, or null",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "for a pool, the most CPUs one acquire may ask for, or null"
+  },
+  {
+   "wants": "JSON field envs[].total_cpu: for a pool, the most CPUs its environments may ask for together, or null",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "for a pool, the most CPUs its environments may ask for together, or null"
+  },
+  {
+   "wants": "JSON field envs[].max_memory: for a pool, the most memory one acquire may ask for, or null",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "for a pool, the most memory one acquire may ask for, or null"
+  },
+  {
+   "wants": "JSON field envs[].total_memory: for a pool, the most memory its environments may ask for together, or null",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "for a pool, the most memory its environments may ask for together, or null"
+  },
+  {
+   "wants": "JSON field envs[].max_gpu: for a pool, the most GPUs one acquire may ask for, or null",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "for a pool, the most GPUs one acquire may ask for, or null"
+  },
+  {
+   "wants": "JSON field envs[].total_gpu: for a pool, the most GPUs its environments may ask for together, or null",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "for a pool, the most GPUs its environments may ask for together, or null"
+  },
+  {
+   "wants": "JSON field envs[].max_gpu_memory: for a pool, the most memory per GPU one acquire may ask for, or null",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "for a pool, the most memory per GPU one acquire may ask for, or null"
+  },
+  {
    "wants": "JSON field params: the flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE` (keep the backticks)",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE`"

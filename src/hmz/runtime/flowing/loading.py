@@ -68,7 +68,13 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
     from types import ModuleType
 
-    from hmz.flows import AgentCollection, Budget, EnvCollection, FlowParams
+    from hmz.flows import (
+        AgentCollection,
+        Budget,
+        EnvCollection,
+        EnvPoolCollection,
+        FlowParams,
+    )
 
     from .engine import Run
 
@@ -815,6 +821,10 @@ class Remote:
         return self._now().expected_params
 
     @property
+    def expected_pools(self) -> type[EnvPoolCollection] | None:
+        return self._now().expected_pools
+
+    @property
     def resumable(self) -> bool:
         return self._now().resumable
 
@@ -826,6 +836,7 @@ class Remote:
         envs: Mapping[str, Any],
         params: Any,
         budget: Budget | None = None,
+        pools: Mapping[str, Any] | None = None,
     ) -> Any:
         flow = self.flow
         if flow is None:
@@ -835,7 +846,9 @@ class Remote:
             if caller is not None:
                 caller.check()
             flow = await self.fetched()
-        return await flow(task, agents=agents, envs=envs, params=params, budget=budget)
+        return await flow(
+            task, agents=agents, envs=envs, params=params, budget=budget, pools=pools
+        )
 
 
 #: One lock per repository, so that two runs of this process fetching one never clone it twice

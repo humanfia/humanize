@@ -71,6 +71,7 @@ class Run:
 
     def __init__(self) -> None:
         self.derived: dict[int, object] = {}
+        self.releases: dict[int, object] = {}
         self.held: list[HeldEnv] = []
         self.forgot: list[tuple[object, str, str]] = []
 

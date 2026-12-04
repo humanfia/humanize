@@ -51,7 +51,8 @@ def flow(
     description: str | None = None,
     hidden: bool = False,
     resumable: bool = False,
-) -> Callable[[FlowFn], Flow]
+    pools: type[EnvPoolCollection] | None = None,
+) -> Callable[[FlowFn | PooledFlowFn], Flow]
 
 def load(ref: str) -> Flow
 ```
@@ -61,6 +62,7 @@ def load(ref: str) -> Flow
 | `flow` | Decorator that turns an async function into a flow. Raises `FlowDefinitionError` if the function or its declarations are invalid. |
 | `load` | Returns the flow named by a ref, ready to call. Raises `FlowRefError`, `FlowNotFound`, `FlowLoadConflict` or `FlowDefinitionError`. |
 | `FlowFn` | The function `flow` decorates: `async def fn(task, *, agents, envs, params, ctx)`. |
+| `PooledFlowFn` | The function `flow` decorates where it declares `pools`: it also takes `pools`. |
 | `Flow` | A callable flow, returned by `flow` and `load`. |
 | `FlowParams` | Pydantic base model for flow parameters. Subclass it with one field per parameter. Undeclared keys are refused, and a field named `budget` raises `FlowDefinitionError`. |
 | `FlowContext` | Information about the current flow call, passed as `ctx`. |
@@ -73,6 +75,7 @@ Arguments of `flow`:
 | `agents` | required | Required agents, as an `AgentCollection` subclass. |
 | `envs` | required | Required environments, as an `EnvCollection` subclass. |
 | `params` | required | Configuration parameters, as a `FlowParams` subclass. |
+| `pools` | `None` | Pools the flow acquires environments from as it goes, as an `EnvPoolCollection` subclass. See [Pools](#pools). |
 | `name` | `None` | Name in its module, used after the colon in a ref. `None` uses the function name. |
 | `description` | `None` | One-line summary. `None` uses the first line of the docstring. |
 | `hidden` | `False` | Hide from interactive flow lists. You can still run and load it by ref. |
@@ -97,6 +100,7 @@ class Flow(Protocol):
     expected_agents: type[AgentCollection]
     expected_envs: type[EnvCollection]
     expected_params: type[FlowParams]
+    expected_pools: type[EnvPoolCollection] | None
     resumable: bool
 
     async def __call__(
@@ -107,6 +111,7 @@ class Flow(Protocol):
         envs: EnvCollection,
         params: FlowParams,
         budget: Budget | None = None,
+        pools: EnvPoolCollection | None = None,
     ) -> Any
 ```
 
@@ -116,8 +121,9 @@ class Flow(Protocol):
 | `expected_agents` | Declared agents. |
 | `expected_envs` | Declared environments. |
 | `expected_params` | Declared parameters. |
+| `expected_pools` | Declared pools, or `None` for a flow that declares none. |
 | `resumable` | Whether an interrupted run can resume. |
-| `__call__` | Calls the flow from another flow and returns its result. `params` is an instance of its `FlowParams` subclass. `budget` adds a call-specific limit on top of the caller's remaining budget. |
+| `__call__` | Calls the flow from another flow and returns its result. `params` is an instance of its `FlowParams` subclass. `budget` adds a call-specific limit on top of the caller's remaining budget. `pools` passes pools the caller was handed to a flow that declares pools. |
 
 Passed roles must cover what the flow declares. An omitted `Outworlder` or `LocalEnv` role gets the run's own person or workspace. The call raises `RequirementError` (before anything runs), `ParamsError`, `FlowDepthExceeded` (beyond 64 nested calls), or any exception the flow raises, unwrapped. When a run resumes, a nested call resumes too if it is made by the same caller with the same ref, task, agents, environments and params.
 
@@ -374,6 +380,9 @@ Guides: [Environment roles](/builder/environments), [Worktrees, clones and scrat
 | `EnvBackendKind` | String enum of machine backends. |
 | `SequenceNotStr` | A sequence of strings (excluding `str` itself) used for argument lists. |
 | `current_env()` | Returns the default environment: where a turn without `env` works at this point. Raises `FlowRuntimeError` outside a flow call. |
+| `EnvPoolCollection` | `TypedDict` base class for declaring pool roles, passed to `@flow` as `pools`. |
+| `EnvPool[E]` | Where a flow acquires environments of type `E` as it goes. See [Pools](#pools). |
+| `Acquiring[E]` | What `acquire` returns: a coroutine to await, or an async context manager that releases on exit. |
 
 ### Env
 
@@ -386,6 +395,7 @@ class Env(Protocol):
     workdir: PurePosixPath
 
     async def derive_subdir(self, *, subdir: PurePosixPath | str) -> Env
+    async def release(self) -> None
     def __enter__(self) -> Self
     def __exit__(self, *exc: object) -> None
 
@@ -400,6 +410,7 @@ def current_env() -> Env
 | `role` | Role key in the flow's `EnvCollection`. |
 | `workdir` | Working directory path (absolute or `~/...`). |
 | `derive_subdir` | Returns an `Env` on the same machine at `subdir` inside `workdir`, creating the directory if needed. Raises `ValueError` if `subdir` is absolute or escapes `workdir`, or `EnvError` if creation fails. |
+| `release` | Lets go of an environment the flow made: returns an acquired one to its pool, removes a temporary copy or scratch directory, and leaves a subdirectory or worktree in place. Releasing twice does nothing. Raises `CapabilityNotGranted` on an environment the flow was handed. |
 | `__enter__`, `__exit__` | `with env:` makes this the default environment until the block is left, and returns it. Blocks nest; leaving one restores the default it found. The block holds in its `contextvars` context: tasks started inside see it, other tasks do not. |
 
 The default environment is that of the innermost open `with` block, or else the one the flow call inherited: the epic's workspace for the top call, or the caller's default at the moment of the call for a called flow. An inherited one has `role` `""` and grants no mixin; an environment entered with `with` keeps its own. A `litellm` agent ignores it. See [The default environment](/builder/environments#the-default-environment).
@@ -476,6 +487,33 @@ Set these class attributes on a role. A machine with fewer CPUs, GPUs or less me
 | `GPUEnvMixin` | `_gpu_count` | `1` | Minimum GPUs. |
 | `GPUEnvMixin` | `_gpu_memory` | `0` | Minimum VRAM per GPU in bytes. |
 | `ImageEnvMixin` | `_image` | `""` | Container image as taken by `docker run` (`""` uses the provider default, or `python:3.12-slim`). Must provide `/bin/sh`. Docker, Swarm, and Apple container environments only. |
+
+### Pools
+
+Guide: [Pools](/builder/pools).
+
+```python
+class EnvPool[E: Env](Protocol):
+    def acquire(
+        self,
+        *,
+        cpu_count: int | None = None,
+        memory: int | None = None,
+        gpu_count: int | None = None,
+        gpu_memory: int | None = None,
+    ) -> Acquiring[E]
+```
+
+`acquire` asks for `E`'s own amounts where an argument is left out. It raises `ValueError` for an amount under `E`'s, over the pool's `max_` cap, or over a `total_` cap on its own, and `TypeError` for one that is not an `int`. Nothing is acquired until the result is awaited, driven or entered. The environment is fresh, with an empty workdir, and granted exactly `E`'s mixins. An acquire that would go over a `total_` cap waits for a release. `ResourceUnmet` is raised where no runtime tried has the amounts asked for.
+
+| Mixin | Attribute | Default | Meaning |
+| --- | --- | --- | --- |
+| `CPUEnvPoolMixin` | `max_cpu_count`, `total_cpu_count` | `None` | Most CPUs for one acquire, and for every acquire held at once. |
+| `MemoryEnvPoolMixin` | `max_memory`, `total_memory` | `None` | The same for memory, in bytes. |
+| `GPUEnvPoolMixin` | `max_gpu_count`, `total_gpu_count` | `None` | The same for GPUs. |
+| `GPUEnvPoolMixin` | `max_gpu_memory` | `None` | Most memory per GPU for one acquire, in bytes. |
+
+A flow that declares pools is called with `pools`, a mapping from pool role to `EnvPool`, and `@flow` checks that its function takes it. Pool roles share their names with environment roles and are filled with `-e`.
 
 ## Hooks
 

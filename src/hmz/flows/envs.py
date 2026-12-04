@@ -22,27 +22,42 @@ runtime's own object, shaped however is fastest, and answers to these structural
 from __future__ import annotations
 
 from enum import StrEnum, auto
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self, SupportsIndex, overload
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Protocol,
+    Self,
+    SupportsIndex,
+    overload,
+)
 
 from typing_extensions import ReadOnly, TypedDict
 
 if TYPE_CHECKING:
     import pathlib
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Generator, Iterator, Sequence
+    from types import TracebackType
 
 __all__ = [
+    "Acquiring",
     "BashEnvMixin",
     "CPUEnvMixin",
+    "CPUEnvPoolMixin",
     "Env",
     "EnvBackendKind",
     "EnvCollection",
+    "EnvPool",
+    "EnvPoolCollection",
     "FilesEnvMixin",
     "GPUEnvMixin",
+    "GPUEnvPoolMixin",
     "GitEnvMixin",
     "GitWorktreeEnvMixin",
     "ImageEnvMixin",
     "LocalEnv",
     "MemoryEnvMixin",
+    "MemoryEnvPoolMixin",
     "RewindableEnvMixin",
     "ScratchDirEnvMixin",
     "SequenceNotStr",
@@ -144,6 +159,20 @@ class Env(Protocol):
         """
         ...
 
+    async def release(self) -> None:
+        """Lets go of an environment the flow made: one it acquired or derived.
+
+        An acquired one goes back to its pool, its workdir and its machine with it; a
+        temporary copy or a scratch directory is removed, as `destroy_temp_clone` and
+        `destroy_scratch` would; a subdirectory or a worktree is left where it is. The flow
+        uses it no more after. Releasing one twice does nothing.
+
+        Raises:
+          CapabilityNotGranted: For an environment the flow was handed rather than made,
+            which is not the flow's to let go of.
+        """
+        ...
+
     def __enter__(self) -> Self:
         """Makes this the default environment until the block is left.
 
@@ -198,6 +227,148 @@ class EnvCollection(TypedDict, extra_items=ReadOnly[Env]):
 
     A `NotRequired` role may be left out by whoever runs the flow.
     """
+
+
+# ------------------------------------------------------------------------------- the pools
+
+
+class Acquiring[E: Env](Protocol):
+    """An environment being acquired from a pool: awaited, or entered with `async with`.
+
+    A coroutine, all of `collections.abc.Coroutine`: awaited, it is the environment, the
+    flow's to `release`; driven by `send` and `throw`, likewise; closed before it is done, it
+    acquires nothing. Entered instead, it is the same environment, released when the block is
+    left however it is left. Nothing is acquired until it is first awaited, driven or
+    entered, and it is awaited or entered once.
+    """
+
+    def __await__(self) -> Generator[Any, Any, E]: ...
+
+    def send(self, value: Any, /) -> Any: ...
+
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any: ...
+
+    def close(self) -> None: ...
+
+    async def __aenter__(self) -> E: ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+
+class EnvPool[E: Env](Protocol):
+    """Where a flow acquires environments of one type as it goes, each its own machine.
+
+    Declared as a role of an :class:`EnvPoolCollection`, typed as a subclass of
+    `EnvPool[E]` for an `E` that is an `Env` subclass other than `LocalEnv`. `E`'s mixins say
+    what each environment acquired can do, and its resource attributes the least each has;
+    the pool's own resource mixins cap what one acquire, and every acquire not yet released
+    together, may ask for::
+
+        class Bench(Env, ShellEnvMixin, GPUEnvMixin):
+            _gpu_count = 1
+
+        class Benches(EnvPool[Bench], GPUEnvPoolMixin):
+            max_gpu_count = 8
+            total_gpu_count = 32
+
+        class Pools(EnvPoolCollection):
+            benches: Benches
+    """
+
+    def acquire(
+        self,
+        *,
+        cpu_count: int | None = None,
+        memory: int | None = None,
+        gpu_count: int | None = None,
+        gpu_memory: int | None = None,
+    ) -> Acquiring[E]:
+        """A fresh environment of the pool's type, with an empty workdir of its own.
+
+        Each amount left out is what `E` declares; one given is at least that and at most
+        the pool's cap for one acquire. Where what is held already, and this, would go over
+        a total cap, the acquire waits for a release -- for as long as the budget lets it.
+
+        Args:
+          cpu_count: The fewest logical CPUs it is to have.
+          memory: The least memory, in bytes.
+          gpu_count: The fewest GPUs.
+          gpu_memory: The least memory of each GPU, in bytes.
+
+        Returns:
+          The environment being acquired, to await or enter.
+
+        Raises:
+          ValueError: If an amount is under what `E` declares, over the pool's cap for one
+            acquire, or over a total cap on its own.
+          ResourceUnmet: If the machine it is put on has less than was asked for, and no
+            runtime it falls back to has it.
+          EnvError: If no machine could be brought up for it.
+        """
+        ...
+
+
+class EnvPoolCollection(TypedDict, extra_items=ReadOnly[EnvPool[Any]]):
+    """The pools a flow declares, one key per role.
+
+    Subclassed to declare roles, each typed as an `EnvPool` subclass::
+
+        class Pools(EnvPoolCollection):
+            benches: Benches
+
+    A pool role is filled the way an environment role is, `-e benches=slurm@cluster` naming
+    where its environments are brought up; the two kinds of role share one set of names.
+    """
+
+
+class CPUEnvPoolMixin(Protocol):
+    """Caps how many CPUs a pool's environments may ask for.
+
+    Attributes:
+      max_cpu_count: The most one acquire may ask for; None for no cap.
+      total_cpu_count: The most every environment held at once may ask for together.
+    """
+
+    max_cpu_count: ClassVar[int | None] = None
+    total_cpu_count: ClassVar[int | None] = None
+
+
+class MemoryEnvPoolMixin(Protocol):
+    """Caps how much memory a pool's environments may ask for, in bytes.
+
+    Attributes:
+      max_memory: The most one acquire may ask for; None for no cap.
+      total_memory: The most every environment held at once may ask for together.
+    """
+
+    max_memory: ClassVar[int | None] = None
+    total_memory: ClassVar[int | None] = None
+
+
+class GPUEnvPoolMixin(Protocol):
+    """Caps how many GPUs, and how large, a pool's environments may ask for.
+
+    Attributes:
+      max_gpu_count: The most GPUs one acquire may ask for; None for no cap.
+      total_gpu_count: The most every environment held at once may ask for together.
+      max_gpu_memory: The most memory per GPU one acquire may ask for, in bytes. Memory
+        per GPU adds up to nothing across environments, so has no total.
+    """
+
+    max_gpu_count: ClassVar[int | None] = None
+    total_gpu_count: ClassVar[int | None] = None
+    max_gpu_memory: ClassVar[int | None] = None
 
 
 # ------------------------------------------------------------------------------ the mixins

@@ -94,6 +94,15 @@ class EnvRole:
     memory: Any
     gpu: Any
     image: Any
+    pool: bool = False
+    """Whether it is a pool, whose environments the flow acquires as it goes."""
+    max_cpu: Any = None
+    total_cpu: Any = None
+    max_memory: Any = None
+    total_memory: Any = None
+    max_gpu: Any = None
+    total_gpu: Any = None
+    max_gpu_memory: Any = None
 
 
 @dataclass(frozen=True)
@@ -211,6 +220,14 @@ def _declared(said: Mapping[str, Any]) -> Declared:
                 one.get("memory"),
                 one.get("gpu"),
                 one.get("image"),
+                bool(one.get("pool")),
+                one.get("max_cpu"),
+                one.get("total_cpu"),
+                one.get("max_memory"),
+                one.get("total_memory"),
+                one.get("max_gpu"),
+                one.get("total_gpu"),
+                one.get("max_gpu_memory"),
             )
             for one in said["envs"]
         ),
