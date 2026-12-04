@@ -121,7 +121,7 @@ _SEARCHED = os.pathsep.join(
 QUIET = (
     "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\n"
     # A chat titled by its first line: a title asked of a stand-in would say what it did.
-    "chat_titles = false\n"
+    "chat.titles = false\n"
 )
 
 

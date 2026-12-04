@@ -46,7 +46,6 @@ UNWRITTEN = {
     "releases": "hmz.coganchor.releases",
     "prices": "hmz.coganchor.prices",
     "scan_harnesses": "hmz.daemon.api.nous",
-    "chat_titles": "hmz.runtime.chatting.titling",
     "sessions_in_epic": "hmz.coganchor.agents.base",
     "watchdog": "hmz.coganchor.agents.watchdog",
     "name": "hmz.daemon.link",

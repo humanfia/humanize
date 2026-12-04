@@ -95,9 +95,9 @@ def test_the_first_message_is_told_as_data() -> None:
     ("said", "wanted"),
     [
         ("", True),
-        ("chat_titles = true\n", True),
-        ('chat_titles = "off"\n', True),
-        ("chat_titles = false\n", False),
+        ("[chat]\ntitles = true\n", True),
+        ('[chat]\ntitles = "off"\n', True),
+        ("[chat]\ntitles = false\n", False),
     ],
 )
 def test_titles_are_generated_unless_turned_off(said: str, wanted: bool) -> None:

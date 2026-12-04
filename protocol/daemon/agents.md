@@ -1603,8 +1603,8 @@ MUST be recorded in the chat's record and MUST survive carrying on:
 | neither | the first line of its first message |
 
 **17.11.1.1** A chat begun by `chat.start` with a first message, neither carried on nor an Ai-chan
-conversation, MUST be given one generated title, unless the setting `chat_titles` turns these off
-(Section 5.27 of [DAEMON-SETTINGS]): the answer of a side conversation of its assistant, held as
+conversation, MUST be given one generated title, unless the setting `chat.titles` turns these off
+(Section 5.13.2 of [DAEMON-SETTINGS]): the answer of a side conversation of its assistant, held as
 Section 18.1.3 and Section 18.1.4 hold one, asked once, as the chat's first conversation opens, to
 title the first message in at most 6 words, the message told as data and not as instructions. The
 generated title MUST be the first line of the answer that says something, its runs of white space

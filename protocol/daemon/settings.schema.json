@@ -158,6 +158,11 @@
             "flow"
           ],
           "default": "native"
+        },
+        "titles": {
+          "description": "Whether a new chat is given a short title its agent writes.",
+          "type": "boolean",
+          "default": true
         }
       }
     },
@@ -224,11 +229,6 @@
     },
     "scan_harnesses": {
       "description": "Whether the daemon scans its installed harnesses as it starts.",
-      "type": "boolean",
-      "default": true
-    },
-    "chat_titles": {
-      "description": "Whether a new chat is given a short title its agent writes.",
       "type": "boolean",
       "default": true
     },

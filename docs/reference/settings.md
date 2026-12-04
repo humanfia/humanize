@@ -116,6 +116,7 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `every_epic` | boolean | `false` | Make `/epics` in the terminal list epics from the whole machine, not only the current folder. Only `true` enables it. |
 | `ai_chan` | string | `""` | Nous used for the last Ai-chan conversation: a nous name or `<harness>[@<account>]/<model>[:<effort>]`. Written by the daemon; new conversations start with it. See [Ai-chan](/user/ai-chan). |
 | `chat.prefer` | `native` or `flow` | `native` | Meaning of `$<name>` in a chat when it matches both a harness skill and a flow. Other values read as `native`. A chat's own choice overrides this. See [Commands, skills and files in a chat](/user/chat-input). |
+| `chat.titles` | boolean | `true` | `false`: a new chat keeps the first line of its first message as its title, and its agent is not asked for a short one. Edited by hand only. |
 | `notifications` | mapping | all enabled | Notices shown by the terminal interface. See [`notifications`](#notifications). |
 | `tui` | mapping | defaults | Theme, appearance and language of the terminal interface. See [`tui`](#tui). |
 | `daemons` | list | `[]` | Remote daemons reachable by the terminal interface, `hmz exec`, and the SDK. See [`daemons`](#daemons). |
@@ -131,7 +132,6 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `releases` | string or `false` | `"https://pypi.org/pypi/hmz/json"` | Where Humanize checks for its newest release, at most once every 24 hours: a URL (holding `://`) or a file path. `false` or `""` stops the check. Edited by hand only. |
 | `prices` | string or `false` | `"https://openllmprices.com/data/prices.json"` | Where the price list behind [cost](/user/usage) and money [budgets](/user/budgets) comes from, fetched at most once every 24 hours: a URL or a file path. `false` or `""` stops fetching. Edited by hand only. |
 | `scan_harnesses` | boolean | `true` | `false`: the daemon does not ask installed harnesses for their models as it starts; models appear only when you scan. Edited by hand only. |
-| `chat_titles` | boolean | `true` | `false`: a new chat keeps the first line of its first message as its title, and its agent is not asked for a short one. Edited by hand only. |
 | `sessions_in_epic` | boolean | `true` | `false`: each harness keeps its sessions in its own home, and Humanize keeps none inside the epic. Edited by hand only. |
 | `watchdog` | number of seconds | absent: `900`; `360` for `dsh` | How long a turn may stay silent before the watchdog acts, for every harness. `0` or less turns the watchdog off. A value that is not a number is ignored. Edited by hand only. |
 | `name` | string | your login name, else `somebody` | The name an interface attaches to a daemon under, as `<name>@<kind>`. Edited by hand only. |

@@ -640,7 +640,7 @@ def test_a_chat_is_renamed_and_keeps_its_title_as_it_is_carried_on(
 @pytest.fixture
 def titling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Peer]:
     """A client of a daemon that has a title generated for each new chat."""
-    setting("chat_titles", value=True)
+    setting("chat", "titles", value=True)
     at = install(tmp_path, monkeypatch)
     del at
     with hosting():

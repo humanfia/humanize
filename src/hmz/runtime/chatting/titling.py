@@ -21,8 +21,8 @@ if TYPE_CHECKING:
 
 __all__ = ["PATIENCE", "TITLES", "asked", "gives", "titled", "wanted"]
 
-#: The setting that turns generating titles off.
-TITLES = "chat_titles"
+#: The setting that turns generating titles off: `titles` in the table `chat`.
+TITLES = ("chat", "titles")
 
 #: How long the conversation asked has to answer, in seconds, before it is interrupted.
 PATIENCE = 120.0
@@ -45,10 +45,10 @@ _LABEL = re.compile("^title\\s*[:\uff1a]\\s*", re.IGNORECASE)
 
 
 def wanted() -> bool:
-    """Whether titles are generated on this machine: unless the setting `chat_titles` is `false`."""
+    """Whether titles are generated on this machine: unless the setting `chat.titles` is `false`."""
     from hmz.coganchor import settings
 
-    return settings.switch(TITLES, otherwise=True)
+    return settings.switch(*TITLES, otherwise=True)
 
 
 def asked(task: str) -> str:
