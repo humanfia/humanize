@@ -73,31 +73,33 @@ Each harness name matches its installed command; `dsh` and `litellm` are Python 
 | `cursor-agent` | Cursor CLI | `cursor-cli` | `CursorAgent` | `curl https://cursor.com/install -fsS \| bash` |
 | `mcode` | MiniMax Code | `minimax`, `minimax-code` | `MiniMaxCodeAgent` | `npm i -g @minimax-ai/code` |
 | `litellm` | LiteLLM |  | `LiteLLMAgent` | `pip install 'litellm>=1.105'` |
-| any name | A CLI added over ACP | | `Agent` | Added by its command. See [Gateways, LiteLLM and custom CLIs](/user/gateways). |
+| any name | A CLI added over ACP | | `AcpAgent` | Added by its command. See [Gateways, LiteLLM and custom CLIs](/user/gateways). |
 
 Install the matching Humanize extra for `dsh` (`hmz[dsh]`), `kimi` (`hmz[kimi]`), and `litellm` (`hmz[litellm]`). `litellm` is a bare model rather than a coding agent: it runs one chat completion per turn with no tools or files.
 
 ## Capabilities
 
-A role with capability mixins requires a harness that supports all of them. Append `AgentMixin` to any column name to get the mixin class, such as `SteeringAgentMixin`. See [Agent roles](/builder/agents).
+A role with capability mixins requires a harness that supports all of them. Append `AgentMixin` to any column name to get the mixin class, such as `SteeringAgentMixin`. In the Fork column, `anywhere` is `ForkAgentMixin` (which includes `ForkInPlaceAgentMixin`) and `in place` is `ForkInPlaceAgentMixin` alone. See [Agent roles](/builder/agents).
 
-| Harness | FakeTool | GoalCommand | LoopCommand | Steering | PermissionRequestHook | SubagentStartHook | SubagentStopHook | AskUserHook |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `claude` | yes | yes | yes | yes | yes | yes | yes | yes |
-| `agy` | yes |  |  |  |  |  |  |  |
-| `codex` | yes | yes |  | yes | yes | yes | yes | yes |
-| `dsh` | yes | yes |  |  |  |  |  |  |
-| `grok` | yes |  |  |  |  |  |  |  |
-| `kimi` |  | yes |  | yes | yes |  |  | yes |
-| `pi` | yes |  |  | yes |  |  |  | yes |
-| `omp` | yes |  |  | yes |  |  |  | yes |
-| `qwen` | yes |  |  |  |  |  |  |  |
-| `opencode` | yes |  |  |  |  |  |  |  |
-| `mimo` | yes |  |  |  |  |  |  |  |
-| `cursor-agent` |  |  |  |  |  | yes | yes |  |
-| `mcode` |  |  |  |  |  | yes | yes |  |
-| `litellm` |  |  |  |  |  |  |  |  |
-| ACP CLI |  |  |  |  |  |  |  |  |
+Three mixins name sets often needed together, and declaring one declares its parts: `SubagentHookAgentMixin` (SubagentStartHook and SubagentStopHook), `InteractiveAgentMixin` (Steering and AskUserHook), and `SupervisedAgentMixin` (Interactive, GoalCommand and PermissionRequestHook).
+
+| Harness | FakeTool | GoalCommand | LoopCommand | Steering | PermissionRequestHook | SubagentStartHook | SubagentStopHook | AskUserHook | Fork | BlockingPreToolUseHook |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `claude` | yes | yes | yes | yes | yes | yes | yes | yes | anywhere | yes |
+| `agy` | yes |  |  |  |  |  |  |  |  |  |
+| `codex` | yes | yes |  | yes | yes | yes | yes | yes | anywhere |  |
+| `dsh` | yes | yes |  |  |  |  |  |  |  |  |
+| `grok` | yes |  |  |  |  |  |  |  | in place |  |
+| `kimi` |  | yes |  | yes | yes |  |  | yes | anywhere |  |
+| `pi` | yes |  |  | yes |  |  |  | yes | in place |  |
+| `omp` | yes |  |  | yes |  |  |  | yes | in place |  |
+| `qwen` | yes |  |  |  |  |  |  |  | in place | yes |
+| `opencode` | yes |  |  |  |  |  |  |  | in place |  |
+| `mimo` | yes |  |  |  |  |  |  |  | in place |  |
+| `cursor-agent` |  |  |  |  |  | yes | yes |  |  |  |
+| `mcode` |  |  |  |  |  | yes | yes |  |  |  |
+| `litellm` |  |  |  |  |  |  |  |  | anywhere |  |
+| ACP CLI |  |  |  |  |  |  |  |  | in place |  |
 
 ## Other harness facts
 

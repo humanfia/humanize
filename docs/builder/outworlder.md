@@ -283,7 +283,7 @@ Pass an outworlder driver to `Hmz().run(..., outworlder=...)` to receive each qu
 ## Good to know
 
 - An outworlder is distinct from steering: steering injects text into an agent's turn, while an outworlder takes its own turns.
-- `run` ignores the default environment, and `env` too. Calling `fork` on an outworlder raises `UnsupportedOperation`, and calling `derive` with skills raises `CapabilityNotGranted`. Calling `show` with another agent's session raises `SessionError`. Agent hooks such as `on_stop` can be attached to an outworlder but are never called.
+- `run` ignores the default environment, and `env` too. An outworlder has no `fork`, and calling `derive` with skills raises `CapabilityNotGranted`. Calling `show` with another agent's session raises `SessionError`. Agent hooks such as `on_stop` can be attached to an outworlder but are never called.
 - `on_outworlder_run` works only on an `Outworlder.new()` instance; calling it on the epic's own outworlder raises `CapabilityNotGranted`. `show` does nothing on an `Outworlder.new()` instance.
 - A caller can pass an outworlder to a callee role typed as a plain `Agent`, but roles with a mixin or harness reject it with `CapabilityMissing`. An agent passed for an `Outworlder` role is rejected the same way.
 - The context of one `run` or `show` may come to at most 16 MiB as JSON, else `ValueError`. Text passed as `context` in place of a sequence of blocks raises `TypeError`.

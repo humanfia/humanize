@@ -72,6 +72,8 @@ from hmz.flows import (
     FakeTool,
     FilesEnvMixin,
     FlowCancelled,
+    ForkAgentMixin,
+    ForkInPlaceAgentMixin,
     GitEnvMixin,
     GitWorktreeEnvMixin,
     GoalCommandAgentMixin,
@@ -86,6 +88,7 @@ from hmz.flows import (
     PermissionRequestHookAgentMixin,
     PermissionRequestHookParams,
     PreToolUseHookParams,
+    PreToolUseHookResult,
     RewindableEnvMixin,
     ScratchDirEnvMixin,
     SessionEndHookParams,
@@ -141,7 +144,6 @@ if TYPE_CHECKING:
         NotificationHookResult,
         OutworlderRunHookResult,
         PermissionRequestHookResult,
-        PreToolUseHookResult,
         SequenceNotStr,
         Session,
         SessionEndHookResult,
@@ -429,6 +431,10 @@ class AgentView:
         return SessionView(self)
 
     async def fork(self, session: Session) -> SessionView:
+        if ForkInPlaceAgentMixin not in self._grant.capabilities:
+            raise CapabilityNotGranted(
+                f"{self._role}: fork needs ForkInPlaceAgentMixin or ForkAgentMixin on the role"
+            )
         forked = self._own(session)
         self._node.check()
         if forked._closed:
@@ -486,13 +492,16 @@ class AgentView:
         run = node.run
         handle = session._handle
         if handle is not None:
+            self._elsewhere(session, placement)
             if await handle.move(placement):
                 waiting = run.spawned(node, self._role, handle, self._driver)
                 session._naming = waiting or session._naming
                 session._noted_as = handle.id
+            session._where = placement
             return handle
         parent = session._parent
         if parent is not None:
+            self._elsewhere(parent, placement)
             if parent._closed:
                 raise SessionError(
                     f"{self._role}: the session it was forked from is over"
@@ -533,12 +542,30 @@ class AgentView:
                 await handle.close()
                 raise
         session._handle = handle
+        session._where = placement
         opened = Opened(session, self, handle)
         line.sessions[id(handle)] = opened
         node.hold(opened)
         session._naming = run.spawned(node, self._role, handle, self._driver)
         session._noted_as = handle.id
         return handle
+
+    def _elsewhere(self, session: SessionView, placement: Placement) -> None:
+        """Refuses carrying `session` into another workdir of its machine without the grant.
+
+        Another machine is the harness's to refuse, as is a workdir it cannot fork into.
+        """
+        was = session._where
+        if (
+            was is not None
+            and (was.backend, was.provider) == (placement.backend, placement.provider)
+            and was.workdir != placement.workdir
+            and ForkAgentMixin not in self._grant.capabilities
+        ):
+            raise CapabilityNotGranted(
+                f"{self._role}: carrying a session into another workdir needs "
+                "ForkAgentMixin on the role"
+            )
 
     def _fresh(self, session: SessionView, parent: SessionView) -> None:
         """Refuses a fork whose parent has taken a turn since it was forked."""
@@ -888,6 +915,7 @@ class SessionView:
         "_noted_as",
         "_parent",
         "_turns",
+        "_where",
     )
 
     def __init__(
@@ -914,6 +942,8 @@ class SessionView:
         #: was opened without, and the one written down last.
         self._naming = False
         self._noted_as: str | None = None
+        #: Where its last turn worked, or None before its first.
+        self._where: Placement | None = None
 
     def __repr__(self) -> str:
         return f"<session of {self._agent.role}>"
@@ -1960,10 +1990,6 @@ class OutworlderView:
         """
         node = self._node
         return node if node is not None else CALLING.get()
-
-    async def fork(self, session: Session) -> SessionView:
-        del session
-        raise UnsupportedOperation("an outworlder's session cannot be forked")
 
     @overload
     async def run(

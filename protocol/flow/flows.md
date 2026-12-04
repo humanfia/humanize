@@ -96,10 +96,11 @@ subclass.
 
 **2.5** **Mixin**: a class exported by `hmz.flows` whose name ends in `AgentMixin` or `EnvMixin`.
 A role type **declares** a mixin when the mixin is among the role type's bases, directly or through
-another mixin.
+another mixin. A **common set** is a mixin whose only bases are other mixins and `Protocol`; declaring
+it declares exactly those mixins.
 
 **2.6** **Harness protocol**: one of the classes that are values of `HARNESS_AGENTS` (Section
-6.4) other than `Agent`.
+6.4).
 
 **2.7** **Runtime-filled role**: an agent role whose role type is `Outworlder` or a subclass of
 it, or an environment role whose role type is `LocalEnv` or a subclass of it.
@@ -176,8 +177,9 @@ document constrains the wording of such a message unless the paragraph quotes th
 | Defining | `flow`, `Flow`, `FlowFn`, `PooledFlowFn`, `FlowParams`, `FlowContext`, `FlowState`, `load` | Section 4, Section 5, Section 13 |
 | Agents | `AgentCollection`, `Agent`, `Session`, `Outworlder`, `HarnessKind`, `HARNESS_AGENTS` | Section 6, Section 8, Section 10 |
 | Asking | `Markdown`, `Code`, `Diff`, `Table`, `Image`, `Json`, `Chart`, `Block`, `Face`, `FACE_GUIDE` | Section 10.5, Section 10.7 |
-| Harness protocols | `ClaudeCodeAgent`, `CodexAgent`, `CursorAgent`, `OpenCodeAgent`, `MiMoCodeAgent`, `MiniMaxCodeAgent`, `QwenCodeAgent`, `KimiCodeAgent`, `GrokBuildAgent`, `PiAgent`, `OhMyPiAgent`, `AntigravityAgent`, `DeepSeekHarnessAgent`, `LiteLLMAgent` | Section 6.4 |
-| Agent mixins | `FakeToolAgentMixin`, `GoalCommandAgentMixin`, `LoopCommandAgentMixin`, `SteeringAgentMixin`, `PermissionRequestHookAgentMixin`, `SubagentStartHookAgentMixin`, `SubagentStopHookAgentMixin`, `AskUserHookAgentMixin` | Section 6.5 |
+| Harness protocols | `ClaudeCodeAgent`, `CodexAgent`, `CursorAgent`, `OpenCodeAgent`, `MiMoCodeAgent`, `MiniMaxCodeAgent`, `QwenCodeAgent`, `KimiCodeAgent`, `GrokBuildAgent`, `PiAgent`, `OhMyPiAgent`, `AntigravityAgent`, `DeepSeekHarnessAgent`, `LiteLLMAgent`, `AcpAgent` | Section 6.4 |
+| Agent mixins | `FakeToolAgentMixin`, `GoalCommandAgentMixin`, `LoopCommandAgentMixin`, `SteeringAgentMixin`, `PermissionRequestHookAgentMixin`, `SubagentStartHookAgentMixin`, `SubagentStopHookAgentMixin`, `AskUserHookAgentMixin`, `ForkInPlaceAgentMixin`, `ForkAgentMixin`, `BlockingPreToolUseHookAgentMixin` | Section 6.5 |
+| Common sets of agent mixins | `SubagentHookAgentMixin`, `InteractiveAgentMixin`, `SupervisedAgentMixin` | Section 6.5 |
 | Fake tools and command lines | `FakeTool`, `FakeCli`, `FakeCommand` | Section 6.6 |
 | Permissions | `Permission`, `PRESETS`, `Access`, `Rule`, `allow`, `read_only`, `deny` | Section 7 |
 | Budgets | `Budget`, `Graceful`, `Usage` | Section 12 |
@@ -502,7 +504,7 @@ the effort given was `auto`.
 **6.2.7** `provider` MUST be the name of the account the agent's turns run as, and `""` where the
 turns run as the account the harness is already signed into on the harness machine.
 
-**6.2.8** `spawn`, `fork` and `run` are specified in Section 8, `derive` in Section 7.3, and
+**6.2.8** `spawn` and `run` are specified in Section 8, `derive` in Section 7.3, and
 the `on_*` methods in Section 9.
 
 ### 6.3. `HarnessKind`
@@ -519,40 +521,38 @@ Client Protocol.
 ### 6.4. Harness protocols and `HARNESS_AGENTS`
 
 **6.4.1** `HARNESS_AGENTS` MUST be a read-only mapping from every `HarnessKind` to its harness
-protocol, as in the table of Section 6.4.2, and MUST map `ACP` to `Agent`.
+protocol, as in the table of Section 6.4.2.
 
 **6.4.2** Each harness protocol MUST derive from `Agent` and from exactly the mixins marked for it
 below, and every harness MUST serve exactly the mixins marked for it:
 
-| Kind | Protocol | Goal | Loop | Steer | Perm. request | Subagent start/stop | Ask user | Fake tools |
-| --- | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| `claude` | `ClaudeCodeAgent` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `codex` | `CodexAgent` | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `cursor-agent` | `CursorAgent` | | | | | ✓ | | |
-| `opencode` | `OpenCodeAgent` | | | | | | | ✓ |
-| `mimo` | `MiMoCodeAgent` | | | | | | | ✓ |
-| `mcode` | `MiniMaxCodeAgent` | | | | | ✓ | | |
-| `qwen` | `QwenCodeAgent` | | | | | | | ✓ |
-| `kimi` | `KimiCodeAgent` | ✓ | | ✓ | ✓ | | ✓ | |
-| `grok` | `GrokBuildAgent` | | | | | | | ✓ |
-| `pi` | `PiAgent` | | | ✓ | | | ✓ | ✓ |
-| `omp` | `OhMyPiAgent` | | | ✓ | | | ✓ | ✓ |
-| `agy` | `AntigravityAgent` | | | | | | | ✓ |
-| `dsh` | `DeepSeekHarnessAgent` | ✓ | | | | | | ✓ |
-| `litellm` | `LiteLLMAgent` | | | | | | | |
-| `acp` | `Agent` | | | | | | | |
+| Kind | Protocol | Goal | Loop | Steer | Perm. request | Subagent start/stop | Ask user | Fake tools | Fork | Blocking pre-tool |
+| --- | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| `claude` | `ClaudeCodeAgent` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | anywhere | ✓ |
+| `codex` | `CodexAgent` | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ | anywhere | |
+| `cursor-agent` | `CursorAgent` | | | | | ✓ | | | | |
+| `opencode` | `OpenCodeAgent` | | | | | | | ✓ | in place | |
+| `mimo` | `MiMoCodeAgent` | | | | | | | ✓ | in place | |
+| `mcode` | `MiniMaxCodeAgent` | | | | | ✓ | | | | |
+| `qwen` | `QwenCodeAgent` | | | | | | | ✓ | in place | ✓ |
+| `kimi` | `KimiCodeAgent` | ✓ | | ✓ | ✓ | | ✓ | | anywhere | |
+| `grok` | `GrokBuildAgent` | | | | | | | ✓ | in place | |
+| `pi` | `PiAgent` | | | ✓ | | | ✓ | ✓ | in place | |
+| `omp` | `OhMyPiAgent` | | | ✓ | | | ✓ | ✓ | in place | |
+| `agy` | `AntigravityAgent` | | | | | | | ✓ | | |
+| `dsh` | `DeepSeekHarnessAgent` | ✓ | | | | | | ✓ | | |
+| `litellm` | `LiteLLMAgent` | | | | | | | | anywhere | |
+| `acp` | `AcpAgent` | | | | | | | | in place | |
 
 The columns are, in order, `GoalCommandAgentMixin`, `LoopCommandAgentMixin`, `SteeringAgentMixin`,
 `PermissionRequestHookAgentMixin`, `SubagentStartHookAgentMixin` together with
-`SubagentStopHookAgentMixin`, `AskUserHookAgentMixin` and `FakeToolAgentMixin`.
+`SubagentStopHookAgentMixin`, `AskUserHookAgentMixin`, `FakeToolAgentMixin`, then
+`ForkAgentMixin` ("anywhere", which brings `ForkInPlaceAgentMixin` with it) or
+`ForkInPlaceAgentMixin` alone ("in place"), and `BlockingPreToolUseHookAgentMixin`.
 
-**6.4.3** Each harness MUST fork sessions to the extent below:
-
-| Fork extent | Harnesses |
-| --- | --- |
-| into any workdir on the same machine | `claude`, `codex`, `kimi`, `litellm` |
-| only in place: into the same workdir | `pi`, `omp`, `grok`, `opencode`, `mimo`, `qwen`, `acp` |
-| none | `cursor-agent`, `mcode`, `agy`, `dsh` |
+**6.4.3** A harness MUST fork sessions into any workdir on the same machine where it serves
+`ForkAgentMixin`, only into the same workdir where it serves `ForkInPlaceAgentMixin` alone, and not
+at all where it serves neither.
 
 **6.4.4** A role typed as a harness protocol asks for that harness and every mixin marked for it.
 Where such a role is given an agent of another harness, hmz MUST refuse: before an epic starts, as
@@ -586,6 +586,23 @@ prompt to the harness unchanged and MUST NOT interpret any other slash command.
 agent whose grant lacks its mixin MUST raise `CapabilityNotGranted`.
 
 **6.5.6** `FakeToolAgentMixin` MUST permit a role type to declare a non-empty `tools`.
+
+**6.5.7** `ForkInPlaceAgentMixin` MUST grant `fork` (Section 8.5) and the turns of Section 8.5.4
+that cut a fork in the workdir its parent last worked in. `ForkAgentMixin` derives from
+`ForkInPlaceAgentMixin` and MUST further grant a fork's first turn, and a later turn
+(Section 8.2.6), in another workdir on the same machine.
+
+**6.5.8** `BlockingPreToolUseHookAgentMixin` grants no method. A role declaring it MUST be filled
+only by a harness that serves it, on which a `PRE_TOOL_USE` result refuses the tool (Section
+9.2.5).
+
+**6.5.9** The common sets MUST derive from exactly these mixins, and from `Protocol`:
+
+| Common set | Mixins |
+| --- | --- |
+| `SubagentHookAgentMixin` | `SubagentStartHookAgentMixin`, `SubagentStopHookAgentMixin` |
+| `InteractiveAgentMixin` | `SteeringAgentMixin`, `AskUserHookAgentMixin` |
+| `SupervisedAgentMixin` | `InteractiveAgentMixin`, `GoalCommandAgentMixin`, `PermissionRequestHookAgentMixin` |
 
 ### 6.6. Fake tools and fake command lines
 
@@ -837,8 +854,9 @@ from its first `{` to its last `}`. The first that validates MUST be returned. W
 
 **8.2.6** A later turn whose `env` is another workdir on the machine of the previous turn MUST
 carry the conversation there as a fork of the session cut by that turn, on a harness that forks into
-any workdir (Section 6.4.3). Every other harness MUST raise `UnsupportedOperation` for such a
-turn. Every harness MUST raise `UnsupportedOperation` for a later turn whose `env` is on another
+any workdir (Section 6.4.3). Such a turn MUST raise `CapabilityNotGranted` where the grant lacks
+`ForkAgentMixin`, before the harness is asked. Every other harness MUST raise
+`UnsupportedOperation` for such a turn. Every harness MUST raise `UnsupportedOperation` for a later turn whose `env` is on another
 machine than the previous turn's. A refused turn MUST leave the session where it was.
 
 **8.2.7** `run` MUST raise:
@@ -894,7 +912,7 @@ continue from the prompt.
 `SessionError` where `session` is another agent's or closed, and `SessionError` where `session` has
 no turn under way.
 
-### 8.5. `Agent.fork`
+### 8.5. `ForkInPlaceAgentMixin.fork`
 
 **8.5.1** `fork(session)` MUST return a new session that continues `session`'s conversation.
 `session` MUST be unchanged.
@@ -902,11 +920,12 @@ no turn under way.
 **8.5.2** The fork MUST be cut by its first turn, in that turn's `env`. `session` MUST be held
 open until the fork's first turn.
 
-**8.5.3** `fork` MUST raise `SessionError` where `session` is not this agent's, is closed, or has
-taken no turn.
+**8.5.3** `fork` MUST raise `CapabilityNotGranted` where the grant lacks `ForkInPlaceAgentMixin`,
+and `SessionError` where `session` is not this agent's, is closed, or has taken no turn.
 
-**8.5.4** The fork's first `run` MUST raise `UnsupportedOperation` where the harness does not
-fork, where the turn's `env` is on another machine than `session`'s last turn, or where the turn's
+**8.5.4** The fork's first `run` MUST raise `CapabilityNotGranted` where its `env` is another
+workdir on the machine of `session`'s last turn and the grant lacks `ForkAgentMixin`, before the
+harness is asked. It MUST raise `UnsupportedOperation` where the harness does not fork, where the turn's `env` is on another machine than `session`'s last turn, or where the turn's
 `env` is another workdir on a harness that forks only in place. It MUST raise `SessionError` where
 `session` has taken a turn since the fork, or where the harness failed to cut the fork.
 
@@ -947,9 +966,9 @@ empty mapping where the harness gives none.
 hook has already kept this turn going.
 
 **9.2.5** A `PRE_TOOL_USE` result with `block=True` MUST refuse the tool and tell the agent
-`reason`, on a harness that gates tools through its own hooks (`claude`, `qwen`). On every other
-harness, `PRE_TOOL_USE` MUST be fired for a tool already reached for and its result MUST NOT refuse
-it.
+`reason`, on a harness that serves `BlockingPreToolUseHookAgentMixin` (Section 6.4.2), whether or
+not the role declares it. On every other harness, `PRE_TOOL_USE` MUST be fired for a tool already
+reached for and its result MUST NOT refuse it.
 
 **9.2.6** A `PERMISSION_REQUEST` result with `allow=False` MUST refuse the tool, overriding
 Section 7.4, and the agent MUST be told `reason`.
@@ -1005,7 +1024,7 @@ built from the one value they answered (Section 10.4).
 
 **10.1.3** `run` on an outworlder MUST accept an `env` and MUST otherwise ignore it.
 
-**10.1.4** `fork` on an outworlder MUST raise `UnsupportedOperation`. `derive` with non-empty
+**10.1.4** An outworlder MUST NOT have `fork`. `derive` with non-empty
 `skills` on an outworlder MUST raise `CapabilityNotGranted`.
 
 **10.1.5** `Outworlder.new()` MUST return a new outworlder whose every `run` is answered by the
@@ -1937,8 +1956,10 @@ document on which the security of a user's machine, credentials and work depends
   is limited only by its permission and by the hooks the flow hangs on it, and a
   `PERMISSION_REQUEST` hook that answers `allow=False` refuses the tool (Section 7.4 and Section
   9.2.6).
-- A `PRE_TOOL_USE` hook refuses a tool only on `claude` and `qwen`, and on every other harness it
-  is fired for a tool already reached for and refuses nothing (Section 9.2.5).
+- A `PRE_TOOL_USE` hook refuses a tool only on `claude` and `qwen`, which serve
+  `BlockingPreToolUseHookAgentMixin`, and on every other harness it is fired for a tool already
+  reached for and refuses nothing; a role declaring the mixin is filled only by those two (Section
+  9.2.5).
 - When an agent calls a fake tool or a fake command line, its `call` runs in the flow's process, on
   the flow's event loop, as the flow (Section 6.6.2 and Section 6.6.9).
 - Loading a flow imports and so executes its module, whether the ref names a local path, an

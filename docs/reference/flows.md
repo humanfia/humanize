@@ -187,7 +187,6 @@ class Agent(Protocol):
         output_schema: type[BaseModel] = ...,
         budget: Budget | None = None,
     ) -> str | BaseModel
-    async def fork(self, session: Session) -> Session
     def derive(
         self,
         *,
@@ -223,7 +222,6 @@ Properties and methods:
 | `provider` | Account the turns run under, or `""` for the local CLI login. |
 | `spawn` | Opens a new session. The CLI process starts on the first turn. |
 | `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `budget` caps this turn within the flow's budget. |
-| `fork` | Returns a new session branched from `session`, leaving the original untouched. Raises `SessionError` if `session` belongs to another agent, has ended, or has no turns. |
 | `derive` | Returns a copy of the agent narrowed to a stricter permission or a subset of skills. Raises `CapabilityNotGranted` if either widens the grant. |
 | `on_session_start`, `on_user_prompt_submit`, `on_pre_tool_use`, `on_notification`, `on_stop`, `on_session_end` | Registers a hook for all sessions of this agent, replacing any previous hook for that event. Pass `None` to remove it. See [Hooks](#hooks). |
 
@@ -252,6 +250,17 @@ Subclass these mixins on a role to request extra capabilities.
 | `SubagentStartHookAgentMixin` | `on_subagent_start`: observe subagent launches. |
 | `SubagentStopHookAgentMixin` | `on_subagent_stop`: observe subagent completion. |
 | `AskUserHookAgentMixin` | `on_ask_user`: answer mid-turn questions from the agent. |
+| `ForkInPlaceAgentMixin` | `fork`: a new session branched from `session`, leaving the original untouched, whose first turn works where `session` last did. Raises `SessionError` if `session` belongs to another agent, has ended, or has no turns. |
+| `ForkAgentMixin` | Everything `ForkInPlaceAgentMixin` grants, plus a fork's first turn, or a session's later turn, in another directory on the same machine. |
+| `BlockingPreToolUseHookAgentMixin` | A harness on which a `PRE_TOOL_USE` hook's `block` refuses the tool (`claude`, `qwen`). On other harnesses, `on_pre_tool_use` only observes. |
+
+These mixins are common sets: declaring one declares every mixin it is made of.
+
+| Common set | Made of |
+| --- | --- |
+| `SubagentHookAgentMixin` | `SubagentStartHookAgentMixin`, `SubagentStopHookAgentMixin` |
+| `InteractiveAgentMixin` | `SteeringAgentMixin`, `AskUserHookAgentMixin` |
+| `SupervisedAgentMixin` | `InteractiveAgentMixin`, `GoalCommandAgentMixin`, `PermissionRequestHookAgentMixin` |
 
 ```python
 async def steer(self, prompt: str, *, session: Session, queued: bool = True) -> None
@@ -265,21 +274,21 @@ Use a harness-typed role to require a specific CLI and all mixins in its row. Pa
 
 | Type | `HarnessKind` | Value | Mixins |
 | --- | --- | --- | --- |
-| `ClaudeCodeAgent` | `CLAUDE` | `claude` | `FakeTool`, `GoalCommand`, `LoopCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook` |
-| `CodexAgent` | `CODEX` | `codex` | `FakeTool`, `GoalCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook` |
+| `ClaudeCodeAgent` | `CLAUDE` | `claude` | `FakeTool`, `GoalCommand`, `LoopCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork`, `BlockingPreToolUseHook` |
+| `CodexAgent` | `CODEX` | `codex` | `FakeTool`, `GoalCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork` |
 | `CursorAgent` | `CURSOR_AGENT` | `cursor-agent` | `SubagentStartHook`, `SubagentStopHook` |
-| `OpenCodeAgent` | `OPENCODE` | `opencode` | `FakeTool` |
-| `MiMoCodeAgent` | `MIMO` | `mimo` | `FakeTool` |
+| `OpenCodeAgent` | `OPENCODE` | `opencode` | `FakeTool`, `ForkInPlace` |
+| `MiMoCodeAgent` | `MIMO` | `mimo` | `FakeTool`, `ForkInPlace` |
 | `MiniMaxCodeAgent` | `MCODE` | `mcode` | `SubagentStartHook`, `SubagentStopHook` |
-| `QwenCodeAgent` | `QWEN` | `qwen` | `FakeTool` |
-| `KimiCodeAgent` | `KIMI` | `kimi` | `GoalCommand`, `Steering`, `PermissionRequestHook`, `AskUserHook` |
-| `GrokBuildAgent` | `GROK` | `grok` | `FakeTool` |
-| `PiAgent` | `PI` | `pi` | `FakeTool`, `Steering`, `AskUserHook` |
-| `OhMyPiAgent` | `OMP` | `omp` | `FakeTool`, `Steering`, `AskUserHook` |
+| `QwenCodeAgent` | `QWEN` | `qwen` | `FakeTool`, `ForkInPlace`, `BlockingPreToolUseHook` |
+| `KimiCodeAgent` | `KIMI` | `kimi` | `GoalCommand`, `Steering`, `PermissionRequestHook`, `AskUserHook`, `Fork` |
+| `GrokBuildAgent` | `GROK` | `grok` | `FakeTool`, `ForkInPlace` |
+| `PiAgent` | `PI` | `pi` | `FakeTool`, `Steering`, `AskUserHook`, `ForkInPlace` |
+| `OhMyPiAgent` | `OMP` | `omp` | `FakeTool`, `Steering`, `AskUserHook`, `ForkInPlace` |
 | `AntigravityAgent` | `AGY` | `agy` | `FakeTool` |
 | `DeepSeekHarnessAgent` | `DSH` | `dsh` | `FakeTool`, `GoalCommand` |
-| `LiteLLMAgent` | `LITELLM` | `litellm` | None. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
-| `Agent` | `ACP` | `acp` | None. Custom CLI driven over the Agent Client Protocol. |
+| `LiteLLMAgent` | `LITELLM` | `litellm` | `Fork`. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
+| `AcpAgent` | `ACP` | `acp` | `ForkInPlace`. Custom CLI driven over the Agent Client Protocol; it forks only if it offers forking. |
 
 When a `GrokBuildAgent` role declares `tools`, using `output_schema`, taking the first turn of a fork, running a turn with `network=False`, or using a permission that cannot write the workdir raises `HarnessUnrecoverable`.
 

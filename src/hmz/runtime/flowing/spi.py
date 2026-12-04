@@ -44,8 +44,11 @@ from hmz.flows import (
     HOOK_TYPES,
     AskUserHookAgentMixin,
     BashEnvMixin,
+    BlockingPreToolUseHookAgentMixin,
     FakeToolAgentMixin,
     FilesEnvMixin,
+    ForkAgentMixin,
+    ForkInPlaceAgentMixin,
     GitEnvMixin,
     GitWorktreeEnvMixin,
     GoalCommandAgentMixin,
@@ -122,6 +125,9 @@ AGENT_CAPABILITIES: frozenset[type] = frozenset(
         SubagentStartHookAgentMixin,
         SubagentStopHookAgentMixin,
         AskUserHookAgentMixin,
+        ForkInPlaceAgentMixin,
+        ForkAgentMixin,
+        BlockingPreToolUseHookAgentMixin,
     }
 )
 
