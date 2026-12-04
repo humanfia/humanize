@@ -121,7 +121,14 @@ Pass `-f`, a budget, and a single `TASK` argument. Put options in any order, bef
 | `--profile-environment` | | Samples the programs the agents start into the run's trace. |
 | `--resume` | | Resumes the newest stopped run of this flow here that saved progress. |
 | `--json` | | Writes the run to stdout as NDJSON. |
-| `--backup` | `NAME` | A backup target from settings. Repeatable. `none` disables backup and cannot be combined with a target; omitting it uses the default targets. |
+| `--backup` | `NAME` | A backup target from settings. Repeatable for named targets. Use `none` alone to disable backups; it cannot be combined with named targets. Omitting this option uses the default targets. |
+
+Choose either no backups or named backup targets:
+
+```text
+hmz exec -f FLOW --backup none TASK
+hmz exec -f FLOW --backup lab --backup home TASK
+```
 
 ### Flow names
 

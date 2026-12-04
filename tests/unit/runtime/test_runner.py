@@ -128,7 +128,6 @@ def test_repeated_flags_add_up_in_order() -> None:
         (["-f", "x", "-p", "budget.cost=lots", "t"], "budget.cost"),
         (["-f", "x", "-p", "budget.output_tokens=1.5", "t"], "budget.output_tokens"),
         (["-f", "x", "-p", "budget.graceful=perhaps", "t"], "true or false"),
-        (["-f", "x", "--backup", "lab", "--backup", "none", "t"], "names no target"),
     ],
 )
 def test_a_line_that_is_not_one_exits_saying_why(
@@ -146,7 +145,10 @@ def test_help_loads_no_flow(capsys: pytest.CaptureFixture[str]) -> None:
         read_line(["--help"])
 
     assert exited.value.code == 0
-    assert "hmz exec" in capsys.readouterr().out
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "hmz exec" in help_text
+    assert "none alone disables backups" in help_text
+    assert "cannot be combined with named targets" in help_text
 
 
 # ------------------------------------------------------------------ the flow
@@ -1383,6 +1385,21 @@ def test_the_backup_targets_are_read_off_the_line(
     argv: list[str], backup: tuple[str, ...] | None
 ) -> None:
     assert read_line(["-f", "x", *argv, "t"]).backup == backup
+
+
+@pytest.mark.parametrize("backup", [("none", "lab"), ("lab", "none")])
+def test_none_cannot_be_combined_with_named_backup_targets(
+    backup: tuple[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        read_line(["-f", "x", "--backup", backup[0], "--backup", backup[1], "t"])
+
+    output = capsys.readouterr()
+    assert exited.value.code == 2
+    assert output.out == ""
+    assert "--backup none cannot be combined with named targets" in output.err
+    assert "use --backup none alone to disable backups" in output.err
+    assert "or --backup NAME to select targets" in output.err
 
 
 @pytest.fixture
