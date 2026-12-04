@@ -180,14 +180,18 @@ def test_what_does_not_make_a_flow_is_refused(
         flow(**given)(namespace["f"])
 
 
-async def test_an_annotation_naming_what_is_defined_later_is_read_later() -> None:
-    @flow
-    async def later(task: str, box: Later) -> str:
-        return box.role
+# Declared at the top of the module: a flow written above the class its annotation names, which
+# exists only once the module has run on -- in the module's own namespace, read when it is.
+@flow
+async def later(task: str, box: Later) -> str:
+    return box.role
 
-    class Later(Env, ShellEnvMixin):
-        pass
 
+class Later(Env, ShellEnvMixin):
+    pass
+
+
+def test_an_annotation_naming_what_is_defined_later_is_read_later() -> None:
     assert cast("FlowImpl", later).name == "later"
     assert [one.declared for one in _described(later).envs] == [Later]
 
