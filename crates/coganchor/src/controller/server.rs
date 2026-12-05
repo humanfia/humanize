@@ -704,15 +704,7 @@ impl Session {
             "procs.run" => turns::run(self, p).await,
             "exec.start" => proxy::exec(self, p).await,
             "tunnel.open" => proxy::tunnel(self, p).await,
-            "sessions.migrate" => {
-                p.only(&["turn", "to_harness"])?;
-                p.text("turn")?;
-                p.text("to_harness")?;
-                Err(Fault::new(
-                    501,
-                    "This controller does not migrate sessions.",
-                ))
-            }
+            "sessions.migrate" => turns::migrate(self, p).await,
             _ => proxy::fs(self, p).await,
         }
     }

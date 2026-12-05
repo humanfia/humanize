@@ -340,8 +340,12 @@ with 502, `The node on <target> ended.`
 
 **5.7.1** `sessions.migrate` `{turn, to_harness}` MUST copy the state a turn that has exited keeps
 on its harness machine (Section 5.5.6 of [COGANCHOR]) to the harness machine the target spelling
-`to_harness` names, over an edge between a cog there and the turn's cog, by `ListObjectsV2` and
-`GetObject` (Section 4.4 of [COGANCHOR]), and MUST answer `{files}`, the number of files copied.
+`to_harness` names, and MUST answer `{files}`, the number of files copied. It MUST start two cogs
+with the turn's own options and program, one on the turn's harness machine and one on
+`to_harness`, call `turn.start` on neither, bring up an edge whose server side is the first and
+client side the second (Section 5.7 of [COGANCHOR]), call `state.pull` on the second (Section 5.5.7
+of [COGANCHOR]), answer as it answers, and then end both. A turn that ran without a cog MUST be
+answered `{files: 0}`.
 
 **5.7.2** A turn that still runs MUST be refused with 409, `The turn <turn> still runs.`
 
