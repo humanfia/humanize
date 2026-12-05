@@ -32,8 +32,8 @@ lists. It is normative. It is cited by the tag [DAEMON-FILES].
   - [4.10. Environment state](#410-environment-state)
   - [4.11. Epics and chats](#411-epics-and-chats)
   - [4.12. The former server record](#412-the-former-server-record)
-  - [4.13. EasyTier](#413-easytier)
-  - [4.14. Device identity and paired devices](#414-device-identity-and-paired-devices)
+  - [4.13. Secrets](#413-secrets)
+  - [4.14. Files of earlier releases](#414-files-of-earlier-releases)
   - [4.15. The web port](#415-the-web-port)
   - [4.16. Ai-chan](#416-ai-chan)
   - [4.17. Folderless workspaces](#417-folderless-workspaces)
@@ -155,10 +155,15 @@ them.
 the **process that runs an epic or a chat** is the daemon.
 
 **2.12** In this document, `hmz` and hmz, named as what creates, reads, writes or removes an entry,
-are the daemon; but for the entries of Section 4.2, Section 4.3, Section 4.13, Section 4.14,
-Section 7.3, Section 7.4.1 to Section 7.4.4 and Section 7.8.3 to Section 7.8.5, where they are
-every process of hmz on the machine, the daemon or a client, that uses that entry, each held to
-what this document states of it.
+are the daemon; but for the entries of Section 4.2, Section 4.3, Section 4.14, Section 7.3,
+Section 7.4.1 to Section 7.4.4 and Section 7.8.3 to Section 7.8.5, where they are every process of
+hmz on the machine, the daemon or a client, that uses that entry, each held to what this document
+states of it.
+
+**2.13** **Machine key** (`<machine>`): the content of `/etc/machine-id` on Linux, the
+`IOPlatformUUID` on macOS, and the host name up to its first `.` elsewhere and wherever that content
+is missing, unreadable or empty, as in a container given no machine id, so that machines that mount
+one home tell their entries apart.
 
 ## 3. Rules Common to Every Path
 
@@ -203,7 +208,7 @@ Out of scope:
 - Directories outside the home on this machine: Section 7.
 - The state directory of hmz on a machine other than this machine: Section 9.
 - The directory `<workspace>/.hmz/`: Section 5.
-- The daemon's listeners and pairing: [DAEMON-NETWORK].
+- The daemon's listeners: [DAEMON-NETWORK].
 
 ### 4.2. Location
 
@@ -446,58 +451,44 @@ in it, except as Section 6.12.10 states.
 **4.12.1** `hmz` MUST NOT write `$HOME/.hmz/server.json`, which an earlier release's `hmz server`
 wrote; the user MAY delete it.
 
-### 4.13. EasyTier
+### 4.13. Secrets
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `<cache>/easytier/<version>/` | the first process to use EasyTier | umask mode | EasyTier's release binaries, executable by the user | once, after the check of [DAEMON-NETWORK] | never by hmz |
+| `<data>/secrets.json` | the daemon | `0600` | JSON, Section 4.13.1 | a secret made, rotated, revoked or used, by atomic replacement | never by hmz |
 
-**4.13.1** `<cache>/easytier/<version>/` MUST hold the binaries of the release `<version>` of
-EasyTier that hmz downloaded (Section 4.7 of [DAEMON-NETWORK]), each binary executable by the user.
+**4.13.1** `<data>/secrets.json` MUST be a JSON object holding one member per secret of the daemon
+of this machine (Section 3.6 of [DAEMON]), its key the secret's name and its value an object with
+exactly the keys of the following table, written with mode `0600` by atomic replacement by the
+daemon alone:
 
-**4.13.2** `hmz` MUST NOT leave in `<cache>/easytier/<version>/` a binary that has not passed the
-SHA-256 check of Section 4.7 of [DAEMON-NETWORK], and MUST NOT download again a binary present there.
+| Key | JSON type | Meaning |
+| --- | --- | --- |
+| `secret` | string | the secret's text (Section 3.6.8 of [DAEMON]) |
+| `created` | string | UTC timestamp, when it was made or last rotated |
+| `used` | string or null | UTC timestamp, when a session last authenticated with it; `null` before one first did |
 
-**4.13.3** The user MAY delete `<cache>/easytier/` or any directory in it while no process of hmz
-uses EasyTier; `hmz` downloads it again when next needed.
+**4.13.2** The daemon MUST write `used` when a session authenticates with a secret, and at most
+once every 60 seconds for one secret.
 
-### 4.14. Device identity and paired devices
+**4.13.3** Where `<data>/secrets.json` is missing, the daemon MUST hold no secret; a file that does
+not parse as Section 4.13.1 states MUST be read as holding no secret, and MUST NOT be overwritten
+until a secret is made.
+
+**4.13.4** The user MAY delete `<data>/secrets.json` while hmz is not running, which revokes every
+secret.
+
+### 4.14. Files of earlier releases
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `<data>/identity/<machine>/` | the first process to need the device identity | `0700` | directory | once | never by hmz |
-| `<data>/identity/<machine>/key.pem` | as above | `0600` | PKCS #8 in PEM, unencrypted | once, by atomic replacement | never by hmz |
-| `<data>/identity/<machine>/cert.pem` | as above | `0600` | X.509 certificate in PEM | with `key.pem` | never by hmz |
-| `<data>/identity/<machine>/devices.yaml` | the daemon | `0600` | YAML, Section 4.14.4 | pairing, unpairing, a device seen | never by hmz |
+| `<data>/identity/` | an earlier release | as found | not specified | never by hmz | never by hmz |
+| `<cache>/easytier/` | an earlier release | as found | not specified | never by hmz | never by hmz |
 
-**4.14.1** `<data>/identity/<machine>/` MUST hold the device identity of this machine (Section 16.1.5 of [CONCEPTS]), with mode `0700`, `<machine>` being the content of `/etc/machine-id` on Linux, the
-`IOPlatformUUID` on macOS, and the host name up to its first `.` elsewhere and wherever that content
-is missing, unreadable or empty, as in a container given no machine id, so that machines that mount
-one home hold one identity each.
-
-**4.14.2** `key.pem` in it MUST be the device's private key, PKCS #8 in PEM and unencrypted, with
-mode `0600`, written by atomic replacement once, when it is first needed, and never rewritten.
-
-**4.14.3** `cert.pem` in it MUST be the device certificate in PEM, with mode `0600`, written by
-atomic replacement together with `key.pem`.
-
-**4.14.4** `devices.yaml` in it MUST be a YAML list of mappings, one per device paired with the
-daemon of this machine, with mode `0600`, written by atomic replacement by the daemon alone; each
-mapping MUST have exactly the keys of the following table:
-
-| Key | YAML type | Required | Meaning |
-| --- | --- | --- | --- |
-| `name` | string | yes | the name the device was paired under |
-| `fingerprint` | string | yes | the device's fingerprint (Section 16.1.6 of [CONCEPTS]) |
-| `added` | string | yes | UTC timestamp, when it was paired |
-| `seen` | string or null | yes | UTC timestamp, when it last reached the daemon; `null` before it first did |
-
-**4.14.5** The daemon MUST write `seen` when the device reaches it, and at most once every 60
-seconds for one device.
-
-**4.14.6** The user MAY delete `devices.yaml` while hmz is not running, which unpairs every device;
-and MAY delete `<data>/identity/<machine>/` while hmz is not running, which gives this machine a
-new device identity.
+**4.14.1** `<data>/identity/`, which held an earlier release's device identity and its
+`devices.yaml` of paired devices, and `<cache>/easytier/`, which held its EasyTier binaries, MUST
+be left as they are: `hmz` MUST NOT read, write or remove anything in them. The user MAY delete
+either.
 
 ### 4.15. The web port
 
@@ -513,7 +504,7 @@ read, write or remove it.
 | `<data>/ai/<machine>/<id>/` | the daemon | `0700` | scratch directory | the conversation is made | the conversation is forgotten |
 | `<data>/ai/<machine>/forgotten.yaml` | the daemon | `0600` | YAML list of strings | each conversation forgotten, by atomic replacement | never by hmz |
 
-**4.16.1** `<data>/ai/<machine>/`, `<machine>` as Section 4.14.1 names it, MUST hold the Ai-chan
+**4.16.1** `<data>/ai/<machine>/`, `<machine>` the machine key (Section 2.13), MUST hold the Ai-chan
 conversations (Section 20 of [DAEMON-AGENTS]) of the daemon of this machine, with mode `0700`, and MUST be
 the workspace of every conversation of the scope `daemon`.
 
@@ -1294,8 +1285,7 @@ Out of scope:
 - Files on a machine other than this machine: Section 9.
 - Files of a client, which each client's own documents state.
 - The mirror records of Section 7.9 ([COGANCHOR]).
-- The EasyTier binaries, the device identity and the paired devices, all in the home: Section 4.13
-  and Section 4.14.
+- The secrets of the daemon, in the home: Section 4.13.
 
 ### 7.2. Terminology
 
@@ -1446,7 +1436,7 @@ time.
 **7.5.1** The `coganchor` builds that hmz runs and copies to a machine other than this machine MUST
 be those its installed package carries, at `bin/<os>-<arch>/coganchor` beside the package
 `hmz.coganchor`, where `<os>-<arch>` is one of `linux-x86_64`, `linux-aarch64`, `darwin-x86_64` and
-`darwin-aarch64`, except that the setting `coganchor` (Section 5.26 of [DAEMON-SETTINGS]) MAY name
+`darwin-aarch64`, except that the setting `coganchor` (Section 5.10 of [DAEMON-SETTINGS]) MAY name
 another to run on this machine, which copies to another machine the builds [COGANCHOR] states.
 
 **7.5.2** `hmz` MUST NOT build, and MUST NOT keep in `<mdir>` or the cache directory, a bundle or a
@@ -2125,14 +2115,11 @@ document on which the security of a user's machine, credentials and work depends
 - **Accounts.** `<data>/providers/`, each `<data>/providers/<cli>/` and each account directory are
   created with mode `0700`, and `provider.json` with mode `0600` (Section 4.7.2, Section 8.4.1 and
   Section 8.4.2).
-- **Device identity.** The device key is kept in a directory of mode `0700` in a file of mode
-  `0600`, is written once and never rewritten, and the paired devices are kept in a file of mode
-  `0600` written by the daemon alone (Section 4.14).
+- **Secrets.** The daemon's secrets are kept in a file of mode `0600` written by the daemon alone
+  (Section 4.13).
 - **The workspace.** hmz places no skill, hook, tool server configuration or instruction file for a
   harness in a workspace, and no record of an epic or session there unless the user names such a
   destination (Section 5.4.1 and Section 5.4.2).
-- **Downloads.** hmz keeps in `<cache>/easytier/<version>/` no downloaded binary that has not passed
-  its check (Section 4.13.2).
 - **Archives.** An exported archive is written with mode `0600`, and every secret hmz can identify
   is replaced in each of its members by `[redacted]` (Section 6.10.3 and Section 6.10.6). An
   archive is refused on import where it holds a member that is neither a regular file nor a

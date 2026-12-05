@@ -190,14 +190,14 @@ It writes one skill, `hmz`, into the skills folder of each installed CLI. See [T
 
 ```bash
 hmz --help                  # every command, grouped
-hmz devices pair --help     # everything about one command
-hmz help devices pair       # the same
+hmz daemons add --help      # everything about one command
+hmz help daemons add        # the same
 hmz help --all              # every command's help, one after another
 ```
 
 The help of a command is enough to use it: its arguments and options, lines to type, what it prints, each field of its `--json`, and its exit statuses.
 
-An agent can load the whole command line in one call. `hmz help --json` prints one JSON document with the version, the shared conventions, and every command with its arguments, examples, JSON fields and exit statuses. `hmz help --json devices` prints the same document for one command.
+An agent can load the whole command line in one call. `hmz help --json` prints one JSON document with the version, the shared conventions, and every command with its arguments, examples, JSON fields and exit statuses. `hmz help --json daemons` prints the same document for one command.
 
 ```bash
 hmz help --json | jq -r '.commands[].command'

@@ -1,6 +1,6 @@
 ---
 title: Use Humanize from a browser and your phone
-description: Serve the Humanize page with hmz web, open it in a browser and on your phone, turn on notifications, and add a second machine with a pairing code.
+description: Serve the Humanize page with hmz web, open it in a browser and on your phone, turn on notifications, and add a second machine with a named secret.
 ---
 
 # Use Humanize from a browser and your phone
@@ -97,21 +97,19 @@ Add a TCP listener to `~/.config/hmz/settings.toml` on `devbox`:
 listen = ["tcp://0.0.0.0:41817"]
 ```
 
-Generate a one-time pairing code:
+Make a secret for the computer that runs `hmz web`, named for it:
 
 ```sh
-hmz devices pair
+hmz daemon secrets generate studio
 ```
 
-![hmz devices pair prints a pairing code and when it expires](/shots/tutorials-browser-and-phone-pair.svg)
-
-Copy the line starting with `hmz-pair:`. The code works once and expires after 10 minutes.
+Copy the secret it prints, 8 groups of 4 letters and digits joined by `-`. It is shown only once. The listener opens once the secret exists.
 
 ### In the page
 
-Open **Settings**, then **Daemons**. Under **New daemon**, tap **TCP**. Enter `devbox` in **Name**, paste the code into **Pairing code**, and tap **Add**. The code uses the hostname of `devbox`; if your computer cannot resolve that name, also enter the IP and port in **Address**, such as `tcp://192.0.2.10:41817`.
+Open **Settings**, then **Daemons**. Under **New daemon**, tap **TCP**. Enter `devbox` in **Name**, its host name or IP address in **Host**, `41817` in **Port**, paste the secret into **Secret**, and tap **Add**.
 
-![The New daemon form: TCP chosen, a name and a pairing code](/shots/tutorials-browser-and-phone-add.svg)
+![The New daemon form: TCP chosen, a name, an address and a secret](/shots/tutorials-browser-and-phone-add.svg)
 
 `devbox` appears in the daemon list. If its state is not `up`, tap **Connect**.
 
@@ -121,7 +119,7 @@ To switch machines, open the sidebar and tap the daemon bar at the bottom. Tap *
 
 ![The daemon bar's menu switches the page from Local to devbox](/shots/tutorials-browser-and-phone-switch.svg)
 
-The computer running `hmz web` connects to `devbox`, not your phone, so `devbox` must be reachable from that computer on port 41817. Each browser stores its own list of daemons.
+The computer running `hmz web` connects to `devbox`, not your phone, so `devbox` must be reachable from that computer on port 41817. Each browser stores its own list of daemons. If no port on `devbox` is reachable, add `p2p` to its `listen` list and choose **P2P** instead of **TCP**: it needs only the secret.
 
 ## What you did
 
@@ -129,11 +127,10 @@ The computer running `hmz web` connects to `devbox`, not your phone, so `devbox`
 - Reached the page from your phone through a forwarded port.
 - Navigated with the sidebar drawer on a small screen.
 - Allowed system notifications and saw the dot that marks an unread chat.
-- Paired a second machine with `hmz devices pair` and switched between daemons.
+- Added a second machine with a secret from `hmz daemon secrets generate` and switched between daemons.
 
 ## Next
 
 - [The browser page](/user/web): everything the page does.
-- [Connect to other machines](/user/daemons): SSH, EasyTier and routes.
-- [Relays and WebRTC](/user/relay): reach a daemon that has no open port.
+- [Connect to other machines](/user/daemons): SSH, TCP, P2P, secrets and routes.
 - [Notifications](/user/notifications): every kind and where it shows.

@@ -145,7 +145,13 @@ def _written(workspace: Path) -> dict[str, Any]:
         (store.SLURM, {"partition": "gpu", "time": "1:00:00"}),
     ):
         store.add(store.new(backend, "r1", **fields))
-    Daemons().write("box", {"id": "", "routes": ["stdio:ssh://box"]})
+    Daemons().write(
+        "box",
+        {
+            "routes": ["ssh://box", "tcp://box:7000"],
+            "secret": "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567",
+        },
+    )
     notices.prefer({"done": False}, system=True)
     own.keep(theme="humanize", appearance="dark", language="en")
     kept.changes(

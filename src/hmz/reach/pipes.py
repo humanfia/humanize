@@ -1,8 +1,8 @@
 """A carrier as this side holds it: a pipe of bytes each way, shaped like a socket.
 
-Every carrier comes to the same thing once it is open -- a socket, the standard streams of a
-child, a WebSocket whose binary messages carry the bytes -- and what is put over it next, TLS
-or the frames themselves, should not have to know which it was. :class:`hmz.rpc.Pipe` is that
+Every carrier comes to the same thing once it is open -- a socket, or the standard streams of
+a child -- and what is put over it next, TLS or the messages themselves, should not have to
+know which it was. :class:`hmz.rpc.Pipe` is that
 one shape, of a socket's `recv`, `sendall` and `close`, and this module is a pipe of each kind
 there is. Whether a carrier is trusted is its route's to say
 (:attr:`hmz.reach.Route.trusted`), and each pipe here also says it as `trusted`.
@@ -15,31 +15,23 @@ import os
 import socket
 import subprocess
 import threading
-from typing import IO, TYPE_CHECKING, Protocol
+from typing import IO, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from hmz.rpc.pipe import Pipe
 
 __all__ = [
-    "MESSAGE",
     "SYNC",
-    "Messages",
     "ProcessPipe",
     "SocketPipe",
     "StreamPipe",
-    "WebSocketPipe",
     "splice",
     "stdio",
 ]
 
-#: The most one WebSocket message carries: what the relay lets through (Section 6.1 of [RELAY]).
-MESSAGE = 1 << 20
-
 #: What `hmz daemon connect --stdio` writes before the daemon's first byte, and what the carrier
-#: of a `stdio:` route begins after.
-SYNC = b"hmz-stdio/1\n"
+#: of an `ssh` or `wsl` route begins after.
+SYNC = b'{"hmz":"stdio/1"}\n'
 
 #: How many bytes may come before :data:`SYNC` hold it.
 _SYNCING = 1 << 16
@@ -54,23 +46,15 @@ _STOPPING = 5.0
 class SocketPipe:
     """A connected stream socket: a Unix socket, or TCP however it was reached."""
 
-    def __init__(
-        self,
-        sock: socket.socket,
-        *,
-        trusted: bool,
-        ending: Callable[[], object] | None = None,
-    ) -> None:
+    def __init__(self, sock: socket.socket, *, trusted: bool) -> None:
         """Holds a socket.
 
         Args:
           sock: It, connected and blocking.
           trusted: Whether its carrier is trusted.
-          ending: What is done once it is closed: stopping the EasyTier that carries it.
         """
         self._sock = sock
         self._trusted = trusted
-        self._ending = ending
         self._closing = threading.Lock()
         self._closed = False
 
@@ -98,8 +82,6 @@ class SocketPipe:
         with contextlib.suppress(OSError):
             self._sock.shutdown(socket.SHUT_RDWR)
         self._sock.close()
-        if self._ending is not None:
-            self._ending()
 
 
 class StreamPipe:
@@ -270,63 +252,6 @@ class ProcessPipe:
                     self._said = said
 
 
-class Messages(Protocol):
-    """What of a WebSocket connection a pipe uses: that of `websockets.sync`, either side."""
-
-    def recv(self) -> str | bytes: ...
-    def send(self, message: bytes) -> None: ...
-    def close(self) -> None: ...
-
-
-class WebSocketPipe:
-    """A WebSocket whose binary messages carry the bytes (3.4.6 of [RPC]), and the relay's splice.
-
-    A text message closes it, as Section 3.4.6 of [RPC] says, and is read as its end.
-    """
-
-    def __init__(self, connection: Messages, *, trusted: bool = False) -> None:
-        """Holds a connection.
-
-        Args:
-          connection: It, open, with nothing more of a handshake to come over it.
-          trusted: Whether its carrier is trusted, which no WebSocket is (Section 3.5.2 of [RPC]).
-        """
-        self._connection = connection
-        self._trusted = trusted
-        self._held = b""
-
-    @property
-    def trusted(self) -> bool:
-        return self._trusted
-
-    def recv(self, size: int) -> bytes:
-        from websockets.exceptions import ConnectionClosed
-
-        while not self._held:
-            try:
-                message = self._connection.recv()
-            except ConnectionClosed:
-                return b""
-            if isinstance(message, str):
-                self.close()
-                return b""
-            self._held = message
-        read, self._held = self._held[:size], self._held[size:]
-        return read
-
-    def sendall(self, data: bytes) -> None:
-        from websockets.exceptions import ConnectionClosed
-
-        try:
-            for at in range(0, len(data), MESSAGE):
-                self._connection.send(data[at : at + MESSAGE])
-        except ConnectionClosed as closed:
-            raise BrokenPipeError(str(closed)) from closed
-
-    def close(self) -> None:
-        self._connection.close()
-
-
 def stdio() -> StreamPipe:
     """This process's standard input and output, as the trusted pipe `connect --stdio` holds."""
     return StreamPipe(0, 1, trusted=True)
@@ -336,9 +261,10 @@ def splice(one: Pipe, other: Pipe) -> None:
     """Copies each pipe's bytes to the other until either ends, then closes both.
 
     Which is the whole of `hmz daemon connect --stdio`: its standard streams spliced to the
-    socket of the daemon of its machine. It returns once either way has ended rather than once
-    both have: a read of a pipe that is a file descriptor is not woken by its closing, and this
-    process's standard input may say nothing more for as long as it is open.
+    socket of the daemon of its machine, or to the daemon a route reaches. It returns once either
+    way has ended rather than once both have: a read of a pipe that is a file descriptor is not
+    woken by its closing, and this process's standard input may say nothing more for as long as
+    it is open.
 
     Args:
       one: A pipe.

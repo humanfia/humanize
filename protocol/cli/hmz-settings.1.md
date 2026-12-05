@@ -69,12 +69,14 @@ or `false` for `false`, and MUST set it as the setting of the same name.
 **3.3.3** `chat <agent>` MUST set `chat` to `<agent>`, for the workspace of `-w`. `prefer` MUST
 take `native` or `flow` and set `prefer` to it.
 
-**3.3.4** `listen` MUST set `listen` to a list of its arguments, each a listener spec ([CONCEPTS]);
-given one argument that begins with `[`, it MUST set it to that argument read as a JSON list; given
-the one argument `-`, the JSON list read from standard input; given none, an empty list. JSON read
-so that is not a list MUST be a usage error (3.1.3), here and in 3.3.5.
+**3.3.4** `listen` MUST set `listen` to a list of its arguments, each a listener spec,
+`tcp://<addr>:<port>` or `p2p` (Section 16.3 of [CONCEPTS]); given one argument that begins with
+`[`, it MUST set it to that argument read as a JSON list; given the one argument `-`, the JSON list
+read from standard input; given none, an empty list. JSON read so that is not a list MUST be a usage
+error (3.1.3), here and in 3.3.5.
 
-**3.3.5** `ice_servers` MUST set `ice_servers` to a list of its arguments: one that begins with `{`
+**3.3.5** `ice_servers` MUST set `ice_servers`, the STUN and TURN servers a `p2p` listener uses
+beside the daemon's own STUN servers, to a list of its arguments: one that begins with `{`
 read as a JSON object, any other as `{"urls": <argument>}`; given none, an empty list. Given one
 argument that begins with `[` it MUST set it to that argument read as a JSON list, and given the
 one argument `-` to the JSON list read from standard input. A server that is neither text nor a
@@ -545,11 +547,11 @@ hmz settings set chat claude/claude-opus-4-1
 hmz settings set chat codex@work/gpt-6-sol:high -w ~/project
 # make `$NAME` in a chat run the flow where a skill has the same name
 hmz settings set prefer flow
-# listen on a TCP port and a WebSocket port
-hmz settings set listen tcp://0.0.0.0:7000 ws://0.0.0.0:7001
+# listen on a TCP port and peer to peer
+hmz settings set listen tcp://0.0.0.0:7000 p2p
 # close every listener
 hmz settings set listen
-# use one STUN server
+# use one more STUN server for p2p
 hmz settings set ice_servers stun:stun.example.org:3478
 # read the servers, credentials included, from a JSON file
 hmz settings set ice_servers - < servers.json

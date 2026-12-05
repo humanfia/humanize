@@ -94,7 +94,7 @@ class Outgoing:
         Raises:
           OSError: If the pipe is closed.
         """
-        told = data[: len(_NOTIFIED)] == _NOTIFIED
+        told = data.startswith(_NOTIFIED)
         if told and self.ended and _sub(data) in self.ended:
             return
         with self._lock:

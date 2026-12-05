@@ -26,7 +26,7 @@ import pytest
 
 from hmz import config
 from hmz.daemon import link, where
-from hmz.reach import SYNC, SocketPipe
+from hmz.reach import SocketPipe
 from hmz.runtime.doing.daemons import Daemons, Remotes, Unreached
 from hmz.trust import psk
 from hmz.trust.secrets import Secret
@@ -602,7 +602,7 @@ def test_a_connect_over_stdio_that_is_interrupted_exits_without_a_traceback(
     )
     try:
         assert connected.stdout is not None
-        assert connected.stdout.readline() == SYNC
+        assert connected.stdout.readline() == b'{"hmz":"stdio/1"}\n'
         # As the desktop app stops the process of every pipe it closes.
         connected.send_signal(signal.SIGINT)
         _, said = connected.communicate(timeout=PATIENCE)

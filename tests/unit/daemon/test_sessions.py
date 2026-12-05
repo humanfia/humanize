@@ -14,12 +14,12 @@ from hmz.daemon.sessions import Idems, Outgoing, Session
 from hmz.rpc import RpcError
 
 
-def _frame(said: dict[str, Any]) -> bytes:
+def _line(said: dict[str, Any]) -> bytes:
     return json.dumps(said, separators=(",", ":")).encode() + b"\n"
 
 
 def _told(sub: str, size: int = 0) -> bytes:
-    return _frame(
+    return _line(
         {
             "jsonrpc": "2.0",
             "method": "epic.event",
@@ -29,7 +29,7 @@ def _told(sub: str, size: int = 0) -> bytes:
 
 
 def _answer(ident: int) -> bytes:
-    return _frame({"jsonrpc": "2.0", "id": ident, "result": {}})
+    return _line({"jsonrpc": "2.0", "id": ident, "result": {}})
 
 
 class _Pipe:
@@ -87,7 +87,7 @@ def test_a_session_too_far_behind_keeps_its_answers_and_drops_what_it_was_told(
 
 
 def _gone(sub: str) -> bytes:
-    return _frame(
+    return _line(
         {
             "jsonrpc": "2.0",
             "method": "epic.event",
@@ -100,7 +100,7 @@ def _gone(sub: str) -> bytes:
 
 
 def _notices_gone(sub: str) -> bytes:
-    return _frame(
+    return _line(
         {
             "jsonrpc": "2.0",
             "method": "notices.event",
@@ -135,7 +135,7 @@ class _Peer:
         self.closed = False
 
     def notify(self, method: str, params: dict[str, Any]) -> None:
-        self.out.sendall(_frame({"jsonrpc": "2.0", "method": method, "params": params}))
+        self.out.sendall(_line({"jsonrpc": "2.0", "method": method, "params": params}))
 
 
 def test_a_subscription_ended_for_falling_behind_is_told_so_after_another_fall(
