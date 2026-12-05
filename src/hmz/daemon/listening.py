@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from hmz.rpc import Peer, Pipe
     from hmz.trust.secrets import Secrets
 
-__all__ = ["NO_P2P", "NO_SECRET", "Admit", "Listener", "listener", "spec"]
+__all__ = ["NO_P2P", "UNKEYED", "Admit", "Listener", "listener", "spec"]
 
 _log = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ _log = logging.getLogger(__name__)
 type Admit = Callable[[Pipe, str], Peer]
 
 #: Why a listener is not open while no secret exists.
-NO_SECRET = "There is no secret yet; make one with hmz daemon secrets generate <name>."  # noqa: S105 -- why, not a secret
+UNKEYED = "There is no secret yet; make one with hmz daemon secrets generate <name>."
 
 #: Why a `p2p` listener is not open where its optional dependencies are not installed.
 NO_P2P = "p2p needs the p2p extra; install hmz[p2p]."
@@ -161,7 +161,7 @@ class Listener:
         while True:
             with self._lock:
                 while not self._secreted and not self._closed:
-                    self._said("", NO_SECRET)
+                    self._said("", UNKEYED)
                     self._lock.wait()
                 if self._closed:
                     return

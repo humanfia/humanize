@@ -11,7 +11,7 @@ import pytest
 
 from hmz.coganchor import settings
 from hmz.daemon import listening
-from hmz.daemon.listening import NO_P2P, NO_SECRET, Listener, spec
+from hmz.daemon.listening import NO_P2P, UNKEYED, Listener, spec
 
 
 @pytest.mark.parametrize(
@@ -66,7 +66,7 @@ def test_a_listener_waits_for_a_secret_and_says_so() -> None:
     one = Listener("tcp://127.0.0.1:0", _nobody, _nobody, _store())
     try:
         assert one.settled(10)
-        assert (one.route, one.state) == ("", NO_SECRET)
+        assert (one.route, one.state) == ("", UNKEYED)
     finally:
         one.close()
 
@@ -185,7 +185,7 @@ def test_a_listener_closes_once_no_secret_is_left_and_opens_again_on_one(
 
         assert p2p.servings[0].closed.wait(10)
         assert one.settled(10)
-        assert (one.route, one.state) == ("", NO_SECRET)
+        assert (one.route, one.state) == ("", UNKEYED)
 
         one.secrets(present=True)
 

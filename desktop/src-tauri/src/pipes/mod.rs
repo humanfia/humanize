@@ -518,6 +518,7 @@ mod tests {
         )
     }
 
+    #[cfg(unix)]
     fn next(heard: &std_mpsc::Receiver<Event>) -> Event {
         heard.recv_timeout(Duration::from_secs(20)).unwrap()
     }
