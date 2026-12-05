@@ -10,18 +10,8 @@ from typing import TYPE_CHECKING, cast
 from unittest import mock
 
 import pytest
-from websockets.exceptions import ConnectionClosedOK
 
-from hmz.reach import (
-    MESSAGE,
-    SYNC,
-    ProcessPipe,
-    SocketPipe,
-    StreamPipe,
-    WebSocketPipe,
-    splice,
-    stdio,
-)
+from hmz.reach import SYNC, ProcessPipe, SocketPipe, StreamPipe, splice, stdio
 from tests.unit.reach.memory import Memory
 
 if TYPE_CHECKING:
@@ -31,87 +21,30 @@ if TYPE_CHECKING:
     from hmz.rpc import Pipe
 
 
-class Connection:
-    """A WebSocket connection's messages, as `websockets.sync` hands them."""
-
-    def __init__(self, *messages: str | bytes) -> None:
-        self.messages = list(messages)
-        self.sent: list[bytes] = []
-        self.closed = False
-
-    def recv(self) -> str | bytes:
-        if not self.messages or self.closed:
-            raise ConnectionClosedOK(None, None)
-        return self.messages.pop(0)
-
-    def send(self, message: bytes) -> None:
-        if self.closed:
-            raise ConnectionClosedOK(None, None)
-        self.sent.append(message)
-
-    def close(self) -> None:
-        self.closed = True
-
-
 def test_every_pipe_is_a_pipe_and_so_is_a_plain_socket() -> None:
-    socket_pipe = SocketPipe(mock.Mock(spec=socket.socket), trusted=True)
+    socket_pipe = SocketPipe(mock.Mock(spec=socket.socket), trusted=False)
     stream_pipe = StreamPipe(0, 1, trusted=True)
-    websocket_pipe = WebSocketPipe(Connection())
     # Checked by the type checker as much as here: each is assignable to a `Pipe`.
     pipes: list[Pipe] = [
         socket_pipe,
         stream_pipe,
-        websocket_pipe,
         Memory(),
         mock.Mock(spec=socket.socket),
     ]
     assert all(callable(getattr(one, "recv", None)) for one in pipes)
     plain: Pipe = socket.socket.__new__(socket.socket)
     assert callable(plain.sendall)
-    assert [socket_pipe.trusted, stream_pipe.trusted, websocket_pipe.trusted] == [
-        True,
-        True,
-        False,
-    ]
+    assert [socket_pipe.trusted, stream_pipe.trusted] == [False, True]
 
 
-def test_a_websocket_carries_bytes_across_its_binary_messages() -> None:
-    pipe = WebSocketPipe(Connection(b"hel", b"", b"lo world"))
-    assert pipe.recv(2) == b"he"
-    assert pipe.recv(10) == b"l"
-    assert pipe.recv(5) == b"lo wo"
-    assert pipe.recv(10) == b"rld"
-    assert pipe.recv(10) == b""
-
-
-def test_a_text_message_closes_a_websocket() -> None:
-    connection = Connection(b"one", "a text message", b"never read")
-    pipe = WebSocketPipe(connection)
-    assert pipe.recv(10) == b"one"
-    assert pipe.recv(10) == b""
-    assert connection.closed
-
-
-def test_a_websocket_write_is_split_into_messages_the_relay_lets_through() -> None:
-    connection = Connection()
-    pipe = WebSocketPipe(connection)
-    pipe.sendall(b"x" * (2 * MESSAGE + 1))
-    assert [len(one) for one in connection.sent] == [MESSAGE, MESSAGE, 1]
-    pipe.close()
-    with pytest.raises(BrokenPipeError):
-        pipe.sendall(b"after")
-
-
-def test_a_socket_pipe_closes_once_and_then_stops_what_carried_it() -> None:
+def test_a_socket_pipe_closes_once() -> None:
     sock = mock.Mock(spec=socket.socket)
     sock.recv.side_effect = OSError(9, "Bad file descriptor")
-    ended = mock.Mock()
-    pipe = SocketPipe(sock, trusted=False, ending=ended)
+    pipe = SocketPipe(sock, trusted=False)
     pipe.close()
     pipe.close()
     sock.shutdown.assert_called_once_with(socket.SHUT_RDWR)
     sock.close.assert_called_once_with()
-    ended.assert_called_once_with()
     # A read the close woke is the end, not a failure.
     assert pipe.recv(10) == b""
 
