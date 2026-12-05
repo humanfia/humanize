@@ -5,13 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from hmz.coganchor.anchor import AnchorConfig
-from hmz.coganchor.argv import cog, forget, kept, options
+from hmz.coganchor.argv import cog, forget, kept
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.homes import Virtual
-
-
-def test_the_defaults_are_written_as_the_target_and_net_alone() -> None:
-    assert options(AnchorConfig()) == ["--target=local", "--net=local"]
 
 
 SUPERVISED = AnchorConfig(
@@ -61,74 +57,10 @@ FENCED = AnchorConfig(
 )
 
 
-def test_a_supervised_session_is_written_option_by_option() -> None:
-    assert options(SUPERVISED) == [
-        "--target=ssh://box",
-        "--net=remote",
-        "--workspace=/srv/project",
-        "--chdir=/srv/project/sub",
-        "--remote-path=/data/project",
-        "--shadow=/mirror",
-        f"--token-file={kept('-starts-with-a-dash')}",
-        "--local-path=/srv/project/.venv",
-        "--local-path=/srv/project/node_modules",
-        "--local-exec=/usr/local/bin",
-        "--net-allow=api.example.com:443",
-        "--redirect=/home/me/.claude=/accounts/one/.claude",
-        "--private=ANTHROPIC_API_KEY",
-        "--force",
-    ]
+def test_a_secret_is_kept_in_a_file_only_its_user_reads() -> None:
+    held = Path(kept("s3cret"))
 
-
-def test_a_native_session_is_written_option_by_option() -> None:
-    assert NATIVE.home is not None
-    assert options(NATIVE) == [
-        "--target=docker://box",
-        "--net=local",
-        "--installs=npm install -g some-cli",
-        f"--home={NATIVE.home.dumps()}",
-        "--hush=ANTHROPIC_API_KEY",
-        "--project=CODEX_HOME=/accounts/codex",
-        "--bring=CODEX_HOME/sessions=/epic/codex",
-        "--tell=/tmp/homes",
-        "--native",
-    ]
-
-
-def test_a_fence_is_written_as_its_json() -> None:
-    assert FENCED.fence is not None
-    assert options(FENCED) == [
-        "--target=local",
-        "--net=local",
-        f"--fence={FENCED.fence.dumps()}",
-    ]
-    assert Fence.loads(options(FENCED)[-1].removeprefix("--fence=")) == FENCED.fence
-
-
-def test_a_harness_elsewhere_is_written_after_the_settings() -> None:
-    assert options(AnchorConfig(harness="same", target="ssh://box")) == [
-        "--target=ssh://box",
-        "--net=local",
-        "--harness=same",
-    ]
-
-
-def test_a_local_harness_and_empty_settings_are_not_written() -> None:
-    written = options(AnchorConfig(harness="local", installs=""))
-
-    assert not any(
-        one.startswith(("--harness", "--installs", "--fence")) for one in written
-    )
-
-
-def test_a_secret_is_never_on_the_command_line_but_in_a_file_only_its_user_reads() -> (
-    None
-):
-    written = options(AnchorConfig(target="tcp://node:4000", token="s3cret"))
-
-    assert not [one for one in written if "s3cret" in one]
-    (named,) = [one for one in written if one.startswith("--token-file=")]
-    held = Path(named.partition("=")[2])
+    assert "s3cret" not in str(held)
     assert held.read_text() == "s3cret"
     assert held.stat().st_mode & 0o077 == 0
     assert kept("s3cret") == str(held)

@@ -282,7 +282,7 @@ def test_the_command_a_turn_is_spawned_as_names_every_path_it_is_answered_at() -
     assert command == ["codex", "exec"]
     assert command.cred is not None
     for named, instead in made.swaps():
-        said = f"{os.path.normpath(named)}={os.path.normpath(instead)}"
+        said = [os.path.normpath(named), os.path.normpath(instead)]
         assert said in command.cred["map"]
 
 

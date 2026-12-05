@@ -219,8 +219,8 @@ def command(
         launch,
         cog=launch.cog,
         cred={
-            "map": [f"{named}={instead}" for named, instead in held.pairs],
-            "keep": [f"{named}={instead}" for named, instead in held.kept],
+            "map": [[named, instead] for named, instead in held.pairs],
+            "keep": [[named, instead] for named, instead in held.kept],
         },
         fence=launch.fence,
     )

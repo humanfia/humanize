@@ -493,8 +493,6 @@ def check(config: AnchorConfig | None = None) -> dict[str, Any]:
             "workspace": workspace,
             "entries": len(opened.listdir(workspace)),
         }
-    finally:
-        anchor.close()
 
 
 def connect(command: Sequence[str], config: AnchorConfig | None = None) -> int:

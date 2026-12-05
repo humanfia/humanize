@@ -159,13 +159,14 @@ def test_reads_a_file_a_chunk_at_a_time() -> None:
     ]
 
 
-def test_writes_a_file_a_chunk_at_a_time_replacing_it() -> None:
+def test_writes_a_file_a_chunk_at_a_time_landing_it_at_the_last() -> None:
     content = os.urandom(2 * controller.CHUNK + 3)
     held, dial = opened(fs_write={"size": 0})
     held.write_file("a1", "/w/f", content, mode=0o644)
     writes = [p for m, p in dial.peer.calls if m == "fs.write"]
     assert [p["offset"] for p in writes] == [0, controller.CHUNK, 2 * controller.CHUNK]
-    assert [p.get("truncate") for p in writes] == [True, None, None]
+    assert [p["eof"] for p in writes] == [False, False, True]
+    assert [p["mode"] for p in writes] == [0o644] * 3
     assert b"".join(base64.b64decode(p["data"]) for p in writes) == content
 
 
@@ -173,8 +174,44 @@ def test_an_empty_file_is_still_written() -> None:
     held, dial = opened(fs_write={"size": 0})
     held.write_file("a1", "/w/empty", b"")
     assert [p for m, p in dial.peer.calls if m == "fs.write"] == [
-        {"anchor": "a1", "path": "/w/empty", "offset": 0, "data": "", "truncate": True}
+        {"anchor": "a1", "path": "/w/empty", "data": "", "offset": 0, "eof": True}
     ]
+
+
+def test_the_two_path_methods_name_src_and_dst() -> None:
+    held, dial = opened()
+    held.fs_rename("a1", "/w/a", "/w/b", replace=False)
+    held.fs_link("a1", "/w/a", "/w/c")
+    held.fs_symlink("a1", "/w/d", "a")
+    assert dial.peer.calls[1:] == [
+        ("fs.rename", {"anchor": "a1", "src": "/w/a", "dst": "/w/b", "replace": False}),
+        ("fs.link", {"anchor": "a1", "src": "/w/a", "dst": "/w/c"}),
+        ("fs.symlink", {"anchor": "a1", "path": "/w/d", "target": "a"}),
+    ]
+
+
+def test_an_os_error_carries_its_strerror_and_filename() -> None:
+    refused = RpcError(
+        409,
+        "Permission denied",
+        {"errno": errno.EACCES, "strerror": "Permission denied", "filename": "/r/x"},
+    )
+    held, _ = opened(fs_unlink=refused)
+    with pytest.raises(PermissionError) as caught:
+        held.fs_unlink("a1", "/w/x")
+    assert (caught.value.strerror, caught.value.filename) == (
+        "Permission denied",
+        "/r/x",
+    )
+
+
+def test_a_turn_with_no_cog_is_sent_none() -> None:
+    held, dial = opened(turns_start=started)
+    held.turns_start({}, ["a"], fence={"policy": {}, "sandbox": "bwrap"})
+    assert dial.peer.calls[-1] == (
+        "turns.start",
+        {"argv": ["a"], "fence": {"policy": {}, "sandbox": "bwrap"}},
+    )
 
 
 def test_a_dropped_session_is_opened_again_on_the_next_call() -> None:

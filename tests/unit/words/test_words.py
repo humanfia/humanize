@@ -48,14 +48,8 @@ def test_a_note_telling_homographs_apart_is_not_said() -> None:
 def test_a_count_of_one_takes_the_singular() -> None:
     assert t("{n} sessions", n=1) == "1 session"
     assert t("{n} sessions", n=2) == "2 sessions"
-    assert (
-        t("Device revoked ({n} sessions closed).", n=1)
-        == "Device revoked (1 session closed)."
-    )
-    assert (
-        t("Device revoked ({n} sessions closed).", n=0)
-        == "Device revoked (0 sessions closed)."
-    )
+    assert t("At least {n} items.", n=1) == "At least 1 item."
+    assert t("At least {n} items.", n=0) == "At least 0 items."
 
 
 @pytest.mark.parametrize(

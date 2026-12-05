@@ -10,11 +10,8 @@ controller ending is a :class:`ConnectionError`.
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import errno
-import posixpath
-import secrets
 from typing import TYPE_CHECKING, Any, Self, cast
 
 from hmz.rpc.errors import Code, RpcError
@@ -25,16 +22,10 @@ if TYPE_CHECKING:
     from hmz.coganchor.anchor import AnchorConfig
     from hmz.coganchor.controller import Controller
 
-__all__ = ["CHUNK", "Opened", "Running", "TargetError"]
-
-#: The most one `fs.read` or `fs.write` carries.
-CHUNK = 1 << 20
+__all__ = ["Opened", "Running", "TargetError"]
 
 #: What the processes reaching the controller through here are to it.
 _KIND = "worker"
-
-#: How many links a write follows to the file it lands in, as a kernel gives up on a loop.
-_HOPS = 40
 
 #: What the controller answers where the target, or the session to it, is gone: the road
 #: rather than what was asked of it.
@@ -55,30 +46,28 @@ class TargetError(OSError):
     """
 
 
-def _raised(error: RpcError) -> OSError:
-    """What a failed controller call is raised as.
-
-    One carrying an `errno` is the target's own answer. One saying the target or the session is
-    gone is the road, and not the path. Anything else -- a call that took too long, one the
-    controller would not take -- is about what was asked, over a road that works, and is the
-    target's answer too, as an I/O error.
-    """
-    data: dict[str, Any] = error.data if isinstance(error.data, dict) else {}
-    held = data.get("errno")
-    if isinstance(held, int) and not isinstance(held, bool) and held > 0:
-        return TargetError(held, error.message, data.get("path"))
-    if error.code in _GONE:
-        return ConnectionError(error.message)
-    return TargetError(errno.EIO, error.message)
-
-
 @contextlib.contextmanager
 def _translated() -> Generator[None]:
-    """Raises a failed controller call as the OS error it stands for."""
+    """Raises a failed controller call as what it stands for.
+
+    One carrying an `errno` -- the controller raises it as the `OSError` it names, the
+    controller's answer its cause -- is the target's own answer. One saying the target or the
+    session is gone is the road, and not the path. Anything else -- a call that took too long,
+    one the controller would not take -- is about what was asked, over a road that works, and
+    is the target's answer too, as an I/O error.
+    """
     try:
         yield
+    except TargetError:
+        raise
     except RpcError as error:
-        raise _raised(error) from error
+        if error.code in _GONE:
+            raise ConnectionError(error.message) from error
+        raise TargetError(errno.EIO, error.message) from error
+    except OSError as error:
+        if not isinstance(error.__cause__, RpcError):
+            raise
+        raise TargetError(error.errno, error.strerror, error.filename) from error
 
 
 class Running:
@@ -98,13 +87,13 @@ class Running:
         """Types to it."""
         if self.exec is not None:
             with _translated():
-                self._controller.exec_stdin(self.exec, base64.b64encode(data).decode())
+                self._controller.exec_stdin(self.exec, data)
 
     def close_stdin(self) -> None:
         """Ends its input."""
         if self.exec is not None:
             with _translated():
-                self._controller.exec_stdin(self.exec, "", eof=True)
+                self._controller.exec_stdin(self.exec, b"", eof=True)
 
     def signal(self, sig: int) -> None:
         """Signals its process group."""
@@ -164,15 +153,15 @@ class Opened:
         held = controller.connect(_KIND)
         try:
             with _translated():
-                said = held.anchors_open(
+                anchor = held.anchors_open(
                     target,
                     [{"virtual": virtual, "real": real} for virtual, real in exports],
-                    token,
+                    token=token,
                 )
         except BaseException:
             held.close()
             raise
-        return cls(held, target, str(said["anchor"]))
+        return cls(held, target, anchor)
 
     @classmethod
     def at(cls, config: AnchorConfig) -> tuple[Self, str]:
@@ -247,74 +236,21 @@ class Opened:
         Raises:
           TargetError: If it is not there, or cannot be read.
         """
-        pieces: list[bytes] = []
-        offset = 0
-        while True:
-            with _translated():
-                said = self._held().fs_read(self.anchor, path, offset, CHUNK)
-            piece = base64.b64decode(str(said.get("data") or ""))
-            pieces.append(piece)
-            offset += len(piece)
-            if said.get("eof") or not piece:
-                return b"".join(pieces)
+        with _translated():
+            return self._held().read_file(self.anchor, path)
 
     def write(self, path: str, data: bytes, mode: int | None = None) -> None:
-        """Writes a whole file in one step, making the directories above it.
+        """Writes a whole file in one step.
 
-        Written beside it under a name of its own and moved over it, so that nothing reads
-        half of it, and kept at the permissions it had where `mode` says none. A link at the
-        path is followed, as opening it would be: what is written is the file it names.
+        The anchor lands it whole or not at all, following a link at the path to the file it
+        names, making the directories above it, and keeping the permissions it had where
+        `mode` says none.
 
         Raises:
           TargetError: If it cannot be written.
         """
-        path, had = self._landing(path)
-        parent, name = posixpath.split(path)
-        if parent:
-            self.mkdir(parent, parents=True)
-        if mode is None and had is not None and had.get("kind") == "file":
-            held = had.get("mode")
-            mode = int(held) & 0o7777 if isinstance(held, int) else None
-        aside = posixpath.join(parent, f".{name}.hmz-{secrets.token_hex(4)}")
-        try:
-            offset = 0
-            while True:
-                piece = data[offset : offset + CHUNK]
-                with _translated():
-                    self._held().fs_write(
-                        self.anchor, aside, offset, base64.b64encode(piece).decode()
-                    )
-                offset += len(piece)
-                if offset >= len(data):
-                    break
-            if mode is not None:
-                with _translated():
-                    self._held().fs_chmod(self.anchor, aside, mode)
-            with _translated():
-                self._held().fs_rename(self.anchor, aside, path)
-        except BaseException:
-            with contextlib.suppress(RpcError, OSError):
-                self.unlink(aside)
-            raise
-
-    def _landing(self, path: str) -> tuple[str, dict[str, Any] | None]:
-        """Where a write to a path lands, following the links on the way, and what is there.
-
-        Raises:
-          TargetError: If it cannot be looked at, or the links go round.
-        """
-        for _ in range(_HOPS):
-            try:
-                had = self.stat(path)
-            except TargetError as error:
-                if error.errno in (errno.ENOENT, errno.ENOTDIR):
-                    return path, None
-                raise
-            if had.get("kind") != "link":
-                return path, had
-            aimed = str(had.get("target") or "")
-            path = posixpath.normpath(posixpath.join(posixpath.dirname(path), aimed))
-        raise TargetError(errno.ELOOP, "Too many levels of symbolic links", path)
+        with _translated():
+            self._held().write_file(self.anchor, path, data, mode=mode)
 
     def mkdir(self, path: str, *, parents: bool = True) -> None:
         """Makes a directory, and those above it where `parents`.
@@ -345,7 +281,7 @@ class Opened:
 
     # --- commands
 
-    def start(
+    def start(  # noqa: PLR0913 -- what a command is started with
         self,
         argv: Sequence[str],
         cwd: str,
@@ -375,29 +311,26 @@ class Opened:
         Raises:
           ConnectionError: If the controller cannot be asked.
         """
+        from hmz.coganchor.controller import decoded
+
         controller = self._held()
         over = [False]
 
-        def notified(method: str, params: dict[str, Any]) -> None:
+        def told(method: str, params: dict[str, Any]) -> None:
             if over[0]:
                 return
             if method == "exec.output":
-                wrote(
-                    int(params.get("stream") or 1),
-                    base64.b64decode(str(params.get("data") or "")),
-                )
+                with contextlib.suppress(ValueError):
+                    wrote(
+                        int(params.get("stream") or 1),
+                        decoded(str(params.get("data") or "")),
+                    )
             elif method == "exec.exited":
                 over[0] = True
-                ended(params, None)
-            elif method == "session.closed":
+                ended({k: v for k, v in params.items() if k != "sub"}, None)
+            elif method == "closed":
                 over[0] = True
-                why = params.get("error")
-                ended(
-                    None,
-                    why
-                    if isinstance(why, ConnectionError)
-                    else ConnectionError(str(why or "the controller went away")),
-                )
+                ended(None, ConnectionError("the session to the controller ended"))
 
         try:
             with _translated():
@@ -407,12 +340,12 @@ class Opened:
                     cwd=cwd,
                     env=dict(env),
                     tty=tty,
-                    winsize=list(winsize) if winsize is not None else None,
-                    notified=notified,
+                    winsize=winsize,
                 )
         except TargetError as error:
             # The target said why it could not run it, which is how it ended.
             over[0] = True
             ended(None, error)
             return Running(controller, None)
+        controller.listen(str(said["sub"]), told)
         return Running(controller, str(said["exec"]))
