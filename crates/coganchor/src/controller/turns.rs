@@ -65,11 +65,11 @@ enum How {
         /// its.
         reaped: Arc<AtomicBool>,
     },
-    /// Beside a cog, joined to an anchor on its target, through a relay where it had to be.
+    /// Beside a cog, joined to an anchor on its target by an edge kept up while it runs.
     Cog {
         cog: Arc<Node>,
         anchor: Arc<Node>,
-        relay: Option<Arc<Node>>,
+        kept: super::edges::Kept,
         /// What the session sends the turn, in order: a method of the cog's and its params.
         orders: mpsc::UnboundedSender<(String, Map<String, Value>)>,
     },
@@ -81,13 +81,11 @@ impl Turn {
     pub fn stop(&self, now: bool) {
         let (group, reaped) = match &self.how {
             How::Cog {
-                cog, anchor, relay, ..
+                cog, anchor, kept, ..
             } => {
+                kept.end();
                 cog.end();
                 anchor.end();
-                if let Some(relay) = relay {
-                    relay.end();
-                }
                 return;
             }
             How::Here { group, reaped, .. } => (Pid::from_raw(*group), reaped),
@@ -610,7 +608,7 @@ async fn start_cog(
         said.insert("target_edge".into(), Value::from(edge.clone()));
         said.insert("ice_servers".into(), serde_json::json!(ice));
         cog_node.configure(Some("cog"), said).await?;
-        super::edges::join(&cog_node, &anchor, &edge, &spelled, &ice).await
+        super::edges::join(&cog_node, &anchor, &edge, &spelled, &ice, 0).await
     };
     let joined = match joined.await {
         Ok(joined) => joined,
@@ -619,6 +617,24 @@ async fn start_cog(
             anchor.end();
             return Err(fault);
         }
+    };
+    // A target edge that cannot be brought up again ends the turn, as its cog ending would.
+    let kept = {
+        let cog = Arc::downgrade(&cog_node);
+        super::edges::keep(
+            Arc::clone(&cog_node),
+            Arc::clone(&anchor),
+            edge.clone(),
+            spelled.clone(),
+            ice.clone(),
+            joined,
+            move |fault| {
+                tracing::warn!("{}", fault.message);
+                if let Some(cog) = cog.upgrade() {
+                    cog.end();
+                }
+            },
+        )
     };
     let heard = cog_node.listen("turn");
     let mut asked = Map::new();
@@ -630,11 +646,9 @@ async fn start_cog(
         );
     }
     if let Err(fault) = cog_node.call("turn.start", Value::Object(asked)).await {
+        kept.end();
         cog_node.end();
         anchor.end();
-        if let Some(relay) = &joined.relay {
-            relay.end();
-        }
         return Err(fault);
     }
     let controller = &session.controller;
@@ -645,7 +659,7 @@ async fn start_cog(
         how: How::Cog {
             cog: Arc::clone(&cog_node),
             anchor: Arc::clone(&anchor),
-            relay: joined.relay,
+            kept,
             orders,
         },
     });

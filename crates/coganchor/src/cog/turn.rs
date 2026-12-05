@@ -17,6 +17,7 @@ use base64::Engine as _;
 use serde_json::{Map, Value, json};
 use tokio::runtime::Handle;
 
+use crate::anchor::ExportTable;
 use crate::cli::CogArgs;
 use crate::client::{Edge, RemoteClient};
 use crate::cog::config::{AnchorConfig, Refusal as Unsettled};
@@ -40,20 +41,49 @@ fn edges() -> MutexGuard<'static, HashMap<String, Edge>> {
     locked(EDGES.get_or_init(Mutex::default))
 }
 
+/// The directories a cog's program keeps its state in under `--native`, as the exports S3
+/// serves them from on an edge whose server side the cog is (coganchor.md §5.5.6): each
+/// `--project` directory in the order given, then `--tell`, each its own bucket `e<index>`.
+/// `None` where there are none.
+pub fn state_dirs(args: &CogArgs) -> Result<Option<Arc<ExportTable>>, String> {
+    if !args.native {
+        return Ok(None);
+    }
+    let mut dirs: Vec<&str> = args
+        .projects
+        .iter()
+        .filter_map(|project| project.split_once('=').map(|(_, dir)| dir))
+        .collect();
+    if !args.tell.is_empty() {
+        dirs.push(&args.tell);
+    }
+    if dirs.is_empty() {
+        return Ok(None);
+    }
+    let specs: Vec<String> = dirs.iter().map(|dir| format!("{dir}:{dir}")).collect();
+    ExportTable::parse(&specs).map(|table| Some(Arc::new(table)))
+}
+
 /// Serves an edge this cog established: as its client side, HTTP/2 is opened on it at once
 /// and the edge kept for the turn, `ready` sent once it is up; as its server side, the cog's
-/// `Node` is served (coganchor.md §4.1.3).
-pub fn deliver(edge: Delivered) -> BoxFuture<()> {
+/// `Node` is served, and S3 on `state`, its state directories (coganchor.md §4.1.3).
+pub fn deliver(edge: Delivered, state: Option<Arc<ExportTable>>) -> BoxFuture<()> {
     Box::pin(async move {
         if edge.side == Side::Server {
             let able = crate::fence::Able {
                 fs: false,
                 net: false,
             };
-            let grpc = crate::anchor::grpc::cog_services(None, able).prepare();
+            let grpc = crate::anchor::grpc::cog_services(state.clone(), able).prepare();
             let _ = edge.ready.send(());
-            if let Err(error) = crate::node::http::serve_h2(edge.carrier, grpc.clone(), grpc).await
-            {
+            let served = match state {
+                Some(state) => {
+                    let s3 = crate::anchor::s3::service(ExportTable::clone(&state));
+                    crate::node::http::serve_h2(edge.carrier, grpc, s3).await
+                }
+                None => crate::node::http::serve_h2(edge.carrier, grpc.clone(), grpc).await,
+            };
+            if let Err(error) = served {
                 tracing::info!("edge {} ended: {error}", edge.edge);
             }
             return;
@@ -63,7 +93,11 @@ pub fn deliver(edge: Delivered) -> BoxFuture<()> {
                 edges().insert(edge.edge.clone(), opened);
                 let _ = edge.ready.send(());
                 let _ = driving.await;
-                edges().remove(&edge.edge);
+                // An edge brought up again meanwhile has replaced this one: it stays.
+                let mut held = edges();
+                if held.get(&edge.edge).is_some_and(Edge::is_closed) {
+                    held.remove(&edge.edge);
+                }
             }
             Err(error) => tracing::warn!("edge {}: HTTP/2 did not start: {error}", edge.edge),
         }
@@ -110,7 +144,8 @@ impl CogOps {
     fn begin(&self, params: &Map<String, Value>, notify: Notify, context: Context) -> Answer {
         let edge = context
             .target_edge
-            .and_then(|name| edges().get(&name).cloned())
+            .as_ref()
+            .and_then(|name| edges().get(name).cloned())
             .ok_or_else(|| refuse(503, "The target edge is not up."))?;
         let config = AnchorConfig::settle(&self.args).map_err(|why| match why {
             Unsettled::Usage(said) | Unsettled::Failed(said) => refuse(400, said),
@@ -166,7 +201,12 @@ impl CogOps {
                 }
             }
         });
-        let client = Arc::new(RemoteClient::over(Handle::current(), edge));
+        // The target edge brought up again once it closes is the one called over from then on.
+        let follow: crate::client::Follow = {
+            let name = context.target_edge.clone().unwrap_or_default();
+            Box::new(move || edges().get(&name).cloned())
+        };
+        let client = Arc::new(RemoteClient::following(Handle::current(), edge, follow));
         let told = Arc::clone(&agent);
         std::thread::Builder::new()
             .name("turn".into())

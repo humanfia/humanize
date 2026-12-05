@@ -86,6 +86,11 @@ tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }
 
 [[test]]
+name = "controller_edges"
+path = "tests/controller_edges.rs"
+harness = false
+
+[[test]]
 name = "landlock_kernel"
 path = "tests/landlock_kernel.rs"
 harness = false
