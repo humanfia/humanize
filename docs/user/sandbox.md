@@ -93,25 +93,25 @@ If your organization's Codex requirements forbid approval `never`, Codex keeps i
 
 ## Work on another machine
 
-Work in a container or on an SSH host follows the same permission. Each machine fences its own workdir and home. Humanize checks the remote machine's capabilities before opening the session and refuses to start if it cannot fence.
+Work in a container or on an SSH host follows the same permission. Each machine fences its own workdir and home. Humanize checks the remote machine's capabilities at the session's first turn. Where that machine cannot fence the CLI installed there, the turn runs Humanize's own CLI on this machine instead, unless the flow asked for the installed one: then the turn fails with `HarnessSandboxed`.
 
-![With the harness on env, the agent CLI and its commands are fenced on the other machine; with the harness on local, the agent CLI is fenced on this machine and its commands on the other](/diagrams/user-sandbox-2.svg)
+![With the CLI installed on the other machine, the agent CLI and its commands are fenced there; with the harness on this machine, the agent CLI is fenced on this machine and its commands on the other](/diagrams/user-sandbox-2.svg)
 
-The runtime's **Harness runs on** setting controls where the fences run. See [Runtimes](/user/runtimes).
+Where the agent's CLI runs decides where the fences run. The flow chooses it for each session; see [Runtimes](/user/runtimes#where-the-agent-s-cli-runs).
 
-| Harness runs on | Fenced |
+| The CLI | Fenced |
 | --- | --- |
-| `env` | the agent CLI and its commands, on the other machine. That machine needs Seatbelt, Landlock or bubblewrap |
-| `local` | the agent CLI here, by Landlock, whatever `sandbox.backend` says (this machine must be Linux); its commands on the other machine |
-| another runtime | nothing can be fenced: only a role with **Full access** and the network may run so |
+| installed on the other machine, running there | the agent CLI and its commands, on the other machine. That machine needs Seatbelt, Landlock or bubblewrap |
+| Humanize's own, on this machine | the agent CLI here, by Landlock, whatever `sandbox.backend` says (this machine must be Linux); its commands on the other machine |
+| Humanize's own, carried to another machine | nothing can be fenced: only a role with **Full access** and the network may run so |
 
 - The remote machine chooses its own backend and ignores your local `sandbox.backend` setting.
-- With the network cut and the harness on `local`, the commands on the other machine reach no host at all. On `env`, they share the CLI's fence and its allowed hosts.
+- With the network cut and the CLI on this machine, the commands on the other machine reach no host at all. With the CLI installed on the other machine, they share the CLI's fence and its allowed hosts.
 - A container whose seccomp profile blocks Landlock can fence only with a bubblewrap that starts there.
 
 ### A project's own programs
 
-Projects can configure their CLI to start programs like hooks, MCP servers, plugins, or key helpers. The CLI runs these programs on its own host machine. If the CLI runs on a different machine than the work, it would start the project's programs on a machine that never agreed to run them. Humanize refuses the session and lists the offending files and keys, such as `.codex/config.toml: hooks`. To fix this, set **Harness runs on** to `env`, or remove those entries from the project.
+Projects can configure their CLI to start programs like hooks, MCP servers, plugins, or key helpers. The CLI runs these programs on its own host machine. If the CLI runs on a different machine than the work, it would start the project's programs on a machine that never agreed to run them. Humanize refuses the session and lists the offending files and keys, such as `.codex/config.toml: hooks`. To fix this, install the CLI on the machine with the work so it runs there, or remove those entries from the project.
 
 ## Good to know
 

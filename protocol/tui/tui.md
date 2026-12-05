@@ -309,7 +309,7 @@ time a turn took, dim; and, only where details are on (Section 19.3), each tool 
 each sub-agent started or done, and the harness's output.
 
 **4.10** The interface MUST say once per agent per epic where that agent's harness runs: here, on
-its environment's machine, or on a named runtime (Section 6 of [DAEMON]).
+its environment's machine, or on another environment's machine (Section 6 of [DAEMON]).
 
 **4.11** The interface MUST say when an epic ends: done, failed with why, stopped by its budget with
 why, or stopped by the user, naming the interface that stopped it where another did.
@@ -1608,8 +1608,7 @@ docker swarms, Apple containers and Slurm clusters, each with what it is saved w
 importing the hosts an ssh config names without writing to that config, and per runtime `edit`,
 `check` and **Remove**, all applied immediately, held for no save.
 
-**19.9.3** Each runtime form MUST take where the harness of work on it runs, in order, written as
-`self`, `local` and `<backend>:<name>`, and the saved runtimes it falls back to, in order.
+**19.9.3** Each runtime form MUST take the saved runtimes it falls back to, in order.
 
 **19.9.4** The interface MUST ask a runtime what it has when it is added, edited or checked, in the
 background, saying what it has, what it is saved to hand out that it has not got, and why where it

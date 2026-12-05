@@ -213,8 +213,8 @@ def test_a_runtime_has_the_fields_its_backend_has(backend: str, kind: type) -> N
 
     fields = {one.name for one in dataclasses.fields(kind)} - {"name"}
 
-    # `affinity` is read from an earlier release, and never written.
-    assert _props(runtime["additionalProperties"]) - {"affinity"} == fields
+    # `harness` and `affinity` are read past from an earlier release, and never written.
+    assert _props(runtime["additionalProperties"]) - {"harness", "affinity"} == fields
 
 
 def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:

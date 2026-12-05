@@ -286,7 +286,6 @@ export default {
   'GPUs': 'GPU',
   'CPUs': 'CPU',
   'Workdir': '工作目录',
-  'Harness runs on': '运行框架所在位置',
   'Falls back to': '回退到',
   'Alias': '别名',
   'Endpoint': '端点',
@@ -390,7 +389,6 @@ export default {
   'answered@@probe': '已响应',
   'Image@@container': '镜像',
   'Done@@button': '完成',
-  'Inside the environment': '在环境内',
   // views/settings/runtimes.js: how a runtime was made.
   'typed@@runtime': '手动填写',
   'imported@@runtime': '导入自 SSH 配置',

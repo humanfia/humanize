@@ -9035,22 +9035,6 @@ def _listed(said: str) -> list[str]:
     return [one.strip() for one in said.split(",") if one.strip()]
 
 
-#: The row of either form a harness's runtime is written on, and what it says.
-_HARNESS = "harness"
-_HARNESS_ABOUT = t(
-    "where an agent's harness runs, and nowhere else: "
-    "env (the CLI on this runtime's machine), local "
-    "(here), or ssh:<name>, docker:<name>, "
-    "swarm:<name>, apple-container:<name>, "
-    "slurm:<name>; blank for env"
-)
-
-
-def _harness(typed: str) -> str:
-    """A runtime's harness setting, as its row has it written: blank for `env`."""
-    return typed.strip() or "env"
-
-
 class Hosting(Form["Runtime"]):
     """An ssh host, on one form: what reaches it, what it is called, where it works.
 
@@ -9087,7 +9071,6 @@ class Hosting(Form["Runtime"]):
             _OPTIONS: ", ".join(f"{key}={value}" for key, value in one.options.items()),
             _WORKDIR: one.workdir,
             _FALLEN_TO: ", ".join(one.fallback),
-            _HARNESS: one.harness,
         }
 
     def _names(self) -> None:
@@ -9169,7 +9152,6 @@ class Hosting(Form["Runtime"]):
                     t("the working directory where -e names none: /abs or ~/path"),
                 ),
                 _fallback_row(),
-                Question(_HARNESS, t("Harness runs on"), t(_HARNESS_ABOUT)),
             ]
         )
         return rows
@@ -9258,7 +9240,6 @@ class Hosting(Form["Runtime"]):
             "options": _options(typed.get(_OPTIONS, "")),
             "workdir": typed.get(_WORKDIR, ""),
             "fallback": _listed(typed.get(_FALLEN_TO, "")),
-            "harness": _harness(typed.get(_HARNESS, "")),
         }
         if self._one is not None:
             fields |= {
@@ -9397,7 +9378,6 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
             _MEMORY: _sized(one.memory, exact=True) if one.memory else "",
             _WORKDIR: one.workdir,
             _FALLEN_TO: ", ".join(one.fallback),
-            _HARNESS: one.harness,
             **self._held(one),
         }
         for kind, (spelled, row) in _REACHED.items():
@@ -9550,7 +9530,6 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
                     needed=not typed.get(_CALLED, "").strip(),
                 )
             )
-        rows.append(Question(_HARNESS, t("Harness runs on"), t(_HARNESS_ABOUT)))
         # What it may hand out last, over the row that asks the daemon what it has: what is
         # written in there is walked through and typed over, and then the form is done.
         rows.extend(self._holds())
@@ -9780,7 +9759,6 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
             "memory": _bytes(typed[_MEMORY]) if typed.get(_MEMORY) else 0,
             "workdir": typed.get(_WORKDIR, ""),
             "fallback": _listed(typed.get(_FALLEN_TO, "")),
-            "harness": _harness(typed.get(_HARNESS, "")),
             # Not on the form: what it was saved with, kept.
             "name_prefix": self._one.name_prefix if self._one is not None else "",
             **self._more(typed),
@@ -10103,7 +10081,6 @@ class Containing(Form["Runtime"]):
             self._fresh.add(_CALLED)
             return
         self._typed_in = {
-            _HARNESS: one.harness,
             _IMAGE: one.image,
             _ARGS: shlex.join(one.run_args),
             _AT_ONCE: str(one.max_containers) if one.max_containers else "",
@@ -10127,7 +10104,6 @@ class Containing(Form["Runtime"]):
             )
         return [
             *rows,
-            Question(_HARNESS, t("Harness runs on"), t(_HARNESS_ABOUT)),
             Question(
                 _IMAGE,
                 t("Image@@container"),
@@ -10274,7 +10250,6 @@ class Containing(Form["Runtime"]):
             "max_containers": _how_many(typed.get(_AT_ONCE, ""), t("Max containers")),
             "workdir": typed.get(_WORKDIR, ""),
             "fallback": _listed(typed.get(_FALLEN_TO, "")),
-            "harness": _harness(typed.get(_HARNESS, "")),
         }
 
     def action_done(self) -> None:
@@ -10363,7 +10338,6 @@ class Slurming(Form["Runtime"]):
             _WAIT: str(one.max_wait) if one.max_wait else "",
             _WORKDIR: one.workdir,
             _FALLEN_TO: ", ".join(one.fallback),
-            _HARNESS: one.harness,
             _CPUS: f"{one.cpus:g}" if one.cpus else "",
             _MEMORY: _sized(one.memory, exact=True) if one.memory else "",
         }
@@ -10402,7 +10376,6 @@ class Slurming(Form["Runtime"]):
             )
         return [
             *rows,
-            Question(_HARNESS, t("Harness runs on"), t(_HARNESS_ABOUT)),
             Question(
                 _CHARGED,
                 t("Account"),
@@ -10562,7 +10535,6 @@ class Slurming(Form["Runtime"]):
             "max_wait": _how_many(typed.get(_WAIT, ""), t("Max wait")),
             "workdir": typed.get(_WORKDIR, ""),
             "fallback": _listed(typed.get(_FALLEN_TO, "")),
-            "harness": _harness(typed.get(_HARNESS, "")),
         }
 
     def action_done(self) -> None:

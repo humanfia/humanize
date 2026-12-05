@@ -11,9 +11,7 @@ checked against that declaration and opened as a driver
 (:func:`~hmz.runtime.flowing.harnesses.open_agent`,
 :func:`~hmz.runtime.flowing.environments.open_env`) -- which starts no CLI and reaches no
 machine; each environment given is probed, which does reach it -- moved down the fallback list
-of the runtime its `-e` named where that runtime cannot hold it --, and each agent's harness is
-settled on those machines, as the harness setting of the runtime each is says; and then the flow is
-run by
+of the runtime its `-e` named where that runtime cannot hold it --; and then the flow is run by
 :func:`~hmz.runtime.flowing.engine.run_flow`, written down as it goes into an epic that also
 holds the engine's journal of a flow that can be picked up. What refuses a run before it has
 started is :class:`Refused`, which a command line reports as a line to correct.
@@ -57,7 +55,6 @@ if TYPE_CHECKING:
         SessionHandle,
     )
     from hmz.runtime.flowing.declaring import EnvRole
-    from hmz.runtime.flowing.harbors import Harbors
     from hmz.runtime.flowing.harnesses import Listener
     from hmz.runtime.flowing.pooling import EnvSource
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
@@ -351,11 +348,7 @@ class Runner:
             raise Refused(str(why)) from why
         # Made last, once everything that could refuse the run has had its say: a driver
         # starts nothing as it is made, and none is made for a run that is refused.
-        #: The runtimes the agents' harnesses go to where the harness setting of the runtime
-        #: their work is on names one: opened the way an environment is, probed with them
-        #: before the flow is called, and closed with them.
-        self._harbors = harbors()
-        self._agents = agent_drivers(agents_given, self._harbors)
+        self._agents = agent_drivers(agents_given)
         #: Where each pool role's environments are brought up, as `-e` gave it: one is
         #: opened per acquire as the flow goes, never ahead of the run.
         self._pooled: dict[str, Spec | EnvSource] = {
@@ -784,9 +777,8 @@ class Runner:
 
         Raises:
           Refused: If an environment cannot be reached -- nor any runtime its runtime falls
-            back to --, an agent's harness cannot run where the harness setting of one
-            of them says, or the drivers do not meet what the flow declares -- before the flow
-            has been called.
+            back to --, or the drivers do not meet what the flow declares -- before the flow
+            has been called. Where a harness runs is settled by each session's first turn.
           BaseException: Whatever the flow raised, as it raised it.
         """
         from hmz.flows import (
@@ -813,7 +805,6 @@ class Runner:
                 given_up.set()
             await self._settled(noticed)
             local = self._local or local_env(self._workspace)
-            await self._placeable(local)
         except BaseException as why:
             # Stopped, or refused, before the run began: what it was given goes either way.
             await asyncio.shield(self._closed(local))
@@ -919,8 +910,8 @@ class Runner:
         Where its runtime cannot hold it -- the role's declared resources among what it is
         held to -- an environment moves down that runtime's fallback list, and the driver and
         the spec of the runtime that did hold it are the role's from then on: what the flow is
-        handed, what the epic says it ran on, and whose harness setting says where a harness of work
-        there goes -- the runtime that held the role, never the one it was moved off.
+        handed and what the epic says it ran on -- the runtime that held the role, never the
+        one it was moved off.
 
         Raises:
           FlowException: Why one could not be held anywhere it was let go.
@@ -1014,36 +1005,13 @@ class Runner:
             for role, said in self._pooled.items()
         }
 
-    async def _placeable(self, local: EnvDriver) -> None:
-        """Settles where each harness goes on every machine of the run, or refuses it.
-
-        Every agent against every environment, the workspace among them: which environment a
-        flow puts which agent's sessions in is the flow's to decide as it runs, so a harness
-        that could not be put on one of them is one the run could fail on part way through.
-        Which opens and probes every runtime a harness setting sends a harness to.
-
-        Raises:
-          HarnessError: The refusal, as the agent's first session there would have had it.
-          EnvError: Where a harness setting names a runtime that cannot be reached.
-          ResourceUnmet: Where it names one with no share left.
-        """
-        from hmz.runtime.flowing.harnesses import HarnessDriver
-
-        places = [driver.placement() for driver in (*self._envs.values(), local)]
-        for role, driver in self._agents.items():
-            declared = self._declared.agent(role)
-            if isinstance(driver, HarnessDriver) and declared is not None:
-                await driver.placeable(places, declared.permission)
-
     async def aclose(self) -> None:
         """Closes every driver the run was given, for a run that will not be run after all."""
         await self._closed(None)
 
     async def _closed(self, local: EnvDriver | None) -> None:
         """Closes every driver the run was given, and the workspace's, however it ended."""
-        await closed(
-            (*self._agents.values(), *self._envs.values(), local), self._harbors
-        )
+        await closed((*self._agents.values(), *self._envs.values(), local))
 
     def run(self, task: str, *, outworlder: OutworlderDriver | None = None) -> Any:
         """Runs the flow to its return, on a loop of its own in this thread.
@@ -1329,13 +1297,12 @@ def saved(said: AgentSpec, who: str) -> None:
 
 
 def agent_drivers(
-    given: Mapping[str, AgentSpec | AgentDriver], harbors: Harbors, name: str = ""
+    given: Mapping[str, AgentSpec | AgentDriver], name: str = ""
 ) -> dict[str, AgentDriver]:
-    """A driver per agent role, made for each role given a spec, its harness put as said.
+    """A driver per agent role, made for each role given a spec.
 
     Args:
       given: What each role was given: a spec, or a driver already made.
-      harbors: The harness runtimes the drivers put their harnesses on.
       name: What an agent made here is called, for a chat carried on as the agent its epic
         wrote down, or "" for a codename apiece.
 
@@ -1351,37 +1318,24 @@ def agent_drivers(
 
     try:
         return {
-            role: open_agent(said, harbors, name)
-            if isinstance(said, AgentSpec)
-            else said
+            role: open_agent(said, name) if isinstance(said, AgentSpec) else said
             for role, said in given.items()
         }
     except FlowException as why:
         raise Refused(str(why)) from why
 
 
-def harbors() -> Harbors:
-    """The harness runtimes of a run or a chat, none of them opened yet."""
-    from hmz.runtime.flowing.harbors import Harbors
-
-    return Harbors()
-
-
-async def closed(
-    drivers: Iterable[AgentDriver | EnvDriver | None], harbors: Harbors
-) -> None:
-    """Closes every driver a run or a chat was given, and its harness runtimes, however it ended.
+async def closed(drivers: Iterable[AgentDriver | EnvDriver | None]) -> None:
+    """Closes every driver a run or a chat was given, however it ended.
 
     Args:
       drivers: The drivers, None standing for one never made.
-      harbors: The harness runtimes.
     """
     for driver in drivers:
         if driver is None:
             continue
         with contextlib.suppress(Exception):
             await driver.close()
-    await harbors.close()
 
 
 def spent(epic: Epic, usage: Usage) -> None:

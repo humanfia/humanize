@@ -28,7 +28,7 @@ components, what each may cite, and the writing rules.
 | Path | States |
 | --- | --- |
 | `protocol/concepts.md` | the definitions every component's documents use, and nothing else |
-| `protocol/daemon/` | the daemon: epics, agents, accounts, placements, environments, chats and the rest (`daemon.md`, `agents.md`); how a client reaches it and talks to it (`rpc.md`); every method (`methods.md`, `openrpc.json`); `settings.toml` (`settings.md`, `settings.schema.json`); its variables, files, sockets, connections and programs |
+| `protocol/daemon/` | the daemon: epics, agents, accounts, where a turn's harness runs, environments, chats and the rest (`daemon.md`, `agents.md`); how a client reaches it and talks to it (`rpc.md`); every method (`methods.md`, `openrpc.json`); `settings.toml` (`settings.md`, `settings.schema.json`); its variables, files, sockets, connections and programs |
 | `protocol/coganchor/` | the `coganchor` program: its command lines, its wire protocol, and what it reads, writes, listens on and starts |
 | `protocol/relay/` | `hmz relay serve`: its messages and what it listens on |
 | `protocol/cli/` | one man page per command, in the section order of man-pages(7); what the command line reads, writes, connects to and starts; its texts |

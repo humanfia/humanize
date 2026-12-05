@@ -62,7 +62,8 @@ The following are out of scope of this document and are specified where cited:
   harness configuration layering, and each harness's accepted models and efforts: Section 4 of
   [CONCEPTS].
 - Accounts a turn runs as: Section 16 of [DAEMON-AGENTS].
-- Where a session's harness runs (placements, harness settings, mirrors): Section 6 of [DAEMON].
+- How a harness is started and works on the machine a turn's harness choice (Section 8.2) names,
+  and mirrors: Section 6 of [DAEMON].
 - Environment backends, runtimes, and how resources size a container or job: Section 7 of [DAEMON].
 - Which epic a resume picks up, and what an epic records: Section 5 of [DAEMON].
 - The behaviour of a chat, which is not a flow: Section 17 of [DAEMON-AGENTS].
@@ -77,8 +78,9 @@ Section 3 of the README.
 
 Terms defined in [CONCEPTS] (among them **hmz**, **user**, **machine**, **this machine**, **home**,
 **workspace**, **flow**, **flow author**, **epic**, **role**, **agent**, **harness**, **harness
-machine**, **env**, **env machine**, **placement**, **mirror**, **runtime**, **account**,
-**session**, **side question**) are used with the meaning given there.
+machine**, **env**, **env machine**, **mirror**, **mirrored session**, **native harness**,
+**carried harness**, **harness choice**, **runtime**, **account**, **session**, **side question**)
+are used with the meaning given there.
 
 **2.1** **Flow function**: the `async` function to which the decorator returned by `flow` (Section
 4.1) is applied.
@@ -183,7 +185,7 @@ document constrains the wording of such a message unless the paragraph quotes th
 | Fake tools and command lines | `FakeTool`, `FakeCli`, `FakeCommand` | Section 6.6 |
 | Permissions | `Permission`, `PRESETS`, `Access`, `Rule`, `allow`, `read_only`, `deny` | Section 7 |
 | Budgets | `Budget`, `Graceful`, `Usage` | Section 12 |
-| Environments | `EnvCollection`, `Env`, `EnvBackendKind`, `SequenceNotStr`, `ExecResult`, `Deriving`, `current_env` | Section 11 |
+| Environments | `EnvCollection`, `Env`, `Machine`, `EnvBackendKind`, `SequenceNotStr`, `ExecResult`, `Deriving`, `current_env` | Section 11 |
 | Backend types | `LocalEnv`, `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv`, `ENV_BACKENDS`, `SshEnvPool`, `DockerEnvPool`, `SwarmEnvPool`, `AppleContainerEnvPool`, `SlurmEnvPool`, `ENV_POOL_BACKENDS` | Section 11.3, Section 11.10 |
 | Pools | `EnvPoolCollection`, `EnvPool`, `Acquiring`, `CPUEnvPoolMixin`, `MemoryEnvPoolMixin`, `GPUEnvPoolMixin` | Section 11.10 |
 | Common sets of environment and pool mixins | `WorkspaceEnvMixin`, `RepoEnvMixin`, `ComputeEnvMixin`, `AcceleratedEnvMixin`, `ComputeEnvPoolMixin`, `AcceleratedEnvPoolMixin` | Section 11.11 |
@@ -415,7 +417,7 @@ where any of the following holds:
 5. The session is an outworlder's.
 6. The session's harness does not fork (Section 6.4).
 7. The session's harness does not keep its conversations as files (`opencode`, `mimo`).
-8. The session's last turn ran with harness location env or standalone.
+8. The harness of the session's last turn ran on a machine other than this machine.
 
 **5.3.3** Every read of a key whose value holds a kept session MUST return a new session of the
 reading call's agent of the same role. The first turn of that new session MUST carry the kept
@@ -430,10 +432,10 @@ independently.
 the following holds:
 
 1. The role's agent is of a harness other than the one that kept the conversation.
-2. The turn's harness location is env or standalone.
-3. The turn's harness location is local and its env location standalone, its harness forks only in
-   place (Section 6.4), and the turn's environment backend is `docker`, `swarm`, `slurm` or
-   `apple-container`.
+2. The turn's harness choice puts its harness on a machine other than this machine.
+3. The turn's harness is carried on this machine, its env machine is not this machine, its harness
+   forks only in place (Section 6.4), and the turn's environment backend is `docker`, `swarm`,
+   `slurm` or `apple-container`.
 
 **5.3.6** The first turn of a session read back under Section 5.3.3 MUST raise `SessionError`
 where the kept conversation no longer exists, or where the epic already holds a different copy of
@@ -596,7 +598,7 @@ agent whose grant lacks its mixin MUST raise `CapabilityNotGranted`.
 **6.5.7** `ForkInPlaceAgentMixin` MUST grant `fork` (Section 8.5) and the turns of Section 8.5.4
 that cut a fork in the workdir its parent last worked in. `ForkAgentMixin` derives from
 `ForkInPlaceAgentMixin` and MUST further grant a fork's first turn, and a later turn
-(Section 8.2.6), in another workdir on the same machine.
+(Section 8.2.9), in another workdir on the same machine.
 
 **6.5.8** `BlockingPreToolUseHookAgentMixin` grants no method. A role declaring it MUST be filled
 only by a harness that serves it, on which a `PRE_TOOL_USE` result refuses the tool (Section
@@ -627,9 +629,9 @@ it.
 **6.6.4** An exception `call` raises MUST be answered to the agent as the tool failing, and MUST
 NOT fail the turn or the flow.
 
-**6.6.5** Fake tools MUST be served only where the harness serves `FakeToolAgentMixin` and its
-harness location is local. A turn whose harness location is env or standalone on an agent whose role
-offers fake tools MUST raise `UnsupportedOperation`.
+**6.6.5** Fake tools MUST be served only where the harness serves `FakeToolAgentMixin` and runs on
+this machine. A turn whose harness runs on a machine other than this machine, on an agent whose role
+offers fake tools, MUST raise `UnsupportedOperation`.
 
 **6.6.6** `FakeCli(...)` MUST raise `ValueError` where `name` is empty, starts with `.` or `-`, or
 holds a character other than ASCII letters, digits, `.`, `_` and `-`; where `commands` is empty; or
@@ -803,8 +805,9 @@ it, and nothing else of the approval machinery of its harness.
 ### 8.1. `Agent.spawn` and `Session`
 
 **8.1.1** `spawn()` MUST return a new session of the agent that has taken no turn. `spawn` MUST
-NOT start the harness and MUST NOT settle where the session works; the session's first turn MUST do
-both.
+NOT start the harness and MUST NOT settle where the session works or where its harness runs; the
+session's first turn MUST do both, its harness choice (Section 8.2.3) deciding where the harness
+runs.
 
 **8.1.2** `spawn` MUST raise `FlowCancelled` where the flow call's caller or the epic has ended.
 
@@ -822,23 +825,42 @@ closed exactly once. Closing a session MUST fire `SESSION_END` (Section 9).
 
 ### 8.2. `Agent.run`
 
-**8.2.1** `run(prompt, session=..., env=..., output_schema=..., budget=...)` MUST take one turn in
-`session`, working in `env`, and MUST return the text of the agent's last message, or, where
+**8.2.1** `run(prompt, session=..., env=..., harness_runtime=..., output_schema=..., budget=...)`
+MUST take one turn in `session`, working in `env`, with its harness where `harness_runtime` says,
+and MUST return the text of the agent's last message, or, where
 `output_schema` is given, an instance of `output_schema`.
 
 **8.2.2** `env=None` MUST mean the default environment (Section 11.9) at the moment `run` is called.
 A turn of a `litellm` agent MUST be given `env=None`, and MUST NOT depend on the default environment.
 
-**8.2.3** `budget`, where given, MUST limit this turn alone, in addition to every budget above it
+**8.2.3** `harness_runtime` MUST be the turn's harness choice, mapped as follows:
+
+| `harness_runtime` | Harness | Harness machine |
+| --- | --- | --- |
+| an `Env` | native: the harness program installed on that environment's machine | that environment's machine, which MUST be the turn's env machine |
+| a `Machine` | carried: hmz's own harness, working in a mirror on that machine wherever the env machine is not this machine | that machine |
+| `None` | native where Section 8.2.4 holds, carried otherwise | the env machine where native, this machine where carried |
+
+**8.2.4** `harness_runtime=None` MUST mean a native harness where the harness is installed on the
+turn's env machine and the turn can be held there: the role's permission can be fenced there, no
+hook is hung that a native harness cannot serve (Section 9.3.7), the role offers no fake tools or
+fake command lines (Section 6.6), and the session does not carry on a kept conversation (Section
+5.3.3). Elsewhere it MUST mean a harness carried on this machine. `harness_runtime=None` MUST NOT
+make a turn fail for a harness that is not installed on the env machine.
+
+**8.2.5** Where the turn's env machine is this machine, the harness MUST run on this machine, and a
+`harness_runtime` naming another machine MUST raise `UnsupportedOperation`.
+
+**8.2.6** `budget`, where given, MUST limit this turn alone, in addition to every budget above it
 (Section 12.2).
 
-**8.2.4** A turn MUST proceed in this order:
+**8.2.7** A turn MUST proceed in this order:
 
 1. Where the prompt needs a mixin the grant lacks (Section 6.5), raise `CapabilityNotGranted`.
    Where a budget over the turn is spent, raise the `BudgetExceeded` subclass for the spent limit.
    Nothing is sent in either case.
-2. On the session's first turn, start the harness for `env`. On a later turn whose `env` differs
-   from the previous turn's, carry the session to `env` as Section 8.2.6 specifies.
+2. On the session's first turn, start the harness for `env` where the harness choice says. On a later turn whose `env` differs
+   from the previous turn's, carry the session to `env` as Section 8.2.9 specifies.
 3. On the session's first turn only, fire `SESSION_START`. A non-empty `context` in its result MUST
    be prepended to the prompt, separated by a blank line.
 4. Fire `USER_PROMPT_SUBMIT` with the prompt. A result with `block=True` MUST raise `SessionError`
@@ -851,26 +873,43 @@ A turn of a `litellm` agent MUST be given `env=None`, and MUST NOT depend on the
    empty `reason` MUST NOT block.
 7. Where steers arrived during the harness's turn, send them, joined by blank lines, as the next
    prompt of the same turn, and continue at item 6.
-8. Where `output_schema` is given, read the final text as Section 8.2.5 specifies.
+8. Where `output_schema` is given, read the final text as Section 8.2.8 specifies.
 
-**8.2.5** hmz MUST validate `output_schema` with `model_validate_json` against, in order: the
+**8.2.8** hmz MUST validate `output_schema` with `model_validate_json` against, in order: the
 whole final text with surrounding whitespace removed; each fenced code block of it; and the span
 from its first `{` to its last `}`. The first that validates MUST be returned. Where none validates,
 `run` MUST raise `OutputSchemaError`.
 
-**8.2.6** A later turn whose `env` is another workdir on the machine of the previous turn MUST
+**8.2.9** A later turn whose `env` is another workdir on the machine of the previous turn MUST
 carry the conversation there as a fork of the session cut by that turn, on a harness that forks into
 any workdir (Section 6.4.3). Such a turn MUST raise `CapabilityNotGranted` where the grant lacks
 `ForkAgentMixin`, before the harness is asked. Every other harness MUST raise
 `UnsupportedOperation` for such a turn. Every harness MUST raise `UnsupportedOperation` for a later turn whose `env` is on another
-machine than the previous turn's. A refused turn MUST leave the session where it was.
+machine than the previous turn's. Where a session's harness runs, and whether it is native or
+carried, MUST be decided by its first turn; every harness MUST raise `UnsupportedOperation` for a
+later turn whose harness choice resolves to another harness machine, or to a native harness where
+the session's is carried or the reverse. A refused turn MUST leave the session where it was.
 
-**8.2.7** `run` MUST raise:
+**8.2.10** `run` MUST raise:
 
 1. `SessionError` where `session` is not a session of this agent or of an agent derived from it or
    from which it was derived.
 2. `TypeError` where `env` is not an environment handed out in this epic.
 3. `UnsupportedOperation` where `env` is not `None` on a `litellm` agent.
+4. `TypeError` where `harness_runtime` is an environment not handed out in this epic, or a machine
+   of no environment handed out in this epic.
+5. `UnsupportedOperation` where `harness_runtime` is not `None` on a `litellm` agent.
+6. `UnsupportedOperation` where `harness_runtime` is an environment whose machine is not the turn's
+   env machine, or names a machine other than this machine while the turn's env machine is this
+   machine (Section 8.2.5).
+7. `UnsupportedOperation` where a later turn's harness choice resolves elsewhere than the session's
+   first turn's (Section 8.2.9).
+8. Under a native harness: `HarnessNotInstalled` where the harness is not installed on the env
+   machine, `HarnessSandboxed` where the session cannot be held to its permission there, and
+   `UnsupportedOperation` where a hook is hung that a native harness cannot serve (Section 9.3.7).
+9. Under a harness carried on a machine other than this machine: `HarnessSandboxed` where the
+   role's permission fences anything, and the `EnvError` subclass of Section 15.4 where that
+   machine's environment is gone or cannot be reached.
 4. `SessionError` where a turn of `session` is under way.
 5. `SessionError` where `session` is closed.
 6. `FlowCancelled` where the flow call's caller or the epic has ended.
@@ -884,10 +923,10 @@ machine than the previous turn's. A refused turn MUST leave the session where it
 12. `asyncio.CancelledError` where the task awaiting `run` is cancelled; the harness MUST be
     interrupted.
 
-**8.2.8** One session MUST take at most one turn at a time. Two sessions of one agent MAY take
+**8.2.11** One session MUST take at most one turn at a time. Two sessions of one agent MAY take
 turns concurrently.
 
-**8.2.9** Where the harness has no means to do what a turn requires, `run` MUST raise
+**8.2.12** Where the harness has no means to do what a turn requires, `run` MUST raise
 `UnsupportedOperation`.
 
 ### 8.3. Project configuration across machines
@@ -1187,8 +1226,17 @@ scratch directory as `destroy_temp_clone` or `destroy_scratch` of the environmen
 from would, and a subdirectory or a worktree by removing nothing. Releasing an environment already
 released MUST do nothing. `release()` on a handed environment MUST raise `CapabilityNotGranted`.
 
-**11.2.4** Where an environment is on, and which role it fills, are not part of the flow API: a
-flow reads neither off an environment.
+**11.2.4** Which role an environment fills, and where it is beyond its machine, are not part of the
+flow API: a flow MAY tell two environments' machines apart through `machine` (Section 11.2.5), and
+reads nothing else of where an environment is.
+
+**11.2.5** `machine` MUST be the env machine without the workspace: a `Machine`, opaque to the flow.
+Two `Machine` values MUST be equal, and MUST hash equal, exactly where they are one machine. Every
+environment derived from another (Section 11.6) MUST have its parent's machine; each container MUST
+be a machine of its own; the machine of the epic's workspace environment MUST be this machine.
+
+**11.2.6** A `Machine` MUST be usable as the `harness_runtime` of a turn (Section 8.2.3), and MUST
+offer nothing else the flow can read or call.
 
 ### 11.3. Backend environment types
 
@@ -1849,7 +1897,7 @@ where a budget of the flow call or turn, or of a flow call above it, is spent (S
 spent. `CostExceeded(BudgetExceeded)` MUST be raised where `cost` is spent.
 `OutputTokensExceeded(BudgetExceeded)` MUST be raised where `output_tokens` are spent.
 `BudgetExceeded.own` MUST be `True` where `run` raises it because the turn's own
-`budget` (Section 8.2.3) is spent while no budget above the turn is, and MUST be `False`
+`budget` (Section 8.2.6) is spent while no budget above the turn is, and MUST be `False`
 otherwise. Where a budget above the turn is also spent, `run` MUST raise for that budget.
 
 **15.2.17** `FlowCancelled(FlowRuntimeError)` MUST be raised where an operation of a flow call is
@@ -1868,7 +1916,8 @@ failed to take a turn or to do what it was asked.
 
 **15.3.2** `HarnessNotInstalled(HarnessError)` MUST be raised where the harness, or the SDK it is
 driven through, is not installed on the harness machine, including where the command that starts it
-exits with status 127.
+exits with status 127, and where a native harness is not installed on the env machine (Section
+8.2.10).
 
 **15.3.3** `HarnessContended(HarnessError)` MUST be raised where two turns reached one local store
 of the harness in the same turn and this turn lost.
@@ -1900,16 +1949,16 @@ retry can change and no other subclass of `HarnessError` names, including where 
 be configured as the session requires (Section 6.4.6).
 
 **15.3.12** `OutputSchemaError(HarnessError, ValueError)` MUST be raised where the agent's answer
-cannot be read as the `output_schema` asked for (Section 8.2.5).
+cannot be read as the `output_schema` asked for (Section 8.2.8).
 
 **15.3.13** `SessionError(HarnessError)` MUST be raised where a session cannot take a turn or is
 used in a way it cannot be: closed, another agent's, busy, steered with no turn under way,
 interrupted, a fork whose parent moved on, a prompt a hook refused, and the conditions of Section
-5.3.6, Section 8.2.7 and Section 8.5.3.
+5.3.6, Section 8.2.10 and Section 8.5.3.
 
 **15.3.14** `UnsupportedOperation(HarnessError)` MUST be raised where the harness cannot do what
 was asked at all: the conditions of Section 5.3.5, Section 6.6.5, Section 6.6.11, Section
-8.2.6, Section 8.2.7, Section 8.2.9, Section 8.3.2, Section 8.5.4 and Section 10.1.4.
+8.2.5, Section 8.2.9, Section 8.2.10, Section 8.2.12, Section 8.3.2, Section 8.5.4 and Section 10.1.4.
 
 **15.3.15** hmz MUST classify each failed turn into exactly one subclass of `HarnessError` by the
 conditions of Section 15.3.2 to Section 15.3.14.

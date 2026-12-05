@@ -186,7 +186,7 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `name` | `<agent>-<backend>@<provider>-<session>`. |
 | `where` | The directory that holds the session's files: `sessions/<cli>` inside the epic directory, or an absolute path. |
 | `parent` | The session this one was forked from. Only for a fork. |
-| `harness` | `local`, `env` or `<backend>:<name>`: where the harness ran. Only where the env is on another machine. |
+| `harness` | Where the harness ran: `local` for Humanize's own on this machine, `env` for the CLI installed in the env, or `<backend>[@<provider>]` of the machine Humanize carried its own to. Only where the env is on another machine. |
 
 A session whose harness never stated an id has no `opened`.
 

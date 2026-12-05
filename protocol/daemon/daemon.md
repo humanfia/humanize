@@ -46,14 +46,14 @@ normative. It is cited by the tag [DAEMON].
   - [5.8. Remembered setup](#58-remembered-setup)
   - [5.9. Identity and listing](#59-identity-and-listing)
   - [5.10. Concurrency](#510-concurrency)
-- [6. Placements](#6-placements)
+- [6. Harness machines](#6-harness-machines)
   - [6.1. Platform requirements](#61-platform-requirements)
-  - [6.2. Settling the harness location](#62-settling-the-harness-location)
+  - [6.2. Where a turn's harness runs](#62-where-a-turns-harness-runs)
   - [6.3. Refusals](#63-refusals)
-  - [6.4. Harness runtimes](#64-harness-runtimes)
-  - [6.5. Settling before the flow runs](#65-settling-before-the-flow-runs)
+  - [6.4. Containers](#64-containers)
+  - [6.5. A session's harness across turns](#65-a-sessions-harness-across-turns)
   - [6.6. Recording](#66-recording)
-  - [6.7. What each location is given](#67-what-each-location-is-given)
+  - [6.7. What each harness is given](#67-what-each-harness-is-given)
   - [6.8. Where a mirror is](#68-where-a-mirror-is)
   - [6.9. Workspace configuration across machines](#69-workspace-configuration-across-machines)
   - [6.10. Moving, forking, keeping and carrying on](#610-moving-forking-keeping-and-carrying-on)
@@ -141,8 +141,9 @@ The conventions for numbering and citation are those of README.
 ## 2. Terminology
 
 **2.1** Every term of [CONCEPTS] carries the meaning given there: among them **daemon**, **client**,
-**epic**, **flow**, **workspace**, **session**, **turn**, **env**, **runtime**, **placement**,
-**mirror**, **budget** and **backup target**.
+**epic**, **flow**, **workspace**, **session**, **turn**, **env**, **runtime**, **harness
+machine**, **native harness**, **carried harness**, **harness choice**, **mirror**, **budget** and
+**backup target**.
 
 **2.2** A **host** is the part of the daemon that holds the epics of one workspace, the one chat of
 a workspace, the one Ai-chan conversation, or the one epic of one `hmz exec`, for every client
@@ -675,8 +676,8 @@ conversation among them, is no epic, and is started, limited and ended as Sectio
 | From | Event | To | Ending recorded |
 | --- | --- | --- | --- |
 | (none) | a start passes every check of Section 5.2.2 | `starting` | -- |
-| `starting` | an env or a harness location is refused (Section 5.2.4, Section 6.5.2) | `ended` | none: the epic is refused, as Section 5.2.3 states |
-| `starting` | every env is probed and every harness location settled | `going` | -- |
+| `starting` | an env is refused (Section 5.2.4) | `ended` | none: the epic is refused, as Section 5.2.3 states |
+| `starting` | every env is probed | `going` | -- |
 | `going` | the flow returns | `ended` | `done` |
 | `going` | the flow, or hmz on its behalf, raises an error other than a stop or a budget exhaustion | `ended` | `failed` |
 | `going` | a stop is asked for (Section 5.5) | `stopping` | -- |
@@ -964,25 +965,25 @@ and MUST NOT be refused because another epic executes in the same workspace.
 
 **5.10.4** Epics of different workspaces MUST execute independently of one another.
 
-## 6. Placements
+## 6. Harness machines
 
-Section 6 states how the daemon settles the placement of each session (Section 6.1 of
-[CONCEPTS]) and what it gives each placement. What the serving half and the fence do on a
-target is [COGANCHOR]'s.
+Section 6 states where the daemon runs the harness of each session (Section 6.1 of [CONCEPTS]), as
+the harness choice of its turns asks, and what it gives each harness. What the serving half and the
+fence do on a target is [COGANCHOR]'s.
 
 ### 6.1. Platform requirements
 
-**6.1.1** A mirrored session (Section 6.1.10 of [CONCEPTS]) MUST be refused at the start of its
+**6.1.1** A mirrored session (Section 6.1.9 of [CONCEPTS]) MUST be refused at the start of its
 first turn, with an error that names the platforms on which it can run, where its harness machine is
 not Linux on x86-64 or aarch64.
 
-**6.1.2** An env machine of a session with env location standalone MUST provide a POSIX `/bin/sh`
-and MUST be Linux or macOS on x86-64 or aarch64. The daemon MUST NOT require root, a compiler, a
-kernel module, a Python or an installed package on that machine.
+**6.1.2** An env machine other than this machine MUST provide a POSIX `/bin/sh` and MUST be Linux
+or macOS on x86-64 or aarch64. The daemon MUST NOT require root, a compiler, a kernel module, a
+Python or an installed package on that machine.
 
-**6.1.3** A session with harness location env MUST require the harness program to be installed on
-the env machine and found on the `PATH` of the login the daemon reaches it as, without looking in
-any other directory.
+**6.1.3** A native harness (Section 6.1.5 of [CONCEPTS]) MUST require the harness program to be
+installed on the env machine and found on the `PATH` of the login the daemon reaches it as, without
+looking in any other directory.
 
 **6.1.4** hmz MUST carry the program `coganchor` ([COGANCHOR]) within its own installation, built
 for each platform Section 6.1.2 names, and the daemon MUST copy to an env machine or a harness
@@ -990,139 +991,144 @@ machine other than this machine the build for the platform that machine's `uname
 (Section 6.3 of [DAEMON-PROCESSES]). A session whose env machine is a platform with no build MUST fail
 at the start of its first turn with an error that names that platform.
 
-### 6.2. Settling the harness location
+### 6.2. Where a turn's harness runs
 
-**6.2.1** The daemon MUST settle the harness location of a session when the session is opened,
-before its harness is started.
+**6.2.1** The harness of a session MUST run where the following mapping of the harness choice
+(Section 6.1.7 of [CONCEPTS]) of its first turn and of its env machine puts it:
 
-**6.2.2** The harness location of a session MUST be the following mapping of its env location and
-the harness setting that applies to it (Section 6.1.11 of [CONCEPTS]):
-
-| Env location | Harness setting | Harness location |
+| Harness choice | Env machine this machine | Env machine another machine |
 | --- | --- | --- |
-| local | any | local |
-| standalone | `local` | local |
-| standalone | `env` | env |
-| standalone | `<backend>:<name>` | standalone, on the harness runtime `<backend>:<name>` names |
+| an env | a carried harness on this machine, with no mirror | the native harness of the env machine |
+| this machine | a carried harness on this machine, with no mirror | a carried harness on this machine, in a mirror on this machine |
+| a machine other than this machine | refused under Section 6.3.2 | a carried harness on that machine, in a mirror on that machine |
+| none | a carried harness on this machine, with no mirror | the native harness of the env machine where Section 6.2.2 holds; otherwise a carried harness on this machine, in a mirror on this machine |
 
-**6.2.3** The harness setting that applies to a session MUST be that of the runtime its env was
-actually opened on, which is the runtime the env fell back to where the env fell back (Section
-7.12). A runtime saved without a harness setting, and an env on no saved runtime, MUST have the
-harness setting `env`.
+**6.2.2** Under the harness choice none, the harness of a session whose env machine is not this
+machine MUST be the native harness of that machine exactly when every one of the following holds:
 
-**6.2.4** The harness setting and the fallback list saved with a runtime MUST have no effect where
-that runtime is opened as a harness runtime.
+| Condition | Asked as |
+| --- | --- |
+| the env machine has the harness program | Section 6.3.4; a machine that cannot be asked has not got it |
+| the env machine can hold the session's fence | Section 6.3.5 |
+| no gating hook (Section 4.4.4 of [CONCEPTS]) is hung on the session | -- |
+| the turn is not one that Section 6.7.3 refuses | -- |
+| the turn carries on no kept conversation | -- |
 
-**6.2.5** A session of a harness that starts no program of its own MUST have env location local.
+**6.2.3** The daemon MUST NOT refuse a turn whose harness choice is none because a harness program is
+missing.
+
+**6.2.4** A session of a harness that starts no program of its own MUST have this machine as its
+env machine and a carried harness on this machine, and a turn of it whose harness choice is not none
+MUST be refused with `UnsupportedOperation`.
+
+**6.2.5** Where a harness runs MUST be the mapping of Section 6.2.1 alone: no setting of a runtime,
+a workspace or the daemon MUST change it.
 
 ### 6.3. Refusals
 
-**6.3.1** Where the harness location that Section 6.2.2 gives cannot hold the harness, the daemon
-MUST refuse the session, and MUST NOT put the harness anywhere else.
+**6.3.1** Where the harness that Section 6.2.1 gives cannot hold the turn, the daemon MUST refuse the
+turn, and MUST NOT put the harness anywhere else.
 
-**6.3.2** The daemon MUST refuse a harness setting by the following mapping:
+**6.3.2** The daemon MUST refuse a turn by the following mapping of its harness choice:
 
-| Harness setting | Condition | Refusal |
+| Harness choice | Condition | Refusal |
 | --- | --- | --- |
-| `env` | the env machine has not got the harness program | `HarnessNotInstalled` |
-| `env` | the env machine cannot hold the session's fence | `HarnessSandboxed` |
-| `env` | the env machine cannot be asked either of the two questions above | `HarnessUnrecoverable` |
-| `env` | a gating hook (Section 4.4.4 of [CONCEPTS]) is hung on the session | `UnsupportedOperation` |
-| `<backend>:<name>` | that runtime is not saved, cannot be opened, or cannot be reached | `EnvUnavailable`, `EnvConnectionError` |
-| `<backend>:<name>` | that runtime has no share left to give | `ResourceUnmet` |
-| `<backend>:<name>` | the role's permission fences anything at all | `HarnessSandboxed` |
+| an env | the env was not handed to the flow in this epic | `TypeError` |
+| an env | the env's machine is not the env machine | `UnsupportedOperation` |
+| an env, the env machine not this machine | the env machine has not got the harness program | `HarnessNotInstalled` |
+| an env, the env machine not this machine | the env machine cannot hold the session's fence | `HarnessSandboxed` |
+| an env, the env machine not this machine | the env machine cannot be asked either of the two questions above | `HarnessUnrecoverable` |
+| an env, the env machine not this machine | a gating hook is hung on the session | `UnsupportedOperation` |
+| a machine other than this machine | the env machine is this machine | `UnsupportedOperation` |
+| a machine other than this machine | the env whose machine it is has been closed, or that machine cannot be reached | `EnvUnavailable`, `EnvConnectionError` |
+| a machine other than this machine | the role's permission fences anything at all | `HarnessSandboxed` |
 
-**6.3.3** The message of a refusal under Section 6.3.2 MUST begin `<where>: <cli>'s harness cannot
-run where its harness setting (<setting>) says: `, where `<where>` spells the env as
-`<backend>[@<provider>]`.
+**6.3.3** The message of a refusal under Section 6.3.2 other than `TypeError` MUST begin `<where>:
+<cli>'s harness cannot run where harness_runtime (<choice>) says: `, where `<where>` spells the env
+as `<backend>[@<provider>]` and `<choice>` is `env` for an env, `local` for this machine, and the
+machine's `<backend>[@<provider>]` for another machine.
 
 **6.3.4** The daemon MUST ask an env machine whether it has the harness program over the same
-connection, `PATH` and login that a turn with harness location env there uses, and MUST treat a
-machine that does not answer within 300 seconds as one that cannot be asked.
+connection, `PATH` and login that a native harness there uses, and MUST treat a machine that does
+not answer within 300 seconds as one that cannot be asked.
 
-**6.3.5** The daemon MUST ask each machine each question of Section 6.3.2 at most once per role and
-epic, and MUST ask whether a fence can be held only for a session held to a fence that is not open.
+**6.3.5** The daemon MUST ask each machine each question of Section 6.2.2 and Section 6.3.2 at most
+once per role, machine and epic, and MUST ask whether a fence can be held only for a session held to
+a fence that is not open.
 
-### 6.4. Harness runtimes
+### 6.4. Containers
 
-**6.4.1** The daemon MUST open a harness runtime at most once per epic and MUST share it among every
-role whose harness setting names it.
+**6.4.1** The daemon MUST start every container and swarm task it brings up for an env -- of the
+kinds `docker`, `swarm` and `apple-container` -- with the `SYS_PTRACE` capability added, so that any
+of them can hold a carried harness.
 
-**6.4.2** The daemon MUST open a harness runtime as an env with no role and no resources asked, in
-the directory of the following mapping:
+### 6.5. A session's harness across turns
 
-| Runtime | Saved workdir | Directory |
-| --- | --- | --- |
-| any | set | the saved workdir |
-| `ssh` | not set | the login's home |
-| `docker` whose daemon is on this machine | not set | an empty directory of this machine |
-| `apple-container` | not set | an empty directory of this machine |
-| any other | not set | none: refused under Section 6.3.2 as unable to be opened |
+**6.5.1** The daemon MUST decide where the harness of a session runs at the session's first turn,
+before its harness is started, and MUST keep it there for the life of the session.
 
-**6.4.3** The daemon MUST start a container or swarm task opened as a harness runtime with the
-`SYS_PTRACE` capability added.
+**6.5.2** A later turn of a session whose harness choice, under Section 6.2.1, gives another harness
+machine, or a native harness where the session's is carried or a carried harness where it is native,
+MUST be refused with `UnsupportedOperation`, and the session MUST stay where it was.
 
-**6.4.4** The daemon MUST close every harness runtime it opened when the epic's envs are closed.
+**6.5.3** Every turn of a chat's assistant MUST have the harness choice none.
 
-### 6.5. Settling before the flow runs
-
-**6.5.1** Before calling the flow, the daemon MUST settle the harness location of every env of the
-epic for every agent role, the workspace included, under the role's declared permission, opening and
-probing every harness runtime that a harness setting so applied names.
-
-**6.5.2** Where that settling refuses one or more roles, the daemon MUST refuse the epic before the
-flow is called, with the message of Section 6.3.3.
-
-**6.5.3** A session opened later MUST be given the harness location settled under Section 6.5.1,
-and MUST still be refused when it opens where Section 6.3 refuses it.
+**6.5.4** The daemon MUST NOT decide where a harness runs before the flow is called, and MUST NOT
+refuse an epic for where a harness would run.
 
 ### 6.6. Recording
 
 **6.6.1** The daemon MUST record with each session where its harness went, by the following
 mapping (Section 6 of [DAEMON-FILES]):
 
-| Env location | Recorded |
+| Harness | Recorded |
 | --- | --- |
-| local | the empty string |
-| standalone | `local`, `env`, or the `<backend>:<name>` of the harness runtime |
+| any, the env machine this machine | the empty string |
+| a carried harness on this machine, the env machine not this machine | `local` |
+| a native harness | `env` |
+| a carried harness on another machine | that machine as `<backend>[@<provider>]` |
 
-### 6.7. What each location is given
+**6.6.2** A reader of a session's record MUST read the recorded value `self` as `env`, and MUST show
+any other value that Section 6.6.1 does not give as the text it is.
 
-**6.7.1** The account of a session MUST be used by the following mapping of its harness location
+### 6.7. What each harness is given
+
+**6.7.1** The account of a session MUST be used by the following mapping of where its harness runs
 (Section 16.7 of [DAEMON-AGENTS]):
 
-| Harness location | The account's variables | The account's credential files |
+| Harness | The account's variables | The account's credential files |
 | --- | --- | --- |
-| local | used on this machine; not passed to the commands the agent runs on the env machine | used on this machine |
-| env | given to the harness program as the turn's environment, never on a command line | put, for the turn alone, in a directory on the env machine that only the target's own user can enter |
-| standalone | not sent to the harness machine; the harness runs as that machine's own sign-in | not sent to the harness machine |
+| carried on this machine | used on this machine; not passed to the commands the agent runs on the env machine | used on this machine |
+| native | given to the harness program as the turn's environment, never on a command line | put, for the turn alone, in a directory on the env machine that only the target's own user can enter |
+| carried on another machine | not sent to the harness machine; the harness runs as that machine's own sign-in | not sent to the harness machine |
 
-**6.7.2** Under env location standalone and harness location local or env, the daemon MUST set
-`HUMANIZE` to hmz's version, `HUMANIZE_TARGET` to the target, and `HUMANIZE_WORKSPACE` to the
-absolute workspace path as the env machine names it, in the harness's environment.
+**6.7.2** For a session whose env machine is not this machine and whose harness is native or
+carried on this machine, the daemon MUST set `HUMANIZE` to hmz's version, `HUMANIZE_TARGET` to the
+target, and `HUMANIZE_WORKSPACE` to the absolute workspace path as the env machine names it, in the
+harness's environment.
 
-**6.7.3** A turn with harness location env MUST be refused where it is offered the flow's own tool
+**6.7.3** A turn of a native harness MUST be refused where it is offered the flow's own tool
 callbacks or command lines, unless its harness receives each callback over the channel the daemon
 drives it through.
 
-**6.7.4** The daemon MUST ask [COGANCHOR] for a fence by the following mapping of the session's
-placement:
+**6.7.4** The daemon MUST ask [COGANCHOR] for a fence by the following mapping of where the
+session's harness runs:
 
-| Harness location / env location | Fence |
+| Harness | Fence |
 | --- | --- |
-| local / standalone | around the agent on the harness machine, and around every command the agent runs on the env machine |
-| env / standalone | around the harness program on the env machine |
-| standalone / either | none: a session held to any fence that is not open is refused with `HarnessSandboxed` |
+| carried on this machine, env machine not this machine | around the agent on the harness machine, and around every command the agent runs on the env machine |
+| native | around the harness program on the env machine |
+| carried on another machine | none: a session held to any fence that is not open is refused with `HarnessSandboxed` |
 
 ### 6.8. Where a mirror is
 
 **6.8.1** The mirror of a mirrored session MUST be where the following mapping says:
 
-| Env kind | Harness location | Mirror | Lifetime |
+| Env kind | Harness | Mirror | Lifetime |
 | --- | --- | --- | --- |
-| `ssh` | local | the path of the env's workdir on this machine | -- |
-| `docker`, `swarm`, `apple-container`, `slurm` | local | under the home, in a directory of that container, service or job (Section 4 of [DAEMON-FILES]) | removed when the env is closed |
-| any | standalone | under the harness machine's own cache directory, under a name derived from the workspace and the target (Section 9 of [DAEMON-FILES]) | kept between turns |
+| `ssh` | carried on this machine | the path of the env's workdir on this machine | -- |
+| `docker`, `swarm`, `apple-container`, `slurm` | carried on this machine | under the home, in a directory of that container, service or job (Section 4 of [DAEMON-FILES]) | removed when the env is closed |
+| any | carried on a machine other than this machine | under the harness machine's own cache directory, under a name derived from the workspace and the target (Section 9 of [DAEMON-FILES]) | kept between turns |
 
 **6.8.2** The agent of a mirrored session MUST start in the session directory, named as the env
 machine names it, and MUST see in the mirror the same names, contents, sizes, modes and modification
@@ -1139,8 +1145,8 @@ of the work at <path>`, a mirror path that is not a directory or cannot be creat
 ### 6.9. Workspace configuration across machines
 
 **6.9.1** A harness MUST read project-level configuration from the env's workspace, as found from
-the session directory, and system-level and user-level configuration from the harness machine, in
-every harness location.
+the session directory, and system-level and user-level configuration from the harness machine,
+wherever the harness runs.
 
 **6.9.2** What the daemon does with program-running configuration (Section 4.8.3 of
 [CONCEPTS]) that the harness would read as project-level from the env's workspace MUST be the
@@ -1148,7 +1154,7 @@ following mapping:
 
 | Session | When | Result where such configuration is found |
 | --- | --- | --- |
-| not mirrored, or harness location standalone with the harness machine the env machine | any | honoured by the harness |
+| not mirrored, or mirrored with the harness machine the env machine | any | honoured by the harness |
 | mirrored | opening a session, forking a session into a session directory, carrying on a kept conversation in a session directory | `UnsupportedOperation`, before the harness is started |
 | mirrored | before every turn | the turn refused with `UnsupportedOperation` |
 
@@ -1170,17 +1176,17 @@ mapping, `<cli>` being the harness:
 | --- | --- | --- |
 | a turn | on another machine than the session's previous turn | `UnsupportedOperation`; the session stays where it was |
 | a turn | in another workdir on the same machine, on a harness that cannot fork into another directory | `UnsupportedOperation` |
-| a turn | in another workdir on the same machine, on a harness that forks into another directory | the conversation continues as a fork of itself, with a harness location settled for the new place under Section 6.2 |
+| a turn | in another workdir on the same machine, on a harness that forks into another directory | the conversation continues as a fork of itself, with its harness put for the new place under Section 6.2 |
 | a fork | onto another machine | `UnsupportedOperation: <cli> cannot fork a session onto another machine` |
-| keeping | harness location local | kept, its conversation kept on this machine |
-| keeping | harness location env or standalone | `StateNotSerializable`, before anything is written |
-| carrying on | the turn's harness location env or standalone | `UnsupportedOperation`, before the harness is started |
-| carrying on | a fork-in-place harness, harness location local, env location standalone, in a mirror at a path other than the workdir's own | `UnsupportedOperation` |
+| keeping | a harness carried on this machine | kept, its conversation kept on this machine |
+| keeping | a native harness, or a harness carried on another machine | `StateNotSerializable`, before anything is written |
+| carrying on | the turn's harness native or carried on another machine | `UnsupportedOperation`, before the harness is started |
+| carrying on | a fork-in-place harness carried on this machine, the env machine not this machine, in a mirror at a path other than the workdir's own | `UnsupportedOperation` |
 | carrying on | a conversation kept by another harness | `UnsupportedOperation` |
 
-**6.10.2** The conversation of a session with harness location env or standalone MUST stay where
-that session's harness keeps it, on its harness machine; the daemon MUST copy what the session logs
-into the epic as it goes and whole as it closes.
+**6.10.2** The conversation of a session whose harness is native or carried on another machine MUST
+stay where that session's harness keeps it, on its harness machine; the daemon MUST copy what the
+session logs into the epic as it goes and whole as it closes.
 
 ### 6.11. Targets
 
@@ -1216,12 +1222,11 @@ from when the env object exists until its first probe, and the daemon MUST NOT c
 machine, start a container or service, or submit a job while the env is `made`; it MUST do so when
 it first probes the env.
 
-**7.1.2** The daemon MUST probe every env of an epic, and every harness runtime its harness settings
-name (Section 6.5), before any agent starts. An env of a pool role (Section 11.10 of [FLOW]) is not
-one of these: for a pool role the daemon MUST open no env before the flow starts, and MUST open,
-probe and hold to the request one env per acquire, at the spec the pool role was given, made for
-the pool's environment type with the request's amounts, falling back as Section 7.12 specifies.
-Such an env MUST be closed when it is released.
+**7.1.2** The daemon MUST probe every env of an epic before any agent starts. An env of a pool role
+(Section 11.10 of [FLOW]) is not one of these: for a pool role the daemon MUST open no env before
+the flow starts, and MUST open, probe and hold to the request one env per acquire, at the spec the
+pool role was given, made for the pool's environment type with the request's amounts, falling back
+as Section 7.12 specifies. Such an env MUST be closed when it is released.
 
 **7.1.3** The daemon MUST bring up every env of an epic concurrently; the first refusal MUST stop
 the rest, and where two or more are refused the daemon MUST raise the refusal of the role that comes
@@ -1299,31 +1304,26 @@ save replaces it.
 the daemon MUST refuse an env naming one with `EnvUnavailable: the <kind label> '<name>' cannot be
 read; fix or remove it: runtimes.<kind>.<name> in <settings file>`.
 
-**7.5.6** A harness setting or fallback entry naming a runtime nobody saved MUST be accepted when
-saved, and MUST be refused, or count as unable to hold the env, when used.
+**7.5.6** A fallback entry naming a runtime nobody saved MUST be accepted when saved, and MUST be
+refused, or count as unable to hold the env, when used.
 
-**7.5.7** A runtime of every kind MUST accept a harness setting, whose meaning is Section 6.2; the
-daemon MUST refuse a harness setting that is none of `local`, `env` and `<backend>:<name>`, and one
-naming the runtime itself.
-
-**7.5.8** A runtime of every kind MUST accept a fallback list of `<backend>:<name>` entries, whose
+**7.5.7** A runtime of every kind MUST accept a fallback list of `<backend>:<name>` entries, whose
 meaning is Section 7.12; the daemon MUST refuse an entry of another shape, one given twice, and one
 naming the runtime itself.
 
-**7.5.9** The method `runtimes.check` ([METHODS]) MUST NOT raise: it MUST answer whether the runtime
+**7.5.8** The method `runtimes.check` ([METHODS]) MUST NOT raise: it MUST answer whether the runtime
 was reached, why not, and what it has -- CPUs, memory, GPUs, the GPUs that answer, OCI runtimes and
 version where the kind has them -- and every way in which the runtime cannot hand out what it is
 saved to hand out.
 
-**7.5.10** Checking an ssh runtime MUST fail rather than wait where the host asks for a password.
+**7.5.9** Checking an ssh runtime MUST fail rather than wait where the host asks for a password.
 
 ### 7.6. `local`
 
 **7.6.1** A `local` env MUST be a directory on this machine, which MUST exist when the env is made;
 otherwise the daemon MUST raise `EnvUnavailable: there is no directory <path> on this machine`.
 
-**7.6.2** A `local` env MUST take no provider and no harness setting, and its sessions MUST have env
-location local.
+**7.6.2** A `local` env MUST take no provider.
 
 **7.6.3** A `LocalEnv` role MUST be filled with the workspace the epic was started in; a `LocalEnv`
 role given an env on another machine MUST be refused with `CapabilityMissing`.
@@ -1343,8 +1343,8 @@ host, configuration file and every other option MUST be passed as `ssh` options.
 
 **7.7.5** An ssh runtime imported from an ssh configuration through `runtimes.import` MUST name the
 configuration's `Host` alias and MUST NOT name what the alias resolved to; importing it again MUST
-keep its workdir, harness setting and fallback list, and MUST NOT overwrite a runtime that was typed
-rather than imported.
+keep its workdir and fallback list, and MUST NOT overwrite a runtime that was typed rather than
+imported.
 
 **7.7.6** An ssh runtime with neither a host nor an alias, with an option that has a field of its
 own, or with a value holding a newline or `"` MUST be refused when saved.
@@ -1533,7 +1533,8 @@ running container of the runtime; a shortage MUST raise `ResourceUnmet`, and Sec
 hold.
 
 > Informative: a mirrored session cannot run on macOS (Section 6.1.1), so a session in an Apple
-> container needs the harness setting `env` with an image holding the CLI, or a harness runtime.
+> container needs a native harness, with an image holding the CLI, or a harness carried on the
+> container's own machine.
 
 ### 7.11. `slurm`
 
@@ -2088,16 +2089,16 @@ document on which the security of a user's machine, credentials and work depends
   port over the network, but is still held to mutual TLS and pairing there (Section 4.6.3).
 - `hmz daemon install` makes the daemon run at login and keeps it running, with every listener
   `listen` names, until `hmz daemon uninstall` (Section 3.6.7).
-- An account's credentials cross to another machine only under harness location env, where its
+- An account's credentials cross to another machine only for a native harness, where its
   variables travel as the turn's environment and its credential files sit in a directory only that
-  machine's user can enter for the turn alone; under harness location standalone nothing of the
-  account is sent, and commands an agent runs on an env machine never receive the account's
+  machine's user can enter for the turn alone; for a harness carried on another machine nothing of
+  the account is sent, and commands an agent runs on an env machine never receive the account's
   variables (Section 6.7.1).
 - A session that cannot be fenced where its harness runs is refused with `HarnessSandboxed` rather
   than run without a fence (Section 6.3.2 and Section 6.7.4).
 - What the daemon starts on other machines carries labels naming the user, host and owning process,
-  and the daemon removes as leftovers only what names this user and this host; mirrors under harness
-  location standalone remain in the harness machine's cache between turns (Section 6.8.1, Section
+  and the daemon removes as leftovers only what names this user and this host; mirrors of a harness
+  carried on another machine remain in that machine's cache between turns (Section 6.8.1, Section
   7.8.1.9 and Section 7.13).
 - The daemon never reads or prints what an ssh identity file holds (Section 7.7.4).
 - A backup and a bundle hold the epic's records, profiles, traces and every session log, with the

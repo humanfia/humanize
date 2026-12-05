@@ -56,6 +56,12 @@ one whose turns land on another machine included, run here in its mirror of the 
 the harness forks into another workdir or the mirror is at the work's own path -- and not
 where the run holds another copy of it, which is never replaced.
 
+Where a session's harness runs is the flow's `harness_runtime`, carried on its placement
+(:class:`~hmz.runtime.flowing.spi.Harnessing`) and settled as the session opens: for work on
+another machine, natively there for `env`, carried here or onto another environment's machine
+for `machine`, and natively there for nothing asked where the machine has the CLI and nothing
+about the session needs a CLI here -- else here. Work on this machine has it here.
+
 :func:`open_outworlder` is the driver for whoever is outside the run.
 """
 
@@ -79,7 +85,6 @@ from hmz.flows import (
     AskUserHookAgentMixin,
     CostExceeded,
     DurationExceeded,
-    EnvError,
     GoalCommandAgentMixin,
     HarnessError,
     HarnessKind,
@@ -91,7 +96,6 @@ from hmz.flows import (
     OutputTokensExceeded,
     OutworlderAway,
     PermissionRequestHookAgentMixin,
-    ResourceUnmet,
     SessionError,
     SessionStartHookResult,
     SteeringAgentMixin,
@@ -107,7 +111,7 @@ from .specs import spelled
 from .spi import HARNESS_CAPABILITIES, HookBridge, Kept, away_answer
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping
     from pathlib import Path
 
     import pydantic
@@ -135,7 +139,6 @@ if TYPE_CHECKING:
         Permission,
     )
 
-    from .harbors import Harbors
     from .specs import AgentSpec
     from .spi import (
         Ask,
@@ -221,9 +224,7 @@ _STARTING: Final = frozenset(
 HOOK_TIMEOUT: float = 900.0
 
 
-def open_agent(
-    spec: AgentSpec, harbors: Harbors | None = None, name: str = ""
-) -> HarnessDriver:
+def open_agent(spec: AgentSpec, name: str = "") -> HarnessDriver:
     """Makes the driver for one `-a`.
 
     Starts nothing and looks for nothing: the CLI is reached when the first session opens,
@@ -232,8 +233,6 @@ def open_agent(
 
     Args:
       spec: The agent.
-      harbors: The run's harness runtimes, which say where the harness of a session working
-        on a runtime goes, or None to put it where its CLI is wherever the work is.
       name: What the agent is called, for one that goes on being an agent an epic has
         written down already, or "" for a codename of its own.
 
@@ -269,7 +268,7 @@ def open_agent(
         kind(config)
     except ValueError as refused:
         raise HarnessUnrecoverable(f"{spec}: {refused}") from refused
-    return HarnessDriver(spec, kind, config, profile, harbors=harbors, name=name)
+    return HarnessDriver(spec, kind, config, profile, name=name)
 
 
 class HarnessDriver:
@@ -281,7 +280,6 @@ class HarnessDriver:
         "_closed",
         "_config",
         "_fences",
-        "_harbors",
         "_has",
         "_installed",
         "_kind",
@@ -299,7 +297,6 @@ class HarnessDriver:
         config: AgentConfig,
         profile: Profile | None,
         *,
-        harbors: Harbors | None = None,
         name: str = "",
     ) -> None:
         """Initializes a driver that has opened nothing.
@@ -309,7 +306,6 @@ class HarnessDriver:
           kind: coganchor's agent class for the CLI.
           config: What every session's agent is configured with before its own settings.
           profile: What coganchor knows of the CLI, or None for one it knows nothing of.
-          harbors: The run's harness runtimes, or None for `env` everywhere.
           name: What the agent is called, or "" for a codename of its own.
         """
         from hmz.coganchor.agents.codenames import codename
@@ -321,7 +317,6 @@ class HarnessDriver:
         #: agent's conversation, and two of them are not two agents.
         self._name = name or codename()
         self._profile = profile
-        self._harbors = harbors
         self._capabilities = HARNESS_CAPABILITIES[spec.harness]
         self._listeners: list[Listener] = []
         self._sessions: set[HarnessSession] = set()
@@ -433,13 +428,11 @@ class HarnessDriver:
             tool it cannot be given there.
           HarnessDropped: If the work's machine cannot be reached to read that configuration.
           HarnessNotInstalled: If the CLI is not installed on the machine its harness runs
-            on: this one, or the environment's where its runtime's harness setting is `env`.
+            on: this one, or the environment's where `placement.harness` asks for `env`.
           HarnessUnrecoverable: If the CLI cannot be configured as the session asks, or the
             environment's machine cannot be asked whether it has the CLI.
           HarnessSandboxed: If its permission can be held neither by the CLI nor here, or
-            not where its runtime's harness setting says.
-          EnvError: If the runtime its harness setting names cannot be reached or opened.
-          ResourceUnmet: If it has no share left to give.
+            not where `placement.harness` says.
         """
         if self._closed:
             raise SessionError("the agent's driver is closed")
@@ -519,10 +512,13 @@ class HarnessDriver:
         cwd = self._where(placement)
         hung = frozenset(kind for kind in _STARTING if kind in hooks)
         config = self._configured(permission, placement, hung, placement.machine)
-        machine = (
-            None
-            if self.harness in _NOWHERE
-            else await self._harnessed(placement, config, hung=hung)
+        machine = await self.landing(
+            placement,
+            config,
+            hung=hung,
+            parent=parent,
+            carrying=carry_on is not None,
+            tools=bool(tools),
         )
         if carry_on is not None and _afar(machine):
             # Kept here, and carried on here: by a CLI here, in its mirror of the work where
@@ -536,7 +532,7 @@ class HarnessDriver:
             # this process, which a CLI on another machine cannot start.
             raise UnsupportedOperation(
                 f"{self.harness} cannot offer the flow's tools to a CLI on another"
-                " machine; set the harness of the runtime it is on to local"
+                " machine; pass harness_runtime=<a LocalEnv>.machine"
             )
         if machine is None:
             self._check_installed()
@@ -546,44 +542,6 @@ class HarnessDriver:
         return await asyncio.to_thread(
             self._made, config, skills, parent, cwd, carry_on
         )
-
-    async def placeable(
-        self, placements: Iterable[Placement], permission: Permission
-    ) -> None:
-        """Settles, before any session opens, where the harness goes on every machine.
-
-        What a run asks of every machine it was given before its flow is called, so that a
-        harness setting that cannot hold the harness is a runtime to correct rather than a
-        flow that fails at its first session, and every runtime a harness goes to is opened
-        and probed with the run's own. For each machine, its runtime's setting is asked as a
-        session's would be: whether the machine has the CLI and can hold the role's fence, for
-        `env`; whether a runtime can be reached and has a share left, and the role's
-        permission fences nothing -- which a harness on another machine cannot be held to --
-        for a runtime. The answers are remembered, and are the ones the sessions are given as
-        they open.
-
-        Args:
-          placements: Where the role's sessions may work: every environment of the run.
-          permission: What the role's sessions run under.
-
-        Raises:
-          HarnessNotInstalled: If the setting is a machine without the CLI.
-          HarnessSandboxed: If it is one that cannot hold the role's fence.
-          HarnessUnrecoverable: If a machine cannot be asked.
-          EnvError: If it is a runtime that cannot be reached.
-          ResourceUnmet: If it is one with no share left.
-        """
-        if self._harbors is None or self.harness in _NOWHERE:
-            return
-        for placement in placements:
-            config = self._configured(
-                permission, placement, frozenset(), placement.machine
-            )
-            machine = await self._harnessed(placement, config)
-            if machine is not None:
-                # Built and let go, as `open_agent` builds one: where coganchor refuses a
-                # fence it could not hold there, before any machine is reached for a turn.
-                self._made_as(dataclasses.replace(config, machine=machine))
 
     def _made_as(self, config: AgentConfig) -> AgentBase:
         """The agent a session is built as, refused as `open` refuses it.
@@ -698,92 +656,150 @@ class HarnessDriver:
         )
         return added[0] if added else command
 
-    async def _harnessed(
+    async def landing(
         self,
         placement: Placement,
         config: AgentConfig,
         *,
         hung: frozenset[HookKind] = frozenset(),
+        parent: HarnessSession | None = None,
+        carrying: bool = False,
+        tools: bool = False,
     ) -> MachineConfig | None:
         """The machine a session's turns land on, told where its harness runs.
 
-        Settled per machine rather than per session: every session of the role that an
-        environment puts on one machine has its harness put in the same place, and what that
-        place is was asked of the machine once. Work on this machine has its harness here.
-        Work anywhere else has it where the harness setting of its runtime says
-        (:mod:`~hmz.runtime.flowing.harbors`), and is refused where that cannot hold it.
+        Work on this machine has its harness here, and is refused another machine. Work
+        anywhere else has it where that says (see :meth:`_put`), and is refused where that
+        cannot hold it. A session carrying on another of this driver's -- a fork, or itself
+        moved -- carries on where that one's harness runs, or is refused. What a machine is
+        asked -- whether it has the CLI, whether it can hold a fence -- is asked of it once.
 
         Args:
-          placement: Where the session works.
+          placement: Where the session works, and where the flow asked its harness to run.
           config: What its agent is configured with, for the fence it is held to.
           hung: The hooks among :data:`_STARTING` hung on it. One that decides whether a
             tool runs is served by the CLI's own hook table, which names a program on this
             machine, so a CLI driven natively on another one cannot be gated by it. A
             question the agent asks its user is not one of them: it comes back down the
             CLI's own stream, wherever the CLI runs.
+          parent: The session it carries on, or None.
+          carrying: Whether it carries on a kept conversation, which a CLI here holds.
+          tools: Whether its turns offer the flow's tools.
 
         Returns:
           The machine, None for this one with the harness here as well.
 
         Raises:
-          HarnessNotInstalled: If the setting is `env` and the CLI is not installed there.
-          HarnessSandboxed: If the setting is where the session's fence cannot be held.
+          HarnessNotInstalled: If `env` is asked and the CLI is not installed there.
+          HarnessSandboxed: If the harness is asked where the session's fence cannot be held.
           HarnessUnrecoverable: If the environment's machine cannot be asked.
-          UnsupportedOperation: If the setting is `env` and a hook gates the session's tools.
-          EnvError: If it is a runtime that cannot be reached or opened.
-          ResourceUnmet: If it is a runtime with no share left.
+          UnsupportedOperation: If `env` is asked and a hook gates the session's tools;
+            another machine is asked for work on this one; anything is asked of a harness
+            that starts no program; or `parent`'s harness runs elsewhere than this one's
+            would.
         """
-        from hmz.coganchor.machines import AnchoredConfig, store
+        from hmz.coganchor.machines import AnchoredConfig
 
         machine = placement.machine
+        asked = placement.harness
+        if self.harness in _NOWHERE:
+            if asked.kind != "auto":
+                raise UnsupportedOperation(
+                    f"{self.harness} starts no program of its own, so it runs here "
+                    "whatever harness_runtime says; pass none"
+                )
+            return None
         if not isinstance(machine, AnchoredConfig):
+            if asked.on is not None and isinstance(asked.on.machine, AnchoredConfig):
+                raise self.refusal(
+                    placement,
+                    UnsupportedOperation(
+                        "the work is on this machine, whose harness runs here"
+                    ),
+                )
             return machine
-        harbors = self._harbors
-        setting = harbors.setting(placement) if harbors is not None else store.ENV
+        was = None if parent is None else parent.agent.config.machine
         try:
-            return await self._put(setting, placement, machine, config, hung)
-        except (HarnessError, UnsupportedOperation, EnvError, ResourceUnmet) as why:
-            raise self.refusal(placement, setting, why) from why
+            put = await self._put(
+                placement,
+                machine,
+                config,
+                hung,
+                was=was,
+                here=bool(hung & _GATES)
+                or carrying
+                or (tools and not self._kind.pipes_tools),
+            )
+        except (HarnessError, UnsupportedOperation) as why:
+            raise self.refusal(placement, why) from why
+        if parent is not None and _runs_at(was) != _runs_at(put):
+            raise UnsupportedOperation(
+                f"{self.harness} carries a session on only where its harness first ran"
+            )
+        return put
 
-    def refusal[E: Exception](self, placement: Placement, setting: str, why: E) -> E:
-        """`why`, in the words a harness setting that cannot hold a session is refused in."""
+    def refusal[E: Exception](self, placement: Placement, why: E) -> E:
+        """`why`, in the words a harness that cannot run where the flow asked is refused in."""
         return type(why)(
             f"{spelled(placement.backend, placement.provider)}: {self._named()}'s "
-            f"harness cannot run where its harness setting ({setting}) says: {why}"
+            f"harness cannot run where harness_runtime ({_choice(placement)}) says: {why}"
         )
 
     async def _put(
         self,
-        setting: str,
         placement: Placement,
         machine: AnchoredConfig,
         config: AgentConfig,
         hung: frozenset[HookKind],
+        *,
+        was: MachineConfig | None,
+        here: bool,
     ) -> AnchoredConfig:
-        """The machine a session's turns land on, with its harness where `setting` says.
+        """The machine a session's turns land on, with its harness where `placement` asks.
+
+        `env` is the CLI the machine has, driven natively there. `machine` is a harness of
+        this machine's carried: here, with a mirror of the work, or onto the machine another
+        environment already open is on. `auto` is the CLI the machine has where it is there
+        and can hold the session's fence, and nothing about the session needs a CLI here;
+        else a harness here -- or, carrying a session on, wherever that one's ran.
+
+        Args:
+          placement: Where the session works.
+          machine: The machine it works on.
+          config: What its agent is configured with.
+          hung: The hooks among :data:`_STARTING` hung on it.
+          was: The machine the session it carries on landed on, or None for none.
+          here: Whether, for `auto`, the session needs its CLI here: a gating hook is hung,
+            it carries on a kept conversation, or it offers flow tools its CLI cannot pipe.
 
         Raises:
-          As :meth:`_harnessed`, in the words of what refused it.
+          As :meth:`landing`, in the words of what refused it.
         """
-        from hmz.coganchor.machines import AnchoredConfig, store
+        from hmz.coganchor.machines import AnchoredConfig
+        from hmz.runtime.epic import carried
 
-        if setting == store.HERE:
-            return machine
-        if setting == store.ENV:
+        asked = placement.harness
+        if asked.kind == "auto":
+            if was is not None:
+                if isinstance(was, AnchoredConfig) and was.anchor.native:
+                    _ungated(hung)
+                    return _native(machine)
+                return machine
+            if here:
+                return machine
+            why = await self._native_on(machine.anchor, config.fence, placement)
+            return machine if why is not None else _native(machine)
+        if asked.kind == "env":
             _ungated(hung)
             why = await self._native_on(machine.anchor, config.fence, placement)
             if why is not None:
                 kind, said = why
                 raise kind(said)
             return _native(machine)
-        if self._harbors is None:  # a runtime is named only by a runtime's own setting
+        on = asked.on
+        there = None if on is None else on.machine
+        if on is None or not isinstance(there, AnchoredConfig):
             return machine
-        on = await self._harbors.machine(setting)
-        if isinstance(on, Exception):
-            raise on
-        there = on.placement().machine
-        if not isinstance(there, AnchoredConfig):
-            return machine  # a runtime that is this machine, which is `local`
         # No mirror of this machine's named for it: a harness elsewhere keeps its own, under
         # that machine's cache, between turns.
         try:
@@ -797,6 +813,7 @@ class HarnessDriver:
         # Built and let go: a fence is drawn around this machine's paths, and a role held to
         # one cannot have its harness on a machine of its own.
         self._made_as(dataclasses.replace(config, machine=put))
+        carried(there.anchor.target, spelled(on.backend, on.provider))
         return put
 
     async def _native_on(
@@ -888,8 +905,8 @@ class HarnessDriver:
                 HarnessNotInstalled,
                 (
                     f"{self._named()} is not installed on {where}: "
-                    f"{backends.installing(self._spec.cli)} there, or set the harness of "
-                    "the runtime it is on to local"
+                    f"{backends.installing(self._spec.cli)} there, or run "
+                    "it with harness_runtime=<a LocalEnv>.machine"
                 ),
             )
         if asked.returncode:
@@ -929,7 +946,7 @@ class HarnessDriver:
             (
                 f"{where} cannot fence the agent to its permission: it needs Landlock"
                 f"{'' if fence.online else ' ABI 4 and seccomp'}; grant the agent "
-                "everything, or set the harness of the runtime it is on to local"
+                "everything, or run it with harness_runtime=<a LocalEnv>.machine"
             ),
         )
 
@@ -1047,6 +1064,31 @@ class HarnessDriver:
         await asyncio.gather(*(one.close() for one in sessions))
 
 
+def _choice(placement: Placement) -> str:
+    """What `harness_runtime` asked for a session at `placement`, in a refusal's words."""
+    from hmz.coganchor.machines import AnchoredConfig
+
+    asked = placement.harness
+    if asked.kind != "machine":
+        return asked.kind
+    on = asked.on
+    if on is None or not isinstance(on.machine, AnchoredConfig):
+        return "local"
+    return spelled(on.backend, on.provider)
+
+
+def _runs_at(machine: MachineConfig | None) -> tuple[bool, str]:
+    """Where a CLI whose turns land on `machine` runs: natively there, and the harness's target.
+
+    For anything but a machine an anchor reaches, the CLI here: `(False, "")`.
+    """
+    from hmz.coganchor.machines import AnchoredConfig
+
+    if not isinstance(machine, AnchoredConfig):
+        return False, ""
+    return machine.anchor.native, machine.anchor.harness
+
+
 def _ungated(hung: frozenset[HookKind]) -> None:
     """Refuses the hooks that gate a CLI's tools to a CLI driven natively on another machine.
 
@@ -1058,8 +1100,8 @@ def _ungated(hung: frozenset[HookKind]) -> None:
     if hung & _GATES:
         raise UnsupportedOperation(
             f"a {' and a '.join(sorted(hung & _GATES))} hook cannot gate the "
-            "tools of a CLI on another machine; set the harness of the runtime "
-            "it is on to local"
+            "tools of a CLI on another machine; pass "
+            "harness_runtime=<a LocalEnv>.machine"
         )
 
 
@@ -1801,7 +1843,7 @@ class HarnessSession:
           UnsupportedOperation: If a hook gating its tools is hung on a CLI driven natively
             on another machine.
         """
-        from hmz.coganchor.machines import AnchoredConfig, store
+        from hmz.coganchor.machines import AnchoredConfig
 
         driver = self._driver
         was = self._agent.config
@@ -1810,7 +1852,7 @@ class HarnessSession:
             try:
                 _ungated(hung)
             except UnsupportedOperation as why:
-                raise driver.refusal(self._placement, store.ENV, why) from why
+                raise driver.refusal(self._placement, why) from why
         self._settle_pre_tool_use()
         if hung == self._hung:
             return None
@@ -1987,7 +2029,12 @@ class HarnessSession:
     async def move(self, placement: Placement) -> bool:
         """Has the next turn work at `placement`; see the SPI's `SessionHandle.move`.
 
-        On the same machine, in the same workdir, nothing moves. Anywhere else the
+        Its harness stays where its first turn settled it: a session that has taken a turn
+        is refused, and left where it was, where `placement` would have its harness run on
+        another machine, or natively where it was not or the other way round.
+
+        On the same machine, in the same workdir, nothing moves -- unless, before its first
+        turn, its harness is asked to run elsewhere, which builds it again there. Anywhere else the
         conversation carries on as a fork of itself, from an agent of its own built there,
         refused where a fork there would be: the agent and conversation it leaves are kept
         until it closes, the fork being cut from them by the next turn. One that has taken
@@ -1996,10 +2043,22 @@ class HarnessSession:
         """
         self._check_open()
         was = self._placement
-        if was.machine == placement.machine and was.workdir == placement.workdir:
+        driver = self._driver
+        same = was.machine == placement.machine and was.workdir == placement.workdir
+        if same and (was.harness == placement.harness or self.id is not None):
+            if was.harness != placement.harness:
+                # Asked to run its harness elsewhere: refused where that is not where it
+                # first ran, its harness settled by its first turn.
+                hung = frozenset(kind for kind in _STARTING if kind in self._hooks)
+                await driver.landing(
+                    placement,
+                    self._agent.config,
+                    hung=hung,
+                    parent=self,
+                    tools=bool(self._tools),
+                )
             self._placement = placement
             return False
-        driver = self._driver
         parent = None
         if self.id is not None:
             parent = driver.cut_from(self, placement, doing="move")

@@ -48,7 +48,6 @@ if TYPE_CHECKING:
     from hmz.runtime.backing import Keeping
     from hmz.runtime.epic import Drove, Epic, Ran
     from hmz.runtime.flowing import AgentDriver, EnvDriver, SessionHandle
-    from hmz.runtime.flowing.harbors import Harbors
     from hmz.runtime.flowing.harnesses import Listener
     from hmz.runtime.flowing.specs import AgentSpec
     from hmz.runtime.flowing.spi import HookTable, Kept, Placement
@@ -352,9 +351,8 @@ class Chat:
         self._env = ""
         #: The assistant, once :meth:`run` has made it, and the loop the chat runs on.
         self._driver: AgentDriver | None = None
-        #: What the assistant is written down as now, and the harness runtimes it is put on.
+        #: What the assistant is written down as now.
         self._runs: Drove | None = None
-        self._harbors: Harbors | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._listeners: list[Listener] = []
         self._opened: list[Opened] = []
@@ -475,29 +473,23 @@ class Chat:
                 self._epic.write("set", agents=[now._asdict()])
 
     async def drives(self, wanted: Drove) -> AgentDriver:
-        """A driver of the assistant at another model or effort, settled for where it works.
+        """A driver of the assistant at another model or effort.
+
+        Where its harness runs is settled by its first turn, as every chat's is.
 
         Raises:
           ValueError: For one its CLI cannot be configured at.
-          HarnessError: For one that cannot be put where the chat works.
         """
         from hmz.runtime.runner import agent_drivers
 
-        harbors, local = self._harbors, self._local
-        if harbors is None or local is None:
+        if self._local is None:
             raise ValueError("no chat is going here")
         said = _assistant(wanted.spec)
-        driver = agent_drivers({ASSISTANT: said}, harbors, wanted.name)[ASSISTANT]
-        try:
-            watch = getattr(driver, "watch", None)
-            if callable(watch):
-                for listener in self._listeners:
-                    watch(listener)
-            await _placeable(driver, local, self.granted())
-        except BaseException:
-            with contextlib.suppress(Exception):
-                await driver.close()
-            raise
+        driver = agent_drivers({ASSISTANT: said}, wanted.name)[ASSISTANT]
+        watch = getattr(driver, "watch", None)
+        if callable(watch):
+            for listener in self._listeners:
+                watch(listener)
         return driver
 
     async def driven_by(self, driver: AgentDriver) -> None:
@@ -516,8 +508,8 @@ class Chat:
     async def move(self, env: str) -> str:
         """Moves the chat to another env, between turns; awaited on the chat's own loop.
 
-        The env is opened and reached, and the assistant's harness settled for it, before
-        anything of the chat changes: one that cannot take the chat leaves it where it was.
+        The env is opened and reached before anything of the chat changes: one that cannot
+        take the chat leaves it where it was.
         Then the conversation is closed and carried on in one opened there, as a chat carried
         on is; where it cannot be carried on there, a new one says why ahead of its first
         answer (Section 17.8.3 of [DAEMON-AGENTS]). The move is recorded in the chat as `env`, once
@@ -532,8 +524,8 @@ class Chat:
 
         Raises:
           Busy: While a turn is open.
-          ValueError: For an env that cannot be read, reached or made, one the assistant's
-            harness cannot be put in, an Ai-chan conversation, and a chat not going.
+          ValueError: For an env that cannot be read, reached or made, one the conversation
+            open cannot be carried on in, an Ai-chan conversation, and a chat not going.
         """
         from hmz.flows import FlowException
 
@@ -549,7 +541,6 @@ class Chat:
         except FlowException as why:
             raise ValueError(str(why)) from why
         try:
-            await _placeable(driver, local, self.granted())
             if talk is not None:
                 await talk.moved(local)
         except FlowException as why:
@@ -711,7 +702,7 @@ class Chat:
         from hmz.runtime.backing import Keeping, chosen
         from hmz.runtime.epic import Epic
         from hmz.runtime.flowing import local_env
-        from hmz.runtime.runner import Refused, agent_drivers, closed, harbors, spent
+        from hmz.runtime.runner import Refused, agent_drivers, closed, spent
 
         spec = self.spec
         workspace = spec.workspace.resolve()
@@ -721,7 +712,6 @@ class Chat:
             backup = chosen(None)
         except ValueError as why:
             raise Refused(str(why)) from why
-        self._harbors = held = harbors()
         driver: AgentDriver | None = None
         #: Where the assistant works, where that is a worktree rather than the workspace.
         workdir = "" if before is None else before.workdir
@@ -732,7 +722,7 @@ class Chat:
             # A chat carried on is the one assistant still, so its sessions go on being
             # written down under the name its record gave it.
             named = before.agents[-1].name if before and before.agents else ""
-            driver = agent_drivers({ASSISTANT: said}, held, named)[ASSISTANT]
+            driver = agent_drivers({ASSISTANT: said}, named)[ASSISTANT]
             for listener in self._listeners:
                 watch = getattr(driver, "watch", None)
                 if callable(watch):
@@ -752,7 +742,6 @@ class Chat:
                     self._permission = (
                         PERMISSION if before is None else _recorded(before)
                     )
-            await _placeable(driver, local, self.granted())
             if spec.worktree and before is None:
                 # Last, once nothing else refuses the chat: a worktree made is never removed.
                 local = await local.derive_worktree(ref=None, dir=None)
@@ -765,7 +754,7 @@ class Chat:
                 self._runs = _drove(said, driver.name)
         except BaseException as why:
             # Refused before the chat began: what it was given goes either way.
-            await asyncio.shield(closed((driver, *self._owned), held))
+            await asyncio.shield(closed((driver, *self._owned)))
             if isinstance(why, FlowException):
                 raise Refused(str(why)) from why
             raise
@@ -778,7 +767,7 @@ class Chat:
                 if not said_next:
                     with self._lock:
                         self._ended = True
-                    await asyncio.shield(closed((driver, *self._owned), held))
+                    await asyncio.shield(closed((driver, *self._owned)))
                     return ChatEnd(carried, "stopped")
                 self.spec = spec = replace(self.spec, task=said_next)
                 # Read again: it may have been written in, or carried on elsewhere, since.
@@ -814,7 +803,7 @@ class Chat:
                     env=env,
                 )
         except BaseException:
-            await asyncio.shield(closed((driver, *self._owned), held))
+            await asyncio.shield(closed((driver, *self._owned)))
             raise
         keeping: Keeping | None = None
         try:
@@ -866,7 +855,7 @@ class Chat:
                 self._ended = True
             try:
                 # The one it has now: carried on at another model, it was given another.
-                await asyncio.shield(closed((self._driver, *self._owned), held))
+                await asyncio.shield(closed((self._driver, *self._owned)))
             finally:
                 if keeping is not None:
                     keeping.ended()
@@ -1858,17 +1847,3 @@ def _priced() -> None:
 
     with contextlib.suppress(prices.PriceError):
         prices.refresh()
-
-
-async def _placeable(
-    driver: AgentDriver, local: EnvDriver, permission: Permission
-) -> None:
-    """Settles where the assistant's harness goes for the workspace, or refuses the chat.
-
-    Raises:
-      HarnessError: The refusal, as its first session there would have had it.
-    """
-    from hmz.runtime.flowing.harnesses import HarnessDriver
-
-    if isinstance(driver, HarnessDriver):
-        await driver.placeable([local.placement()], permission)
