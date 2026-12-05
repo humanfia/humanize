@@ -64,7 +64,9 @@ def test_an_agent_codes_in_a_docker_container(
     daemon: None, workspace: Path, tmp_path: Path
 ) -> None:
     runtimes = hmz(tmp_path / "here").runtimes
-    runtimes.add(runtimes.new("docker", "box", harness="local"))
+    # Where the harness runs is the flow's choice now, not a runtime setting: this relies on
+    # the flow putting it on this machine.
+    runtimes.add(runtimes.new("docker", "box"))
 
     seen = run(tmp_path, workspace, f"docker@box{workspace}")
 
@@ -77,9 +79,9 @@ def test_an_agent_codes_in_a_swarm_task(
     node: str, workspace: Path, tmp_path: Path
 ) -> None:
     runtimes = hmz(tmp_path / "here").runtimes
-    runtimes.add(
-        runtimes.new("swarm", "hive", constraints=[f"node.id=={node}"], harness="local")
-    )
+    # Where the harness runs is the flow's choice now, not a runtime setting: this relies on
+    # the flow putting it on this machine.
+    runtimes.add(runtimes.new("swarm", "hive", constraints=[f"node.id=={node}"]))
 
     seen = run(tmp_path, workspace, f"swarm@hive{workspace}")
 

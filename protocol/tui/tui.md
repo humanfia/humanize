@@ -1608,8 +1608,7 @@ docker swarms, Apple containers and Slurm clusters, each with what it is saved w
 importing the hosts an ssh config names without writing to that config, and per runtime `edit`,
 `check` and **Remove**, all applied immediately, held for no save.
 
-**19.9.3** Each runtime form MUST take where the harness of work on it runs, in order, written as
-`self`, `local` and `<backend>:<name>`, and the saved runtimes it falls back to, in order.
+**19.9.3** Each runtime form MUST take the saved runtimes it falls back to, in order.
 
 **19.9.4** The interface MUST ask a runtime what it has when it is added, edited or checked, in the
 background, saying what it has, what it is saved to hand out that it has not got, and why where it
