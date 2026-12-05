@@ -1003,11 +1003,6 @@
    "text": "the runtimes tried in order where this one cannot be used, as docker:box, ssh:gpu2"
   },
   {
-   "wants": "where an agent's harness runs, and nowhere else: env (the CLI on this runtime's machine), local (here), or ssh:<name>, docker:<name>, swarm:<name>, apple-container:<name>, slurm:<name>; blank for env",
-   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop; keep every word with a colon or in angle brackets as written, up to 40 words",
-   "text": "where an agent's harness runs, and nowhere else: env (the CLI on this runtime's machine), local (here), or ssh:<name>, docker:<name>, swarm:<name>, apple-container:<name>, slurm:<name>; blank for env"
-  },
-  {
    "wants": "the Host entry it is read from in the ssh config {config}",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
    "text": "the Host entry it is read from in the ssh config {config}"
