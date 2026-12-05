@@ -133,15 +133,15 @@ def test_a_question_asked_under_a_fence_that_writes_nothing_reaches_the_ask_user
         del net
         return True
 
-    def wrapper(fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence) -> list[str]:
         del fence
-        return []
+        return argv
 
     # The fence the runtime drew is kept, for the driver to read the grant off; the wall itself
     # is not put up, since it would keep the stand-in from writing down its calls, and what
     # is checked here is what Claude is told and where its questions go.
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.wrapper", wrapper)
+    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     config = _settled(READ, frozenset({HookKind.ASK_USER}), tmp_path)
     assert config.fence is not None
     assert not config.fence.writes

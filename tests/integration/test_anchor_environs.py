@@ -766,8 +766,10 @@ async def test_a_slurm_environment_works_on_a_job_of_its_own(
         await _uses(driver, work)
         placed = driver.placement().machine
         assert isinstance(placed, AnchoredConfig)
-        assert placed.anchor.target.startswith("tcp://" if via == "tcp" else "slurm://")
-        assert (placed.anchor.token is None) == (via == "srun")
+        # `via` is kept for runtimes saved with it and changes nothing: the controller
+        # reaches the job.
+        assert placed.anchor.target.startswith("slurm://")
+        assert placed.anchor.token is None
     finally:
         await driver.close()
 

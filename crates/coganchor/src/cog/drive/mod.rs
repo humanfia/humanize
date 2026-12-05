@@ -41,7 +41,6 @@ use crate::cog::config::AnchorConfig;
 use crate::cog::lending;
 use crate::fence::Fence;
 use crate::proto::{Meta, RemoteError, hello_fences, json};
-use crate::transport;
 
 use local::{join, joined, normpath};
 use remote::{Interrupted, Io, Remote, SETTLING, Signals, Watched, drives, exchanged, ran};
@@ -61,9 +60,15 @@ const TILDE: &str = "~/";
 #[error("{0}")]
 struct NotInstalled(String);
 
-/// Runs `command` natively on the target, returning its status (127 where it is not installed
-/// there, having said so; 130 where it was given up on from the keyboard).
-pub fn drive(config: &AnchorConfig, command: &[OsString]) -> anyhow::Result<i32> {
+/// Runs `command` natively on the target `client` reaches, its streams `stdio` (standard
+/// input, output and error), returning its status (127 where it is not installed there,
+/// having said so; 130 where it was given up on from the keyboard).
+pub fn drive(
+    config: &AnchorConfig,
+    command: &[OsString],
+    client: &RemoteClient,
+    stdio: [std::os::fd::RawFd; 3],
+) -> anyhow::Result<i32> {
     let started_in = settled(config, command)?;
     // A sign-in that refreshes itself is held for the whole turn before anything is reached:
     // one copy of it out at a time, and that copy brought back over the original at the end.
@@ -78,17 +83,20 @@ pub fn drive(config: &AnchorConfig, command: &[OsString]) -> anyhow::Result<i32>
     };
     // Taken before the target is reached: a `^C` from here on gives the turn up tidied.
     let signals = Signals::taken()?;
-    let link = transport::connect(&config.target, &[config.export()], config.token.as_deref())?;
-    let client = RemoteClient::new(link.channel.clone());
-    let (mut stdout, mut stderr) = (std::io::stdout(), std::io::stderr());
+    let copied = |fd: std::os::fd::RawFd| -> std::io::Result<std::fs::File> {
+        // SAFETY: the descriptor is the caller's, open for the turn's length; it is copied.
+        let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+        Ok(std::fs::File::from(borrowed.try_clone_to_owned()?))
+    };
+    let (mut stdout, mut stderr) = (copied(stdio[1])?, copied(stdio[2])?);
     let mut io = Io {
-        stdin: libc::STDIN_FILENO,
+        stdin: stdio[0],
         stdout: &mut stdout,
         stderr: &mut stderr,
     };
-    let said = driven(
+    driven(
         &Watched {
-            remote: &client,
+            remote: client,
             signals: &signals,
         },
         config,
@@ -99,10 +107,7 @@ pub fn drive(config: &AnchorConfig, command: &[OsString]) -> anyhow::Result<i32>
         environ(),
         &home(),
         &mut io,
-    );
-    client.close();
-    link.close();
-    said
+    )
 }
 
 /// Where the CLI starts, having checked there is a CLI and that it starts in the workspace.
@@ -193,7 +198,9 @@ fn driven(
     swept(remote, &left.session, &config.workspace);
     match ran {
         Err(why) if why.is::<NotInstalled>() => {
-            crate::log::say(&why);
+            // On the turn's own standard error, where whoever ran it reads what to install.
+            let _ = writeln!(io.stderr, "hmz: {why}");
+            let _ = io.stderr.flush();
             Ok(crate::exit::NOT_INSTALLED)
         }
         Err(why) if why.is::<Interrupted>() => Ok(crate::exit::INTERRUPTED),
@@ -216,7 +223,7 @@ fn turn(
     left: &mut Left,
 ) -> anyhow::Result<i32> {
     let workspace = &config.workspace;
-    remote.start(config.token.as_deref())?;
+    remote.start()?;
     if remote.interrupts() > 0 {
         return Err(Interrupted.into());
     }

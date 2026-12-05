@@ -10,7 +10,7 @@ was reached for and then the tool runs, so a verdict read off that stream arrive
 be one; the CLI's own table is the one place it is waiting to be told, and this is what stands
 in that place.
 
-Spawned rather than typed, like `hmz internal cred` and `hmz internal tools`: it is a command
+Spawned rather than typed, like `hmz internal tools`: it is a command
 line because starting a process is what a backend does with a hook, and not because it is a
 thing anybody runs by hand.
 """

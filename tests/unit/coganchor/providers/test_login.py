@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import subprocess
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.coganchor import launch
 from hmz.coganchor.providers import ENV, add, find, where
 from hmz.coganchor.providers.login import asked, make, sign_in, way_of
 
@@ -89,7 +89,7 @@ def test_a_way_with_no_command_is_already_signed_in(
     def refuse(*_: object, **__: object) -> None:
         raise AssertionError("nothing should run")
 
-    monkeypatch.setattr(subprocess, "run", refuse)
+    monkeypatch.setattr(launch, "carried", refuse)
     made = add("claude", "k", "key", {"ANTHROPIC_API_KEY": "sk"})
 
     assert sign_in(made, way("claude", "key")) == 0
@@ -98,13 +98,13 @@ def test_a_way_with_no_command_is_already_signed_in(
 def test_signing_in_runs_the_backends_own_login_under_the_providers_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ran: list[tuple[list[str], dict[str, Any]]] = []
+    ran: list[tuple[launch.Launch, dict[str, Any]]] = []
 
-    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    def run(argv: launch.Launch, **kwargs: Any) -> int:
         ran.append((argv, kwargs))
-        return subprocess.CompletedProcess(argv, 7)
+        return 7
 
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(launch, "carried", run)
     login = way("codex", "key")
     made = add("codex", "k", "key", {"EXTRA": "1"})
     (where("codex", "k") / "home").rmdir()
@@ -113,9 +113,10 @@ def test_signing_in_runs_the_backends_own_login_under_the_providers_paths(
 
     assert status == 7
     ((argv, kwargs),) = ran
-    assert argv[argv.index("--") + 1 :] == list(login.argv)
-    assert any(one.startswith("--map=") for one in argv)
-    assert kwargs["input"] == "sk-typed\n"
+    assert argv == list(login.argv)
+    assert argv.cred is not None
+    assert argv.cred["map"]
+    assert kwargs["input"] == b"sk-typed\n"
     assert kwargs["env"]["EXTRA"] == "1"
     assert (where("codex", "k") / "home").is_dir()
 
@@ -125,11 +126,12 @@ def test_a_login_reading_nothing_off_stdin_is_given_none(
 ) -> None:
     ran: list[dict[str, Any]] = []
 
-    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    def run(argv: launch.Launch, **kwargs: Any) -> int:
+        del argv
         ran.append(kwargs)
-        return subprocess.CompletedProcess(argv, 0)
+        return 0
 
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(launch, "carried", run)
     made = add("claude", "sub", "login")
 
     assert sign_in(made, way("claude", "login")) == 0

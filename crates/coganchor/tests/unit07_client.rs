@@ -1,317 +1,718 @@
-//! The cog's client, against a fake anchor speaking frames over a socket pair.
+//! The cog's client, against a fake anchor serving `coganchor.v1` gRPC and S3 (s3s) on one
+//! HTTP/2 connection over an in-memory pipe, run on a runtime of its own.
 
-use std::os::unix::net::UnixStream;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::convert::Infallible;
 use std::sync::mpsc::Receiver;
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use bytes::Bytes;
 use coganchor::client::{Event, Exchange, RemoteClient};
 use coganchor::meta;
-use coganchor::proto::{Channel, Frame, Kind, Meta, Op, RemoteError, Stream};
+use coganchor::pb;
+use coganchor::proto::{Meta, Op, Stream};
+use hyper::server::conn::http2;
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use s3s::dto::{self, ETag, StreamingBlob};
+use s3s::{S3, S3Request, S3Response, S3Result, s3_error};
 use serde_json::{Value, json};
+use tokio_stream::StreamExt;
+use tokio_stream::wrappers::ReceiverStream;
+use tonic::{Request, Response, Status, Streaming};
 
-/// A fake anchor: answers each request as `answer` says, from a thread of its own, and hands
-/// back every frame it was sent.
-fn fake(
-    answer: impl Fn(&Channel, &Frame) -> bool + Send + 'static,
-) -> (RemoteClient, JoinHandle<Vec<Frame>>) {
-    let (ours, theirs) = UnixStream::pair().unwrap();
-    let server = Channel::from_unix(theirs).unwrap();
-    let serving = std::thread::spawn(move || {
-        let mut seen = Vec::new();
-        while let Ok(Some(frame)) = server.recv() {
-            seen.push(frame.clone());
-            if !answer(&server, &frame) {
-                server.close();
-                break;
-            }
-        }
-        seen
-    });
-    let client = RemoteClient::with_timeout(
-        Arc::new(Channel::from_unix(ours).unwrap()),
-        Duration::from_secs(5),
+/// A gRPC failure as an anchor spells one: the OS description, `x-errno`, `x-filename`.
+fn os_error(errno: i32, path: &str) -> Status {
+    let mut status = Status::unknown(std::io::Error::from_raw_os_error(errno).to_string());
+    status
+        .metadata_mut()
+        .insert("x-errno", errno.to_string().parse().unwrap());
+    status.metadata_mut().insert_bin(
+        "x-filename-bin",
+        tonic::metadata::MetadataValue::from_bytes(path.as_bytes()),
     );
-    (client, serving)
+    status
 }
 
-/// Answers a `HELLO` as protocol 1 does; anything else is left to `rest`.
-fn hello_then(
-    rest: impl Fn(&Channel, &Frame) -> bool + Send + 'static,
-) -> impl Fn(&Channel, &Frame) -> bool + Send + 'static {
-    move |server, frame| {
-        if frame.op() == Some(Op::Hello) {
-            let reply = meta! {"version" => 1, "platform" => "linux"};
-            server
-                .send(&Frame::reply(frame.id, reply, Vec::new()))
-                .unwrap();
-            return true;
+/// What the fake anchor was asked, for the tests to look at.
+#[derive(Default)]
+struct Seen {
+    calls: Vec<String>,
+    objects: HashMap<(String, String), (Vec<u8>, String)>,
+    uploads: HashMap<String, Vec<(i32, Vec<u8>)>>,
+    parts: usize,
+}
+
+#[derive(Clone, Default)]
+struct Fake(Arc<Mutex<Seen>>);
+
+impl Fake {
+    fn saw(&self, call: String) {
+        self.0.lock().unwrap().calls.push(call);
+    }
+}
+
+#[tonic::async_trait]
+impl pb::node_server::Node for Fake {
+    async fn hello(
+        &self,
+        request: Request<pb::HelloRequest>,
+    ) -> Result<Response<pb::HelloReply>, Status> {
+        Ok(Response::new(pb::HelloReply {
+            version: "coganchor 0.0.0".into(),
+            protocol: request.into_inner().protocol,
+            hostname: "far".into(),
+            platform: "linux".into(),
+            pid: 7,
+            role: "anchor".into(),
+            exports: vec![
+                pb::Export {
+                    r#virtual: b"/w/deep".to_vec(),
+                    real: b"/r/deep".to_vec(),
+                    bucket: "e0".into(),
+                },
+                pb::Export {
+                    r#virtual: b"/w".to_vec(),
+                    real: b"/r".to_vec(),
+                    bucket: "e1".into(),
+                },
+            ],
+            fence: Some(pb::FenceAbility {
+                fs: true,
+                net: false,
+            }),
+        }))
+    }
+}
+
+type Done = Result<Response<pb::Empty>, Status>;
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[tonic::async_trait]
+impl pb::fs_server::Fs for Fake {
+    async fn stat(
+        &self,
+        request: Request<pb::PathRequest>,
+    ) -> Result<Response<pb::StatReply>, Status> {
+        let path = text(&request.into_inner().path);
+        if path == "/w/missing" {
+            // Darwin's EAGAIN, verbatim whatever this machine calls 35.
+            return Err(os_error(35, &path));
         }
-        rest(server, frame)
+        Ok(Response::new(pb::StatReply {
+            kind: pb::Kind::Link as i32,
+            mode: 0o120777,
+            size: 3,
+            mtime_ns: 5,
+            target: b"x".to_vec(),
+        }))
     }
-}
-
-fn events(exchange: &Exchange) -> Vec<Event> {
-    collect(&exchange.events)
-}
-
-fn collect(events: &Receiver<Event>) -> Vec<Event> {
-    let mut seen = Vec::new();
-    loop {
-        let event = events.recv_timeout(Duration::from_secs(5)).unwrap();
-        let done = matches!(event, Event::Done(_));
-        seen.push(event);
-        if done {
-            return seen;
+    async fn list_dir(
+        &self,
+        _request: Request<pb::PathRequest>,
+    ) -> Result<Response<pb::ListDirReply>, Status> {
+        Ok(Response::new(pb::ListDirReply {
+            entries: vec![pb::Entry {
+                name: b"f".to_vec(),
+                stat: Some(pb::StatReply {
+                    kind: pb::Kind::File as i32,
+                    mode: 0o100644,
+                    size: 2,
+                    mtime_ns: 9,
+                    target: Vec::new(),
+                }),
+            }],
+            mode: 0o40755,
+            mtime_ns: 11,
+        }))
+    }
+    async fn mkdir(&self, request: Request<pb::MkdirRequest>) -> Done {
+        let said = request.into_inner();
+        self.saw(format!(
+            "mkdir {} {:?} {}",
+            text(&said.path),
+            said.mode,
+            said.parents
+        ));
+        Ok(Response::new(pb::Empty {}))
+    }
+    async fn rmdir(&self, _request: Request<pb::PathRequest>) -> Done {
+        Ok(Response::new(pb::Empty {}))
+    }
+    async fn unlink(&self, _request: Request<pb::PathRequest>) -> Done {
+        Ok(Response::new(pb::Empty {}))
+    }
+    async fn rename(&self, request: Request<pb::RenameRequest>) -> Done {
+        let said = request.into_inner();
+        self.saw(format!(
+            "rename {} {} {:?}",
+            text(&said.src),
+            text(&said.dst),
+            said.replace
+        ));
+        Ok(Response::new(pb::Empty {}))
+    }
+    async fn symlink(&self, _request: Request<pb::SymlinkRequest>) -> Done {
+        Ok(Response::new(pb::Empty {}))
+    }
+    async fn link(&self, _request: Request<pb::LinkRequest>) -> Done {
+        Ok(Response::new(pb::Empty {}))
+    }
+    async fn readlink(
+        &self,
+        _request: Request<pb::PathRequest>,
+    ) -> Result<Response<pb::ReadlinkReply>, Status> {
+        Ok(Response::new(pb::ReadlinkReply {
+            target: b"t".to_vec(),
+        }))
+    }
+    async fn chmod(&self, request: Request<pb::ChmodRequest>) -> Done {
+        self.saw(format!("chmod {:o}", request.into_inner().mode));
+        Ok(Response::new(pb::Empty {}))
+    }
+    async fn truncate(&self, request: Request<pb::TruncateRequest>) -> Done {
+        // A target that never answers this one.
+        if request.into_inner().path == b"/w/slow" {
+            tokio::time::sleep(Duration::from_secs(60)).await;
         }
+        Ok(Response::new(pb::Empty {}))
+    }
+    async fn utime(&self, request: Request<pb::UtimeRequest>) -> Done {
+        let said = request.into_inner();
+        self.saw(format!("utime {:?} {:?}", said.atime_ns, said.mtime_ns));
+        Ok(Response::new(pb::Empty {}))
     }
 }
 
-#[test]
-fn shakes_hands_with_its_token_or_null() {
-    for token in [Some("s3cret"), None] {
-        let (client, serving) = fake(hello_then(|_, _| true));
-        let info = client.start(token).unwrap();
-        assert_eq!(info["platform"], "linux");
-        assert_eq!(client.info(), info);
-        client.close();
-        let seen = serving.join().unwrap();
-        let hello = &seen[0];
-        assert_eq!(hello.kind, Kind::Req);
-        assert_eq!(hello.meta["version"], 1);
-        // The key is always there, null where there is no token.
-        assert_eq!(
-            hello.meta.get("token"),
-            Some(&token.map_or(Value::Null, Value::from))
-        );
-    }
+type Outputs = ReceiverStream<Result<pb::ExecOut, Status>>;
+type Tunnelled = ReceiverStream<Result<pb::TunnelOut, Status>>;
+
+fn output(stream: u32, data: Vec<u8>) -> Result<pb::ExecOut, Status> {
+    Ok(pb::ExecOut {
+        msg: Some(pb::exec_out::Msg::Output(pb::ExecOutput { stream, data })),
+    })
 }
 
-#[test]
-fn another_version_is_refused() {
-    let (client, _serving) = fake(|server, frame| {
-        server
-            .send(&Frame::reply(frame.id, meta! {"version" => 2}, Vec::new()))
-            .unwrap();
-        true
-    });
-    let error = client.start(None).unwrap_err();
-    assert_eq!(error.errno, libc::EPROTO);
-    assert!(error.strerror.contains("protocol 2"));
+fn exited(how: pb::exec_exited::How) -> Result<pb::ExecOut, Status> {
+    Ok(pb::ExecOut {
+        msg: Some(pb::exec_out::Msg::Exited(pb::ExecExited { how: Some(how) })),
+    })
 }
 
-#[test]
-fn calls_return_replies_and_errors_with_rising_ids() {
-    let (client, serving) = fake(hello_then(|server, frame| {
-        let path = frame.meta["path"].as_str().unwrap_or("");
-        let reply = if path == "/w/missing" {
-            Frame::error(
-                frame.id,
-                &RemoteError::errno(libc::ENOENT).with_filename(path),
-            )
-        } else {
-            Frame::reply(frame.id, meta! {"size" => 3}, Vec::new())
+/// A command that upper-cases its stdin to stdout, says its argv on stderr, exits 0 at the end
+/// of its stdin and by the signal it is sent; `/no/such` is `ENOENT`.
+#[tonic::async_trait]
+impl pb::exec_server::Exec for Fake {
+    type RunStream = Outputs;
+
+    async fn run(
+        &self,
+        request: Request<Streaming<pb::ExecIn>>,
+    ) -> Result<Response<Outputs>, Status> {
+        let mut input = request.into_inner();
+        let Some(pb::ExecIn {
+            msg: Some(pb::exec_in::Msg::Start(start)),
+        }) = input.message().await?
+        else {
+            return Err(Status::invalid_argument("start first"));
         };
-        server.send(&reply).unwrap();
-        true
-    }));
-    client.start(None).unwrap();
+        if start.argv[0] == b"/no/such" {
+            return Err(os_error(libc::ENOENT, "/no/such"));
+        }
+        let (tx, rx) = tokio::sync::mpsc::channel(16);
+        tokio::spawn(async move {
+            let said: Vec<String> = start.argv.iter().map(|word| text(word)).collect();
+            let _ = tx.send(output(2, said.join(" ").into_bytes())).await;
+            while let Ok(Some(said)) = input.message().await {
+                let ending = match said.msg {
+                    Some(pb::exec_in::Msg::Stdin(stdin)) => {
+                        if !stdin.data.is_empty() {
+                            let _ = tx.send(output(1, stdin.data.to_ascii_uppercase())).await;
+                        }
+                        stdin.eof.then_some(pb::exec_exited::How::ExitCode(0))
+                    }
+                    Some(pb::exec_in::Msg::Signal(signal)) => {
+                        Some(pb::exec_exited::How::Signal(signal.sig))
+                    }
+                    _ => None,
+                };
+                if let Some(how) = ending {
+                    let _ = tx.send(exited(how)).await;
+                    return;
+                }
+            }
+        });
+        Ok(Response::new(ReceiverStream::new(rx)))
+    }
+}
+
+/// A tunnel that echoes, ending its side when the client ends its own.
+#[tonic::async_trait]
+impl pb::tunnel_server::Tunnel for Fake {
+    type OpenStream = Tunnelled;
+
+    async fn open(
+        &self,
+        request: Request<Streaming<pb::TunnelIn>>,
+    ) -> Result<Response<Tunnelled>, Status> {
+        let mut input = request.into_inner();
+        match input.message().await? {
+            Some(pb::TunnelIn {
+                msg: Some(pb::tunnel_in::Msg::Open(to)),
+            }) if to.port == 1 => return Err(os_error(libc::ECONNREFUSED, "")),
+            Some(pb::TunnelIn {
+                msg: Some(pb::tunnel_in::Msg::Open(_)),
+            }) => {}
+            _ => return Err(Status::invalid_argument("open first")),
+        }
+        let (tx, rx) = tokio::sync::mpsc::channel(16);
+        tokio::spawn(async move {
+            while let Ok(Some(said)) = input.message().await {
+                if let Some(pb::tunnel_in::Msg::Data(data)) = said.msg {
+                    let _ = tx.send(Ok(pb::TunnelOut { data })).await;
+                }
+            }
+            // The client's stream ended: so does this side's, the call with it.
+        });
+        Ok(Response::new(ReceiverStream::new(rx)))
+    }
+}
+
+async fn collected(body: Option<StreamingBlob>) -> Vec<u8> {
+    let mut data = Vec::new();
+    if let Some(mut body) = body {
+        while let Some(piece) = body.next().await {
+            data.extend_from_slice(&piece.unwrap());
+        }
+    }
+    data
+}
+
+fn metadata(mode: &str) -> dto::Metadata {
+    let mut said = dto::Metadata::new();
+    said.insert("mode".into(), mode.into());
+    said.insert("mtime-ns".into(), "42".into());
+    said
+}
+
+/// An object store in memory; a missing key is `NoSuchKey` with the anchor's `x-errno`.
+#[async_trait::async_trait]
+impl S3 for Fake {
+    async fn get_object(
+        &self,
+        req: S3Request<dto::GetObjectInput>,
+    ) -> S3Result<S3Response<dto::GetObjectOutput>> {
+        let key = (req.input.bucket.clone(), req.input.key.clone());
+        let Some((data, mode)) = self.0.lock().unwrap().objects.get(&key).cloned() else {
+            let mut error = s3_error!(NoSuchKey, "No such file or directory");
+            let mut headers = http::HeaderMap::new();
+            headers.insert("x-errno", "2".parse().unwrap());
+            error.set_headers(headers);
+            return Err(error);
+        };
+        Ok(S3Response::new(dto::GetObjectOutput {
+            content_length: Some(data.len() as i64),
+            metadata: Some(metadata(&mode)),
+            body: Some(StreamingBlob::from(Bytes::from(data))),
+            ..Default::default()
+        }))
+    }
+
+    async fn head_object(
+        &self,
+        req: S3Request<dto::HeadObjectInput>,
+    ) -> S3Result<S3Response<dto::HeadObjectOutput>> {
+        let key = (req.input.bucket.clone(), req.input.key.clone());
+        let Some((data, mode)) = self.0.lock().unwrap().objects.get(&key).cloned() else {
+            return Err(s3_error!(NoSuchKey));
+        };
+        Ok(S3Response::new(dto::HeadObjectOutput {
+            content_length: Some(data.len() as i64),
+            metadata: Some(metadata(&mode)),
+            ..Default::default()
+        }))
+    }
+
+    async fn put_object(
+        &self,
+        req: S3Request<dto::PutObjectInput>,
+    ) -> S3Result<S3Response<dto::PutObjectOutput>> {
+        let input = req.input;
+        let mode = input
+            .metadata
+            .and_then(|m| m.get("mode").cloned())
+            .unwrap_or_else(|| "33188".into());
+        let data = collected(input.body).await;
+        let mut seen = self.0.lock().unwrap();
+        seen.calls
+            .push(format!("put {}/{}", input.bucket, input.key));
+        seen.objects.insert((input.bucket, input.key), (data, mode));
+        Ok(S3Response::new(dto::PutObjectOutput::default()))
+    }
+
+    async fn create_multipart_upload(
+        &self,
+        req: S3Request<dto::CreateMultipartUploadInput>,
+    ) -> S3Result<S3Response<dto::CreateMultipartUploadOutput>> {
+        let input = req.input;
+        let mode = input
+            .metadata
+            .and_then(|m| m.get("mode").cloned())
+            .unwrap_or_else(|| "33188".into());
+        let mut seen = self.0.lock().unwrap();
+        let id = format!("u{}", seen.uploads.len());
+        seen.uploads.insert(id.clone(), Vec::new());
+        seen.calls
+            .push(format!("create {}/{} {mode}", input.bucket, input.key));
+        Ok(S3Response::new(dto::CreateMultipartUploadOutput {
+            bucket: Some(input.bucket),
+            key: Some(input.key),
+            upload_id: Some(id),
+            ..Default::default()
+        }))
+    }
+
+    async fn upload_part(
+        &self,
+        req: S3Request<dto::UploadPartInput>,
+    ) -> S3Result<S3Response<dto::UploadPartOutput>> {
+        let input = req.input;
+        let data = collected(input.body).await;
+        let mut seen = self.0.lock().unwrap();
+        seen.parts += 1;
+        let Some(parts) = seen.uploads.get_mut(&input.upload_id) else {
+            return Err(s3_error!(NoSuchUpload));
+        };
+        parts.push((input.part_number, data));
+        Ok(S3Response::new(dto::UploadPartOutput {
+            e_tag: Some(ETag::Strong(format!("p{}", input.part_number))),
+            ..Default::default()
+        }))
+    }
+
+    async fn complete_multipart_upload(
+        &self,
+        req: S3Request<dto::CompleteMultipartUploadInput>,
+    ) -> S3Result<S3Response<dto::CompleteMultipartUploadOutput>> {
+        let input = req.input;
+        let mut seen = self.0.lock().unwrap();
+        let Some(mut parts) = seen.uploads.remove(&input.upload_id) else {
+            return Err(s3_error!(NoSuchUpload));
+        };
+        let listed = input
+            .multipart_upload
+            .and_then(|m| m.parts)
+            .unwrap_or_default();
+        assert_eq!(listed.len(), parts.len());
+        parts.sort_by_key(|(number, _)| *number);
+        let data = parts.into_iter().flat_map(|(_, data)| data).collect();
+        let mode = seen
+            .calls
+            .iter()
+            .rev()
+            .find_map(|call| call.strip_prefix("create "))
+            .and_then(|said| said.split(' ').nth(1))
+            .unwrap_or_default()
+            .to_owned();
+        seen.objects.insert((input.bucket, input.key), (data, mode));
+        Ok(S3Response::new(
+            dto::CompleteMultipartUploadOutput::default(),
+        ))
+    }
+}
+
+/// A client of the fake anchor; its runtime lives on a thread of its own as long as the test.
+fn fake() -> (RemoteClient, Fake) {
+    let fake = Fake::default();
+    let (ours, theirs) = tokio::io::duplex(1 << 20);
+    let serving = fake.clone();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(serve(serving, theirs));
+    });
+    let client = RemoteClient::with_timeout(move || Ok(ours), Duration::from_secs(10));
+    (client, fake)
+}
+
+/// Any bucket name an anchor numbers its exports with.
+struct Buckets;
+
+impl s3s::validation::NameValidation for Buckets {
+    fn validate_bucket_name(&self, name: &str) -> bool {
+        !name.is_empty()
+    }
+}
+
+/// Serves one connection, `application/grpc` to tonic and the rest to s3s.
+async fn serve(fake: Fake, carrier: tokio::io::DuplexStream) {
+    let grpc = tonic::service::Routes::new(pb::node_server::NodeServer::new(fake.clone()))
+        .add_service(pb::fs_server::FsServer::new(fake.clone()))
+        .add_service(pb::exec_server::ExecServer::new(fake.clone()))
+        .add_service(pb::tunnel_server::TunnelServer::new(fake.clone()));
+    // `e0` is shorter than AWS lets a bucket be named.
+    let mut s3 = s3s::service::S3ServiceBuilder::new(fake);
+    s3.set_validation(Buckets);
+    let s3 = s3.build();
+    let service =
+        hyper::service::service_fn(move |request: http::Request<hyper::body::Incoming>| {
+            let (mut grpc, s3) = (grpc.clone(), s3.clone());
+            async move {
+                let is_grpc = request
+                    .headers()
+                    .get(http::header::CONTENT_TYPE)
+                    .is_some_and(|said| said.as_bytes().starts_with(b"application/grpc"));
+                let answer = if is_grpc {
+                    let request = request.map(tonic::body::Body::new);
+                    tower_service::Service::call(&mut grpc, request)
+                        .await
+                        .unwrap()
+                } else {
+                    hyper::service::Service::call(&s3, request)
+                        .await
+                        .unwrap()
+                        .map(tonic::body::Body::new)
+                };
+                Ok::<_, Infallible>(answer)
+            }
+        });
+    let _ = http2::Builder::new(TokioExecutor::new())
+        .serve_connection(TokioIo::new(carrier), service)
+        .await;
+}
+
+fn drain(events: &Receiver<Event>) -> (Vec<u8>, Vec<u8>, Option<Meta>, bool) {
+    let (mut out, mut err, mut ended) = (Vec::new(), Vec::new(), false);
+    loop {
+        match events.recv_timeout(Duration::from_secs(10)).unwrap() {
+            Event::Chunk(Stream::Stderr, data) => err.extend(data),
+            Event::Chunk(_, data) => out.extend(data),
+            Event::End(_) => ended = true,
+            Event::Done(done) => return (out, err, done.ok(), ended),
+        }
+    }
+}
+
+#[test]
+fn hello_is_spelled_as_the_session_wire_spelled_it() {
+    let (client, _) = fake();
+    let hello = client.start().unwrap();
+    assert_eq!(hello["platform"], "linux");
+    assert_eq!(hello["fence"], json!({"fs": true, "net": false}));
+    assert_eq!(hello["exports"][1], json!({"virtual": "/w", "real": "/r"}));
+    assert_eq!(client.info(), hello);
+    // A second start is the first's answer.
+    assert_eq!(client.start().unwrap(), hello);
+}
+
+#[test]
+fn nothing_runs_before_the_start() {
+    let (client, _) = fake();
+    let early = client.call(Op::Stat, meta! {"path" => "/w"}).unwrap_err();
+    assert_eq!(early.errno, libc::ENOTCONN);
+}
+
+#[test]
+fn metadata_calls_and_the_targets_errno() {
+    let (client, fake) = fake();
+    client.start().unwrap();
+    let stat = client.call(Op::Stat, meta! {"path" => "/w/l"}).unwrap();
     assert_eq!(
-        client.call(Op::Stat, meta! {"path" => "/w/f"}).unwrap()["size"],
-        3
+        stat,
+        meta! {"kind" => "link", "mode" => 0o120777, "size" => 3, "mtime_ns" => 5, "target" => "x"}
     );
-    let error = client
+    let listed = client.call(Op::Listdir, meta! {"path" => "/w"}).unwrap();
+    assert_eq!(listed["entries"][0]["name"], "f");
+    assert_eq!(listed["mode"], 0o40755);
+    // The errno is the target's own number, whatever it means here.
+    let missing = client
         .call(Op::Stat, meta! {"path" => "/w/missing"})
         .unwrap_err();
-    assert_eq!(error.errno, libc::ENOENT);
-    assert_eq!(error.filename.as_deref(), Some("/w/missing"));
-    client.close();
-    let ids: Vec<u64> = serving
-        .join()
-        .unwrap()
-        .iter()
-        .map(|frame| frame.id)
-        .collect();
-    assert_eq!(ids, [1, 2, 3]);
-}
-
-#[test]
-fn files_cross_in_chunks() {
-    let (client, serving) = fake(hello_then(|server, frame| {
-        match (frame.kind, frame.op()) {
-            (Kind::Req, Some(Op::Read)) => {
-                for piece in [&b"abc"[..], b"def", b"g"] {
-                    server
-                        .send(&Frame::chunk(frame.id, Stream::Data, piece.to_vec()))
-                        .unwrap();
-                }
-                let reply = meta! {"size" => 7, "mode" => 0o100644, "mtime_ns" => 1};
-                server
-                    .send(&Frame::reply(frame.id, reply, Vec::new()))
-                    .unwrap();
-            }
-            (Kind::End, _) => {
-                let reply = meta! {"size" => 300_000};
-                server
-                    .send(&Frame::reply(frame.id, reply, Vec::new()))
-                    .unwrap();
-            }
-            _ => {}
-        }
-        true
-    }));
-    client.start(None).unwrap();
-    let (data, meta) = client.read_file("/w/f").unwrap();
-    assert_eq!(data, b"abcdefg");
-    assert_eq!(meta["size"], 7);
-    let blob = vec![7u8; 300_000];
-    assert_eq!(
-        client.write_file("/w/g", &blob, Some(0o600)).unwrap()["size"],
-        300_000
-    );
-    client.close();
-    let seen = serving.join().unwrap();
-    let write = seen
-        .iter()
-        .find(|frame| frame.op() == Some(Op::Write))
+    assert_eq!(missing.errno, 35);
+    assert_eq!(missing.filename.as_deref(), Some("/w/missing"));
+    client
+        .call(Op::Mkdir, meta! {"path" => "/w/d", "parents" => true})
         .unwrap();
-    assert_eq!(write.meta["path"], "/w/g");
-    assert_eq!(write.meta["mode"], 0o600);
-    let chunks: Vec<&Frame> = seen
-        .iter()
-        .filter(|frame| frame.id == write.id && frame.kind == Kind::Chunk)
-        .collect();
-    assert!(chunks.iter().all(|frame| frame.stream() == Stream::Data));
-    assert_eq!(
-        chunks.iter().map(|frame| frame.body.len()).sum::<usize>(),
-        300_000
-    );
-    let end = seen.last().unwrap();
-    assert_eq!(
-        (end.kind, end.id, end.stream()),
-        (Kind::End, write.id, Stream::Data)
-    );
-}
-
-#[test]
-fn commands_stream_events_and_take_signals() {
-    let (client, serving) = fake(hello_then(|server, frame| {
-        match (frame.kind, frame.op()) {
-            (Kind::Req, Some(Op::Exec)) => {
-                let id = frame.id;
-                server
-                    .send(&Frame::chunk(id, Stream::Stdout, b"out".to_vec()))
-                    .unwrap();
-                server
-                    .send(&Frame::chunk(id, Stream::Stderr, b"err".to_vec()))
-                    .unwrap();
-                server.send(&Frame::end(id, Stream::Stdout)).unwrap();
-            }
-            (Kind::Req, Some(Op::Signal)) => {
-                server
-                    .send(&Frame::reply(frame.id, Meta::new(), Vec::new()))
-                    .unwrap();
-            }
-            (Kind::Chunk, _) => {
-                let echo = Frame::chunk(frame.id, Stream::Stdout, frame.body.clone());
-                server.send(&echo).unwrap();
-            }
-            (Kind::End, _) => {
-                let reply = meta! {"exit_code" => 3};
-                server
-                    .send(&Frame::reply(frame.id, reply, Vec::new()))
-                    .unwrap();
-            }
-            _ => {}
-        }
-        true
-    }));
-    client.start(None).unwrap();
-    let request = meta! {"argv" => json!(["sh"]), "cwd" => "/w", "env" => json!({})};
-    let exchange = client.start_exec(request).unwrap();
-    exchange.signal(libc::SIGINT).unwrap();
-    exchange.send(Stream::Stdin, b"back").unwrap();
-    exchange.end(Stream::Stdin).unwrap();
-    let seen = events(&exchange);
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-    for event in &seen {
-        match event {
-            Event::Chunk(Stream::Stdout, body) => stdout.extend_from_slice(body),
-            Event::Chunk(Stream::Stderr, body) => stderr.extend_from_slice(body),
-            _ => {}
-        }
-    }
-    assert_eq!(stdout, b"outback");
-    assert_eq!(stderr, b"err");
-    assert!(
-        seen.iter()
-            .any(|event| matches!(event, Event::End(Stream::Stdout)))
-    );
-    match seen.last().unwrap() {
-        Event::Done(Ok(meta)) => assert_eq!(meta["exit_code"], 3),
-        other => panic!("ended with {other:?}"),
-    }
-    client.close();
-    let frames = serving.join().unwrap();
-    let signal = frames
-        .iter()
-        .find(|frame| frame.op() == Some(Op::Signal))
+    client
+        .call(
+            Op::Rename,
+            meta! {"src" => "/w/a", "dst" => "/w/b", "replace" => false},
+        )
         .unwrap();
-    assert_eq!(signal.meta["target"], exchange.id);
-    assert_eq!(signal.meta["sig"], libc::SIGINT);
-}
-
-#[test]
-fn tunnels_carry_data() {
-    let (client, _serving) = fake(hello_then(|server, frame| {
-        match frame.kind {
-            Kind::Req => assert_eq!(
-                (frame.meta["host"].as_str(), frame.meta["port"].as_u64()),
-                (Some("127.0.0.1"), Some(8080))
-            ),
-            Kind::Chunk => {
-                let echo = Frame::chunk(frame.id, Stream::Data, frame.body.clone());
-                server.send(&echo).unwrap();
-            }
-            Kind::End => {
-                server.send(&Frame::end(frame.id, Stream::Data)).unwrap();
-                server
-                    .send(&Frame::reply(frame.id, Meta::new(), Vec::new()))
-                    .unwrap();
-            }
-            _ => {}
-        }
-        true
-    }));
-    client.start(None).unwrap();
-    let tunnel = client.open_tunnel("127.0.0.1", 8080).unwrap();
-    tunnel.send(Stream::Data, b"ping").unwrap();
-    tunnel.end(Stream::Data).unwrap();
-    let seen = events(&tunnel);
-    assert!(matches!(&seen[0], Event::Chunk(Stream::Data, body) if body == b"ping"));
-    assert!(matches!(seen[1], Event::End(Stream::Data)));
-    assert!(matches!(seen[2], Event::Done(Ok(_))));
-}
-
-#[test]
-fn a_lost_connection_fails_everything_in_flight() {
-    // The fake goes away at the first request after the handshake.
-    let (client, _serving) = fake(hello_then(|_, frame| frame.op() != Some(Op::Rmdir)));
-    client.start(None).unwrap();
-    let exchange = client
-        .start_exec(meta! {"argv" => json!(["sleep"])})
+    client
+        .call(Op::Rename, meta! {"src" => "/w/a", "dst" => "/w/b"})
         .unwrap();
-    let error = client
-        .call(Op::Rmdir, meta! {"path" => "/w/d"})
+    client
+        .call(Op::Chmod, meta! {"path" => "/w/a", "mode" => 0o104755})
+        .unwrap();
+    client
+        .call(
+            Op::Utime,
+            meta! {"path" => "/w/a", "atime_ns" => Value::Null, "mtime_ns" => 3},
+        )
+        .unwrap();
+    assert_eq!(
+        client.call(Op::Readlink, meta! {"path" => "/w/s"}).unwrap()["target"],
+        "t"
+    );
+    let malformed = client
+        .call(Op::Truncate, meta! {"path" => "/w/a"})
         .unwrap_err();
-    assert_eq!(error.errno, libc::EPIPE);
-    match events(&exchange).pop().unwrap() {
-        Event::Done(Err(error)) => assert_eq!(error.errno, libc::EPIPE),
-        other => panic!("ended with {other:?}"),
+    assert_eq!(malformed.errno, libc::EINVAL);
+    assert_eq!(
+        fake.0.lock().unwrap().calls,
+        [
+            "mkdir /w/d None true",
+            "rename /w/a /w/b Some(false)",
+            "rename /w/a /w/b None",
+            "chmod 4755",
+            "utime None Some(3)",
+        ]
+    );
+}
+
+#[test]
+fn files_go_by_s3_into_the_deepest_export() {
+    let (client, fake) = fake();
+    client.start().unwrap();
+    let wrote = client
+        .write_file("/w/deep/a/f", b"hi", Some(0o100600))
+        .unwrap();
+    assert_eq!(
+        wrote,
+        meta! {"kind" => "file", "mode" => 0o100600, "mtime_ns" => 42, "size" => 2}
+    );
+    assert_eq!(fake.0.lock().unwrap().calls, ["put e0/a/f"]);
+    let (data, said) = client.read_file("/w/deep/a/f").unwrap();
+    assert_eq!(data, b"hi");
+    assert_eq!(said["size"], 2);
+    assert_eq!(said["mode"], 0o100600);
+    client.write_file("/w/g", b"", None).unwrap();
+    assert!(
+        fake.0
+            .lock()
+            .unwrap()
+            .objects
+            .contains_key(&("e1".into(), "g".into()))
+    );
+    // The anchor's errno, carried in `x-errno`.
+    let missing = client.read_file("/w/nope").unwrap_err();
+    assert_eq!(missing.errno, libc::ENOENT);
+    assert_eq!(
+        client.read_file("/elsewhere").unwrap_err().errno,
+        libc::EACCES
+    );
+    assert_eq!(client.read_file("/w").unwrap_err().errno, libc::EISDIR);
+}
+
+#[test]
+fn a_large_file_is_uploaded_in_parts() {
+    let (client, fake) = fake();
+    client.start().unwrap();
+    let data: Vec<u8> = (0..(coganchor::client::s3::PART * 2 + 12345))
+        .map(|at| (at % 251) as u8)
+        .collect();
+    let wrote = client.write_file("/w/big", &data, Some(0o100644)).unwrap();
+    assert_eq!(wrote["size"], data.len());
+    {
+        let seen = fake.0.lock().unwrap();
+        assert_eq!(seen.parts, 3);
+        assert_eq!(seen.calls, ["create e1/big 33188"]);
     }
-    // And anything after.
+    let (back, _) = client.read_file("/w/big").unwrap();
+    assert!(back == data);
+}
+
+fn exec(client: &RemoteClient, argv: &[&str]) -> Exchange {
+    client
+        .start_exec(meta! {"argv" => json!(argv), "program" => Value::Null, "cwd" => "/w", "env" => json!({}), "tty" => false, "winsize" => Value::Null, "fence" => Value::Null})
+        .unwrap()
+}
+
+#[test]
+fn a_command_takes_stdin_and_ends() {
+    let (client, _) = fake();
+    client.start().unwrap();
+    let running = exec(&client, &["cat", "-"]);
+    running.send(Stream::Stdin, b"abc").unwrap();
+    running.send(Stream::Stdin, b"def").unwrap();
+    running.end(Stream::Stdin).unwrap();
+    let (out, err, done, _) = drain(&running.events);
+    assert_eq!(out, b"ABCDEF");
+    assert_eq!(err, b"cat -");
+    assert_eq!(done, Some(meta! {"exit_code" => 0}));
+}
+
+#[test]
+fn a_command_is_signalled() {
+    let (client, _) = fake();
+    client.start().unwrap();
+    let running = exec(&client, &["sleep", "9"]);
+    running.signal(libc::SIGTERM).unwrap();
+    let (_, _, done, _) = drain(&running.events);
+    assert_eq!(done, Some(meta! {"signal" => libc::SIGTERM}));
+    // A tunnel's bytes are nothing a command is sent.
+    assert_eq!(
+        running.send(Stream::Data, b"x").unwrap_err().errno,
+        libc::EINVAL
+    );
+}
+
+#[test]
+fn a_command_that_cannot_start_ends_with_the_errno() {
+    let (client, _) = fake();
+    client.start().unwrap();
+    let running = exec(&client, &["/no/such"]);
+    match running
+        .events
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap()
+    {
+        Event::Done(Err(error)) => assert_eq!(error.errno, libc::ENOENT),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_tunnel_carries_bytes_both_ways() {
+    let (client, _) = fake();
+    client.start().unwrap();
+    let tunnel = client.open_tunnel("example.com", 80).unwrap();
+    let big = vec![7u8; 300_000];
+    tunnel.send(Stream::Data, &big).unwrap();
+    tunnel.send(Stream::Data, b"tail").unwrap();
+    tunnel.end(Stream::Data).unwrap();
+    let (out, _, done, ended) = drain(&tunnel.events);
+    assert_eq!(out.len(), big.len() + 4);
+    assert!(out.ends_with(b"tail"));
+    assert!(ended);
+    assert_eq!(done, Some(Meta::new()));
+    let refused = client.open_tunnel("example.com", 1).unwrap();
+    match refused
+        .events
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap()
+    {
+        Event::Done(Err(error)) => assert_eq!(error.errno, libc::ECONNREFUSED),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn closing_ends_what_is_open() {
+    let (client, _) = fake();
+    client.start().unwrap();
+    let running = exec(&client, &["sleep", "9"]);
+    client.close();
+    let mut ended = None;
+    while let Ok(event) = running.events.recv_timeout(Duration::from_secs(10)) {
+        if let Event::Done(done) = event {
+            ended = Some(done);
+        }
+    }
+    assert_eq!(ended.unwrap().unwrap_err().errno, libc::EPIPE);
     assert_eq!(
         client
             .call(Op::Stat, meta! {"path" => "/w"})
@@ -322,123 +723,19 @@ fn a_lost_connection_fails_everything_in_flight() {
 }
 
 #[test]
-fn closing_fails_what_is_open() {
-    let (client, _serving) = fake(hello_then(|_, _| true));
-    client.start(None).unwrap();
-    let exchange = client
-        .start_exec(meta! {"argv" => json!(["sleep"])})
-        .unwrap();
+fn closing_under_a_call_in_flight_fails_it() {
+    let (client, _) = fake();
+    client.start().unwrap();
+    let client = Arc::new(client);
+    let calling = {
+        let client = client.clone();
+        std::thread::spawn(move || {
+            client.call(Op::Truncate, meta! {"path" => "/w/slow", "size" => 0})
+        })
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    let started = std::time::Instant::now();
     client.close();
-    assert!(matches!(events(&exchange).pop(), Some(Event::Done(Err(_)))));
-    assert!(client.start_exec(Meta::new()).is_err());
-}
-
-#[test]
-fn a_silent_target_times_out() {
-    let (ours, _theirs) = UnixStream::pair().unwrap();
-    let client = RemoteClient::with_timeout(
-        Arc::new(Channel::from_unix(ours).unwrap()),
-        Duration::from_millis(100),
-    );
-    assert_eq!(client.start(None).unwrap_err().errno, libc::ETIMEDOUT);
-}
-
-/// A cog holding `ours` and a real anchor holding `theirs`, over TLS on loopback as a
-/// `tcp://` target is reached; `serve` answers in place of the anchor where given.
-fn sealed(
-    ours: Option<&str>,
-    theirs: Option<&str>,
-    serve: Option<fn(Channel)>,
-) -> (RemoteClient, JoinHandle<()>) {
-    use coganchor::anchor::ExportTable;
-    use coganchor::anchor::server::Server;
-    use coganchor::tls;
-
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let theirs = theirs.map(|key| key.as_bytes().to_vec());
-    let serving = std::thread::spawn(move || {
-        let (tcp, _) = listener.accept().unwrap();
-        let identity = tls::Identity::fresh().unwrap();
-        let channel = identity.answer(tcp, theirs, String::new()).unwrap();
-        match serve {
-            Some(serve) => serve(channel),
-            None => {
-                let exports = ExportTable::parse(&["/w:/".to_owned()]).unwrap();
-                Server::new(Arc::new(channel), Arc::new(exports), None).run();
-            }
-        }
-    });
-    let tcp = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-    let key = ours.map(|key| key.as_bytes().to_vec());
-    let channel = tls::dial(tcp, key, format!("tcp://127.0.0.1:{port}")).unwrap();
-    (
-        RemoteClient::with_timeout(Arc::new(channel), Duration::from_secs(5)),
-        serving,
-    )
-}
-
-#[test]
-fn over_tls_the_token_is_proved_both_ways() {
-    let (client, serving) = sealed(Some("s3cret"), Some("s3cret"), None);
-    let info = client.start(Some("ignored")).unwrap();
-    assert!(info["proof"].is_string());
-    assert_eq!(
-        client.call(Op::Stat, meta! {"path" => "/w"}).unwrap()["kind"],
-        "dir"
-    );
-    client.close();
-    serving.join().unwrap();
-
-    // Nobody holding a key, as a loopback listener without a token: null both ways.
-    let (client, serving) = sealed(None, None, None);
-    assert_eq!(client.start(None).unwrap()["proof"], Value::Null);
-    client.close();
-    serving.join().unwrap();
-}
-
-#[test]
-fn over_tls_a_wrong_or_missing_token_is_refused() {
-    for ours in [Some("wrong"), None] {
-        let (client, serving) = sealed(ours, Some("s3cret"), None);
-        let error = client.start(Some("s3cret")).unwrap_err();
-        assert_eq!(
-            (error.errno, error.strerror.as_str()),
-            (libc::EACCES, "invalid token")
-        );
-        // And the connection is closed, so no other proof can be tried on it.
-        let closed = client.call(Op::Stat, meta! {"path" => "/w"}).unwrap_err();
-        assert_ne!(closed.strerror, "not authenticated");
-        serving.join().unwrap();
-        client.close();
-    }
-}
-
-#[test]
-fn over_tls_an_anchor_that_cannot_prove_the_token_is_refused() {
-    // One that answers without a proof, and one without the token at all.
-    fn impostor(channel: Channel) {
-        while let Ok(Some(frame)) = channel.recv() {
-            let reply = meta! {"version" => 1, "proof" => "00".repeat(32)};
-            let _ = channel.send(&Frame::reply(frame.id, reply, Vec::new()));
-        }
-    }
-    for (theirs, serve) in [
-        (None, Some(impostor as fn(Channel))),
-        (Some("other"), Some(impostor as fn(Channel))),
-        (None, None),
-    ] {
-        let (client, serving) = sealed(Some("s3cret"), theirs, serve);
-        let error = client.start(None).unwrap_err();
-        assert_eq!(error.errno, libc::ECONNREFUSED);
-        assert!(
-            error
-                .strerror
-                .starts_with("the serving half at tcp://127.0.0.1:"),
-            "{error}"
-        );
-        assert!(error.strerror.ends_with(" did not prove the token"));
-        client.close();
-        serving.join().unwrap();
-    }
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(calling.join().unwrap().unwrap_err().errno, libc::EPIPE);
 }

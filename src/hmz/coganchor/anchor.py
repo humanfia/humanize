@@ -10,33 +10,53 @@ is the one that runs, and this process carries its streams. Which to use is a fa
 anchor rather than about the machine, so it is a setting and
 :attr:`AnchorConfig.capabilities` is what says it out loud.
 
-Both are carried out by `coganchor cog`, the line :meth:`AnchorConfig.command` renders; what is
-here is the front door that renders it, spawns it and waits for it.
+Both are carried out by a `coganchor cog` the controller runs, under the options
+:meth:`AnchorConfig.command` says; what is here is the front door that says them, asks for the
+turn and waits for it.
 """
 
 from __future__ import annotations
 
-import contextlib
 import errno
 import logging
 import os
-import subprocess
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from .launch import carried
 from .places import AFAR, NATIVE_CLI, SUPERVISED
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Sequence
+    from collections.abc import Sequence
 
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.homes import Virtual
-    from hmz.coganchor.remote import RemoteClient
+    from hmz.coganchor.launch import Launch
     from hmz.coganchor.transport import Target
 
-__all__ = ["AnchorConfig", "NotInstalled", "Unmirrored", "check", "connect", "drive"]
+__all__ = [
+    "HERE",
+    "SAME",
+    "AnchorConfig",
+    "NotInstalled",
+    "Unmirrored",
+    "check",
+    "connect",
+    "drive",
+    "elsewhere",
+    "harnessed",
+]
 
 log = logging.getLogger(__name__)
+
+#: What :attr:`AnchorConfig.harness` says for a harness on this machine, which is the
+#: arrangement Humanize has always had.
+HERE = "local"
+
+#: And for a harness on whichever machine the work lands on, whatever that turns out to be.
+#: A word rather than a second copy of the target, so that a flow which moves its work to
+#: another machine moves the harness with it and has one thing to change rather than two.
+SAME = "same"
 
 
 class NotInstalled(FileNotFoundError):  # noqa: N818 -- what it is, not what went wrong
@@ -78,17 +98,13 @@ class AnchorConfig:
         default here, and `docker://CONTAINER?user=UID[:GID]&env=NAME=VALUE&exec=WORD` for
         the user, the variables and the wrapper its commands run as, with and under --
         `apple-container://CONTAINER` for an Apple container of this Mac,
-        `tcp://HOST:PORT`, `peer://TICKET@HOST:PORT` or `local[:DIR]`, where a local target
-        stands in for a remote one.
+        `tcp://HOST:PORT` or `local[:DIR]`, where a local target stands in for a remote one.
       harness: Where the agent process and the supervisor tracing it run: `local` for this
         machine, `same` for whichever machine `target` names, or a target spelling of their
-        own. The three arrangements anchoring has, said in one setting --
-        :mod:`hmz.coganchor.elsewhere` is what the two that are not `local` are made of, and
-        what each of them is for.
-      broker: Where the two halves are introduced, when `harness` and `target` are two
-        different machines and neither can dial the other. Empty asks this machine which of
-        its addresses faces outward, which is right wherever the two are on the same network
-        as this one; a machine they reach Humanize by some other name at says that name here.
+        own. The three arrangements anchoring has, said in one setting: a harness that is
+        not here is the coganchor controller's to place (`turns.start`, its `cog` carrying
+        `harness`), which puts `coganchor cog` on that machine and joins it to the anchor
+        where the work lands.
       chdir: Where inside that workspace the agent starts, as the target names it, or None
         for the workspace itself. What a session opened at a directory of its own comes to:
         the agent is put in this machine's mirror of it, and what it does there lands there.
@@ -138,7 +154,7 @@ class AnchorConfig:
         when the turn is over. Supervised, it is built on the machine the
         harness runs on, around the CLI the supervisor starts there (:func:`connect`), with
         what its driver manages merged in -- which is how a harness on another machine gets
-        one, its skills having been carried there (:func:`hmz.coganchor.elsewhere.afar`); a
+        one, its skills having been carried there by the controller; a
         CLI supervised here is started in one by whoever spawns it instead. Either way what
         the CLI rewrites of its configuration goes with it, and the user's own is never
         written.
@@ -168,7 +184,6 @@ class AnchorConfig:
 
     target: str = "local"
     harness: str = "local"
-    broker: str = ""
     workspace: str | None = None
     chdir: str | None = None
     remote_path: str | None = None
@@ -203,7 +218,6 @@ class AnchorConfig:
             directory is to be put somewhere that is not a place, or a fence is one that
             cannot be held where this session runs.
         """
-        from hmz.coganchor.elsewhere import harnessed
         from hmz.coganchor.transport import Target
 
         work = Target.parse(self.target)
@@ -214,11 +228,6 @@ class AnchorConfig:
             raise ValueError(
                 "a native session has no harness to put anywhere: the CLI on the target is "
                 "the one that runs, so --harness and --native ask for opposite things"
-            )
-        if self.harness != "local" and work.scheme == "peer":
-            raise ValueError(
-                "a peer:// target is a meeting Humanize books for a harness it is placing; "
-                "naming both is naming the same introduction twice"
             )
         if where.scheme != "local" and work.scheme == "tcp":
             raise ValueError(
@@ -327,8 +336,6 @@ class AnchorConfig:
         Returns:
           The names reaching this anchor answers to.
         """
-        from hmz.coganchor.elsewhere import elsewhere
-
         if self.native:
             return frozenset({NATIVE_CLI})
         reached = {SUPERVISED, AFAR} if elsewhere(self) else {SUPERVISED}
@@ -341,8 +348,8 @@ class AnchorConfig:
         swaps: Sequence[tuple[str, str]] = (),
         private: Sequence[str] = (),
         chdir: str = "",
-    ) -> list[str]:
-        """Renders the invocation that runs `argv` under this anchor in a process of its own.
+    ) -> Launch:
+        """Says what runs `argv` under this anchor, as a turn of the controller's.
 
         What :func:`connect` does in this one, for callers that cannot lend it theirs. A
         method rather than the function it calls, so that a caller holding a stand-in for
@@ -361,15 +368,15 @@ class AnchorConfig:
             so, rather than the settings saying it for every session.
 
         Returns:
-          The command to spawn, which exits with the agent's own status.
+          `argv`, under the cog these settings are (:func:`hmz.coganchor.argv.cog`): what
+          the controller runs, wherever the harness is, and which exits with the agent's own
+          status.
 
         Raises:
           ValueError: If a swap is not between two absolute paths.
-          ConnectionError: If the harness runs on another machine and Humanize cannot be put
-            there, or the serving half cannot be left where the work lands.
         """
-        from hmz.coganchor.argv import render
-        from hmz.coganchor.elsewhere import afar, elsewhere
+        from hmz.coganchor.argv import cog
+        from hmz.coganchor.launch import Launch
 
         answering = (
             replace(
@@ -381,12 +388,10 @@ class AnchorConfig:
             if swaps or private or chdir
             else self
         )
-        # A harness on another machine is the same line behind whatever runs Humanize there,
-        # which is why it is answered here: what the layers above spawn is one command whose
-        # streams are the agent's, and where that command runs is no part of what they read.
-        if elsewhere(answering):
-            return afar(answering, argv)
-        return render(answering, argv)
+        # A harness on another machine is the same cog, which the controller puts there:
+        # what the layers above spawn is one turn whose streams are the agent's, and where it
+        # runs is no part of what they read.
+        return Launch(argv, cog=cog(answering))
 
     def mount(self) -> tuple[Target, str, str]:
         """Reads the target, and works out where the workspace is on each side of it.
@@ -398,69 +403,94 @@ class AnchorConfig:
         Raises:
           ValueError: If the target cannot be read.
         """
+        target, workspace, real = self.exported()
+        return (
+            target,
+            workspace,
+            workspace if real == workspace else f"{workspace}:{real}",
+        )
+
+    def exported(self) -> tuple[Target, str, str]:
+        """Reads the target, and the workspace as it is exported to it.
+
+        Returns:
+          The target as parsed, the workspace's absolute path on this machine -- which is
+          what the target names it -- and the directory on the target that path stands for.
+
+        Raises:
+          ValueError: If the target cannot be read.
+        """
         from hmz.coganchor.transport import Target
 
         target = Target.parse(self.target)
         workspace = os.path.abspath(self.workspace or os.getcwd())
         # A `local:` target's path is the directory standing in for the far side; any other
-        # target's path is something else of its own -- a ticket, a container's daemon.
+        # target's path is something else of its own -- a container's daemon.
         real = self.remote_path or (target.path if target.scheme == "local" else "")
-        return target, workspace, f"{workspace}:{real}" if real else workspace
+        return target, workspace, real or workspace
 
 
-@contextlib.contextmanager
-def _reached(config: AnchorConfig) -> Generator[tuple[Target, str, RemoteClient]]:
-    """Opens the road to the target and puts it down again, whatever was asked of it.
-
-    What a caller that talks to a target *itself* begins with -- read the settings for where
-    the work lands, open a channel to the serving half, and speak the protocol down it --
-    unwound in the order it was made. :func:`connect` does none of it: `coganchor cog` does.
+def harnessed(where: str, target: str) -> Target:
+    """Which machine the harness runs on, as a target of its own.
 
     Args:
-      config: Where the work lands.
+      where: What the settings say, which is `local`, `same`, or a target spelling.
+      target: Where the work lands, for the `same` that follows it.
 
-    Yields:
-      The target as parsed, the workspace's absolute path here, and the client speaking to
-      the half that answers for it. The handshake is not done.
+    Returns:
+      The harness's machine.
 
     Raises:
-      ValueError: If the target cannot be read.
-      OSError: If it cannot be reached.
+      ValueError: If `where` is not one of those.
     """
-    from hmz.coganchor import transport
-    from hmz.coganchor.remote import RemoteClient
+    from hmz.coganchor.transport import Target
 
-    target, workspace, export = config.mount()
-    link = transport.connect(target, [export], config.token)
-    client = RemoteClient(link.channel)
-    try:
-        yield target, workspace, client
-    finally:
-        client.close()
-        link.close()
+    return Target.parse(target if where == SAME else where)
+
+
+def elsewhere(config: AnchorConfig) -> bool:
+    """Whether this session's harness runs on another machine.
+
+    Args:
+      config: The settings.
+
+    Returns:
+      True if the controller is to place the harness somewhere other than here.
+    """
+    return (
+        config.harness != HERE
+        and harnessed(config.harness, config.target).scheme != "local"
+    )
 
 
 def check(config: AnchorConfig | None = None) -> dict[str, Any]:
     """Asks the target what it is, without running anything on it.
 
+    Asked of the controller of this machine, which reaches the target: what the target says of
+    itself, and then a listing of the workspace through an anchor opened there and closed.
+
     Args:
       config: Where the work would land, defaulting to this directory on a local target.
 
     Returns:
-      What the target says about itself -- its `hostname`, the `pid` of the `coganchor`
-      serving it and the `exports` it opened -- along with the `target` it was reached at, the
-      `workspace`, and how many `entries` that workspace holds.
+      What the target says about itself -- its `hostname`, its `platform`, the `pid` of the
+      `coganchor` serving it, its `exports` and whether it can `fence` -- along with the
+      `target` it was reached at, the `workspace`, and how many `entries` that workspace
+      holds.
 
     Raises:
       ValueError: If the target cannot be read.
       OSError: If the target cannot be reached, or the workspace is not there.
     """
+    from hmz.coganchor.opened import Opened
+
     config = config or AnchorConfig()
-    with _reached(config) as (target, workspace, client):
-        return client.start(config.token) | {
-            "target": target.describe(),
+    opened, workspace = Opened.at(config)
+    with opened:
+        return opened.check() | {
+            "target": opened.target,
             "workspace": workspace,
-            "entries": len(client.listdir(workspace)["entries"]),
+            "entries": len(opened.listdir(workspace)),
         }
 
 
@@ -472,10 +502,11 @@ def connect(command: Sequence[str], config: AnchorConfig | None = None) -> int:
     commands, reaching the network from those commands -- happens on the target, and is
     undone by nothing: the call returns once the agent has exited and everything it wrote has
     been pushed. Where the settings say `native`, it is :func:`drive` instead; where the harness
-    is on another machine, it is that machine's to run.
+    is on another machine, it is the controller's to place and run (`turns.start`).
 
-    All three are `coganchor cog`, spawned as :meth:`AnchorConfig.command` renders it with this
-    process's own three streams, and waited for: a signal aimed here is aimed at it.
+    All three are a turn of the controller's, under the cog :meth:`AnchorConfig.command` says,
+    carried on this process's own three streams and waited for: a signal aimed here is aimed
+    at it.
 
     Args:
       command: The agent to run and its own arguments, e.g. `["claude", "--print"]`.
@@ -486,17 +517,15 @@ def connect(command: Sequence[str], config: AnchorConfig | None = None) -> int:
 
     Raises:
       ValueError: If the target cannot be read, or no agent was named.
-      FileNotFoundError: If there is no `coganchor` for this machine.
+      OSError: If the controller cannot be reached.
       NotInstalled: If the session is native and the agent is not installed on the target.
-      ConnectionError: If the harness runs on another machine and `coganchor` cannot be put
-        there, or the serving half cannot be left where the work lands.
     """
     config = config or AnchorConfig()
     if config.native:
         return drive(command, config)
     if not command:
         raise ValueError("no agent given")
-    return _carried(config.command(command))
+    return carried(config.command(command))
 
 
 def drive(command: Sequence[str], config: AnchorConfig | None = None) -> int:
@@ -506,7 +535,7 @@ def drive(command: Sequence[str], config: AnchorConfig | None = None) -> int:
     target, in the target's own copy of the workspace, and this process is a pipe -- what it
     is given on stdin reaches the CLI's stdin, what the CLI writes reaches these streams
     unchanged and unbuffered, a signal aimed here is aimed there, and the call returns with
-    the CLI's own status. `coganchor cog --native` carries it out.
+    the CLI's own status. A turn of the controller's under a native cog carries it out.
 
     Args:
       command: The agent to run and its own arguments, e.g. `["claude", "--print"]`.
@@ -517,14 +546,14 @@ def drive(command: Sequence[str], config: AnchorConfig | None = None) -> int:
 
     Raises:
       ValueError: If the target cannot be read, or no agent was named.
-      FileNotFoundError: If there is no `coganchor` for this machine.
+      OSError: If the controller cannot be reached.
       NotInstalled: If the agent is not installed on the target, which `coganchor` says by
         exiting as a shell does for a command it could not find.
     """
     config = replace(config or AnchorConfig(), native=True)
     if not command:
         raise ValueError("no agent given")
-    status = _carried(config.command(command))
+    status = carried(config.command(command))
     if status == _NOTHING_TO_RUN:
         fix = f"; install it there with `{config.installs}`" if config.installs else ""
         raise NotInstalled(
@@ -538,50 +567,3 @@ def drive(command: Sequence[str], config: AnchorConfig | None = None) -> int:
 #: What a shell exits with for a command it could not find, which a native turn's CLI not
 #: being on the target is.
 _NOTHING_TO_RUN = 127
-
-#: What a status has added to it to say a signal ended the command, as every shell reports it.
-_SIGNALLED = 128
-
-
-def _carried(argv: Sequence[str]) -> int:
-    """Runs a line with this process's own three streams, and waits for it.
-
-    A signal aimed at this process is aimed at the line: whatever asked for it -- a flow taking
-    a session down, a service manager -- asked for the agent to stop, and `coganchor` is what
-    stops it, bringing back what it has to on the way. So it is passed on rather than acted on,
-    from the main thread, which is the one a handler can be put up on. `SIGINT` is the
-    exception, and is ignored: a ctrl-c at a terminal already reaches the whole group, so
-    passing it on would deliver it twice.
-
-    Args:
-      argv: The line.
-
-    Returns:
-      Its exit status, or 128 plus the signal that ended it.
-    """
-    import signal
-    import threading
-
-    started = subprocess.Popen(list(argv))
-
-    def passed(signum: int, _frame: object) -> None:
-        with contextlib.suppress(OSError):
-            started.send_signal(signum)
-
-    was: dict[int, Any] = {}
-    if threading.current_thread() is threading.main_thread():
-        for signum, then in (
-            (signal.SIGINT, signal.SIG_IGN),
-            (signal.SIGTERM, passed),
-            (signal.SIGQUIT, passed),
-            (signal.SIGHUP, passed),
-        ):
-            with contextlib.suppress(OSError, ValueError):
-                was[signum] = signal.signal(signum, then)
-    try:
-        status = started.wait()
-    finally:
-        for signum, before in was.items():
-            with contextlib.suppress(OSError, ValueError):
-                signal.signal(signum, signal.SIG_DFL if before is None else before)
-    return _SIGNALLED - status if status < 0 else status

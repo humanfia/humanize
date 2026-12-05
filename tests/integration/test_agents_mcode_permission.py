@@ -39,12 +39,12 @@ def test_a_read_grant_runs_mcode_at_full_inside_a_fence_that_keeps_the_workdir_r
         del net
         return True
 
-    def wrapper(fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence) -> list[str]:
         del fence
-        return []
+        return argv
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.wrapper", wrapper)
+    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     mcode = standins(tmp_path, monkeypatch)
     mcode.install("mcode", MCODE)
     work = (tmp_path / "work").resolve()

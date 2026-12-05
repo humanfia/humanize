@@ -549,12 +549,12 @@ cut; confinement alone (Section 6.5) cuts it.
 ### 6.5. Confinement the daemon asks for
 
 **6.5.1** The daemon MUST have every harness except `litellm`, and every process the harness
-starts, confined to the grant of its role as Section 4.6.4.1 to Section 6.5.1 of [COGANCHOR]
-state, through the `coganchor` program of the machine the confinement is held on, save where
-Section 6.6 holds the grant instead.
+starts, confined to the grant of its role as Section 6 of [COGANCHOR] states, through the
+`coganchor` controller (Section 6.2.5 of [DAEMON-PROCESSES]), save where Section 6.6 holds the
+grant instead.
 
-**6.5.2** On Linux, the backend the daemon asks `coganchor` for (its `--sandbox`, Section 8 of
-[COGANCHOR-RUNTIME]) MUST be the one the following table maps the case to:
+**6.5.2** On Linux, the backend the daemon asks the controller for (the sandbox of the fence it
+asks for, Section 6.2.6 of [DAEMON-PROCESSES]) MUST be the one the following table maps the case to:
 
 | Case | Backend asked for |
 | --- | --- |
@@ -565,8 +565,7 @@ Section 6.6 holds the grant instead.
 | confinement held on another machine | as for `sandbox.backend` unset |
 
 **6.5.3** A session whose confinement cannot be held MUST be refused with `HarnessSandboxed`
-naming what is missing, as Section 4.6.4.6, Section 4.6.4.7 and Section 6.4.5 of [COGANCHOR]
-state; a harness MUST NOT run with access wider than its confinement.
+naming what is missing, as Section 6.4.5 of [COGANCHOR] states; a harness MUST NOT run with access wider than its confinement.
 
 **6.5.4** A grant whose `network` is false MUST be refused with `HarnessSandboxed` for
 `cursor-agent` and `mcode`, and for an ACP harness that declares no hosts, whose message MUST name
@@ -2189,4 +2188,3 @@ document on which the security of a user's machine, credentials and work depends
 - **[DAEMON-PROCESSES]** "The Humanize Protocol: The Daemon's Processes",
   [`processes.md`](processes.md).
 - **[COGANCHOR]** "The Humanize Protocol: coganchor", [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
-- **[COGANCHOR-RUNTIME]** "The Humanize Protocol: coganchor Runtime", [`../coganchor/runtime.md`](../coganchor/runtime.md).

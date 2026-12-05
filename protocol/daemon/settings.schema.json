@@ -234,24 +234,6 @@
       "type": "boolean",
       "default": true
     },
-    "rendezvous": {
-      "description": "Where the two machines of a session whose harness and target differ meet; unknown keys are kept.",
-      "type": "object",
-      "additionalProperties": true,
-      "properties": {
-        "host": {
-          "description": "The host name or address the two machines meet at, in place of the address of this machine that faces the target.",
-          "type": "string"
-        },
-        "port": {
-          "description": "The port of the `coganchor broker` the daemon starts; 0 for any free port.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 65535,
-          "default": 0
-        }
-      }
-    },
     "coganchor": {
       "description": "The path of a `coganchor` to run on this machine in place of the build the installation carries.",
       "type": "string"
@@ -874,7 +856,7 @@
                 "default": ""
               },
               "via": {
-                "description": "How a command reaches the job.",
+                "description": "Accepted and not used: the coganchor controller picks the edge to the job's node.",
                 "enum": [
                   "srun",
                   "tcp"

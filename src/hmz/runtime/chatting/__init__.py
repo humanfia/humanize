@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents import Event
     from hmz.coganchor.agents.base import AgentBase, SessionBase
     from hmz.coganchor.agents.native import NativeCommand
+    from hmz.coganchor.launch import Launch
     from hmz.flows import AskUserHookResult, FakeCli, FakeTool, Permission, Usage
     from hmz.runtime.backing import Keeping
     from hmz.runtime.epic import Drove, Epic, Ran
@@ -1472,6 +1473,9 @@ class _Talk:
             # Never run wider than the assistant's own commands (Section 6.4.5 of
             # [COGANCHOR]): one that cannot be confined is not run.
             return 126, "", f"{command}: it could not be confined: {why}"
+        if not isinstance(argv, str):
+            # Held by the controller, on this machine, in the workspace.
+            return await _ran_inside(argv, str(self._local.workdir))
         try:
             return await self._local.exec(argv, timeout=SHELL_TIMEOUT)
         except EnvCommandTimeout as why:
@@ -1757,7 +1761,7 @@ def _recorded(before: Ran) -> str:
         return PERMISSION
 
 
-def _confined(handle: SessionHandle, command: str) -> list[str] | str:
+def _confined(handle: SessionHandle, command: str) -> Launch | str:
     """A `!` command, held to the confinement the assistant's own commands are held to.
 
     The assistant's fence (Section 6.5 of [DAEMON-AGENTS]) put around the command from outside, as
@@ -1766,7 +1770,8 @@ def _confined(handle: SessionHandle, command: str) -> list[str] | str:
     as it is.
 
     Returns:
-      What to run: the command as a script, or the fence around it under bash.
+      What to run: the command as a script, or bash running it inside the fence, which the
+      controller puts up.
 
     Raises:
       OSError: Where there is nothing on this machine to put a fence up with.
@@ -1776,9 +1781,47 @@ def _confined(handle: SessionHandle, command: str) -> list[str] | str:
     fence = None if agent is None else agent.fenced()
     if fence is None or fence.open:
         return command
-    from hmz.coganchor.fence import wrapper
+    from hmz.coganchor.fence import inside
 
-    return [*wrapper(fence), "bash", "-c", command]
+    return inside(["bash", "-c", command], fence)
+
+
+async def _ran_inside(launch: Launch, cwd: str) -> tuple[int, str, str]:
+    """Runs a `!` command the controller holds, and says what it did as `_shell` does.
+
+    A turn of the controller's, so that a cancellation takes it down as it takes down one the
+    workspace's own driver runs; a status a signal gave is said as 128 plus the signal.
+    """
+    import subprocess
+    from pathlib import Path
+
+    from hmz.coganchor import launch as launching
+
+    try:
+        started = await asyncio.to_thread(
+            lambda: launching.popen(
+                launch,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                encoding="utf-8",
+                errors="replace",
+                cwd=Path(cwd).expanduser(),
+            )
+        )
+    except OSError as why:
+        return 126, "", f"{launch[-1]}: {why}"
+    try:
+        out, err = await asyncio.to_thread(started.communicate, None, SHELL_TIMEOUT)
+    except subprocess.TimeoutExpired as slow:
+        said = f"{launch[-1]}: it ran past {SHELL_TIMEOUT:.0f}s"
+        return 124, str(slow.stdout or ""), said
+    except BaseException:
+        with contextlib.suppress(OSError):
+            started.kill()
+        raise
+    code = started.returncode
+    return (128 - code if code < 0 else code), out or "", err or ""
 
 
 class Busy(Exception):  # noqa: N818 -- named for what happened, as Refused is

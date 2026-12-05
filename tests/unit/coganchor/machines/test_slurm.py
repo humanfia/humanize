@@ -1,24 +1,19 @@
 from __future__ import annotations
 
 import os
-import platform
 import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl
 
 import pytest
 
-from hmz.coganchor import binary
 from hmz.coganchor.machines import Slurm, SlurmConfig
 from hmz.coganchor.machines.docker import CPUS, GPUS, MEMORY
 from hmz.coganchor.machines.slurm import SRUN, TCP, Unplaced, jobs
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE, SUPERVISED
-from hmz.coganchor.transport import REMOTE_CACHE, REMOTE_STATE, Road, Target
-from tests.conftest import setting
+from hmz.coganchor.transport import Road, Target
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from tests.unit.coganchor.machines.conftest import Handshake, Runs
 
 
@@ -83,7 +78,6 @@ def test_a_setting_builds_a_machine_holding_no_job(runs: Runs) -> None:
 
     assert isinstance(machine, Slurm)
     assert machine.job == ""
-    assert machine.token is None
     assert runs.calls == []
 
 
@@ -202,68 +196,21 @@ def test_a_job_asking_for_nothing_takes_the_partitions_defaults(
     assert anchor.target == "slurm://42"
 
 
-@pytest.fixture
-def built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A `coganchor` built for this machine, which is Linux on x86-64, as a node is."""
-    program = tmp_path / "coganchor"
-    program.write_bytes(b"\x7fELF")
-    setting(binary.VARIABLE, value=str(program))
-    monkeypatch.setattr(platform, "system", lambda: "Linux")
-    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
-    return program
-
-
-def test_a_job_reached_over_tcp_runs_coganchor_and_is_dialled_with_its_secret(
-    runs: Runs, handshake: Handshake, built: Path
+def test_a_job_said_to_be_reached_over_tcp_is_held_and_reached_the_same_way(
+    runs: Runs, handshake: Handshake
 ) -> None:
     a_cluster(runs, "RUNNING", node="n7")
-    runs.on("/bin/sh", "-c", "exec uname -sm", out="Linux x86_64\n")
-    runs.on("/bin/cat").answers = [
-        (1, "", "No such file"),
-        (0, "hmz internal anchor serve listening 0.0.0.0 40124\n", ""),
-    ]
     machine = SlurmConfig(workspace="/w", via=TCP, python="/opt/py").create()
 
     anchor = machine.start()
 
     (made,) = runs.called("sbatch")
-    script = runs.given[runs.calls.index(made)] or ""
-    assert script.startswith("#!/bin/sh\n")
-    named = f"coganchor-{binary.digest(built)}"
-    assert f'"Linux x86_64"|"Linux amd64") p="{REMOTE_CACHE}/{named}";;' in script
-    assert script.endswith(
-        'exec "$p" anchor --listen 0.0.0.0:0 --export /w --export "$s/envs" '
-        "--token-file /dev/fd/3\n"
-    )
-    assert REMOTE_STATE in script
-    assert machine.token
-    assert f"printf %s {machine.token} > " in script
-    assert "/opt/py" not in script
-    assert after(made, "--output") == ["/tmp/hmz-slurm-%j.out"]
-    assert "--wrap" not in made
-    assert machine.token not in " ".join(made)
-    (shipping,) = [one for one in runs.called("srun") if named in one[-1]]
-    assert shipping[:2] == ["srun", "--jobid=42"]
-    (cat, _) = runs.called("/bin/cat")
-    assert cat[-1] == "/tmp/hmz-slurm-42.out"
-    assert cat[:2] == ["srun", "--jobid=42"]
-    assert anchor.target == "tcp://n7:40124"
-    assert anchor.token == machine.token
+    assert after(made, "--wrap") == ["exec sleep 2147483647"]
+    assert after(made, "--output") == [os.devnull]
+    assert runs.called("srun") == []
+    assert anchor.target == "slurm://42?python=/opt/py"
+    assert anchor.token is None
     assert handshake.asked == [anchor]
-
-
-def test_a_serving_half_that_never_listens_is_an_error_and_its_job_goes(
-    runs: Runs, handshake: Handshake, monkeypatch: pytest.MonkeyPatch, built: Path
-) -> None:
-    clock = iter(range(0, 10_000, 30))
-    monkeypatch.setattr(time, "monotonic", lambda: float(next(clock)))
-    a_cluster(runs, "RUNNING")
-    runs.on("/bin/sh", "-c", "exec uname -sm", out="Linux x86_64\n")
-    runs.on("/bin/cat", out="coganchor: cannot listen\n")
-
-    with pytest.raises(RuntimeError, match="did not say it was listening"):
-        SlurmConfig(workspace="/w", via=TCP).create().start()
-    assert runs.called("scancel", "42")
 
 
 def test_a_job_waits_in_the_queue_before_running(

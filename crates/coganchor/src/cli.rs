@@ -1,7 +1,7 @@
-//! The command line: `coganchor cog | anchor | broker | host | internal {fence, cred}`.
+//! The command line: `coganchor cog | anchor | host | controller | internal {fence, cred}`.
 //!
-//! `cog` takes every option `hmz internal anchor` takes, with the same defaults; `anchor` is `hmz internal anchor serve`; `broker` is `hmz internal anchor
-//! rendezvous`. `hmz` keeps those older spellings as aliases that run this program.
+//! `cog` takes every option `hmz internal anchor` takes, with the same defaults; `anchor` is `hmz internal anchor serve`.
+//! `hmz` keeps those older spellings as aliases that run this program.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -27,10 +27,10 @@ pub enum Mode {
     Cog(CogArgs),
     /// On the machine the work lands on: carry out what a cog asks for.
     Anchor(AnchorArgs),
-    /// Where both halves can reach: introduce a cog and an anchor that cannot dial each other.
-    Broker(BrokerArgs),
     /// Apart from whatever starts it: run PROGRAM, handing it every connection to SOCKET.
     Host(HostArgs),
+    /// Apart from whatever starts it: serve the controller API on SOCKET, to this user alone.
+    Controller(ControllerArgs),
     /// Programs coganchor and Humanize start for themselves.
     #[command(hide = true, subcommand)]
     Internal(Internal),
@@ -52,16 +52,12 @@ pub enum Internal {
 #[derive(Clone, Debug, Default, Args)]
 pub struct CogArgs {
     /// Where the work lands: ssh://[USER@]HOST[:PORT], docker://CONTAINER[@ENDPOINT],
-    /// apple-container://NAME, slurm://JOBID, tcp://HOST:PORT, peer://TICKET@HOST:PORT, or
-    /// local[:DIR].
+    /// apple-container://NAME, slurm://JOBID, tcp://HOST:PORT, or local[:DIR].
     #[arg(long, default_value = "local", value_name = "URL")]
     pub target: String,
     /// Where the harness runs: local, or a target URL of its own.
     #[arg(long, default_value = "local", value_name = "WHERE")]
     pub harness: String,
-    /// Where the two halves meet when harness and target differ.
-    #[arg(long, default_value = "", value_name = "HOST")]
-    pub broker: String,
     /// The project directory as it exists on the target (default: this directory).
     #[arg(long, value_name = "PATH")]
     pub workspace: Option<String>,
@@ -92,12 +88,6 @@ pub struct CogArgs {
     /// A host whose connections stay local under --net=remote; repeatable.
     #[arg(long = "net-allow", value_name = "HOST[:PORT]")]
     pub net_allow: Vec<String>,
-    /// Shared secret expected by the target.
-    #[arg(long)]
-    pub token: Option<String>,
-    /// A file holding the shared secret, read verbatim.
-    #[arg(long, value_name = "FILE")]
-    pub token_file: Option<PathBuf>,
     /// Use the mirror directory even if it holds something else.
     #[arg(long)]
     pub force: bool,
@@ -125,9 +115,9 @@ pub struct CogArgs {
     /// The fence the agent is held to, as JSON.
     #[arg(long, value_name = "JSON")]
     pub fence: Option<String>,
-    /// Only ask the target what it is.
-    #[arg(long)]
-    pub check: bool,
+    /// The control channel the controller drives this node over: `stdio`.
+    #[arg(long, required = true, value_name = "CHANNEL", value_parser = ["stdio"])]
+    pub control: Option<String>,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
@@ -140,43 +130,18 @@ pub struct CogArgs {
     pub command: Vec<OsString>,
 }
 
-/// `coganchor anchor`: the options of `hmz internal anchor serve`.
+/// `coganchor anchor`: a node of role `anchor` (or `relay`) the controller drives.
 #[derive(Clone, Debug, Args)]
-#[command(group(clap::ArgGroup::new("how").required(true).args(["stdio", "listen", "peer"])))]
 pub struct AnchorArgs {
-    /// A directory to serve, VIRTUAL[:REAL]; repeatable, at least one.
-    #[arg(long = "export", required = true, value_name = "VIRTUAL[:REAL]")]
+    /// The control channel: `stdio`, or `tcp:[HOST:]PORT` keyed by the secret on the first
+    /// line of standard input.
+    #[arg(long, value_name = "CHANNEL")]
+    pub control: String,
+    /// A directory to serve, VIRTUAL[:REAL]; repeatable. Without any, the control channel
+    /// names what is served.
+    #[arg(long = "export", value_name = "VIRTUAL[:REAL]")]
     pub exports: Vec<String>,
-    /// Serve one session on standard input and output.
-    #[arg(long)]
-    pub stdio: bool,
-    /// Serve sessions on this address.
-    #[arg(long, value_name = "[HOST:]PORT")]
-    pub listen: Option<String>,
-    /// Serve one session met through a broker.
-    #[arg(long, value_name = "TICKET@HOST:PORT")]
-    pub peer: Option<String>,
-    /// The secret a client must prove (not with --peer, whose ticket is the secret).
-    #[arg(long)]
-    pub token: Option<String>,
-    /// A file holding that secret, read verbatim.
-    #[arg(long, value_name = "FILE")]
-    pub token_file: Option<PathBuf>,
     /// One of debug, info, warning, error (default: warning).
-    #[arg(long, value_parser = crate::log::LEVELS)]
-    pub log_level: Option<String>,
-}
-
-/// `coganchor broker`: the options of `hmz internal anchor rendezvous`.
-#[derive(Clone, Debug, Args)]
-pub struct BrokerArgs {
-    /// Where to listen.
-    #[arg(long, default_value = "0.0.0.0:0", value_name = "[HOST:]PORT")]
-    pub listen: String,
-    /// How long two halves try to reach each other directly before being relayed.
-    #[arg(long, default_value_t = 4.0, value_name = "SECONDS")]
-    pub punching: f64,
-    /// One of debug, info, warning, error (default: info).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
 }
@@ -203,6 +168,23 @@ pub struct HostArgs {
         value_name = "COMMAND"
     )]
     pub command: Vec<OsString>,
+}
+
+/// `coganchor controller`: the one way the daemon side reaches cogs and anchors.
+#[derive(Clone, Debug, Args)]
+pub struct ControllerArgs {
+    /// The Unix-domain socket the controller API is served on.
+    #[arg(long, value_name = "PATH")]
+    pub socket: PathBuf,
+    /// The JSON record of the controller; `<PATH>.lock` is its lock.
+    #[arg(long, value_name = "PATH")]
+    pub record: PathBuf,
+    /// How long the controller stays with no client session before it ends.
+    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
+    pub idle: f64,
+    /// One of debug, info, warning, error (default: warning).
+    #[arg(long, value_parser = crate::log::LEVELS)]
+    pub log_level: Option<String>,
 }
 
 /// `coganchor internal able`: what this machine can fence.

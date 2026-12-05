@@ -93,7 +93,7 @@ def linked() -> socket.socket:
 
 def _session() -> Client:
     """Her one session to the daemon, said hello to as `ai-chan`."""
-    from hmz.reach.pipes import SocketPipe
+    from hmz.rpc.pipe import SocketPipe
     from hmz.runtime.doing.daemons import Client
 
     return Client.over(SocketPipe(linked(), trusted=True), kind="ai-chan")

@@ -105,8 +105,8 @@ The following are out of scope of this document and are specified where cited:
 - The sockets kept in the files of Section 7, and what they carry ([DAEMON-NETWORK], [RPC]).
 - The programs that read and write these files, their arguments and environment
   ([DAEMON-PROCESSES]).
-- The files `coganchor` keeps on its own account, the mirror records and the staged credentials
-  among them ([COGANCHOR]).
+- The files `coganchor` keeps on its own account, the mirror records, the staged credentials and
+  the record of the controller among them ([COGANCHOR] and [COGANCHOR-CONTROLLER]).
 - The content of an entry of the home or of the machine directory that a client of the daemon
   owns, which that client's own documents state.
 - The content of any file that only the daemon's own processes read, where this document says it
@@ -185,8 +185,7 @@ terminated by one line feed; a reader MUST skip a line that is not valid JSON.
 **3.6** Every file and directory this document specifies is created by a process of the user that
 hmz runs as. A directory this document requires to be owned by the user and not writable by
 others -- the machine directory (Section 7.3.2), the directory of ssh connection sharing (Section
-7.8.5), a virtual config home (Section 8.6.2) and a binary cache in a docker container (Section
-9.5.2) -- MUST be refused or not used where it is not.
+7.8.5) and a virtual config home (Section 8.6.2) -- MUST be refused or not used where it is not.
 
 **3.7** hmz MUST NOT write the files Section 7.10 names, MUST NOT create, modify, replace or remove
 a user configuration file (Section 8.3.2), and MUST NOT place in a workspace what Section 5.4 names.
@@ -1306,6 +1305,9 @@ is set to an absolute path, and `~/.cache/hmz/` otherwise.
 **7.2.5** **State directory**: the directory `hmz/` in the directory `XDG_STATE_HOME` names where it
 is set to an absolute path, and `~/.local/state/hmz/` otherwise.
 
+**7.2.6** **Controller**: the `coganchor controller` of this machine, user and machine directory
+(Section 6.2.2 of [DAEMON-PROCESSES]).
+
 ### 7.3. The machine directory
 
 | Path | Created by | Mode | Format | Written when | Removed when |
@@ -1437,7 +1439,8 @@ time.
 be those its installed package carries, at `bin/<os>-<arch>/coganchor` beside the package
 `hmz.coganchor`, where `<os>-<arch>` is one of `linux-x86_64`, `linux-aarch64`, `darwin-x86_64` and
 `darwin-aarch64`, except that the setting `coganchor` (Section 5.10 of [DAEMON-SETTINGS]) MAY name
-another to run on this machine, which copies to another machine the builds [COGANCHOR] states.
+another to run on this machine, whose controller copies to another machine the builds
+[COGANCHOR-CONTROLLER] states.
 
 **7.5.2** `hmz` MUST NOT build, and MUST NOT keep in `<mdir>` or the cache directory, a bundle or a
 copy of `coganchor`.
@@ -1454,6 +1457,8 @@ copy of `coganchor`.
 | `<mdir>/hosts/` | the daemon | `0700` | directory | a host starts | never by hmz |
 | `<mdir>/hosts/<key>.sock` | a host's `coganchor host` | `0600` | Unix-domain socket | the host starts | its worker ends |
 | `<mdir>/hosts/<key>.json`, `<mdir>/hosts/<key>.json.lock` | a host's `coganchor host` | `0600` | Section 3.9.10 of [COGANCHOR]; empty, a lock | as Section 5.8 of [COGANCHOR-RUNTIME] states | the record, by a daemon that has read it as `ended`; the lock, never by hmz |
+| `<mdir>/coganchor.sock` | the controller | `0600` | Unix-domain socket | the controller starts | the controller exits |
+| `<mdir>/coganchor.json`, `<mdir>/coganchor.json.lock` | the controller | `0600` | [COGANCHOR-CONTROLLER]; empty, a lock | as [COGANCHOR-CONTROLLER] states | never by hmz |
 
 **7.6.1** `<mdir>/daemon.sock` MUST be the Unix-domain socket on which the daemon of the user on
 this machine listens (Section 3.3 of [DAEMON-NETWORK]), with mode `0600`.
@@ -1493,6 +1498,12 @@ mode `0700` and refuse it where it is not a directory owned by the user that no 
 write. A daemon MUST read a record whose `state` is `ended` as how that host went, and MUST then
 remove that record; it MUST NOT remove a record whose lock is held. The user MUST NOT delete
 `<mdir>/hosts/` while a host runs.
+
+**7.6.11** `<mdir>/coganchor.sock` MUST be the socket of the controller of Section 6.2.2 of
+[DAEMON-PROCESSES] (Section 3.13 of [DAEMON-NETWORK]), and `<mdir>/coganchor.json` its record,
+guarded by `<mdir>/coganchor.json.lock`; the daemon and a worker MUST take a controller as running
+exactly while that lock is held, and MUST NOT write, remove or truncate any of the three. The user
+MUST NOT delete them while the controller runs.
 
 ### 7.7. Scratch directories and locks
 
@@ -1729,8 +1740,8 @@ states.
 **8.4.12** For a carried harness on a machine other than this machine, `hmz` MUST NOT place any
 credential file of an account on the harness machine (Section 6 of [DAEMON]).
 
-**8.4.13** Where `coganchor internal cred` answers the credential files of an account for a harness
-process, it MUST answer them from the account directory, and the writes of that process to them
+**8.4.13** Where the controller answers the credential files of an account for a harness process
+(Section 6.2.7 of [DAEMON-PROCESSES]), it MUST answer them from the account directory, and the writes of that process to them
 MUST reach the account directory ([COGANCHOR]).
 
 ### 8.5. Sessions kept in an epic
@@ -1995,24 +2006,13 @@ truncated to 32 characters, or `head`; `hmz` MUST NOT remove it.
 
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
-| `<cache>/coganchor-<digest16>` | the process placing a harness or env on the target | `0700` | the build of Section 7.5.1 | once per build | unused for more than 14 days, at a later copy |
-| `<cache>/coganchor-<digest16>.<pid>` | a copy in progress | `0700` | partial binary | during the copy | renamed into place |
+| `<cache>/coganchor-<digest16>` | the controller | `0700` | the build of Section 7.5.1 | once per build | as [COGANCHOR-RUNTIME] states |
 
 **9.5.1** `<cache>/coganchor-<digest16>`, where `<digest16>` is the first 16 lowercase hexadecimal
 digits of the SHA-256 digest of its content, MUST be the build of Section 7.5.1 for the platform
-that the target's `uname -sm` reports, copied to the target, with mode `0700`.
-
-**9.5.2** `hmz` MUST create `<cache>` where it is missing; in a docker container whose runtime names
-the user to execute as, `hmz` MUST give `<cache>` mode `0700` and refuse a `<cache>` that is a
-symbolic link or not owned by that user.
-
-**9.5.3** `hmz` MUST write the binary into `<path>.<pid>` and rename it into place, and MUST NOT
-rewrite a binary whose name it already has.
-
-**9.5.4** `hmz` MUST update the modification time of the binary each time it runs it.
-
-**9.5.5** `hmz` MUST remove, each time it copies a binary to a `<cache>`, every other entry of that
-`<cache>` whose name begins with `coganchor-` and whose modification time is more than 14 days ago.
+that the target's `uname -sm` reports, which the controller copies there, runs and removes as
+[COGANCHOR-RUNTIME] states; the daemon MUST NOT copy, run or remove a `coganchor` on a target
+(Section 6.3 of [DAEMON-PROCESSES]).
 
 **9.5.6** The user MAY delete `<cache>` while hmz is not running on that target.
 
@@ -2161,5 +2161,7 @@ document on which the security of a user's machine, credentials and work depends
 - **[DAEMON-PROCESSES]** "The Humanize Protocol: Daemon Processes", [`processes.md`](processes.md).
 - **[COGANCHOR]** "The Humanize Protocol: `coganchor`", [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
 - **[COGANCHOR-RUNTIME]** "The Humanize Protocol: coganchor Runtime", [`../coganchor/runtime.md`](../coganchor/runtime.md).
+- **[COGANCHOR-CONTROLLER]** "The Humanize Protocol: the `coganchor` controller",
+  [`../coganchor/controller.md`](../coganchor/controller.md).
 - **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
 - **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`agents.md`](agents.md).

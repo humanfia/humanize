@@ -10,7 +10,7 @@ command. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks.
 | --- | --- |
 | `protocol/` | The contract: everything Humanize shows to the outside, in MUST, MUST NOT and MAY terms, and nothing about how it is built. Code follows it; a protocol document changes only when a maintainer asked for it |
 | `src/hmz/` | The Python package `hmz`: the command line, the terminal interface, the web page and its server, the daemon, the flow API, the SDK. Nothing in it runs on a target |
-| `crates/coganchor/` | `coganchor`, one static Rust program: `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on, `coganchor broker` where two halves that cannot dial each other meet; it also holds the fence and the credential helper. `hmz.coganchor` finds the build for a machine and drives it. A release puts a build per platform in the wheel at `src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
+| `crates/coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; it also holds the fence and the credential helper ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `src/hmz/web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `docs/` | The documentation site |
 | `tests/` | `unit/`, `integration/` and `system/`: [where a test goes](CONTRIBUTING.md#where-a-test-goes) |
@@ -29,7 +29,7 @@ components, what each may cite, and the writing rules.
 | --- | --- |
 | `protocol/concepts.md` | the definitions every component's documents use, and nothing else |
 | `protocol/daemon/` | the daemon: epics, agents, accounts, where a turn's harness runs, environments, chats and the rest (`daemon.md`, `agents.md`); how a client reaches it and talks to it (`rpc.md`); every method (`methods.md`, `openrpc.json`); `settings.toml` (`settings.md`, `settings.schema.json`); its variables, files, sockets, connections and programs |
-| `protocol/coganchor/` | the `coganchor` program: its command lines, its wire protocol, and what it reads, writes, listens on and starts |
+| `protocol/coganchor/` | the `coganchor` program: its command lines, its controller's methods (`controller.md`, `controller.json`), what its nodes say to each other (`node.proto`), and what it reads, writes, listens on and starts |
 | `protocol/cli/` | one man page per command, in the section order of man-pages(7); what the command line reads, writes, connects to and starts; its texts |
 | `protocol/tui/` | the terminal interface, its keys and screens; its runtime; its texts |
 | `protocol/web/` | the web page and every path `hmz web` serves; its runtime; its texts |
@@ -41,6 +41,27 @@ components, what each may cite, and the writing rules.
 `src/hmz/rpc/openrpc.json` is the same file, packaged so that `rpc.discover` can return it, and
 `tests/integration/test_core_protocol_openrpc.py` holds the two to the same bytes.
 
+### coganchor
+
+The daemon side (the daemon, its host workers, a flow's runtime) reaches cogs and anchors
+through one program only: `coganchor controller`, which `hmz.coganchor.controller` starts on
+demand and finds again by the record beside its socket. It is held apart from whatever started
+it, as `coganchor host` is, so that it outlives a daemon its host workers outlive, and it ends
+once no client and no node has needed it for ten minutes.
+
+| Link | Between | Carried over | Speaks |
+| --- | --- | --- | --- |
+| client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`) |
+| control | the controller and each node it starts | the node's standard input and output, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`) |
+| edge | two nodes: a cog and an anchor, two anchors, two cogs | direct TCP under TLS 1.3 with a pre-shared key, else a WebRTC data channel whose offer and answer the controller relays, else a relay node splicing two carriers, the TLS still end to end | HTTP/2: gRPC (`coganchor.v1`) for metadata, commands and tunnels; S3 for file content |
+
+A node is `coganchor cog` or `coganchor anchor`, shipped to its machine once per build (named by
+its digest under `~/.cache/hmz`, or a container's `/tmp/hmz`) and started by the controller,
+which tells it its role, its exports and the secret of every edge it is to open. The controller
+schedules them: a cog beside each agent, an anchor beside each environment. The fence and the
+credential helper run inside a cog's turn, as options of `turns.start`, or as `procs.run` on
+the controller's own machine.
+
 ## The layers of `src/hmz`
 
 Each top-level package is a layer, and some packages of `runtime` are layers of their own. A
@@ -50,10 +71,10 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 
 | Layer | Holds | May import |
 | --- | --- | --- |
-| `rpc` | NDJSON, and JSON-RPC over any pipe | nothing |
+| `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `coganchor.atomic`, `coganchor.settings`, `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
-| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding and driving the `coganchor` program | `runtime.telemetry` |
+| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller | `rpc`, `runtime.telemetry` |
 | `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `daemon.where`, `rpc.pipe` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports | `runtime.flowing`, `coganchor.faking` |
 | `runtime` | the rest of `runtime/` not named below | nothing |
@@ -100,7 +121,8 @@ what it holds, in the words `hmz` and the docs use.
 | --- | --- |
 | how a coding agent CLI is driven, or its accounts, models, nous or prices | `coganchor/` |
 | the machine an agent's turns land on | `coganchor/machines/` |
-| what runs beside the agent or on its target: mirrors, the supervisor, the fence, the serving half, the broker | `crates/coganchor/` |
+| what runs beside the agent or on its target: the controller, mirrors, the supervisor, the fence, the anchor, the links between nodes | `crates/coganchor/` |
+| how the daemon side starts and reaches the controller | `coganchor/controller.py` |
 | a type, mixin, hook or error a flow imports | `flows/`, then check the flows flowverse lists still work |
 | how a flow runs | `runtime/flowing/`, then check those flows too |
 | the `hmz exec` line: a flag, a refusal | `runtime/runner.py` |

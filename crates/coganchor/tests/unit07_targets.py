@@ -107,13 +107,6 @@ SPELLINGS = [
     "tcp://host",
     "tcp://:7000",
     "tcp://host:",
-    "peer://abc@broker:9000",
-    "peer://abc@[::1]:9000",
-    "peer://a@b@broker:9000",
-    "peer://@broker:9000",
-    "peer://abc@broker",
-    "peer://abc@:9000",
-    "peer://abc",
     "http://x",
     "",
     "box",
@@ -136,7 +129,7 @@ def entry(spelling: str) -> dict[str, object]:
         "path": target.path,
         "options": [list(pair) for pair in target.options],
     }
-    if target.scheme in ("tcp", "peer"):
+    if target.scheme == "tcp":
         return found
     road = Road.to(target)
     found["cache"] = road.cache

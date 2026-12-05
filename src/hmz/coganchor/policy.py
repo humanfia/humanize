@@ -27,7 +27,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from hmz.coganchor.proto import (
+from hmz.coganchor.paths import (
     CASE_INSENSITIVE,
     path_key,
     path_spellings,

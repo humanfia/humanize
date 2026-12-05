@@ -70,10 +70,10 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | `1` | Execution failed: the daemon is unreachable or incompatible, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, or a listener could not open. |
 | `2` | Usage error, or a refusal before start. `exec` and `chat` write `hmz exec: error: <reason>` or `hmz chat: error: <reason>`. |
 | `3` | A [declared command](#declared-commands) could not reach the daemon, or got no answer in time. |
-| `126` | `hmz internal fence` could not put the fence up. |
-| `127` | `hmz internal anchor`, `cred` or `fence` found no `coganchor` binary for this machine, `anchor --native` found no such harness on the target, or `fence` could not start its program. |
+| `126` | `coganchor internal fence` could not put the fence up. |
+| `127` | `coganchor cog --native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
 | `129` | `exec` or `chat` ended on SIGHUP. |
-| `130` | `exec` or `chat` ended on SIGINT, or a [declared command](#declared-commands), `daemon connect --stdio` or `hmz internal anchor` was interrupted with Ctrl+C. |
+| `130` | `exec` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `daemon connect --stdio` was interrupted with Ctrl+C. |
 | `143` | `exec` or `chat` ended on SIGTERM. |
 
 ## Output streams
@@ -5446,14 +5446,9 @@ Prints one folder per line that the typed text could become, written as it was t
 
 ## hmz internal
 
-Humanize spawns these six internal commands for its own processes. Use this reference to diagnose failures; do not run them directly.
+Humanize spawns these three internal commands for its own processes. Use this reference to diagnose failures; do not run them directly.
 
 ```text
-hmz internal anchor [OPTIONS] [PROGRAM]...
-hmz internal anchor serve --export VIRTUAL[:REAL]... (--stdio | --listen [HOST:]PORT | --peer TICKET@HOST:PORT)
-hmz internal anchor rendezvous [--listen [HOST:]PORT] [--punching SECONDS]
-hmz internal cred (--map FROM=TO | --keep FROM=TO)... [--] PROGRAM [ARGS...]
-hmz internal fence (--policy JSON | --relay DIR) [--sandbox BACKEND] [--] PROGRAM [ARGS...]
 hmz internal hook --at SOCKET
 hmz internal tools --at SOCKET
 hmz internal cli --at SOCKET --name NAME [-- WORDS...]
@@ -5461,36 +5456,35 @@ hmz internal cli --at SOCKET --name NAME [-- WORDS...]
 
 | Command | What it does | Exit |
 | --- | --- | --- |
-| `anchor` | Runs an agent turn whose work lands on another machine. | The program's own. `1` on a connection or protocol error. `130` if interrupted. `127` with no `coganchor`. |
-| `anchor serve` | Executes requests from `anchor` on the target machine. With `--listen`, prints `hmz internal anchor serve listening <host> <port>` on stderr. | `0` when the session ends or on SIGINT. `1` if it cannot listen or connect. `2` for a refused line. |
-| `anchor rendezvous` | Connects `anchor` and `anchor serve` when they cannot dial each other directly. Prints `hmz internal anchor rendezvous listening <bound> <landed>` on stderr. | `0` on SIGINT. `1` if it cannot listen. `2` for a malformed address. |
-| `cred` | Runs a program with credentials from an account. | The program's own. `1` off Linux, where nothing can supervise it. `127` with no `coganchor`. |
-| `fence` | Runs a program restricted by its flow's policy. | The program's own. `126` if the fence fails. `127` with no `coganchor`, or if the program cannot be started. |
 | `hook` | Relays one agent hook call (from JSON on stdin) to a flow. | `0` after reading input. `1` for bad arguments. |
 | `tools` | Relays agent tool calls to a flow. | `0` when either end closes. `1` if the socket is unreachable. |
 | `cli` | Relays one flow CLI invocation to the flow. | The flow's return status. `1` if the flow is gone. |
 
 Run `hmz internal COMMAND --help` for full options.
 
-`anchor`, `cred` and `fence` become the bundled `coganchor` binary, which takes the same options and exits with the same statuses. No option takes its default from an environment variable. Every one of them also takes `--no-ssh-reuse`, before or after the mode, which runs every `ssh` on a connection of its own; Humanize passes it when the setting `ssh_reuse` is `false`:
+### coganchor
 
-| `hmz internal ...` | Runs |
-| --- | --- |
-| `anchor ...` | `coganchor cog ...` |
-| `anchor serve ...` | `coganchor anchor ...` |
-| `anchor rendezvous ...` | `coganchor broker ...` |
-| `fence ...` | `coganchor internal fence ...` |
-| `cred ...` | `coganchor internal cred ...` |
+An agent turn, a fence and a turn run as an account are the bundled `coganchor` binary's, never a line of `hmz`. The daemon side reaches `coganchor controller` over a Unix socket, and the controller starts everything else: `coganchor cog` beside the agent, `coganchor anchor` on the machine its work lands on, `coganchor internal fence` and `coganchor internal cred` around a program. No option takes its default from an environment variable. Every mode also takes `--no-ssh-reuse`, before or after the mode, which runs every `ssh` on a connection of its own; Humanize passes it when the setting `ssh_reuse` is `false`.
+
+| `coganchor ...` | What it does | Exit |
+| --- | --- | --- |
+| `cog` | Runs an agent turn whose work lands on another machine. | The program's own. `1` on a connection error. `130` if interrupted. |
+| `internal cred` | Runs a program with credentials from an account. | The program's own. `1` off Linux, where nothing can supervise it. |
+| `internal fence` | Runs a program restricted by its flow's policy. | The program's own. `126` if the fence fails. `127` if the program cannot be started. |
+
+Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them.
 
 `coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out.
 
-### anchor options
+### cog options
+
+The options of `coganchor cog`, which the controller's `turns.start` also takes as its `cog` object, each keyed by its name without the leading `--`. The `cog` object also takes `token`, the secret of a `tcp://` target, which the controller reaches it with.
 
 | Option | Value | What it does |
 | --- | --- | --- |
+| `--control` | `stdio` | The control channel the controller drives the cog over. Required; the controller gives it, never the `cog` object. |
 | `--target` | `URL` | Where the work lands. Default `local`. |
-| `--harness` | `WHERE` | Where the harness runs: `local`, or a target URL. |
-| `--broker` | `HOST` | Where the two halves meet when harness and target differ. |
+| `--harness` | `WHERE` | Where the harness runs: `local`, `same` (the target), or a target URL. The controller puts it there. |
 | `--workspace` | `PATH` | The project directory on the target. Default: this directory. |
 | `--remote-path` | `PATH` | The directory standing in for the target's copy of the workspace. |
 | `--shadow` | `PATH` | The mirror directory on the harness's machine. |
@@ -5501,8 +5495,6 @@ Run `hmz internal COMMAND --help` for full options.
 | `--private` | `NAME` | An environment variable withheld from commands on the target. Repeatable. |
 | `--net` | `local` or `remote` | Where the agent's own TCP connections go. Default `local`. |
 | `--net-allow` | `HOST[:PORT]` | A host that stays local under `--net remote`. Repeatable. |
-| `--token` | `TOKEN` | The shared secret the target expects. |
-| `--token-file` | `FILE` | A file holding that secret. |
 | `--force` | | Uses the mirror directory even if it holds something else. |
 | `--native` | | Runs the CLI installed on the target. |
 | `--hush` | `NAME` | A file in the CLI's home excluded from the target. Repeatable. |
@@ -5515,23 +5507,9 @@ Run `hmz internal COMMAND --help` for full options.
 | `--check` | | Queries the target identity and exits. |
 | `--log-level` | `debug`, `info`, `warning`, `error` | Default `warning`. |
 
-`--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `tcp://HOST:PORT`, `peer://TICKET@HOST:PORT` or `local[:DIR]`.
+`--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `tcp://HOST:PORT` or `local[:DIR]`.
 
-### anchor serve and anchor rendezvous options
-
-| Option | Of | Value | What it does |
-| --- | --- | --- | --- |
-| `--export` | `serve` | `VIRTUAL[:REAL]` | A directory to serve. Repeatable. At least one required. |
-| `--stdio` | `serve` | | Serves one session over standard input and output. |
-| `--listen` | `serve` | `[HOST:]PORT` | Serves sessions on this address. Host defaults to `127.0.0.1`. A host that is not loopback needs `--token` or `--token-file`; without one it is refused with `cannot listen on a non-loopback address without --token`. |
-| `--peer` | `serve` | `TICKET@HOST:PORT` | Serves one session met through a broker. |
-| `--token` | `serve` | `TOKEN` | The secret a client must prove. Not with `--peer`, whose ticket is the secret. |
-| `--token-file` | `serve` | `FILE` | A file holding that secret. |
-| `--listen` | `rendezvous` | `[HOST:]PORT` | Listen address. Default `0.0.0.0:0`. |
-| `--punching` | `rendezvous` | `SECONDS` | Direct connection timeout before falling back to relay. Default `4`. |
-| `--log-level` | both | `debug`, `info`, `warning`, `error` | Default `warning` for `serve`, `info` for `rendezvous`. |
-
-### cred, fence, hook, tools and cli options
+### internal cred, internal fence, hook, tools and cli options
 
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
@@ -5542,5 +5520,3 @@ Run `hmz internal COMMAND --help` for full options.
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--at` | `hook`, `tools`, `cli` | `SOCKET` | The socket the flow serves. Required. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |
-
-The `anchor` options `--target`, `--harness`, `--broker`, `--shadow`, `--token` and `--log-level`, `--token` and `--log-level` of `anchor serve`, and `--log-level` of `anchor rendezvous` default to environment variables. See [Environment variables](/reference/environment).

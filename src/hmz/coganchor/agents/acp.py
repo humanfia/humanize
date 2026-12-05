@@ -60,6 +60,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.coganchor.launch import popen
+
 from .base import AgentBase, SessionBase, _ended, _programs
 from .config import AgentConfig, Unfenced
 from .event import Event, Failed, Saying
@@ -235,7 +237,7 @@ class AcpConnection:
         """Spawns the agent, if it is not already up."""
         if self.proc is not None:
             return
-        self.proc = subprocess.Popen(
+        self.proc = popen(
             self.argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -885,7 +887,7 @@ class AcpSession(SessionBase):
         # command said is a client the agent asked for output it cannot use.
         limit = _counted(params.get("outputByteLimit")) or _OUTPUT
         try:
-            proc = subprocess.Popen(
+            proc = popen(
                 walled,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
@@ -980,17 +982,12 @@ class AcpSession(SessionBase):
         rest = self._agent.natively(fence)
         if rest.open:
             return argv
-        from hmz.coganchor.fence import wrapper
+        from hmz.coganchor.fence import inside
 
         setting = [
             f"{one}={value}" for one, value in named.items() if one and "=" not in one
         ]
-        return [
-            *wrapper(rest.granting(read=_programs(argv[0]))),
-            "env",
-            *setting,
-            *argv,
-        ]
+        return inside(["env", *setting, *argv], rest.granting(read=_programs(argv[0])))
 
     def _reaches(self, params: dict[str, Any]) -> bool:
         """Whether a tool call names a file the fence keeps the agent from.

@@ -3,10 +3,10 @@
 Every one of these CLIs keeps its account in one place under a home directory of its own,
 found by a path it decides for itself. Moving that home moves the sessions, the settings and
 the skills with it; asking the CLI nicely is not a thing any of them offers. So the paths are
-answered rather than moved: the agent is run under `coganchor internal cred`, a
-seccomp-filtered ptrace supervisor -- the same technique the anchor runs a whole session under
--- and the handful of syscalls that name one of its credential files are handed a path inside
-the provider's directory instead.
+answered rather than moved: the agent is run as a turn of the coganchor controller with a
+credential map, under a seccomp-filtered ptrace supervisor -- the same technique the anchor
+runs a whole session under -- and the handful of syscalls that name one of its credential
+files are handed a path inside the provider's directory instead.
 
 Only those paths. Everything else the agent does is untouched and runs at native speed, and
 the agent is told none of it: what it reads back is a credentials file at the name it wrote,
@@ -34,6 +34,8 @@ from hmz.coganchor.policy import answered
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+
+    from hmz.coganchor.launch import Launch
 
 __all__ = ["Swaps", "command", "supervises"]
 
@@ -146,6 +148,7 @@ def supervises() -> bool:
     import sys
 
     from hmz.coganchor import binary
+    from hmz.coganchor.launch import run
 
     nothing = shutil.which("true")
     if (
@@ -156,7 +159,7 @@ def supervises() -> bool:
         _SUPERVISES.append((False, float("inf")))
         return False
     try:
-        done = subprocess.run(
+        done = run(
             command(
                 [],
                 [nothing],
@@ -188,8 +191,8 @@ def command(
     swaps: Iterable[tuple[str, str]],
     argv: Sequence[str] | list[str],
     kept: Iterable[tuple[str, str]] = (),
-) -> list[str]:
-    """Renders the invocation that runs `argv` with those paths pointed elsewhere.
+) -> Launch:
+    """Says what runs `argv` with those paths pointed elsewhere.
 
     A method of its own rather than the loop it starts, for the reason
     :meth:`hmz.coganchor.AnchorConfig.command` is one: a turn is pumped from threads of
@@ -202,18 +205,22 @@ def command(
       kept: What to point where and never answer with a copy: the sessions.
 
     Returns:
-      The command to spawn, `coganchor internal cred`, which exits with the backend's own
-      status -- or `argv` itself when there is nothing to point anywhere, so that a provider
-      which is only variables costs no supervisor and no ptrace at all.
-
-    Raises:
-      FileNotFoundError: Where there is no `coganchor` for this machine.
+      `argv`, with the paths the controller answers for it (:attr:`Launch.cred`) -- or held
+      under nothing where there is nothing to point anywhere, so that a provider which is only
+      variables costs no supervisor and no ptrace at all.
     """
-    from hmz.coganchor import binary
+    from hmz.coganchor.launch import Launch
 
+    launch = Launch.of(argv)
     held = Swaps.of(swaps, kept)
     if not held:
-        return list(argv)
-    mapped = [f"--map={named}={instead}" for named, instead in held.pairs]
-    mapped += [f"--keep={named}={instead}" for named, instead in held.kept]
-    return [str(binary.here()), *binary.translated("cred", [*mapped, "--", *argv])]
+        return launch
+    return Launch(
+        launch,
+        cog=launch.cog,
+        cred={
+            "map": [[named, instead] for named, instead in held.pairs],
+            "keep": [[named, instead] for named, instead in held.kept],
+        },
+        fence=launch.fence,
+    )

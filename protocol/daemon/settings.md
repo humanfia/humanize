@@ -47,7 +47,6 @@ lists. It is normative. It is cited by the tag [DAEMON-SETTINGS].
   - [5.20. `watchdog`](#520-watchdog)
   - [5.21. `name`](#521-name)
   - [5.22. `ssh_reuse`](#522-ssh_reuse)
-  - [5.23. `rendezvous`](#523-rendezvous)
 - [6. Workspaces](#6-workspaces)
   - [6.1. Workspace entries](#61-workspace-entries)
   - [6.2. Flow entries](#62-flow-entries)
@@ -383,13 +382,15 @@ next write of `listen`.
 
 **5.9.1** `ice_servers` (`/properties/ice_servers`) MUST name the STUN and TURN servers both ends of
 a `p2p` carrier on this machine use beside the STUN servers built into hmz: the daemon of this
-machine for its `p2p` listener, and the clients that keep their daemons in this file (Section 5.6)
-for a `p2p` route. Each MUST be written as WebRTC names the fields `urls`, `username` and
+machine for its `p2p` listener, the clients that keep their daemons in this file (Section 5.6)
+for a `p2p` route, and the `coganchor` controller for the `p2p` carriers between the machines of a
+session, to which the daemon or a worker hands them as it starts it (Section 6.2.2 of
+[DAEMON-PROCESSES]). Each MUST be written as WebRTC names the fields `urls`, `username` and
 `credential`.
 
 ### 5.10. `coganchor`
 
-**5.10.1** `coganchor` (`/properties/coganchor`) MUST name a `coganchor` binary for the daemon to
+**5.10.1** `coganchor` (`/properties/coganchor`) MUST name a `coganchor` binary for the daemon and its workers to
 run on this machine in place of the build its installation carries (Section 6.1.1 of
 [DAEMON-PROCESSES]); one that names no existing file MUST be ignored.
 
@@ -399,8 +400,8 @@ run on this machine in place of the build its installation carries (Section 6.1.
 [DAEMON-AGENTS]); a writer MUST NOT write it.
 
 **5.11.2** `sandbox.backend` names the sandbox of Section 6.5.2 of [DAEMON-AGENTS]; an absent value
-or a value the schema refuses MUST be read as `auto`. The daemon hands it to `coganchor` as its
-`--sandbox` (Section 6.2.2 of [DAEMON-PROCESSES]).
+or a value the schema refuses MUST be read as `auto`. The daemon hands it to the `coganchor`
+controller as the sandbox of each fence it asks for (Section 6.2.6 of [DAEMON-PROCESSES]).
 
 **5.11.3** `sandbox.native` lists the harness kinds whose own sandbox holds the grant (Section
 6.6.1 of [DAEMON-AGENTS]); an absent value MUST be read as an empty list, and an entry that is not
@@ -499,19 +500,8 @@ absent or empty `name` MUST be read as that login name, and where neither is kno
 runs to one destination from sharing one connection with the others (Section 3.11 of
 [DAEMON-NETWORK] and Section 7.4 of [DAEMON-PROCESSES]); any other value MUST be read as `true`.
 
-**5.22.2** Where `ssh_reuse` is `false`, the daemon MUST start every `coganchor` of a session with
-`--no-ssh-reuse` (Section 6.2.1 of [DAEMON-PROCESSES]).
-
-### 5.23. `rendezvous`
-
-**5.23.1** `rendezvous.host` (`/properties/rendezvous/properties/host`) MUST name the host or
-address at which the two machines of a session whose harness and target differ meet; absent or
-empty, it MUST be read as the address of this machine that faces the target (Section 3.10 of
-[DAEMON-NETWORK]).
-
-**5.23.2** `rendezvous.port` (`/properties/rendezvous/properties/port`) MUST be the port of the
-`coganchor broker` the daemon starts on this machine, `0` or an absent value meaning any free port;
-a number that is not whole MUST fail the session.
+**5.22.2** Where `ssh_reuse` is `false`, the daemon and every worker MUST start the `coganchor`
+controller with `--no-ssh-reuse` (Section 6.2.10 of [DAEMON-PROCESSES]).
 
 ## 6. Workspaces
 
@@ -743,8 +733,8 @@ ssh runtime or an ssh destination `[<user>@]<host>[:<port>]` that reaches it.
 **9.3.5** An Apple container runtime (`/properties/runtimes/properties/apple-container`) has the
 fields the schema names for it and no other.
 
-**9.3.6** A Slurm runtime's (`/properties/runtimes/properties/slurm`) `python` MUST be accepted and
-MUST NOT be used; `via` says how a command reaches the job, and `max_wait` is a number of seconds.
+**9.3.6** A Slurm runtime's (`/properties/runtimes/properties/slurm`) `python` and `via` MUST be
+accepted and MUST NOT be used, and `max_wait` is a number of seconds.
 
 ## 10. Backups
 
@@ -814,7 +804,7 @@ and writes the file itself, under the lock of Section 4.4. "TUI" is the terminal
 | `prices` | daemon, TUI | none | never (Section 5.17) |
 | `name` | daemon, TUI, `hmz`, SDK | none | never (Section 5.21) |
 | `ssh_reuse` | daemon, `hmz`, `hmz web` | none | never (Section 5.22) |
-| `scan_harnesses`, `sessions_in_epic`, `watchdog`, `rendezvous`, `coganchor` | daemon | none | never (Section 5.10, Section 5.18 to Section 5.20 and Section 5.23) |
+| `scan_harnesses`, `sessions_in_epic`, `watchdog`, `coganchor` | daemon | none | never (Section 5.10 and Section 5.18 to Section 5.20) |
 | `workspaces.<path>` | daemon, TUI | daemon, TUI | a workspace is added by its path (Section 6.1.4), and the user removes the workspace's settings (Section 6.1.8) |
 | `workspaces.<path>.flow`, `workspaces.<path>.flows.<flow>` | daemon, TUI | daemon, TUI | a flow's setup is saved (Section 6.3) |
 | `workspaces.<path>.chat.agent` | daemon, TUI | daemon, TUI | a chat is started, or a chat's agent is changed, through a client (Section 6.1.10) |
@@ -824,7 +814,7 @@ and writes the file itself, under the lock of Section 4.4. "TUI" is the terminal
 | `backup` | daemon | daemon | a client sets the backup targets or the defaults |
 
 **12.2** A component MUST NOT write `sandbox` or `envs` (Section 5.11.1, Section 5.12.1), nor any
-key of Section 5.10 or of Section 5.16 to Section 5.23, each of which the user writes.
+key of Section 5.10 or of Section 5.16 to Section 5.22, each of which the user writes.
 
 ## 13. Constraints Beyond the Schema
 

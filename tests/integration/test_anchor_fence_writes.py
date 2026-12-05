@@ -13,10 +13,11 @@ import dataclasses
 import json
 import subprocess
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from hmz.coganchor import binary, controller
 from hmz.coganchor.fence import (
     BWRAP,
     NONE,
@@ -25,36 +26,37 @@ from hmz.coganchor.fence import (
     able,
     enforceable,
     landlocked,
-    wrapper,
 )
 from hmz.coganchor.providers import redirect
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.skipif(
-    not enforceable(net=False), reason="this machine has nothing to fence with"
-)
+#: Each backend a fence may be put up with: the one this machine chooses for itself, and
+#: bubblewrap, where it starts here.
+BACKENDS = ["auto", "bwrap"]
 
 
-#: Each backend this machine can put a fence up with: the one it chooses for itself, and
-#: bubblewrap where it starts here.
-BACKENDS = [
-    "auto",
-    pytest.param(
-        "bwrap",
-        marks=pytest.mark.skipif(
-            sys.platform != "linux" or not able(BWRAP)[0],
-            reason="this machine has no bwrap that starts",
-        ),
-    ),
-]
+@pytest.fixture(autouse=True)
+def _fenceable(request: pytest.FixtureRequest) -> None:
+    """Skips a test this machine cannot hold its fence for.
+
+    Asked as each test starts rather than as the module is read: what can fence is the
+    controller's to say, and the one a test reaches is the one under its own directories.
+    """
+    if not enforceable(net=False):
+        pytest.skip("this machine has nothing to fence with")
+    callspec: Any = getattr(cast("Any", request).node, "callspec", None)
+    backend = callspec.params.get("backend") if callspec is not None else None
+    if backend == "bwrap" and (sys.platform != "linux" or not able(BWRAP)[0]):
+        pytest.skip("this machine has no bwrap that starts")
 
 
 def _turn(
     put_up: str, fence: Fence, work: Path, script: str, sandbox: str = "auto"
 ) -> subprocess.CompletedProcess[str]:
     """One turn of an agent that is this Python running `script`, inside the fence."""
+    argv = [sys.executable, "-I", "-c", script]
     if put_up == "wrapper":
         around = [
             "internal",
@@ -63,23 +65,26 @@ def _turn(
             f"--sandbox={sandbox}",
             "--",
         ]
-    else:
-        around = [
-            "internal",
-            "anchor",
-            "--target",
-            "local",
-            "--workspace",
-            str(work),
-            f"--fence={fence.dumps()}",
-        ]
-    return subprocess.run(
-        [sys.executable, "-Pm", "hmz", *around, sys.executable, "-I", "-c", script],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-        cwd=work,
+        return subprocess.run(
+            [str(binary.here()), *around, *argv],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+            cwd=work,
+        )
+    # Under the supervisor: a cog's turn, which only the controller starts.
+    turn = controller.shared().start_turn(
+        {"target": "local", "workspace": str(work), "fence": fence.dumps()},
+        argv,
+        cwd=str(work),
+    )
+    out, err = turn.communicate(timeout=120)
+    return subprocess.CompletedProcess(
+        argv,
+        turn.wait(),
+        out.decode(errors="replace"),
+        err.decode(errors="replace"),
     )
 
 
@@ -211,7 +216,12 @@ def test_a_root_a_seatbelt_profile_writes_cannot_be_swapped_for_a_link(
 
     done = subprocess.run(
         [
-            *wrapper(fence),
+            str(binary.here()),
+            "internal",
+            "fence",
+            f"--policy={fence.dumps()}",
+            "--sandbox=auto",
+            "--",
             sys.executable,
             "-I",
             "-B",

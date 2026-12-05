@@ -4,11 +4,12 @@
   files and directories in dictionaries, and every program it is asked to start answered by a
   function -- the shell scripts the driver copies, removes and adds worktrees with among them;
   a terminal it opens is a :class:`MemoryPty`, which echoes what is typed at it.
-- :class:`FakeRemote` stands for coganchor's `RemoteClient` at the far end of an ssh or a
-  `docker exec`: it says what :data:`~hmz.runtime.flowing.environing_ssh.PROBE_SCRIPT` asks,
-  answers commands from a function and keeps files in memory; a command it is asked to run on
-  a pty is a :class:`FakeExec` the test speaks for. :func:`reach` puts it where
-  `hmz.coganchor.transport.connect` would have connected.
+- :class:`FakeRemote` stands for an anchor the coganchor controller holds open at the far end
+  of an ssh or a `docker exec` (:class:`hmz.coganchor.opened.Opened`): it says what
+  :data:`~hmz.runtime.flowing.environing_ssh.PROBE_SCRIPT` asks, answers commands from a
+  function and keeps files in memory; a command it is asked to run on a pty is a
+  :class:`FakeExec` the test speaks for. :func:`reach` hands it out where `Opened.open` would
+  have opened one.
 - :class:`Runtime` is a saved runtime of any backend, as `hmz.coganchor.machines.store` keeps
   one, and :class:`Held` a container a runtime already runs.
 """
@@ -42,7 +43,6 @@ from hmz.runtime.flowing.environing_ssh import PROBE_SCRIPT
 from hmz.runtime.flowing.spi import EnvEntry, Placement
 
 if TYPE_CHECKING:
-    import io
     from collections.abc import Callable, Mapping, Sequence
 
     import pytest
@@ -418,6 +418,8 @@ class FakeExec:
 
     def hold(self, *, held: bool) -> None:
         self.holds.append(held)
+        if self.remote.unholdable:
+            raise OSError(errno.EIO, "hold refused")
 
     def signal(self, number: int) -> None:
         self.signals.append(number)
@@ -428,7 +430,7 @@ class FakeExec:
 
 @dataclass
 class FakeRemote:
-    """coganchor's serving half at the far end of a link; see the module docstring.
+    """An anchor open at the far end of the controller; see the module docstring.
 
     Attributes:
       probe: What the host says to the probe.
@@ -440,9 +442,10 @@ class FakeRemote:
       execs: What each of those became, in the same order.
       envs: The environment each command run on a pty was started with.
       renamed: Every move it was asked for.
-      connects: How many times it was connected to.
-      closes: How many times a client of it was closed.
-      info: What it said of itself at the handshake.
+      connects: How many times it was opened.
+      closes: How many times it was closed.
+      info: What it says of itself when checked.
+      unholdable: Whether asking it to read no more of a terminal fails.
     """
 
     probe: str = PROBE_SAID
@@ -459,17 +462,19 @@ class FakeRemote:
     renamed: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     connects: int = 0
     closes: int = 0
+    closed: bool = False
     info: dict[str, Any] = field(default_factory=dict[str, Any])
+    unholdable: bool = False
 
-    # --- what `RemoteClient` does
+    # --- what `Opened` does
 
-    def start(self, token: str | None = None) -> None:
-        del token
+    def check(self) -> dict[str, Any]:
+        return dict(self.info)
 
     def close(self) -> None:
         self.closes += 1
 
-    def start_exec(
+    def start(
         self,
         argv: list[str],
         cwd: str,
@@ -504,8 +509,7 @@ class FakeRemote:
             ended({"exit_code": status}, None)
         return running
 
-    def call(self, op: object, *, path: str) -> dict[str, Any]:
-        del op
+    def stat(self, path: str) -> dict[str, Any]:
         if path in self.dirs:
             return {"kind": "dir", "size": 64, "mtime_ns": 2_000_000_000}
         if path in self.files:
@@ -516,7 +520,7 @@ class FakeRemote:
             }
         raise _remote(errno.ENOENT, path)
 
-    def listdir(self, path: str) -> dict[str, Any]:
+    def listdir(self, path: str) -> list[dict[str, Any]]:
         if path not in self.dirs:
             raise _remote(errno.ENOENT, path)
         under = [
@@ -524,12 +528,7 @@ class FakeRemote:
             for one in (*self.dirs, *self.files)
             if one != path and posixpath.dirname(one) == path
         ]
-        return {
-            "entries": [
-                {**self.call(None, path=one), "name": posixpath.basename(one)}
-                for one in under
-            ]
-        }
+        return [{**self.stat(one), "name": posixpath.basename(one)} for one in under]
 
     def rename(self, src: str, dst: str) -> None:
         if src not in self.files:
@@ -541,38 +540,27 @@ class FakeRemote:
         if self.files.pop(path, None) is None:
             raise _remote(errno.ENOENT, path)
 
-    def read_file(self, path: str, sink: io.BytesIO) -> None:
+    def read(self, path: str) -> bytes:
         if path not in self.files:
             raise _remote(errno.ENOENT, path)
-        sink.write(self.files[path])
+        return self.files[path]
 
-    def write_file(self, path: str, source: io.BytesIO) -> None:
+    def write(self, path: str, data: bytes, mode: int | None = None) -> None:
+        del mode
         if path.startswith("/readonly/"):
             raise _remote(errno.EACCES, path)
-        self.files[path] = source.read()
+        self.files[path] = data
 
-    def mkdir(self, path: str, *, parents: bool) -> None:
+    def mkdir(self, path: str, *, parents: bool = True) -> None:
         del parents
         self.dirs.add(path)
 
 
 def _remote(number: int, path: str) -> OSError:
     """An error the far end sent back, as coganchor raises one."""
-    from hmz.coganchor.proto import RemoteOSError
+    from hmz.coganchor.opened import TargetError
 
-    return RemoteOSError(number, errno.errorcode[number], path)
-
-
-class _Link:
-    """What `transport.connect` hands back: the `ssh` and the channel over it."""
-
-    def __init__(self) -> None:
-        self.channel = object()
-        self.process = None
-        self.closed = 0
-
-    def close(self) -> None:
-        self.closed += 1
+    return TargetError(number, errno.errorcode[number], path)
 
 
 def reach(
@@ -581,31 +569,25 @@ def reach(
     *,
     refused: Exception | None = None,
 ) -> FakeRemote:
-    """Has every connection coganchor's transport makes reach `remote`, or be `refused`.
+    """Has every anchor the controller is asked to open be `remote`, or be `refused`.
 
     Returns:
       The remote, made fresh where none was given.
     """
-    from hmz.coganchor import remote as coganchor_remote
-    from hmz.coganchor import transport
+    from hmz.coganchor.opened import Opened
 
     far = FakeRemote() if remote is None else remote
-    targets: list[str] = []
 
-    def connect(target: object, exported: list[str], token: str | None = None) -> _Link:
-        del exported, token
-        targets.append(str(target))
+    def opened(
+        target: str, exports: Sequence[tuple[str, str]], token: str | None = None
+    ) -> FakeRemote:
+        del target, exports, token
         if refused is not None:
             raise refused
         far.connects += 1
-        return _Link()
-
-    def client(channel: object) -> FakeRemote:
-        del channel
         return far
 
-    monkeypatch.setattr(transport, "connect", connect)
-    monkeypatch.setattr(coganchor_remote, "RemoteClient", client)
+    monkeypatch.setattr(Opened, "open", opened)
     return far
 
 

@@ -129,7 +129,8 @@ Out of scope, and specified where cited:
 - The environment variables the daemon reads and sets ([DAEMON-ENVIRONMENT]).
 - The files the daemon keeps ([DAEMON-FILES]), the sockets it opens and the destinations it
   reaches ([DAEMON-NETWORK]), and the programs it starts ([DAEMON-PROCESSES]).
-- The program `coganchor`, which serves a target and holds a fence ([COGANCHOR]).
+- The program `coganchor`, which serves a target and holds a fence ([COGANCHOR]), and its
+  controller, through which alone the daemon reaches it ([COGANCHOR-CONTROLLER]).
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
@@ -931,8 +932,9 @@ and MUST NOT be refused because another epic executes in the same workspace.
 ## 6. Harness machines
 
 Section 6 states where the daemon runs the harness of each session (Section 6.1 of [CONCEPTS]), as
-the harness choice of its turns asks, and what it gives each harness. What the serving half and the
-fence do on a target is [COGANCHOR]'s.
+the harness choice of its turns asks, and what it gives each harness. The daemon asks for every
+harness through the `coganchor` controller (Section 6.2 of [DAEMON-PROCESSES]); what the controller,
+the serving half and the fence do on a target is [COGANCHOR-CONTROLLER]'s and [COGANCHOR]'s.
 
 ### 6.1. Platform requirements
 
@@ -949,10 +951,11 @@ installed on the env machine and found on the `PATH` of the login the daemon rea
 looking in any other directory.
 
 **6.1.4** hmz MUST carry the program `coganchor` ([COGANCHOR]) within its own installation, built
-for each platform Section 6.1.2 names, and the daemon MUST copy to an env machine or a harness
-machine other than this machine the build for the platform that machine's `uname -sm` reports
-(Section 6.3 of [DAEMON-PROCESSES]). A session whose env machine is a platform with no build MUST fail
-at the start of its first turn with an error that names that platform.
+for each platform Section 6.1.2 names, from which the controller copies to an env machine or a
+harness machine other than this machine the build for the platform that machine's `uname -sm`
+reports ([COGANCHOR-CONTROLLER]); the daemon MUST NOT copy it (Section 6.3 of [DAEMON-PROCESSES]). A
+session whose env machine is a platform with no build MUST fail at the start of its first turn with
+an error that names that platform.
 
 ### 6.2. Where a turn's harness runs
 
@@ -1074,8 +1077,9 @@ harness's environment.
 callbacks or command lines, unless its harness receives each callback over the channel the daemon
 drives it through.
 
-**6.7.4** The daemon MUST ask [COGANCHOR] for a fence by the following mapping of where the
-session's harness runs:
+**6.7.4** The daemon MUST ask the controller for a fence, as the `fence` of the `turns.start` or
+`exec.start` it calls ([COGANCHOR-CONTROLLER] and Section 6.2.6 of [DAEMON-PROCESSES]), by the
+following mapping of where the session's harness runs:
 
 | Harness | Fence |
 | --- | --- |
@@ -1157,8 +1161,8 @@ session logs into the epic as it goes and whole as it closes.
 is none of the spellings of Section 6.2 of [CONCEPTS], and a docker endpoint that is none of
 the spellings of Section 6.11.1.
 
-**6.11.2** The daemon MUST refuse with `ValueError` a `peer://` target given together with a harness
-machine other than this machine.
+**6.11.2** The daemon MUST reach every target through the controller alone (Section 6.2.4 of
+[DAEMON-PROCESSES]), and MUST hand it the target as the spelling of Section 6.2 of [CONCEPTS].
 
 **6.11.3** Every `docker` command for a container on an endpoint other than this machine's default
 MUST name that endpoint on its own command line, and MUST run without the variables that would send
@@ -1395,8 +1399,9 @@ each with mirrors of its own; closing an env MUST remove its own mirrors and not
 #### 7.8.4. Running as a user, with variables, under a wrapper
 
 **7.8.4.1** Where a docker runtime sets an exec user `UID[:GID]`, exec variables `NAME=VALUE` or
-exec wrapper words, every command the daemon runs in an env's container on that runtime -- the
-serving half, a native harness CLI and every command an agent runs there -- MUST run as that user,
+exec wrapper words, every command the daemon runs, or has the controller run, in an env's container
+on that runtime -- the serving half, a native harness CLI and every command an agent runs there --
+MUST run as that user,
 with those variables, under those words.
 
 **7.8.4.2** An exec user that is not `UID[:GID]`, an exec variable that is not `NAME=VALUE`, and an
@@ -1521,8 +1526,8 @@ and MUST NOT use the runtime's Python:
 
 | Way in | How the node is reached |
 | --- | --- |
-| `srun` | a step of the job per connection |
-| `tcp` | a connection per session to a serving half that the job itself runs, presenting a secret the job was given on no command line |
+| `srun` | a step of the job per connection, the serving half of the controller included |
+| `tcp` | a step of the job that runs the controller's serving half, which the cogs of the job's sessions reach over TCP under TLS-PSK ([COGANCHOR-CONTROLLER]) |
 
 **7.11.7** Before any agent starts, the daemon MUST hold what the role asks against the runtime's
 job limit, and its CPUs and memory where saved, less what the runtime's jobs hold, waiting or
@@ -1533,8 +1538,8 @@ until the job is submitted and MUST NOT hold while the job waits for a node.
 raise `ResourceUnmet: <where>: job <id> was not given a node within <n>s: it is pending for
 <reason>`; a maximum wait of 0 seconds MUST wait without limit.
 
-**7.11.9** No `sbatch` on this machine, a job refused or ended before it ran, a `tcp` serving half
-that does not say it is listening within 60 seconds, and a node without the workdir MUST raise
+**7.11.9** No `sbatch` on this machine, a job refused or ended before it ran, a serving half on the
+job's node that the controller cannot open within 60 seconds, and a node without the workdir MUST raise
 `EnvUnavailable`; a node that cannot be reached MUST raise `EnvConnectionError`.
 
 **7.11.10** A partition, account or quality of service of more than one name, a time Slurm's
@@ -2100,4 +2105,6 @@ document on which the security of a user's machine, credentials and work depends
 - **[DAEMON-PROCESSES]** "The Humanize Protocol: Daemon Processes", [`processes.md`](processes.md).
 - **[COGANCHOR]** "The Humanize Protocol: coganchor",
   [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
+- **[COGANCHOR-CONTROLLER]** "The Humanize Protocol: the `coganchor` controller",
+  [`../coganchor/controller.md`](../coganchor/controller.md).
 - **[FLOW]** "The Humanize Protocol: The Flow API", [`../flow/flows.md`](../flow/flows.md).

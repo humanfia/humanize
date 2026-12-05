@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import AnchorConfig
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE
-from hmz.coganchor.transport import Endpoint, Road, Target, idling
+from hmz.coganchor.transport import Endpoint, Target, idling
 
 from .base import MachineBase, MachineConfig
 from .docker import CPUS, GPUS, MEMORY, Allocation, bound, info, whose
@@ -513,7 +513,6 @@ class Swarm(MachineBase):
             placed = self._landed(self._manager)
             self.placed = placed
             target = Target.parse(f"docker://{placed.container}@{placed.daemon}")
-            Road.to(target).forget()
             anchor = AnchorConfig(
                 target=target.describe(),
                 workspace=config.workspace,
