@@ -511,7 +511,6 @@ export default {
   'used {when}': '上次使用于 {when}',
   'never used': '从未使用',
   'Rotate': '轮换',
-  'Revoke {name}? Whoever reaches this daemon with it is cut off.': '撤销 {name}？用它连接此守护进程的一方将被断开。',
   'Say a name for the secret.': '请为密钥填写名称。',
   'Secrets': '密钥',
   'Not reached. Connect to it to see its secrets.': '未连接。连接后可查看它的密钥。',
@@ -526,4 +525,7 @@ export default {
   'That is not a secret.': '这不是密钥。',
   'Type this secret into the client now; it is not shown again.': '现在就把这个密钥填入客户端；它不会再次显示。',
   'Where the other daemon listens, as host:port.': '另一个守护进程监听的地址，写作 host:port。',
+  'Routes': '路由',
+  'A daemon needs at least one route.': '守护进程至少需要一条路由。',
+  'Revoke {name}?': '撤销 {name}？',
 }

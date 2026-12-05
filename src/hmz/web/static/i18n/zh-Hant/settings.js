@@ -511,7 +511,6 @@ export default {
   'used {when}': '上次使用於 {when}',
   'never used': '從未使用',
   'Rotate': '輪替',
-  'Revoke {name}? Whoever reaches this daemon with it is cut off.': '撤銷 {name}？以它連線此常駐程式的一方將被中斷。',
   'Say a name for the secret.': '請為密鑰填寫名稱。',
   'Secrets': '密鑰',
   'Not reached. Connect to it to see its secrets.': '未連線。連線後可查看它的密鑰。',
@@ -526,4 +525,7 @@ export default {
   'That is not a secret.': '這不是密鑰。',
   'Type this secret into the client now; it is not shown again.': '現在就把這個密鑰填入用戶端；它不會再次顯示。',
   'Where the other daemon listens, as host:port.': '另一個常駐程式監聽的位址，寫作 host:port。',
+  'Routes': '路由',
+  'A daemon needs at least one route.': '常駐程式至少需要一條路由。',
+  'Revoke {name}?': '撤銷 {name}？',
 }

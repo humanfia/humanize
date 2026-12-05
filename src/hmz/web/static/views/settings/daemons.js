@@ -194,7 +194,7 @@ export function draw(holder) {
           .map(([key, [label]]) => pressed(label, key === chosen, () => key !== chosen && pick(key))),
       )
       made = { ssh: drawSsh, tcp: drawTcp, p2p: drawP2p }[chosen]()
-      fill(routes, editing ? part(t('More routes'), 'daemon-routes', more.node, true, t('Tried in this order, each as tcp://host:port, p2p or another route.')) : null)
+      fill(routes, editing ? part(odd ? t('Routes') : t('More routes'), 'daemon-routes', more.node, true, t('Tried in this order, each as tcp://host:port, p2p or another route.')) : null)
       const [title, ...said] = ABOUT[chosen]()
       fill(about, h('h3', {}, title), said.map((one) => h('p', {}, one)))
     }
@@ -301,6 +301,7 @@ export function draw(holder) {
       const { route, secret } = made()
       const called = name.value.trim()
       const routes = route ? [route, ...more.read().filter((one) => one !== route)] : more.read()
+      if (!routes.length) throw new Error(t('A daemon needs at least one route.'))
       // An untrusted route is opened with a secret alone: one typed, or the one kept.
       const bare = !secret && !editing?.secret && routes.find((one) => routeKind(one) && !trusted(one))
       if (bare) throw new Error(t('{route} needs the secret of the daemon it reaches.', { route: bare }))
@@ -386,7 +387,7 @@ export function draw(holder) {
         }),
         confirming({
           label: t('Revoke'),
-          ask: t('Revoke {name}? Whoever reaches this daemon with it is cut off.', { name: one.name }),
+          ask: t('Revoke {name}?', { name: one.name }),
           yes: t('Revoke'),
           small: true,
           act: async () => (await call('secrets.revoke', { name: one.name }, on), list()),

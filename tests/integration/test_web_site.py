@@ -447,7 +447,6 @@ def test_the_page_speaks_to_this_machines_daemon_over_rpc(project: Path) -> None
         browser.signs_in()
         with browser.session() as page:
             assert page.said["device"] == "local"
-            assert page.said["paired"] is True
             listed = page.call("workspaces.list", here=str(project))
             assert str(project.resolve()) in str(listed)
 

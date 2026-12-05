@@ -296,8 +296,7 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
     messages = socket_.messages()
     secret = "" if parsed.trusted else _given(next(messages, None), "secret")
     if not isinstance(secret, str) or not (
-        parsed.trusted
-        or _SECRET.fullmatch(re.sub(r"[\s-]", "", secret).lower())
+        parsed.trusted or _SECRET.fullmatch(re.sub(r"[\s-]", "", secret).lower())
     ):
         socket_.close(_POLICY, f"{route} needs the secret of the daemon it reaches.")
         return
