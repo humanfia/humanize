@@ -1,17 +1,14 @@
-"""Carriers opened for real: stdio over `ssh`, TCP, EasyTier, and routes raced over them.
+"""Carriers opened for real: a Unix socket, `ssh`, TCP, and routes raced over them.
 
-`ssh` and `easytier-core` are the stand-ins of `doubles_ssh` and `doubles_easytier`. What
-answers at the far end is an echo, standing in for a daemon: L0 carries bytes and knows
-nothing of what they say.
+`ssh` is the stand-in of `doubles_ssh`. What answers at the far end is an echo, standing in for
+a daemon: L0 carries bytes and knows nothing of what they say.
 """
 
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import socket
-import subprocess
 import sys
 import tempfile
 import threading
@@ -21,32 +18,22 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import easytier
 from hmz.reach import (
-    EasyTier,
     ProcessPipe,
     Route,
     SocketPipe,
     StreamPipe,
     TcpListener,
-    WebSocketPipe,
-    command,
     dial,
     race,
 )
 from tests.conftest import setting
-from tests.integration import doubles_easytier, doubles_ssh
+from tests.integration import doubles_ssh
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from hmz.rpc import Pipe
-
-SECRET = "correct horse battery staple"
-NODES = ("tcp://node.example:11010",)
-
-#: A daemon id, which an untrusted route is opened only with; what answers here pins nothing.
-DAEMON = "d" * 52
 
 
 def echoes(accept: Callable[[], socket.socket]) -> None:
@@ -103,45 +90,7 @@ def test_a_unix_route_names_a_socket_by_its_path(unix_echo: Path) -> None:
     pipe.close()
 
 
-def test_stdio_local_runs_connect_in_the_login_shell_with_local_bin_where_it_lacks_it(
-    tmp_path: Path,
-) -> None:
-    """`"$SHELL" -lc`, `/bin/sh` standing for it where unset.
-
-    What the login shell's profile prints goes to standard error, and what it reads is
-    nothing, so that the carrier holds what `hmz` says and hears alone.
-    """
-    shell = tmp_path / "shell"
-    shell.write_text(
-        '#!/bin/sh\nprintf "login %s\\n" "$1"\nread -r eaten\nexec /bin/sh "$@"\n'
-    )
-    hmz = tmp_path / ".local" / "bin" / "hmz"
-    first = tmp_path / "bin" / "hmz"
-    for one in (hmz, first):
-        one.parent.mkdir(parents=True)
-        one.write_text(f'#!/bin/sh\nprintf "{one.parent.parent.name} %s|" "$*"\ncat\n')
-    for one in (shell, hmz, first):
-        one.chmod(0o755)
-    argv = command(Route.parse("stdio:local"))
-    home = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
-    connects = "daemon connect --stdio|frames"
-    for env, said, aside in (
-        ({**home, "SHELL": str(shell)}, f".local {connects}", "login -lc\n"),
-        (home, f".local {connects}", ""),
-        (
-            {**home, "PATH": f"{first.parent}:/usr/bin:/bin"},
-            f"{tmp_path.name} {connects}",
-            "",
-        ),
-    ):
-        ran = subprocess.run(
-            argv, env=env, input=b"frames", capture_output=True, check=True
-        )
-        assert ran.stdout == said.encode()
-        assert ran.stderr == aside.encode()
-
-
-def test_stdio_over_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
+def test_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unix_echo: Path
 ) -> None:
     host = doubles_ssh.faked(tmp_path, monkeypatch)
@@ -159,7 +108,7 @@ def test_stdio_over_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
         f"splice(here, dial('unix:{unix_echo}'))\"\n"
     )
     setting("ssh_reuse", value=False)
-    pipe = dial("stdio:ssh://me@box:2222?identity=~%2Fkey&option=ServerAliveCountMax=2")
+    pipe = dial("ssh://me@box:2222?identity=~%2Fkey&option=ServerAliveCountMax=2")
     assert trusted(pipe)
     assert round_trip(pipe) == b"hello, daemon"
     assert round_trip(pipe, b"x" * 300_000) == b"x" * 300_000
@@ -181,12 +130,12 @@ def test_stdio_over_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
     assert "exec /bin/sh -c" in told[-1].removeprefix("exec /bin/sh -c ")
 
 
-def test_stdio_over_ssh_that_cannot_reach_the_host_fails_with_what_ssh_said(
+def test_ssh_that_cannot_reach_the_host_fails_with_what_ssh_said(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     doubles_ssh.faked(tmp_path, monkeypatch)
     setting("ssh_reuse", value=False)
-    pipe = dial("stdio:ssh://unreachable.example")
+    pipe = dial("ssh://unreachable.example")
     with pytest.raises(ConnectionError, match="Could not resolve hostname"):
         pipe.recv(1)
     pipe.close()
@@ -198,7 +147,7 @@ def test_tcp_is_listened_on_and_dialed_untrusted() -> None:
     accepted: list[Pipe] = []
     taking = threading.Thread(target=lambda: accepted.append(listener.accept()))
     taking.start()
-    pipe = dial(str(listener.route), daemon=DAEMON)
+    pipe = dial(str(listener.route))
     taking.join(5)
     (far,) = accepted
     assert not trusted(pipe)
@@ -225,45 +174,6 @@ def test_a_listener_on_any_address_is_routed_to_by_this_machine_s_name() -> None
         listener.close()
 
 
-def test_easytier_joins_and_dials_the_daemon_port_it_forwards(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    core = doubles_easytier.faked(tmp_path, monkeypatch)
-    # The daemon's side: its port on its loopback, which its EasyTier lets the network reach.
-    daemon = socket.create_server(("127.0.0.1", 0))
-    port: int = daemon.getsockname()[1]
-    monkeypatch.setattr(easytier, "PORT", port)
-    threading.Thread(
-        target=echoes, args=(lambda: daemon.accept()[0],), daemon=True
-    ).start()
-    serving = easytier.serving(SECRET, port, peers=NODES, out=subprocess.PIPE)
-    try:
-        # Dialed once the daemon's side is in the network: a joining end whose far side is
-        # not there yet reaches nothing, and closes what it accepts.
-        assert serving.stdout is not None
-        assert serving.stdout.readline().startswith(b"joined ")
-        entries = {"home": EasyTier(SECRET, NODES)}
-        pipe = dial("easytier:home", daemon=DAEMON, easytier=entries)
-        assert not trusted(pipe)
-        assert round_trip(pipe) == b"hello, daemon"
-        # The two ends write their runs down in whichever order they start in.
-        runs = [json.loads(line) for line in core.log.read_text().splitlines()]
-        (joining,) = [run for run in runs if "--port-forward" in run["argv"]]
-        joined = joining["argv"]
-        assert joining["secret"]
-        assert joined[joined.index("--port-forward") + 1].endswith(f":{port}")
-        assert SECRET not in " ".join(" ".join(run["argv"]) for run in runs)
-        # Closing the carrier stops the EasyTier started for it.
-        pid = joining["pid"]
-        pipe.close()
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)
-    finally:
-        serving.terminate()
-        serving.communicate()
-        daemon.close()
-
-
 def test_routes_race_and_the_second_wins_where_the_first_hangs() -> None:
     hangs = TcpListener("127.0.0.1", 0)
     held: list[Pipe] = []
@@ -285,7 +195,7 @@ def test_routes_race_and_the_second_wins_where_the_first_hangs() -> None:
     began = time.monotonic()
     won = race(
         [str(hangs.route), str(answers.route)],
-        lambda route: dial(route, daemon=DAEMON),
+        dial,
         handshake,
     )
     assert won.route == str(answers.route)
@@ -301,5 +211,5 @@ def test_routes_race_and_the_second_wins_where_the_first_hangs() -> None:
 
 def trusted(pipe: Pipe) -> bool:
     """Whether a pipe `hmz.reach` made says its carrier is trusted."""
-    assert isinstance(pipe, SocketPipe | ProcessPipe | StreamPipe | WebSocketPipe)
+    assert isinstance(pipe, SocketPipe | ProcessPipe | StreamPipe)
     return pipe.trusted

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { Dropped, encode, ERRORS, MAX, Peer, RpcError } from '../../../../src/hmz/web/static/rpc/index.js'
+import { Dropped, encode, ERRORS, Lines, LONGEST, Peer, RpcError } from '../../../../src/hmz/web/static/rpc/index.js'
 import { duplex, sleep, until } from './helpers.mjs'
 
 /** Two peers joined end to end, each answering `add` and telling its notifications. */
@@ -80,47 +80,45 @@ test('closing fails every call still unanswered with Dropped, and later calls to
   await assert.rejects(left.call('add', {}), Dropped)
 })
 
-test('an oversize frame closes the session; an oversize call is refused 413 before it is sent', async () => {
+test('an oversize line closes the session; an oversize call is refused 413 before it is sent', async () => {
   const [a, b] = duplex()
   const peer = new Peer(a)
-  const header = new Uint8Array(4)
-  new DataView(header.buffer).setUint32(0, MAX + 1)
-  b.send(header)
+  b.send(new Uint8Array(LONGEST + 1).fill(0x20))
   const why = await peer.closed
-  assert.match(why, /frame/)
+  assert.match(why, /line/)
 
   const { left } = pair()
-  await assert.rejects(left.call('add', { big: 'x'.repeat(MAX) }), (error) => error.code === ERRORS.TOO_LARGE)
+  await assert.rejects(left.call('add', { big: 'x'.repeat(LONGEST) }), (error) => error.code === ERRORS.TOO_LARGE)
   assert.ok(left.open)
 })
 
-test('a batch is refused -32600 and a frame not holding JSON -32700, with id null', async () => {
+test('a batch is refused -32600 and a line not holding JSON -32700, with id null', async () => {
   const [a, b] = duplex()
   new Peer(a)
   const answers = []
-  const frames = new (await import('../../../../src/hmz/web/static/rpc/frames.js')).Frames()
-  b.listen((bytes) => answers.push(...frames.push(bytes).map((payload) => JSON.parse(new TextDecoder().decode(payload)))), () => {})
+  const lines = new Lines()
+  b.listen((bytes) => answers.push(...lines.push(bytes).map((payload) => JSON.parse(new TextDecoder().decode(payload)))), () => {})
   b.send(encode([{ jsonrpc: '2.0', id: 1, method: 'x' }]))
   const junk = new TextEncoder().encode('nope')
-  b.send(Uint8Array.of(0, 0, 0, junk.length, ...junk))
+  b.send(Uint8Array.of(...junk, 0x0a))
   // Not UTF-8 is not JSON either; the session stays open.
-  b.send(Uint8Array.of(0, 0, 0, 2, 0xc3, 0x28))
+  b.send(Uint8Array.of(0xc3, 0x28, 0x0a))
   await until(() => answers.length === 3)
   assert.deepEqual(answers.map((one) => [one.id, one.error.code, one.error.message]), [
-    [null, ERRORS.INVALID_REQUEST, 'Send one request a frame.'],
+    [null, ERRORS.INVALID_REQUEST, 'Send one request a line.'],
     [null, ERRORS.PARSE, 'Send JSON.'],
     [null, ERRORS.PARSE, 'Send JSON.'],
   ])
 })
 
-test('a frame that is JSON but no JSON-RPC 2.0 message is refused -32600, with the id of a call alone', async () => {
+test('a line that is JSON but no JSON-RPC 2.0 message is refused -32600, with the id of a call alone', async () => {
   const [a, b] = duplex()
   let release
   const told = []
   new Peer(a, { call: () => new Promise((resolve) => (release = resolve)), notified: (method) => told.push(method) })
   const answers = []
-  const frames = new (await import('../../../../src/hmz/web/static/rpc/frames.js')).Frames()
-  b.listen((bytes) => answers.push(...frames.push(bytes).map((payload) => JSON.parse(new TextDecoder().decode(payload)))), () => {})
+  const lines = new Lines()
+  b.listen((bytes) => answers.push(...lines.push(bytes).map((payload) => JSON.parse(new TextDecoder().decode(payload)))), () => {})
   for (const message of [
     42,
     { id: 1, method: 'x' },

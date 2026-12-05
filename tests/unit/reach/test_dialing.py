@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import json
 import shlex
 import socket
 import subprocess
@@ -13,55 +12,30 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import pytest
-from websockets.exceptions import ConnectionClosedOK
 
-import hmz.reach.relays
 from hmz.daemon import where
-from hmz.reach import (
-    EasyTier,
-    ProcessPipe,
-    Route,
-    SocketPipe,
-    StreamPipe,
-    WebSocketPipe,
-    command,
-    dial,
-    join,
-)
+from hmz.reach import ProcessPipe, Route, SocketPipe, StreamPipe, command, dial
 
 if TYPE_CHECKING:
     from hmz.rpc import Pipe
 
-#: `hmz` connecting on the carrier handed on as descriptors 3 and 4.
-CONNECTS = "exec hmz daemon connect --stdio <&3 >&4 3<&- 4>&-"
-
-
-def connect(path: str) -> list[str]:
-    """The login shell of the user, `/bin/sh` standing for it, asked only to run `/bin/sh`.
-
-    What it prints goes to standard error and what it reads is nothing, the carrier kept
-    for `hmz` as descriptors 3 and 4.
-    """
-    return [
-        "/bin/sh",
-        "-c",
-        'exec "${SHELL:-/bin/sh}" -lc '
-        + shlex.quote("exec /bin/sh -c " + shlex.quote(path + CONNECTS))
-        + " 3<&0 4>&1 </dev/null >&2",
-    ]
-
-
-#: Over ssh and WSL: `~/.local/bin` in front of the `PATH` the login shell gives.
-CONNECT = connect('PATH="$HOME/.local/bin:$PATH"; export PATH; ')
-
-#: Here: `~/.local/bin` behind that `PATH`, where it lacks it.
-LOCALLY = connect(
-    'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; '
-    '*) PATH="$PATH:$HOME/.local/bin"; export PATH ;; esac; '
-)
-
-#: A daemon id, which an untrusted route is opened only with.
-DAEMON = "d" * 52
+#: Over ssh and WSL: the login shell of the user, `/bin/sh` standing for it, asked only to run
+#: `/bin/sh`, `~/.local/bin` in front of the `PATH` it gives, and `hmz` connecting on the
+#: carrier handed on as descriptors 3 and 4. What it prints goes to standard error and what it
+#: reads is nothing.
+CONNECT = [
+    "/bin/sh",
+    "-c",
+    'exec "${SHELL:-/bin/sh}" -lc '
+    + shlex.quote(
+        "exec /bin/sh -c "
+        + shlex.quote(
+            'PATH="$HOME/.local/bin:$PATH"; export PATH; '
+            "exec hmz daemon connect --stdio <&3 >&4 3<&- 4>&-"
+        )
+    )
+    + " 3<&0 4>&1 </dev/null >&2",
+]
 
 
 class Road:
@@ -79,13 +53,9 @@ class Road:
         return ["ssh-to", repr(self.target), *argv]
 
 
-def test_stdio_local_runs_connect_through_a_login_shell() -> None:
-    assert command(Route.parse("stdio:local")) == LOCALLY
-
-
-def test_stdio_wsl_runs_it_in_the_distribution_named_or_the_default() -> None:
-    assert command(Route.parse("stdio:wsl")) == ["wsl.exe", "--exec", *CONNECT]
-    assert command(Route.parse("stdio:wsl:Ubuntu-22.04"))[:4] == [
+def test_wsl_runs_connect_in_the_distribution_named_or_the_default() -> None:
+    assert command(Route.parse("wsl")) == ["wsl.exe", "--exec", *CONNECT]
+    assert command(Route.parse("wsl:Ubuntu-22.04"))[:4] == [
         "wsl.exe",
         "-d",
         "Ubuntu-22.04",
@@ -93,13 +63,13 @@ def test_stdio_wsl_runs_it_in_the_distribution_named_or_the_default() -> None:
     ]
 
 
-def test_stdio_ssh_runs_ssh_in_batch_mode_before_what_the_route_says(
+def test_ssh_runs_ssh_in_batch_mode_before_what_the_route_says(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("hmz.coganchor.transport.Road", Road)
     target = mock.Mock()
     monkeypatch.setattr("hmz.coganchor.transport.Target", target)
-    route = Route.parse("stdio:ssh://me@box:2222?identity=k&jump=j&option=BatchMode=no")
+    route = Route.parse("ssh://me@box:2222?identity=k&jump=j&option=BatchMode=no")
     assert command(route)[-3:] == CONNECT
     target.assert_called_once_with(
         "ssh",
@@ -115,9 +85,10 @@ def test_stdio_ssh_runs_ssh_in_batch_mode_before_what_the_route_says(
     )
 
 
-def test_a_route_that_is_not_run_has_no_command() -> None:
+@pytest.mark.parametrize("route", ["tcp://box:1", "unix:", "p2p"])
+def test_a_route_that_is_not_run_has_no_command(route: str) -> None:
     with pytest.raises(ValueError, match="is not run as a command"):
-        command(Route.parse("tcp://box:1"))
+        command(Route.parse(route))
 
 
 def test_a_string_is_read_as_a_route_first() -> None:
@@ -125,34 +96,15 @@ def test_a_string_is_read_as_a_route_first() -> None:
         dial("nonsense")
 
 
-def test_webrtc_cannot_be_reached_from_a_native_client() -> None:
-    with pytest.raises(
-        ValueError, match=r"^webrtc:wss://relay cannot be reached from here\.$"
-    ):
-        dial("webrtc:wss://relay")
+def test_p2p_is_no_carrier_dial_opens() -> None:
+    with pytest.raises(ValueError, match=r"^p2p cannot be reached from here\.$"):
+        dial("p2p")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="WSL is reached from Windows")
 def test_wsl_cannot_be_reached_but_from_windows() -> None:
-    with pytest.raises(ValueError, match=r"^stdio:wsl cannot be reached from here\.$"):
-        dial("stdio:wsl")
-
-
-@pytest.mark.parametrize(
-    "route", ["tcp://box:1", "ws://box", "easytier:home", "relay:ws://relay"]
-)
-def test_an_untrusted_route_needs_the_daemon_it_reaches_before_it_opens(
-    monkeypatch: pytest.MonkeyPatch, route: str
-) -> None:
-    opened = mock.Mock(side_effect=AssertionError("opened"))
-    monkeypatch.setattr(socket, "create_connection", opened)
-    monkeypatch.setattr("hmz.coganchor.easytier.joining", opened)
-    monkeypatch.setattr(hmz.reach.relays, "websocket", opened)
-    with pytest.raises(
-        ValueError, match=rf"^{route} needs the id of the daemon it reaches\.$"
-    ):
-        dial(route, easytier={"home": EasyTier("s" * 16, ("tcp://n:1",))})
-    opened.assert_not_called()
+    with pytest.raises(ValueError, match=r"^wsl cannot be reached from here\.$"):
+        dial("wsl")
 
 
 def test_a_carrier_not_open_in_time_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -161,21 +113,7 @@ def test_a_carrier_not_open_in_time_says_so(monkeypatch: pytest.MonkeyPatch) -> 
     with pytest.raises(
         TimeoutError, match=r"^tcp://box:1 did not open within 30 seconds\.$"
     ):
-        dial("tcp://box:1", daemon=DAEMON)
-
-
-def test_an_easytier_route_needs_an_entry_of_its_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    joining = mock.Mock()
-    monkeypatch.setattr("hmz.coganchor.easytier.joining", joining)
-    with pytest.raises(ValueError, match=r"^There is no EasyTier entry home\.$"):
-        dial(
-            "easytier:home",
-            daemon=DAEMON,
-            easytier={"work": EasyTier("s" * 16, ("tcp://n:1",))},
-        )
-    joining.assert_not_called()
+        dial("tcp://box:1")
 
 
 def test_tcp_is_an_untrusted_connection_without_nagle(
@@ -184,7 +122,7 @@ def test_tcp_is_an_untrusted_connection_without_nagle(
     sock = mock.Mock(spec=socket.socket)
     connecting = mock.Mock(return_value=sock)
     monkeypatch.setattr(socket, "create_connection", connecting)
-    pipe = dial("tcp://box:7000", daemon=DAEMON, timeout=3)
+    pipe = dial("tcp://box:7000", timeout=3)
     assert isinstance(pipe, SocketPipe)
     assert not trusted(pipe)
     connecting.assert_called_once_with(("box", 7000), timeout=3)
@@ -216,96 +154,21 @@ def test_unix_without_a_way_to_start_one_fails_as_the_socket_did(
         dial("unix:")
 
 
-def test_stdio_local_is_a_trusted_child(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ssh_is_a_trusted_child(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("hmz.coganchor.transport.Road", Road)
+    monkeypatch.setattr("hmz.coganchor.transport.Target", mock.Mock())
     child = mock.Mock(stdin=io.BytesIO(), stdout=io.BytesIO(), stderr=io.BytesIO())
     popen = mock.Mock(return_value=child)
     monkeypatch.setattr(subprocess, "Popen", popen)
-    assert trusted(dial("stdio:local"))
-    assert popen.call_args.args[0] == LOCALLY
+    assert trusted(dial("ssh://box"))
+    assert popen.call_args.args[0][-3:] == CONNECT
     assert popen.call_args.kwargs["stdin"] == subprocess.PIPE
     assert popen.call_args.kwargs["stdout"] == subprocess.PIPE
     assert popen.call_args.kwargs["stderr"] == subprocess.PIPE
 
 
-class Relay:
-    """A connection to a relay, answering a join with what it is told to."""
-
-    def __init__(self, *answers: str | bytes) -> None:
-        self.answers = list(answers)
-        self.sent: list[str | bytes] = []
-        self.closed = False
-
-    def send(self, message: str | bytes) -> None:
-        self.sent.append(message)
-
-    def recv(self, timeout: float | None = None) -> str | bytes:
-        if not self.answers:
-            raise ConnectionClosedOK(None, None)
-        return self.answers.pop(0)
-
-    def close(self) -> None:
-        self.closed = True
-
-
-def joins(monkeypatch: pytest.MonkeyPatch, relay: Relay) -> None:
-    def opens(_url: str, _timeout: float) -> Relay:
-        return relay
-
-    monkeypatch.setattr(hmz.reach.relays, "websocket", opens)
-
-
-def test_a_native_join_says_join_and_is_the_splice_once_joined(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    relay = Relay(json.dumps({"t": "joined"}))
-    joins(monkeypatch, relay)
-    pipe = dial("relay:wss://relay/r", daemon=DAEMON)
-    assert isinstance(pipe, WebSocketPipe)
-    assert not trusted(pipe)
-    assert [json.loads(one) for one in relay.sent] == [
-        {"t": "join", "id": DAEMON, "kind": "native"}
-    ]
-    assert not relay.closed
-
-
-def test_a_join_refused_raises_what_the_relay_said(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    relay = Relay(json.dumps({"t": "error", "why": "No daemon x is here."}))
-    joins(monkeypatch, relay)
-    with pytest.raises(ConnectionError, match=r"^No daemon x is here\.$"):
-        join("ws://relay", "x")
-    assert relay.closed
-
-
-@pytest.mark.parametrize("answer", [b"binary first", "not json", '{"t": "signal"}'])
-def test_a_join_answered_out_of_turn_is_no_join(
-    monkeypatch: pytest.MonkeyPatch, answer: str | bytes
-) -> None:
-    relay = Relay(answer)
-    joins(monkeypatch, relay)
-    with pytest.raises(ConnectionError, match="answered no join"):
-        join("ws://relay", "x")
-    assert relay.closed
-
-
-def test_a_relay_closing_before_it_answers_did_not_join(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    relay = Relay()
-    joins(monkeypatch, relay)
-    with pytest.raises(ConnectionError, match="did not join"):
-        join("ws://relay", "x")
-    assert relay.closed
-
-
 @pytest.mark.parametrize(
-    "text",
-    [
-        "stdio:ssh://-oProxyCommand=evil",
-        "stdio:ssh://a%20b",
-        "stdio:ssh://-u@h",
-    ],
+    "text", ["ssh://-oProxyCommand=evil", "ssh://a%20b", "ssh://-u@h"]
 )
 def test_an_ssh_destination_ssh_would_misread_cannot_be_reached(text: str) -> None:
     with pytest.raises(ValueError, match=r"cannot be reached from here\.$"):
@@ -314,5 +177,5 @@ def test_an_ssh_destination_ssh_would_misread_cannot_be_reached(text: str) -> No
 
 def trusted(pipe: Pipe) -> bool:
     """Whether a pipe `hmz.reach` made says its carrier is trusted."""
-    assert isinstance(pipe, SocketPipe | ProcessPipe | StreamPipe | WebSocketPipe)
+    assert isinstance(pipe, SocketPipe | ProcessPipe | StreamPipe)
     return pipe.trusted

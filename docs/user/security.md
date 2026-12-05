@@ -1,11 +1,11 @@
 ---
 title: Security
-description: Know what an agent may touch, where your credentials are kept, which devices reach your daemon, and what Humanize reports about itself.
+description: Know what an agent may touch, where your credentials are kept, which machines reach your daemon, and what Humanize reports about itself.
 ---
 
 # Security
 
-Agents in Humanize act without asking for approval. Permissions limit what an agent can touch, the sandbox enforces those limits, and pairing controls which devices reach your daemon.
+Agents in Humanize act without asking for approval. Permissions limit what an agent can touch, the sandbox enforces those limits, and named secrets control which other machines reach your daemon.
 
 ![A permission sets a fence around the coding agent; by default it writes the work folder, reads the rest of the machine and reaches the network](/diagrams/user-security-1.svg)
 
@@ -44,43 +44,40 @@ Work on a server or in a container is fenced the same way on the machine where t
 - **Remote machines.** When an agent runs on another machine under an account, Humanize places the account's credentials there for the turn and removes them afterward.
 - **Archives and backups.** Humanize scrubs every exported `.hmzepic` archive and every backup. It replaces every secret it finds with `[redacted]`, including account values, vendor keys, web and bearer tokens, URL credentials, and any field named as a token, key, secret, or password. It keeps your prompts and the agents' output. See [Export and import a run](/user/export) and [Back up to git](/user/backups).
 
-## Other devices
-
-![Another device pairs with the daemon: you carry a pairing code over, the device checks the daemon's key over TLS, and once paired it may call the daemon's methods](/diagrams/user-security-2.svg)
+## Other machines
 
 The app, terminal, and command line on your local machine reach the daemon directly and are trusted, as are connections over SSH and WSL. `hmz web` listens only on the local machine and admits only a browser that opens the printed address.
 
-Every other device must pair first. A pairing code admits one device a single time and expires after 10 minutes, unless you pass `--seconds` with a value from 60 to 86400. TLS encrypts the connection, and each side proves itself with its own key: the device accepts only the daemon matching the key in the code, and the daemon knows each paired device by its key. There are no certificates to manage.
+Every other machine reaches the daemon over `tcp` or `p2p`, and needs a secret of that daemon. You make a secret on the daemon's machine, give it a name, and type it into the other machine once. The secret is 20 random bytes, shown as eight groups of four letters and digits, such as `abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567`. Humanize shows it only when it makes it. The connection is TLS 1.3 with a key derived from the secret, so a machine without the secret can neither read the traffic nor reach the daemon, and there are no certificates to manage.
 
-An unpaired device can only say hello, claim a pairing code, and list the daemon's methods. The daemon refuses any other request with `This device is not paired: claim a pairing code first.`
+The daemon listens on `tcp` and `p2p` only while it has at least one secret. A connection that holds no secret it knows ends with `<name> did not accept this secret.`
 
-A paired device has the same access you do, except it cannot open a terminal in an environment. Set `envs.paired_terminals` to `true` in `settings.toml` to allow terminal access.
+Make one secret for each machine or browser, so you can cut one off without the others:
 
-Revoking a device closes its sessions immediately, and it cannot reconnect without a new code. See [Connect to other machines](/user/daemons) to add a machine.
+- **Rotate** a secret that may have leaked: the old one stops working, its sessions close, and you type the new one into the machine.
+- **Revoke** a secret to cut its machine off: its sessions close, and it cannot reconnect.
+
+A machine with a secret has the same access you do, except it cannot open a terminal in an environment. Set `envs.paired_terminals` to `true` in `settings.toml` to allow terminal access. Secrets are made, rotated and revoked only from a trusted connection: the app, terminal or command line on the daemon's machine, or over SSH or WSL. See [Connect to other machines](/user/daemons) to add a machine.
 
 ### In the app
 
 1. Open **Settings**, then **Daemons**.
-2. Find **Devices** under a running daemon to see paired devices.
-3. Click **Revoke** and confirm.
-
-![The Daemons page of Settings lists the device laptop under Local, with a Revoke button](/shots/user-security-devices.svg)
+2. Find **Secrets** under Local.
+3. Click **Generate**, name the secret, and copy it before you close the window. Click **Rotate** or **Revoke** next to a secret to change it.
 
 ### In the terminal
 
-1. Type `/settings`, open **Daemons**, and press <kbd>enter</kbd> on a daemon.
-2. Choose `Pair a device` to generate a code, or `Devices` to list paired devices.
-3. Press <kbd>enter</kbd> on a device and choose `Revoke`.
+1. Type `/settings`, open **Daemons**, and press <kbd>enter</kbd> on Local.
+2. Choose `Secrets` to list them, and generate, rotate or revoke one.
 
 ### From the command line
 
 ```sh
-hmz devices pair
-hmz devices list
-hmz devices revoke laptop
+hmz daemon secrets generate laptop
+hmz daemon secrets list
+hmz daemon secrets rotate laptop
+hmz daemon secrets revoke laptop
 ```
-
-![hmz devices list lists one device with its fingerprint, then hmz devices revoke laptop revokes it](/shots/user-security-revoke.svg)
 
 ## Error reports
 
@@ -112,8 +109,8 @@ Configure these keys in `settings.toml`. See [settings.toml](/reference/settings
 | --- | --- |
 | `sandbox.backend` | On Linux, which sandbox to use: `auto`, `landlock` or `bwrap` |
 | `sandbox.native` | Lets Codex's own sandbox hold its permission instead |
-| `envs.paired_terminals` | Lets paired devices open terminals. Off by default |
-| `listen` | Where the daemon listens for other devices. Nothing by default |
+| `envs.paired_terminals` | Lets machines that reach the daemon with a secret open terminals. Off by default |
+| `listen` | Where the daemon listens for other machines: `tcp://addr:port` and `p2p`. Nothing by default |
 | `enable_sentry` | Your answer about error reports |
 
 ## Good to know
@@ -123,5 +120,5 @@ Configure these keys in `settings.toml`. See [settings.toml](/reference/settings
 - The sandbox does not block access to Unix sockets such as Docker's, or to Mach services on macOS.
 - When an agent runs on a different machine than its workspace, Humanize refuses the session if project settings such as hooks would execute programs on the agent's machine.
 - [Ai-chan](/user/ai-chan) stays within the scope you assign her and cannot reach the daemon outside it.
-- A daemon holds at most 16 unclaimed pairing codes in memory. Generating a 17th code drops the oldest one.
-- A paired device runs all actions as the daemon's operating system user.
+- The daemon keeps its secrets in `secrets.json` in its data directory, readable by you alone. Anyone who can read that file can reach the daemon.
+- A machine with a secret runs all actions as the daemon's operating system user.
