@@ -50,8 +50,8 @@ what each means, and that under `--json` a command writes one JSON document, who
 | `Chats and epics` | `chat`, `exec`, `epic`, `hosts` |
 | `Past work and backups` | `runs`, `backup` |
 | `Environments` | `env` |
-| `Setting things up` | `flows`, `flowverses`, `workspaces`, `settings`, `accounts`, `nous`, `runtimes`, `easytier` |
-| `Daemons and devices` | `daemon`, `daemons`, `devices`, `relay`, `web` |
+| `Setting things up` | `flows`, `flowverses`, `workspaces`, `settings`, `accounts`, `nous`, `runtimes` |
+| `Daemons` | `daemon`, `daemons`, `web` |
 | `Notices and questions` | `notices`, `ai`, `btw` |
 | `This program` | `skills`, `help`, `update`, `internal` |
 
@@ -217,10 +217,10 @@ command alone.
 
 ```text
 hmz help
-hmz help devices revoke
+hmz help daemons add
 hmz help --all
 hmz help --json
-hmz help --json devices
+hmz help --json daemons
 hmz help completions bash > ~/.local/share/bash-completion/completions/hmz
 hmz help completions zsh > ~/.zfunc/_hmz
 hmz help completions fish > ~/.config/fish/completions/hmz.fish

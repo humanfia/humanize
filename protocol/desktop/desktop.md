@@ -228,16 +228,16 @@ MUST use the one WSL gives a process where that shell does not answer in that ti
 **3.5.4** The app MUST show the page it carries, served by the app itself, and MUST NOT start `hmz
 web` or any other server.
 
-**3.5.5** On macOS, Local MUST be the daemon of this Mac reached over the route `stdio:local`
-(Section 3.4 of [RPC]) with the hmz a login shell finds, `~/.local/bin` included (Section 8.4 of
-[DESKTOP-RUNTIME]), and the page
-MUST be shown without Local where no hmz is found.
+**3.5.5** On macOS, Local MUST be the daemon of this Mac, the route `unix:` (Section 3 of [RPC]),
+reached by the app running `hmz daemon connect --stdio` through the login shell with the hmz that
+shell finds, `~/.local/bin` included (Section 8.4 of [DESKTOP-RUNTIME]), and the page MUST be shown
+without Local where no hmz is found.
 
-**3.5.6** On Windows, Local MUST be the daemon of WSL reached over `stdio:wsl`, with the app's hmz
-(Section 3.4), and the page MUST be shown once that hmz is installed.
+**3.5.6** On Windows, Local MUST be the daemon of WSL reached over the route `wsl`, with the app's
+hmz (Section 3.4), and the page MUST be shown once that hmz is installed.
 
 **3.5.7** The app MUST open the pipe to Local and to every other daemon the page reaches (Section
-3.12), but for `webrtc` routes, which the web view opens with its own WebRTC.
+3.12); the web view MUST open no connection of its own to a daemon.
 
 **3.5.8** The app MUST start every process with the signals interrupt, terminate and hangup at their
 defaults, whatever the app was started with.
@@ -298,8 +298,7 @@ the action that file gives it.
 
 **3.7.11** The app MUST NOT give the page any power of the app's but showing a notification, moving
 and zooming the window, learning whether the window is full screen, opening and closing pipes
-(Section 3.12), keeping EasyTier entries (Section 3.12.6), and reading a `.hmzepic` file opened with
-the app (Section 3.8.2).
+(Section 3.12), and reading a `.hmzepic` file opened with the app (Section 3.8.2).
 
 **3.7.12** Closing the window MUST hide it and leave the app and its pipes running; clicking the
 Dock icon on macOS or the tray icon on Windows, or opening the app again, MUST show it again.
@@ -365,8 +364,8 @@ carries.
 ### 3.10. Quitting
 
 **3.10.1** Quitting MUST interrupt every process the app started and has not seen end -- every
-pipe's `hmz`, `ssh`, `wsl.exe` or EasyTier process (Section 8 of [DESKTOP-RUNTIME]), an install, and every hmz or uv
-asked something.
+pipe's `hmz`, `ssh` or `wsl.exe` process (Section 8 of [DESKTOP-RUNTIME]), an install, and every hmz
+or uv asked something.
 
 **3.10.2** Quitting MUST kill each such process that has not stopped within 3 seconds of its
 interrupt, so that no process of the app outlives it.
@@ -441,31 +440,32 @@ look, as the operating system or the update server gave it.
 ### 3.12. Reaching daemons
 
 **3.12.2** The app MUST open a pipe by the route the page names, as Section 3 of [RPC] states, for
-`stdio:local` on macOS, `stdio:wsl` on Windows, and `stdio:ssh`, `tcp`, `ws`, `wss`, `easytier` and
-`relay` on both; it MUST refuse every other route with `<route> cannot be reached from here.`, and
-MUST refuse an untrusted route for which the page gives no daemon id.
+`unix:` on macOS, `wsl` on Windows, and `ssh`, `tcp` and `p2p` on both; it MUST refuse every other
+route, and a `p2p` route where the hmz it runs lacks the `p2p` extra, with `<route> cannot be
+reached from here.`, and an untrusted route for which the page gives no secret with `<route> needs
+the secret of the daemon it reaches.`
 
-**3.12.3** On an untrusted route, the app MUST secure the pipe with mutual TLS as its own device
-(Section 4.3.3), pinning the daemon id the page gives, before it carries any byte of the page's
-(Section 4.4 of [RPC] and Section 7.5 of [DESKTOP-RUNTIME]).
+**3.12.3** A `tcp` or a `p2p` pipe MUST be the standard streams of `hmz daemon connect --stdio
+--route <route>`, run through the login shell on macOS and inside WSL on Windows (Section 8 of
+[DESKTOP-RUNTIME]), whose first line of standard input the app MUST write as `{"secret":
+"<secret>"}`, the secret the page gives with the pipe; that process ends the TLS, and the app MUST
+speak no TLS itself and MUST carry the plain lines that follow the line `{"hmz":"stdio/1"}`.
 
-**3.12.5** Over a `stdio:ssh` route, the app MUST find and install hmz on the remote machine as
+**3.12.5** Over an `ssh` route, the app MUST find and install hmz on the remote machine as
 Section 8.6 of [DESKTOP-RUNTIME] states, asking as Section 3.12.12 states.
 
-**3.12.6** An `easytier` route MUST be opened with the EasyTier entry of that name the app keeps
-(Section 4.3.7) and an EasyTier binary the app downloads into its data directory and checks against
-the SHA-256 it pins (Section 7.4 of [DESKTOP-RUNTIME]); the app MUST let the page list, set and remove those entries, and
-MUST NOT give the page a secret.
+**3.12.6** The app MUST hold the secret the page gives with a pipe in its memory alone, for as long
+as that pipe is open, MUST NOT put it in an argument vector, and MUST NOT give the page a secret.
 
 **3.12.8** The app MUST close a pipe the page closes, and every pipe when the page goes or reloads,
 and MUST stop the processes it started for it.
 
 **3.12.9** The web view MUST hold every page it serves to the Content-Security-Policy `default-src
-'self'; connect-src ipc: http://ipc.localhost ws: wss:; script-src 'self' 'unsafe-inline';
+'self'; connect-src ipc: http://ipc.localhost; script-src 'self' 'unsafe-inline';
 style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src
 'self'`, and MUST NOT add hashes or nonces of its own to `script-src` or `style-src`: `ipc:` and
-`http://ipc.localhost` are the app's own, `ws:` and `wss:` the relay of any `webrtc:`
-route (Section 3.5.7), `'unsafe-inline'` in `script-src` lets a face run its own code (Section
+`http://ipc.localhost` are the app's own and the page reaches no other host (Section 3.5.7),
+`'unsafe-inline'` in `script-src` lets a face run its own code (Section
 3.6.11 of [WEB]) and in `style-src` lets the editor and the terminal of Section 3.17 of [WEB], and
 a face, style what they draw, and `frame-src 'self'` lets the page frame a face. Since that policy
 is the same for every page, each page MUST narrow it with a `<meta http-equiv=
@@ -476,7 +476,7 @@ runs no inline script, and `faces/frame.html` with the policy Section 4.5.8 of [
 policy of Section 3.12.9 and its own (Section 4.5.8 of [WEB]), and MUST give a face no power of the
 app.
 
-**3.12.12** Where no hmz is on the machine of a `stdio:ssh` route, the app MUST NOT install hmz
+**3.12.12** Where no hmz is on the machine of an `ssh` route, the app MUST NOT install hmz
 there until the user answers the page's question `hmz is not installed on <host>.`, `<host>` the
 host the route names, with yes, and MUST NOT install it after a no. The app MUST ask so of every
 such pipe and MUST remember no answer: the page remembers a yes (Section 3.13.22 of [WEB]) and does
@@ -508,7 +508,7 @@ those of the splash (Section 3.4 and Section 3.6), of Section 3.11.13 and Sectio
 
 Section 4 specifies every file and directory the app of **hmz** for macOS and for Windows
 creates, reads or leaves on the computer it runs on and, on Windows, in WSL: its data directory, its
-device identity, its EasyTier entries, its log, its window state, its single-instance socket, the
+log, its window state, its single-instance socket, the
 installation of `hmz` it makes in WSL, the files it saves for the **user**, the files of **hmz**
 it reads, and what release 0.3 of the **app** left.
 
@@ -542,14 +542,13 @@ file in it.
 **4.3.2** `.window-state.json` in the data directory MUST hold the size, position and maximised
 state of the window of the **app**, which the **app** restores when it starts.
 
-**4.3.3** `identity/` in the data directory MUST hold the device identity of the **app**, with
-which it secures pipes by mutual TLS (Section 4.3 of [RPC]), with mode `0700`: `key.pem`,
-its private key, PKCS #8 in PEM and unencrypted, and `cert.pem`, its device certificate in PEM, each
-with mode `0600` on macOS and readable by the Windows user alone on Windows, written once, when
-first needed, and never rewritten.
+**4.3.3** The **app** MUST keep no secret of a daemon in its data directory: the secret store of the
+**app** is the web view's data stores (Section 4.5.5), in which the page keeps its remote daemons,
+each with its secret (Section 3.13.1 of [WEB]), and from which the page gives the **app** the
+secret of a pipe as it opens it (Section 3.12.6).
 
-**4.3.4** `easytier/<version>/` in the data directory MUST hold the EasyTier binaries the **app**
-downloaded (Section 3.12.6), only once they pass their check.
+**4.3.4** The **app** MUST NOT create `identity/`, `easytier/` or `easytier.json` in the data
+directory, and MUST leave every such entry an earlier release wrote as it is.
 
 **4.3.5** On Windows, the **app** MUST NOT keep `uv` in the data directory; on macOS, it MUST NOT
 download `uv` at all.
@@ -560,21 +559,12 @@ string MUST name the `hmz` the **app** runs (Section 3.4.12), a path of WSL on W
 is missing, or is any other JSON value, it MUST name no `hmz`; where it cannot be read or is not
 JSON, it MUST name no `hmz`, and the **app** MUST write why to its log.
 
-**4.3.7** `easytier.json` in the data directory MUST be a JSON object mapping the name of each
-EasyTier entry to `{secret, nodes}` (Section 5.10 of [DAEMON-SETTINGS]), with mode `0600` on macOS and
-readable by the Windows user alone on Windows, written by atomic replacement.
-
 **4.3.8** The **app** MUST NOT create in the data directory any entry other than those of Section
 4.3.
 
 **4.3.9** The **user** MAY delete the data directory while the **app** is not running; the **app**
-MUST then make a new device identity, which every daemon it was paired with refuses until it is
-paired again, forget its EasyTier entries, download EasyTier again where it needs it, open its
-window at its default size and position, and run the `hmz` it finds or installs.
-
-**4.3.10** Where `identity/cert.pem` is missing, or is not the certificate of the key in
-`identity/key.pem`, the **app** MUST write a new device certificate for that key, by atomic
-replacement; the device identity MUST be the one of `key.pem`, which is never rewritten.
+MUST then open its window at its default size and position, and run the `hmz` it finds or
+installs.
 
 ### 4.4. The log
 
@@ -583,8 +573,7 @@ at level info and above: each line `uv` writes while it installs `hmz`, each pip
 by its route and why, each line the processes of a pipe write to their standard error, the
 decisions of the **app** about installing `hmz`, and the results of looking for updates.
 
-**4.4.2** The **app** MUST NOT write a secret into its log or any other file but `easytier.json` and
-`identity/key.pem`.
+**4.4.2** The **app** MUST NOT write a secret into its log or any other file.
 
 **4.4.3** The **app** MUST replace `Humanize Desktop.log` with an empty file when it exceeds 40,000
 bytes, and MUST NOT keep the replaced content.
@@ -612,7 +601,7 @@ directory or beside the **app**, and MUST remove them when the installation ends
 **4.5.5** The web view of the **app** MAY create the data stores macOS gives a web view of the
 bundle identifier `ai.humanfia.hmz`, `~/Library/WebKit/ai.humanfia.hmz/` and
 `~/Library/Caches/ai.humanfia.hmz/`, in which the page keeps what it stores in the browser,
-its remote daemons and its WebRTC certificate among them (Section 3.13.1 of [WEB]).
+its remote daemons and their secrets among them (Section 3.13.1 of [WEB]).
 
 **4.5.6** On Windows, the **app** MUST hand a second copy of itself over to the first through
 objects of the Windows session that end with it, and MUST create no file for it.
@@ -637,7 +626,8 @@ the Downloads folder but those of Section 4.5.
 --python '>=3.12' --refresh-package hmz hmz[<extras>]==<version>` there through `wsl.exe`, in
 `$HOME`, the home directory of the **user** in WSL, where `<version>` is the version of the **app**
 and `<extras>` the extras, comma-separated, the installed `hmz` was installed with, read from its
-`uv-receipt.toml`; where it has none, the requirement is `hmz==<version>`.
+`uv-receipt.toml`, `p2p` added where they lack it, so that the app's hmz can open a `p2p` route
+(Section 3.12.3).
 
 **4.6.2** The **app** MUST NOT install `hmz` where its version is `0.0.0`, where `config.json` in the
 data directory names an `hmz` (Section 4.3.6), or on macOS.
@@ -700,8 +690,7 @@ What the app downloads, and how it is checked:
   3.4.1).
 - Where WSL has no `uv`, the app downloads the `uv` release it pins over HTTPS and refuses it unless
   its SHA-256 digest is the one pinned (Section 3.4.6 and Section 4.6.6). It leaves no `uv` and no
-  hmz half written (Section 3.4.7). EasyTier is downloaded and checked against a pinned SHA-256
-  (Section 3.12.6 and Section 4.3.4).
+  hmz half written (Section 3.4.7).
 - The app reads only the latest release's `latest.json`, over HTTPS, and takes an update of itself
   only where it is newer and signed with the updater's key (Section 3.11.2 and Section 3.11.4).
   Releases without that key carry no update (Section 3.3.5 and Section 3.3.12). Release artefacts
@@ -710,15 +699,16 @@ What the app downloads, and how it is checked:
 
 What the app runs and opens:
 
-- The app runs hmz on this Mac or in WSL, `ssh`, EasyTier, the login shell
+- The app runs hmz on this Mac or in WSL, `ssh`, the login shell
   and, on Windows, `wsl.exe`, `uv` and the installer of an update (Section 3.4, Section 3.5, Section
   3.11.12 and Section 3.12). Whoever writes `config.json` in the data directory, or sets the `PATH`
   of a development build, chooses the hmz run (Section 3.4.12, Section 3.4.13 and Section 4.3.6). No process of the app outlives it
   (Section 3.10).
-- The app opens carriers only for the page, and secures every untrusted one with mutual TLS as its
-  own device, pinning the daemon id the page gives (Section 3.12.2 and Section 3.12.3). The app's
-  device key never leaves its data directory and is readable by the user alone (Section 4.3.3).
-  Whoever can read that directory can act as the app on every daemon it is paired with.
+- The app opens carriers only for the page, and has every untrusted one secured by `hmz daemon
+  connect --stdio --route` with the secret the page gives, written to its standard input and never
+  on a command line (Section 3.12.2, Section 3.12.3 and Section 3.12.6). The secrets of the remote
+  daemons are kept by the page in the web view's data stores (Section 4.3.3); whoever can read
+  those stores can reach those daemons.
 - Neither the app nor its installer asks for an administrator, and both install for one user alone
   (Section 3.3.11, Section 3.11.5, Section 3.11.11 and Section 4.5.7). The app changes no shell
   profile (Section 3.4.7 and Section 4.6.3) and writes hmz's own directories only through hmz
@@ -731,7 +721,7 @@ What the window shows and lets the page do:
   a notification opens only an address of the page (Section 3.9.3).
 - The page holds no power of the app but those of Section 3.7.11 and Section 3.7.18: notably, it
   opens pipes to daemons and reads a `.hmzepic` file the user opened with the app, and is never
-  given an EasyTier secret (Section 3.8.2 and Section 3.12.6).
+  given a secret by the app (Section 3.8.2 and Section 3.12.6).
 - A download never overwrites a file (Section 3.8.5 and Section 4.5.2), and an opened `.hmzepic`
   is never modified (Section 4.7.3); importing one is subject to Section 3.6.8 of [WEB].
 

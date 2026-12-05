@@ -52,7 +52,7 @@ holds (Section 16 of [SDK]).
 Out of scope:
 
 - The names the modules offer and their behaviour: [SDK], [SDK-STUBS] and, for `hmz.flows`, [FLOWS].
-- The daemon's carrier, its frames and its methods: [RPC] and [METHODS].
+- The daemon's carrier, its lines and its methods: [RPC] and [METHODS].
 - The daemon's settings file, its format and its lock: [DAEMON-SETTINGS].
 - What a daemon does on its machine, the daemon the SDK starts among them: [DAEMON].
 
@@ -150,7 +150,6 @@ changing no key but those the write is of.
 | `enable_sentry` | `Hmz.reports` (Section 4.3.5 of [SDK]) | nothing |
 | `name` | a client naming itself to a daemon, and a private daemon naming a client (Section 3.3.2) | nothing |
 | `daemons` | `Hmz.daemons` (Section 14 of [SDK]) | `Daemons.write`, `Daemons.remove`, `Daemons.imported` |
-| `easytier` | `Hmz.daemons` | nothing |
 | `nous` | `NousBook` (Section 11 of [SDK]) | `NousBook.put`, `write`, `retrying`, `then`, `renamed`, `clear` |
 | `clis` | `Hmz.backends`, `Accounts` | nothing |
 | `runtimes` | `Runtimes` (Section 10 of [SDK]); the reading of an `-e` item (Section 18.5 of [SDK]) | `Runtimes.add`, `write`, `remove`, `import_ssh` |
@@ -284,7 +283,7 @@ following table, each as the clause the last column names states:
 
 **7.1.2** A private daemon MUST connect to the destinations [DAEMON-NETWORK] states a daemon's
 hosts connect to for the epics it runs, and to no destination [DAEMON-NETWORK] states for a
-daemon's listeners, relays or remote daemons.
+daemon's listeners or remote daemons.
 
 **7.1.3** The SDK MUST NOT listen on any socket.
 
