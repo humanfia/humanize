@@ -673,7 +673,7 @@ mod tests {
             #[command(flatten)]
             cog: CogArgs,
         }
-        let mut line = vec!["cog"];
+        let mut line = vec!["cog", "--control", "stdio"];
         line.extend_from_slice(argv);
         Line::try_parse_from(line).unwrap().cog
     }

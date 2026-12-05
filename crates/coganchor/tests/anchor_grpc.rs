@@ -52,10 +52,19 @@ fn path(said: &str) -> Vec<u8> {
 async fn hello_names_the_node_and_its_exports() {
     let dir = tempfile::tempdir().unwrap();
     let mut node = NodeClient::new(anchor(dir.path()).await);
-    let hello = node.hello(pb::HelloRequest { protocol: "1.0.0".into() }).await.unwrap().into_inner();
+    let hello = node
+        .hello(pb::HelloRequest {
+            protocol: "1.0.0".into(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
     assert_eq!(hello.pid, i64::from(std::process::id()));
     assert!(hello.version.starts_with("coganchor "));
-    assert_eq!((hello.protocol.as_str(), hello.role.as_str()), ("1.0.0", "anchor"));
+    assert_eq!(
+        (hello.protocol.as_str(), hello.role.as_str()),
+        ("1.0.0", "anchor")
+    );
     assert!(["linux", "darwin"].contains(&hello.platform.as_str()));
     assert_eq!(hello.exports.len(), 1);
     assert_eq!(hello.exports[0].r#virtual, b"/w");
@@ -104,7 +113,10 @@ async fn metadata_operations() {
         .await
         .unwrap()
         .into_inner();
-    assert_eq!((link.kind(), link.target.as_slice()), (pb::Kind::Link, &b"f"[..]));
+    assert_eq!(
+        (link.kind(), link.target.as_slice()),
+        (pb::Kind::Link, &b"f"[..])
+    );
 
     let listed = fs
         .list_dir(pb::PathRequest { path: path("/w") })
@@ -274,9 +286,30 @@ async fn runs_a_command_fed_its_stdin() {
     let channel = anchor(dir.path()).await;
     let (send, mut replies) = exec(channel, sh("cat; pwd >&2; exit 3")).await.unwrap();
     use pb::exec_in::Msg;
-    ask(&send, Msg::Stdin(pb::ExecStdin { data: path("hello "), eof: false })).await;
-    ask(&send, Msg::Stdin(pb::ExecStdin { data: path("there"), eof: false })).await;
-    ask(&send, Msg::Stdin(pb::ExecStdin { data: Vec::new(), eof: true })).await;
+    ask(
+        &send,
+        Msg::Stdin(pb::ExecStdin {
+            data: path("hello "),
+            eof: false,
+        }),
+    )
+    .await;
+    ask(
+        &send,
+        Msg::Stdin(pb::ExecStdin {
+            data: path("there"),
+            eof: false,
+        }),
+    )
+    .await;
+    ask(
+        &send,
+        Msg::Stdin(pb::ExecStdin {
+            data: Vec::new(),
+            eof: true,
+        }),
+    )
+    .await;
     let (out, err, status) = drain(&mut replies).await;
     assert_eq!(out, b"hello there");
     let cwd = std::fs::canonicalize(dir.path()).unwrap();
@@ -294,7 +327,11 @@ async fn a_signal_reaches_the_command() {
     let (send, mut replies) = exec(channel, sh("sleep 30 & echo up; wait")).await.unwrap();
     let first = replies.message().await.unwrap().unwrap();
     assert!(matches!(first.msg, Some(pb::exec_out::Msg::Output(_))));
-    ask(&send, pb::exec_in::Msg::Signal(pb::ExecSignal { sig: libc::SIGTERM })).await;
+    ask(
+        &send,
+        pb::exec_in::Msg::Signal(pb::ExecSignal { sig: libc::SIGTERM }),
+    )
+    .await;
     let (_, _, status) = drain(&mut replies).await;
     assert_eq!(status, pb::exec_exited::How::Signal(libc::SIGTERM));
 }
@@ -325,7 +362,14 @@ async fn resizes_the_terminal() {
         }),
     )
     .await;
-    ask(&send, Msg::Stdin(pb::ExecStdin { data: path("go\n"), eof: false })).await;
+    ask(
+        &send,
+        Msg::Stdin(pb::ExecStdin {
+            data: path("go\n"),
+            eof: false,
+        }),
+    )
+    .await;
     let (out, _, status) = drain(&mut replies).await;
     assert!(String::from_utf8_lossy(&out).contains("40 120"), "{out:?}");
     assert_eq!(status, pb::exec_exited::How::ExitCode(0));
@@ -368,7 +412,10 @@ async fn a_command_that_cannot_start_is_its_errno() {
 
     let (send, requests) = mpsc::channel(1);
     send.send(pb::ExecIn {
-        msg: Some(pb::exec_in::Msg::Stdin(pb::ExecStdin { data: path("x"), eof: false })),
+        msg: Some(pb::exec_in::Msg::Stdin(pb::ExecStdin {
+            data: path("x"),
+            eof: false,
+        })),
     })
     .await
     .unwrap();
@@ -428,9 +475,7 @@ async fn tunnels_to_a_local_echo_server() {
     let (send, mut replies) = tunnel(anchor(dir.path()).await, port).await.unwrap();
     use pb::tunnel_in::Msg;
     for msg in [Msg::Data(path("ping ")), Msg::Data(path("pong"))] {
-        send.send(pb::TunnelIn { msg: Some(msg) })
-            .await
-            .unwrap();
+        send.send(pb::TunnelIn { msg: Some(msg) }).await.unwrap();
     }
     // The end of the client's stream shuts the connection's writing half.
     drop(send);

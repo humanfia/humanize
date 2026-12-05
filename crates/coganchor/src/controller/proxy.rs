@@ -199,7 +199,11 @@ async fn hand_on(
     while let Some((method, mut params)) = queued.recv().await {
         params.insert(kind.clone(), Value::from(remote.clone()));
         if let Err(fault) = node.call(&method, Value::Object(params)).await {
-            tracing::debug!("cannot hand {method} on to {}: {}", node.target, fault.message);
+            tracing::debug!(
+                "cannot hand {method} on to {}: {}",
+                node.target,
+                fault.message
+            );
         }
     }
 }

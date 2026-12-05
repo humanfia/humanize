@@ -98,7 +98,11 @@ pub struct Stdio {
 }
 
 /// Runs the turn: the agent, against the target `client` reaches, returning its own status.
-pub fn turn(config: &AnchorConfig, client: Arc<RemoteClient>, stdio: &Stdio) -> anyhow::Result<i32> {
+pub fn turn(
+    config: &AnchorConfig,
+    client: Arc<RemoteClient>,
+    stdio: &Stdio,
+) -> anyhow::Result<i32> {
     // Answered before a mirror is so much as looked at: driving the CLI on the target needs
     // no ptrace and no shadow.
     let ran = if config.native {
@@ -120,9 +124,7 @@ pub fn turn(config: &AnchorConfig, client: Arc<RemoteClient>, stdio: &Stdio) -> 
 }
 
 fn is_interrupted(why: &anyhow::Error) -> bool {
-    let inner = why
-        .downcast_ref::<io::Error>()
-        .and_then(io::Error::get_ref);
+    let inner = why.downcast_ref::<io::Error>().and_then(io::Error::get_ref);
     why.is::<Interrupted>() || inner.is_some_and(|inner| inner.is::<Interrupted>())
 }
 

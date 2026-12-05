@@ -85,9 +85,7 @@ impl Edge {
     }
 
     /// [`Edge::connect`], with the task driving the connection, which ends when it does.
-    pub async fn watched(
-        carrier: impl Carrier,
-    ) -> io::Result<(Edge, tokio::task::JoinHandle<()>)> {
+    pub async fn watched(carrier: impl Carrier) -> io::Result<(Edge, tokio::task::JoinHandle<()>)> {
         let (sender, connection) = http2::handshake(TokioExecutor::new(), TokioIo::new(carrier))
             .await
             .map_err(io::Error::other)?;

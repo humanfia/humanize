@@ -658,7 +658,10 @@ async fn start_cog(
 }
 
 /// Hands on what the session sends a cog's turn, one call after another.
-async fn hand_on(cog: Arc<Node>, mut queued: mpsc::UnboundedReceiver<(String, Map<String, Value>)>) {
+async fn hand_on(
+    cog: Arc<Node>,
+    mut queued: mpsc::UnboundedReceiver<(String, Map<String, Value>)>,
+) {
     while let Some((method, params)) = queued.recv().await {
         if let Err(fault) = cog.call(&method, Value::Object(params)).await {
             tracing::debug!("cannot hand {method} on to the cog: {}", fault.message);
@@ -668,7 +671,12 @@ async fn hand_on(cog: Arc<Node>, mut queued: mpsc::UnboundedReceiver<(String, Ma
 
 /// Sends the session what the cog says of its turn, as `turns.output` and, last,
 /// `turns.exited`; then ends the turn's nodes.
-async fn relayed(session: Arc<Session>, turn: Arc<Turn>, mut heard: super::link::Heard, sub: String) {
+async fn relayed(
+    session: Arc<Session>,
+    turn: Arc<Turn>,
+    mut heard: super::link::Heard,
+    sub: String,
+) {
     let mut exited = None;
     while let Some((method, params)) = heard.recv().await {
         let mut said = match params {

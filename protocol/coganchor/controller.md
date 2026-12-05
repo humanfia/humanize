@@ -210,8 +210,9 @@ and MUST answer `{turn, sub}` once it runs:
   [COGANCHOR]) but `--control` and `--log-level`, without their leading `--`, a value being the
   option's text, `true` for an option that takes none, and an array for a repeatable one, as the
   program of a cog started on the harness machine `cog.harness` names, its target edge up before the
-  program runs (Section 5.5 of [COGANCHOR]);
-- without `cog`, as a program of this machine.
+  program runs (Section 5.5 of [COGANCHOR]); `cog.token` MUST be the text of the secret of a `tcp://`
+  `cog.target`, which the controller reaches the anchor with and gives the cog no part of;
+- without `cog`, or with `cog` an empty object, as a program of this machine.
 
 **5.3.2** The program, or the cog, MUST run in `cwd`, with `env` as its whole environment where
 given and the controller's otherwise, beneath `coganchor internal cred` and `coganchor internal
@@ -278,9 +279,10 @@ refused with 413. A pending write unused for 600 seconds MUST be dropped.
 
 ### 5.5. Commands and tunnels
 
-**5.5.1** `exec.start` `{anchor, argv, program?, cwd, env, tty, winsize?, fence?}` MUST run the
-command on the anchor as `Exec.Run` does (Section 4.6 of [COGANCHOR]), `fence` the object of Section
-6.7.1 of [COGANCHOR], and MUST answer `{exec, sub}` once it runs; the controller MUST send its
+**5.5.1** `exec.start` `{anchor, argv, program?, cwd, env, tty, winsize?, fence?, sandbox?}` MUST
+run the command on the anchor as `Exec.Run` does (Section 4.6 of [COGANCHOR]), `fence` the object of
+Section 6.7.1 of [COGANCHOR] and `sandbox` the backend the anchor holds it with (Section 6.3 of
+[COGANCHOR]), and MUST answer `{exec, sub}` once it runs; the controller MUST send its
 output as `exec.output` `{sub, stream, data}` and, last, `exec.exited` `{sub, exit_code}` or `{sub,
 signal}`.
 

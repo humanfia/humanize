@@ -364,8 +364,7 @@ impl AnchorOps {
                 request.insert("mode".into(), mode.clone());
             }
             let landed = Arc::new(Landed(Mutex::new(None)));
-            let writer =
-                fsops::write(0, &request, &[], exports, landed).map_err(|e| failed(&e))?;
+            let writer = fsops::write(0, &request, &[], exports, landed).map_err(|e| failed(&e))?;
             pending.insert(
                 path.clone(),
                 Pending {

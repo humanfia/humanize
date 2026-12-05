@@ -641,7 +641,10 @@ async fn fs_call(
                 .entries
                 .into_iter()
                 .map(|entry| {
-                    Value::Object(entry_meta(entry.stat.unwrap_or_default(), Some(&entry.name)))
+                    Value::Object(entry_meta(
+                        entry.stat.unwrap_or_default(),
+                        Some(&entry.name),
+                    ))
                 })
                 .collect();
             Ok(crate::meta! {
@@ -696,7 +699,8 @@ async fn fs_call(
         Op::Truncate => {
             let request = pb::TruncateRequest {
                 path: f.bytes("path")?,
-                size: u64::try_from(f.int("size")?).map_err(|_| f.malformed("size out of range"))?,
+                size: u64::try_from(f.int("size")?)
+                    .map_err(|_| f.malformed("size out of range"))?,
             };
             fs.truncate(request).await.map(done).map_err(failed)
         }

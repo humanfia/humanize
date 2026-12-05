@@ -138,6 +138,8 @@ struct Request {
     tty: bool,
     winsize: Option<(u16, u16)>,
     fence: Option<Value>,
+    /// The backend the fence is held with, where one is named.
+    sandbox: Option<String>,
 }
 
 impl Request {
@@ -207,6 +209,12 @@ impl Request {
             None | Some(Value::Null) => None,
             Some(said) => Some(said.clone()),
         };
+        let sandbox = match meta.get("sandbox") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(said)) if said.is_empty() => None,
+            Some(Value::String(said)) => Some(said.clone()),
+            Some(_) => return Err(invalid("sandbox must be a string")),
+        };
         Ok(Request {
             argv,
             program,
@@ -215,6 +223,7 @@ impl Request {
             tty,
             winsize,
             fence,
+            sandbox,
         })
     }
 }
@@ -246,6 +255,10 @@ fn start(
     let env = compose_env(client_env, cwd.as_os_str(), request.tty);
     if let Some(rules) = &request.fence {
         argv = place.fenced(&argv, program.as_ref(), rules)?;
+        // `coganchor internal fence --policy=... -- PROGRAM`: the backend goes before its `--`.
+        if let (Some(sandbox), Some(at)) = (&request.sandbox, argv.iter().position(|w| w == "--")) {
+            argv.insert(at, format!("--sandbox={sandbox}").into());
+        }
         program = None;
         if argv.is_empty() {
             return Err(RemoteError::new(libc::EIO, "the fence gave no command"));

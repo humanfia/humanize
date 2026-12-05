@@ -409,7 +409,8 @@
                 }
               ]
             }
-          }
+          },
+          "description": "The options of `coganchor cog` but `--control` and `--log-level`, without their leading `--`; `token` the secret of a `tcp://` target. Absent, or an empty object, for a program of this machine."
         },
         {
           "name": "argv",
@@ -1861,6 +1862,14 @@
               "object",
               "null"
             ]
+          }
+        },
+        {
+          "name": "sandbox",
+          "required": false,
+          "description": "The backend the anchor holds the fence with: auto, landlock or bwrap (Section 6.3 of protocol/coganchor/coganchor.md).",
+          "schema": {
+            "type": "string"
           }
         }
       ],

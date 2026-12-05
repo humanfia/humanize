@@ -356,6 +356,8 @@ class Controller:
         self._dial = dial
         self._client = {"name": name, "kind": kind}
         self._lock = threading.RLock()
+        #: Set once :meth:`close` is called: no session is opened again after it.
+        self._ended = False
         #: Who holds each subscription, by the session it is of.
         self._listeners: dict[str, tuple[_Peer, Listener]] = {}
         #: What arrived for a subscription before its holder took it, by the session it
@@ -390,18 +392,21 @@ class Controller:
     def _session(self) -> _Peer:
         with self._lock:
             if self._peer.closed:
+                if self._ended:
+                    raise Closed("this session to the controller was closed")
                 self._peer = self._opens()
             return self._peer
 
     def close(self) -> None:
-        """Closes the session, leaving the controller running."""
+        """Closes the session for good, leaving the controller running."""
         with self._lock:
+            self._ended = True
             peer = self._peer
         peer.close()
 
     @property
     def closed(self) -> bool:
-        """Whether the session is closed now; the next call opens it again."""
+        """Whether the session is closed now; the next call opens it again, unless closed here."""
         return self._peer.closed
 
     def call(

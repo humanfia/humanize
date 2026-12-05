@@ -1260,10 +1260,13 @@ fn buckets(table: &ExportTable) -> Value {
     Value::Array(exports)
 }
 
-/// `<mdir>/edge-<16 hex>.sock`, the digits the first of the SHA-256 of the edge name and this
-/// process's id (coganchor runtime.md §5.10.1).
+/// `<mdir>/edge-<16 hex>.sock`, the digits the first of the SHA-256 of the edge name, this
+/// process's id and how many edge sockets it made before (coganchor runtime.md §5.10.1): the
+/// control channels of one process never share one.
 fn socket_path(edge: &str) -> io::Result<PathBuf> {
-    let digest = Sha256::digest(format!("{edge}{}", std::process::id()));
+    static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let made = MADE.fetch_add(1, Ordering::Relaxed);
+    let digest = Sha256::digest(format!("{edge}{}/{made}", std::process::id()));
     let digits: String = hex::encode(digest).chars().take(16).collect();
     Ok(crate::transport::road::machine()?.join(format!("edge-{digits}.sock")))
 }

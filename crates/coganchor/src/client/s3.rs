@@ -48,8 +48,8 @@ impl Objects {
             .iter()
             .map(|(root, name)| {
                 Bucket::new(endpoint.clone(), UrlStyle::Path, name.clone(), "local")
-                .map(|bucket| (root.clone(), bucket))
-                .map_err(|error| RemoteError::new(libc::EINVAL, error.to_string()))
+                    .map(|bucket| (root.clone(), bucket))
+                    .map_err(|error| RemoteError::new(libc::EINVAL, error.to_string()))
             })
             .collect::<Result<_, _>>()?;
         Ok(Objects {

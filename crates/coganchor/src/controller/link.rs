@@ -170,7 +170,11 @@ impl Node {
     }
 
     /// `node.configure`: `role` the first time, the role first given every time after.
-    pub async fn configure(&self, role: Option<&str>, mut params: Map<String, Value>) -> Result<(), Fault> {
+    pub async fn configure(
+        &self,
+        role: Option<&str>,
+        mut params: Map<String, Value>,
+    ) -> Result<(), Fault> {
         let role = {
             let mut held = locked(&self.role);
             if let (None, Some(role)) = (held.as_ref(), role) {
@@ -180,7 +184,9 @@ impl Node {
         };
         let role = role.ok_or_else(|| Fault::internal("a node configured with no role"))?;
         params.insert("role".into(), Value::from(role));
-        self.call("node.configure", Value::Object(params)).await.map(drop)
+        self.call("node.configure", Value::Object(params))
+            .await
+            .map(drop)
     }
 
     /// Calls `method` on the node.

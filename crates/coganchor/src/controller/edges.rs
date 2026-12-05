@@ -78,7 +78,12 @@ async fn attempt(
 }
 
 /// Carries the p2p signals of `edge` between the two nodes while `work` runs.
-async fn signalled(a: &Arc<Node>, b: &Arc<Node>, edge: &str, work: impl Future<Output = Result<(), Fault>>) -> Result<(), Fault> {
+async fn signalled(
+    a: &Arc<Node>,
+    b: &Arc<Node>,
+    edge: &str,
+    work: impl Future<Output = Result<(), Fault>>,
+) -> Result<(), Fault> {
     let key = format!("signal:{edge}");
     let bridge = |from: &Arc<Node>, to: &Arc<Node>| {
         let mut heard = from.listen(&key);
@@ -110,7 +115,12 @@ pub async fn direct(
 ) -> Result<Carrier, Vec<String>> {
     let mut failures = Vec::new();
     let states: &[(&str, &str)] = if client.local && server.local {
-        &[("unix", "unix"), ("tcp", "tcp"), ("tcp-back", "tcp"), ("p2p", "p2p")]
+        &[
+            ("unix", "unix"),
+            ("tcp", "tcp"),
+            ("tcp-back", "tcp"),
+            ("p2p", "p2p"),
+        ]
     } else {
         &[("tcp", "tcp"), ("tcp-back", "tcp"), ("p2p", "p2p")]
     };
@@ -122,8 +132,13 @@ pub async fn direct(
         let tried = match *state {
             "tcp-back" => attempt(client, server, edge, "client", how, hop).await,
             "p2p" => {
-                signalled(client, server, edge, attempt(server, client, edge, "server", how, hop))
-                    .await
+                signalled(
+                    client,
+                    server,
+                    edge,
+                    attempt(server, client, edge, "server", how, hop),
+                )
+                .await
             }
             _ => attempt(server, client, edge, "server", how, hop).await,
         };
@@ -157,9 +172,8 @@ pub async fn join(
         }
         Err(failures) => failures,
     };
-    let unreachable = |why: String| {
-        Fault::unreachable(format!("{target} cannot be reached from here: {why}"))
-    };
+    let unreachable =
+        |why: String| Fault::unreachable(format!("{target} cannot be reached from here: {why}"));
     let relayed = async {
         let argv = super::nodes::line(
             &Target::parse("local").expect("local"),
@@ -191,8 +205,14 @@ pub async fn join(
             .await?;
         keyed([client, server], edge).await?;
         let (dialled, answered) = tokio::join!(
-            client.call("link.dial", json!({"edge": edge, "side": "client", "via": a})),
-            server.call("link.dial", json!({"edge": edge, "side": "server", "via": b})),
+            client.call(
+                "link.dial",
+                json!({"edge": edge, "side": "client", "via": a})
+            ),
+            server.call(
+                "link.dial",
+                json!({"edge": edge, "side": "server", "via": b})
+            ),
         );
         dialled?;
         answered?;

@@ -5478,10 +5478,11 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 
 ### cog options
 
-The options of `coganchor cog`, which the controller's `turns.start` also takes as its `cog` object, each keyed by its name without the leading `--`.
+The options of `coganchor cog`, which the controller's `turns.start` also takes as its `cog` object, each keyed by its name without the leading `--`. The `cog` object also takes `token`, the secret of a `tcp://` target, which the controller reaches it with.
 
 | Option | Value | What it does |
 | --- | --- | --- |
+| `--control` | `stdio` | The control channel the controller drives the cog over. Required; the controller gives it, never the `cog` object. |
 | `--target` | `URL` | Where the work lands. Default `local`. |
 | `--harness` | `WHERE` | Where the harness runs: `local`, `same` (the target), or a target URL. The controller puts it there. |
 | `--workspace` | `PATH` | The project directory on the target. Default: this directory. |
@@ -5494,8 +5495,6 @@ The options of `coganchor cog`, which the controller's `turns.start` also takes 
 | `--private` | `NAME` | An environment variable withheld from commands on the target. Repeatable. |
 | `--net` | `local` or `remote` | Where the agent's own TCP connections go. Default `local`. |
 | `--net-allow` | `HOST[:PORT]` | A host that stays local under `--net remote`. Repeatable. |
-| `--token` | `TOKEN` | The shared secret the target expects. |
-| `--token-file` | `FILE` | A file holding that secret. |
 | `--force` | | Uses the mirror directory even if it holds something else. |
 | `--native` | | Runs the CLI installed on the target. |
 | `--hush` | `NAME` | A file in the CLI's home excluded from the target. Repeatable. |

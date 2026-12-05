@@ -699,7 +699,9 @@ fn exec_exited(said: Option<Meta>) -> Option<Result<pb::ExecOut, Status>> {
         }
     };
     Some(Ok(pb::ExecOut {
-        msg: Some(pb::exec_out::Msg::Exited(pb::ExecExited { how: Some(status) })),
+        msg: Some(pb::exec_out::Msg::Exited(pb::ExecExited {
+            how: Some(status),
+        })),
     }))
 }
 

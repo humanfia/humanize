@@ -24,9 +24,9 @@ pub mod shadow;
 #[cfg(target_os = "linux")]
 pub mod standin;
 pub mod statepaths;
-pub mod turn;
 #[cfg(target_os = "linux")]
 pub mod supervisor;
+pub mod turn;
 #[cfg(target_os = "linux")]
 pub mod walls;
 

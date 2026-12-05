@@ -341,8 +341,9 @@ and MUST NOT make the directories that hold them.
 | `<mdir>/edge-<16 hex>.sock` | a node asked `link.listen` with `unix` true | `0600` | Unix-domain socket | the `link.listen` | the edge is up or closed, or the node exits |
 
 **5.10.1** The socket of an edge over a Unix-domain connection MUST be `<mdir>/edge-<16 lowercase
-hexadecimal digits>.sock`, the digits the first 16 of the SHA-256 of the edge name and the node's
-process id, `<mdir>` made as Section 5.4.2 states.
+hexadecimal digits>.sock`, the digits the first 16 of the SHA-256 of the edge name, the node's
+process id and the number of edge sockets that process made before it, `<mdir>` made as Section
+5.4.2 states, so that two control channels of one process never share a socket.
 
 ## 6. Listening Sockets
 

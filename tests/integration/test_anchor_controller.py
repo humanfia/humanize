@@ -42,6 +42,12 @@ VIRTUAL = "/project"
 #: How long anything here may take before it is a hang.
 PATIENCE = 60
 
+#: A mirrored session's agent is supervised by ptrace, which only Linux has
+#: (protocol/coganchor/coganchor.md 8.1.1); elsewhere a cog drives the target's own program.
+SUPERVISED = pytest.mark.skipif(
+    sys.platform != "linux", reason="a mirrored session needs Linux"
+)
+
 
 @pytest.fixture
 def control() -> Iterator[Controlled]:
@@ -413,6 +419,7 @@ def test_a_tunnel_opened_from_the_target_carries_bytes_both_ways(
 # --- turns -----------------------------------------------------------------------------------
 
 
+@SUPERVISED
 def test_a_turn_of_a_stand_in_agent_carries_its_streams_and_its_status(
     control: Controlled, real: Path
 ) -> None:
@@ -431,6 +438,23 @@ def test_a_turn_of_a_stand_in_agent_carries_its_streams_and_its_status(
     assert said.splitlines() == ["agent", "got:hi"]
 
 
+def test_a_native_turn_runs_the_targets_program_over_the_cogs_edge(
+    control: Controlled, real: Path
+) -> None:
+    (real / "said.txt").write_text("from the target\n")
+    started = control.call(
+        "turns.start",
+        cog={"target": f"local:{real}", "workspace": str(real), "native": True},
+        argv=["/bin/sh", "-c", "cat said.txt; read line; echo got:$line; exit 5"],
+    )
+    control.call("turns.stdin", turn=started["turn"], data=packed(b"hi\n"), eof=True)
+
+    exited = control.until("turns.exited", started["sub"], timeout=PATIENCE)
+    assert exited.get("exit_code") == 5
+    said = control.said("turns.output", started["sub"]).get(1, b"").decode()
+    assert said.splitlines() == ["from the target", "got:hi"]
+
+
 def test_a_turn_with_no_cog_is_a_program_of_this_machine(
     control: Controlled, real: Path
 ) -> None:
@@ -446,6 +470,7 @@ def test_a_turn_with_no_cog_is_a_program_of_this_machine(
     assert os.path.realpath(said.strip()) == str(real)
 
 
+@SUPERVISED
 def test_a_turn_signalled_through_the_controller_ends_by_that_signal(
     control: Controlled, real: Path
 ) -> None:

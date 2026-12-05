@@ -52,7 +52,9 @@ pub async fn start_anchor(
             secret: token.unwrap_or_default(),
         }
     } else {
-        let args = ["anchor", "--control", "stdio"].map(OsString::from).to_vec();
+        let args = ["anchor", "--control", "stdio"]
+            .map(OsString::from)
+            .to_vec();
         Reach::Started {
             argv: line(target, args).await?,
             cwd: None,
@@ -62,7 +64,7 @@ pub async fn start_anchor(
     let node = Node::open(spelled, local, reach).await?;
     let mut configure = Map::new();
     configure.insert("ice_servers".into(), json!(ice_servers));
-    if target.scheme != "tcp" {
+    if target.scheme != "tcp" && !exports.is_empty() {
         configure.insert("exports".into(), Value::Array(exports));
     }
     node.configure(Some("anchor"), configure).await?;

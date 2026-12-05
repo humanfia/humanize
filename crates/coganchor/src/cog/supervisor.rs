@@ -848,7 +848,12 @@ impl Running {
     /// Whether the command is given the stand-in's stdin.
     fn borrow_stdin(&self, stolen: &OwnedFd) -> bool {
         use nix::sys::stat::fstat;
-        let (Ok(given), Ok(own)) = (fstat(stolen), fstat(std::io::stdin())) else {
+        // The agent's own stdin: the one it was started with, where this process gave it one.
+        let own = match self.launch.stdio {
+            Some([stdin, ..]) => fstat(stdin),
+            None => fstat(std::io::stdin()),
+        };
+        let (Ok(given), Ok(own)) = (fstat(stolen), own) else {
             return true;
         };
         let Ok(agent) = procfs::exe_name(Pid::from_raw(self.root)) else {

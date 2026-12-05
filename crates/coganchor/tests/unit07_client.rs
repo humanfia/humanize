@@ -27,9 +27,10 @@ fn os_error(errno: i32, path: &str) -> Status {
     status
         .metadata_mut()
         .insert("x-errno", errno.to_string().parse().unwrap());
-    status
-        .metadata_mut()
-        .insert_bin("x-filename-bin", tonic::metadata::MetadataValue::from_bytes(path.as_bytes()));
+    status.metadata_mut().insert_bin(
+        "x-filename-bin",
+        tonic::metadata::MetadataValue::from_bytes(path.as_bytes()),
+    );
     status
 }
 

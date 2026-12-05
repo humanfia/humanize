@@ -117,7 +117,8 @@ impl CogOps {
         })?;
         let tty = params.get("tty").and_then(Value::as_bool).unwrap_or(false);
         let window = winsize(params)?;
-        let made = |why: std::io::Error| refuse(-32603, format!("Something went wrong here: {why}"));
+        let made =
+            |why: std::io::Error| refuse(-32603, format!("Something went wrong here: {why}"));
         let agent = Arc::new(AtomicI32::new(0));
         // The program's ends, and this side's: written to, read from, and the terminal's
         // master where there is one.
@@ -256,7 +257,9 @@ impl CogOps {
                             .get(key)
                             .and_then(Value::as_u64)
                             .and_then(|n| u16::try_from(n).ok())
-                            .ok_or_else(|| refuse(-32602, format!("turn.resize takes {key} as a size.")))
+                            .ok_or_else(|| {
+                                refuse(-32602, format!("turn.resize takes {key} as a size."))
+                            })
                     };
                     let window = libc::winsize {
                         ws_row: size("rows")?,

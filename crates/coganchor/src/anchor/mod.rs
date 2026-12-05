@@ -17,18 +17,12 @@ pub mod tunnel;
 pub use exports::{Export, ExportTable};
 
 use crate::cli::AnchorArgs;
-use crate::proto::{Channel, Frame, ProtocolError, RemoteError, Stream};
+use crate::proto::{Frame, ProtocolError, RemoteError, Stream};
 
 /// Where a long-lived exchange sends its frames: the connection's writing half.
 pub trait Outbox: Send + Sync {
     /// Sends one frame; fails once the connection has gone.
     fn send(&self, frame: Frame) -> Result<(), ProtocolError>;
-}
-
-impl Outbox for Channel {
-    fn send(&self, frame: Frame) -> Result<(), ProtocolError> {
-        Channel::send(self, &frame)
-    }
 }
 
 /// A long-lived exchange the client feeds: a file being written, a command, a tunnel.

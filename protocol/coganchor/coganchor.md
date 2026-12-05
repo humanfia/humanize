@@ -688,8 +688,8 @@ answered with -32601 `There is no method <method>.`:
 | --- | --- | --- | --- | --- |
 | `node.hello` | controller | call | `protocol` | as `Node.Hello` answers (Section 4.2.1), as JSON, paths as texts |
 | `node.configure` | controller | call | `role`; `exports`; `edge_secrets`; `target_edge`; `ice_servers` | `{}` |
-| `link.listen` | controller | call | `edge`, `side`; `tcp`; `p2p`; `unix` | `{tcp, unix}` |
-| `link.dial` | controller | call | `edge`, `side`; one of `tcp`, `p2p`, `unix` and `via` | `{}` |
+| `link.listen` | controller | call | `edge`, `side`; `tcp`; `p2p`; `unix`; `hop` | `{tcp, unix}` |
+| `link.dial` | controller | call | `edge`, `side`; one of `tcp`, `p2p`, `unix` and `via`; `hop` | `{}` |
 | `link.signal` | both | notification | `edge`, `signal` | none |
 | `link.splice` | controller | call | `edge_a`, `edge_b` | `{}` |
 | `link.close` | controller | call | `edge` | `{}` |
@@ -741,6 +741,10 @@ that was up closes, `why` the reason as one sentence.
 
 **5.3.9** A node MUST end every edge, program and tunnel of its control channel once that channel
 ends.
+
+**5.3.10** `hop` true on `link.listen` or `link.dial` MUST make the edge a hop (Section 5.9) on the
+node it is called on: once up, the node MUST hold its carrier for a `link.dial` `{via}` and serve no
+HTTP/2 on it. A relay MUST hold every edge as a hop, `hop` given or not.
 
 ### 5.4. Operations on the control channel
 

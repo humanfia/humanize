@@ -396,15 +396,75 @@ fn an_anchor_carries_files_and_commands() {
     assert_eq!(ended["error"]["code"], 404);
 }
 
+/// A cog's turn: the cog and an anchor started, the edge between them up, the program run.
+fn cog_turn(native: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let started = start(dir.path(), "600", "").unwrap();
+    let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    std::fs::write(ws.join("said.txt"), b"from the target\n").unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let mut cog = json!({"target": format!("local:{}", ws.display()), "workspace": "/w"});
+    if native {
+        cog["native"] = Value::Bool(true);
+    }
+    let turn = client.ok(
+        "turns.start",
+        json!({
+            "cog": cog,
+            "argv": ["sh", "-c", "read x; cat said.txt; echo got $x; echo m > made.txt; exit 4"],
+        }),
+    );
+    client.ok(
+        "turns.stdin",
+        json!({"turn": turn["turn"], "data": b64(b"in\n"), "eof": true}),
+    );
+    let (output, exited) = client.until("turns.exited", &turn["sub"]);
+    let out: Vec<u8> = output
+        .iter()
+        .filter(|one| one["stream"] == 1)
+        .flat_map(|one| unb64(&one["data"]))
+        .collect();
+    let err: Vec<u8> = output
+        .iter()
+        .filter(|one| one["stream"] == 2)
+        .flat_map(|one| unb64(&one["data"]))
+        .collect();
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        "from the target\ngot in\n",
+        "{}",
+        String::from_utf8_lossy(&err)
+    );
+    assert_eq!(exited["exit_code"], 4, "{exited}");
+    // Its work landed on the target.
+    assert_eq!(std::fs::read(ws.join("made.txt")).unwrap(), b"m\n");
+}
+
+#[test]
+fn a_native_cog_turn_runs_the_targets_program_over_its_edge() {
+    cog_turn(true);
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_supervised_cog_turn_works_on_the_target_through_its_mirror() {
+    cog_turn(false);
+}
+
 #[test]
 fn an_idle_controller_ends() {
     let dir = tempfile::tempdir().unwrap();
-    let started = start(dir.path(), "0.3", "").unwrap();
+    let started = start(dir.path(), "1", "").unwrap();
     {
         let mut client = Client::connect(&started.socket);
         client.hello();
         // Not while a session is open.
-        std::thread::sleep(Duration::from_millis(600));
+        std::thread::sleep(Duration::from_millis(1500));
         assert!(started.socket.exists());
     }
     let began = Instant::now();
