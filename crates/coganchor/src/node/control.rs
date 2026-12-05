@@ -546,9 +546,14 @@ impl Node {
             None | Some(Value::Null) => None,
             Some(Value::Array(all)) => Some(
                 all.iter()
-                    .map(|one| one.as_str().map(str::to_owned))
+                    // A URL, or a server `{urls, username?, credential?}` kept as its JSON.
+                    .map(|one| match one {
+                        Value::String(url) => Some(url.clone()),
+                        Value::Object(said) if said.contains_key("urls") => Some(one.to_string()),
+                        _ => None,
+                    })
                     .collect::<Option<Vec<_>>>()
-                    .ok_or_else(|| typed(METHOD, "ice_servers", "an array of texts"))?,
+                    .ok_or_else(|| typed(METHOD, "ice_servers", "an array of URLs and servers"))?,
             ),
             Some(_) => return Err(typed(METHOD, "ice_servers", "array")),
         };

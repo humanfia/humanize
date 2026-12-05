@@ -76,10 +76,11 @@ pub fn main(args: ControllerArgs) -> i32 {
     }
 }
 
-/// Reads the one line the controller is started with, `{"ice_servers": [<url>, ...]}`, from
-/// `input` (its standard input): never from its command line, which every user can read. An
-/// empty line, or none, is no servers beyond the ones every node knows.
-pub fn ice_servers(mut input: impl std::io::BufRead) -> Result<Vec<String>, String> {
+/// Reads the one line the controller is started with, `{"ice_servers": [<server>, ...]}`, from
+/// `input` (its standard input): never from its command line, which every user can read. A
+/// server is a URL, or an object `{urls, username?, credential?}` as the setting `ice_servers`
+/// holds one. An empty line, or none, is no servers beyond the ones every node knows.
+pub fn ice_servers(mut input: impl std::io::BufRead) -> Result<Vec<serde_json::Value>, String> {
     let mut line = String::new();
     input
         .read_line(&mut line)
@@ -91,7 +92,11 @@ pub fn ice_servers(mut input: impl std::io::BufRead) -> Result<Vec<String>, Stri
     match said.get("ice_servers") {
         Some(serde_json::Value::Array(servers)) => servers
             .iter()
-            .map(|one| one.as_str().map(str::to_owned))
+            .map(|one| match one {
+                serde_json::Value::String(_) => Some(one.clone()),
+                serde_json::Value::Object(said) if said.contains_key("urls") => Some(one.clone()),
+                _ => None,
+            })
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| NOT_ICE.to_owned()),
         _ => Err(NOT_ICE.to_owned()),
@@ -103,7 +108,7 @@ struct Held {
     socket: PathBuf,
     record: PathBuf,
     idle: Duration,
-    ice_servers: Vec<String>,
+    ice_servers: Vec<serde_json::Value>,
 }
 
 impl Held {

@@ -198,7 +198,9 @@ fn driven(
     swept(remote, &left.session, &config.workspace);
     match ran {
         Err(why) if why.is::<NotInstalled>() => {
-            crate::log::say(&why);
+            // On the turn's own standard error, where whoever ran it reads what to install.
+            let _ = writeln!(io.stderr, "hmz: {why}");
+            let _ = io.stderr.flush();
             Ok(crate::exit::NOT_INSTALLED)
         }
         Err(why) if why.is::<Interrupted>() => Ok(crate::exit::INTERRUPTED),

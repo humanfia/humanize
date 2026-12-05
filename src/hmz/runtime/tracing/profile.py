@@ -279,6 +279,14 @@ class Profiler:
             held = psutil.Process(self._root).children(recursive=True)
         except (psutil.Error, OSError):
             return []
+        if self._root is None:
+            # The turns this process asked the controller for, which runs them as its own.
+            from hmz.coganchor.controller import running_here
+
+            for pid in running_here():
+                with contextlib.suppress(psutil.Error, OSError):
+                    turn = psutil.Process(pid)
+                    held += [turn, *turn.children(recursive=True)]
         if not self._before:
             return held
         ours: list[psutil.Process] = []

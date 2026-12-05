@@ -55,13 +55,19 @@ impl Psk for Tls {
 
 struct DataChannel;
 
-/// The STUN and TURN servers a node is given (`ice_servers`, each a URL) after the built-in
-/// ones.
+/// The STUN and TURN servers a node is given (`ice_servers`, each a URL or a server's JSON)
+/// after the built-in ones; one that cannot be read is left out.
 fn servers(ice: Vec<String>) -> IceServers {
-    IceServers::with_setting(ice.into_iter().map(|url| IceServer {
-        urls: vec![url],
-        username: None,
-        credential: None,
+    IceServers::with_setting(ice.into_iter().filter_map(|said| {
+        if said.starts_with('{') {
+            serde_json::from_str::<IceServer>(&said).ok()
+        } else {
+            Some(IceServer {
+                urls: vec![said],
+                username: None,
+                credential: None,
+            })
+        }
     }))
 }
 

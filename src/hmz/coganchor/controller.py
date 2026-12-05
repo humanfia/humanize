@@ -27,6 +27,7 @@ import signal
 import subprocess
 import threading
 import time
+import weakref
 from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, Self, cast
 
 from hmz.rpc.errors import Closed, RpcError
@@ -54,6 +55,7 @@ __all__ = [
     "encoded",
     "ensure",
     "running",
+    "running_here",
     "shared",
 ]
 
@@ -266,7 +268,7 @@ def _dials(mdir: Path | None) -> Dial:
                 time.sleep(0.1)
                 continue
             one.settimeout(None)
-            return Peer(SocketPipe(one, trusted=True), told, name="hmz-coganchor")
+            return Peer(SocketPipe(one, trusted=True), told, name=_READER)
 
     return dial
 
@@ -289,11 +291,15 @@ def connect(kind: Kind, *, name: str = "hmz", mdir: Path | None = None) -> Contr
     return Controller(_dials(mdir), kind=kind, name=name)
 
 
+#: The name of the thread that reads a session's answers and notifications.
+_READER = "hmz-coganchor"
+
 #: What this process is to the controller, as :func:`shared` says it.
 _kind: Kind = "cli"
 
-#: This process's one session, and what guards making it.
-_shared: Controller | None = None
+#: This process's session to the controller of each machine directory it has used, and what
+#: guards making one.
+_shared: dict[Path, Controller] = {}
 _sharing = threading.Lock()
 
 
@@ -309,17 +315,20 @@ def acting_as(kind: Kind) -> None:
 def shared() -> Controller:
     """This process's session to the controller, opened as it is first needed.
 
-    Never closed on purpose: the controller is left running as this process goes.
+    One per machine directory: a process whose machine directory moves (a test's does) reaches
+    the controller of the one it has now. Never closed on purpose: the controller is left
+    running as this process goes.
 
     Raises:
       OSError: If the controller could not be started or reached.
       RpcError: If it refused the session.
     """
-    global _shared  # noqa: PLW0603 -- one per process
+    at = _machine()
     with _sharing:
-        if _shared is None:
-            _shared = connect(_kind)
-        return _shared
+        held = _shared.get(at)
+        if held is None:
+            held = _shared[at] = connect(_kind, mdir=at)
+        return held
 
 
 def _failed(error: RpcError) -> Exception:
@@ -899,7 +908,7 @@ class Controller:
             tty=tty,
             winsize=winsize,
         )
-        return Turn(
+        turn = Turn(
             self,
             str(said["turn"]),
             str(said["sub"]),
@@ -909,6 +918,11 @@ class Controller:
             encoding=encoding,
             errors=errors,
         )
+        pid = said.get("pid")
+        if isinstance(pid, int) and not isinstance(pid, bool):
+            turn.pid = pid
+            _here.add(turn)
+        return turn
 
     def sessions_migrate(self, turn: str, to_harness: str) -> dict[str, Any]:
         """`sessions.migrate`: moves a turn's session to another harness."""
@@ -1005,9 +1019,20 @@ class _Sink(io.RawIOBase):
 
     def close(self) -> None:
         if not self.closed:
-            with contextlib.suppress(OSError, RpcError):
-                self._send(b"", eof=True)
+            if threading.current_thread().name == _READER:
+                # Collected on the thread that reads the session's answers: one waited for
+                # there would never come, so the end is sent from a thread of its own.
+                with contextlib.suppress(RuntimeError):
+                    threading.Thread(
+                        target=self._ends, name="hmz-eof", daemon=True
+                    ).start()
+            else:
+                self._ends()
         super().close()
+
+    def _ends(self) -> None:
+        with contextlib.suppress(OSError, RpcError):
+            self._send(b"", eof=True)
 
 
 class _Running:
@@ -1227,10 +1252,31 @@ class _Running:
 
 
 class Turn(_Running):
-    """An agent's command the controller runs under a cog (`turns.start`)."""
+    """An agent's command the controller runs under a cog (`turns.start`).
+
+    `pid` is the process the controller started for it on this machine -- the program, or its
+    cog -- where it started one here.
+    """
 
     _METHODS = "turns"
     _KEY = "turn"
+
+
+#: The turns this process has started that run on this machine.
+_here: weakref.WeakSet[Turn] = weakref.WeakSet()
+
+
+def running_here() -> list[int]:
+    """The processes of this process's turns that run on this machine and have not ended.
+
+    The controller starts them, so they are its children and not this process's: what wants
+    the programs this process started (a profile of a run) asks here for these.
+    """
+    return [
+        turn.pid
+        for turn in list(_here)
+        if turn.pid is not None and turn.returncode is None
+    ]
 
 
 class Exec(_Running):

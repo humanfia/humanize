@@ -314,10 +314,11 @@ socket `--socket` names, apart from its starter, and MUST hold its record at `--
 node, 600 where it is not given; one that is not a positive number MUST be a usage error.
 
 **3.5.3** The controller MUST read from its standard input, before it writes `listening <pid>`, one
-line holding the JSON object `{"ice_servers": [<url>, …]}`, each `<url>` a STUN or TURN server URL
-[RFC7064] [RFC7065] it gives every node for its p2p carriers (Section 5.8.5), and MUST then close
-its standard input; a line that is not such an object MUST end it with status 1, as Section 3.2.3
-of [COGANCHOR-CONTROLLER] states.
+line holding the JSON object `{"ice_servers": [<server>, …]}`, each `<server>` a STUN or TURN server
+URL [RFC7064] [RFC7065] or an object `{urls, username?, credential?}` naming one, as the setting
+`ice_servers` of hmz holds them, which it gives every node for its p2p carriers (Section 5.8.5),
+and MUST then close its standard input; a line that is not such an object MUST end it with status
+1, as Section 3.2.3 of [COGANCHOR-CONTROLLER] states.
 
 ### 3.6. `coganchor internal fence`
 
@@ -709,7 +710,7 @@ answered with 426, its `data` holding the node's `protocol`.
 `--export`, which MUST refuse it otherwise with 403 `This anchor serves the exports it was started
 with.`; `edge_secrets`, an object mapping each edge name to the text of its edge secret, or to
 `null` to forget it; `target_edge`, for a cog alone, the edge name of its target edge; and
-`ice_servers`, an array of STUN and TURN server URLs. A node MUST accept `node.configure` again at
+`ice_servers`, an array of STUN and TURN servers as Section 3.5.3 states them. A node MUST accept `node.configure` again at
 any time: `role` MUST then be the role first given, or 409 `A node keeps its role.`, `exports`
 MUST replace the exports, and `edge_secrets` MUST be merged into those held.
 

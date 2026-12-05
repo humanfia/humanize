@@ -208,7 +208,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         said.insert("sub".into(), Value::from(told));
         session.notify("turns.exited", Value::Object(said));
     });
-    Ok(serde_json::json!({"turn": turn, "sub": sub}))
+    Ok(serde_json::json!({"turn": turn, "sub": sub, "pid": group}))
 }
 
 /// `winsize`, `[rows, cols]`, 24 by 80 where absent.
@@ -654,7 +654,11 @@ async fn start_cog(
         held.stop(true);
     }
     tokio::spawn(relayed(Arc::clone(session), held, heard, sub.clone()));
-    Ok(serde_json::json!({"turn": turn, "sub": sub}))
+    let mut answer = serde_json::json!({"turn": turn, "sub": sub});
+    if let Some(pid) = cog_node.pid() {
+        answer["pid"] = Value::from(pid);
+    }
+    Ok(answer)
 }
 
 /// Hands on what the session sends a cog's turn, one call after another.

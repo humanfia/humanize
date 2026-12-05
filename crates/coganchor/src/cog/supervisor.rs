@@ -850,7 +850,8 @@ impl Running {
         use nix::sys::stat::fstat;
         // The agent's own stdin: the one it was started with, where this process gave it one.
         let own = match self.launch.stdio {
-            Some([stdin, ..]) => fstat(stdin),
+            // SAFETY: the turn holds its stdin open for as long as the agent runs.
+            Some([stdin, ..]) => fstat(unsafe { std::os::fd::BorrowedFd::borrow_raw(stdin) }),
             None => fstat(std::io::stdin()),
         };
         let (Ok(given), Ok(own)) = (fstat(stolen), own) else {

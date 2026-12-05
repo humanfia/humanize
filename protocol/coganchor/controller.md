@@ -204,7 +204,8 @@ output MUST be answered with 413 and the program sent `SIGKILL`.
 ### 5.3. Turns
 
 **5.3.1** `turns.start` `{cog?, argv, cwd?, env?, cred?, fence?, tty?, winsize?}` MUST run `argv`,
-and MUST answer `{turn, sub}` once it runs:
+and MUST answer `{turn, sub, pid?}` once it runs, `pid` the process id of the program, or of its
+cog, where that runs on this machine:
 
 - with `cog`, an object whose keys are the options of `coganchor cog` (Section 3.3.1 of
   [COGANCHOR]) but `--control` and `--log-level`, without their leading `--`, a value being the

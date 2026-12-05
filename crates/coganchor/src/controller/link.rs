@@ -236,6 +236,14 @@ impl Node {
         routes.early.remove(key);
     }
 
+    /// Its process id, where the controller started it on this machine.
+    pub fn pid(&self) -> Option<u32> {
+        if !self.local {
+            return None;
+        }
+        locked(&self.child).as_ref().and_then(Child::id)
+    }
+
     /// Whether its control channel has ended.
     pub fn is_ended(&self) -> bool {
         self.peer.is_closed()

@@ -161,7 +161,7 @@ pub async fn join(
     server: &Arc<Node>,
     edge: &str,
     target: &str,
-    ice_servers: &[String],
+    ice_servers: &[serde_json::Value],
 ) -> Result<Joined, Fault> {
     let failures = match direct(client, server, edge, false).await {
         Ok(carrier) => {

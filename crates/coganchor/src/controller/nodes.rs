@@ -41,7 +41,7 @@ pub async fn start_anchor(
     target: &Target,
     exports: Vec<Value>,
     token: Option<String>,
-    ice_servers: &[String],
+    ice_servers: &[Value],
 ) -> Result<Arc<Node>, Fault> {
     let spelled = target.describe();
     let local = target.scheme == "local";

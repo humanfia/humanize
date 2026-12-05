@@ -53,7 +53,7 @@ pub struct Controller {
     ids: AtomicU64,
     activity: Mutex<Activity>,
     sessions: Mutex<Vec<Weak<Session>>>,
-    ice_servers: Vec<String>,
+    ice_servers: Vec<Value>,
 }
 
 /// How many sessions are open, and since when that count is what it is.
@@ -65,7 +65,7 @@ struct Activity {
 impl Controller {
     /// A controller that ends `idle` after its last session closed, handing `ice_servers` to
     /// the nodes it configures.
-    pub fn new(idle: Duration, ice_servers: Vec<String>) -> Arc<Controller> {
+    pub fn new(idle: Duration, ice_servers: Vec<Value>) -> Arc<Controller> {
         Arc::new(Controller {
             idle,
             ice_servers,
@@ -84,7 +84,7 @@ impl Controller {
     }
 
     /// The ICE servers the controller was started with, for `node.configure`.
-    pub fn ice_servers(&self) -> &[String] {
+    pub fn ice_servers(&self) -> &[Value] {
         &self.ice_servers
     }
 

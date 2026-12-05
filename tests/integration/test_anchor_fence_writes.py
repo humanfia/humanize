@@ -210,9 +210,7 @@ def test_a_root_a_seatbelt_profile_writes_cannot_be_swapped_for_a_link(
 
     done = subprocess.run(
         [
-            sys.executable,
-            "-Pm",
-            "hmz",
+            str(binary.here()),
             "internal",
             "fence",
             f"--policy={fence.dumps()}",
