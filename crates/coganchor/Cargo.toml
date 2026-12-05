@@ -67,6 +67,10 @@ tower = { version = "0.5", features = ["util"] }
 s3s = "0.17"
 async-trait = "0.1"
 percent-encoding = "2"
+tower-service = "0.3"
+# The cog's S3 client: requests signed by nobody, sent on the edge's HTTP/2 connection.
+rusty-s3 = "0.12"
+url = "2"
 # A `p2p` edge is one WebRTC data channel (webrtc-rs: pure Rust, ring, so the static musl
 # builds need nothing more), its signals carried by the controller.
 webrtc = "0.21"
@@ -78,8 +82,6 @@ tonic-prost-build = "0.14"
 
 [dev-dependencies]
 tempfile = "3"
-rusty-s3 = "0.12"
-url = "2"
 tokio = { version = "1", features = ["test-util"] }
 
 [[test]]

@@ -1,25 +1,26 @@
-// coganchor node to node: the gRPC half of one HTTP/2 connection per edge (cog to anchor,
-// anchor to anchor, cog to cog). File content travels on the same connection as S3; this
-// file holds the rest: the hello, metadata operations, commands and tunnels.
+// The Humanize Protocol: the gRPC services of a coganchor node.
 //
-// Paths, link targets, argv items and environment values are the operating system's raw
-// bytes, carried as they are. Virtual paths are absolute, resolved through the serving
-// node's exports.
+// This file is part of [COGANCHOR] (protocol/coganchor/coganchor.md), which states how these
+// services are carried, together with the S3 requests that carry file contents, on the HTTP/2
+// connection of an edge (Section 4 of [COGANCHOR]). It is normative: a node serves exactly these
+// services and methods, and a client calls no other.
 //
-// A failed call is a gRPC status whose message is the OS error's text, with the errno in
-// the ASCII metadata entry `x-errno` (decimal, the serving node's own numbering, never
-// translated) and, where the error concerns a path, that path's bytes in `x-filename-bin`.
+// Every path is a virtual path (Section 2.4 of [COGANCHOR]), carried as its bytes, so that a
+// path that is not UTF-8 crosses the edge unchanged. A failure of the operating system is
+// answered as a gRPC status with the trailer `x-errno` (Section 4.5 of [COGANCHOR]).
 
 syntax = "proto3";
 
 package coganchor.v1;
 
-// What a node is.
+// What a node is and what it serves.
 service Node {
+  // Answered by every node, before and after any other call on the edge.
   rpc Hello(HelloRequest) returns (HelloReply);
 }
 
-// Metadata operations on the serving node's exports.
+// The metadata operations of an anchor on the paths of its exports. File contents are not
+// carried here but by S3 (Section 4.4 of [COGANCHOR]).
 service Fs {
   rpc Stat(PathRequest) returns (StatReply);
   rpc ListDir(PathRequest) returns (ListDirReply);
@@ -35,88 +36,107 @@ service Fs {
   rpc Utime(UtimeRequest) returns (Empty);
 }
 
-// A command run on the serving node.
+// A command run on the anchor's machine.
 service Exec {
-  // The first request is `start`; the call fails with the start's error, or streams the
-  // command's output and closes with one `exited`. The call going away kills the command.
-  rpc Run(stream ExecRequest) returns (stream ExecReply);
+  // The client's first message is `start`; every later one is `stdin`, `signal`, `resize` or
+  // `hold`. The server sends `output` messages and, last, one `exited`.
+  rpc Run(stream ExecIn) returns (stream ExecOut);
 }
 
-// A TCP connection made from the serving node.
+// A TCP connection opened from the anchor's machine.
 service Tunnel {
-  // The first request is `open`; then bytes both ways. The reply stream ends when the
-  // remote side ends.
-  rpc Open(stream TunnelRequest) returns (stream TunnelReply);
+  // The client's first message is `open`; every later one is `data`. The server sends `data`.
+  rpc Open(stream TunnelIn) returns (stream TunnelOut);
 }
 
 message Empty {}
 
-message HelloRequest {}
-
-message Export {
-  string virtual = 1;
-  bytes real = 2;
+message HelloRequest {
+  // The protocol version of the client, a version of semantic versioning 2.0.0.
+  string protocol = 1;
 }
 
-// What a node can fence.
-message Fence {
+message Export {
+  bytes virtual = 1;
+  bytes real = 2;
+  // The S3 bucket of the export: `e<index>`, `<index>` its place in the order the exports were
+  // given, from 0.
+  string bucket = 3;
+}
+
+message FenceAbility {
   bool fs = 1;
   bool net = 2;
 }
 
 message HelloReply {
-  string hostname = 1;
-  // As `sys.platform` spells it: `linux` or `darwin`.
-  string platform = 2;
   // `coganchor <version>`.
-  string build = 3;
-  uint32 pid = 4;
-  repeated Export exports = 5;
-  Fence fence = 6;
+  string version = 1;
+  // The node protocol version of the server.
+  string protocol = 2;
+  string hostname = 3;
+  // `darwin` or `linux`.
+  string platform = 4;
+  int64 pid = 5;
+  // `cog`, `anchor` or `relay`.
+  string role = 6;
+  // Longest virtual path first.
+  repeated Export exports = 7;
+  FenceAbility fence = 8;
 }
 
 message PathRequest {
   bytes path = 1;
 }
 
-// One path, not following a final symbolic link.
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_FILE = 1;
+  KIND_DIR = 2;
+  KIND_LINK = 3;
+  KIND_OTHER = 4;
+}
+
 message StatReply {
-  // `file`, `dir`, `link` or `other`.
-  string kind = 1;
+  Kind kind = 1;
+  // `st_mode`, the type bits included.
   uint32 mode = 2;
   uint64 size = 3;
   int64 mtime_ns = 4;
-  // A directory entry's name, in a `ListDirReply`.
-  bytes name = 5;
-  // A symbolic link's target.
-  optional bytes target = 6;
+  // What a symbolic link names; empty for any other kind.
+  bytes target = 5;
+}
+
+message Entry {
+  bytes name = 1;
+  StatReply stat = 2;
 }
 
 message ListDirReply {
-  repeated StatReply entries = 1;
-  // The directory's own mode and modification time.
+  // In the directory's own order.
+  repeated Entry entries = 1;
+  // The mode and modification time of the directory itself.
   uint32 mode = 2;
   int64 mtime_ns = 3;
 }
 
 message MkdirRequest {
   bytes path = 1;
-  // 0o777 when absent.
+  // Absent: 0o777.
   optional uint32 mode = 2;
-  // As `os.makedirs(exist_ok=True)`.
   bool parents = 3;
 }
 
 message RenameRequest {
   bytes src = 1;
   bytes dst = 2;
-  // false asks for `EEXIST` where `dst` is there; absent or true replaces it.
+  // Absent or true: replace `dst`; false: fail with EEXIST where `dst` exists.
   optional bool replace = 3;
 }
 
 message SymlinkRequest {
-  bytes target = 1;
-  bytes path = 2;
+  bytes path = 1;
+  bytes target = 2;
 }
 
 message LinkRequest {
@@ -135,12 +155,12 @@ message ChmodRequest {
 
 message TruncateRequest {
   bytes path = 1;
-  int64 size = 2;
+  uint64 size = 2;
 }
 
 message UtimeRequest {
   bytes path = 1;
-  // Both absent: now. One absent: that time kept.
+  // An absent time is kept; both absent set both to now.
   optional int64 atime_ns = 2;
   optional int64 mtime_ns = 3;
 }
@@ -151,51 +171,59 @@ message Winsize {
 }
 
 message ExecStart {
+  // Not empty.
   repeated bytes argv = 1;
-  // The program to run; `argv[0]` when empty.
+  // Run in place of argv[0]; empty for none.
   bytes program = 2;
-  // A virtual path; outside every export the command runs in the node's home directory.
   bytes cwd = 3;
-  // Layered over the node's environment, less the variables naming the client's machine.
   map<string, bytes> env = 4;
   bool tty = 5;
   Winsize winsize = 6;
-  // The fence rules as a JSON object (`coganchor internal fence`); empty for none.
+  // The fence drawn on the target (Section 6.7.1 of [COGANCHOR]) as UTF-8 JSON; empty for none.
   string fence = 7;
 }
 
-message ExecRequest {
+message ExecStdin {
+  bytes data = 1;
+  // Close the command's standard input after `data`.
+  bool eof = 2;
+}
+
+message ExecSignal {
+  int32 sig = 1;
+}
+
+message ExecHold {
+  bool held = 1;
+}
+
+message ExecIn {
   oneof msg {
     ExecStart start = 1;
-    bytes stdin = 2;
-    // The end of stdin.
-    Empty eof = 3;
-    // A signal for the command's process group.
-    int32 signal = 4;
-    // A new window for the command's terminal.
-    Winsize resize = 5;
-    // Whether the command's output is read no further.
-    bool hold = 6;
+    ExecStdin stdin = 2;
+    ExecSignal signal = 3;
+    Winsize resize = 4;
+    ExecHold hold = 5;
   }
 }
 
-message Output {
-  // 1 stdout, 2 stderr; everything is 1 under a pty.
+message ExecOutput {
+  // 1 standard output, 2 standard error.
   uint32 stream = 1;
   bytes data = 2;
 }
 
-message Exited {
-  oneof status {
+message ExecExited {
+  oneof how {
     int32 exit_code = 1;
     int32 signal = 2;
   }
 }
 
-message ExecReply {
+message ExecOut {
   oneof msg {
-    Output output = 1;
-    Exited exited = 2;
+    ExecOutput output = 1;
+    ExecExited exited = 2;
   }
 }
 
@@ -204,15 +232,13 @@ message TunnelOpen {
   uint32 port = 2;
 }
 
-message TunnelRequest {
+message TunnelIn {
   oneof msg {
     TunnelOpen open = 1;
     bytes data = 2;
-    // The end of what the client sends: the socket's writing half is shut.
-    Empty eof = 3;
   }
 }
 
-message TunnelReply {
+message TunnelOut {
   bytes data = 1;
 }
