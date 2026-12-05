@@ -51,7 +51,7 @@ def client(project: Path) -> Iterator[Peer]:
 
     def greets(call: Call) -> dict[str, Any]:
         admit(call.params["protocol"])
-        return {"daemon_id": "d", "protocol": PROTOCOL, "paired": True}
+        return {"protocol": PROTOCOL, "device": "local"}
 
     served.register("session.hello", greets)
     for family in (runs, chats, backups, files):

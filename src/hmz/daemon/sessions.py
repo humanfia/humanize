@@ -1,9 +1,9 @@
 """One client's session with this machine's daemon, as the daemon holds it.
 
-A session is a pipe -- the daemon's socket, or the mutual TLS or the WebRTC data channel over a
-listener's carrier -- carrying the lines and the JSON-RPC of `hmz.rpc`. What the daemon keeps
-of it besides is here: who the client is, whether its device is paired, the epic
-subscriptions it holds, and the one queue of everything sent it.
+A session is a pipe -- the daemon's socket, or the TLS of a secret over a listener's carrier
+-- carrying the lines and the JSON-RPC of `hmz.rpc`. What the daemon keeps of it besides is
+here: who the client is, the name of the secret it came in under, the epic subscriptions it
+holds, and the one queue of everything sent it.
 
 The daemon never waits on a session. What it sends is queued and written by a thread of the
 session's own; once more than 64 MiB wait in the queue the notifications among them are
@@ -12,8 +12,9 @@ dropped, every response kept, and every subscription of the session ended -- an 
 includes one ended for an earlier fall behind whose end was still waiting and dropped with the
 rest: its client would otherwise follow the subscription on, hearing nothing more of it.
 
-A write that carries `idem` is carried out once per device (Section 5.7 of [RPC]): :class:`Idems`
-keeps each answer for 600 seconds, the latest 1 024 of each device.
+A write that carries `idem` is carried out once per device, a secret's name or `local`
+(Section 5.7 of [RPC]): :class:`Idems` keeps each answer for 600 seconds, the latest 1 024 of
+each device.
 """
 
 from __future__ import annotations
@@ -212,8 +213,7 @@ class Session:
       peer: Its JSON-RPC end, set once it is made.
       out: The queue of what it is sent.
       trusted: Whether its carrier is.
-      fingerprint: Its client's device fingerprint, `local` over a trusted carrier.
-      device: The name its device is paired under, or "" while unpaired.
+      device: The name of the secret it came in under, `local` over a trusted carrier.
       name: The client's name, as `session.hello` said it.
       kind: What the client is, as `session.hello` said it.
       subs: Its epic subscriptions, by `sub`.
@@ -226,14 +226,12 @@ class Session:
         out: Outgoing,
         *,
         trusted: bool,
-        fingerprint: str,
         device: str,
         reach: Reach | None = None,
     ) -> None:
         self.peer: Peer | None = None
         self.out = out
         self.trusted = trusted
-        self.fingerprint = fingerprint
         self.device = device
         self.name = ""
         self.kind = ""
@@ -242,11 +240,6 @@ class Session:
         self.notices: set[str] = set()
         self.reach = reach
         self._count = 0
-
-    @property
-    def paired(self) -> bool:
-        """Whether the session is paired: its carrier is trusted, or its device was paired."""
-        return bool(self.device)
 
     @property
     def closed(self) -> bool:
@@ -298,7 +291,7 @@ class Idems:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._lock = threading.Lock()
-        #: Per device fingerprint, each `idem` to its method, its answer and when it came.
+        #: Per device, each `idem` to its method, its answer and when it came.
         self._kept: dict[
             str, collections.OrderedDict[str, tuple[str, Future[Any], float]]
         ]
@@ -310,7 +303,7 @@ class Idems:
         """Carries a write out once per device and key, and answers each call of it alike.
 
         Args:
-          device: The calling session's device fingerprint.
+          device: The calling session's device: its secret's name, or `local`.
           idem: The key the write carried.
           method: The write.
           doing: What carries it out.

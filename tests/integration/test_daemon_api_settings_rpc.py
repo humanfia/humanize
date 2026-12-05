@@ -1,6 +1,6 @@
 """The settings family of daemon methods, served by a `Dispatcher` over a real socket pair.
 
-Every method of `settings.*`, `accounts.*`, `nous.*`, `runtimes.*` and `easytier.*` called
+Every method of `settings.*`, `accounts.*`, `nous.*` and `runtimes.*` called
 once from a client `Peer`, in a temporary home, with what each writes read back out
 of the settings file and what each refuses refused with the protocol's code.
 """
@@ -17,21 +17,18 @@ import pytest
 
 import hmz.coganchor.models
 from hmz import config
-from hmz.coganchor import easytier as tier
-from hmz.daemon.api import accounts, easytier, nous, runtimes, settings
+from hmz.daemon.api import accounts, nous, runtimes, settings
 from hmz.rpc import PROTOCOL, Call, Dispatcher, Peer, RpcError, admit, document, hello
 from hmz.runtime import Hmz
-from tests.integration.doubles_easytier import kuma
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
 #: Every family this suite serves.
-_FAMILIES = (settings, accounts, nous, runtimes, easytier)
+_FAMILIES = (settings, accounts, nous, runtimes)
 
-#: A secret of the kind that must never come back out.
-_SECRET = "an easytier secret of many bytes"
+#: Secrets of the kind that must never come back out.
 _KEY = "sk-never-shown-0123"
 _TURN = "turn-credential-hunter2"
 
@@ -47,7 +44,7 @@ class _Shut(socket.socket):
 
 def _hello(call: Call) -> dict[str, Any]:
     admit(call.params["protocol"])
-    return {"daemon_id": "d", "protocol": PROTOCOL, "paired": True}
+    return {"protocol": PROTOCOL, "device": "local"}
 
 
 @pytest.fixture
@@ -121,13 +118,6 @@ def test_settings_are_written_read_back_and_never_echo_a_secret(
     client: Peer, tmp_path: Path
 ) -> None:
     workspace = str(tmp_path)
-    assert _call(client, "easytier.list") == {"networks": []}
-    made = _call(
-        client, "easytier.set", name="lab", secret=_SECRET, nodes=["tcp://n.lab:11010"]
-    )
-    assert made == {
-        "networks": [{"name": "lab", "nodes": ["tcp://n.lab:11010"], "secret": True}]
-    }
     turn = {"urls": ["turn:t.lab:3478"], "username": "me", "credential": _TURN}
 
     # Not a setting to set: the nous Ai-chan last used is written by `aichan.create`.
@@ -141,7 +131,7 @@ def test_settings_are_written_read_back_and_never_echo_a_secret(
         details=True,
         reports=False,
         backup={"targets": [{"name": "t", "url": "https://me:pw@x.lab/e.git"}]},
-        listen=["tcp://127.0.0.1:0", "easytier:lab"],
+        listen=["tcp://127.0.0.1:0", "p2p"],
         ice_servers=[turn],
         idem="once",
     )
@@ -149,15 +139,14 @@ def test_settings_are_written_read_back_and_never_echo_a_secret(
     file = _file()
     assert "ai_chan" not in file
     assert (file["details"], file["enable_sentry"]) == (True, False)
-    assert file["listen"] == ["tcp://127.0.0.1:0", "easytier:lab"]
+    assert file["listen"] == ["tcp://127.0.0.1:0", "p2p"]
     assert file["ice_servers"] == [turn]
-    assert file["easytier"]["lab"]["secret"] == _SECRET
     assert file["backup"]["targets"][0]["url"] == "https://me:pw@x.lab/e.git"
     assert said["ice_servers"] == [turn | {"credential": True}]
     assert said["backup"]["targets"][0]["url"] == "https://***@x.lab/e.git"
     assert _call(client, "settings.get", workspace=workspace) == said
-    shown = json.dumps(said) + json.dumps(_call(client, "easytier.list"))
-    assert [one for one in (_SECRET, _TURN, "pw@") if one in shown] == []
+    shown = json.dumps(said)
+    assert [one for one in (_TURN, "pw@") if one in shown] == []
 
     # Sent back as it was shown, a credential is the one written.
     _call(client, "settings.set", workspace=workspace, ice_servers=said["ice_servers"])
@@ -168,17 +157,10 @@ def test_settings_are_written_read_back_and_never_echo_a_secret(
     assert _refused(client, 400, "settings.set", workspace="here") == (
         "Say the workspace as a whole path, not here."
     )
-    assert _refused(client, 409, "easytier.remove", name="lab") == "lab is listened on."
-    assert _refused(
-        client, 400, "easytier.set", name="x", secret="short", nodes=["tcp://n:1"]
-    ) == ("A secret must be at least 16 bytes.")
     _refused(client, -32602, "settings.set", details="yes")
     assert _call(client, "settings.forget", workspace=workspace)["forgot"] is False
     _call(client, "settings.set", workspace=workspace, listen=[])
-    assert _call(client, "easytier.remove", name="lab") == {"networks": []}
-    assert _refused(client, 404, "easytier.remove", name="lab") == (
-        "There is no EasyTier entry lab."
-    )
+    assert _file()["listen"] == []
 
 
 def test_accounts_are_made_corrected_and_removed_without_their_values(
@@ -324,11 +306,3 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
     _refused(client, 400, "runtimes.import", names=[])
     assert _call(client, "runtimes.remove", backend="ssh", name="gpu")["runtimes"] == []
     _refused(client, 404, "runtimes.remove", backend="ssh", name="gpu")
-
-    known = [one.url for one in tier.KNOWN]
-    with kuma({"publicGroupList": []}, {}, monkeypatch):
-        assert [one["url"] for one in _call(client, "easytier.nodes")["nodes"]] == known
-    # A status page that cannot be read leaves the nodes known, how each stands unknown.
-    unread = _call(client, "easytier.nodes")["nodes"]
-    assert [one["url"] for one in unread] == known
-    assert {one["up"] for one in unread} == {None}

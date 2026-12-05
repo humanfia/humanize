@@ -30,7 +30,6 @@ KEPT = {
     "history.jsonl": ".local/state/hmz",
     "web-port": ".local/state/hmz",
     "envs/e/clones/c/file": ".local/state/hmz",
-    "easytier/1/easytier-core": ".cache/hmz",
 }
 
 
