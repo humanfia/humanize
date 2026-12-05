@@ -403,17 +403,30 @@ class _Store:
             for one in sorted(self.made)
         ]
 
+    def _named(self, name: str, *, known: bool) -> None:
+        from hmz.trust.secrets import NAME, BadNameError, TakenError, UnknownError
+
+        if not NAME.fullmatch(name):
+            raise BadNameError(name)
+        if known and name not in self.made:
+            raise UnknownError(name)
+        if not known and name in self.made:
+            raise TakenError(name)
+
     def generate(self, name: str) -> str:
+        self._named(name, known=False)
         self.done.append(("generate", name))
         self.made[name] = "cccc-dddd"
         return self.made[name]
 
     def rotate(self, name: str) -> str:
+        self._named(name, known=True)
         self.done.append(("rotate", name))
         self.made[name] = "eeee-ffff"
         return self.made[name]
 
     def revoke(self, name: str) -> None:
+        self._named(name, known=True)
         self.done.append(("revoke", name))
         del self.made[name]
 
@@ -430,7 +443,12 @@ def _secrets(
     store: _Store, *, trusted: bool = True
 ) -> tuple[dict[str, Handler], _Saying]:
     session = _Saying(trusted=trusted, device="local" if trusted else "laptop")
-    router = SimpleNamespace(secrets=store, session=lambda call: session)
+
+    def held(call: object) -> _Saying:
+        del call
+        return session
+
+    router = SimpleNamespace(secrets=store, session=held)
     return methods(cast("Router", router), {}), session
 
 

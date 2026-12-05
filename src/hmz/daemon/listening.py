@@ -272,6 +272,4 @@ def listener(
     Returns:
       The listeners.
     """
-    return [
-        Listener(one, admit, opened, store) for one in dict.fromkeys(texts)
-    ]
+    return [Listener(one, admit, opened, store) for one in dict.fromkeys(texts)]

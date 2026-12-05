@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 import threading
 from types import SimpleNamespace
 from typing import Any
@@ -10,6 +9,7 @@ from unittest import mock
 
 import pytest
 
+from hmz.coganchor import settings
 from hmz.daemon import listening
 from hmz.daemon.listening import NO_P2P, NO_SECRET, Listener, spec
 
@@ -50,12 +50,20 @@ def test_anything_else_is_no_listener(text: str) -> None:
         spec(text)
 
 
+def _store(*names: str) -> mock.Mock:
+    """The daemon's secrets, stood in: these names, each of the one secret `s`."""
+    store = mock.Mock()
+    store.list.return_value = [{"name": one} for one in names]
+    store.all.return_value = dict.fromkeys(names, "s")
+    return store
+
+
 def _nobody(*_: object) -> Any:
     raise AssertionError("no client joins a listener that never opened")
 
 
 def test_a_listener_waits_for_a_secret_and_says_so() -> None:
-    one = Listener("tcp://127.0.0.1:0", _nobody, _nobody, secreted=False)
+    one = Listener("tcp://127.0.0.1:0", _nobody, _nobody, _store())
     try:
         assert one.settled(10)
         assert (one.route, one.state) == ("", NO_SECRET)
@@ -64,7 +72,7 @@ def test_a_listener_waits_for_a_secret_and_says_so() -> None:
 
 
 def test_a_listener_closed_is_settled() -> None:
-    one = Listener("tcp://127.0.0.1:0", _nobody, _nobody, secreted=False)
+    one = Listener("tcp://127.0.0.1:0", _nobody, _nobody, _store())
     one.close()
     assert one.settled(0)
 
@@ -93,15 +101,11 @@ def p2p(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     stood = SimpleNamespace(
         available=lambda: True, serve=serve, served=served, servings=servings
     )
-    store = mock.Mock()
-    store.return_value.all.return_value = {"laptop": "s"}
+    store = _store("laptop")
     psk = SimpleNamespace(answer=mock.Mock())
-    monkeypatch.setitem(sys.modules, "hmz.p2p", stood)
-    monkeypatch.setattr(listening, "Secrets", store)
+    monkeypatch.setattr(listening, "p2p", stood)
     monkeypatch.setattr(listening, "psk", psk)
     stood.store = store
-    from hmz.coganchor import settings
-
     ice = [{"urls": "turn:turn.example", "username": "u", "credential": "c"}]
     monkeypatch.setattr(settings, "read", lambda: {"ice_servers": ice})
     stood.psk = psk
@@ -111,7 +115,7 @@ def p2p(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 def test_p2p_needs_its_extra(p2p: SimpleNamespace) -> None:
     p2p.available = lambda: False
-    one = Listener("p2p", _nobody, _nobody, secreted=True)
+    one = Listener("p2p", _nobody, _nobody, p2p.store)
     try:
         assert one.settled(10)
         assert (one.route, one.state) == ("", NO_P2P)
@@ -132,7 +136,7 @@ def test_p2p_serves_every_secret_and_admits_a_client_under_its_name(
 
     opened: list[str] = []
     p2p.psk.answer.return_value = SimpleNamespace(device="laptop")
-    one = Listener("p2p", admit, opened.append, secreted=True)
+    one = Listener("p2p", admit, opened.append, p2p.store)
     try:
         assert one.settled(10)
         assert (one.route, one.state, opened) == ("p2p", "", ["p2p"])
@@ -146,7 +150,7 @@ def test_p2p_serves_every_secret_and_admits_a_client_under_its_name(
         assert admitted == [(p2p.psk.answer.return_value, "laptop")]
         assert p2p.psk.answer.call_args.args[0] == "pipe"
         # Written down as used once its handshake was accepted, never before.
-        p2p.store.return_value.used.assert_called_once_with("laptop")
+        p2p.store.used.assert_called_once_with("laptop")
     finally:
         one.close()
     assert p2p.servings[0].closed.wait(10)
@@ -155,7 +159,7 @@ def test_p2p_serves_every_secret_and_admits_a_client_under_its_name(
 def test_a_client_refused_is_let_go_unadmitted(p2p: SimpleNamespace) -> None:
     pipe = mock.Mock()
     p2p.psk.answer.side_effect = ConnectionError("laptop did not accept this secret.")
-    one = Listener("p2p", _nobody, mock.Mock(), secreted=True)
+    one = Listener("p2p", _nobody, mock.Mock(), p2p.store)
     try:
         assert one.settled(10)
         p2p.served[0]["accept"](pipe)
@@ -171,7 +175,7 @@ def test_a_client_refused_is_let_go_unadmitted(p2p: SimpleNamespace) -> None:
 def test_a_listener_closes_once_no_secret_is_left_and_opens_again_on_one(
     p2p: SimpleNamespace,
 ) -> None:
-    one = Listener("p2p", _nobody, mock.Mock(), secreted=True)
+    one = Listener("p2p", _nobody, mock.Mock(), p2p.store)
     try:
         assert one.settled(10)
         assert one.route == "p2p"
