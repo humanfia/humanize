@@ -740,7 +740,7 @@ mod tests {
         // stops, and stops.
         let (_dir, context) = local(
             "daemon connect --stdio",
-            "echo Welcome\necho hmz-stdio/1\nhead -c 5\necho bye >&2\n",
+            "echo Welcome\necho '{\"hmz\":\"stdio/1\"}'\nhead -c 5\necho bye >&2\n",
         );
         let (tell, heard) = page();
         let pipe = open("unix:", None, context, tell).unwrap();
@@ -766,7 +766,7 @@ mod tests {
             // what the page sent.
             let (_dir, context) = local(
                 &format!("daemon connect --stdio --route {route}"),
-                "read -r line\necho hmz-stdio/1\necho \"$line\"\nhead -c 4\n",
+                "read -r line\necho '{\"hmz\":\"stdio/1\"}'\necho \"$line\"\nhead -c 4\n",
             );
             let (tell, heard) = page();
             let pipe = open(route, Some("abcd-efgh"), context, tell).unwrap();

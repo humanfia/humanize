@@ -3,9 +3,9 @@
 ## Abstract
 
 This document specifies how a client reaches a daemon: the carriers that join them, the routes
-that name a carrier, the device identities, mutual TLS, pairing and WebRTC that secure a carrier
-that is not trusted, the frames carried over a carrier, and the JSON-RPC 2.0 session whose methods
-[OPENRPC] lists and [METHODS] specifies.
+that name a carrier, the peer-to-peer carrier and its signalling, the named secrets and the TLS-PSK
+that secure a carrier that is not trusted, the lines of JSON carried over a carrier, and the
+JSON-RPC 2.0 session whose methods [OPENRPC] lists and [METHODS] specifies.
 
 ## Status of This Document
 
@@ -25,18 +25,17 @@ normative. It is cited by the tag [RPC].
   - [3.6. Racing and reconnecting](#36-racing-and-reconnecting)
   - [3.7. The daemon of this machine](#37-the-daemon-of-this-machine)
   - [3.8. Scoped links](#38-scoped-links)
+  - [3.9. The p2p carrier](#39-the-p2p-carrier)
+  - [3.10. Signalling media](#310-signalling-media)
 - [4. Session Security](#4-session-security)
   - [4.1. Scope](#41-scope)
   - [4.2. Terminology](#42-terminology)
-  - [4.3. Device identity](#43-device-identity)
-  - [4.4. Mutual TLS](#44-mutual-tls)
-  - [4.5. Pairing](#45-pairing)
-  - [4.6. Paired devices and revocation](#46-paired-devices-and-revocation)
-  - [4.7. WebRTC](#47-webrtc)
-- [5. Frames and RPC](#5-frames-and-rpc)
+  - [4.3. TLS-PSK](#43-tls-psk)
+  - [4.4. Named secrets](#44-named-secrets)
+- [5. Lines and RPC](#5-lines-and-rpc)
   - [5.1. Scope](#51-scope)
   - [5.2. Terminology](#52-terminology)
-  - [5.3. Frames](#53-frames)
+  - [5.3. Lines](#53-lines)
   - [5.4. JSON-RPC](#54-json-rpc)
   - [5.5. `session.hello` and versions](#55-sessionhello-and-versions)
   - [5.6. Errors](#56-errors)
@@ -56,27 +55,29 @@ Every interface of hmz -- the terminal interface, the command line, the web page
 application and a program using the software development kit -- is a client of a daemon, and no
 client holds an epic in its own process. A client reaches a daemon through four layers:
 
-- L0, a carrier: any byte pipe between the client and the daemon (Section 3).
-- L1, security, on a carrier that is not trusted alone: mutual TLS between pinned device
-  certificates, or, from a browser, WebRTC with pinned DTLS fingerprints (Section 4).
-- L2, frames: a length followed by one JSON object (Section 5.3).
+- L0, a carrier: a Unix socket, ssh, WSL, a TCP connection, or a WebRTC data channel signalled over
+  public networks (Section 3).
+- L1, security, on a carrier that is not trusted alone: TLS-PSK under a named secret of the daemon
+  (Section 4).
+- L2, lines: one JSON object followed by a line feed (Section 5.3).
 - L3, a JSON-RPC 2.0 session whose methods [OPENRPC] lists and [METHODS] specifies (Section 5.4).
 
 The following are out of scope of this document and are specified where cited:
 
-- What each method does, and the messages an epic subscription carries: [METHODS].
-- The relay a `relay:` or `webrtc:` route goes through, as its peers see it: [RELAY].
-- The files the device identity, the paired devices and the daemon's socket are kept in, and the
-  settings `listen`, `ice_servers` and `easytier`: [DAEMON-FILES] and [DAEMON-SETTINGS].
-- The listeners a daemon opens, as the machine sees them: [DAEMON-NETWORK].
-- Where a client keeps the routes of each daemon, and the command lines that pair, revoke and run
-  `hmz daemon connect --stdio`: the documents of each client.
+- What each method does, the methods `secrets.*` among them, and the messages an epic subscription
+  carries: [METHODS].
+- The files the named secrets and the daemon's socket are kept in, and the settings `listen` and
+  `ice_servers`: [DAEMON-FILES] and [DAEMON-SETTINGS].
+- The listeners a daemon opens and the destinations it connects to, as the machine sees them:
+  [DAEMON-NETWORK].
+- Where a client keeps the routes and the secret of each daemon, and the command lines that manage
+  named secrets and run `hmz daemon connect --stdio`: the documents of each client.
 
 This document is organised as follows:
 
 - Section 3: Carriers and Routes.
 - Section 4: Session Security.
-- Section 5: Frames and RPC.
+- Section 5: Lines and RPC.
 - Section 6: What the Wire Shows.
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
@@ -87,7 +88,7 @@ The conventions for numbering and citation are those of README.
 ## 2. Terminology
 
 **2.1** A **client** is a process that speaks to a daemon over a session: an interface of hmz, a
-program using the software development kit, `hmz daemon connect --stdio` relaying for one, a
+program using the software development kit, `hmz daemon connect --stdio` carrying for one, a
 process that carries the sessions of a web page to a daemon, or the scoped session of an Ai-chan
 conversation (Section 3.8).
 
@@ -110,10 +111,10 @@ reached over a route.
 
 Section 3 specifies the carriers a client reaches a daemon over, the text that names one, which
 carriers are trusted, how a client chooses among the routes of one daemon and reconnects, how a
-client finds the daemon of its own machine, and the scoped links of Ai-chan conversations.
+client finds the daemon of its own machine, the scoped links of Ai-chan conversations, and the
+peer-to-peer carrier and the media that signal it.
 
-Installing hmz on the machine of a `stdio:ssh` route is out of scope: Section 4.4 of
-[DAEMON].
+Installing hmz on the machine of an `ssh://` route is out of scope: Section 4.4 of [DAEMON].
 
 ### 3.2. Terminology
 
@@ -137,6 +138,12 @@ listens on (Section 3.3 of [DAEMON-NETWORK]), `<mdir>` the machine directory of 
 [DAEMON-FILES]; its **daemon record** is the file `<mdir>/daemon.json` (Section 7.6.2 of
 [DAEMON-FILES]).
 
+**3.2.7** A **stdio carrier** is an `ssh://` or `wsl` carrier: the standard input and output of
+`hmz daemon connect --stdio` run on the far machine.
+
+**3.2.8** A **named secret**, a **secret**, its **text**, its **identity**, its **PSK**, its
+**signal key**, its **seeds** and its **rooms** are those of Section 16.4 of [CONCEPTS].
+
 ### 3.3. Routes
 
 **3.3.1** A route MUST match `route` of the grammar of Section 16.2 of [CONCEPTS].
@@ -145,7 +152,7 @@ listens on (Section 3.3 of [DAEMON-NETWORK]), `<mdir>` the machine directory of 
 route.`, and MUST refuse a route whose carrier it does not offer with `<route> cannot be reached
 from here.`
 
-**3.3.3** The parameters of a `stdio:ssh` route MUST be read after percent-decoding: `identity` the
+**3.3.3** The parameters of an `ssh://` route MUST be read after percent-decoding: `identity` the
 identity file, `jump` the proxy jump, and each `option` one ssh option `<Keyword>=<value>`, in the
 order given; a host that is the alias of a `Host` of the ssh configuration MUST be resolved by `ssh`
 itself each time the route is opened.
@@ -154,7 +161,7 @@ itself each time the route is opened.
 route that holds them; a route that breaks either MUST be refused as one the grammar does not
 match.
 
-**3.3.5** A `stdio:ssh` route whose destination -- `<user>@<host>` after percent-decoding, or
+**3.3.5** An `ssh://` route whose destination -- `<user>@<host>` after percent-decoding, or
 `<host>` where it names no user -- starts with `-`, or holds a space, a tab, a carriage return, a
 line feed or a NUL, MUST be refused with `<route> cannot be reached from here.`, so that `ssh` reads
 no destination as an option or as more than one.
@@ -165,96 +172,82 @@ no destination as an option or as more than one.
 which the client starts where none runs (Section 3.2 of [DAEMON]); `unix:<path>` MUST be a
 connection to the Unix stream socket at `<path>`, started nowhere.
 
-**3.4.2** `stdio:local` MUST be the standard input and output of `hmz daemon connect --stdio`,
-started on this machine with the hmz a login shell finds (Section 3.2.5), `$HOME/.local/bin` added
-behind that `PATH` where it lacks it.
+**3.4.2** `ssh://…` MUST be the standard input and output of `hmz daemon connect --stdio` run on the
+host the route names through `ssh` with the user, port, identity file, proxy jump and options it
+names, after the hmz there is found and, where needed, installed as Section 4.4 of [DAEMON] states;
+`ssh` MUST be run in batch mode, so that it asks for no password and accepts no unknown host key.
 
-**3.4.3** `stdio:ssh://…` MUST be the standard input and output of `hmz daemon connect --stdio` run
-on the host the route names through `ssh` with the user, port, identity file, proxy jump and options
-it names, after the hmz there is found and, where needed, installed as Section 4.4 of [DAEMON]
-states; `ssh` MUST be run in batch mode, so that it asks for no password and accepts no unknown host
-key. The command MUST be run by the shell `ssh` starts there, which MAY run it through a login
-shell, with `$HOME/.local/bin` put in front of `PATH`.
+**3.4.3** `wsl[:<distro>]` MUST be the standard input and output of `wsl.exe [-d <distro>] --exec`
+running `hmz daemon connect --stdio` in that distribution; without `<distro>` it MUST be the
+default distribution.
 
-**3.4.4** `stdio:wsl[:<distro>]` MUST be the standard input and output of `wsl.exe [-d <distro>]
---exec`, running `"$SHELL" -lc` there as Section 3.2.5 states, which runs `hmz daemon connect
---stdio` with `$HOME/.local/bin` put in front of `PATH`; without `<distro>` it MUST be the default
-distribution.
+**3.4.4** `tcp://<host>:<port>` MUST be a TCP connection to that host and port.
 
-**3.4.5** `tcp://<host>:<port>` MUST be a TCP connection to that host and port.
+**3.4.5** `p2p` MUST be the data channel of a WebRTC connection between the client and the daemon
+that holds the client's secret, signalled as Section 3.9 and Section 3.10 state.
 
-**3.4.6** `ws://…` and `wss://…` MUST be a WebSocket [RFC6455] opened on that URL, whose binary
-messages carry consecutive bytes of the carrier, each at most 1 048 576 bytes; a text message on it
-MUST close it.
-
-**3.4.7** `easytier:<name>` MUST be a TCP connection, through a port of this machine's loopback, to
-the daemon port of the EasyTier network the EasyTier entry `<name>` of the dialing side names,
-joined as Section 4.6 of [DAEMON] states.
-
-**3.4.8** `relay:<url>` MUST be the byte splice of a native join through the relay at `<url>`
-([RELAY]), and `webrtc:<url>` the data channel of a WebRTC connection signalled through the relay
-at `<url>` (Section 4.7).
-
-**3.4.9** A client that opens a carrier MUST give up on it unless, within 30 seconds of starting it,
+**3.4.6** A client that opens a carrier MUST give up on it unless, within 30 seconds of starting it,
 the carrier has opened, its security of Section 4, if any, is established and `session.hello`
 (Section 5.5) over it is answered, and MUST then report `<route> did not open within 30 seconds.`;
-a `stdio:` carrier opens when its process starts and says nothing but the line of Section
-3.4.11 until it is spoken to, so that its 30 seconds are those of its handshake. The time the user
-is asked whether to install hmz over a `stdio:ssh` carrier (Section 4.4.7 of [DAEMON]) and the
-time hmz is installed over it MUST NOT count, and the 30 seconds MUST start afresh once the user has
-answered and once it is installed.
+a stdio carrier opens when its process starts and says nothing but the sync line (Section 3.4.8)
+until it is spoken to, so that its 30 seconds are those of its handshake. The time the user is asked
+whether to install hmz over an `ssh://` carrier (Section 4.4.7 of [DAEMON]) and the time hmz is
+installed over it MUST NOT count, and the 30 seconds MUST start afresh once the user has answered
+and once it is installed.
 
-**3.4.10** A carrier MUST NOT be half-closed: a side that stops reading or writing it MUST close it
+**3.4.7** A carrier MUST NOT be half-closed: a side that stops reading or writing it MUST close it
 both ways, and whatever splices a carrier to another carrier or to standard streams --
-`hmz daemon connect --stdio`, the relay ([RELAY]), and every process that carries a carrier for a
-client -- MUST close both once either direction ends.
+`hmz daemon connect --stdio`, and every process that carries a carrier for a client -- MUST close
+both once either direction ends.
 
-**3.4.11** `hmz daemon connect --stdio` MUST write `hmz-stdio/1` and a line feed to its standard
-output before any byte of the daemon's, and a `stdio:` carrier MUST be what its client reads after
-the first such line, every byte up to and including that line being discarded: what a shell that
-`ssh` or WSL starts prints before the command runs. A client MUST give up on a `stdio:` carrier
-whose first 65 536 bytes hold no such line, with `No hmz-stdio/1 line came within the first 65536
-bytes.`
+**3.4.8** The **sync line** is `{"hmz":"stdio/1"}` followed by a line feed. `hmz daemon connect
+--stdio` MUST write it to its standard output before any byte of the daemon's, and a stdio carrier
+MUST be what its client reads after the first such line, every byte up to and including that line
+being discarded: what a shell that `ssh` or WSL starts prints before the command runs. A client MUST
+give up on a stdio carrier whose first 65 536 bytes hold no such line, with `No hmz stdio line came
+within the first 65536 bytes.`
 
-**3.4.12** The byte stream of `hmz daemon connect --stdio` MUST be: on its standard output, the line
-of Section 3.4.11 followed by every byte the daemon's socket sends; on its standard input, every
-byte the client sends, carried to the daemon's socket unchanged and in order. It MUST reach the
-socket of the daemon of its own machine as `unix:` does (Section 3.4.1), starting the daemon where
-none runs, and MUST end, closing both, once either side ends (Section 3.4.10).
+**3.4.9** `hmz daemon connect --stdio` MUST reach the daemon over the route its `--route` names,
+and, where it names none, the socket of the daemon of its own machine as `unix:` does (Section
+3.4.1), starting the daemon where none runs. Its byte stream MUST be that of the following table:
 
-**3.4.13** For `stdio:local`, a client MUST run:
+| Route it reaches | Standard input | Standard output |
+| --- | --- | --- |
+| none, or a trusted route | every byte the client sends, carried to the daemon unchanged and in order | the sync line, then every byte the daemon sends |
+| an untrusted route | first one line holding the JSON object `{"secret": <text>}`, `<text>` the text of the daemon's secret, then every byte the client sends, carried inside TLS-PSK under that secret | the sync line once TLS-PSK is established, then every byte the daemon sends inside it |
+
+It MUST end, closing both, once either side ends (Section 3.4.7); where the first line it reads for
+an untrusted route is not such an object, or its `secret` is not the text of a secret (Section
+16.4.3 of [CONCEPTS]), it MUST end with the refusal on its standard error and no byte on its
+standard output.
+
+**3.4.10** Over `ssh://` and `wsl`, the command run on the far machine MUST be the following, as the
+one remote command of the `ssh` and as the words after `wsl.exe [-d <distro>] --exec` respectively:
 
 ```text
 /bin/sh -c 'exec "${SHELL:-/bin/sh}" -lc <q> 3<&0 4>&1 </dev/null >&2'
 ```
 
-where `<q>` is the shell-quoted `exec /bin/sh -c <r>`, and `<r>` the shell-quoted text that adds
-`$HOME/.local/bin` behind `PATH` where `PATH` lacks it and then runs `exec hmz daemon connect
---stdio <&3 >&4 3<&- 4>&-`: the carrier reaches `hmz daemon connect --stdio` as descriptors 3 and 4,
-and what the login shell's profile prints goes to standard error and reads nothing of the carrier.
-
-**3.4.14** For `stdio:ssh` and `stdio:wsl`, the command run on the far machine MUST be that of
-Section 3.4.13, but that `<r>` puts `$HOME/.local/bin` in front of `PATH`; over `stdio:ssh` it MUST
-be the one remote command of the `ssh`, and over `stdio:wsl` the words after `wsl.exe [-d <distro>]
---exec`.
+where `<q>` is the shell-quoted `exec /bin/sh -c <r>`, and `<r>` the shell-quoted text that puts
+`$HOME/.local/bin` in front of `PATH` and then runs `exec hmz daemon connect --stdio <&3 >&4 3<&-
+4>&-`: the carrier reaches `hmz daemon connect --stdio` as descriptors 3 and 4, and what the login
+shell's profile prints goes to standard error and reads nothing of the carrier.
 
 ### 3.5. Trust
 
-**3.5.1** `unix:`, `stdio:local`, `stdio:ssh` and `stdio:wsl` carriers MUST be trusted: the
-operating system, `ssh` or WSL has already admitted the client as the daemon's user.
+**3.5.1** `unix:`, `ssh://` and `wsl` carriers MUST be trusted: the operating system, `ssh` or WSL
+has already admitted the client as the daemon's user.
 
-**3.5.2** `tcp`, `ws`, `wss`, `easytier`, `relay` and `webrtc` carriers MUST be untrusted.
+**3.5.2** `tcp://` and `p2p` carriers MUST be untrusted.
 
-**3.5.3** Frames (Section 5.3) MUST be carried directly on a trusted carrier, and MUST be carried on
-an untrusted carrier only inside the mutual TLS of Section 4.4, or, for `webrtc`, inside the data
-channel of Section 4.7.
+**3.5.3** Lines (Section 5.3) MUST be carried directly on a trusted carrier, and MUST be carried on
+an untrusted carrier only inside the TLS-PSK of Section 4.3.
 
-**3.5.4** A session over a trusted carrier MUST be paired from its start, as the device `local`.
+**3.5.4** A session over a trusted carrier MUST be admitted from its start, its device being
+`local` (Section 4.2.2).
 
-**3.5.5** `wss` and the TLS a user puts in front of a relay MUST NOT make a carrier trusted.
-
-**3.5.6** A client MUST refuse to open an untrusted route of a daemon whose id it does not pin,
-before it opens the carrier, with `<route> needs the id of the daemon it reaches.`
+**3.5.5** A client MUST refuse to open an untrusted route of a daemon for which it holds no secret,
+before it opens the carrier, with `<route> needs the secret of the daemon it reaches.`
 
 ### 3.6. Racing and reconnecting
 
@@ -265,8 +258,8 @@ the user asks to connect to it, and not before.
 milliseconds after the one before it started, or immediately where every route started before it
 has failed.
 
-**3.6.3** The client MUST keep the first session whose `session.hello` (Section 5.5) is answered
-with a result whose `daemon_id` is the one the client pins, and MUST close every other attempt.
+**3.6.3** The client MUST keep the first session whose `session.hello` (Section 5.5) is answered,
+and MUST close every other attempt.
 
 **3.6.4** A client MUST read a daemon as unreachable once every route has failed, with the failure
 of the last route to fail, and a daemon that has no route with `There is no route to try.`
@@ -330,208 +323,185 @@ Section 17.4 of [METHODS] cut to that reach.
 **3.8.5** The daemon MUST stop listening on a scoped link, remove its socket, and close every
 session over it, when the host of its conversation goes and when the daemon exits.
 
+### 3.9. The p2p carrier
+
+**3.9.1** A `p2p` carrier MUST be one WebRTC connection [RFC8831] in which the client is the offerer
+and the daemon the answerer, signalled by the sealed signals of Section 3.9.4 over the media of
+Section 3.10 alone; hmz MUST NOT run a signalling server of its own.
+
+**3.9.2** The offer MUST open exactly one data channel, labelled `hmz`, ordered and reliable, whose
+binary messages carry consecutive bytes of the carrier, each at most 16 384 bytes; a text message on
+it MUST close it.
+
+**3.9.3** Each description MUST carry every ICE [RFC8445] candidate its side gathered, gathering
+being complete before the description is sealed, and a candidate MUST NOT be signalled apart from a
+description.
+
+**3.9.4** A **signal** MUST be the UTF-8 JSON object `{"v": 1, "type": <type>, "sdp": <sdp>}`,
+`<type>` `offer` or `answer` and `<sdp>` the session description as text, with exactly those keys.
+Its **sealed blob** MUST be a nonce of 12 random bytes followed by the ChaCha20-Poly1305 [RFC8439]
+encryption of the signal under the signal key of the secret, with that nonce, its 16-byte tag
+included, and as associated data the room's 20 bytes for an offer and the offer id's 16 bytes
+(Section 3.9.6) for an answer.
+
+**3.9.5** A blob that does not open under the signal key with the associated data of the room it
+was read in, or of the offer it was read for, or that opens to anything but a signal of the type
+expected there, MUST be dropped and answered with nothing.
+
+**3.9.6** The **offer id** of an offer is the first 16 bytes of the SHA-256 [FIPS180-4] of its
+sealed blob; its **text** is those bytes in lowercase hexadecimal.
+
+**3.9.7** The **room text** of a room is its 20 bytes in lowercase hexadecimal. A client MUST put
+its offer in the room of the hour its clock reads when it starts the route; a daemon with a `p2p`
+listener open (Section 3.4 of [DAEMON-NETWORK]) MUST watch, for every named secret it holds, the
+rooms of the hour its clock reads, of the hour before and of the hour after, on every medium of
+Section 3.10.
+
+**3.9.8** A client MUST put one sealed offer on every medium of Section 3.10 together, and MUST keep
+the first blob, from any medium, that opens to an answer; it MUST then stop every medium, and MUST
+stop them all also once the carrier is given up (Section 3.4.6).
+
+**3.9.9** A daemon MUST answer each distinct sealed offer once, on the medium it first read it from,
+and MUST drop the same blob read again from any medium for as long as it watches the room the blob
+was read in.
+
+**3.9.10** A medium none of whose providers can be reached MUST fail alone, and the carrier MUST
+be given up only as Section 3.4.6 states.
+
+**3.9.11** The STUN and TURN servers of each side MUST be those of the following table, and beside
+them, on the daemon's side, those of the setting `ice_servers` (Section 5.9 of [DAEMON-SETTINGS]),
+and on the client's side those its own document states; hmz MUST NOT serve STUN or TURN of its own:
+
+| Built-in STUN server |
+| --- |
+| `stun:stun.l.google.com:19302` |
+| `stun:stun1.l.google.com:19302` |
+| `stun:stun.cloudflare.com:3478` |
+| `stun:global.stun.twilio.com:3478` |
+
+**3.9.12** A daemon MUST close a WebRTC connection whose data channel has not opened within 30
+seconds of its answer, and MUST answer on a `p2p` carrier only where the optional dependency `p2p`
+of hmz is installed.
+
+### 3.10. Signalling media
+
+**3.10.1** The **signalling media** MUST be exactly those of the following table, and the
+**providers** of each exactly those its row names:
+
+| Medium | Providers | Transport |
+| --- | --- | --- |
+| `mqtt` | `broker.emqx.io:8883`, `broker.hivemq.com:8883`, `test.mosquitto.org:8886`, `mqtt.eclipseprojects.io:8883` | MQTT 3.1.1 [MQTT] over TLS |
+| `mainline` | the BitTorrent Mainline DHT, entered through `router.bittorrent.com:6881`, `dht.transmissionbt.com:6881`, `router.utorrent.com:6881` and `dht.libtorrent.org:25401` | KRPC over UDP [BEP5], mutable items [BEP44] |
+| `ipfs` | `https://delegated-ipfs.dev/routing/v1` | IPNS records [IPNS] over delegated routing [ROUTING-V1], HTTPS |
+| `webtorrent` | `wss://tracker.openwebtorrent.com`, `wss://tracker.webtorrent.dev`, `wss://tracker.btorrent.xyz`, `wss://tracker.files.fm:7073/announce` | the WebTorrent tracker protocol [WEBTORRENT] over WebSocket [RFC6455] |
+| `nostr` | `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.nostr.band`, `wss://relay.primal.net`, `wss://nostr.mom` | Nostr [NIP-01] over WebSocket [RFC6455] |
+
+**3.10.2** Each medium MUST place an offer and its answer as the following table states, `<room>`
+being the room text, `<id>` the offer id's text, and every value carried being the sealed blob as
+its bytes where the medium carries bytes and in base64 where it carries text:
+
+| Medium | Offer | Answer |
+| --- | --- | --- |
+| `mqtt` | published, not retained, at QoS 1, to the topic `hmz/<room>` | published, not retained, at QoS 1, to the topic `hmz/<room>/<id>` |
+| `mainline` | the mutable item of the key of the seed `dht`, salted with the room's 20 bytes | the mutable item of that key, salted with the offer id's 16 bytes |
+| `ipfs` | the IPNS record of the key of the seed `ipns <room>` | the IPNS record of the key of the seed `ipns <id>` |
+| `webtorrent` | an `announce` to the swarm whose `info_hash` is the room's 20 bytes, offering `{"type": "offer", "sdp": <blob>}` | the answer to that offer's `offer_id`, `{"type": "answer", "sdp": <blob>}` |
+| `nostr` | an event of kind 29333 tagged `["t", "<room>"]` | an event of kind 29333 tagged `["t", "<room>"]` and `["e", <the offer event's id>]` |
+
+**3.10.3** The key of a seed MUST be the Ed25519 [RFC8032] key whose private key is that seed for
+`mainline` and `ipfs`, and the secp256k1 key whose secret key is that seed for `nostr`, the event
+signed as [NIP-01] states with the key of the seed `nostr`.
+
+**3.10.4** A `mainline` item MUST carry the Unix millisecond it was put as its `seq`, and a blob
+whose bencoding exceeds the 1 000 bytes [BEP44] allows MUST NOT be put there, that offer or answer
+then going by the other media alone.
+
+**3.10.5** An `ipfs` record MUST carry the Unix millisecond it was made as its sequence, a validity
+of 1 hour from then, and as its value `/ipfs/` followed by the CIDv1 [CID] of the blob in base32
+whose codec is `raw` and whose multihash is `identity`; it MUST be put with an HTTP `PUT` and read
+with an HTTP `GET` of `<provider>/ipns/<name>`, `<name>` the IPNS name of the key.
+
+**3.10.6** A daemon MUST read the offers of each watched room on `mqtt`, `webtorrent` and `nostr` by
+staying subscribed to them, and on `mainline` and `ipfs` by reading each room every 10 seconds; a
+client MUST read its answer on `mqtt` and `nostr` by subscribing before it puts its offer, on
+`webtorrent` by the tracker passing it, and on `mainline` and `ipfs` by reading every 2 seconds.
+
+**3.10.7** The `peer_id` a side announces to a WebTorrent tracker MUST be 20 random bytes, and the
+`offer_id` 20 random bytes for each offer; a daemon MUST announce each watched room again each time
+the tracker's `interval` has passed since it last did.
+
 ## 4. Session Security
 
 ### 4.1. Scope
 
-Section 4 specifies the identity of a device, the mutual TLS that secures an untrusted native
-carrier, how a client is paired with a daemon, how a pairing is revoked, and how a browser secures
-a WebRTC carrier. The methods `pair.*` and `devices.*` are specified in Section 11 of [METHODS].
+Section 4 specifies the TLS-PSK that secures an untrusted carrier and the named secrets it is
+keyed by: how a daemon admits a session under one, and how a secret is made, rotated and revoked.
+The methods `secrets.*` are specified in Section 11 of [METHODS].
 
 ### 4.2. Terminology
 
-**4.2.1** A **device** is one machine's installation of hmz, one desktop application, or one
-browser profile, as a party to sessions.
+**4.2.1** A session is **admitted under** a named secret where its TLS-PSK handshake (Section 4.3)
+completed under that secret.
 
-**4.2.2** A **device certificate** is the self-signed X.509 certificate [RFC5280] of a native device
-(Section 4.3).
+**4.2.2** The **device** of a session is the name of the secret it is admitted under, and `local`
+for a session over a trusted carrier.
 
-**4.2.3** The **SPKI fingerprint** of a certificate is the SHA-256 of the DER encoding of its
-`SubjectPublicKeyInfo`, written in base32 (52 characters).
+### 4.3. TLS-PSK
 
-**4.2.4** The **daemon id** of a daemon is the SPKI fingerprint of the device certificate of its
-machine.
+**4.3.1** On an untrusted carrier the client MUST open TLS-PSK (Section 16.5 of [CONCEPTS]) as the
+TLS client, offering the identity and the PSK of the secret it holds for that daemon alone, and the
+daemon MUST answer as the TLS server; neither MUST accept another version, cipher suite, key
+exchange mode or ALPN protocol than TLS-PSK names, nor present or accept a certificate.
 
-**4.2.5** The **device fingerprint** of a client is the SPKI fingerprint of its device certificate,
-or, for a browser over WebRTC, `dtls:` followed by the SHA-256 of the DER encoding of its DTLS
-certificate in base32.
+**4.3.2** The daemon MUST complete a handshake only under the named secret whose identity the client
+offers, and MUST refuse it where it holds no such secret; it MUST read nothing on an untrusted
+carrier but the handshake before the handshake completes.
 
-**4.2.6** A **pairing code** is the text of Section 16.4 of [CONCEPTS] that admits one device to a
-daemon once.
+**4.3.3** A client whose handshake is refused or fails MUST close the carrier, having sent no line,
+and MUST report `<name> did not accept this secret.`, `<name>` being the client's name for the
+daemon (Section 4.2 of [DAEMON]), or the route where whatever opens TLS-PSK is given no name.
 
-**4.2.7** A session is **paired** where its client's device fingerprint is among the daemon's paired
-devices, or its carrier is trusted, and **unpaired** otherwise.
+**4.3.4** A session admitted under a named secret MUST be served as a session over a trusted carrier
+is, but for Section 4.4.3.
 
-### 4.3. Device identity
+### 4.4. Named secrets
 
-**4.3.1** Each native device MUST hold one key pair on the curve P-256 [FIPS186-5] and one device
-certificate for it, made the first time hmz needs either and kept as Section 4.14 of [DAEMON-FILES]
-states.
+**4.4.1** A daemon MUST keep its named secrets, each with the moment it was made and the moment a
+session was last admitted under it, in a file readable and writable by the user alone, as
+[DAEMON-FILES] states, and MUST hold any number of them,
+none included; holding none, it admits no session over an untrusted carrier.
 
-**4.3.2** A device certificate MUST be X.509 version 3, self-signed with ECDSA and SHA-256, with a
-serial number of 16 random bytes, the subject and issuer common name `hmz <host>` (`<host>` this
-machine's host name up to its first `.`, cut to its first 60 characters, so that the common name
-is at most the 64 characters X.509 allows), a `notBefore` of the moment it was made and a `notAfter`
-of `99991231235959Z`.
+**4.4.2** A secret MUST be made only by `secrets.generate`, replaced by a new one under the same
+name only by `secrets.rotate`, and removed only by `secrets.revoke` (Section 11 of [METHODS]).
 
-**4.3.3** The daemon of a machine and every client on that machine MUST use that machine's one
-device certificate; its daemon id is therefore also that machine's device fingerprint as a client.
+**4.4.3** `secrets.list`, `secrets.generate`, `secrets.rotate` and `secrets.revoke` MUST be served
+only over a trusted carrier, and MUST be refused over every other session with 403, `Secrets are
+managed over a trusted route.`
 
-**4.3.4** A device MUST NOT reveal its private key, MUST NOT put it on a command line, and MUST NOT
-make a new key pair while it holds one.
+**4.4.4** The text of a secret MUST leave the daemon only in the answer to the `secrets.generate` or
+`secrets.rotate` that made it; no other answer, no notice and no log MUST hold it.
 
-**4.3.5** A desktop application MUST hold a device certificate of its own, made and kept as
-Section 4.3.1 to Section 4.3.4 state, and a browser MUST hold a persistent DTLS certificate of its
-own (Section 4.7.2).
+**4.4.5** `secrets.rotate` and `secrets.revoke` MUST answer the call, and MUST then close every
+session of the daemon admitted under the secret they replace or remove, without waiting on any of
+them; every other session, one admitted under the rotated secret's new one included, MUST stay
+open.
 
-### 4.4. Mutual TLS
+**4.4.6** A client MUST NOT put the text of a secret on a command line, and MUST send it only as
+the first line of `hmz daemon connect --stdio` (Section 3.4.9) and as the document of that client
+states; TLS-PSK carries no part of it but its identity (Section 16.5 of [CONCEPTS]).
 
-**4.4.1** On an untrusted native carrier the client MUST open TLS 1.3 [RFC8446] as the TLS client
-and the daemon MUST answer as the TLS server; neither MUST accept another version of TLS.
-
-**4.4.2** Each side MUST present its device certificate, and the daemon MUST request the client's.
-
-**4.4.3** Each side MUST NOT refuse a certificate for its chain, its names or its validity period,
-and MUST instead check the other's certificate as Section 4.4.4 and Section 4.4.5 state.
-
-**4.4.4** The client MUST close the carrier, sending no frame, where the SPKI fingerprint of the
-daemon's certificate is not the daemon id it pins, and MUST report `<name> is not the daemon it was
-paired with.`, `<name>` being the client's name for the daemon (Section 4.2 of [DAEMON]), or
-the route where whatever opens TLS is given no name.
-
-**4.4.5** The daemon MUST admit every client certificate whose self-signature verifies under the
-public key that certificate holds, and MUST read the session as paired or unpaired by the client's
-SPKI fingerprint.
-
-**4.4.6** Both sides MUST offer the ALPN [RFC7301] protocol `hmz`, and MUST close a handshake that
-agrees on another.
-
-**4.4.7** The client MUST pin the daemon id given by a pairing code (Section 4.5), or, where the
-daemon was first reached over a trusted carrier, the `daemon_id` that carrier's `session.hello`
-answered, and MUST NOT pin one learned over an untrusted carrier alone.
-
-### 4.5. Pairing
-
-**4.5.1** A daemon MUST make a pairing code when `pair.create` is called on a paired session
-(Section 11.2 of [METHODS]).
-
-**4.5.2** A pairing code MUST be the text `hmz-pair:` followed by the base64url of the UTF-8 JSON
-object `{"v": 1, "id": <daemon id>, "routes": [<route>, ...], "token": <token>, "expires": <Unix
-seconds>}`, with exactly those keys.
-
-**4.5.3** `token` MUST be 32 random bytes in base64url, made afresh for each code.
-
-**4.5.4** `expires` MUST be the moment the code stops admitting, 600 seconds after it was made
-unless `pair.create` asked for another lifetime of 60 to 86 400 seconds.
-
-**4.5.5** `routes` MUST be the routes `pair.create` was given, else those of the daemon's listeners
-(Section 3.4.7 of [DAEMON-NETWORK]).
-
-**4.5.6** A daemon MUST keep the tokens of the codes it made in its memory alone, at most 16 of
-them, dropping the oldest, and MUST forget each once it is claimed or expired.
-
-**4.5.7** A client given a pairing code MUST reach the daemon over the code's routes, pinning the
-code's `id`, and MUST call `pair.claim` with the code's `token` and the name of its device; it MUST
-then keep the daemon's id and routes as the document of that client states.
-
-**4.5.8** `pair.claim` MUST admit the session's device fingerprint where the token is one the daemon
-holds and has not expired, MUST then forget the token, and MUST make the session paired
-immediately; on a session paired already it MUST admit nothing more (Section 11.2.3 of [METHODS]).
-
-**4.5.9** A token MUST be compared in constant time, and a token not held, claimed or expired MUST
-be refused 403, `That pairing code is not valid: ask for a new one.`
-
-**4.5.10** An unpaired session MUST be refused every method but `session.hello`, `pair.claim` and
-`rpc.discover`, with 401, `This device is not paired: claim a pairing code first.`
-
-### 4.6. Paired devices and revocation
-
-**4.6.1** A daemon MUST keep each paired device as its name, its device fingerprint, when it was
-added and when a session of it was last seen, as Section 4.14 of [DAEMON-FILES] states.
-
-**4.6.2** The name of a paired device MUST be the name `pair.claim` gave, made unique by `#2`, `#3`
-and on; a device MUST be renamed by revoking it and pairing it again.
-
-**4.6.3** Revoking a device (`devices.revoke`, Section 11.3 of [METHODS]) MUST remove its entry,
-MUST answer the call, and MUST then close every session of the daemon whose device fingerprint is
-that device's, the one that called included, without waiting on any of them.
-
-**4.6.4** `local` MUST NOT be revocable: revoking it MUST be refused with `local cannot be
-revoked.`
-
-### 4.7. WebRTC
-
-**4.7.1** A browser MUST reach a daemon's `webrtc:<url>` route by WebRTC [RFC8831] [RFC8832], as the
-offerer, signalled through the relay at `<url>` ([RELAY]), with the daemon as the answerer.
-
-**4.7.2** A browser MUST make its DTLS certificate with `RTCPeerConnection.generateCertificate` on
-ECDSA P-256 with the longest lifetime the browser allows, asked as 100 years (`expires` 3 153 600
-000 000 milliseconds) and cut to its own longest by the browser, MUST keep it in its IndexedDB, and
-MUST use it for every connection until it expires; a browser whose certificate expired or was lost
-is a new device and MUST be paired again.
-
-**4.7.3** The offer MUST open exactly one data channel, labelled `hmz`, ordered and reliable, whose
-binary messages carry consecutive bytes of the carrier, each at most 16 384 bytes; a text message on
-it MUST close it.
-
-**4.7.4** Each signal carried by the relay MUST be `{"type": "offer", "sdp"}` from the browser,
-`{"type": "answer", "sdp", "cert", "sig"}` from the daemon, or `{"type": "candidate", "candidate",
-"sdpMid", "sdpMLineIndex"}` from either; a side MAY gather every candidate into its description and
-send no `candidate`.
-
-**4.7.5** In `answer`, `cert` MUST be the daemon's device certificate in base64 of its DER encoding,
-and `sig` the base64url of the ECDSA P-256 SHA-256 signature, as the 64 bytes of `r` and `s`, by the
-daemon's device key over the UTF-8 text `hmz-webrtc/1`, a line feed, the `sha-256` fingerprint of
-the offer's SDP as written there, a line feed, and the `sha-256` fingerprint of the answer's SDP as
-written there (Section 4.7.12).
-
-**4.7.6** The browser MUST close the connection, before it carries any frame, where the SPKI
-fingerprint of `cert` is not the daemon id it pins, where `sig` does not verify under the key of
-`cert`, or where the offer fingerprint signed is not that of its own offer.
-
-**4.7.7** The daemon MUST read the device fingerprint of the session as `dtls:` followed by the
-base32 of the bytes of the offer's `sha-256` fingerprint, which DTLS has held the browser to.
-
-**4.7.8** STUN and TURN servers MUST be those of the setting `ice_servers` (Section 5.9 of
-[DAEMON-SETTINGS]) on the daemon's side, and those the page keeps for that daemon on the browser's
-side; hmz MUST NOT serve STUN or TURN of its own.
-
-**4.7.9** A daemon MUST answer WebRTC only where its `listen` names a `webrtc:` listener and the
-optional dependency `webrtc` is installed, and MUST say `webrtc` among its capabilities (Section
-5.5.4) then alone.
-
-**4.7.10** A daemon that will not answer a WebRTC join -- one that cannot answer WebRTC (Section
-4.7.9), an offer refused by Section 4.7.13, or a data channel other than that of Section 4.7.3 --
-MUST send `refuse` with its `why` for that join's `conn` on its control connection to the relay
-([RELAY]), which the relay passes to the browser, so that the browser need not wait out Section
-3.4.9.
-
-**4.7.11** WebRTC MUST be offered by a browser alone: a native WebRTC stack makes a new DTLS
-certificate for each connection, so that its device fingerprint would change each time and would
-never be paired. A native client MUST reach a daemon through a relay by its `relay:` route, and MUST
-refuse a `webrtc:` route as Section 3.3.2 states.
-
-**4.7.12** The `sha-256` fingerprint of a description MUST be the value that follows `sha-256` and
-its spaces on an `a=fingerprint:` line of it, the algorithm's name read in any case: 32 bytes in
-hexadecimal, a colon between each, signed with the case of its letters kept as written.
-
-**4.7.13** A description MUST carry exactly one distinct `sha-256` value, which it MAY repeat in
-each media section and beside fingerprints of other algorithms; a description that carries none or
-two MUST be refused with `A description must say exactly one sha-256 fingerprint.`, and one whose
-value is not of the form of Section 4.7.12 with `<value> is not a sha-256 fingerprint.`
-
-## 5. Frames and RPC
+## 5. Lines and RPC
 
 ### 5.1. Scope
 
-Section 5 specifies the frames carried over a session, the JSON-RPC 2.0 messages they carry, the
+Section 5 specifies the lines carried over a session, the JSON-RPC 2.0 messages they carry, the
 handshake and its version rule, the errors, idempotent writes, subscriptions, file transfer in
 chunks, the limits a session is held to, and the OpenRPC document that lists every method. What
 each method does, and the messages an epic subscription carries, are specified in [METHODS].
 
 ### 5.2. Terminology
 
-**5.2.1** A **frame** is one unit carried over a session, as Section 5.3 defines it.
+**5.2.1** A **line** is one message carried over a session, as Section 5.3 defines it.
 
 **5.2.2** A **call** is a JSON-RPC request that carries `id`; a **notification** is one without.
 
@@ -542,27 +512,27 @@ named by the call that opened it.
 
 **5.2.5** A **handle** is a text naming one file a session reads or writes in chunks.
 
-### 5.3. Frames
+### 5.3. Lines
 
-**5.3.1** Every byte a session carries after its L1, if any, and on a `stdio:` carrier after the
-line of Section 3.4.11, MUST belong to a frame: the length of its payload as an unsigned 32-bit
-big-endian integer, then the payload, one JSON object in UTF-8.
+**5.3.1** Every byte a session carries after its L1, if any, and on a stdio carrier after the sync
+line (Section 3.4.8), MUST belong to a line: one JSON object [RFC8259] in UTF-8 followed by a line
+feed (0x0A), the object holding no line feed of its own.
 
-**5.3.2** A reader MUST accept a payload of 1 to 33 554 432 bytes (32 MiB), and MUST close the
-session on a length of 0 or above it.
+**5.3.2** A reader MUST accept a line of up to 33 554 432 bytes (32 MiB) before its line feed, and
+MUST close the session on a longer one.
 
-**5.3.3** A writer MUST encode JSON without escaping non-ASCII characters and MUST encode every
-value that is not JSON-native as its text.
+**5.3.3** A writer MUST encode each object with no white space between its tokens, without
+escaping non-ASCII characters, and MUST encode every value that is not JSON-native as its text.
 
-**5.3.4** A reader MUST hand out each whole frame exactly once, in the order received.
+**5.3.4** A reader MUST hand out each whole line exactly once, in the order received.
 
-**5.3.5** A payload that is not JSON, or holds `NaN`, `Infinity` or `-Infinity`, MUST be answered
-as Section 5.6.2 states for -32700.
+**5.3.5** A line that is not JSON, or holds `NaN`, `Infinity` or `-Infinity`, MUST be answered as
+Section 5.6.2 states for -32700.
 
 ### 5.4. JSON-RPC
 
-**5.4.1** Every frame MUST carry one JSON-RPC 2.0 request, notification or response [JSONRPC]; a
-batch MUST be answered with the error -32600, `Send one request a frame.`, and `id` `null`. A frame
+**5.4.1** Every line MUST carry one JSON-RPC 2.0 request, notification or response [JSONRPC]; a
+batch MUST be answered with the error -32600, `Send one request a line.`, and `id` `null`. A line
 that is JSON but neither a batch nor a request, notification or response of JSON-RPC 2.0 MUST be
 answered with -32600, `That is not a JSON-RPC 2.0 request.`, its `id` that of the call where it is a
 call whose `id` is a text or an integer, and `null` otherwise; a notification whose `method` is not
@@ -596,7 +566,7 @@ or of a notification it does not know.
 
 ### 5.5. `session.hello` and versions
 
-**5.5.1** The protocol version this document defines MUST be `3.0.0`, a version of [SEMVER].
+**5.5.1** The protocol version this document defines MUST be `4.0.0`, a version of [SEMVER].
 
 **5.5.2** The first call of a session MUST be `session.hello`; any other first call MUST be refused
 with -32600, `A client says session.hello first.`, and `session.hello` called again with -32600,
@@ -608,13 +578,11 @@ kind}`: `name` the user's name for the client (Section 5.1.5 of [METHODS]) and `
 `bridge` is a process that carries the sessions of a web page to a daemon. A `protocol` that is not
 a version of [SEMVER] MUST be refused with -32602, `session.hello takes protocol as a version.`
 
-**5.5.4** `session.hello` MUST be answered with `daemon_id`, `version` (the daemon's hmz version),
-`protocol` (the daemon's protocol version), `capabilities` (a list of text naming optional features
-the daemon offers; this version defines `webrtc`), `machine` (the daemon's host name up to its first
-`.`), `wsl` (the WSL distribution it runs in, as `WSL_DISTRO_NAME` names it, or `null`), `newer` (a
-newer release of hmz, as Section 10 of [DAEMON] defines it, or `""`), `paired` (whether the
-session is paired) and `device` (the name of the client's paired device, `local` over a trusted
-carrier, `""` where unpaired).
+**5.5.4** `session.hello` MUST be answered with `version` (the daemon's hmz version), `protocol`
+(the daemon's protocol version), `machine` (the daemon's host name up to its first `.`), `wsl` (the
+WSL distribution it runs in, as `WSL_DISTRO_NAME` names it, or `null`), `newer` (a newer release of
+hmz, as Section 10 of [DAEMON] defines it, or `""`) and `device` (the session's device, Section
+4.2.2).
 
 **5.5.5** The daemon MUST accept a client whose protocol has its own major version and a minor
 version no greater than its own, and MUST refuse every other with 426, its `data` holding the
@@ -639,15 +607,14 @@ protocol gives -- and, where a method states further fields, `data`, an object h
 
 | Code | Meaning |
 | --- | --- |
-| -32700 | The frame does not hold JSON: `Send JSON.` |
+| -32700 | The line does not hold JSON: `Send JSON.` |
 | -32600 | Not a JSON-RPC 2.0 request, a batch, or a call before `session.hello` |
 | -32601 | No such method: `There is no method <method>.` |
 | -32602 | Parameters not as [OPENRPC] states (Section 5.6.3) |
 | -32603 | A failure the method does not anticipate: `Something went wrong here: <why>` |
 | -32800 | The call was given up: `The call was cancelled.` |
 | 400 | A value the method refuses |
-| 401 | The session is unpaired (Section 4.5.10) |
-| 403 | Refused to this device, a pairing code not valid included, or out of a session's reach (Section 17 of [METHODS]) |
+| 403 | Refused to this session: secrets managed off a trusted carrier (Section 4.4.3), or out of a session's reach (Section 17 of [METHODS]) |
 | 404 | What the call names does not exist |
 | 409 | Refused in the state things are in, a host's refusal included |
 | 410 | No such subscription: `There is no subscription <sub>.` |
@@ -670,7 +637,7 @@ the message.
 **5.7.1** A write MAY carry `idem`, a text of 1 to 64 characters the client chooses afresh for each
 write it means once.
 
-**5.7.2** The daemon MUST keep, per device fingerprint, the answer of each write that carried
+**5.7.2** The daemon MUST keep, per device (Section 4.2.2), the answer of each write that carried
 `idem`, for 600 seconds, and at most the latest 1 024 of them.
 
 **5.7.3** A write whose `idem` the daemon keeps for the same method MUST be answered with the answer
@@ -725,17 +692,17 @@ and MUST then be removed from this machine with what it held.
 ### 5.10. Limits and backpressure
 
 **5.10.1** The daemon MUST NOT wait on a session that does not read: it MUST keep one queue of the
-frames it sends each session, responses and notifications alike, in the order sent, and where more
+lines it sends each session, responses and notifications alike, in the order sent, and where more
 than 64 MiB wait in it, it MUST drop the notifications among them, keeping every response, and MUST
 end every epic subscription of the session with `gone` `too far behind; attach again` and every
 notices subscription with `notices.event` `{sub, gone: "too far behind; subscribe again"}`, sent
-after the frame in progress.
+after the line in progress.
 
-**5.10.2** A result or notification whose frame would exceed Section 5.3.2 MUST NOT be sent: a
+**5.10.2** A result or notification whose line would exceed Section 5.3.2 MUST NOT be sent: a
 result MUST be replaced by the error 413, `That is more than an answer here may carry.`, and a
 notification MUST be dropped and written to `daemon.log`.
 
-**5.10.3** A call whose frame exceeds Section 5.3.2 MUST close the session; a client MUST NOT send
+**5.10.3** A call whose line exceeds Section 5.3.2 MUST close the session; a client MUST NOT send
 one, and MUST instead refuse it itself, sending nothing, with 413, `That is more than a call here
 may carry.`
 
@@ -753,7 +720,7 @@ notification the client sends, `session.cancel`, MUST be listed among the method
 extension `x-notification` `true`, and no `result` and no `errors`, since it is never answered.
 
 **5.11.3** Every method but `session.cancel` MUST list, beside its own errors, -32600, -32602,
--32603, -32800 and 413, and, but for `session.hello`, `pair.claim` and `rpc.discover`, 401.
+-32603, -32800 and 413.
 
 **5.11.4** `rpc.discover` MUST answer [OPENRPC] as the daemon serves it, its `info.version` the
 daemon's protocol version.
@@ -770,21 +737,20 @@ and MAY answer it.
 
 ## 6. What the Wire Shows
 
-**6.1** Over `tcp://`, `ws://`, `wss://`, `easytier:` and `relay:` routes, and on the listeners of
-Section 3.4.2 to Section 3.4.4 of [DAEMON-NETWORK], the bytes between a client and a daemon MUST be the
-pinned mutual TLS 1.3 of Section 4.4, with self-signed ECDSA P-256 certificates, carrying the frames
-of Section 5.3.
+**6.1** Over `tcp://` routes, and on the `tcp` listeners of Section 3.4 of [DAEMON-NETWORK], the
+bytes between a client and a daemon MUST be the TLS-PSK of Section 4.3 carrying the lines of Section
+5.3: a third party sees the identity of the secret, which is the same for every session under that
+secret, the ALPN protocol `hmz`, and the length and timing of what is sent.
 
-**6.2** Over `ws://` and `wss://` this TLS MUST be carried in the binary messages of one WebSocket;
-a text message MUST close it. Over `wss://` the WebSocket is itself inside the TLS of the server
-the URL names, which MUST NOT be taken for the daemon's.
+**6.2** Over a `p2p` route, each provider of Section 3.10 and whoever reads what it carries sees the
+room, which changes each hour, the offer id, the keys of the seeds of Section 3.10.3, the length and
+timing of each sealed blob, and the address the provider is reached from; it sees nothing of the
+descriptions, which the blob seals. Each STUN or TURN server sees the addresses of the side that asks
+it. The data channel is DTLS and SCTP [RFC8831] between the two ends, carrying TLS-PSK, which carries
+the lines of Section 5.3.
 
-**6.3** Over a `webrtc:` route, the bytes between a browser and a daemon MUST be one WebRTC data
-channel [RFC8831] over DTLS (Section 4.7), the daemon proving its device certificate to the browser
-through the relay, carrying the frames of Section 5.3.
-
-**6.4** Over `unix:`, `stdio:local` and `stdio:wsl`, the bytes MUST NOT leave the machine; over
-`stdio:ssh` they are inside ssh's own encryption.
+**6.3** Over `unix:` and `wsl`, the bytes MUST NOT leave the machine; over `ssh://` they are inside
+ssh's own encryption.
 
 ## 7. Security Considerations
 
@@ -792,39 +758,36 @@ This section states no requirement of its own. It names the properties stated el
 document on which the security of a user's machine and work depends.
 
 - **Trusted carriers.** A Unix socket, `ssh` and WSL already admit the client as the daemon's user,
-  so frames go directly over them (Section 3.5.1 and Section 3.5.3). Every other carrier, `wss` and
-  a relay behind TLS included, carries frames only inside mutual TLS or a pinned WebRTC data channel
-  (Section 3.5.2, Section 3.5.3 and Section 3.5.5).
+  so lines go directly over them (Section 3.5.1 and Section 3.5.3). Every other carrier carries lines
+  only inside TLS-PSK (Section 3.5.2 and Section 3.5.3).
 - **The socket.** Only the user of the machine reaches the daemon's socket, by its file mode
   (Section 3.7.9); a client reads a daemon as present only where the daemon record names an
   existing process and the socket answers, never on the strength of the socket file alone
   (Section 3.7.1 and Section 3.7.3).
-- **Pinning.** A client checks that the daemon's certificate has the SPKI fingerprint it pins, and
-  pins only an id a pairing code or a trusted carrier gave it (Section 4.4.4 and Section 4.4.7). No
-  certificate authority, name or validity period is trusted (Section 4.4.3). A daemon identifies a
-  client by its certificate's fingerprint alone (Section 4.4.5).
-- **Pairing.** A pairing code carries 256 random bits, lives 600 seconds unless asked otherwise and
-  is claimed once; the token is held only in the daemon's memory and compared in constant time
-  (Section 4.5.3, Section 4.5.4, Section 4.5.6 and Section 4.5.9). Whoever holds a code before it is
-  claimed can pair; the code is therefore a secret until claimed. An unpaired session can call only
-  `session.hello`, `pair.claim` and `rpc.discover` (Section 4.5.10). A paired device is whole, as a
-  client over the socket is; pairing a device is equivalent to giving it the daemon's user's
-  account on that machine.
-- **Revocation.** Revoking a device closes its live sessions without waiting on them (Section
-  4.6.3).
+- **Named secrets.** A TLS-PSK handshake completes only where both sides hold the same secret, so
+  each side knows the other is the one the secret was given to; no certificate, name or authority is
+  trusted (Section 4.3 and Section 16.5 of [CONCEPTS]). A secret holds 160 random bits, and the
+  (EC)DHE of `psk_dhe_ke` keeps a session's keys from being found from the secret afterwards.
+  Whoever holds the text of a secret is the daemon's user over every untrusted route, as a client
+  over the socket is; giving a secret is equivalent to giving the daemon's user's account on that
+  machine.
+- **Managing secrets.** Secrets are made, rotated and revoked over a trusted carrier alone (Section
+  4.4.3); a session admitted under a secret cannot make another. The text of a secret leaves the
+  daemon once (Section 4.4.4) and is never on a command line (Section 4.4.6).
+- **Revocation.** Rotating or revoking a secret closes the live sessions admitted under it without
+  waiting on them (Section 4.4.5).
 - **Scoped links.** A session over the scoped link of an Ai-chan conversation is admitted as one
   over a trusted carrier, but is held to that conversation's reach and is not whole; no other
   session can say it is Ai-chan, and hers cannot say it is another (Section 3.8).
-- **WebRTC.** Signalling crosses the relay and is not trusted: the daemon signs both DTLS
-  fingerprints with its device key, and the browser checks that signature against the daemon id it
-  pins before any frame (Section 4.7.5 and Section 4.7.6); the daemon identifies the browser by the
-  DTLS fingerprint DTLS holds it to (Section 4.7.7).
-- **The relay.** What the relay splices is TLS or DTLS end to end (Section 6.1 and Section 6.3);
-  it never holds a key that can read or alter a session ([RELAY]).
-- **Limits.** Frames, chunks and queued notifications are bounded (Section 5.3.2, Section 5.9 and
+- **Signalling.** The media of Section 3.10 are public services hmz does not run, and are not
+  trusted: they carry sealed blobs that disclose no description (Section 3.9.4 and Section 6.2), and
+  a signal is bound to its room or to its offer (Section 3.9.4), so that one replayed elsewhere
+  does not open, and a forged one at most opens a data channel in which TLS-PSK then fails (Section
+  4.3.2). Whoever holds the secret can also read the signals of that daemon. A provider can withhold
+  a signal; racing every medium together (Section 3.9.8) is what keeps one provider from stopping a
+  `p2p` carrier.
+- **Limits.** Lines, chunks and queued notifications are bounded (Section 5.3.2, Section 5.9 and
   Section 5.10.1), so that one peer cannot hold up the daemon or another session (Section 5.4.6).
-- **Keys.** A device's private key never leaves it and is never on a command line (Section 4.3.4);
-  its files are readable by the user alone (Section 4.14 of [DAEMON-FILES]).
 
 ## 8. References
 
@@ -836,21 +799,38 @@ document on which the security of a user's machine and work depends.
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[RFC4648]** Josefsson, S., "The Base16, Base32, and Base64 Data Encodings", RFC 4648, October
   2006, <https://www.rfc-editor.org/info/rfc4648>.
-- **[RFC5280]** Cooper, D., et al., "Internet X.509 Public Key Infrastructure Certificate and
-  Certificate Revocation List (CRL) Profile", RFC 5280, May 2008,
-  <https://www.rfc-editor.org/info/rfc5280>.
 - **[RFC6455]** Fette, I. and A. Melnikov, "The WebSocket Protocol", RFC 6455, December 2011,
   <https://www.rfc-editor.org/info/rfc6455>.
-- **[RFC7301]** Friedl, S., et al., "Transport Layer Security (TLS) Application-Layer Protocol
-  Negotiation Extension", RFC 7301, July 2014, <https://www.rfc-editor.org/info/rfc7301>.
+- **[RFC8032]** Josefsson, S. and I. Liusvaara, "Edwards-Curve Digital Signature Algorithm
+  (EdDSA)", RFC 8032, January 2017, <https://www.rfc-editor.org/info/rfc8032>.
+- **[RFC8439]** Nir, Y. and A. Langley, "ChaCha20 and Poly1305 for IETF Protocols", RFC 8439, June
+  2018, <https://www.rfc-editor.org/info/rfc8439>.
+- **[RFC8259]** Bray, T., Ed., "The JavaScript Object Notation (JSON) Data Interchange Format", STD
+  90, RFC 8259, December 2017, <https://www.rfc-editor.org/info/rfc8259>.
+- **[RFC8445]** Keranen, A., Holmberg, C., and J. Rosenberg, "Interactive Connectivity
+  Establishment (ICE): A Protocol for Network Address Translator (NAT) Traversal", RFC 8445, July
+  2018, <https://www.rfc-editor.org/info/rfc8445>.
 - **[RFC8446]** Rescorla, E., "The Transport Layer Security (TLS) Protocol Version 1.3", RFC 8446,
   August 2018, <https://www.rfc-editor.org/info/rfc8446>.
 - **[RFC8831]** Jesup, R., Loreto, S., and M. Tüxen, "WebRTC Data Channels", RFC 8831, January
   2021, <https://www.rfc-editor.org/info/rfc8831>.
-- **[RFC8832]** Jesup, R., Loreto, S., and M. Tüxen, "WebRTC Data Channel Establishment Protocol",
-  RFC 8832, January 2021, <https://www.rfc-editor.org/info/rfc8832>.
-- **[FIPS186-5]** National Institute of Standards and Technology, "Digital Signature Standard
-  (DSS)", FIPS 186-5, February 2023, <https://doi.org/10.6028/NIST.FIPS.186-5>.
+- **[FIPS180-4]** National Institute of Standards and Technology, "Secure Hash Standard (SHS)",
+  FIPS 180-4, August 2015, <https://doi.org/10.6028/NIST.FIPS.180-4>.
+- **[MQTT]** OASIS, "MQTT Version 3.1.1", OASIS Standard, October 2014,
+  <https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html>.
+- **[BEP5]** Loewenstern, A. and A. Norberg, "DHT Protocol", BitTorrent Enhancement Proposal 5,
+  <https://www.bittorrent.org/beps/bep_0005.html>.
+- **[BEP44]** Norberg, A. and S. Siloti, "Storing arbitrary data in the DHT", BitTorrent
+  Enhancement Proposal 44, <https://www.bittorrent.org/beps/bep_0044.html>.
+- **[IPNS]** IPFS, "IPNS Record and Protocol", <https://specs.ipfs.tech/ipns/ipns-record/>.
+- **[ROUTING-V1]** IPFS, "Delegated Routing V1 HTTP API",
+  <https://specs.ipfs.tech/routing/http-routing-v1/>.
+- **[CID]** Multiformats, "CID (Content IDentifier) Specification",
+  <https://github.com/multiformats/cid>.
+- **[WEBTORRENT]** WebTorrent, "bittorrent-tracker: WebSocket tracker protocol",
+  <https://github.com/webtorrent/bittorrent-tracker>.
+- **[NIP-01]** Nostr, "NIP-01: Basic protocol flow description",
+  <https://github.com/nostr-protocol/nips/blob/master/01.md>.
 - **[JSONRPC]** JSON-RPC Working Group, "JSON-RPC 2.0 Specification", January 2013,
   <https://www.jsonrpc.org/specification>.
 - **[SEMVER]** Preston-Werner, T., "Semantic Versioning 2.0.0",
@@ -863,6 +843,5 @@ document on which the security of a user's machine and work depends.
 - **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`files.md`](files.md).
 - **[DAEMON-NETWORK]** "The Humanize Protocol: Daemon Network", [`network.md`](network.md).
 - **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings", [`settings.md`](settings.md).
-- **[RELAY]** "The Humanize Protocol: Relay", [`relay.md`](../relay/relay.md).
 - **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`agents.md`](agents.md).
 - **[DAEMON-ENVIRONMENT]** "The Humanize Protocol: Daemon Environment", [`environment.md`](environment.md).

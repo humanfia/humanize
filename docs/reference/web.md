@@ -105,7 +105,7 @@ The page stores its layout, appearance, and remote daemons in the browser, never
 
 | Database | Holds |
 | --- | --- |
-| `hmz-daemons` | The remote daemons: each one's name, the daemon id it pins, its routes in order and its STUN and TURN servers. Also this browser's own certificate, which a paired daemon knows it by. |
+| `hmz-daemons` | The remote daemons: each one's name, its routes in order, and the secret its `tcp` and `p2p` routes need. Anyone who can read this browser's storage can read the secrets. |
 | `hmz-notifications` | Which kinds of notification you chose, whether the system shows them, and where each daemon's notices were last read up to. |
 | `hmz` | The pictures of custom themes. |
 
@@ -152,7 +152,7 @@ The page enforces these rules on a face:
 
 `hmz web` serves the page's static files and three endpoints: `/here`, `/rpc`, and `/dial`. The page does everything else with a daemon through the two WebSockets. See the [CLI reference](/reference/cli) for the command flags.
 
-![The page reaches the local daemon through /rpc, a remote daemon through /dial, and a remote daemon over WebRTC without hmz web](/diagrams/reference-web-2.svg)
+![The page reaches the local daemon through /rpc and a remote daemon through /dial](/diagrams/reference-web-2.svg)
 
 ### Admission
 
@@ -199,18 +199,22 @@ Open `GET /rpc` as a WebSocket to reach the local daemon, starting it if needed.
 
 ### `/dial`
 
-Open `GET /dial?route=<route>&id=<daemon id>` as a WebSocket to connect to a remote daemon over routes a browser cannot open directly: `stdio:ssh`, `stdio:wsl`, `tcp`, `ws`, `easytier`, and `relay`. Pass the expected daemon ID in `id`; every route except `stdio:ssh` and `stdio:wsl` requires it.
-
-While opening the route, the server sends progress as JSON text messages:
+Open `GET /dial?route=<route>` as a WebSocket to connect to a remote daemon over a route a browser cannot open itself: `ssh`, `wsl`, `tcp` or `p2p`. For a `tcp` or `p2p` route, the page's first message is the daemon's secret as one JSON text message; the secret never goes in the address:
 
 ```json
-{"state": "installing", "detail": "Downloading EasyTier 2.6.4"}
+{"secret": "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"}
+```
+
+The server makes the TLS 1.3 connection with the secret's key and passes the daemon's NDJSON lines through. While opening the route, it sends progress as JSON text messages:
+
+```json
+{"state": "installing", "detail": "Installing hmz on gpu-box"}
 ```
 
 | `state` | Meaning |
 | --- | --- |
 | `connecting` | The route is being opened. |
-| `asking` | The machine of a `stdio:ssh` route has no `hmz`. The server waits, with no time limit, for the page's answer. `detail` is `hmz is not installed on <host>.` |
+| `asking` | The machine of an `ssh` route has no `hmz`. The server waits, with no time limit, for the page's answer. `detail` is `hmz is not installed on <host>.` |
 | `installing` | Something the route needs is being installed. |
 | `up` | The route is open. From here on the WebSocket carries bytes both ways, as `/rpc` does. |
 | `failed` | The route did not open. The WebSocket closes next. |
@@ -228,10 +232,10 @@ While the state is `asking`, answer with one JSON text message:
 | Close code | Reason | When |
 | --- | --- | --- |
 | `1008` | `<route> is not a route.` | `route` cannot be read as a route. |
-| `1008` | `<route> is not dialed here.` | A `unix:` or `stdio:local` route, which `/rpc` covers, or a `webrtc:` route, which the browser opens itself. |
-| `1008` | `<route> needs the id of the daemon it reaches.` | `id` is missing for a route that needs it. |
-| `1011` | What went wrong, as `failed` said it. | The route did not open. |
+| `1008` | `<route> is not dialed here.` | A `unix:` route, which `/rpc` covers. |
+| `1008` | `<route> needs the secret of the daemon it reaches.` | The first message of a `tcp` or `p2p` route was not `{"secret": "…"}`. |
+| `1011` | What went wrong, as `failed` said it, such as `<name> did not accept this secret.` | The route did not open. |
 | `1000` | What the route said as it ended, or `The daemon closed.` | The far end closed. |
-| `1000` | none | The page closed, sent a text message other than `{"install": <boolean>}` before `up`, sent any text message after `up`, or sent bytes before `up`. |
+| `1000` | none | The page closed, sent a text message other than the secret or `{"install": <boolean>}` before `up`, sent any text message after `up`, or sent bytes before `up`. |
 
 Close reasons are truncated to 120 bytes. Closing a `/dial` socket stops any helper process it started for its route. Stopping `hmz web` closes every open `/dial` socket without stopping any runs.

@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).parent
 
 #: The topics the `tests` job runs, one at a time.
-TOPICS = ("core", "agents", "tui", "daemon", "anchor", "web", "reach", "relay")
+TOPICS = ("core", "agents", "tui", "daemon", "anchor", "web", "reach")
 
 #: A `/` between two parts of a path: inside one string, or between two strings Python joins.
 _JOIN = r"""(?:["']\s*/\s*["']|/)"""

@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import os
 import socket
-import struct
 import subprocess
 import sys
 import threading
@@ -40,18 +39,17 @@ def made(home: Path, monkeypatch: pytest.MonkeyPatch) -> identity.Identity:
 
 
 def said(session: tls.Secured, message: dict[str, Any]) -> None:
-    payload = json.dumps(message).encode()
-    session.sendall(struct.pack(">I", len(payload)) + payload)
+    session.sendall(json.dumps(message).encode() + b"\n")
 
 
 def heard(session: tls.Secured) -> dict[str, Any] | None:
     held = b""
-    while len(held) < 4 or len(held) < 4 + struct.unpack(">I", held[:4])[0]:
+    while not held.endswith(b"\n"):
         got = session.recv(1 << 16)
         if not got:
             return None
         held += got
-    return json.loads(held[4:])
+    return json.loads(held)
 
 
 class Daemon:

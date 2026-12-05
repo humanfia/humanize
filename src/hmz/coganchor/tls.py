@@ -11,7 +11,7 @@ one TLS session is worth nothing in another, and the key itself never crosses.
 
 The standard library's TLS is run over memory rather than over the socket, since a session is
 read on one thread while another writes, which one OpenSSL connection is not to be entered by
-at once. :mod:`hmz.trust.tls` does the same for the daemon's mutual TLS; this layer may not
+at once. :mod:`hmz.trust.psk` does the same for the daemon's TLS-PSK; this layer may not
 import it.
 """
 

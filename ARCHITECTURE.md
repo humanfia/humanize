@@ -30,7 +30,6 @@ components, what each may cite, and the writing rules.
 | `protocol/concepts.md` | the definitions every component's documents use, and nothing else |
 | `protocol/daemon/` | the daemon: epics, agents, accounts, placements, environments, chats and the rest (`daemon.md`, `agents.md`); how a client reaches it and talks to it (`rpc.md`); every method (`methods.md`, `openrpc.json`); `settings.toml` (`settings.md`, `settings.schema.json`); its variables, files, sockets, connections and programs |
 | `protocol/coganchor/` | the `coganchor` program: its command lines, its wire protocol, and what it reads, writes, listens on and starts |
-| `protocol/relay/` | `hmz relay serve`: its messages and what it listens on |
 | `protocol/cli/` | one man page per command, in the section order of man-pages(7); what the command line reads, writes, connects to and starts; its texts |
 | `protocol/tui/` | the terminal interface, its keys and screens; its runtime; its texts |
 | `protocol/web/` | the web page and every path `hmz web` serves; its runtime; its texts |
@@ -51,12 +50,11 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 
 | Layer | Holds | May import |
 | --- | --- | --- |
-| `rpc` | frames, and JSON-RPC over any pipe | nothing |
-| `rtc` | the WebRTC carrier | nothing |
-| `relay` | the relay that joins a client and a daemon that cannot reach each other | nothing |
-| `trust` | device keys, pairing, TLS between two devices | `coganchor.atomic`, `coganchor.settings`, `rpc.pipe` |
+| `rpc` | NDJSON, and JSON-RPC over any pipe | nothing |
+| `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `coganchor.atomic`, `coganchor.settings`, `rpc.pipe` |
+| `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
 | `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding and driving the `coganchor` program | `runtime.telemetry` |
-| `reach` | the carriers between a client and a daemon: routes, dialing, listening, racing | `coganchor`, `daemon.where`, `rpc.pipe` |
+| `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `daemon.where`, `rpc.pipe` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports | `runtime.flowing`, `coganchor.faking` |
 | `runtime` | the rest of `runtime/` not named below | nothing |
 | `runtime.kept` | | `coganchor.nous`, `coganchor.spelling` |
@@ -70,8 +68,8 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers | `coganchor`, `flows`, `runtime.epic`, `runtime.telemetry` |
 | `runtime.runner` | the `hmz exec` line | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings`, `.telemetry` |
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
-| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `reach`, `rpc`, `trust`, `flows`, and `runtime.backing`, `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
-| `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `reach`, `rpc`, `rtc`, `runtime`, `trust` |
+| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `p2p`, `reach`, `rpc`, `trust`, `flows`, and `runtime.backing`, `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
+| `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `p2p`, `reach`, `rpc`, `runtime`, `trust` |
 | `daemon.where` | where this machine's daemon is | nothing |
 | `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.routes`, `rpc`, `runtime` |
 | `sdk` | the Python API another program calls: a client of a daemon | `daemon`, `flows`, `reach`, `rpc`, `runtime` |

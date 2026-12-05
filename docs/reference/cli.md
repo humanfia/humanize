@@ -61,7 +61,7 @@ python -m hmz ...
 
 `hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](/reference/settings) changes where `hmz update` looks.
 
-`hmz`, `exec`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `relay`, `update`, `help` and `skills` do not, and neither does a command given `--daemon <name>` for another machine's daemon.
+`hmz`, `exec`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `update`, `help` and `skills` do not, and neither does a command given `--daemon <name>` for another machine's daemon.
 
 When the terminal interface closes, it waits up to 15 seconds for queued backups.
 
@@ -69,7 +69,7 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 
 | Status | Meaning |
 | --- | --- |
-| `0` | The command succeeded. For `exec`, the flow returned or spent its budget. For `web`, `relay serve` and `daemon serve`, a signal stopped it. |
+| `0` | The command succeeded. For `exec`, the flow returned or spent its budget. For `web` and `daemon serve`, a signal stopped it. |
 | `1` | Execution failed: the daemon is unreachable or incompatible, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, or a listener could not open. |
 | `2` | Usage error, or a refusal before start. `exec` and `chat` write `hmz exec: error: <reason>` or `hmz chat: error: <reason>`. |
 | `3` | A [declared command](#declared-commands) could not reach the daemon, or got no answer in time. |
@@ -83,10 +83,10 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 
 | Stream | What goes there |
 | --- | --- |
-| stdout | Machine-readable output: help, version, turn answers, the NDJSON stream, listing lines, addresses, pairing codes, paths. |
+| stdout | Machine-readable output: help, version, turn answers, the NDJSON stream, listing lines, addresses, secrets, paths. |
 | stderr | Progress, spinners and diagnostics. Diagnostics start with `hmz: ` or the command's name, such as `hmz exec: `. |
 
-Two stdout lines contain secrets: the `hmz web` address (which carries the page key) and the `hmz devices pair` code. Every other printed URL has its credentials removed.
+Two stdout lines contain secrets: the `hmz web` address (which carries the page key) and the secret `hmz daemon secrets generate` or `rotate` prints. Every other printed URL has its credentials removed. No command takes a secret on its command line: `hmz daemons add` asks for one on a terminal, and otherwise reads it as one line of standard input.
 
 The first matching rule sets colour per stream:
 
@@ -244,46 +244,32 @@ A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` i
 
 ```text
 hmz daemon serve [--listen SPEC]...
-hmz daemon connect --stdio
+hmz daemon connect --stdio [--route ROUTE]
 hmz daemon install
 hmz daemon uninstall
+hmz daemon secrets list|generate|rotate|revoke [NAME]
 ```
 
 | Subcommand | What it does |
 | --- | --- |
 | `serve` | Runs the daemon in the foreground until SIGINT or SIGTERM. SIGHUP is ignored, so closing the terminal does not stop it. Listens on its socket, configured listeners, and each `--listen`, printing `hmz daemon: listening on <route>` for each. Exits 1 if a daemon already runs. |
-| `connect --stdio` | Bridges standard input and output to the daemon's socket, starting with `hmz-stdio/1`. `--stdio` is required. |
+| `connect --stdio` | Bridges standard input and output to this machine's daemon, or to the daemon at `--route`, writing the line `{"hmz":"stdio/1"}` first and then passing NDJSON lines through. `--stdio` is required. For a `tcp` or `p2p` route, the first line of standard input is `{"secret": "…"}`, and the TLS 1.3 connection is made here. |
 | `install` | Installs and starts a per-user login service for `hmz daemon serve` (launchd on macOS, systemd on Linux). Prints `hmz daemon: installed <path>`. Exits 1 on any other system. |
 | `uninstall` | Stops and removes the login service. Prints `hmz daemon: uninstalled <path>`. Exits 1 if none is installed. |
+| `secrets` | Lists, generates, rotates and revokes the named secrets other machines reach this daemon with. A [declared command](#declared-commands): see its entry there. |
 
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
 | `--listen` | `serve` | `SPEC` | An additional listener to open. Repeatable. |
 | `--stdio` | `connect` | | Required. |
+| `--route` | `connect` | `ROUTE` | The daemon to reach: `unix:[PATH]`, `tcp://HOST:PORT`, `ssh://…`, `wsl[:DISTRO]` or `p2p`. This machine's daemon where not given. |
 
 | Listener spec | Meaning |
 | --- | --- |
-| `tcp://ADDRESS:PORT` | A TCP listener. |
-| `ws://ADDRESS:PORT` | A WebSocket listener. |
-| `relay:URL` | Registers at a relay. |
-| `webrtc:URL` | Registers at a relay for WebRTC. |
-| `easytier:NAME` | Joins an EasyTier network from settings. |
+| `tcp://ADDRESS:PORT` | A TCP listener, under TLS 1.3 with a key from one of the daemon's secrets. |
+| `p2p` | Answers p2p connections in the rooms of every secret of the daemon. |
 
-The installed service runs without `--listen` flags, using only listeners from settings. See [The daemon](/user/daemon), [Connect to other machines](/user/daemons) and [Daemon and wire](/reference/daemon).
-
-## hmz relay
-
-Serve a plain WebSocket relay for daemons and devices until SIGINT or SIGTERM. Prints `hmz relay: listening on ws://<host>:<port>` on stdout.
-
-```text
-hmz relay serve [--listen HOST:PORT]
-```
-
-| Option | Value | What it does |
-| --- | --- | --- |
-| `--listen` | `HOST:PORT` | Listen address. Default `127.0.0.1:8765`. Bracket IPv6 hosts. |
-
-Reads no settings and starts no daemon. Place behind a TLS proxy for `wss`. Exits 1 if it cannot listen. See [Relays and WebRTC](/user/relay).
+Either listener opens only while the daemon has at least one secret. The installed service runs without `--listen` flags, using only listeners from settings. See [The daemon](/user/daemon), [Connect to other machines](/user/daemons) and [Daemon and wire](/reference/daemon).
 
 ## hmz update
 
@@ -305,7 +291,7 @@ Running daemons continue on the old release until restarted. See [Install and up
 
 ## Declared commands {#declared-commands}
 
-Every command but `exec`, `web`, `daemon`, `relay`, `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skills` are clients of the daemon; a command that asks no daemon takes no `--daemon`, exits 1 when it refuses, and never exits 3.
+Every command but `exec`, `web`, `daemon` (`daemon secrets` aside), `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skills` are clients of the daemon; a command that asks no daemon takes no `--daemon`, exits 1 when it refuses, and never exits 3.
 
 | Option | What it does |
 | --- | --- |
@@ -314,7 +300,7 @@ Every command but `exec`, `web`, `daemon`, `relay`, `update` and `internal` is w
 | `--no-color` | Prints without terminal colours. |
 | `-h`, `--help` | Prints everything about the command: usage, arguments, options, examples, the text and JSON it prints, exit statuses, and the daemon methods it calls. |
 
-A group named alone, such as `hmz devices`, lists its commands.
+A group named alone, such as `hmz daemons`, lists its commands.
 
 Help wraps to the terminal's width, up to 100 columns, and to 80 columns when standard output is not a terminal. Headings are bold where [colour](#output-streams) is allowed and `--no-color` is absent.
 
