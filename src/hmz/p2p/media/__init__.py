@@ -9,13 +9,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
+from hmz.p2p.media.ipns import Ipns
+from hmz.p2p.media.mainline import Mainline
 from hmz.p2p.media.mqtt import Mqtt
+from hmz.p2p.media.nostr import Nostr
 from hmz.p2p.media.webtorrent import WebTorrent
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-__all__ = ["MEDIA", "Medium", "Mqtt", "WebTorrent"]
+__all__ = ["MEDIA", "Ipns", "Mainline", "Medium", "Mqtt", "Nostr", "WebTorrent"]
 
 
 class Medium(Protocol):
@@ -54,8 +57,8 @@ class Medium(Protocol):
 #: Every medium a client asks at once and the daemon serves on.
 MEDIA: tuple[Medium, ...] = (
     Mqtt(),
+    Mainline(),
+    Ipns(),
     WebTorrent(),
-    # Mainline (BEP 44) goes here.
-    # IPNS over delegated routing goes here.
-    # Nostr goes here.
+    Nostr(),
 )

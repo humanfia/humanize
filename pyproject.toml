@@ -156,10 +156,15 @@ litellm = [
     "uvloop>=0.22.1,<1; sys_platform != 'win32'",
 ]
 # A daemon reached, or reaching one, over p2p: a WebRTC data channel (aiortc, which brings its
-# own media stack) signalled over public media, MQTT brokers among them (paho-mqtt). A daemon
-# reached any other way never loads them.
+# own media stack) signalled over public media: MQTT brokers (paho-mqtt), the Mainline DHT
+# (bencode), IPNS records (DAG-CBOR over delegated routing's HTTP) and Nostr relays (secp256k1
+# Schnorr events). A daemon reached any other way never loads them.
 p2p = [
     "aiortc>=1.16",
+    "cbor2>=6.3.0",
+    "fastbencode>=0.3.12",
+    "httpx>=0.28.1",
+    "nostr-sdk>=0.45.2",
     "paho-mqtt>=2.1",
 ]
 # All of them, for an install that would rather not choose.
