@@ -230,7 +230,7 @@ update that file names only where it is newer than its own version and can be in
 does not connect within 30 seconds or does not end within 1800 seconds, and MUST refuse it unless
 its SHA-256 is the one it pins for that architecture (Section 4.6.6 of [DESKTOP]).
 
-**7.3.2** The `uv tool install` of Section 8.8 MUST fetch hmz from PyPI, and a Python of 3.12 or
+**7.3.2** The `uv tool install` of Section 8.8 MUST fetch hmz from PyPI, and a Python of 3.13 or
 later where WSL has none.
 
 ### 7.4. Routes through hmz
@@ -364,7 +364,7 @@ following table maps what the probe found, `<wanted>` being the app's version as
 
 The install script MUST set `UV_NO_MODIFY_PATH=1`, MUST fetch
 `https://astral.sh/uv/0.12.24/install.sh` with `curl`, else `wget`, only where the host has no
-`uv`, and MUST run `uv tool install --force --python '>=3.12' '<requirement>'`, `<requirement>`
+`uv`, and MUST run `uv tool install --force --python '>=3.13' '<requirement>'`, `<requirement>`
 being `hmz==<wanted>`, or `hmz` for a development build, which then runs `uv tool uninstall hmz`
 again where that `hmz` has no `hmz daemon connect`.
 
@@ -404,7 +404,7 @@ it as `hmz --version` in WSL, and the extras it was installed with by reading th
 [DESKTOP]).
 
 **8.8.3** The app MUST install by running in WSL, from `$HOME`, `uv tool install --force --python
-'>=3.12' --refresh-package hmz <requirement>` as Section 4.6.1 of [DESKTOP] states, through a
+'>=3.13' --refresh-package hmz <requirement>` as Section 4.6.1 of [DESKTOP] states, through a
 `/bin/sh` that runs `uv` as a job of its own and, on a hangup, interrupts it and kills it where it
 has not stopped within 3 seconds, so that killing `wsl.exe` stops it as an interrupt would.
 

@@ -43,7 +43,7 @@ and every command under it are declared commands, though `hmz daemon` is not.
 `SIGTERM`; it MUST ignore `SIGHUP`.
 
 **3.1.2** `hmz daemon serve` MUST write `hmz daemon: listening on <route>` and a line feed to
-standard output, flushed, as each listener opens, `<route>` the listener's route (Section 3.4.7 of
+standard output, flushed, as each listener opens, `<route>` the listener's route (Section 3.4.4 of
 [DAEMON-NETWORK]).
 
 **3.1.3** Where a daemon is already running, `hmz daemon serve` MUST write `hmz: a daemon is already
@@ -266,7 +266,7 @@ hmz daemon: listening on tcp://box:7443
 ```
 
 > Informative: the daemon in the foreground on the machine `box`, reachable beside its socket on
-> port 7443 of every address; the route printed is that of Section 3.4.7 of [DAEMON-NETWORK].
+> port 7443 of every address; the route printed is that of Section 3.4.4 of [DAEMON-NETWORK].
 
 ```text
 $ hmz daemon install

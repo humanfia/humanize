@@ -142,7 +142,8 @@ def test_p2p_serves_every_secret_and_admits_a_client_under_its_name(
         assert (one.route, one.state, opened) == ("p2p", "", ["p2p"])
         (given,) = p2p.served
         assert given["ice"] == p2p.ice
-        assert given["secrets"]() == {"laptop": "s"}
+        # Every secret itself, which p2p derives each room and seed from.
+        assert list(given["secrets"]()) == ["s"]
 
         given["accept"]("pipe")
 

@@ -96,14 +96,18 @@ class Mainline:
         self,
         room: bytes,
         answer: Callable[[bytes], Awaitable[bytes | None]],
-        seed: board.Seed | None = None,
+        seed: board.Seed,
     ) -> None:
-        await board.serve(self, room, answer, board.seeded(room, seed), self._watch)
+        await board.serve(self, room, answer, seed, self._watch)
 
     async def ask(
-        self, room: bytes, offer: bytes, seed: board.Seed | None = None
+        self,
+        room: bytes,
+        offer: bytes,
+        seed: board.Seed,
+        opens: Callable[[bytes], bool],
     ) -> bytes:
-        return await board.ask(self, room, offer, board.seeded(room, seed), self._poll)
+        return await board.ask(self, room, offer, seed, opens, self._poll)
 
     async def write(self, seed: board.Seed, slot: bytes, blob: bytes) -> None:
         if len(_bencode(blob)) > LONGEST:

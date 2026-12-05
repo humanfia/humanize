@@ -59,6 +59,10 @@ class Keyed(Protocol):
         """The 20-byte room of an hour, `unix_time // 3600`."""
         ...
 
+    def seed(self, purpose: str) -> bytes:
+        """The 32-byte seed of a purpose, which a medium's keys are made from."""
+        ...
+
 
 def _hour() -> int:
     return int(time.time()) // 3600
@@ -127,8 +131,14 @@ async def _dial(
                 key, {"v": signals.VERSION, "type": "offer", "sdp": sdp}, room
             )
             ident = signals.offer_id(blob)
+
+            def opens(reply: bytes) -> bool:
+                return signals.signal(key, reply, "answer", ident) is not None
+
             asks = {
-                asyncio.ensure_future(medium.ask(room, blob)): medium.name
+                asyncio.ensure_future(
+                    medium.ask(room, blob, secret.seed, opens)
+                ): medium.name
                 for medium in media
             }
             while asks:
@@ -217,21 +227,25 @@ class Serving:
                             _log.warning(
                                 "p2p over %s failed: %s", name, task.exception()
                             )
-                for room, key in wanted.items():
+                for room, secret in wanted.items():
                     for medium in self._media:
                         if (room, medium.name) not in running:
                             running[room, medium.name] = asyncio.ensure_future(
-                                medium.serve(room, self._answerer(key, room))
+                                medium.serve(
+                                    room,
+                                    self._answerer(secret.signal_key(), room),
+                                    secret.seed,
+                                )
                             )
                 await asyncio.sleep(_REFRESH)
         finally:
             _cancel(running.values())
             await asyncio.gather(*running.values(), return_exceptions=True)
 
-    def _rooms(self) -> dict[bytes, bytes]:
+    def _rooms(self) -> dict[bytes, Keyed]:
         hour = _hour()
         return {
-            secret.room(when): secret.signal_key()
+            secret.room(when): secret
             for secret in self._secrets()
             for when in (hour - 1, hour, hour + 1)
         }

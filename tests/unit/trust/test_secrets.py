@@ -143,6 +143,12 @@ def test_a_bad_name_is_refused_400(store: secrets.Secrets, call: str) -> None:
     assert isinstance(raised.value, secrets.SecretError)
 
 
+def test_local_is_no_secret_s_name(store: secrets.Secrets) -> None:
+    with pytest.raises(secrets.BadNameError) as raised:
+        store.generate(secrets.LOCAL)
+    assert str(raised.value) == "local is not a secret name."
+
+
 @pytest.mark.parametrize("call", ["rotate", "revoke"])
 def test_an_unknown_name_is_refused_404(store: secrets.Secrets, call: str) -> None:
     with pytest.raises(secrets.UnknownError) as raised:

@@ -93,6 +93,14 @@ def _answer(offer: bytes) -> bytes:
     return b"answer to " + hashlib.sha256(offer).digest()
 
 
+def _seed(purpose: str) -> bytes:
+    return hashlib.sha256(b"test " + purpose.encode()).digest()
+
+
+def _any(blob: bytes) -> bool:
+    return bool(blob)
+
+
 async def _round_trip(dht: _Dht, offer: bytes, wait: float = _WAIT) -> bytes:
     room = os.urandom(20)
     daemon = Mainline(query=dht.open, watch=0.01, poll=0.01)
@@ -101,10 +109,10 @@ async def _round_trip(dht: _Dht, offer: bytes, wait: float = _WAIT) -> bytes:
     async def answer(blob: bytes) -> bytes:
         return _answer(blob)
 
-    serving = asyncio.create_task(daemon.serve(room, answer))
+    serving = asyncio.create_task(daemon.serve(room, answer, _seed))
     try:
         async with asyncio.timeout(wait):
-            return await client.ask(room, offer)
+            return await client.ask(room, offer, _seed, _any)
     finally:
         serving.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -132,7 +140,9 @@ async def test_an_item_whose_signature_fails_is_not_read() -> None:
 async def test_a_blob_too_long_for_an_item_is_not_put() -> None:
     dht = _Dht()
     with pytest.raises(ValueError, match="does not fit"):
-        await Mainline(query=dht.open).ask(os.urandom(20), os.urandom(LONGEST))
+        await Mainline(query=dht.open).ask(
+            os.urandom(20), os.urandom(LONGEST), _seed, _any
+        )
     assert not any(dht.items.values())
 
 
@@ -146,11 +156,11 @@ async def test_the_daemon_answers_an_offer_once() -> None:
         return _answer(blob)
 
     serving = asyncio.create_task(
-        Mainline(query=dht.open, watch=0.01).serve(room, answer)
+        Mainline(query=dht.open, watch=0.01).serve(room, answer, _seed)
     )
     offer = os.urandom(100)
     async with asyncio.timeout(_WAIT):
-        await Mainline(query=dht.open, poll=0.01).ask(room, offer)
+        await Mainline(query=dht.open, poll=0.01).ask(room, offer, _seed, _any)
     await asyncio.sleep(0.1)
     serving.cancel()
     with contextlib.suppress(asyncio.CancelledError):

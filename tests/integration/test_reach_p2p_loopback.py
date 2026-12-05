@@ -40,10 +40,15 @@ class _Hall:
         self._rooms: dict[bytes, tuple[asyncio.AbstractEventLoop, _Answer]] = {}
         self._lock = threading.Lock()
         self.asked = 0
+        self.seeds: list[bytes] = []
 
     async def serve(
-        self, room: bytes, answer: Callable[[bytes], Awaitable[bytes | None]]
+        self,
+        room: bytes,
+        answer: Callable[[bytes], Awaitable[bytes | None]],
+        seed: Callable[[str], bytes],
     ) -> None:
+        self.seeds.append(seed("nostr"))
         with self._lock:
             self._rooms[room] = (asyncio.get_running_loop(), answer)
         try:
@@ -52,8 +57,15 @@ class _Hall:
             with self._lock:
                 self._rooms.pop(room, None)
 
-    async def ask(self, room: bytes, offer: bytes) -> bytes:
+    async def ask(
+        self,
+        room: bytes,
+        offer: bytes,
+        seed: Callable[[str], bytes],
+        opens: Callable[[bytes], bool],
+    ) -> bytes:
         self.asked += 1
+        self.seeds.append(seed("nostr"))
         while True:
             with self._lock:
                 served = self._rooms.get(room)
@@ -68,7 +80,7 @@ class _Hall:
         blob = await asyncio.wrap_future(
             asyncio.run_coroutine_threadsafe(answering(), loop)
         )
-        if blob is None:
+        if blob is None or not opens(blob):
             msg = "no answer"
             raise ConnectionError(msg)
         return blob
@@ -79,10 +91,12 @@ class _Broken:
 
     name = "broken"
 
-    async def serve(self, room: bytes, answer: object) -> None:
+    async def serve(self, room: bytes, answer: object, seed: object) -> None:
         await asyncio.Event().wait()
 
-    async def ask(self, room: bytes, offer: bytes) -> bytes:
+    async def ask(
+        self, room: bytes, offer: bytes, seed: object, opens: object
+    ) -> bytes:
         msg = "nobody is there"
         raise ConnectionError(msg)
 
@@ -92,7 +106,10 @@ class _Forger(_Broken):
 
     name = "forger"
 
-    async def ask(self, room: bytes, offer: bytes) -> bytes:
+    async def ask(
+        self, room: bytes, offer: bytes, seed: object, opens: object
+    ) -> bytes:
+        # A medium that hands over what it was given, opening or not.
         return os.urandom(200)
 
 
@@ -154,6 +171,8 @@ def test_bytes_cross_both_ways_and_an_offer_is_answered_once(
     with p2p.dial(secret, [], 30, media=[hall, other], stun=()) as pipe:
         assert _round(pipe, data) == data
     assert len(echo.pipes) == 1
+    # Both ends make a medium's keys from the secret's seeds, never from the room alone.
+    assert set(hall.seeds) == {secret.seed("nostr")}
 
 
 def test_a_failing_or_forging_medium_loses_to_one_that_answers(

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
+from hmz.p2p.media.board import Seed
 from hmz.p2p.media.ipns import Ipns
 from hmz.p2p.media.mainline import Mainline
 from hmz.p2p.media.mqtt import Mqtt
@@ -18,7 +19,16 @@ from hmz.p2p.media.webtorrent import WebTorrent
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-__all__ = ["MEDIA", "Ipns", "Mainline", "Medium", "Mqtt", "Nostr", "WebTorrent"]
+__all__ = [
+    "MEDIA",
+    "Ipns",
+    "Mainline",
+    "Medium",
+    "Mqtt",
+    "Nostr",
+    "Seed",
+    "WebTorrent",
+]
 
 
 class Medium(Protocol):
@@ -28,25 +38,39 @@ class Medium(Protocol):
     name: str
 
     async def serve(
-        self, room: bytes, answer: Callable[[bytes], Awaitable[bytes | None]]
+        self,
+        room: bytes,
+        answer: Callable[[bytes], Awaitable[bytes | None]],
+        seed: Seed,
     ) -> None:
         """Answers every offer asked of a room, until cancelled; the daemon's side.
 
         Args:
           room: The room, 20 bytes.
           answer: Given an offer blob, answers its answer blob, or None for none.
+          seed: The seeds of the room's secret, as `Secret.seed` gives them.
         """
         ...
 
-    async def ask(self, room: bytes, offer: bytes) -> bytes:
-        """Asks a room with an offer, and waits for the first answer; the client's side.
+    async def ask(
+        self,
+        room: bytes,
+        offer: bytes,
+        seed: Seed,
+        opens: Callable[[bytes], bool],
+    ) -> bytes:
+        """Asks a room with an offer; the first answer that opens. The client's side.
+
+        A medium is public, so whatever else reaches the asking side is passed over.
 
         Args:
           room: The room, 20 bytes.
           offer: The offer blob.
+          seed: The seeds of the room's secret, as `Secret.seed` gives them.
+          opens: Whether a blob opens as the answer to this offer.
 
         Returns:
-          The first answer blob that came back.
+          The first blob that came back and opens.
 
         Raises:
           ConnectionError: If none ever will, saying why.

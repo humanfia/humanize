@@ -47,6 +47,14 @@ def _answer(offer: bytes) -> bytes:
     return b"answer to " + hashlib.sha256(offer).digest()
 
 
+def _seed(purpose: str) -> bytes:
+    return hashlib.sha256(b"test " + purpose.encode()).digest()
+
+
+def _any(blob: bytes) -> bool:
+    return bool(blob)
+
+
 async def _round_trip(
     routing: _Routing, endpoints: tuple[str, ...], offer: bytes
 ) -> bytes:
@@ -58,10 +66,10 @@ async def _round_trip(
     async def answer(blob: bytes) -> bytes:
         return _answer(blob)
 
-    serving = asyncio.create_task(daemon.serve(room, answer))
+    serving = asyncio.create_task(daemon.serve(room, answer, _seed))
     try:
         async with asyncio.timeout(_WAIT):
-            return await client.ask(room, offer)
+            return await client.ask(room, offer, _seed, _any)
     finally:
         serving.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -82,7 +90,9 @@ async def test_an_endpoint_that_is_down_fails_alone() -> None:
 
 async def test_with_every_endpoint_down_the_offer_fails() -> None:
     with pytest.raises(OSError, match="no endpoint took"):
-        await Ipns((_DOWN,), _Routing().transport()).ask(os.urandom(20), b"offer")
+        await Ipns((_DOWN,), _Routing().transport()).ask(
+            os.urandom(20), b"offer", _seed, _any
+        )
 
 
 async def test_the_daemon_and_the_client_use_the_seeds_they_are_given() -> None:
@@ -103,7 +113,7 @@ async def test_the_daemon_and_the_client_use_the_seeds_they_are_given() -> None:
     )
     offer = os.urandom(100)
     async with asyncio.timeout(_WAIT):
-        got = await Ipns(transport=transport, poll=0.01).ask(room, offer, seed)
+        got = await Ipns(transport=transport, poll=0.01).ask(room, offer, seed, _any)
     serving.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await serving

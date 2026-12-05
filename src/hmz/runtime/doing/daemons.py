@@ -585,7 +585,7 @@ _INSTALL = _PATH + (
     f"then curl -LsSf https://astral.sh/uv/{UV}/install.sh | sh; "
     f"else wget -qO- https://astral.sh/uv/{UV}/install.sh | sh; fi; "
     "command -v uv >/dev/null 2>&1 || exit 1; fi; "
-    "uv tool install --force --python '>=3.12' '{wanted}'{checked}"
+    "uv tool install --force --python '>=3.13' '{wanted}'{checked}"
 )
 
 #: What follows the install of a release this build did not pick: one with no `hmz daemon

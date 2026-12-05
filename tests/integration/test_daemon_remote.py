@@ -157,7 +157,7 @@ def test_another_version_there_is_replaced_with_this_one(host: Host) -> None:
             "install",
             "--force",
             "--python",
-            ">=3.12",
+            ">=3.13",
             "hmz==1.2.3",
         ]
     finally:

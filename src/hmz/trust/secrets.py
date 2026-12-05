@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "FILE",
+    "LOCAL",
     "NAME",
     "USED_EVERY",
     "BadNameError",
@@ -53,6 +54,9 @@ FILE = "secrets.json"
 
 #: What a secret's name is: a lowercase letter or digit, then up to 31 of those or `-`.
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+
+#: The name no secret takes: the device of a session over a trusted route.
+LOCAL = "local"
 
 #: How often, in seconds, `used` is written for one secret at most.
 USED_EVERY = 60
@@ -412,9 +416,9 @@ def _check(name: str) -> None:
     """Refuses what cannot be a secret's name.
 
     Raises:
-      BadNameError: If it does not match :data:`NAME`.
+      BadNameError: If it does not match :data:`NAME`, or is :data:`LOCAL`.
     """
-    if not NAME.fullmatch(name):
+    if not NAME.fullmatch(name) or name == LOCAL:
         raise BadNameError(name)
 
 

@@ -59,7 +59,7 @@ Run this in a terminal on macOS or Linux, or in a WSL terminal on Windows:
 uv tool install hmz
 ```
 
-If you need uv, install it first with `curl -LsSf https://astral.sh/uv/install.sh | sh`. uv fetches the Python version that `hmz` needs (3.12 or later).
+If you need uv, install it first with `curl -LsSf https://astral.sh/uv/install.sh | sh`. uv fetches the Python version that `hmz` needs (3.13 or later).
 
 Other ways to install or run it:
 

@@ -586,7 +586,7 @@ if ! command -v uv >/dev/null 2>&1; then
   if command -v curl >/dev/null 2>&1; then curl -LsSf https://astral.sh/uv/0.12.24/install.sh | sh
   else wget -qO- https://astral.sh/uv/0.12.24/install.sh | sh; fi
 fi
-uv tool install --force --python '>=3.12' '<wanted>'
+uv tool install --force --python '>=3.13' '<wanted>'
 ```
 
 `<wanted>` being `hmz==<version>` of the interface's release, or `hmz` for a development build,

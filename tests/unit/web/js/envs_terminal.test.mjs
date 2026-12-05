@@ -380,7 +380,7 @@ test('a tab is called by the name given, the title set, or its shell', () => {
 })
 
 test('refusals are told apart by what they say', () => {
-  assert.ok(pairedRefusal('Terminals are off for paired devices; turn on envs.paired_terminals.'))
+  assert.ok(pairedRefusal('Terminals are off for sessions authenticated by a secret; turn on envs.paired_terminals.'))
   assert.ok(closedRefusal('That environment has closed.'))
   assert.ok(goneRefusal('There is no terminal t9.'))
   assert.ok(!pairedRefusal('That environment has closed.'))
