@@ -69,8 +69,8 @@ export function daemon({ id = 'a'.repeat(52), methods = {} } = {}) {
       const session = { peer: /** @type {Peer} */ (/** @type {unknown} */ (null)), subs }
       const own = {
         'session.hello': (params) => {
-          if (params.protocol.split('.')[0] !== '3') throw new RpcError(426, 'held for frontends by a newer Humanize; `hmz` of it reads it', { protocol: '3.0.0' })
-          return { daemon_id: state.id, version: '0.0.0', protocol: '3.0.0', capabilities: [], machine: 'here', wsl: null, newer: '', paired: true, device: 'local' }
+          if (params.protocol.split('.')[0] !== '4') throw new RpcError(426, 'held for frontends by a newer Humanize; `hmz` of it reads it', { protocol: '3.0.0' })
+          return { daemon_id: state.id, version: '0.0.0', protocol: '4.0.0', capabilities: [], machine: 'here', wsl: null, newer: '', paired: true, device: 'local' }
         },
         echo: (params) => params,
         'epic.attach': (params, peer) => {

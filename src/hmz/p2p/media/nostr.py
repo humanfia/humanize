@@ -27,6 +27,7 @@ import nostr_sdk  # pyright: ignore[reportMissingTypeStubs]
 import websockets
 
 from hmz.p2p.media import board
+from hmz.p2p.signals import offer_id
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -116,9 +117,9 @@ class Nostr:
             tasks.create_task(pool.run())
             while True:
                 offer, blob = await pool.taken.get()
-                if _tagged(offer, "e") or board.offer_id(blob) in answered:
+                if _tagged(offer, "e") or offer_id(blob) in answered:
                     continue
-                answered.add(board.offer_id(blob))
+                answered.add(offer_id(blob))
                 tasks.create_task(reply(offer, blob))
 
     async def ask(

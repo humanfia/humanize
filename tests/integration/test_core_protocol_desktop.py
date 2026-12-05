@@ -283,30 +283,6 @@ def _files() -> list[tuple[str, list[str], str, list[str]]]:
             "src/lib.rs",
             ["StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED"],
         ),
-        (
-            "4.3.3",
-            ["`identity/`"],
-            "src/pipes/mod.rs",
-            ['context.data.join("identity")'],
-        ),
-        (
-            "4.3.3",
-            ["`key.pem`", "`cert.pem`"],
-            "src/pipes/identity.rs",
-            ['dir.join("key.pem")', 'dir.join("cert.pem")'],
-        ),
-        (
-            "4.3.4",
-            ["`easytier/<version>/`"],
-            "src/pipes/easytier.rs",
-            ['data.join("easytier").join(VERSION)'],
-        ),
-        (
-            "4.3.7",
-            ["`easytier.json`"],
-            "src/pipes/mod.rs",
-            ['context.data.join("easytier.json")'],
-        ),
         # tauri-plugin-single-instance names its socket on macOS by the identifier.
         (
             "4.5.1",

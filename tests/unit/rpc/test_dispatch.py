@@ -12,7 +12,7 @@ type Pipes = Callable[[], tuple[Pipe, Pipe]]
 
 
 CLIENT = {"name": "n", "kind": "tui"}
-HELLO = {"protocol": "3.0.0", "client": CLIENT}
+HELLO = {"protocol": "4.0.0", "client": CLIENT}
 
 
 def greeting() -> Dispatcher:
@@ -74,13 +74,13 @@ def hello(pipes: Pipes) -> Peer:
 def test_a_parameter_the_method_does_not_take_is_refused(hello: Peer) -> None:
     client = {"name": "n", "kind": "tui"}
     error = refusal(
-        hello, "session.hello", {"protocol": "3.0.0", "client": client, "x": 1, "y": 2}
+        hello, "session.hello", {"protocol": "4.0.0", "client": client, "x": 1, "y": 2}
     )
     assert (error.code, error.message) == (-32602, "session.hello takes no x, y.")
 
 
 def test_a_required_parameter_absent_is_refused(hello: Peer) -> None:
-    error = refusal(hello, "session.hello", {"protocol": "3.0.0"})
+    error = refusal(hello, "session.hello", {"protocol": "4.0.0"})
     assert (error.code, error.message) == (-32602, "session.hello needs client.")
 
 

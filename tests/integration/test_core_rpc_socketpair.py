@@ -1,8 +1,7 @@
-"""Two `hmz.rpc` peers over a real socket pair: frames and JSON-RPC as the kernel carries them."""
+"""Two `hmz.rpc` peers over a real socket pair: lines and JSON-RPC as the kernel carries them."""
 
 import contextlib
 import socket
-import struct
 import threading
 from collections.abc import Iterator
 from typing import Any
@@ -121,7 +120,7 @@ def test_nothing_is_served_before_hello(ends: Ends) -> None:
 
 def test_a_client_of_another_major_is_refused(ends: Ends) -> None:
     with pytest.raises(RpcError) as refused:
-        hello(ends.client, "here", "cli", protocol="4.0.0", timeout=5)
+        hello(ends.client, "here", "cli", protocol="5.0.0", timeout=5)
     assert refused.value.code == 426
     assert refused.value.data == {"protocol": PROTOCOL}
 
@@ -142,9 +141,9 @@ def test_closing_fails_the_call_still_waiting(greeted: Ends) -> None:
     assert greeted.cancelled.wait(5)
 
 
-def test_an_oversize_frame_closes_the_session(greeted: Ends) -> None:
+def test_an_oversize_line_closes_the_session(greeted: Ends) -> None:
     pending = greeted.client.request("files.close", {"handle": "h"})
-    greeted.sockets[1].sendall(struct.pack(">I", LONGEST + 1))
+    greeted.sockets[1].sendall(b" " * (LONGEST + 1))
     assert greeted.daemon.wait(5)
     with pytest.raises(Closed):
         pending.result(5)

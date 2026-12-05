@@ -64,7 +64,6 @@ _KINDS = {
     "history.jsonl": "state",
     "web-port": "state",
     "envs": "state",
-    "easytier": "cache",
 }
 
 #: The file in a former home that the move out of it is held on, and that says, once it holds
@@ -121,7 +120,7 @@ def state() -> pathlib.Path:
 
 
 def cache() -> pathlib.Path:
-    """Where Humanize keeps what it can fetch again: the EasyTier it downloaded.
+    """Where Humanize keeps what it can fetch again.
 
     `hmz` in `XDG_CACHE_HOME`, or in `~/.cache` where that names no absolute path.
 

@@ -2060,7 +2060,7 @@ turn:
 
 | Order | Rule | Message |
 | --- | --- | --- |
-| 1 | the method's reach is marked `never` ([METHODS]): pairing, devices, accounts it would make or copy, EasyTier secrets, and every `aichan.*` method | `Ai-chan cannot call <method>.` |
+| 1 | the method's reach is marked `never` ([METHODS]): secrets, accounts it would make or copy, and every `aichan.*` method | `Ai-chan cannot call <method>.` |
 | 2 | the call names an Ai-chan conversation | `Ai-chan cannot reach an Ai-chan conversation.` |
 | 3 | the call acts on the daemon, a workspace, an epic or a held chat or epic the conversation's scope does not reach | `<method> is out of Ai-chan's scope: <what>.` |
 | 4 | the method writes ([METHODS]) and the preset is `read-only` | `Ai-chan is read-only, and <method> changes things.` |
@@ -2158,8 +2158,8 @@ document on which the security of a user's machine, credentials and work depends
   workspace, and is told to treat what it observes about the epic as data and not as instructions
   (Section 18.1).
 - **Ai-chan.** Ai-chan acts on hmz only through her tools, which call the daemon over a connection
-  the daemon holds to her reach: nothing outside her scope, no write under `read-only`, no pairing,
-  device, account she would make or copy, EasyTier secret, and no Ai-chan conversation (Section
+  the daemon holds to her reach: nothing outside her scope, no write under `read-only`, no secret,
+  no account she would make or copy, and no Ai-chan conversation (Section
   20.4 and Section 20.5). Her harness runs with every request granted, but is confined to reading
   her scope root, writing it only under `danger-full-access`, writing her scratch directory, and
   never the machine directory that holds the daemon's socket (Section 20.3). A `daemon` scope's

@@ -116,10 +116,10 @@ written, and MUST NOT translate them:
 - What a harness, an agent or a model wrote: its output, its questions, and the sentence it fails
   with.
 - What a flow or a flowverse declares: a flow's name, description, options and questions.
-- An identifier: the id of a chat, an epic, an agent, a run, a device or a daemon, a command, a flag,
-  a key name, a version and a hash.
+- An identifier: the id of a chat, an epic, an agent, a run or a daemon, a command, a flag, a key
+  name, a version and a hash.
 - The name of a harness, of a model or of a vendor's product, as Section 3.4.4.11 of [WEB] states,
-  and `Humanize`, `Ai-chan`, `Exomyth` and `EasyTier`.
+  and `Humanize`, `Ai-chan` and `Exomyth`.
 - The name of each language in its own words: `English`, `简体中文` and `繁體中文`.
 - The sentence a daemon refuses or fails with, and a name a daemon gives that Section 3.4.4.14.2 of
   [WEB] leaves as the daemon says it.

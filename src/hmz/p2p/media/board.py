@@ -13,16 +13,17 @@ derived from the room alone, HMAC-SHA256(room, "hmz <purpose>"), which both ends
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import hmac
 import logging
 import time
 from typing import TYPE_CHECKING, Protocol
 
+from hmz.p2p.signals import offer_id
+
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-__all__ = ["Board", "Seed", "ask", "offer_id", "seeded", "serve"]
+__all__ = ["Board", "Seed", "ask", "seeded", "serve"]
 
 log = logging.getLogger(__name__)
 
@@ -45,11 +46,6 @@ class Board(Protocol):
     async def write(self, seed: Seed, slot: bytes, blob: bytes) -> None: ...
 
     async def read(self, seed: Seed, slot: bytes) -> bytes | None: ...
-
-
-def offer_id(offer: bytes) -> bytes:
-    """The offer id of a sealed offer: the first 16 bytes of its SHA-256."""
-    return hashlib.sha256(offer).digest()[:16]
 
 
 def seeded(room: bytes, seed: Seed | None) -> Seed:
