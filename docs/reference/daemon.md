@@ -1,45 +1,39 @@
 ---
 title: Daemon and wire
-description: Look up the routes, listeners, pairing rules and frames of the Humanize daemon.
+description: Look up the routes, listeners, named secrets and NDJSON lines of the Humanize daemon.
 ---
 
 # Daemon and wire
 
-Every Humanize client connects to a daemon. This page lists the route syntax, listeners, pairing rules, and frames of the daemon. What travels inside the frames is internal to Humanize: use the `hmz` commands, the app, or the [SDK](/reference/sdk) instead.
+Every Humanize client connects to a daemon. This page lists the route syntax, listeners, named secrets, and lines of the daemon. What travels inside the lines is internal to Humanize: use the `hmz` commands, the app, or the [SDK](/reference/sdk) instead.
 
-![A session in layers: a carrier, its security layer, then frames that carry JSON-RPC](/diagrams/reference-daemon-1.svg)
+![A session in layers: a carrier, its security layer, then NDJSON lines that carry JSON-RPC](/diagrams/reference-daemon-1.svg)
 
-*A carrier, its security layer, and the frames and methods shared across every carrier.*
+*A carrier, its security layer, and the lines and methods shared across every carrier.*
 
-For task guides, see [The daemon](/user/daemon), [Connect to other machines](/user/daemons), and [Relays and WebRTC](/user/relay).
+For task guides, see [The daemon](/user/daemon) and [Connect to other machines](/user/daemons).
 
 ## Routes
 
-A route names one carrier to one daemon. Clients keep an ordered list of routes per daemon, and pairing codes carry a daemon's routes. Humanize supports nine route kinds:
+A route names one carrier to one daemon. Clients keep an ordered list of routes per daemon, and the secret that daemon accepts. Humanize supports five route kinds:
 
 | Route | Trusted | Carrier |
 | --- | --- | --- |
 | `unix:` | yes | The socket of this machine's daemon. Starts the daemon if none runs. |
 | `unix:<path>` | yes | The Unix socket at an absolute path. Starts nothing. |
-| `stdio:local` | yes | Standard input and output of `hmz daemon connect --stdio`, started on this machine through the login shell. |
-| `stdio:ssh://[<user>@]<host>[:<port>][?<params>]` | yes | The same command run on the host through `ssh`. |
-| `stdio:wsl[:<distro>]` | yes | The same command run in a WSL distribution through `wsl.exe`. Uses the default distribution when `<distro>` is omitted. |
+| `ssh://[<user>@]<host>[:<port>][?<params>]` | yes | Standard input and output of `hmz daemon connect --stdio`, run on the host through `ssh`. |
+| `wsl[:<distro>]` | yes | The same command run in a WSL distribution through `wsl.exe`. Uses the default distribution when `<distro>` is omitted. |
 | `tcp://<host>:<port>` | no | A TCP connection. |
-| `ws://<host>[:<port>][/<path>]`, `wss://…` | no | A WebSocket carrying bytes in binary messages. |
-| `easytier:<name>` | no | A TCP connection across the EasyTier network described by entry `<name>` in the `easytier` setting. |
-| `relay:<ws-url>` | no | A byte splice through the relay at that WebSocket URL. |
-| `webrtc:<ws-url>` | no | A WebRTC data channel signaled through the relay at that URL. Opened only by the page itself, in a browser or in Desktop. |
+| `p2p` | no | A WebRTC data channel labelled `hmz`, found through public signalling media. Requires the `p2p` extra of hmz. |
 
-A trusted carrier sends frames directly and pairs the session from the start as the device `local`. An untrusted carrier wraps frames in mutual TLS 1.3 (ALPN `hmz`) pinned to the daemon ID, or in the DTLS data channel for `webrtc:`. Using `wss://` does not make a carrier trusted.
+A trusted carrier sends lines directly, and its session is the device `local`. An untrusted carrier wraps lines in TLS 1.3 with an external pre-shared key derived from a [named secret](#named-secrets). A client refuses an untrusted route it has no secret for: `<route> needs the secret of the daemon it reaches.`
 
 Grammar rules:
 
 - A port is a number from 1 to 65535. A host is never empty. Wrap IPv6 addresses in brackets.
 - Percent-encode parts as in a URL.
-- `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`.
 - Invalid route text is refused whole: `<route> is not a route.`
-- A valid route of a kind the client does not open is refused: `<route> cannot be reached from here.` A `stdio:ssh` route whose destination (`<user>@<host>`, or `<host>` with no user) starts with `-` or holds whitespace is refused the same way.
-- An untrusted route without a pinned daemon ID is refused: `<route> needs the id of the daemon it reaches.`
+- A valid route of a kind the client does not open is refused: `<route> cannot be reached from here.` An `ssh` route whose destination (`<user>@<host>`, or `<host>` with no user) starts with `-` or holds whitespace is refused the same way.
 
 ### SSH route parameters
 
@@ -53,23 +47,23 @@ Join parameters with `&`. They apply in the order given. If a host matches a `Ho
 
 ```text
 unix:
-stdio:ssh://alex@build.example.com:2222?identity=~%2F.ssh%2Fid_ed25519&jump=bastion
-stdio:wsl:Ubuntu
+ssh://alex@build.example.com:2222?identity=~%2F.ssh%2Fid_ed25519&jump=bastion
+wsl:Ubuntu
 tcp://studio.example.com:41817
-wss://studio.example.com/hmz
-easytier:home
-relay:wss://relay.example.com
-webrtc:wss://relay.example.com
+p2p
 ```
+
+### p2p
+
+A `p2p` route needs no address. Both ends derive a room from the secret, a new one each hour, and race every signalling medium at once: public MQTT brokers, the BitTorrent Mainline DHT (BEP 44), IPNS records over IPFS delegated routing, WebTorrent trackers and Nostr relays. Each offer and answer is sealed with ChaCha20-Poly1305 under a key derived from the secret, so the media see neither the secret nor the session. The first answer whose channel opens wins. ICE uses a built-in list of public STUN servers, plus the servers in the `ice_servers` setting.
 
 ### Supported routes by client
 
 | Client | Routes it opens |
 | --- | --- |
-| `hmz` in a terminal, the SDK | Every kind except `webrtc:`. `stdio:wsl` only on Windows. |
-| Humanize Desktop | The app opens `stdio:local` (not on Windows), `stdio:wsl` (Windows only), `stdio:ssh`, `tcp`, `ws`, `wss`, `easytier`, and `relay`. Its page opens `webrtc:`. |
-| A browser page, directly | `webrtc:` |
-| A browser page, through `hmz web` | This machine's daemon, and every kind except `unix:`, `stdio:local`, and `webrtc:` |
+| `hmz` in a terminal, the SDK | Every kind. `wsl` only on Windows. |
+| Humanize Desktop | `unix:` (not on Windows), `wsl` (Windows only), `ssh`, `tcp` and `p2p`. For `tcp` and `p2p` the app runs `hmz daemon connect --stdio --route <route>` and hands it the secret. |
+| A browser page, through `hmz web` | This machine's daemon, and every kind except `unix:` |
 
 ### Opening and reconnecting
 
@@ -77,9 +71,9 @@ webrtc:wss://relay.example.com
 | --- | --- |
 | Timeout to open a route, secure it, and greet the daemon | 30 seconds, then `<route> did not open within 30 seconds.` |
 | Delay before starting the next route when racing several | 250 milliseconds after the previous route, or immediately if all earlier routes fail |
-| Winning route | The first whose daemon ID matches the pinned one. All others close. |
+| Winning route | The first whose session answers `session.hello`. All others close. |
 | Reconnect backoff for a lost session | 1 second, doubling up to 60 seconds |
-| First line of a `stdio:` carrier | `hmz-stdio/1`. Up to 65 536 bytes before it are discarded. |
+| First line of `hmz daemon connect --stdio` | `{"hmz":"stdio/1"}`. Up to 65 536 bytes before it are discarded. |
 
 ## Listeners
 
@@ -88,52 +82,64 @@ Alongside its local socket, a daemon listens on the addresses configured in the 
 | Spec | Listens |
 | --- | --- |
 | `tcp://<address>:<port>` | On that TCP address. Port `0` picks any free port. |
-| `ws://<address>:<port>` | As a plain `ws` WebSocket server at the root path. Port `0` picks any free port. Other requests get 404. |
-| `relay:<ws-url>` | By registering at a relay for native clients. |
-| `webrtc:<ws-url>` | By registering at a relay for pages, in a browser or in Desktop. Requires the `webrtc` extra of hmz. |
-| `easytier:<name>` | By joining the EasyTier network of entry `<name>`. |
+| `p2p` | In the signalling rooms of every secret, for the previous, current and next hour. Requires the `p2p` extra of hmz. |
 
 ```toml
-listen = [
-  "tcp://0.0.0.0:41817",
-  "relay:wss://relay.example.com",
-  "webrtc:wss://relay.example.com",
-]
+listen = ["tcp://0.0.0.0:41817", "p2p"]
 ```
 
-- Any other spec, including `wss://` or a `ws://` spec with a path, is refused by `--listen`: `<spec> is not a listener.` In the `listen` setting it is skipped and logged to `daemon.log`.
+- Any other spec is refused by `--listen`: `<spec> is not a listener.` In the `listen` setting it is skipped and logged to `daemon.log`.
+- A listener opens only while the daemon has at least one secret. Until then its state says why it is closed.
 - Listeners in the `listen` setting open and close live as the setting changes.
-- A `relay:` and a `webrtc:` listener at the same relay share one registration.
 - If a listener fails to open, the daemon logs the failure to `daemon.log` and retries after 1 second, doubling up to 60 seconds.
 - A daemon with a listener, or started by `hmz daemon serve`, never exits when idle.
-- A pairing code created with `hmz devices pair` includes the routes of all open listeners, unless `--route` names others.
 
-## Devices and pairing
+## Named secrets
 
-An untrusted session belongs to a device identified by its key fingerprint: 52 lowercase base32 characters. The daemon ID uses the same fingerprint format for the daemon's machine. A page over `webrtc:` is identified by `dtls:` followed by the fingerprint of its DTLS certificate.
+An untrusted session proves it holds one of the daemon's named secrets. Make them on the daemon's machine, one for each client or person, with `hmz daemon secrets`:
 
-| Session | Allowed |
+| Command | Does |
 | --- | --- |
-| Over a trusted carrier | Everything, as the device `local` |
-| Untrusted, device paired | Everything |
-| Untrusted, device unpaired | Claiming a pairing code only |
+| `hmz daemon secrets list` | Lists every secret's name, when it was made and when it was last used. |
+| `hmz daemon secrets generate <name>` | Makes a secret and prints it once. Fails if the name is taken: `There is already a secret <name>; rotate it instead.` |
+| `hmz daemon secrets rotate <name>` | Replaces the secret, prints the new one once, and closes the sessions that used the old one. |
+| `hmz daemon secrets revoke <name>` | Deletes the secret and closes its sessions. |
 
-Anything else from an unpaired session fails with `This device is not paired: claim a pairing code first.`
+| Rule | Value |
+| --- | --- |
+| Secret | 20 random bytes, written as 8 groups of 4 lowercase base32 characters joined by `-`. Spaces and `-` are ignored when it is typed, and case does not matter. |
+| Name | A lowercase letter or digit, then up to 31 lowercase letters, digits or `-` |
+| Where kept | `secrets.json` in the [data directory](/reference/files), mode 0600 |
+| Managed over | A trusted session only. Elsewhere: `Secrets are managed over a trusted route.` |
+| Unknown name | `There is no secret <name>.` |
+| Bad name | `<name> is not a secret name.` |
 
-## Frames
+### TLS with a secret
 
-Every byte of a session travels inside a frame.
+| Part | Value |
+| --- | --- |
+| Version | TLS 1.3 only |
+| Key | External PSK: HKDF-SHA256 of the secret with info `hmz psk`, 32 bytes |
+| Key exchange | `psk_dhe_ke`, so each session also has its own ephemeral key |
+| Ciphers | `TLS_AES_128_GCM_SHA256`, `TLS_CHACHA20_POLY1305_SHA256` |
+| ALPN | `hmz` |
+
+A daemon that holds no matching secret refuses the handshake, and the client says `<name> did not accept this secret.` A session over a secret runs as the device named after that secret, and may do everything a session over a trusted carrier may, except manage secrets.
+
+## Lines
+
+Every message of a session travels as one line of NDJSON.
 
 | Part | Form |
 | --- | --- |
-| Length | Unsigned 32-bit integer, big-endian |
-| Payload | One UTF-8 JSON object, from 1 to 33 554 432 bytes (32 MiB) |
+| Line | One compact UTF-8 JSON object followed by `\n` |
+| Longest line | 33 554 432 bytes (32 MiB) |
 
-A frame length of 0 or above 33 554 432 bytes closes the session.
+A line longer than 33 554 432 bytes closes the session. A line that is not JSON gets the JSON-RPC error `-32700`.
 
 ## Versions
 
-A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `3.0.0`. Other clients are refused:
+A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.0.0`. Other clients are refused:
 
 | Client version | Message |
 | --- | --- |

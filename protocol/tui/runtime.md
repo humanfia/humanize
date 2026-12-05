@@ -43,7 +43,7 @@ normative. It is cited by the tag [TUI-RUNTIME].
   - [6.3. Flowverses and flows](#63-flowverses-and-flows)
   - [6.4. The price list](#64-the-price-list)
   - [6.5. Error reports](#65-error-reports)
-  - [6.6. EasyTier](#66-easytier)
+  - [6.6. Peer to peer](#66-peer-to-peer)
 - [7. Programs the Interface Starts](#7-programs-the-interface-starts)
   - [7.1. The programs](#71-the-programs)
   - [7.2. Rules common to every program](#72-rules-common-to-every-program)
@@ -52,7 +52,7 @@ normative. It is cited by the tag [TUI-RUNTIME].
   - [7.5. `ssh` and `wsl.exe`](#75-ssh-and-wslexe)
   - [7.6. hmz on another machine](#76-hmz-on-another-machine)
   - [7.7. `git`](#77-git)
-  - [7.8. `easytier-core`](#78-easytier-core)
+  - [7.8. Programs of other routes](#78-programs-of-other-routes)
   - [7.9. The editor](#79-the-editor)
 - [8. Security Considerations](#8-security-considerations)
 - [9. References](#9-references)
@@ -101,8 +101,8 @@ being the numeric user identifier of the process.
 **2.5** **Atomic replacement**, **UTC timestamp** and **umask mode** carry the meanings [CONCEPTS]
 gives them.
 
-**2.6** A **route**, a **trusted route** and a **daemon id** carry the meanings [CONCEPTS] gives
-them.
+**2.6** A **route**, a **trusted route**, a **secret** and **TLS-PSK** carry the meanings
+[CONCEPTS] gives them.
 
 ## 3. Environment Variables
 
@@ -132,7 +132,7 @@ column names states:
 | `TMUX`, `STY`, `VTE_VERSION`, `TERM_PROGRAM`, `WT_SESSION`, `TERM` | text | unset | which sequence tells the system of a notice | 3.5.4 |
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | a locale name | `en` | the language System stands for | 3.5.5 |
 | `PATH` | a list of directories | the system's | where programs are found | 3.6.1 |
-| `SHELL` | a path | `/bin/sh` | the login shell a `stdio:` route runs | 3.6.2 |
+| `SHELL` | a path | `/bin/sh` | the login shell of this machine | 3.6.2 |
 | `VISUAL`, `EDITOR` | a command | `vi` | the editor of Section 7.20.6 of [TUI] | 3.6.3 |
 
 ### 3.3. hmz's own variables
@@ -184,8 +184,8 @@ show OSC 9 being one whose `TERM_PROGRAM` is `iTerm.app`, `ghostty`, `WezTerm`, 
 
 **3.6.1** `PATH` MUST be searched for every program the interface starts by name (Section 7).
 
-**3.6.2** `SHELL` MUST be the login shell a `stdio:local` route runs (Section 7.5.3), `/bin/sh`
-where it is unset.
+**3.6.2** `SHELL` MUST be the login shell of this machine, `/bin/sh` where it is unset; the
+interface runs no program through it.
 
 **3.6.3** `VISUAL`, else `EDITOR`, else `vi`, MUST be the editor of Section 7.9.
 
@@ -198,8 +198,7 @@ the following table:
 | Variable | Set on | Value | Clause |
 | --- | --- | --- | --- |
 | `TMPDIR` | the daemon the interface starts | the interface's `<tmp>` | 7.3.1 |
-| `UV_NO_MODIFY_PATH` | the install of hmz on a `stdio:ssh` host | `1` | 7.6.2 |
-| `ET_NETWORK_SECRET`; every other variable beginning with `ET_` removed | `easytier-core` | the derived secret | 7.8.2 |
+| `UV_NO_MODIFY_PATH` | the install of hmz on an `ssh` host | `1` | 7.6.2 |
 
 ## 4. Files
 
@@ -219,8 +218,6 @@ entries of the following table, each as the clause the last column names states:
 | `<data>/flowverses/` and everything under it | read; written | as [DAEMON-FILES] lays it out | 4.7 |
 | `<data>/flows/<flow>/` | read; written on **Copy here** | a flow | 4.7.3 |
 | an archive where the user says, a `.hmzepic` the user names | written; read | `.hmzepic` | 4.8.2 |
-| `<data>/identity/<machine>/key.pem`, `cert.pem` | read; written once | PEM | 4.9.1 |
-| `<cache>/easytier/<version>/` | read; written once | EasyTier's binaries | 4.9.2 |
 | `<mdir>/daemon.sock`, `<mdir>/daemon.json`, `<mdir>/daemon.log` | connected to; read; appended by the daemon it starts | socket; JSON; text | 5.1 |
 | `<tmp>/hmz.<random>/` | written; removed | a copy of one file of an env | 7.9.1 |
 
@@ -256,12 +253,11 @@ keys of the following table, each written only when its row says:
 | `harness_sessions` | Section 7.12.5.4 and Section 27.1.3 of [TUI] | the user sets **Harness sessions** |
 | `ai_chan` | the default nous of Section 7.19.3 of [TUI] | an Ai-chan conversation is made |
 | `tui` | Section 32.5 of [TUI] | the user chooses a theme, an appearance or a language |
-| `daemons` | the daemons of other machines (Section 5.2) | the user adds, edits, pairs or removes a daemon, and a daemon of `id` `""` is first reached over a trusted route |
-| `easytier` | the EasyTier entry an `easytier:` route names (Section 7.8) | never |
+| `daemons` | the daemons of other machines and their secrets (Section 4.9, Section 5.2) | the user adds, edits or removes a daemon |
+| `ice_servers` | the STUN and TURN servers of a `p2p` route beside the built-in ones (Section 6.6) | never |
 | `releases` | the release source (Section 4.3.7) | never |
 | `prices` | the source of the price list (Section 4.3.8) | never |
 | `name` | the interface name (Section 4.3.9) | never |
-| `easytier_core` | the `easytier-core` the interface runs (Section 4.3.10) | never |
 | `workspaces.<path>.flow`, `workspaces.<path>.flows.<flow>` | the setup of `/flow` and the New epic page | a flow's setup is saved or an epic is started from the New epic page |
 | `workspaces.<path>.chat.agent` | the chat agent of Section 3.1 of [TUI] | a chat is started, or a chat's agent changed, from the interface |
 | `workspaces.<path>` | Section 19.11 of [TUI] | **Forget** is saved, which removes it whole |
@@ -297,10 +293,6 @@ empty string MUST turn refreshing off.
 
 **4.3.9** `name` (Section 5.21 of [DAEMON-SETTINGS]) MUST name the user, in place of the login name,
 in the interface name (Section 2.23 of [TUI]).
-
-**4.3.10** `easytier_core` (Section 5.24 of [DAEMON-SETTINGS]) MUST name an EasyTier binary for the
-interface to run in place of the one it downloads (Section 6.6); one that names no existing file
-MUST be ignored.
 
 ### 4.4. Prompt history
 
@@ -365,14 +357,15 @@ anywhere else.
 
 ### 4.9. Files of reaching other daemons
 
-**4.9.1** The interface MUST present this machine's device identity, `<data>/identity/<machine>/`
-as Section 4.14.1 to Section 4.14.3 of [DAEMON-FILES] state, on a pinned mutual TLS route to a daemon
-of another machine, creating it where it is missing as that section states, and MUST NOT read or
-write `devices.yaml` there.
+**4.9.1** The interface MUST keep the secret of a daemon of another machine as its `secret` in
+`daemons` of the settings file alone, written as Section 16.4 of [CONCEPTS] writes a secret, and
+MUST read a daemon of `daemons` that a settings file of release 0.3.0 holds so mapped:
+`stdio:ssh://…` as `ssh://…`, `stdio:wsl…` as `wsl…`, `stdio:local` as `unix:`, `tcp://…` kept,
+`ws://…`, `wss://…`, `easytier:…`, `relay:…` and `webrtc:…` dropped, `id` dropped, and a daemon left
+with no route dropped.
 
-**4.9.2** The interface MUST keep the EasyTier binaries it downloads (Section 6.6) in
-`<cache>/easytier/<version>/`, each executable by the user, MUST NOT leave there a binary that has
-not passed the check of Section 6.6.1, and MUST NOT download again a binary present there.
+**4.9.2** The interface MUST NOT read or write `identity/`, `devices.yaml` or `easytier/` under the
+home, and MUST leave every such file an earlier release wrote as it is.
 
 ## 5. Reaching a Daemon
 
@@ -394,27 +387,28 @@ through a link in a directory of its own under `/tmp`.
 (Section 4.3), in their order, as [RPC] specifies a route's carrier, opening a route when the
 interface first needs that daemon or the user asks to connect to it.
 
-**5.2.2** Each route MUST be started 250 milliseconds after the one before it, the first that opens
-to the daemon id the interface pins for that daemon MUST be kept, and the others MUST be closed. A
-route that has not opened within 30 seconds MUST be given up, the time the user takes to answer
-whether to install hmz (Section 7.6) and the time the install takes not counted.
+**5.2.2** Each route MUST be started 250 milliseconds after the one before it, the first whose
+session answers `session.hello` ([RPC]) MUST be kept, and the others MUST be closed. A route that
+has not answered within 30 seconds MUST be given up, the time the user takes to answer whether to
+install hmz (Section 7.6) and the time the install takes not counted.
 
-**5.2.3** The interface MUST NOT open an untrusted route of a daemon whose id it does not pin, and
-MUST NOT dial an entry of `id` `""` whose first route is `easytier:` until it is paired or reached
-over a trusted route.
+**5.2.3** The interface MUST NOT open an untrusted route of a daemon kept with no secret, and MUST
+say `<route> needs the secret of the daemon it reaches.` of it; over an untrusted route it MUST
+speak TLS 1.3 with the daemon's secret as external PSK ([RPC]), and a daemon that refuses the
+handshake MUST be said with `<name> did not accept this secret.`
 
-**5.2.4** `tcp://{host}:{port}` MUST be a TCP connection to that host and port; `ws://…` and
-`wss://…` a WebSocket [RFC6455] on that URL, its binary messages each at most 1 048 576 bytes;
-`easytier:<name>` a TCP connection to the port of `127.0.0.1` the `easytier-core` of Section 7.8
-forwards; `relay:` a WebSocket to the relay at its URL; `stdio:ssh` and `stdio:wsl` the standard
-streams of the program of Section 7.5.
+**5.2.4** `tcp://{host}:{port}` MUST be a TCP connection to that host and port; `p2p` the WebRTC
+data channel of Section 6.6; `ssh://…` and `wsl[:<distro>]` the standard streams of the program of
+Section 7.5, read from after the line `{"hmz":"stdio/1"}`; and `wsl` MUST be refused off Windows,
+and `p2p` where the `p2p` extra of hmz is not installed, with `<route> cannot be reached from
+here.`
 
 **5.2.5** A session to a daemon of another machine that drops MUST be tried again after 1 second,
 the wait doubling after each further failure up to 60 seconds, and starting again at 1 second once
 a session is up.
 
 **5.2.6** A program the interface started to reach a daemon of another machine -- `ssh`,
-`wsl.exe`, `easytier-core` -- MUST be stopped once the interface lets go of that daemon; the epics
+`wsl.exe` -- MUST be stopped once the interface lets go of that daemon; the epics
 on that machine MUST keep going.
 
 ## 6. Outbound Connections
@@ -431,10 +425,11 @@ of the following table, each under the conditions of the clause the last column 
 | the repository of a flow, `https://github.com/{owner}/{repo}` or the URL its index names | 443, or 22 | git over HTTPS or ssh | installing or updating a flow | git's requests | not installing flows | 6.3.3 |
 | `https://openllmprices.com/data/prices.json`, or the URL the setting `prices` names | 443 | HTTPS GET | the interface starting, where the list kept is older than 24 hours | the request alone, `User-Agent: humanize` | the setting `prices = false` | 6.4 |
 | `https://o4511914126344192.ingest.us.sentry.io` | 443 | HTTPS POST | a crash report or a halt report | Section 6.5.3 | `enable_sentry` not true | 6.5 |
-| `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier:` route where the binary is not kept | the request alone | the setting `easytier_core` naming a binary | 6.6.1 |
-| each node URL of the EasyTier entry, and the other end of the network | the node's; any | EasyTier's | an `easytier:` route | EasyTier's protocol, the derived network name, pinned mutual TLS inside | removing the route | 6.6.2 |
-| the host of a `stdio:ssh` route | 22, or the port given | ssh | a route opened; a probe; an install | ssh's | not naming the host | 7.5 |
-| `https://astral.sh/uv/0.12.24/install.sh`, and what it and `uv` download, from the remote machine | 443 | HTTPS | installing hmz on a `stdio:ssh` host the user said yes to | the requests alone | answering **Not now** | 7.6 |
+| every signalling provider of every medium of [RPC]: MQTT brokers, BitTorrent Mainline DHT nodes, IPFS delegated routing, WebTorrent trackers and Nostr relays | each provider's | MQTT over TLS, KRPC over UDP, HTTPS, WebSocket over TLS | a `p2p` route opened | the room of the hour and the sealed offer | not keeping a `p2p` route | 6.6.1 |
+| the STUN servers of [RPC] and of the setting `ice_servers` | each server's | STUN, TURN over UDP or TCP | a `p2p` route opened | ICE's | not keeping a `p2p` route | 6.6.3 |
+| the daemon's ICE candidates | any | WebRTC data channel: DTLS and SCTP over UDP | a `p2p` route opened | TLS 1.3 with the daemon's secret as external PSK, inside the data channel | removing the route | 6.6.2 |
+| the host of an `ssh` route | 22, or the port given | ssh | a route opened; a probe; an install | ssh's | not naming the host | 7.5 |
+| `https://astral.sh/uv/0.12.24/install.sh`, and what it and `uv` download, from the remote machine | 443 | HTTPS | installing hmz on an `ssh` host the user said yes to | the requests alone | answering **Not now** | 7.6 |
 
 ### 6.2. Releases of hmz
 
@@ -484,18 +479,18 @@ system, the installed harnesses by name, each account by harness, name and way o
 skill names each harness would load, and each flowverse by name with whether it has been fetched.
 The interface MUST NOT attach to it the address it is sent from.
 
-### 6.6. EasyTier
+### 6.6. Peer to peer
 
-**6.6.1** The interface MUST download EasyTier 2.6.4 from
-`https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip`,
-`{asset}` one of `macos-aarch64`, `macos-x86_64`, `linux-x86_64`, `linux-aarch64` and
-`windows-x86_64`, MUST check the zip against the SHA-256 it pins for that asset, and MUST download
-none where the setting `easytier_core` names an existing binary (Section 4.3.10).
+**6.6.1** For a `p2p` route the interface MUST ask every signalling medium of [RPC] in parallel for
+the rooms the daemon's secret gives for the current hour, with its offer sealed by that secret's
+signalling key, and MUST keep the first answer whose data channel opens, cancelling every other.
 
-**6.6.2** The `easytier-core` the interface starts MUST connect to each node the EasyTier entry
-names, and to the other end of the network directly where it can, and MUST listen on
-`tcp://0.0.0.0:0` and `udp://0.0.0.0:0`, without a TUN device, without root and creating no network
-interface.
+**6.6.2** The route MUST be the WebRTC data channel `hmz` so opened, ordered and reliable, its
+messages each at most 16 384 bytes, and the bytes over it MUST be TLS 1.3 with the daemon's secret
+as external PSK ([RPC]).
+
+**6.6.3** ICE MUST use the built-in STUN servers of [RPC] and the servers of the setting
+`ice_servers` (Section 5.9 of [DAEMON-SETTINGS]), and no other.
 
 ## 7. Programs the Interface Starts
 
@@ -508,12 +503,11 @@ conditions of the clause the last column names:
 | --- | --- | --- | --- |
 | `<python>` running the daemon | this machine | no daemon is present | 7.3 |
 | a harness's sign-in command | this machine | making an account by a way that runs a command | 7.4 |
-| `/bin/sh` → login shell → `hmz daemon connect --stdio` | this machine, an ssh host, WSL | a `stdio:` route opened | 7.5 |
-| `ssh` | this machine | a `stdio:ssh` route; probing or installing hmz there | 7.5 |
-| `wsl.exe` | Windows | a `stdio:wsl` route | 7.5 |
+| `/bin/sh` → login shell → `hmz daemon connect --stdio` | an ssh host, WSL | an `ssh` or a `wsl` route opened | 7.5 |
+| `ssh` | this machine | an `ssh` route; probing or installing hmz there | 7.5 |
+| `wsl.exe` | Windows | a `wsl` route | 7.5 |
 | `/bin/sh` scripts, `curl` or `wget`, `uv` | an ssh host | probing and installing hmz there | 7.6 |
 | `git` | this machine | fetching a flowverse's index; installing a flow | 7.7 |
-| `easytier-core` | this machine | an `easytier:` route | 7.8 |
 | the editor of Section 3.6.3 | this machine | `e` on a file of `/env` | 7.9 |
 
 `<python>` is the Python interpreter that runs the interface.
@@ -547,7 +541,7 @@ set-minimax-key`, `mcode provider add`; `mimo auth login`; `opencode auth login`
 
 ### 7.5. `ssh` and `wsl.exe`
 
-**7.5.1** For a `stdio:ssh` route, the interface MUST run the system's `ssh` as:
+**7.5.1** For an `ssh` route, the interface MUST run the system's `ssh` as:
 
 ```text
 ssh <route options>… -T -o BatchMode=no -o ServerAliveInterval=30 [-p <port>] [<user>@]<host> 'exec …'
@@ -556,17 +550,16 @@ ssh <route options>… -T -o BatchMode=no -o ServerAliveInterval=30 [-p <port>] 
 where `<route options>` are, first, `-o BatchMode=yes -o ConnectTimeout=30`, then the route's
 identity file, proxy jump and options as `-o IdentityFile=…`, `-o ProxyJump=…` and `-o
 <Keyword>=<value>` in the order given, so that batch mode holds; the remote command MUST be that of
-Section 7.5.3, with `$HOME/.local/bin` put in front of `PATH`. For a probe and an install (Section
+Section 7.5.3. For a probe and an install (Section
 7.6), `-o ConnectTimeout=20` MUST stand in place of `-o ConnectTimeout=30`.
 
-**7.5.2** For a `stdio:wsl[:<distro>]` route, the interface on Windows MUST run `wsl.exe [-d
-<distro>] --exec /bin/sh -c 'exec "${SHELL:-/bin/sh}" -lc …'`, the command of Section 7.5.3 with
-`$HOME/.local/bin` put in front of `PATH`.
+**7.5.2** For a `wsl[:<distro>]` route, the interface on Windows MUST run `wsl.exe [-d <distro>]
+--exec /bin/sh -c 'exec "${SHELL:-/bin/sh}" -lc …'`, the command of Section 7.5.3.
 
-**7.5.3** For `stdio:local`, the interface MUST run `/bin/sh -c 'exec "${SHELL:-/bin/sh}" -lc
-<q>'`, where `<q>` runs `/bin/sh -c`, which adds `$HOME/.local/bin` behind `PATH` where `PATH` lacks
-it and then runs `exec hmz daemon connect --stdio`, the carrier handed to it as descriptors 3 and 4
-and what the login shell's profile prints sent to standard error.
+**7.5.3** The command run on the far machine of an `ssh` or a `wsl` route MUST be `/bin/sh -c 'exec
+"${SHELL:-/bin/sh}" -lc <q>'`, where `<q>` runs `/bin/sh -c`, which puts `$HOME/.local/bin` in front
+of `PATH` and then runs `exec hmz daemon connect --stdio`, the carrier handed to it as descriptors 3
+and 4 and what the login shell's profile prints sent to standard error.
 
 **7.5.4** The interface MUST reach another machine by ssh only with the system `ssh`, the user's own
 keys and the user's ssh configuration; an `ssh` that would need a password or an unknown host key
@@ -576,7 +569,7 @@ NUL.
 
 ### 7.6. hmz on another machine
 
-**7.6.1** Before opening a `stdio:ssh` route, the interface MUST run over the `ssh` of Section 7.5.1
+**7.6.1** Before opening an `ssh` route, the interface MUST run over the `ssh` of Section 7.5.1
 a `/bin/sh` script, with `$HOME/.local/bin` and `$HOME/.cargo/bin` in front of `PATH`, that prints
 the version `hmz --version` says, whether `hmz daemon connect --help` succeeds, and whether the
 process `daemon.json` names runs, `daemon.json` looked for in `hmz` under `$XDG_RUNTIME_DIR` where
@@ -612,26 +605,9 @@ the user's own `git` configuration and credentials.
 **7.7.2** Installing a flow MUST run `git clone --quiet --no-checkout <url> <dir>` and the `git`
 commands that check out the revision the index names.
 
-### 7.8. `easytier-core`
+### 7.8. Programs of other routes
 
-**7.8.1** The interface MUST run the `easytier-core` of Section 6.6.1, or the existing binary the
-setting `easytier_core` names (Section 4.3.10), as:
-
-```text
-easytier-core --network-name <name> --no-tun true --private-mode true --listeners tcp://0.0.0.0:0 udp://0.0.0.0:0 --dhcp true --tcp-whitelist 0 --udp-whitelist 0 --port-forward tcp://127.0.0.1:<local>/10.144.144.1:41817 --peers <node>…
-```
-
-`<local>` being a free TCP port of `127.0.0.1`, `<node>` each node of the EasyTier entry the route
-names, and `<name>` the lowercase hexadecimal SHA-256 of `hmz-easytier-name`, a NUL and the entry's
-secret.
-
-**7.8.2** Its environment MUST be the interface's with every variable whose name begins with `ET_`
-removed and `ET_NETWORK_SECRET` set to the lowercase hexadecimal SHA-256 of `hmz-easytier-secret`, a
-NUL and the entry's secret; the entry's secret MUST NOT reach it or leave the machine, and neither
-secret MUST be on its command line. Its standard input MUST be `/dev/null`, and it MUST run without
-root.
-
-**7.8.3** Closing an `easytier:` route MUST stop the `easytier-core` started for it.
+**7.8.1** The interface MUST start no program to open a `tcp` or a `p2p` route.
 
 ### 7.9. The editor
 
@@ -646,17 +622,18 @@ MUST be removed once the editor has exited and the copy has been read back.
 This section states no requirement of its own. It names the properties stated elsewhere in this
 document on which the security of a user's machine and work depends.
 
-- **Programs named by a variable or a setting.** `VISUAL` and `EDITOR`, and the setting
-  `easytier_core`, make the interface run the program they name (Section 3.6.3 and Section 4.3.10);
-  whoever sets them chooses what runs.
+- **Programs named by a variable.** `VISUAL` and `EDITOR` make the interface run the program they
+  name (Section 3.6.3); whoever sets them chooses what runs.
 - **Destinations named by a setting.** The settings `releases` and `prices` move a connection
   elsewhere or turn it off (Section 4.3.7 and Section 4.3.8).
 - **Secrets.** No secret is on a command line the interface builds (Section 7.2.2); a login
-  command's secret goes on its standard input, and the EasyTier secret reaches `easytier-core` only
-  derived and in its environment (Section 7.8.2).
+  command's secret goes on its standard input. The secrets of other daemons are kept unencrypted
+  in the settings file (Section 4.9.1); whoever reads that file can reach those daemons.
 - **Other machines.** The interface reaches them only with the user's own ssh, keys and
-  configuration, in batch mode (Section 7.5.4), opens no untrusted route of a daemon it does not
-  pin (Section 5.2.3), and installs hmz on a host only where the user said yes (Section 7.6.2).
+  configuration, in batch mode (Section 7.5.4), opens no untrusted route of a daemon whose secret
+  it does not keep, and speaks TLS with that secret over every untrusted route (Section 5.2.3); a
+  `p2p` route hands its sealed offers to public signalling providers (Section 6.6.1). It installs
+  hmz on a host only where the user said yes (Section 7.6.2).
 - **Error reports.** They go to one fixed destination and only while the answer in effect is yes
   (Section 6.5.1).
 
@@ -668,8 +645,6 @@ document on which the security of a user's machine and work depends.
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[RFC6455]** Fette, I. and A. Melnikov, "The WebSocket Protocol", RFC 6455, December 2011,
-  <https://www.rfc-editor.org/info/rfc6455>.
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`concepts.md`](../concepts.md).
 - **[TUI]** "The Humanize Protocol: Terminal Interface", [`tui.md`](tui.md).
 - **[TUI-TEXTS]** "The Humanize Protocol: Terminal Interface Texts", [`texts.md`](texts.md).

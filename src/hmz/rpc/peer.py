@@ -14,8 +14,8 @@ arrives to the `serve` it was made with, on that thread and in the order they ar
 own: it marks the call it names cancelled, which the code carrying that call out reads and
 gives up on by answering -32800, or carries on regardless (Section 5.4.7 of [RPC]).
 
-The session ends when either end closes its pipe, when a frame arrives of a length no frame
-has (Section 5.3.2 of [RPC]), or when :meth:`Peer.close` is called; each call still waiting for an
+The session ends when either end closes its pipe, when a line arrives longer than any line
+may be, or when :meth:`Peer.close` is called; each call still waiting for an
 answer then fails with :class:`Closed`, and each call being carried out is marked cancelled.
 Where it was the pipe failing that ended it, that failure is the `__cause__` of the
 :class:`Closed`, of a call waiting and of one made later alike: what a carrier that ended badly
@@ -30,12 +30,10 @@ import json
 import logging
 import threading
 from concurrent.futures import Future
-from typing import TYPE_CHECKING, Any, cast
-
-from typing_extensions import TypeIs
+from typing import TYPE_CHECKING, Any, TypeIs, cast
 
 from hmz.rpc.errors import Closed, Code, RpcError
-from hmz.rpc.frames import FrameError, Frames, encode
+from hmz.rpc.lines import LineError, Lines, encode
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -142,7 +140,7 @@ class Peer:
     """One end of a JSON-RPC 2.0 session over a pipe, reading it from the moment it is made.
 
     Args:
-      pipe: What the frames go over.
+      pipe: What the lines go over.
       serve: What each call and notification the other end makes is handed to, on the peer's
         reading thread and in the order they arrived; `None` answers every call with -32601
         and ignores every notification.
@@ -166,7 +164,7 @@ class Peer:
         self._closing: list[Callable[[], None]] = []
         #: Guards what follows, and makes closing and registering a call one or the other.
         self._lock = threading.Lock()
-        #: One frame written at a time, whichever thread writes it.
+        #: One line written at a time, whichever thread writes it.
         self._writing = threading.Lock()
         self._ids = itertools.count(1)
         self._pending: dict[int, Future[Any]] = {}
@@ -211,7 +209,7 @@ class Peer:
           The call, waiting.
 
         Raises:
-          RpcError: 413, if the call is more than a frame may carry; it is not sent.
+          RpcError: 413, if the call is more than a line may carry; it is not sent.
           Closed: If the session has closed.
         """
         ident = next(self._ids)
@@ -219,8 +217,8 @@ class Peer:
         if params is not None:
             message["params"] = params
         try:
-            frame = encode(message)
-        except FrameError:
+            line = encode(message)
+        except LineError:
             raise RpcError(
                 Code.TOO_LARGE, "That is more than a call here may carry."
             ) from None
@@ -229,7 +227,7 @@ class Peer:
             if self.closed:
                 raise Closed("the session has closed") from self._why
             self._pending[ident] = future
-        self._write(frame)
+        self._write(line)
         return Pending(self, ident, future)
 
     def call(
@@ -268,7 +266,7 @@ class Peer:
     def notify(self, method: str, params: dict[str, Any] | None = None) -> None:
         """Sends a notification, which is never answered.
 
-        One more than a frame may carry is dropped and logged rather than sent (Section
+        One more than a line may carry is dropped and logged rather than sent (Section
         5.10.2 of [RPC]).
 
         Args:
@@ -282,11 +280,11 @@ class Peer:
         if params is not None:
             message["params"] = params
         try:
-            frame = encode(message)
-        except FrameError:
-            _log.warning("dropped %s: more than a frame may carry", method)
+            line = encode(message)
+        except LineError:
+            _log.warning("dropped %s: more than a line may carry", method)
             return
-        self._write(frame)
+        self._write(line)
 
     def close(self) -> None:
         """Closes the session: its pipe, every call waiting, every call being carried out.
@@ -316,13 +314,13 @@ class Peer:
         for told in closing:
             told()
 
-    def _write(self, frame: bytes) -> None:
-        """Writes one frame, closing the session where the pipe will not take it."""
+    def _write(self, line: bytes) -> None:
+        """Writes one line, closing the session where the pipe will not take it."""
         if self.closed:
             raise Closed("the session has closed") from self._why
         try:
             with self._writing:
-                self._pipe.sendall(frame)
+                self._pipe.sendall(line)
         except OSError as e:
             self.close()
             # What the read was told first is why, where the pipe took no more for it.
@@ -344,33 +342,33 @@ class Peer:
         A result JSON cannot hold is answered -32603, so that the call is still answered once.
         """
         try:
-            frame = encode({"jsonrpc": "2.0", "id": ident, **answer})
-        except FrameError:
+            line = encode({"jsonrpc": "2.0", "id": ident, **answer})
+        except LineError:
             error = RpcError(
                 Code.TOO_LARGE, "That is more than an answer here may carry."
             )
-            frame = encode({"jsonrpc": "2.0", "id": ident, "error": error.to_json()})
+            line = encode({"jsonrpc": "2.0", "id": ident, "error": error.to_json()})
         except (TypeError, ValueError) as e:
             _log.exception("answering %s failed", ident)
             error = RpcError.unanticipated(e)
-            frame = encode({"jsonrpc": "2.0", "id": ident, "error": error.to_json()})
+            line = encode({"jsonrpc": "2.0", "id": ident, "error": error.to_json()})
         with contextlib.suppress(Closed):
-            self._write(frame)
+            self._write(line)
 
     def _refuse(self, ident: str | int | None, code: Code, message: str) -> None:
         self._respond(ident, {"error": RpcError(code, message).to_json()})
 
     def _read(self) -> None:
-        """Reads the pipe until it ends, handing on each frame that arrives."""
-        frames = Frames()
+        """Reads the pipe until it ends, handing on each line that arrives."""
+        lines = Lines()
         try:
             while not self.closed:
                 data = self._pipe.recv(_READ)
                 if not data:
                     break
-                for payload in frames.feed(data):
+                for payload in lines.feed(data):
                     self._take(payload)
-        except FrameError as e:
+        except LineError as e:
             for payload in e.whole:
                 self._take(payload)
         except OSError as why:
@@ -379,14 +377,14 @@ class Peer:
             self.close()
 
     def _take(self, payload: bytes) -> None:
-        """Takes one frame's payload: a call, a notification or a response."""
+        """Takes one line: a call, a notification or a response."""
         try:
             message: object = json.loads(payload, parse_constant=_not_json)
         except (ValueError, RecursionError):
             self._refuse(None, Code.PARSE_ERROR, "Send JSON.")
             return
         if isinstance(message, list):
-            self._refuse(None, Code.INVALID_REQUEST, "Send one request a frame.")
+            self._refuse(None, Code.INVALID_REQUEST, "Send one request a line.")
             return
         said = cast("dict[str, Any]", message) if isinstance(message, dict) else {}
         if said.get("jsonrpc") != "2.0":

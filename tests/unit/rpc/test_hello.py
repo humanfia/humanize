@@ -8,18 +8,18 @@ import pytest
 from hmz.rpc import PROTOCOL, Call, Code, Dispatcher, Peer, Pipe, RpcError, admit, hello
 
 
-@pytest.mark.parametrize("theirs", [PROTOCOL, "3.0.9", "3.0.0-rc.1"])
+@pytest.mark.parametrize("theirs", [PROTOCOL, "4.0.9", "4.0.0-rc.1"])
 def test_a_client_of_the_same_major_and_no_newer_minor_is_admitted(theirs: str) -> None:
     admit(theirs)
 
 
 def test_an_older_minor_is_admitted() -> None:
-    admit("3.1.0", ours="3.2.0")
+    admit("4.1.0", ours="4.2.0")
 
 
 def test_an_older_client_is_told_a_newer_humanize_reads_it() -> None:
     with pytest.raises(RpcError) as refused:
-        admit("2.9.0")
+        admit("3.9.0")
     assert refused.value.code == Code.PROTOCOL_MISMATCH == 426
     assert refused.value.message == (
         "held for frontends by a newer Humanize; `hmz` of it reads it"
@@ -27,7 +27,7 @@ def test_an_older_client_is_told_a_newer_humanize_reads_it() -> None:
     assert refused.value.data == {"protocol": PROTOCOL}
 
 
-@pytest.mark.parametrize("theirs", ["3.1.0", "4.0.0"])
+@pytest.mark.parametrize("theirs", ["4.1.0", "5.0.0"])
 def test_a_newer_client_is_told_to_stop_the_older_daemon(theirs: str) -> None:
     with pytest.raises(RpcError) as refused:
         admit(theirs, pid=4242)
@@ -77,6 +77,6 @@ def test_hello_from_another_major_is_refused_426(
 ) -> None:
     client, _ = daemon
     with pytest.raises(RpcError) as refused:
-        hello(client, "laptop", "cli", protocol="4.0.0", timeout=5)
+        hello(client, "laptop", "cli", protocol="5.0.0", timeout=5)
     assert refused.value.code == 426
     assert refused.value.data == {"protocol": PROTOCOL}

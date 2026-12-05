@@ -1,7 +1,7 @@
-"""What the trust tests stand in for: a pipe held in memory, devices, and the files they keep.
+"""What the trust tests stand in for: a pipe held in memory, and the files they keep.
 
-Nothing here opens a socket: a pipe is two queues of bytes, one each way, and a device is made
-in a home of the test's own, with `hmz.coganchor.atomic` replaced by a plain write.
+Nothing here opens a socket: a pipe is two queues of bytes, one each way, and
+`hmz.coganchor.atomic` is replaced by a plain write.
 """
 
 from __future__ import annotations
@@ -10,8 +10,6 @@ import os
 import queue
 import threading
 from typing import TYPE_CHECKING
-
-from hmz.trust import identity
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -80,13 +78,3 @@ def plain_writes(monkeypatch: pytest.MonkeyPatch) -> None:
             os.chmod(at, mode)  # noqa: PTH101
 
     monkeypatch.setattr(atomic, "writes", writes)
-
-
-def device(home: Path, monkeypatch: pytest.MonkeyPatch) -> identity.Identity:
-    """A device of its own home, made there as this machine's would be."""
-    was = os.environ["XDG_DATA_HOME"]
-    monkeypatch.setenv("XDG_DATA_HOME", str(home))
-    try:
-        return identity.device()
-    finally:
-        monkeypatch.setenv("XDG_DATA_HOME", was)

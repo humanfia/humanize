@@ -200,7 +200,6 @@ programs the second column names and as the clause the last column names states:
 | the harness's base-URL variable, the gateway's key, `NO_PROXY`, `no_proxy` | a harness under a routed account | the gateway's URL and key; `127.0.0.1,localhost` appended | Section 5.1.3 of [DAEMON-PROCESSES] |
 | the variables of each harness kind | a harness of that kind | those of that clause | Section 5.2.2 of [DAEMON-PROCESSES] |
 | `LITELLM_LOCAL_MODEL_COST_MAP`; `DATABASE_URL`, `LITELLM_MASTER_KEY`, `CONFIG_FILE_PATH` removed | the LiteLLM gateway | `True` | Section 5.5.1 of [DAEMON-PROCESSES] |
-| `ET_NETWORK_SECRET`; every other variable beginning with `ET_` removed | `easytier-core` | the derived secret | Section 11.2 of [DAEMON-PROCESSES] |
 | `GIT_TERMINAL_PROMPT`, `GIT_SSH_COMMAND` | `git` of a backup | `0`; `ssh -o BatchMode=yes -o ConnectTimeout=20` where neither `GIT_SSH_COMMAND` nor `GIT_SSH` is set | Section 10.3 of [DAEMON-PROCESSES] |
 | `GIT_OPTIONAL_LOCKS`, `GIT_PAGER`, `GIT_TERMINAL_PROMPT`, `GIT_EDITOR`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | `git` on an env machine | those of that clause | Section 10.4 of [DAEMON-PROCESSES] |
 | `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH` removed | `docker` for an endpoint other than the default | — | Section 9.1.1 of [DAEMON-PROCESSES] |
@@ -244,8 +243,8 @@ daemon MUST NOT name either in a variable.
 This section states no requirement of its own. It names the properties stated elsewhere in this
 document on which the security of a user's machine and work depends.
 
-- **Secrets in the environment.** An account's credentials and the EasyTier secret travel in the
-  environment of the program that needs them and on no command line (Section 4.2.1); any process of
+- **Secrets in the environment.** An account's credentials travel in the environment of the program
+  that needs them and on no command line (Section 4.2.1); any process of
   the same user that can read another's environment can read them. A token travels in neither, but
   in a file or on a descriptor (Section 4.3.3).
 - **No configuration in the environment.** No variable of hmz's own chooses a program the daemon

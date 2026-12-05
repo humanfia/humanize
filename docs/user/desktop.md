@@ -13,11 +13,11 @@ Humanize Desktop runs the `hmz web` page in its own window on macOS and Windows.
 
 The app bundles the page from its release. It runs no `hmz web` server and holds no epics itself.
 
-![Humanize Desktop reaches the Local daemon by running hmz daemon connect --stdio, and daemons on other machines over ssh, tcp, ws, a relay or EasyTier; quitting the app leaves the daemons and their epics running](/diagrams/user-desktop-1.svg)
+![Humanize Desktop reaches the Local daemon by running hmz daemon connect --stdio, and daemons on other machines over ssh, wsl, tcp or p2p; quitting the app leaves the daemons and their epics running](/diagrams/user-desktop-1.svg)
 
 **Local** is this machine's daemon. The app connects to it by running `hmz daemon connect --stdio`, which starts the daemon if needed. On macOS, it uses the `hmz` from your login shell. On Windows, it uses the `hmz` installed in the default WSL distribution.
 
-The app connects directly to daemons on other machines without `hmz web` in between. See [Connect to other machines](/user/daemons).
+The app connects to daemons on other machines without `hmz web` in between: over ssh or wsl directly, and over `tcp` or `p2p` by running `hmz daemon connect --stdio --route` with the secret you typed for that daemon. See [Connect to other machines](/user/daemons).
 
 When an SSH machine has no `hmz`, the app installs nothing there until you agree. It asks `hmz is not installed on <name>. Install it?`: **Install** installs `hmz` on that machine and connects; **Not now** leaves the machine untouched and the daemon `failed` until you click **Connect** again. A machine that has another release of `hmz` is not asked about.
 

@@ -43,11 +43,9 @@ Humanize reads no other variable of its own. What earlier releases read from a `
 | `HUMANIZE_NAME` | `name` |
 | `HUMANIZE_SSH_REUSE` | `ssh_reuse` |
 | `HUMANIZE_RENDEZVOUS`, `HUMANIZE_RENDEZVOUS_PORT` | `rendezvous.host`, `rendezvous.port` |
-| `HUMANIZE_EASYTIER` | `easytier_core` |
-| `HUMANIZE_EASYTIER_NODES` | `easytier_nodes` |
 | `HUMANIZE_COGANCHOR` | `coganchor` |
 
-`HUMANIZE_SHADOWS`, `HUMANIZE_LOG` and the variables that gave `hmz internal anchor` its defaults are gone too: mirror records are always in `$XDG_STATE_HOME/hmz/shadows`, else `~/.local/state/hmz/shadows`, and the flags of `hmz internal anchor` take their defaults from nothing but the command line. See [Settings](/reference/settings).
+`HUMANIZE_SHADOWS`, `HUMANIZE_LOG`, `HUMANIZE_EASYTIER`, `HUMANIZE_EASYTIER_NODES` and the variables that gave `hmz internal anchor` its defaults are gone too: mirror records are always in `$XDG_STATE_HOME/hmz/shadows`, else `~/.local/state/hmz/shadows`, and the flags of `hmz internal anchor` take their defaults from nothing but the command line. Humanize no longer runs EasyTier. See [Settings](/reference/settings).
 
 ## Desktop
 
@@ -319,7 +317,6 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `NVIDIA_VISIBLE_DEVICES` | containers of Docker environments | `void`, except when Docker's `--gpus` hands out the GPUs |
 | `HOME` | containers of Docker and Apple container environments | `/tmp`, unless the environment's own variables set it |
 | `TERM` | a terminal opened in an environment | `xterm-256color` |
-| `ET_NETWORK_SECRET` | `easytier-core` | the network's secret. Every other `ET_` variable is removed. |
 | `LITELLM_LOCAL_MODEL_COST_MAP` | the local LiteLLM gateway | `True`. `DATABASE_URL`, `LITELLM_MASTER_KEY`, and `CONFIG_FILE_PATH` are removed. |
 | `GIT_TERMINAL_PROMPT` | the `git` that backs up epics | `0` |
 | `SSH_ASKPASS_REQUIRE` | the `ssh` that checks a runtime | `never`: fails rather than prompts |

@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "3.0.0",
+    "version": "4.0.0",
     "description": "The methods an hmz daemon serves over a JSON-RPC session, as the Humanize Protocol states them in protocol/daemon/openrpc.json. Parameters are by name; a parameter a method does not list is refused. Server-to-client notifications are listed under x-notifications.",
     "license": {
       "name": "Apache-2.0"
@@ -55,31 +55,19 @@
         "schema": {
           "type": "object",
           "required": [
-            "daemon_id",
             "version",
             "protocol",
-            "capabilities",
             "machine",
             "wsl",
             "newer",
-            "paired",
             "device"
           ],
           "properties": {
-            "daemon_id": {
-              "type": "string"
-            },
             "version": {
               "type": "string"
             },
             "protocol": {
               "type": "string"
-            },
-            "capabilities": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
             },
             "machine": {
               "type": "string"
@@ -92,9 +80,6 @@
             },
             "newer": {
               "type": "string"
-            },
-            "paired": {
-              "type": "boolean"
             },
             "device": {
               "type": "string"
@@ -191,196 +176,33 @@
       "x-hmz-writes": false
     },
     {
-      "name": "pair.create",
-      "summary": "Make a pairing code.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "routes",
-          "schema": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Route"
-            }
-          }
-        },
-        {
-          "name": "seconds",
-          "schema": {
-            "type": "integer",
-            "minimum": 60,
-            "maximum": 86400
-          }
-        },
-        {
-          "name": "idem",
-          "schema": {
-            "$ref": "#/components/schemas/Idem"
-          }
-        }
-      ],
-      "result": {
-        "name": "create",
-        "schema": {
-          "type": "object",
-          "required": [
-            "code",
-            "expires"
-          ],
-          "properties": {
-            "code": {
-              "type": "string"
-            },
-            "expires": {
-              "type": "integer"
-            }
-          }
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Cancelled"
-        },
-        {
-          "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
-          "$ref": "#/components/errors/Refused"
-        },
-        {
-          "$ref": "#/components/errors/Conflict"
-        }
-      ],
-      "x-hmz-reach": {
-        "scope": "never"
-      },
-      "x-hmz-writes": true
-    },
-    {
-      "name": "pair.claim",
-      "summary": "Pair this session's device with a token of a pairing code.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "token",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "name",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "claim",
-        "schema": {
-          "type": "object",
-          "required": [
-            "daemon_id",
-            "device"
-          ],
-          "properties": {
-            "daemon_id": {
-              "type": "string"
-            },
-            "device": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Cancelled"
-        },
-        {
-          "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/Refused"
-        },
-        {
-          "$ref": "#/components/errors/Forbidden"
-        },
-        {
-          "$ref": "#/components/errors/Conflict"
-        }
-      ],
-      "x-hmz-reach": {
-        "scope": "never"
-      },
-      "x-hmz-writes": false
-    },
-    {
-      "name": "devices.list",
-      "summary": "The paired devices.",
+      "name": "secrets.list",
+      "summary": "The daemon's secrets, by name, without their values.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
         "name": "list",
         "schema": {
-          "type": "object",
-          "required": [
-            "devices"
-          ],
-          "properties": {
-            "devices": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": [
-                  "name",
-                  "fingerprint",
-                  "added",
-                  "seen",
-                  "live"
-                ],
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "fingerprint": {
-                    "type": "string"
-                  },
-                  "added": {
-                    "type": "string"
-                  },
-                  "seen": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "live": {
-                    "type": "integer"
-                  }
-                }
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "created",
+              "used"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string"
+              },
+              "used": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           }
@@ -403,7 +225,7 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
+          "$ref": "#/components/errors/Forbidden"
         }
       ],
       "x-hmz-reach": {
@@ -412,8 +234,8 @@
       "x-hmz-writes": false
     },
     {
-      "name": "devices.revoke",
-      "summary": "Revoke a paired device and close its sessions.",
+      "name": "secrets.generate",
+      "summary": "Make a secret under a new name; its value is answered this once.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -431,15 +253,19 @@
         }
       ],
       "result": {
-        "name": "revoke",
+        "name": "generate",
         "schema": {
           "type": "object",
           "required": [
-            "dropped"
+            "name",
+            "secret"
           ],
           "properties": {
-            "dropped": {
-              "type": "integer"
+            "name": {
+              "type": "string"
+            },
+            "secret": {
+              "type": "string"
             }
           }
         }
@@ -461,7 +287,132 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "never"
+      },
+      "x-hmz-writes": true
+    },
+    {
+      "name": "secrets.rotate",
+      "summary": "Give a secret a new value and close the sessions it authenticated.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "rotate",
+        "schema": {
+          "type": "object",
+          "required": [
+            "name",
+            "secret"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "secret": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "never"
+      },
+      "x-hmz-writes": true
+    },
+    {
+      "name": "secrets.revoke",
+      "summary": "Remove a secret and close the sessions it authenticated.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "revoke",
+        "schema": {
+          "type": "object",
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -532,9 +483,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         }
       ],
       "x-hmz-reach": {
@@ -574,9 +522,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         }
       ],
       "x-hmz-reach": {
@@ -643,9 +588,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -705,9 +647,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -773,9 +712,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -835,9 +771,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -937,9 +870,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -1106,9 +1036,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -1173,9 +1100,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -1246,9 +1170,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/DoesNotFit"
@@ -1323,9 +1244,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/NotFound"
         },
         {
@@ -1381,9 +1299,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -1448,9 +1363,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -1513,9 +1425,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -1584,9 +1493,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -1645,9 +1551,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -1714,9 +1617,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -1815,9 +1715,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -1872,9 +1769,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -1921,9 +1815,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -1974,9 +1865,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         }
       ],
@@ -2025,9 +1913,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -2107,9 +1992,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -2170,9 +2052,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -2277,9 +2156,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -2355,9 +2231,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -2485,9 +2358,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -2589,9 +2459,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -2658,9 +2525,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -2738,9 +2602,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -2807,9 +2668,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -2911,9 +2769,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -2974,9 +2829,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -3050,9 +2902,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -3116,9 +2965,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -3172,9 +3018,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -3271,9 +3114,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -3404,9 +3244,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -3503,9 +3340,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -3608,9 +3442,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -3681,9 +3512,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -3758,9 +3586,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -3831,9 +3656,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -3919,9 +3741,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -3986,9 +3805,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -4060,9 +3876,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/UnknownSubscription"
         },
         {
@@ -4127,9 +3940,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -4226,9 +4036,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -4288,9 +4095,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -4395,9 +4199,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -4452,9 +4253,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Forbidden"
@@ -4517,9 +4315,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -4575,9 +4370,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Forbidden"
@@ -4675,9 +4467,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -4723,9 +4512,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/NotFound"
@@ -4777,9 +4563,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/NotFound"
@@ -4851,9 +4634,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/NotFound"
         }
       ],
@@ -4917,9 +4697,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/NotFound"
@@ -4988,9 +4765,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/NotFound"
@@ -5065,9 +4839,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -5152,9 +4923,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -5226,9 +4994,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -5281,9 +5046,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -5352,9 +5114,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -5417,9 +5176,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -5487,9 +5243,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/NotFound"
@@ -5568,9 +5321,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/NotFound"
         }
       ],
@@ -5613,9 +5363,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/NotFound"
@@ -5669,9 +5416,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -5728,9 +5472,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -5779,9 +5520,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         }
       ],
       "x-hmz-reach": {
@@ -5905,9 +5643,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -6075,9 +5810,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -6147,9 +5879,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -6195,9 +5924,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         }
       ],
       "x-hmz-reach": {
@@ -6266,9 +5992,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -6329,9 +6052,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         }
       ],
@@ -6367,9 +6087,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         }
       ],
       "x-hmz-reach": {
@@ -6429,9 +6146,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/NotFound"
@@ -6503,9 +6217,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         }
       ],
@@ -6569,9 +6280,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         }
       ],
@@ -6633,9 +6341,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -6710,9 +6415,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -6777,9 +6479,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -6861,9 +6560,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/NotFound"
         }
       ],
@@ -6912,9 +6608,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         }
       ],
       "x-hmz-reach": {
@@ -6955,9 +6648,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -7067,9 +6757,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -7136,9 +6823,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -7177,9 +6861,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         }
       ],
       "x-hmz-reach": {
@@ -7252,9 +6933,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -7324,9 +7002,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -7387,9 +7062,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -7448,9 +7120,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -7523,9 +7192,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -7566,9 +7232,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         }
       ],
       "x-hmz-reach": {
@@ -7609,9 +7272,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         }
       ],
       "x-hmz-reach": {
@@ -7725,9 +7385,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         }
       ],
@@ -7785,9 +7442,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         }
       ],
@@ -7838,9 +7492,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/NotFound"
         },
         {
@@ -7878,9 +7529,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         }
       ],
       "x-hmz-reach": {
@@ -7950,9 +7598,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -8011,9 +7656,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/NotFound"
@@ -8095,9 +7737,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/NotFound"
         }
       ],
@@ -8138,9 +7777,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Unavailable"
@@ -8202,9 +7838,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         }
       ],
@@ -8212,212 +7845,6 @@
         "scope": "daemon"
       },
       "x-hmz-writes": true
-    },
-    {
-      "name": "easytier.list",
-      "summary": "The EasyTier entries, without secrets.",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "list",
-        "schema": {
-          "$ref": "#/components/schemas/EasyTier"
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Cancelled"
-        },
-        {
-          "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
-        }
-      ],
-      "x-hmz-reach": {
-        "scope": "daemon"
-      },
-      "x-hmz-writes": false
-    },
-    {
-      "name": "easytier.set",
-      "summary": "Write an EasyTier entry.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "name",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "secret",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "nodes",
-          "required": true,
-          "schema": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        {
-          "name": "idem",
-          "schema": {
-            "$ref": "#/components/schemas/Idem"
-          }
-        }
-      ],
-      "result": {
-        "name": "set",
-        "schema": {
-          "$ref": "#/components/schemas/EasyTier"
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Cancelled"
-        },
-        {
-          "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
-          "$ref": "#/components/errors/Refused"
-        }
-      ],
-      "x-hmz-reach": {
-        "scope": "never"
-      },
-      "x-hmz-writes": true
-    },
-    {
-      "name": "easytier.remove",
-      "summary": "Remove an EasyTier entry.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "name",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "idem",
-          "schema": {
-            "$ref": "#/components/schemas/Idem"
-          }
-        }
-      ],
-      "result": {
-        "name": "remove",
-        "schema": {
-          "$ref": "#/components/schemas/EasyTier"
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Cancelled"
-        },
-        {
-          "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
-          "$ref": "#/components/errors/NotFound"
-        },
-        {
-          "$ref": "#/components/errors/Conflict"
-        }
-      ],
-      "x-hmz-reach": {
-        "scope": "never"
-      },
-      "x-hmz-writes": true
-    },
-    {
-      "name": "easytier.nodes",
-      "summary": "The shared EasyTier nodes to offer.",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "nodes",
-        "schema": {
-          "type": "object",
-          "required": [
-            "nodes"
-          ],
-          "properties": {
-            "nodes": {}
-          }
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Cancelled"
-        },
-        {
-          "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
-          "$ref": "#/components/errors/Unavailable"
-        }
-      ],
-      "x-hmz-reach": {
-        "scope": "any"
-      },
-      "x-hmz-writes": false
     },
     {
       "name": "notices.list",
@@ -8468,9 +7895,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -8529,9 +7953,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         }
       ],
@@ -8574,9 +7995,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/UnknownSubscription"
@@ -8666,9 +8084,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -8778,9 +8193,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -8876,9 +8288,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -8990,9 +8399,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -9114,9 +8520,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -9266,9 +8669,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -9338,9 +8738,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -9480,9 +8877,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -9567,9 +8961,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -9651,9 +9042,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -9717,9 +9105,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -9823,9 +9208,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -9881,9 +9263,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -9951,9 +9330,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -10017,9 +9393,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -10086,9 +9459,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -10145,9 +9515,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -10202,9 +9569,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -10278,9 +9642,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -10335,9 +9696,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -10428,9 +9786,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -10499,9 +9854,6 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotPaired"
         },
         {
           "$ref": "#/components/errors/Refused"
@@ -10588,9 +9940,6 @@
           "$ref": "#/components/errors/TooLarge"
         },
         {
-          "$ref": "#/components/errors/NotPaired"
-        },
-        {
           "$ref": "#/components/errors/Refused"
         },
         {
@@ -10626,13 +9975,9 @@
         "type": "string",
         "minLength": 1
       },
-      "Route": {
-        "type": "string",
-        "description": "A route."
-      },
       "Listener": {
         "type": "string",
-        "description": "A listener spec."
+        "description": "A listener spec: tcp://addr:port or p2p."
       },
       "Handle": {
         "type": "string",
@@ -10931,15 +10276,6 @@
           "verses": {},
           "installed": {},
           "updates": {}
-        }
-      },
-      "EasyTier": {
-        "type": "object",
-        "required": [
-          "networks"
-        ],
-        "properties": {
-          "networks": {}
         }
       },
       "IceServer": {
@@ -11432,13 +10768,9 @@
           ]
         }
       },
-      "NotPaired": {
-        "code": 401,
-        "message": "This device is not paired: claim a pairing code first."
-      },
       "Forbidden": {
         "code": 403,
-        "message": "Refused to this device."
+        "message": "Refused to this session."
       },
       "NotFound": {
         "code": 404,
