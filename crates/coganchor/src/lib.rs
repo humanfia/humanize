@@ -16,6 +16,7 @@ pub mod broker;
 pub mod cli;
 pub mod client;
 pub mod cog;
+pub mod controller;
 #[cfg(target_os = "linux")]
 pub mod cred;
 pub mod exit;

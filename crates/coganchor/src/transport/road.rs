@@ -418,6 +418,11 @@ pub fn unshared() {
     SHARED.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether ssh connections are shared: false once [`unshared`] has been called.
+pub fn shared() -> bool {
+    SHARED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The ssh options that let every command to a host ride one connection, worked out once per
 /// process. Port of `transport._reuse`.
 pub fn ssh_reuse(options: &[(String, String)]) -> Vec<String> {
