@@ -573,7 +573,7 @@ class Asked:
         del asked, said
         self.pid = None
         self.returncode = 0
-        self.stdin = None
+        self.stdin = io.BytesIO()
         self.stdout = io.BytesIO()
         self.stderr = io.BytesIO()
 
