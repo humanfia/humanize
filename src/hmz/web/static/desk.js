@@ -231,6 +231,18 @@ export const PANES = [
 ]
 
 /**
+ * The panes beside an epic of a flow, in the order their buttons stand on its bar (Section
+ * 3.6.3.1 of protocol/web/web.md), each by the tab of its panel it shows: its board where it
+ * keeps one and its people where its flow has any.
+ */
+export const EPIC_PANES = [
+  { key: 'details', label: t('Details'), tab: 'epic' },
+  { key: 'aside', label: t('Side questions'), tab: 'aside' },
+  { key: 'board', label: t('Board'), tab: 'board' },
+  { key: 'people', label: t('People'), tab: 'people' },
+]
+
+/**
  * Why a pane cannot be opened, by its key in `PANES`: the environment the chat has keeps no such
  * panel. `Details` is the chat's own, and always opens.
  */

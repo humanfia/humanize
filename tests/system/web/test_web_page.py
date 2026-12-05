@@ -2315,9 +2315,13 @@ def test_an_epic_is_read_by_its_agents_logs_and_its_agents_as_a_list(
         go(page, f"/epics/{name}/logs")
         page.wait_for_url(re.compile(rf"#/epics/{name}$"))
         expect(page.locator("[data-hmz=thread]")).to_have_count(0)
-        expect(page.locator("[data-hmz=bar] .crumbs")).to_have_count(0)
+        views = page.locator("[data-hmz=epic-views]")
+        expect(views.locator("[data-hmz=view-sessions]")).to_have_text("Sessions")
 
-        page.locator(".shape-switch").get_by_role("button", name="List").click()
+        views.get_by_role("button", name="List").click()
+        expect(views.get_by_role("button", name="List")).to_have_attribute(
+            "aria-current", "page"
+        )
         listed = page.locator("[data-hmz=agent-list] [data-agent]").filter(
             has_text="assistant"
         )
@@ -2325,9 +2329,11 @@ def test_an_epic_is_read_by_its_agents_logs_and_its_agents_as_a_list(
         listed.get_by_role("link", name="≡ log").click()
         thread = page.locator("[data-hmz=thread]")
         expect(thread).to_contain_text("did: log me")
-        expect(page.locator("[data-hmz=bar] .crumbs")).to_contain_text("log")
-        page.locator("[data-hmz=bar] .crumbs a").click()
-        page.locator(".shape-switch").get_by_role("button", name="Graph").click()
+        # The strip says the log read, and is the way back to the graph.
+        expect(views.locator("[data-hmz=view-sessions]")).to_contain_text("log")
+        views.get_by_role("button", name="Graph").click()
+        page.wait_for_url(re.compile(rf"#/epics/{name}$"))
+        expect(page.locator("[data-hmz=graph]")).to_be_visible()
         page.get_by_role("button", name="Stop").click()
         _answer(page, "Stop this epic?", "Stop")
 
@@ -2341,10 +2347,13 @@ def test_an_ended_epic_is_exported_and_its_address_copied(
         _start_talk(page, "keep me")
         stop(page)
 
-        # What is done to an ended epic is in its bar.
-        actions = page.locator("[data-hmz=bar]")
+        # What is done to an ended epic is in the menu after its title.
+        more = page.locator("[data-hmz=bar] [data-hmz=epic-menu]")
+        more.click()
+        # Resume is the bar's own button, never also in its menu.
+        expect(page.get_by_role("menuitem", name="Resume")).to_have_count(0)
         with page.expect_download() as saving:
-            actions.get_by_role("button", name="Export").click()
+            page.get_by_role("menuitem", name="Export").click()
         saved = saving.value
         assert saved.suggested_filename.endswith(".hmzepic")
         assert Path(saved.path()).read_bytes()[:2] == b"\x1f\x8b"
@@ -2352,8 +2361,9 @@ def test_an_ended_epic_is_exported_and_its_address_copied(
         # WebKit lets a click write unasked, and knows no permission to write by.
         writes = ["clipboard-write"] if engine == "chromium" else []
         page.context.grant_permissions(["clipboard-read", *writes])
-        actions.get_by_role("button", name="Copy link").click()
-        expect(actions.get_by_role("button", name="Copied")).to_be_visible()
+        more.click()
+        page.get_by_role("menuitem", name="Copy link").click()
+        expect(page.locator(".toast")).to_have_text("Link copied")
         assert page.evaluate("navigator.clipboard.readText()") == page.url
 
 
@@ -2396,10 +2406,19 @@ def test_a_backup_target_is_added_picked_at_a_start_and_an_epic_uploaded_to_it(
         page.locator("[data-hmz=bar] .bar-title").click(button="right")
         page.get_by_role("menuitem", name="Upload").click()
         expect(page.locator(".toast")).to_have_text("Uploading to t")
-        # How it went is said on the epic's bar, where Upload is.
-        expect(page.locator("[data-hmz=bar] [data-hmz=upload]")).to_have_attribute(
-            "title", re.compile(r"^t: uploaded")
-        )
+        # How it went is said on Upload, in the menu after the epic's title, as it stands
+        # when the menu is opened.
+        said = ""
+        for _ in range(60):
+            page.locator("[data-hmz=bar] [data-hmz=epic-menu]").click()
+            said = (
+                page.get_by_role("menuitem", name="Upload").get_attribute("title") or ""
+            )
+            page.keyboard.press("Escape")
+            if said.startswith("t: uploaded"):
+                break
+            page.wait_for_timeout(500)
+        assert said.startswith("t: uploaded"), said
         log = subprocess.run(
             ["git", "--git-dir", str(bare), "log", "--format=%s", "main"],
             capture_output=True,
@@ -2550,7 +2569,7 @@ def test_asides_each_ask_one_picked_at_their_start_and_say_while_they_answer(
     _slow_asides(monkeypatch)
     with served() as site, opened(site, engine=engine) as page:
         _start_talk(page, "remember papaya")
-        page.get_by_role("tab", name="Aside").click()
+        page.locator("[data-hmz=pane-aside]").click()
         aside = page.locator("[data-hmz=btw]")
         ask = page.locator("[data-hmz=btw-to]")
 
@@ -2616,7 +2635,7 @@ def test_asides_each_ask_one_picked_at_their_start_and_say_while_they_answer(
 
         # Opened again, both are read back, each with what was said in it.
         page.reload()
-        page.get_by_role("tab", name="Aside").click()
+        page.locator("[data-hmz=pane-aside]").click()
         expect(tabs).to_have_count(2)
         expect(log).to_contain_text("and you, slowly")
         tabs.first.click()
@@ -2696,7 +2715,7 @@ def test_what_is_pressed_on_an_epic_says_it_is_busy_until_its_reply(
         expect(answering).to_have_count(0)
 
         # An aside's Close.
-        page.get_by_role("tab", name="Aside").click()
+        page.locator("[data-hmz=pane-aside]").click()
         aside = page.locator("[data-hmz=btw]")
         _asks_of(page, "/1")
         aside.locator("textarea").fill("what now")
@@ -2710,17 +2729,14 @@ def test_what_is_pressed_on_an_epic_says_it_is_busy_until_its_reply(
         expect(page.locator("[data-hmz=btw-tab]")).to_have_count(1)
         expect(closing).to_have_count(0)
 
-        # Upload, from the bar: the button says it is busy, and nothing else says so too.
+        # Upload, from the epic's menu: the page says it is working until the daemon takes it.
         holding("runs.backup")
-        page.locator("[data-hmz=upload]").click()
-        expect(page.locator("[data-hmz=upload]")).to_have_attribute("aria-busy", "true")
-        expect(page.locator("[data-hmz=upload]")).to_be_disabled()
-        expect(page.locator("[data-hmz=working]")).to_have_count(0)
+        page.locator("[data-hmz=bar] [data-hmz=epic-menu]").click()
+        page.get_by_role("menuitem", name="Upload").click()
+        expect(page.locator("[data-hmz=working]")).to_have_count(1)
         through()
         expect(page.locator(".toast")).to_be_visible()
-        expect(page.locator("[data-hmz=upload]")).not_to_have_attribute(
-            "aria-busy", "true"
-        )
+        expect(page.locator("[data-hmz=working]")).to_have_count(0)
 
         # Stop, which stays stopping until the epic says it is.
         holding("epic.stop")
@@ -2843,7 +2859,8 @@ def test_an_exported_epic_is_imported_by_picking_dropping_or_its_path(
         assert found is not None
         name = found[1]
         with page.expect_download() as saving:
-            page.locator("[data-hmz=bar]").get_by_role("button", name="Export").click()
+            page.locator("[data-hmz=bar] [data-hmz=epic-menu]").click()
+            page.get_by_role("menuitem", name="Export").click()
         archive = tmp_path / saving.value.suggested_filename
         saving.value.save_as(archive)
         at = _call(page, "runs.get", {"name": name})["at"]

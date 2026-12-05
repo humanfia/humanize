@@ -1,6 +1,7 @@
 """The pictures of `docs/user/side-questions.md`: a question asked beside a run, never of it.
 
-The Aside tab of an epic in the app, a chat's side questions, and btw mode in the terminal.
+The Side questions pane of an epic in the app, a chat's side questions, and btw mode in the
+terminal.
 Run it by naming it: `uv run pytest tests/system/docs/test_docs_user_side_questions.py`.
 """
 
@@ -63,9 +64,7 @@ def test_an_aside_is_asked_of_one_session_of_a_running_epic(world: World) -> Non
             expect(page.get_by_role("button", name="Stop")).to_be_visible()
             graph = page.locator("[data-hmz=graph]")
             expect(graph.get_by_text("working").first).to_be_visible()
-            tab = page.get_by_role("tab", name="Aside")
-            if not tab.is_visible():
-                page.get_by_role("button", name="Toggle panel").click()
+            tab = page.locator("[data-hmz=bar] [data-hmz=pane-aside]")
             expect(tab).to_be_visible()
 
             reel = shots.Reel(f"{_PAGE}-aside", clip="[data-hmz=inspector]", pad=250)

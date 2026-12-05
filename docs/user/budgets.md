@@ -31,7 +31,7 @@ On the **New epic** page, fill in the **Budget** section. Enter **Cost, $** in d
 
 If you leave all three fields empty, the page displays `Set at least one limit of the budget.` and does not start the epic. The page remembers the last budget you gave the flow in this folder.
 
-While the epic runs, open the **Epic** tab of the panel. Under **Figures**, the **Budget** tile shows a meter for each limit you set, reading what is spent out of what is allowed.
+While the epic runs, open the **Details** pane beside it. Under **Figures**, the **Budget** tile shows a meter for each limit you set, reading what is spent out of what is allowed.
 
 ![The Figures tiles of a running epic: Time, Spent, Tokens, and Budget with three meters](/shots/user-budgets-meters-tiles.svg)
 

@@ -22,10 +22,14 @@ export default {
   'Chat menu': '聊天選單',
   'View options': '檢視選項',
   '{title}, rename': '{title}，重新命名',
+  'Sessions': '會話',
+  'Views of the epic': '史詩的檢視',
+  'Sessions: {name}': '會話：{name}',
+  'No sessions yet': '還沒有會話',
+  'Epic menu': '史詩選單',
   'Side questions': '旁問',
   'Board': '看板',
   // views/epic.js: the graph, a session's thread and what is under the view.
-  'Shape': '版面',
   'List': '清單',
   'Reading handovers and turns from the epic’s logs…': '正在從史詩的記錄讀取交接與回合…',
   'Read turns': '讀取回合',
@@ -40,7 +44,6 @@ export default {
   'Ended · {resume}': '已結束 · {resume}',
   'Imported · not resumable here: {why}': '已匯入 · 無法在此繼續執行：{why}',
   // views/epic.js: the panel beside it.
-  'Aside': '旁問',
   'People': '人員',
   'Ask something on the side. Side questions never reach this chat.': '在一旁提問。旁問不會進入這個聊天。',
   'Side questions never reach the epic.': '旁問不會進入史詩。',
