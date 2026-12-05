@@ -118,6 +118,7 @@ __all__ = [
     "LiteLLMAgent",
     "LocalEnv",
     "LoopCommandAgentMixin",
+    "Machine",
     "Markdown",
     "MemoryEnvMixin",
     "MemoryEnvPoolMixin",
@@ -322,6 +323,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
     ) -> str: ...
     @overload
@@ -331,6 +333,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[T],
         budget: Budget | None = None,
     ) -> T: ...
@@ -803,9 +806,15 @@ class EnvCollection(Mapping[str, Env]):
     def __iter__(self) -> Iterator[str]: ...
     def __len__(self) -> int: ...
 
+class Machine(Protocol):
+    def __eq__(self, other: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
+
 class Env(Protocol):
     @property
     def available(self) -> bool: ...
+    @property
+    def machine(self) -> Machine: ...
     @property
     def workdir(self) -> pathlib.PurePosixPath: ...
     async def release(self) -> None: ...
