@@ -768,7 +768,7 @@ def test_a_fence_lets_the_supervisor_started_inside_it_be_read(
     def walled(agent: Scripted) -> tuple[Launch, Fence]:
         launch = agent.spawned(["claude"])
         assert launch.fence is not None
-        return launch, Fence.loads(json.dumps(launch.fence))
+        return launch, Fence.loads(json.dumps(launch.fence["policy"]))
 
     # Nothing supervises a turn whose sessions stay where its CLI keeps them.
     launch, fence = walled(_walled(tmp_path / "left", monkeypatch))

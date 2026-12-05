@@ -19,8 +19,8 @@ import pytest
 from hmz import config, data
 from hmz.coganchor.fence import BWRAP, able
 from hmz.daemon import where
-from hmz.reach.pipes import SocketPipe
 from hmz.rpc import PROTOCOL, Peer
+from hmz.rpc.pipe import SocketPipe
 from tests.conftest import QUIET
 from tests.integration.doubles_core import AGENT, install
 from tests.integration.doubles_daemon import Heard, hosting, until

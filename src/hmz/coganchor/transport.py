@@ -1,4 +1,4 @@
-"""Running a command on the machine a target names, and putting `coganchor` there.
+"""Running a command on the machine a target names.
 
 Six spellings, and they are two kinds of thing. ``local[:REAL]`` is this machine, where
 ``REAL`` is the directory standing in for the target's copy of the workspace;
@@ -13,11 +13,10 @@ and no other; and a Slurm job's is an `srun` sharing that job's allocation, on t
 given. ``tcp://host:port`` is an anchor somebody else left listening, which the coganchor
 controller dials; nothing is run on the far side of it.
 
-What makes the far side cheap is that none of this is paid twice. The far side is asked its
-`uname -sm` once, and the build for it lands in its cache as `coganchor-<digest>`, once per
-machine per build; an `ssh` reaches a host once and every later command rides the connection
-the first one opened; and a road already walked is not walked again to be told what it already
-said.
+Putting `coganchor` on a target is the coganchor controller's, which reaches every target
+itself; what is here is for what runs a command of its own there -- a probe, a log tail, a
+container's own tools. An `ssh` reaches a host once and every later command rides the
+connection the first one opened.
 """
 
 from __future__ import annotations
@@ -31,12 +30,10 @@ import shlex
 import stat
 import subprocess
 import tempfile
-import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hmz.coganchor import binary
 from hmz.coganchor.unix import sockets
 
 if TYPE_CHECKING:
@@ -46,20 +43,12 @@ __all__ = [
     "Endpoint",
     "Road",
     "Target",
-    "awaiting",
     "idling",
     "reused",
     "ssh_flags",
 ]
 
 log = logging.getLogger(__name__)
-
-#: Where the shipped `coganchor` is cached on a target reached over ssh: Humanize's directory
-#: in that user's XDG cache directory. Written with `$HOME` rather than `~`, because the shell
-#: that expands it is the one *inside* the line -- the whole line is quoted on its way across,
-#: so a `~` would arrive as a directory of that name -- and with `XDG_CACHE_HOME` as that
-#: machine's own environment has it, which is the only one that means anything there.
-REMOTE_CACHE = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz"
 
 #: A far-side script leaving `$s` naming Humanize's state directory on a target reached over
 #: ssh or Slurm: `hmz` in that user's XDG state directory, an `XDG_STATE_HOME` that is not
@@ -83,9 +72,6 @@ on() { df -P "$1" | awk 'NR == 2 { $2 = $3 = $4 = $5 = ""; print }'; }
 } 2>/dev/null
 """
 
-#: And in a container, which may have no home directory to speak of and is one user's anyway.
-CONTAINER_CACHE = "/tmp/hmz"  # noqa: S108
-
 #: What an Apple container's target is spelled with: `apple-container://NAME`, a container of
 #: this Mac's, which Apple's `container` reaches and no daemon stands between.
 APPLE = "apple-container"
@@ -98,12 +84,6 @@ SLURM = "slurm"
 #: once, the `UID[:GID]` every command there is run as; `env`, a `NAME=VALUE` each is run
 #: with; and `exec`, a word of the wrapper each is run under, in the order they are written.
 _DOCKER_OPTIONS = ("user", "env", "exec")
-
-#: How long a build nothing has run is kept on a target before the next one shipped beside it
-#: sweeps it away. By age rather than by count, because the only build it is unsafe to remove
-#: is one a run is still using, and every run touches the one it runs each time it runs it: a
-#: build left alone this long belongs to a version nobody is running.
-_KEPT_FOR = 14 * 24 * 3600
 
 #: What every `ssh` this reaches for carries. `-T` because the far side is a pipe rather than a
 #: terminal, and the keepalive so that a session held open across a long turn is not dropped by
@@ -123,106 +103,6 @@ _SSH_REUSE = ("-o", "ControlMaster=auto", "-o", "ControlPersist=120")
 #: `-<8 digits>` of a target's own options, and the `.<16 digits>` ssh binds it under first
 #: and then renames it from.
 _CONTROL = 40 + 9 + 17
-
-
-def _prefaced(script: str, owned: Sequence[str]) -> str:
-    """A far-side script, with the directories it needs checked first.
-
-    Args:
-      script: What runs once they are.
-      owned: Directories that have to be the far side's user's alone before anything else
-        runs, as that machine's shell spells them: each is made, refused where it is a link
-        or another user's, and made `0700`.
-
-    Returns:
-      The whole script.
-    """
-    # Once one is checked nobody else can move or remove it from under this user, a shared
-    # `/tmp` being sticky.
-    for path in reversed(owned):
-        script = (
-            f'mkdir -p "{path}" && [ -d "{path}" ] && [ ! -L "{path}" ] && '
-            f'[ -O "{path}" ] && chmod 700 "{path}" || '
-            f'{{ echo "Humanize: {path} is not a directory this user owns" >&2; '
-            "exit 1; }; " + script
-        )
-    return script
-
-
-#: Putting `coganchor` on a target, in its `/bin/sh`, which is all a machine with nothing of
-#: Humanize on it is sure to have. A build already there under its name is touched and left:
-#: it is named by its digest, and rewriting it would be rewriting a program a live session may
-#: be running. Touched with `-c -h`, which sets its time by its name: a plain `touch` opens
-#: it for writing to do that, and so does a `-c` alone in uutils' (Ubuntu's since 25.10), and
-#: for as long as it is open Linux refuses to run it (`Text file busy`) -- to a session which
-#: found it there a moment earlier. `-h` is the times of the name itself, which every `touch`
-#: from GNU's to BusyBox's and a Mac's sets without opening anything. One that is not is read off
-#: the input into `<path>.<pid>` -- two sessions shipping to one machine at once being the
-#: ordinary case -- checked to be as long as what
-#: was sent, so that a link cut half-way leaves nothing under the name, made `0700` and moved
-#: into place. Then every other build and half-written copy nobody has touched in `{days}`
-#: whole days and more goes. `{cache}`, `{name}` and `{size}` are the far side's directory,
-#: the build's name there and its length in bytes.
-_SHIPPING = (
-    'c="{cache}"; mkdir -p "$c" || exit 1; p="$c/{name}"; '
-    'if [ -f "$p" ]; then touch -c -h "$p"; else '
-    't="$p.$$"; '
-    'if cat > "$t" && n=$(wc -c < "$t") && [ $n -eq {size} ] && chmod 700 "$t" '
-    '&& mv -f "$t" "$p"; then :; else rm -f "$t"; '
-    'echo "Humanize: coganchor did not arrive whole at $p" >&2; exit 1; fi; fi; '
-    'find "$c" -maxdepth 1 -type f -name "coganchor-*" '
-    '! -name "{name}" -mtime +{days} '
-    "-exec rm -f {{}} + 2>/dev/null; exit 0"
-)
-
-
-def _shipping(cache: str, name: str, size: int, *, owned: bool = False) -> list[str]:
-    """The command that puts a build arriving on its input on the far side.
-
-    Args:
-      cache: The directory it goes in, as that machine's own shell spells it.
-      name: What it is called there.
-      size: How many bytes it is.
-      owned: Whether `cache` has to be the far side's user's alone first, as
-        :func:`_prefaced` says.
-
-    Returns:
-      The argv to run over there.
-    """
-    # Whole days, as `find` counts them: `+13` is fourteen days or more.
-    days = _KEPT_FOR // (24 * 3600) - 1
-    script = _SHIPPING.format(cache=cache, name=name, size=size, days=days)
-    return ["/bin/sh", "-c", _prefaced(script, (cache,) if owned else ())]
-
-
-def awaiting(cache: str) -> str:
-    """A far-side script that waits for the right `coganchor` to land in `cache`.
-
-    For a machine that starts the anchor itself -- a Slurm job's batch step -- before anybody
-    has asked it what it is: every build there is to ship is named, by the `uname -sm` it is
-    for, and the one for the machine the script runs on is waited for, as `$p`.
-
-    Args:
-      cache: Where :meth:`Road.shipped` puts it, as that machine's shell spells it.
-
-    Returns:
-      The script, which leaves `$p` naming the program, or fails saying no build fits.
-    """
-    builds: dict[Path, list[str]] = {}
-    for system in ("Linux", "Darwin"):
-        for machine in ("x86_64", "amd64", "aarch64", "arm64"):
-            build = binary.shipped(system, machine)
-            if build is not None:
-                builds.setdefault(build, []).append(f'"{system} {machine}"')
-    cases = "".join(
-        f'{"|".join(spellings)}) p="{cache}/coganchor-{binary.digest(build)}";; '
-        for build, spellings in builds.items()
-    )
-    return (
-        f'case "$(uname -sm)" in {cases}'
-        '*) echo "Humanize: no coganchor is built for $(uname -sm)" >&2; exit 1;; esac; '
-        'while [ ! -f "$p" ]; do sleep 1; done'
-    )
 
 
 def idling() -> list[str]:
@@ -703,18 +583,11 @@ class Road:
       prefix: What goes in front of a command to send it there.
       quotes: Whether the far side reads the line through a shell before running it, and so
         whether every word has to survive that reading.
-      cache: Where `coganchor` is kept over there, as that machine's own shell reads it.
-      owned: Whether `cache` is the far side's user's own, and so is checked
-        to be before anything goes in them or runs out of them: a container's commands run as
-        a user its target names, among others of that container's that could have made a
-        directory of that name first.
     """
 
     target: Target
     prefix: tuple[str, ...]
     quotes: bool
-    cache: str
-    owned: bool = False
 
     @classmethod
     def to(cls, target: Target) -> Road:
@@ -731,7 +604,7 @@ class Road:
             started, and there is no command to run on the far side of it.
         """
         if target.scheme == "local":
-            return cls(target, (), quotes=False, cache="")
+            return cls(target, (), quotes=False)
         if target.scheme == "ssh":
             port = ("-p", str(target.port)) if target.port else ()
             # The target's own options first: ssh keeps the first value it is given for a
@@ -747,38 +620,29 @@ class Road:
                     target.host,
                 ),
                 quotes=True,
-                cache=REMOTE_CACHE,
             )
         if target.scheme == "docker":
             # As the user the target names, with its variables, under its wrapper: every
-            # command over there, the serving half and a native CLI among them. Its own
-            # directories there then, named for that user, a container's `/tmp` being every
-            # one of its users'.
+            # command over there.
             flags: list[str] = []
             wrapper: list[str] = []
-            user = ""
             for key, value in target.options:
                 if key == "user":
                     flags += ["-u", value]
-                    user = value.partition(":")[0]
                 elif key == "env":
                     flags += ["-e", value]
                 else:
                     wrapper.append(value)
-            own = f"-{user}" if user else ""
             return cls(
                 target,
                 (*target.endpoint.docker("exec", "-i", *flags, target.host), *wrapper),
                 quotes=False,
-                cache=CONTAINER_CACHE + own,
-                owned=bool(user),
             )
         if target.scheme == APPLE:
             return cls(
                 target,
                 ("container", "exec", "-i", target.host),
                 quotes=False,
-                cache=CONTAINER_CACHE,
             )
         if target.scheme == SLURM:
             # A step of the job's own, sharing its allocation rather than waiting for a share
@@ -799,7 +663,6 @@ class Road:
                     "--chdir=/",
                 ),
                 quotes=False,
-                cache=REMOTE_CACHE,
             )
         raise ValueError(f"nothing is started on the far side of {target.describe()}")
 
@@ -844,151 +707,6 @@ class Road:
             check=False,
             timeout=timeout,
         )
-
-    def shipped(self) -> str:
-        """Puts `coganchor` on the target if it is not already there, and says where.
-
-        The build for the target's own OS and architecture, which it is asked once, named
-        `coganchor-<digest>` in :attr:`cache` and installed by :data:`_SHIPPING`. Once per
-        machine per build for the life of this process: it is named by what is in it, so a
-        second push would write the same bytes over the same path.
-
-        Returns:
-          The program's path over there, as that machine's shell reads it.
-
-        Raises:
-          ConnectionError: If the target cannot say what it is, there is no build for it, or
-            the build cannot be written there.
-        """
-        system, machine = self._platform()
-        program = binary.shipped(system, machine)
-        if program is None:
-            raise ConnectionError(
-                f"could not install Humanize on {self.target.describe()}: no coganchor "
-                f"is built for {system} {machine}; a target must be Linux or macOS on "
-                "x86-64 or aarch64"
-            )
-        try:
-            digest = binary.digest(program)
-        except OSError as failed:
-            raise ConnectionError(
-                f"could not install Humanize on {self.target.describe()}: {failed}"
-            ) from failed
-        name = f"coganchor-{digest}"
-        where = f"{self.cache}/{name}"
-        already = (self.target.describe(), digest)
-        with _PUSHED_LOCK:
-            if already in _PUSHED:
-                return where
-        try:
-            carried = program.read_bytes()
-        except OSError as failed:
-            raise ConnectionError(
-                f"could not install Humanize on {self.target.describe()}: {failed}"
-            ) from failed
-        result = self.run(
-            _shipping(self.cache, name, len(carried), owned=self.owned), carried
-        )
-        if result.returncode != 0:
-            raise ConnectionError(
-                f"could not install Humanize on {self.target.describe()}: "
-                f"{result.stderr.decode(errors='replace').strip()}"
-                f"{self._said()}"
-            )
-        with _PUSHED_LOCK:
-            _PUSHED.add(already)
-        return where
-
-    def _platform(self) -> tuple[str, str]:
-        """The target's `uname -sm`, asked once per machine for the life of this process.
-
-        Raises:
-          ConnectionError: If it could not be asked, or did not answer as `uname` does.
-        """
-        described = self.target.describe()
-        with _PUSHED_LOCK:
-            known = _UNAMES.get(described)
-        if known is not None:
-            return known
-        # Through the shell, which finds `uname` on its PATH: a road such as `srun` may run
-        # the program it is handed without looking it up.
-        said = self.run(["/bin/sh", "-c", "exec uname -sm"])
-        words = said.stdout.decode(errors="replace").split()
-        if said.returncode != 0 or len(words) != 2:  # noqa: PLR2004 -- the OS, and the machine
-            raise ConnectionError(
-                f"could not ask {described} what it is: "
-                f"{said.stderr.decode(errors='replace').strip() or ' '.join(words)}"
-                f"{self._said()}"
-            )
-        known = (words[0], words[1])
-        with _PUSHED_LOCK:
-            _UNAMES[described] = known
-        return known
-
-    def forget(self) -> None:
-        """Forgets that this machine was given `coganchor`, for one that has been replaced.
-
-        A container made again under a name one had before is a new machine holding nothing,
-        and the memo would otherwise answer for it with what the old one was given -- as
-        every user a target of it named, each of whom was given one of their own. What it said
-        it was goes too, a machine made again being free to be another kind.
-        """
-        named = _machine(self.target.describe())
-        with _PUSHED_LOCK:
-            _PUSHED.difference_update(
-                [one for one in _PUSHED if _machine(one[0]) == named]
-            )
-            for one in [one for one in _UNAMES if _machine(one) == named]:
-                del _UNAMES[one]
-
-    def _said(self) -> str:
-        """The tail of what a container printed, for an error that does not say enough.
-
-        A container whose own process could not start is one docker then reports as merely
-        not running; why it could not was said on the way out and is in the log and nowhere
-        else.
-        """
-        if self.target.scheme == "docker":
-            asking = self.target.endpoint.docker(
-                "logs", "--tail", "3", self.target.host
-            )
-        elif self.target.scheme == APPLE:
-            asking = ["container", "logs", "-n", "3", self.target.host]
-        else:
-            return ""
-        said = subprocess.run(asking, capture_output=True, check=False)
-        if said.returncode != 0:
-            # There is no container to have said anything, or no daemon to ask -- which is
-            # what the error being written already says, and saying it twice says less.
-            return ""
-        # Both streams: what a container printed on its way out is on the one it chose.
-        tail = (said.stdout + said.stderr).decode(errors="replace").strip()
-        return f"; the container said: {tail}" if tail else ""
-
-
-#: Which machines already hold which build, so that a road walked twice is not paid for
-#: twice. The target *whole* rather than its host, because two machines can answer to one
-#: name -- `ssh://box:2201` and `ssh://box:2202` are two of them, and so are two containers
-#: of one name on two daemons, which is why a container's spelling carries its endpoint -- and
-#: a memo that could not tell them apart is a second machine left without the program it is
-#: about to be asked to run. And the digest, because a rebuilt program is a different file.
-_PUSHED: set[tuple[str, str]] = set()
-_PUSHED_LOCK = threading.Lock()
-
-#: What each machine said its `uname -sm` was, as `(OS, machine)`, by its target's spelling.
-_UNAMES: dict[str, tuple[str, str]] = {}
-
-
-def _machine(spelled: str) -> str:
-    """The machine a target spelling names, whoever it names as using it.
-
-    A docker target's options say who uses a container and how, not which container it is:
-    every spelling of one container is forgotten with it when it is replaced.
-    """
-    target = Target.parse(spelled)
-    if target.scheme == "docker":
-        return replace(target, options=()).describe()
-    return spelled
 
 
 #: The ssh options that make one connection serve every command, worked out once. Making the

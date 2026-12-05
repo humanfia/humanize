@@ -690,7 +690,7 @@ def test_a_program_inside_a_fence_is_held_to_it_by_the_controller() -> None:
 
     assert launch == ["claude", "-p"]
     assert launch.fence is not None
-    assert Fence.loads(json.dumps(launch.fence)) == fence
+    assert Fence.loads(json.dumps(launch.fence["policy"])) == fence
 
 
 def _settings(said: str) -> None:

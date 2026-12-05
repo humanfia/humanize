@@ -71,6 +71,6 @@ def test_the_controller_is_asked_to_answer_every_swap() -> None:
     said = command([("/a", "/b")], ["codex"], kept=[("/s", "/t")])
 
     assert said == ["codex"]
-    assert said.cred == {"map": ["/a=/b"], "keep": ["/s=/t"]}
+    assert said.cred == {"map": [["/a", "/b"]], "keep": [["/s", "/t"]]}
     assert command([], ["codex"]) == ["codex"]
     assert not command([], ["codex"]).held

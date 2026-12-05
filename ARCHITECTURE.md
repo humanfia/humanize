@@ -51,7 +51,7 @@ once no client and no node has needed it for ten minutes.
 
 | Link | Between | Carried over | Speaks |
 | --- | --- | --- | --- |
-| client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.*`, `procs.run`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`) |
+| client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`) |
 | control | the controller and each node it starts | the node's standard input and output, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`) |
 | edge | two nodes: a cog and an anchor, two anchors, two cogs | direct TCP under TLS 1.3 with a pre-shared key, else a WebRTC data channel whose offer and answer the controller relays, else a relay node splicing two carriers, the TLS still end to end | HTTP/2: gRPC (`coganchor.v1`) for metadata, commands and tunnels; S3 for file content |
 
@@ -71,10 +71,10 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 
 | Layer | Holds | May import |
 | --- | --- | --- |
-| `rpc` | NDJSON, and JSON-RPC over any pipe | nothing |
+| `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `coganchor.atomic`, `coganchor.settings`, `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
-| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller | `runtime.telemetry` |
+| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller | `rpc`, `runtime.telemetry` |
 | `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `daemon.where`, `rpc.pipe` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports | `runtime.flowing`, `coganchor.faking` |
 | `runtime` | the rest of `runtime/` not named below | nothing |

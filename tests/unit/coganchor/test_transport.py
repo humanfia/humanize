@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import shlex
 import subprocess
@@ -11,20 +10,15 @@ from typing import Any
 
 import pytest
 
-from hmz.coganchor import binary
 from hmz.coganchor.transport import (
     APPLE,
-    CONTAINER_CACHE,
-    REMOTE_CACHE,
     SLURM,
     Endpoint,
     Road,
     Target,
-    awaiting,
     idling,
     ssh_flags,
 )
-from tests.conftest import setting
 
 # --------------------------------------------------------------------------- targets
 
@@ -325,7 +319,6 @@ def test_ssh_options_become_flags_in_order(
 def test_a_local_road_runs_a_command_as_it_is() -> None:
     road = Road.to(Target.parse("local"))
     assert road.line(["ls", "a b"]) == ["ls", "a b"]
-    assert road.cache == ""
 
 
 def test_an_ssh_road_quotes_one_line_for_the_far_shell() -> None:
@@ -338,7 +331,6 @@ def test_an_ssh_road_quotes_one_line_for_the_far_shell() -> None:
     line = road.line(["ls", "a b", "$HOME"])
     assert line[: len(prefix)] == prefix
     assert shlex.split(line[-1]) == ["exec", "ls", "a b", "$HOME"]
-    assert road.cache == REMOTE_CACHE
 
 
 @pytest.mark.parametrize(
@@ -353,8 +345,6 @@ def test_a_container_road_carries_argv_straight_through(
 ) -> None:
     road = Road.to(Target.parse(spec))
     assert road.line(["ls", "a b"]) == [*prefix, "ls", "a b"]
-    assert road.cache == CONTAINER_CACHE
-    assert not road.owned
 
 
 def test_a_container_road_runs_as_its_user_with_its_variables_under_its_wrapper() -> (
@@ -379,15 +369,11 @@ def test_a_container_road_runs_as_its_user_with_its_variables_under_its_wrapper(
         "ls",
         "a b",
     ]
-    assert road.cache == f"{CONTAINER_CACHE}-1000"
-    assert road.owned
 
 
-def test_a_container_road_naming_no_user_keeps_the_containers_directories() -> None:
+def test_a_container_road_naming_no_user_runs_as_the_containers_own() -> None:
     road = Road.to(Target.parse("docker://c?env=A=1&exec=/w"))
     assert road.line(["ls"]) == ["docker", "exec", "-i", "-e", "A=1", "c", "/w", "ls"]
-    assert road.cache == CONTAINER_CACHE
-    assert not road.owned
 
 
 def test_a_slurm_road_is_a_step_of_the_job_carrying_argv_straight_through() -> None:
@@ -397,7 +383,6 @@ def test_a_slurm_road_is_a_step_of_the_job_carrying_argv_straight_through() -> N
     assert "--export=HOME,USER" in line
     assert "--chdir=/" in line
     assert line[-2:] == ["ls", "a b"]
-    assert road.cache == REMOTE_CACHE
     assert "/opt/py" not in line
 
 
@@ -435,195 +420,5 @@ def test_a_road_runs_a_short_command_with_its_input(
     assert ran.asked == [(["docker", "exec", "-i", "c", "cat"], b"in")]
 
 
-class Uname(Ran):
-    """`subprocess.run`, with the target answering `uname -sm` as `said`."""
-
-    def __init__(self, said: bytes = b"Linux x86_64\n", code: int = 0) -> None:
-        super().__init__(code)
-        self.said = said
-
-    def __call__(
-        self, argv: list[str], **kwargs: Any
-    ) -> subprocess.CompletedProcess[bytes]:
-        done = super().__call__(argv, **kwargs)
-        if "exec uname -sm" in argv[-1]:
-            return subprocess.CompletedProcess(argv, 0, self.said, b"")
-        return done
-
-
-@pytest.fixture
-def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """`coganchor` chosen, on a machine that is Linux on x86-64 as the targets below are."""
-    import platform
-
-    program = tmp_path / "coganchor"
-    program.write_bytes(b"\x7fELF coganchor")
-    setting(binary.VARIABLE, value=str(program))
-    monkeypatch.setattr(platform, "system", lambda: "Linux")
-    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
-    return program
-
-
-def _named(program: Path) -> str:
-    return f"coganchor-{hashlib.sha256(program.read_bytes()).hexdigest()[:16]}"
-
-
-# ----------------------------------------------------------------------- coganchor
-
-
-def test_coganchor_is_shipped_once_per_machine_named_by_its_digest(
-    build: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ran = Uname()
-    monkeypatch.setattr(subprocess, "run", ran)
-    road = Road.to(Target.parse("docker://shipped-once"))
-    road.forget()
-
-    where = road.shipped()
-
-    name = _named(build)
-    (probe, _), (install, fed) = ran.asked
-    assert probe == [
-        "docker",
-        "exec",
-        "-i",
-        "shipped-once",
-        "/bin/sh",
-        "-c",
-        "exec uname -sm",
-    ]
-    assert fed == build.read_bytes()
-    script = install[-1]
-    assert f'c="{CONTAINER_CACHE}"' in script
-    assert f'p="$c/{name}"' in script
-    assert 't="$p.$$"' in script
-    assert f"-eq {len(fed)} ]" in script
-    assert 'chmod 700 "$t"' in script
-    assert '-name "coganchor-*" ! -name' in script
-    assert "-mtime +13" in script
-    assert where == f"{CONTAINER_CACHE}/{name}"
-
-    road.shipped()
-    assert len(ran.asked) == 2
-    road.forget()
-    road.shipped()
-    assert len(ran.asked) == 4
-    road.forget()
-
-
-def test_each_user_of_a_container_is_shipped_coganchor_into_their_own_directory(
-    build: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ran = Uname()
-    monkeypatch.setattr(subprocess, "run", ran)
-    road = Road.to(Target.parse("docker://owned-box?user=1000"))
-    road.forget()
-
-    road.shipped()
-
-    install = ran.asked[1][0]
-    assert install[:6] == ["docker", "exec", "-i", "-u", "1000", "owned-box"]
-    assert f'[ -O "{CONTAINER_CACHE}-1000" ]' in install[-1]
-    name = _named(build)
-    assert road.shipped() == f"{CONTAINER_CACHE}-1000/{name}"
-    other = Road.to(Target.parse("docker://owned-box?user=1001:1001"))
-    assert other.shipped() == f"{CONTAINER_CACHE}-1001/{name}"
-    asked = len(ran.asked)
-    # A container replaced is replaced for every user a target of it named.
-    Road.to(Target.parse("docker://owned-box")).forget()
-    road.shipped()
-    other.shipped()
-    assert len(ran.asked) == asked + 4
-    road.forget()
-
-
-def test_a_machine_nothing_is_built_for_is_refused_by_name(
-    build: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ran = Uname(b"Linux riscv64\n")
-    monkeypatch.setattr(subprocess, "run", ran)
-    road = Road.to(Target.parse("ssh://unbuilt"))
-    road.forget()
-
-    with pytest.raises(
-        ConnectionError, match="no coganchor is built for Linux riscv64"
-    ):
-        road.shipped()
-    assert len(ran.asked) == 1
-    road.forget()
-
-
-def test_a_machine_that_cannot_be_asked_what_it_is_says_why(
-    build: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(subprocess, "run", Ran(255, b"Connection refused\n"))
-    road = Road.to(Target.parse("ssh://unasked"))
-    road.forget()
-
-    with pytest.raises(ConnectionError, match=r"ssh://unasked.*Connection refused"):
-        road.shipped()
-
-
-def test_coganchor_that_would_not_install_says_why(
-    build: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class Full(Uname):
-        def __call__(
-            self, argv: list[str], **kwargs: Any
-        ) -> subprocess.CompletedProcess[bytes]:
-            done = super().__call__(argv, **kwargs)
-            if kwargs.get("input"):
-                return subprocess.CompletedProcess(argv, 1, b"", b"disk full\n")
-            return done
-
-    monkeypatch.setattr(subprocess, "run", Full())
-    road = Road.to(Target.parse("ssh://full"))
-    road.forget()
-
-    with pytest.raises(
-        ConnectionError, match="could not install Humanize on ssh://full: disk full"
-    ):
-        road.shipped()
-    road.forget()
-
-
-def test_a_slurm_road_ignores_its_python_where_coganchor_runs(
-    build: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(subprocess, "run", Uname())
-    road = Road.to(Target.parse(f"{SLURM}://4343?python=/opt/py"))
-    road.forget()
-
-    line = road.line([road.shipped(), "anchor", "--stdio"])
-
-    assert line[:2] == ["srun", "--jobid=4343"]
-    assert "/opt/py" not in " ".join(line)
-    assert line[-2:] == ["anchor", "--stdio"]
-    road.forget()
-
-
 def test_a_container_idles_without_python() -> None:
     assert idling() == ["/bin/sh", "-c", "exec sleep 2147483647"]
-
-
-def test_a_job_waits_for_the_build_its_node_asks_for(
-    build: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    other = tmp_path / "aarch64"
-    other.write_bytes(b"another")
-
-    def packaged(system: str, machine: str) -> Path | None:
-        return other if binary.named(system, machine) == "linux-aarch64" else None
-
-    monkeypatch.setattr(binary, "packaged", packaged)
-
-    script = awaiting(REMOTE_CACHE)
-
-    assert (
-        f'"Linux x86_64"|"Linux amd64") p="{REMOTE_CACHE}/{_named(build)}";;' in script
-    )
-    assert (
-        f'"Linux aarch64"|"Linux arm64") p="{REMOTE_CACHE}/{_named(other)}";;'
-    ) in script
-    assert "Darwin" not in script
-    assert script.endswith('while [ ! -f "$p" ]; do sleep 1; done')

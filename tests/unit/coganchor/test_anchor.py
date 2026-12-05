@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from hmz.coganchor import binary, controller, remote, transport
+from hmz.coganchor import binary, controller
 from hmz.coganchor.anchor import (
     UNMIRRORED,
     AnchorConfig,
@@ -25,10 +25,6 @@ from hmz.coganchor.homes import Virtual
 from hmz.coganchor.places import AFAR, NATIVE_CLI, SUPERVISED
 from hmz.coganchor.transport import Target
 from tests.unit.coganchor.doubles_controller import controlled
-from tests.unit.coganchor.doubles_u8 import Exec
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 # ------------------------------------------------------------------------ the settings
 
@@ -199,37 +195,6 @@ def test_the_errors_of_its_own_are_os_errors_of_their_kind() -> None:
 # ------------------------------------------------------------------- a target reached
 
 
-class Client:
-    """An anchor of the controller's, answering as a target would."""
-
-    def __init__(self) -> None:
-        self.info: dict[str, Any] = {"hostname": "far", "pid": 7}
-        self.closed = False
-        self.asked: tuple[str, list[str], str | None] | None = None
-
-    def listdir(self, path: str) -> dict[str, Any]:
-        return {"entries": [{"name": "a"}, {"name": "b"}]}
-
-    def close(self) -> None:
-        self.closed = True
-
-
-@pytest.fixture
-def reached(monkeypatch: pytest.MonkeyPatch) -> Client:
-    client = Client()
-
-    def opened(target: str, exports: list[str], token: str | None = None) -> Client:
-        client.asked = (target, exports, token)
-        return client
-
-    monkeypatch.setattr(controller, "open_anchor", opened)
-    return client
-
-
-def nothing_there(held: Exec) -> None:
-    held.answer(code=127)
-
-
 def test_checking_a_target_asks_the_controller_what_it_is(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -266,12 +231,6 @@ def test_a_workspace_not_on_the_target_is_its_failure(
     assert far.closed == ["a1"]
 
 
-def test_driving_nothing_is_refused(reached: Client) -> None:
-    with pytest.raises(ValueError, match="no agent given"):
-        drive([], AnchorConfig(native=True, target="ssh://box", workspace="/w"))
-    assert reached.asked is None
-
-
 class Turned:
     """A turn of the controller's that ends at once, with `status`, having said nothing."""
 
@@ -303,6 +262,12 @@ def spawned(monkeypatch: pytest.MonkeyPatch) -> type[Turned]:
     Turned.asked, Turned.status = [], 0
     monkeypatch.setattr(controller.shared(), "start_turn", Turned)
     return Turned
+
+
+def test_driving_nothing_is_refused(spawned: type[Turned]) -> None:
+    with pytest.raises(ValueError, match="no agent given"):
+        drive([], AnchorConfig(native=True, target="ssh://box", workspace="/w"))
+    assert spawned.asked == []
 
 
 @pytest.mark.parametrize("native", [False, True])

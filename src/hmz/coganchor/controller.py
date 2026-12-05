@@ -247,8 +247,8 @@ def _dials(mdir: Path | None) -> Dial:
         import socket
 
         from hmz.coganchor import unix
-        from hmz.reach.pipes import SocketPipe
         from hmz.rpc.peer import Peer
+        from hmz.rpc.pipe import SocketPipe
 
         ends = time.monotonic() + _PATIENCE
         while True:
@@ -324,10 +324,15 @@ def shared() -> Controller:
 
 def _failed(error: RpcError) -> Exception:
     """The exception a call answered with an error raises: an `OSError` for an OS error."""
-    data = error.data or {}
+    data = error.data if isinstance(error.data, dict) else {}
     number = data.get("errno")
     if isinstance(number, int) and not isinstance(number, bool):
-        failure = OSError(number, error.message)
+        named = data.get("filename")
+        failure = OSError(
+            number,
+            str(data.get("strerror") or error.message),
+            *((named,) if isinstance(named, str) else ()),
+        )
         failure.__cause__ = error
         return failure
     return error
@@ -557,27 +562,29 @@ class Controller:
 
     # ------------------------------------------------------------------ fs
 
-    def fs(self, op: str, anchor: str, path: str, **params: Any) -> dict[str, Any]:
-        """`fs.<op>` on a path an anchor serves, with whatever else it takes.
+    def fs(self, op: str, anchor: str, **params: Any) -> dict[str, Any]:
+        """`fs.<op>` on an anchor, with the params it takes, those None left out.
 
         Raises:
           OSError: As the anchor's OS answered, by its errno.
         """
-        return self.call(f"fs.{op}", _given(anchor=anchor, path=path, **params)) or {}
+        return self.call(f"fs.{op}", _given(anchor=anchor, **params)) or {}
 
     def fs_stat(self, anchor: str, path: str) -> dict[str, Any]:
-        """`fs.stat`."""
-        return self.fs("stat", anchor, path)
+        """`fs.stat`: `{kind, mode, size, mtime_ns}`, and `target` for a link."""
+        return self.fs("stat", anchor, path=path)
 
     def fs_listdir(self, anchor: str, path: str) -> dict[str, Any]:
-        """`fs.listdir`."""
-        return self.fs("listdir", anchor, path)
+        """`fs.listdir`: `{entries, mode, mtime_ns}`, each entry a stat with its `name`."""
+        return self.fs("listdir", anchor, path=path)
 
     def fs_read(
         self, anchor: str, path: str, *, offset: int = 0, length: int = CHUNK
     ) -> tuple[bytes, bool]:
         """`fs.read`: up to `length` bytes from `offset`, and whether the file ends there."""
-        said = self.fs("read", anchor, path, offset=offset, length=min(length, CHUNK))
+        said = self.fs(
+            "read", anchor, path=path, offset=offset, length=min(length, CHUNK)
+        )
         return decoded(said.get("data") or ""), bool(said.get("eof"))
 
     def fs_write(
@@ -587,10 +594,17 @@ class Controller:
         data: bytes,
         *,
         offset: int = 0,
-        truncate: bool = False,
+        eof: bool = True,
         mode: int | None = None,
+        mtime_ns: int | None = None,
     ) -> int:
-        """`fs.write`: at most :data:`CHUNK` bytes at `offset`; the file's size after.
+        """`fs.write`: at most :data:`CHUNK` bytes of a pending write, at `offset`.
+
+        Offset 0 begins the write, each next call appends at the length written so far, and
+        the one with `eof` lands it whole, with `mode` and `mtime_ns` where given.
+
+        Returns:
+          The size written so far.
 
         Raises:
           ValueError: For more than a call carries.
@@ -600,11 +614,12 @@ class Controller:
         said = self.fs(
             "write",
             anchor,
-            path,
-            offset=offset,
+            path=path,
             data=encoded(data),
-            truncate=truncate or None,
+            offset=offset,
+            eof=eof,
             mode=mode,
+            mtime_ns=mtime_ns,
         )
         return int(said.get("size") or 0)
 
@@ -620,55 +635,65 @@ class Controller:
     def write_file(
         self, anchor: str, path: str, data: bytes, *, mode: int | None = None
     ) -> None:
-        """Writes a whole file an anchor serves, replacing what it held, a chunk at a time."""
+        """Writes a whole file an anchor serves, a chunk at a time, landing it whole at once.
+
+        The anchor follows a link at the path, makes the directories above it, and keeps the
+        mode the path had where `mode` is None.
+        """
         view = memoryview(data)
         at = 0
         while True:
             piece = bytes(view[at : at + CHUNK])
-            self.fs_write(anchor, path, piece, offset=at, truncate=at == 0, mode=mode)
+            last = at + len(piece) >= len(data)
+            self.fs_write(anchor, path, piece, offset=at, eof=last, mode=mode)
             at += len(piece)
-            if at >= len(data):
+            if last:
                 return
 
     def fs_mkdir(
-        self, anchor: str, path: str, *, mode: int = 0o777, parents: bool = False
+        self,
+        anchor: str,
+        path: str,
+        *,
+        mode: int | None = None,
+        parents: bool = False,
     ) -> None:
         """`fs.mkdir`."""
-        self.fs("mkdir", anchor, path, mode=mode, parents=parents)
+        self.fs("mkdir", anchor, path=path, mode=mode, parents=parents)
 
     def fs_rmdir(self, anchor: str, path: str) -> None:
         """`fs.rmdir`."""
-        self.fs("rmdir", anchor, path)
+        self.fs("rmdir", anchor, path=path)
 
     def fs_unlink(self, anchor: str, path: str) -> None:
         """`fs.unlink`."""
-        self.fs("unlink", anchor, path)
+        self.fs("unlink", anchor, path=path)
 
     def fs_rename(
-        self, anchor: str, path: str, to: str, *, replace: bool = True
+        self, anchor: str, src: str, dst: str, *, replace: bool | None = None
     ) -> None:
-        """`fs.rename`: `path` to `to`."""
-        self.fs("rename", anchor, path, to=to, replace=replace)
+        """`fs.rename`: `src` to `dst`; with `replace` false, never over what is there."""
+        self.fs("rename", anchor, src=src, dst=dst, replace=replace)
 
     def fs_symlink(self, anchor: str, path: str, target: str) -> None:
         """`fs.symlink`: a link at `path` reading `target`."""
-        self.fs("symlink", anchor, path, target=target)
+        self.fs("symlink", anchor, path=path, target=target)
 
-    def fs_link(self, anchor: str, path: str, to: str) -> None:
-        """`fs.link`: a hard link at `to` of `path`."""
-        self.fs("link", anchor, path, to=to)
+    def fs_link(self, anchor: str, src: str, dst: str) -> None:
+        """`fs.link`: a hard link at `dst` of `src`."""
+        self.fs("link", anchor, src=src, dst=dst)
 
     def fs_readlink(self, anchor: str, path: str) -> str:
         """`fs.readlink`."""
-        return str(self.fs("readlink", anchor, path).get("target") or "")
+        return str(self.fs("readlink", anchor, path=path).get("target") or "")
 
     def fs_chmod(self, anchor: str, path: str, mode: int) -> None:
         """`fs.chmod`."""
-        self.fs("chmod", anchor, path, mode=mode)
+        self.fs("chmod", anchor, path=path, mode=mode)
 
     def fs_truncate(self, anchor: str, path: str, size: int) -> None:
         """`fs.truncate`."""
-        self.fs("truncate", anchor, path, size=size)
+        self.fs("truncate", anchor, path=path, size=size)
 
     def fs_utime(
         self,
@@ -679,7 +704,7 @@ class Controller:
         mtime_ns: int | None = None,
     ) -> None:
         """`fs.utime`; a time not given is left as it is."""
-        self.fs("utime", anchor, path, atime_ns=atime_ns, mtime_ns=mtime_ns)
+        self.fs("utime", anchor, path=path, atime_ns=atime_ns, mtime_ns=mtime_ns)
 
     # ------------------------------------------------------------------ exec
 
@@ -694,8 +719,13 @@ class Controller:
         tty: bool = False,
         winsize: tuple[int, int] | None = None,
         fence: dict[str, Any] | None = None,
+        sandbox: str | None = None,
     ) -> dict[str, Any]:
-        """`exec.start`: a command where an anchor is; `{exec, sub}`."""
+        """`exec.start`: a command where an anchor is; `{exec, sub}`.
+
+        `sandbox` names the backend that holds `fence` on the anchor's machine, where this
+        side knows the one to ask for.
+        """
         return self.call(
             "exec.start",
             _given(
@@ -707,6 +737,7 @@ class Controller:
                 tty=tty,
                 winsize=None if winsize is None else list(winsize),
                 fence=fence,
+                sandbox=sandbox,
             ),
         )
 
@@ -737,6 +768,7 @@ class Controller:
         tty: bool = False,
         winsize: tuple[int, int] | None = None,
         fence: dict[str, Any] | None = None,
+        sandbox: str | None = None,
         stdout: int | None = subprocess.PIPE,
         stderr: int | None = subprocess.PIPE,
         encoding: str | None = None,
@@ -752,6 +784,7 @@ class Controller:
             tty=tty,
             winsize=winsize,
             fence=fence,
+            sandbox=sandbox,
         )
         return Exec(
             self,
@@ -785,33 +818,40 @@ class Controller:
 
     def turns_start(
         self,
-        cog: dict[str, Any],
+        cog: Mapping[str, Any] | None,
         argv: list[str],
         *,
         cred: dict[str, Any] | None = None,
         fence: dict[str, Any] | None = None,
         cwd: str | None = None,
         env: Mapping[str, str] | None = None,
+        tty: bool = False,
+        winsize: tuple[int, int] | None = None,
     ) -> dict[str, Any]:
-        """`turns.start`: an agent's command under a cog; `{turn, sub}`.
+        """`turns.start`: a program, beside a cog where one is asked for; `{turn, sub}`.
 
         Args:
-          cog: The cog's options, as `coganchor cog` takes them, without their leading `--`.
-          argv: The agent's command.
-          cred: The cred it runs under: `{map, keep}`.
-          fence: The fence it is held to.
+          cog: The cog's options, as `coganchor cog` takes them, without their leading `--`;
+            None, or empty, for a program of this machine with no cog, which is sent none.
+          argv: The program.
+          cred: The cred it runs under: `{map, keep}`, each a list of `[from, to]`.
+          fence: The fence it is held to: `{policy, sandbox?}`.
           cwd: The directory it starts in, or None for the controller's.
           env: Its whole environment, or None for the controller's.
+          tty: Whether it runs on a terminal.
+          winsize: That terminal's window, as `(rows, cols)`.
         """
         return self.call(
             "turns.start",
             _given(
-                cog=cog,
+                cog=dict(cog) if cog else None,
                 argv=argv,
                 cred=cred,
                 fence=fence,
                 cwd=cwd,
                 env=None if env is None else dict(env),
+                tty=tty or None,
+                winsize=None if winsize is None else list(winsize),
             ),
         )
 
@@ -829,20 +869,31 @@ class Controller:
 
     def start_turn(
         self,
-        cog: dict[str, Any],
+        cog: Mapping[str, Any] | None,
         argv: list[str],
         *,
         cred: dict[str, Any] | None = None,
         fence: dict[str, Any] | None = None,
         cwd: str | None = None,
         env: Mapping[str, str] | None = None,
+        tty: bool = False,
+        winsize: tuple[int, int] | None = None,
         stdout: int | None = subprocess.PIPE,
         stderr: int | None = subprocess.PIPE,
         encoding: str | None = None,
         errors: str | None = None,
     ) -> Turn:
-        """An agent's command under a cog, shaped as `subprocess.Popen`."""
-        said = self.turns_start(cog, argv, cred=cred, fence=fence, cwd=cwd, env=env)
+        """A program, beside a cog where one is asked for, shaped as `subprocess.Popen`."""
+        said = self.turns_start(
+            cog,
+            argv,
+            cred=cred,
+            fence=fence,
+            cwd=cwd,
+            env=env,
+            tty=tty,
+            winsize=winsize,
+        )
         return Turn(
             self,
             str(said["turn"]),

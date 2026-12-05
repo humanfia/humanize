@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz.coganchor import AnchorConfig
 from hmz.coganchor.paths import path_spellings
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE
-from hmz.coganchor.transport import APPLE, Road, Target, idling
+from hmz.coganchor.transport import APPLE, Target, idling
 
 from .base import MachineBase, MachineConfig
 from .docker import CPUS, MEMORY, Allocation
@@ -422,9 +422,6 @@ class AppleContainer(MachineBase):
                     f"could not start a container of {config.image}: "
                     f"{started.stderr.strip()}"
                 )
-            # A container made just now holds no `coganchor`, whatever one of the same name was
-            # given before it.
-            Road.to(target).forget()
             anchor = AnchorConfig(
                 target=target.describe(),
                 workspace=workspace,

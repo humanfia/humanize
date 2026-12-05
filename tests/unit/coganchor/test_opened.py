@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 
 from hmz.coganchor import AnchorConfig
-from hmz.coganchor.opened import CHUNK, Opened, TargetError
+from hmz.coganchor.controller import CHUNK
+from hmz.coganchor.opened import Opened, TargetError
 from hmz.rpc.errors import Code, RpcError
 from tests.unit.coganchor.doubles_controller import Far, controlled, refused
 
@@ -79,14 +80,14 @@ def test_what_the_target_refused_is_raised_with_its_errno(opened: Opened) -> Non
 
 
 def test_a_target_gone_is_the_road_not_the_path(far: Far, opened: Opened) -> None:
-    far.failing["fs_stat"] = RpcError(Code.UNAVAILABLE, "the target went away")
+    far.failing["fs.stat"] = RpcError(Code.UNAVAILABLE, "the target went away")
 
     with pytest.raises(ConnectionError, match="went away"):
         opened.stat("/w")
 
 
 def test_any_other_failure_is_about_what_was_asked(far: Far, opened: Opened) -> None:
-    far.failing["fs_stat"] = RpcError(Code.INTERNAL_ERROR, "it took too long")
+    far.failing["fs.stat"] = RpcError(Code.INTERNAL_ERROR, "it took too long")
 
     with pytest.raises(TargetError, match="too long") as failed:
         opened.stat("/w")
@@ -112,7 +113,7 @@ def test_an_empty_file_is_read_as_nothing(far: Far, opened: Opened) -> None:
     assert opened.read("/w/empty") == b""
 
 
-def test_a_file_is_written_whole_beside_itself_and_moved_over(
+def test_a_file_is_written_a_chunk_at_a_time_and_landed_whole(
     far: Far, opened: Opened
 ) -> None:
     data = b"z" * (CHUNK + 5)
@@ -121,7 +122,11 @@ def test_a_file_is_written_whole_beside_itself_and_moved_over(
 
     assert far.files == {"/w/new/out": data}
     assert far.modes == {"/w/new/out": 0o600}
-    assert ("/w/new", True) in far.made
+    writes = [said for method, said in far.calls if method == "fs.write"]
+    assert [(one["offset"], one["eof"]) for one in writes] == [
+        (0, False),
+        (CHUNK, True),
+    ]
 
 
 def test_a_file_written_again_keeps_the_permissions_it_had(
@@ -134,35 +139,17 @@ def test_a_file_written_again_keeps_the_permissions_it_had(
 
     assert far.files == {"/w/run": b"new"}
     assert far.modes == {"/w/run": 0o755}
+    assert "mode" not in next(said for m, said in far.calls if m == "fs.write")
 
 
-def test_a_write_that_failed_leaves_nothing_beside_it(far: Far, opened: Opened) -> None:
-    far.failing["fs_rename"] = refused(errno.ENOSPC, "/w/out")
+def test_a_write_the_target_refused_is_its_error(far: Far, opened: Opened) -> None:
+    far.failing["fs.write"] = refused(errno.ENOSPC, "/w/out")
 
-    with pytest.raises(TargetError, match="ENOSPC"):
+    with pytest.raises(TargetError) as full:
         opened.write("/w/out", b"x")
+
+    assert (full.value.errno, full.value.filename) == (errno.ENOSPC, "/w/out")
     assert far.files == {}
-
-
-def test_a_link_is_followed_to_the_file_it_names(far: Far, opened: Opened) -> None:
-    far.files["/w/sub/real"] = b"old"
-    far.modes["/w/sub/real"] = 0o640
-    far.links["/w/config"] = "sub/real"
-
-    opened.write("/w/config", b"new")
-
-    assert far.links == {"/w/config": "sub/real"}
-    assert far.files == {"/w/sub/real": b"new"}
-    assert far.modes == {"/w/sub/real": 0o640}
-
-
-def test_links_that_go_round_are_not_written_through(far: Far, opened: Opened) -> None:
-    far.links["/w/loop"] = "loop"
-
-    with pytest.raises(TargetError) as looped:
-        opened.write("/w/loop", b"x")
-
-    assert looped.value.errno == errno.ELOOP
 
 
 def test_directories_are_made_files_moved_and_taken_away(
@@ -215,6 +202,7 @@ def test_a_command_is_heard_writing_and_ending(far: Far, opened: Opened) -> None
         False,
     )
     assert running.exec == "x1"
+    assert started.sandbox is None
 
 
 def test_a_command_on_a_terminal_is_typed_to_sized_held_and_signalled(
@@ -266,8 +254,7 @@ def test_a_session_that_ended_first_is_a_connection_gone(
     opened.start(["sleep"], "/w", {}, writing, ending)
     (started,) = far.execs
 
-    started.notified("session.closed", {"error": "socket closed"})
-    started.exited(exit_code=0)
+    started.peer.close()
 
     ((payload, why),) = ended
     assert payload is None

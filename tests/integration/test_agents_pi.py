@@ -287,13 +287,13 @@ def test_a_fence_that_writes_nothing_is_given_no_tools_that_write_and_keeps_its_
         del net
         return True
 
-    def wrapper(fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence) -> list[str]:
         del fence
-        return []
+        return argv
 
     # Held by nothing here: what is checked is what pi is told, not what the fence refuses.
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.wrapper", wrapper)
+    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     work = (tmp_path / "work").resolve()
     work.mkdir()
     drawn = Fence(read=("/",), write=(str(work),) if writes else ())

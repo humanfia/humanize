@@ -53,13 +53,14 @@ class Launch(list[str]):
     Attributes:
       cog: The cog that anchors it, keyed as `coganchor cog`'s options without the leading
         `--`; None for a program run on this machine with no cog.
-      cred: The paths answered for it, as `{"map": ["FROM=TO", ...], "keep": [...]}`; None
-        for none.
-      fence: The fence it is held to, as the fence object; None for none.
+      cred: The paths answered for it, as `{"map": [[FROM, TO], ...], "keep": [...]}`;
+        None for none.
+      fence: The fence it is held to, as `{"policy": <fence>, "sandbox": <backend>}`, the
+        backend there only where this machine's settings name one; None for none.
     """
 
     cog: dict[str, Any] | None
-    cred: dict[str, list[str]] | None
+    cred: dict[str, list[list[str]]] | None
     fence: dict[str, Any] | None
 
     def __init__(
@@ -67,7 +68,7 @@ class Launch(list[str]):
         argv: Iterable[str] = (),
         *,
         cog: Mapping[str, Any] | None = None,
-        cred: Mapping[str, list[str]] | None = None,
+        cred: Mapping[str, list[list[str]]] | None = None,
         fence: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(argv)
@@ -88,13 +89,14 @@ class Launch(list[str]):
         return self.cog is not None or self.cred is not None or self.fence is not None
 
     def fenced(self, fence: Fence) -> Launch:
-        """This launch, held inside `fence` as well."""
-        return Launch(
-            self,
-            cog=self.cog,
-            cred=self.cred,
-            fence=json.loads(fence.dumps()),
-        )
+        """This launch, held inside `fence` as well, by the backend the settings choose."""
+        from hmz.coganchor.fence import AUTO, chosen
+
+        backend = chosen()
+        wrap: dict[str, Any] = {"policy": json.loads(fence.dumps())}
+        if backend != AUTO:
+            wrap["sandbox"] = backend
+        return Launch(self, cog=self.cog, cred=self.cred, fence=wrap)
 
     def spec(self) -> dict[str, Any]:
         """What the controller's `turns.start` is asked, less where and with what."""
@@ -422,8 +424,7 @@ class Carried(subprocess.Popen[Any]):
         if stdin != subprocess.PIPE:
             # Nothing to say to it: its standard input ends as it starts, as `/dev/null` would.
             with contextlib.suppress(OSError, ValueError):
-                if turn.stdin is not None:
-                    turn.stdin.close()
+                turn.stdin.close()
             self.stdin = None
         if merged and turn.stderr is not None and turn.stdout is not None:
             # One stream of both, in the order they were said, as `stderr=STDOUT` is.
@@ -549,10 +550,10 @@ def _started(
     """
     from hmz.coganchor import controller
 
-    # A turn with no cog to anchor it is one on the controller's own machine, under the cred
-    # or the fence it is held to: the cog of every default.
+    # A turn with no cog to anchor it is a program of the controller's own machine, under
+    # the cred or the fence it is held to.
     return controller.shared().start_turn(
-        launch.cog if launch.cog is not None else {},
+        launch.cog,
         list(launch),
         cred=launch.cred,
         fence=launch.fence,
@@ -634,9 +635,14 @@ def main(argv: Sequence[str]) -> int:
     """
     (spec,) = argv
     said = json.loads(spec)
+    cog = said.get("cog")
+    if cog is not None and "token-file" in cog:
+        # Named by the file :func:`spawnable` kept it in; the controller is told the secret
+        # itself, over a socket only this user may open.
+        cog["token"] = Path(cog.pop("token-file")).read_text()
     launch = Launch(
         said["argv"],
-        cog=said.get("cog"),
+        cog=cog,
         cred=said.get("cred"),
         fence=said.get("fence"),
     )

@@ -59,15 +59,20 @@ def _fences_hold(monkeypatch: pytest.MonkeyPatch) -> None:
 def _turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:
     """A coganchor controller that is never reached, its turns started as `subprocess.Popen`.
 
-    A unit test reaches no controller: `controller.shared()` is one stand-in for the test, whose
-    methods a test replaces for itself. A turn it was asked for is spawned through whatever is
-    where `subprocess.Popen` was by then -- with `launch` naming what the controller was to hold
-    it under -- and read back in bytes, as the controller hands a turn back.
+    A unit test reaches no controller: `controller.shared()` is one stand-in for the test, a
+    session every call on which but `session.hello` fails, whose methods a test replaces for
+    itself. A turn it was asked for is spawned through whatever is where `subprocess.Popen` was
+    by then -- with `launch` naming what the controller was to hold it under -- and read back
+    in bytes, as the controller hands a turn back.
     """
-    standing = controller.Controller()
+    standing = controller.Controller(lambda _told: _Nowhere(), kind="cli")
 
-    def turn(cog: dict[str, Any], argv: list[str], **asked: Any) -> _Turned:
-        launch = {"cog": cog, "cred": asked.get("cred"), "fence": asked.get("fence")}
+    def turn(cog: dict[str, Any] | None, argv: list[str], **asked: Any) -> _Turned:
+        launch = {
+            "cog": cog or None,
+            "cred": asked.get("cred"),
+            "fence": asked.get("fence"),
+        }
         popen: Any = subprocess.Popen
         return _Turned(
             popen(
@@ -83,6 +88,30 @@ def _turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(standing, "start_turn", turn)
     monkeypatch.setattr(controller, "shared", lambda: standing)
+
+
+class _Nowhere:
+    """A session to a controller that says hello and answers nothing else."""
+
+    closed = False
+
+    def call(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> Any:
+        del params, timeout
+        if method == "session.hello":
+            return {"version": "coganchor 0", "protocol": controller.PROTOCOL, "pid": 0}
+        raise ConnectionRefusedError(f"a unit test reaches no controller ({method})")
+
+    def closing(self, told: Any) -> None:
+        del told
+
+    def close(self) -> None:
+        return
 
 
 class _Out(io.RawIOBase):
