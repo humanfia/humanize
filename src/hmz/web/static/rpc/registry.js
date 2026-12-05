@@ -1,18 +1,12 @@
 // The remote daemons the page keeps (Section 3.13 of protocol/web/web.md), in the browser's IndexedDB:
-// each its name, the daemon id it pins, its routes in order and the STUN and TURN servers its
-// `webrtc:` routes are opened with, beside the browser's DTLS certificate.
-// And pairing codes (Section 4.5 of protocol/daemon/rpc.md), read and claimed to add a daemon.
+// each its name, its routes in order and, for its `tcp` and `p2p` routes, the secret of the
+// daemon they reach.
 
 import { t } from '../i18n.js'
-import { fromBase64 } from './pipe.js'
-import { reach } from './client.js'
 import { routeKind } from './routes.js'
 
 /** A daemon's name (Section 3.13.3 of protocol/web/web.md). */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
-
-/** A daemon id: an SPKI fingerprint, 52 characters of base32. */
-const ID = /^[a-z2-7]{52}$/
 
 /**
  * Refuses a remote daemon's name that is not one (Section 3.13.2 and 3.13.3 of protocol/web/web.md).
@@ -30,31 +24,31 @@ function routed(routes) {
   for (const route of routes) if (typeof route !== 'string' || !routeKind(route)) throw new Error(t('{route} is not a route.', { route }))
 }
 
-/** A STUN or TURN server's URL, as WebRTC takes one. */
-const ICE = /^(stun|stuns|turn|turns):\S+$/
-
-/**
- * Refuses STUN and TURN servers that are not ones: each its `urls`, one or a list, and for a TURN
- * server the `username` and `credential` it is used with, as Section 5.9.1 of
- * protocol/daemon/settings.md writes them.
- */
-function iced(servers) {
-  if (!Array.isArray(servers)) throw new Error(t('A daemon\'s STUN and TURN servers are a list.'))
-  for (const one of servers) {
-    const urls = one === null || typeof one !== 'object' ? [] : [].concat(one.urls ?? [])
-    if (!urls.length) throw new Error(t('A STUN or TURN server needs its URL.'))
-    for (const url of urls) if (typeof url !== 'string' || !ICE.test(url)) throw new Error(t('{url} is not a STUN or TURN server.', { url }))
-    for (const key of ['username', 'credential']) if (one[key] !== undefined && typeof one[key] !== 'string') throw new Error(t('A STUN or TURN server\'s {key} is text.', { key }))
-  }
+/** Refuses a secret that is not text. */
+function secreted(secret) {
+  if (secret !== undefined && typeof secret !== 'string') throw new Error(t('A daemon\'s secret is text.'))
 }
 
-/** An entry as it is kept: its STUN and TURN servers only where it has any. */
-function entered({ ice, ...rest }) {
-  return ice?.length ? { ...rest, ice: ice.map((one) => ({ ...one })) } : rest
+/** An entry as it is kept: its secret only where it has one. */
+function entered({ secret, ...rest }) {
+  return secret ? { ...rest, secret } : rest
+}
+
+/**
+ * A route as 0.3.0 kept it, as it is now: a `stdio:ssh` or `stdio:wsl` one without its prefix,
+ * `stdio:local` as `unix:`; null for one of a kind there is no more, `ws`, `wss`, `easytier`,
+ * `relay` or `webrtc`.
+ *
+ * @param {string} route
+ * @returns {string | null}
+ */
+export function migrated(route) {
+  const now = route === 'stdio:local' ? 'unix:' : route.replace(/^stdio:(?=ssh:|wsl)/, '')
+  return routeKind(now) ? now : null
 }
 
 /** Local's one route, by where the page is shown (Section 4.9.1 and 4.9.2 of protocol/web/web.md). */
-const LOCAL = /** @type {const} */ ({ web: 'unix:', macos: 'stdio:local', windows: 'stdio:wsl' })
+const LOCAL = /** @type {const} */ ({ web: 'unix:', macos: 'unix:', windows: 'wsl' })
 
 /**
  * Where the page is shown: `web`, served by `hmz web`, or the desktop application on `macos` or
@@ -69,15 +63,14 @@ function shown() {
 
 /**
  * Local, the daemon of the machine the page is served from or shown on, as the page keeps it:
- * reached over `unix:` through `/rpc` in `hmz web`, and over `stdio:local` on macOS or
- * `stdio:wsl` on Windows in the desktop application (Section 3.5 of protocol/desktop/desktop.md), its id
- * pinned once first reached.
+ * reached over `unix:`, through `/rpc` in `hmz web` and through the app on macOS, and over `wsl`
+ * on Windows in the desktop application (Section 3.5 of protocol/desktop/desktop.md).
  *
  * @param {keyof typeof LOCAL} [where] Where the page is shown; found out where not given.
  * @returns {import('./client.js').DaemonEntry}
  */
 export function local(where = shown()) {
-  return { name: 'local', id: '', routes: [LOCAL[where]] }
+  return { name: 'local', routes: [LOCAL[where]] }
 }
 
 /**
@@ -92,34 +85,31 @@ export function registry(indexedDB = globalThis.indexedDB) {
    * Does `act` in one transaction, resolving with what it hands `done`, or rejecting with what it
    * hands `refuse`, which undoes the transaction.
    *
-   * @param {string} name The store.
    * @param {IDBTransactionMode} mode
    * @param {(store: IDBObjectStore, done: (value: unknown) => void, refuse: (error: Error) => void) => void} act
    */
-  function kept(name, mode, act) {
+  function kept(mode, act) {
     base ||= new Promise((resolve, reject) => {
-      const asked = indexedDB.open('hmz-daemons', 2)
+      const asked = indexedDB.open('hmz-daemons', 3)
       /** Whether whoever asked was already told it could not be opened. */
       let refused = false
       asked.onupgradeneeded = (event) => {
+        const db = asked.result
         if (event.oldVersion < 1) {
-          asked.result.createObjectStore('daemons', { keyPath: 'name' })
-          asked.result.createObjectStore('keys')
+          db.createObjectStore('daemons', { keyPath: 'name' })
           return
         }
-        // Version 1 kept one list of STUN and TURN servers for every daemon, under `ice` among the
-        // keys: each daemon with a `webrtc:` route keeps it as its own from here on (Section
-        // 3.13.1 of protocol/web/web.md), and the one list is gone.
-        const keys = asked.transaction.objectStore('keys')
-        const daemons = asked.transaction.objectStore('daemons')
-        const read = keys.get('ice')
-        read.onsuccess = () => {
-          const servers = read.result
-          keys.delete('ice')
-          if (!Array.isArray(servers) || !servers.length) return
-          const all = daemons.getAll()
-          all.onsuccess = () => {
-            for (const one of all.result) if (!one.ice?.length && one.routes.some((route) => routeKind(route) === 'webrtc')) daemons.put({ ...one, ice: servers })
+        // Up to version 2 an entry pinned a daemon id and kept STUN and TURN servers, beside the
+        // browser's certificate in `keys`: none is kept now, and each route is written as now,
+        // one of a kind there is no more dropped, and an entry left with none with it.
+        if (db.objectStoreNames.contains('keys')) db.deleteObjectStore('keys')
+        const daemons = /** @type {IDBTransaction} */ (asked.transaction).objectStore('daemons')
+        const all = daemons.getAll()
+        all.onsuccess = () => {
+          for (const { name, routes = [] } of all.result) {
+            const now = routes.map(migrated).filter((one) => one !== null)
+            if (now.length) daemons.put({ name, routes: now })
+            else daemons.delete(name)
           }
         }
       }
@@ -146,11 +136,11 @@ export function registry(indexedDB = globalThis.indexedDB) {
     return base.then(
       (db) =>
         new Promise((resolve, reject) => {
-          const doing = db.transaction(name, mode)
+          const doing = db.transaction('daemons', mode)
           let value
           let refused = null
           act(
-            doing.objectStore(name),
+            doing.objectStore('daemons'),
             (got) => (value = got),
             (error) => {
               refused = error
@@ -162,39 +152,37 @@ export function registry(indexedDB = globalThis.indexedDB) {
         }),
     )
   }
-  /** @type {Promise<RTCCertificate> | null} The certificate, once asked: one, however many ask. */
-  let certified = null
   /** What one request answered, handed to `then`. */
   const asked = (request, then) => (request.onsuccess = () => then(request.result))
 
   return {
     /** Every remote daemon, by name. @returns {Promise<import('./client.js').DaemonEntry[]>} */
-    list: () => kept('daemons', 'readonly', (store, done) => asked(store.getAll(), done)),
+    list: () => kept('readonly', (store, done) => asked(store.getAll(), done)),
 
     /** Keeps a new remote daemon, refusing a name already kept. @param {import('./client.js').DaemonEntry} entry */
-    async add({ name, id, routes, ice = [] }) {
+    async add({ name, routes, secret }) {
       named(name)
       routed(routes)
-      iced(ice)
-      return kept('daemons', 'readwrite', (store, done, refuse) =>
+      secreted(secret)
+      return kept('readwrite', (store, done, refuse) =>
         asked(store.get(name), (got) => {
           if (got) refuse(new Error(t('There is already a daemon {name}.', { name })))
-          else asked(store.add(entered({ name, id: id ?? '', routes: [...routes], ice })), done)
+          else asked(store.add(entered({ name, routes: [...routes], secret })), done)
         }),
       )
     },
 
     /**
-     * Changes a remote daemon: its id, its routes, its STUN and TURN servers, or its name.
+     * Changes a remote daemon: its routes, its secret, or its name.
      *
      * @param {string} name
-     * @param {{name?: string, id?: string, routes?: string[], ice?: RTCIceServer[]}} changes
+     * @param {{name?: string, routes?: string[], secret?: string}} changes
      */
     async update(name, changes) {
       if (changes.name !== undefined) named(changes.name)
       if (changes.routes !== undefined) routed(changes.routes)
-      if (changes.ice !== undefined) iced(changes.ice)
-      return kept('daemons', 'readwrite', (store, done, refuse) =>
+      secreted(changes.secret)
+      return kept('readwrite', (store, done, refuse) =>
         asked(store.get(name), (got) => {
           if (!got) return refuse(new Error(t('There is no daemon {name}.', { name })))
           const now = entered({ ...got, ...changes })
@@ -209,88 +197,6 @@ export function registry(indexedDB = globalThis.indexedDB) {
     },
 
     /** Forgets how to reach a remote daemon. @param {string} name */
-    remove: (name) => kept('daemons', 'readwrite', (store, done) => asked(store.delete(name), done)),
-
-    /**
-     * The browser's DTLS certificate: the one kept until it expires, else one made with `make`
-     * and kept.
-     *
-     * @param {() => Promise<RTCCertificate>} [make]
-     * @returns {Promise<RTCCertificate>}
-     */
-    certificate(make = dtls) {
-      const now = certified
-      if (now) return now.then((held) => (held.expires > Date.now() ? held : ((certified = null), this.certificate(make))))
-      certified = (async () => {
-        const held = await kept('keys', 'readonly', (store, done) => asked(store.get('certificate'), done))
-        if (held && held.expires > Date.now()) return held
-        const made = await make()
-        await kept('keys', 'readwrite', (store, done) => asked(store.put(made, 'certificate'), done))
-        return made
-      })()
-      certified.catch(() => (certified = null))
-      return certified
-    },
+    remove: (name) => kept('readwrite', (store, done) => asked(store.delete(name), done)),
   }
-}
-
-/** A DTLS certificate on ECDSA P-256 for as long as the browser allows: it caps what is asked. */
-function dtls() {
-  return RTCPeerConnection.generateCertificate(
-    /** @type {any} */ ({ name: 'ECDSA', namedCurve: 'P-256', expires: 100 * 365 * 86400 * 1000 }),
-  )
-}
-
-/**
- * Reads a pairing code.
- *
- * @param {string} code
- * @returns {{v: 1, id: string, routes: string[], token: string, expires: number}}
- */
-export function parsePairing(code) {
-  const bad = new Error(t('That is not a pairing code.'))
-  const text = code.trim()
-  if (!text.startsWith('hmz-pair:')) throw bad
-  let read
-  try {
-    read = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fromBase64(text.slice('hmz-pair:'.length))))
-  } catch {
-    throw bad
-  }
-  const keys = ['expires', 'id', 'routes', 'token', 'v']
-  if (read === null || typeof read !== 'object' || Object.keys(read).sort().join() !== keys.join()) throw bad
-  if (read.v !== 1 || typeof read.id !== 'string' || !ID.test(read.id) || typeof read.token !== 'string' || typeof read.expires !== 'number') throw bad
-  if (!Array.isArray(read.routes) || !read.routes.every((route) => typeof route === 'string' && routeKind(route))) throw bad
-  return read
-}
-
-/**
- * Adds a daemon from a pairing code: reaches it over the
- * code's routes pinning the code's id, claims the code as `device`, and keeps the daemon as
- * `name` only once the claim succeeds. Where `first` is given -- an address typed, or an EasyTier
- * daemon's `easytier:` route as this machine names it -- it is tried first, in place of the code's
- * routes of its kind (Section 3.13.4 and 3.13.6 of protocol/web/web.md).
- * It is reached with `ice`, the STUN and TURN servers it is then kept with (Section 3.13.21).
- *
- * @param {ReturnType<typeof registry>} store
- * @param {{name: string, code: string, device: string, first?: string, ice?: RTCIceServer[]}} asked
- *   `device` the name this browser is paired as.
- * @param {import('./client.js').Provider[]} providers
- * @param {{name: string, kind: string}} [client] As `session.hello` says it.
- * @returns {Promise<import('./client.js').DaemonEntry>}
- */
-export async function claim(store, { name, code, device, first, ice = [] }, providers, client = { name: '', kind: 'web' }) {
-  named(name)
-  iced(ice)
-  const { id, routes, token } = parsePairing(code)
-  if ((await store.list()).some((one) => one.name === name)) throw new Error(t('There is already a daemon {name}.', { name }))
-  const entry = entered({ name, id, routes: first ? [first, ...routes.filter((one) => routeKind(one) !== routeKind(first))] : routes, ice })
-  const session = await reach(entry, providers, { client })
-  try {
-    await session.peer.call('pair.claim', { token, name: device })
-  } finally {
-    session.peer.close(t('Claimed.'))
-  }
-  await store.add(entry)
-  return entry
 }

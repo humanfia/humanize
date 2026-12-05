@@ -1,22 +1,20 @@
 // The daemons the page can show, as this browser keeps them: Local, this machine's own, which is
 // always there, and every remote daemon kept beside it -- each with how it is reached and how far
 // reaching it has got. A new one is reached over one of the carriers beneath it, all side by side:
-// SSH, a Host of the ssh config or one written a part at a time; EasyTier, a secret and the shared
-// nodes its network meets on; or TCP, WebSocket, Relay and WebRTC, a pairing code the other machine
-// made, claimed at once. Beside the form, what the one chosen is and what the other machine needs
-// for it. One is reached again, changed, or taken away, asked first. Under each daemon's line is
-// what is its own: the devices paired with it; and, for a remote one, the STUN and TURN servers its
-// `webrtc:` routes are opened with (Section 3.13.20 and 3.13.21 of protocol/web/web.md).
+// SSH, a Host of the ssh config or one written a part at a time; WSL, a distribution of this
+// Windows machine; or TCP and P2P, each with the secret the other daemon made. Beside the form,
+// what the one chosen is and what the other machine needs for it. One is reached again, changed,
+// or taken away, asked first. Under Local's line are its secrets: those another machine reaches it
+// with over TCP and P2P, each made, rotated and revoked here (Section 3.13.20 of
+// protocol/web/web.md).
 
-import { call, daemon, daemons, forget, hello, kindOf, known, onState, pair, providers, reconnect, stateOf } from '../../api.js'
+import { call, daemon, daemons, forget, hello, kindOf, known, onState, providers, reconnect, stateOf } from '../../api.js'
 import { onto } from '../../app.js'
 import { confirming } from '../../confirm.js'
-import { acting, ago, fill, h, icon, iconButton, problem } from '../../dom.js'
+import { acting, ago, copier, fill, h, icon, iconButton, problem, when } from '../../dom.js'
 import { pieces, t } from '../../i18n.js'
 import { logs } from '../../logged.js'
 import { pathPicker } from '../../paths.js'
-import { easytier } from '../../rpc/easytier.js'
-import { parsePairing } from '../../rpc/index.js'
 import { routeKind } from '../../rpc/routes.js'
 
 /** How far reaching each state has got, by a glyph, so nothing is said by colour alone. */
@@ -32,27 +30,25 @@ const STATES = {
 /** How far reaching has got, as the page says it. */
 const SAID = { up: t('up'), connecting: t('connecting'), asking: t('asking@@link'), installing: t('installing'), failed: t('failed'), idle: t('idle@@link') }
 
+/** Whether the page is shown on Windows, where WSL distributions are reached. */
+const WINDOWS = /^Win/.test(globalThis.navigator?.platform ?? '')
+
 /**
  * The carriers a daemon is reached over, side by side as the form offers them: what each is
  * called, the kind of route it writes, and a route of that kind, as the page's pipe providers are
  * asked whether they open it.
  */
 const CARRIERS = {
-  ssh: ['SSH', 'stdio:ssh', 'stdio:ssh://host'],
-  easytier: ['EasyTier', 'easytier', 'easytier:name'],
+  ssh: ['SSH', 'ssh', 'ssh://host'],
+  ...(WINDOWS ? { wsl: ['WSL', 'wsl', 'wsl'] } : {}),
   tcp: ['TCP', 'tcp', 'tcp://host:1'],
-  ws: ['WebSocket', 'ws', 'wss://host'],
-  relay: ['Relay', 'relay', 'relay:wss://host'],
-  webrtc: ['WebRTC', 'webrtc', 'webrtc:wss://host'],
+  p2p: ['P2P', 'p2p', 'p2p'],
 }
 
-/** An address of each carrier a pairing code is claimed over, as one is typed. */
-const ADDRESSES = { tcp: 'tcp://host:port', ws: 'wss://host/path', relay: 'relay:wss://…', webrtc: 'webrtc:wss://…' }
-
-/** What a carrier claimed by a pairing code needs of the other machine, said beside the form. */
-const CODE_NEEDS = () =>
-  pieces('The other machine makes a one-time pairing code: run {command} there and paste it here within 10 minutes; it works once. Its daemon has to listen where this one can reach it.', {
-    command: h('code', { class: 'mono' }, 'hmz devices pair'),
+/** What a carrier opened with a secret needs of the other machine, said beside the form. */
+const SECRET_NEEDS = () =>
+  pieces('The other machine makes a secret: run {command} there and paste it here. Its daemon has to listen for this carrier.', {
+    command: h('code', { class: 'mono' }, 'hmz daemon secrets generate <name>'),
   })
 
 /**
@@ -65,42 +61,16 @@ const ABOUT = {
     t('Reaches a machine the way ssh does, with your own keys and SSH config. Nothing has to run there first: hmz is started over the connection, and installed where it is missing. You are never asked for a password.'),
     t('Pick a Host of ~/.ssh/config, resolved through your config every time; or Custom, to write the host a part at a time.'),
   ],
-  easytier: () => [
-    t('Reach over EasyTier'),
-    t('Both machines join one private EasyTier network, so they reach each other behind NAT, with no open port and no ssh. Give both the same secret and at least one node in common, and the first time that machine’s pairing code.'),
-  ],
-  tcp: () => [t('Reach over TCP'), t('A port the other daemon listens on, reached straight.'), CODE_NEEDS()],
-  ws: () => [t('Reach over WebSocket'), t('A WebSocket the other daemon listens on, or one in front of it.'), CODE_NEEDS()],
-  relay: () => [t('Reach over a relay'), t('A relay both daemons reach, for a machine with no open port.'), CODE_NEEDS()],
-  webrtc: () => [t('Reach over WebRTC'), t('A direct path found through a signalling server, with STUN and TURN where the network needs them.'), CODE_NEEDS()],
+  wsl: () => [t('Reach over WSL'), t('A WSL distribution of this machine, its daemon started there where none runs. Left empty, the default distribution.')],
+  tcp: () => [t('Reach over TCP'), t('A port the other daemon listens on, reached straight and encrypted with its secret.'), SECRET_NEEDS()],
+  p2p: () => [t('Reach over P2P'), t('A direct path found through public signalling, for a machine with no open port; encrypted with its secret.'), SECRET_NEEDS()],
 }
-
-/** What the STUN and TURN servers of a daemon are for, and how they are written. */
-const ICE_ABOUT = () =>
-  t('Only used where this daemon is reached over a webrtc: route. STUN finds a direct path between the two; TURN relays where there is none. One a line: the URL, then a TURN server’s username and credential. Empty suits a simple network.')
-
-/** A STUN or TURN server's URL, as one is typed. */
-const ICE = /^(stun|stuns|turn|turns):\S+$/
-
-/** What stands for a credential kept: it is never shown again. */
-const MASKED = '••••'
-
-/** The fewest bytes, in UTF-8, an EasyTier daemon's secret may be. */
-const SECRET = 16
-
-/** The EasyTier entries an EasyTier daemon's route is opened with: Local's, and the desktop application's. */
-const networks = easytier((method, params) => call(method, params, { on: 'local' }))
-
-/** A shared EasyTier node, as one is typed: a protocol, a host and a port. */
-const NODE = /^(tcp|udp|ws|wss|quic|wg):\/\/\S+:(\d{1,5})$/
 
 export function draw(holder) {
   const listing = h('section', { class: 'panel', 'data-hmz': 'daemons' }, h('p', { class: 'loading', role: 'status' }, t('Reading the daemons…')))
   const writing = h('section', { class: 'panel', 'data-hmz': 'write-daemon' })
   fill(holder, listing, writing)
   let entries = []
-  /** What stands under each daemon's line, by its name, kept for as long as its entry is as it was. */
-  let under = new Map()
   let editing = null
   let gone = false
   const states = new Map()
@@ -108,6 +78,8 @@ export function draw(holder) {
   // Where Local is: this machine, or the WSL distribution hmz runs in there.
   const where = h('td', { class: 'mono dim' }, t('this machine'))
   hello('local').then((said) => fill(where, said.wsl ? `${said.wsl} (WSL)` : said.machine || t('this machine')), () => {})
+  // Local's secrets, under its line, kept as they are drawn however often the listing is.
+  const secrets = drawSecrets()
 
   /** Reads the daemons again, and draws them. */
   async function read() {
@@ -117,13 +89,13 @@ export function draw(holder) {
     drawListing()
   }
 
-  // A daemon's state, drawn again where it changes; one that is up lists its devices.
+  // A daemon's state, drawn again where it changes; Local up lists its secrets.
   const unwatch = onState((name, now) => {
     if (gone) return
     if (states.has(name)) fill(states.get(name), shownState(now))
     // A daemon that is reached offers no Connect.
     if (connects.has(name)) connects.get(name).hidden = now.state === 'up'
-    if (under.has(name)) drawDevices(under.get(name))
+    if (name === 'local') secrets.drawn(now.state === 'up')
   })
 
   /** The Connect of one daemon's line, drawn only while the daemon is not reached. */
@@ -137,17 +109,13 @@ export function draw(holder) {
   function drawListing() {
     states.clear()
     connects.clear()
-    const kept = new Map()
+    secrets.drawn(stateOf('local').state === 'up')
     const rows = entries.map((one) => {
       const local = one.name === 'local'
       // The daemon the whole page shows is said on its line; any other is switched to from its own.
       const shown = one.name === daemon()
       const use = shown ? null : h('button', { class: 'btn small', type: 'button', 'data-hmz': 'daemon-use', onclick: () => onto(one.name) }, t('Switch'))
       states.set(one.name, h('td', {}, shownState(stateOf(one.name))))
-      // What is under its line stays as it is drawn while its entry does: a list half typed.
-      const own = under.get(one.name)?.key === keyOf(one) ? under.get(one.name) : drawOwn(one)
-      kept.set(one.name, own)
-      drawDevices(own)
       const line = h(
         'tr',
         { 'data-hmz': 'daemon', 'data-name': one.name },
@@ -184,16 +152,15 @@ export function draw(holder) {
               ),
         ),
       )
-      return [line, h('tr', { class: 'daemon-own', 'data-hmz': 'daemon-own', 'data-name': one.name }, h('td', { colspan: '5' }, own.node))]
+      return local ? [line, h('tr', { class: 'daemon-own', 'data-hmz': 'daemon-own', 'data-name': one.name }, h('td', { colspan: '5' }, secrets.node))] : [line]
     })
-    under = kept
     fill(
       listing,
       h('h2', {}, t('Daemons')),
       h(
         'p',
         { class: 'dim', 'data-hmz': 'daemons-about' },
-        t('Every machine this page reaches. The page shows one of them at a time: switch to another here, or from the menu at the foot of the sidebar. Under each are its devices: the browsers and machines paired with it, which may reach it.'),
+        t('Every machine this page reaches. The page shows one of them at a time: switch to another here, or from the menu at the foot of the sidebar. Under Local are its secrets, which other machines reach it with over TCP and P2P.'),
       ),
       entries.length > 1 ? null : h('p', { class: 'dim', 'data-hmz': 'daemons-none' }, t('Only Local so far. Add another machine under New daemon.')),
       h('div', { class: 'table-wrap' }, h('table', { class: 'daemons-table' }, h('thead', {}, h('tr', {}, h('th', {}, t('Name')), h('th', {}, t('Kind')), h('th', {}, t('Address')), h('th', {}, t('State')), h('th', {}, ''))), h('tbody', {}, rows))),
@@ -207,7 +174,7 @@ export function draw(holder) {
   }
 
   function drawWriting() {
-    const was = editing || { name: '', id: '', routes: [] }
+    const was = editing || { name: '', routes: [] }
     const carrier = editing ? carrierOf(editing) : Object.keys(CARRIERS).find(opens) || 'ssh'
     const fields = parsed(was.routes[0] || '')
     let made = () => ({})
@@ -218,9 +185,8 @@ export function draw(holder) {
     const kinds = h('div', { class: 'segmented', role: 'group', 'aria-label': t('Kind'), 'data-hmz': 'daemon-kind' })
     const body = h('div', { class: 'grid' })
     const about = h('aside', { class: 'daemon-about', 'data-hmz': 'daemon-about', 'aria-live': 'polite' })
-    // The routes after the one its carrier writes, in the order tried; every route of one claimed by a code.
-    const claimed = (one) => !['ssh', 'easytier'].includes(one)
-    const more = routeList(claimed(carrier) ? was.routes : was.routes.slice(1), 'daemon-routes')
+    // The routes after the one its carrier writes, in the order tried.
+    const more = routeList(was.routes.slice(1), 'daemon-routes')
     const routes = h('div', { class: 'grid' })
     const pressed = (label, on, act) => h('button', { type: 'button', 'aria-pressed': String(on), onclick: act }, label)
     const pick = (chosen) => {
@@ -230,42 +196,60 @@ export function draw(holder) {
           .filter(([key]) => opens(key) && (!editing || key === chosen))
           .map(([key, [label]]) => pressed(label, key === chosen, () => key !== chosen && pick(key))),
       )
-      made = { ssh: drawSsh, easytier: drawEasyTier }[chosen]?.() ?? drawCode(chosen)
-      fill(
-        routes,
-        editing ? part(claimed(chosen) ? t('Routes') : t('More routes'), 'daemon-routes', more.node, true, t('Tried in this order, each as tcp://host:port, relay:wss://…, webrtc:wss://… or another route.')) : null,
-      )
+      made = { ssh: drawSsh, wsl: drawWsl, tcp: drawTcp, p2p: drawP2p }[chosen]()
+      fill(routes, editing ? part(t('More routes'), 'daemon-routes', more.node, true, t('Tried in this order, each as tcp://host:port, p2p or another route.')) : null)
       const [title, ...said] = ABOUT[chosen]()
       fill(about, h('h3', {}, title), said.map((one) => h('p', {}, one)))
     }
 
-    /** TCP, WebSocket, Relay or WebRTC: a pairing code, claimed at once over its routes, the address typed first; kept only once claimed. */
-    function drawCode(chosen) {
-      if (editing) {
-        fill(body)
-        return () => ({ routes: more.read() })
+    /** The secret a TCP or P2P daemon is reached with: never shown again, kept where none is typed. */
+    function secretField() {
+      const keeps = Boolean(editing?.secret)
+      const input = h('input', { type: 'password', id: 'daemon-secret', autocomplete: 'off', spellcheck: 'false', placeholder: keeps ? t('Left empty, kept as it is') : 'xxxx-xxxx-xxxx-…' })
+      return {
+        node: part(t('Secret'), 'daemon-secret', input, true, t('A secret the other daemon made, which this browser keeps.')),
+        read() {
+          const secret = input.value.trim()
+          if (!secret && !keeps) throw new Error(t('Paste the secret the other daemon made.'))
+          return secret ? { secret } : {}
+        },
       }
-      const code = h('input', { type: 'password', id: 'daemon-code', autocomplete: 'off', spellcheck: 'false', placeholder: 'hmz-pair:…' })
-      const address = text('daemon-address', '', ADDRESSES[chosen])
-      // Its servers are asked before it is claimed: one reached over WebRTC may need them to be.
-      const servers = chosen === 'webrtc' ? iceBox('daemon-ice', []) : null
-      fill(
-        body,
-        part(t('Pairing code'), 'daemon-code', code, true, CODE_ABOUT()),
-        part(t('Address'), 'daemon-address', address, true, t('Left empty, the routes the code carries are tried.')),
-        servers ? part(t('STUN and TURN'), 'daemon-ice', servers, true, ICE_ABOUT()) : null,
-      )
+    }
+
+    /** TCP: the address the other daemon listens on, and its secret. */
+    function drawTcp() {
+      const address = text('daemon-address', routeKind(was.routes[0] || '') === 'tcp' ? was.routes[0] : '', 'tcp://host:port')
+      const secret = secretField()
+      fill(body, part(t('Address'), 'daemon-address', address, true, t('Where the other daemon listens, as tcp://host:port.')), secret.node)
       return () => {
         const route = address.value.trim()
-        if (route && routeKind(route) !== CARRIERS[chosen][1]) throw new Error(t('Say the address as {example}.', { example: ADDRESSES[chosen] }))
-        return { code: code.value.trim(), ...(route ? { route } : {}), ice: servers ? readIce(servers.value) : [] }
+        if (routeKind(route) !== 'tcp') throw new Error(t('Say the address as {example}.', { example: 'tcp://host:port' }))
+        return { route, ...secret.read() }
+      }
+    }
+
+    /** P2P: the secret alone, which finds the other daemon too. */
+    function drawP2p() {
+      const secret = secretField()
+      fill(body, secret.node)
+      return () => ({ route: 'p2p', ...secret.read() })
+    }
+
+    /** WSL: a distribution of this machine, the default one where none is said. */
+    function drawWsl() {
+      const first = was.routes[0] || ''
+      const distro = text('daemon-distro', first.startsWith('wsl:') ? decodeURIComponent(first.slice('wsl:'.length)) : '', 'Ubuntu')
+      fill(body, part(t('Distribution'), 'daemon-distro', distro, true, t('Left empty, the default distribution.')))
+      return () => {
+        const said = distro.value.trim()
+        return { route: said ? `wsl:${encodeURIComponent(said)}` : 'wsl' }
       }
     }
 
     /** SSH: a Host of the ssh config, reached as ssh resolves it; or Custom, written a part at a time. */
     function drawSsh() {
       const taken = new Set(entries.flatMap((one) => one.routes))
-      const aliased = editing && /^stdio:ssh:\/\/[^@:?]+$/.test(was.routes[0] || '')
+      const aliased = editing && /^ssh:\/\/[^@:?]+$/.test(was.routes[0] || '')
       const custom = editing && !aliased
       const own = aliased ? [fields.host] : []
       const options = (list, first) => [
@@ -319,114 +303,18 @@ export function draw(holder) {
       }
     }
 
-    /** EasyTier: the secret, never shown again, and the shared nodes its network meets on. */
-    function drawEasyTier() {
-      const keeps = carrier === 'easytier' && Boolean(editing)
-      const secret = h('input', { type: 'password', id: 'daemon-secret', autocomplete: 'new-password', placeholder: keeps ? t('Left empty, kept as it is') : t('At least 16 bytes') })
-      const listed = h('div', { class: 'list-rows', 'data-hmz': 'daemon-community' })
-      const own = h('div', { class: 'list-rows', 'data-hmz': 'daemon-own-nodes' })
-      const said = h('div', { class: 'loading', role: 'status' }, t('Reading the shared nodes…'))
-      const typed = text('daemon-node', '', 'tcp://node.example:11010')
-      const wrong = h('div')
-      const boxes = () => [...listed.querySelectorAll('input'), ...own.querySelectorAll('input')]
-      const node = (holder, url, ...more) => holder.append(h('label', { class: 'check', 'data-node': url }, h('input', { type: 'checkbox', value: url }), h('span', { class: 'mono' }, url), more))
-      const tick = (url) => {
-        const box = boxes().find((one) => one.value === url)
-        if (box) box.checked = true
-      }
-      // The nodes the entry of its name meets on, as what opens its route keeps it.
-      if (keeps) {
-        networks.list().then(
-          (kept) => {
-            const entry = kept.find((one) => one.name === fields.name)
-            for (const url of entry ? entry.nodes : []) {
-              if (!boxes().some((box) => box.value === url)) node(own, url)
-              tick(url)
-            }
-          },
-          () => {},
-        )
-      }
-      call('easytier.nodes', {}, { on: 'local' }).then(
-        (answer) => {
-          said.remove()
-          for (const one of answer.nodes || []) {
-            // A node it already meets on, typed before, is the list's own.
-            const there = boxes().find((box) => box.value === one.url)
-            there?.closest('label').remove()
-            node(
-              listed,
-              one.url,
-              typeof one.up === 'boolean' ? h('span', { class: ['daemon-state', one.up ? 'daemon-up' : 'daemon-failed'] }, h('span', { class: 'glyph', 'aria-hidden': 'true' }, one.up ? '●' : '✕'), one.up ? t('up@@node') : t('down')) : null,
-              one.name ? h('span', { class: 'dim' }, one.name) : null,
-              typeof one.uptime === 'number' ? h('span', { class: 'dim' }, t('{uptime} up in 24h', { uptime: `${Math.round(one.uptime * 1000) / 10}%` })) : null,
-            )
-            if (there?.checked) tick(one.url)
-          }
-        },
-        (error) => fill(said, problem(error), h('span', { class: 'dim' }, t('Add the nodes by their URL instead.'))),
-      )
-      const add = () => {
-        const url = typed.value.trim()
-        fill(wrong)
-        const port = Number((NODE.exec(url) || [])[2])
-        if (!(port >= 1 && port <= 65535)) return fill(wrong, problem(t('Say a node as tcp://host:port, or udp, ws, wss, quic or wg.')))
-        if (!boxes().some((box) => box.value === url)) node(own, url)
-        tick(url)
-        typed.value = ''
-      }
-      typed.addEventListener('keydown', (event) => event.key === 'Enter' && (event.preventDefault(), add()))
-      // A new one is claimed by its pairing code: an untrusted route is held to the id it gives.
-      const code = editing ? null : h('input', { type: 'password', id: 'daemon-code', autocomplete: 'off', spellcheck: 'false', placeholder: 'hmz-pair:…' })
-      fill(
-        body,
-        part(t('Secret'), 'daemon-secret', secret, false, t('The secret the other machine’s EasyTier entry holds.')),
-        code ? part(t('Pairing code'), 'daemon-code', code, true, CODE_ABOUT()) : null,
-        part(
-          t('Nodes'),
-          'daemon-node',
-          h('div', { class: 'list-editor', 'data-hmz': 'daemon-nodes' }, said, listed, own, h('div', { class: 'list-row' }, typed, h('button', { class: 'btn small quiet', type: 'button', onclick: add }, icon('plus'), t('Add node'))), wrong),
-          true,
-          t('Where the two machines meet: tick at least one the other machine uses too, or add your own.'),
-        ),
-      )
-      return () => {
-        const value = secret.value
-        if (value ? new TextEncoder().encode(value).length < SECRET : !keeps) throw new Error(t('A secret must be at least 16 bytes.'))
-        const nodes = [...new Set(boxes().filter((box) => box.checked).map((box) => box.value))]
-        if (!nodes.length) throw new Error(t('An EasyTier daemon needs at least one node.'))
-        // Refused before the entry is written, where it is no pairing code.
-        if (code) parsePairing(code.value)
-        return { easytier: { ...(value ? { secret: value } : {}), nodes }, ...(code ? { code: code.value.trim() } : {}) }
-      }
-    }
-
-    /** Writes what the form holds: a daemon claimed, or kept as its routes say. */
+    /** Writes what the form holds: the daemon kept as its routes say, with its secret where it has one. */
     async function save() {
-      const said = made()
+      const { route, secret } = made()
       const called = name.value.trim()
-      if (said.easytier) {
-        // A secret written is never read back: one renamed is written anew under its name.
-        if (editing && editing.name !== called && !said.easytier.secret) throw new Error(t('Say the secret again to rename an EasyTier daemon.'))
-        // The entry of that name is what its route opens with: Local's through `hmz web`
-        // (Section 4.8.7 of protocol/web/web.md), the app's in the desktop application (Section
-        // 3.12.6 of protocol/desktop/desktop.md); the page is never handed the secret again.
-        await networks.set({ name: called, ...said.easytier })
-        said.route = `easytier:${called}`
-      }
-      if (said.code !== undefined) {
-        await pair(called, said.code, said.route, said.ice)
+      const routes = [route, ...more.read().filter((one) => one !== route)]
+      const changes = { name: called, routes, ...(secret ? { secret } : {}) }
+      if (editing) {
+        await daemons.update(editing.name, changes)
+        // Reached afresh, by its new name, routes or secret.
+        forget(editing.name)
       } else {
-        const routes = said.route ? [said.route, ...more.read().filter((one) => one !== said.route)] : said.routes
-        if (!routes.length) throw new Error(t('A daemon needs at least one route.'))
-        if (editing) {
-          await daemons.update(editing.name, { name: called, routes })
-          // Reached afresh, by its new name or routes.
-          forget(editing.name)
-          if (said.easytier && editing.name !== called) await networks.remove(editing.name).catch(() => {})
-        } else {
-          await daemons.add({ name: called, id: '', routes })
-        }
+        await daemons.add(changes)
       }
       editing = null
       drawWriting()
@@ -460,91 +348,76 @@ export function draw(holder) {
   }
 
   /**
-   * What is a daemon's own, to stand under its line: its devices, and for a remote one its STUN
-   * and TURN servers, folded away unless a route of it is WebRTC's.
+   * Local's secrets, once it is up: each its name, when it was made and last used, rotated or
+   * revoked, the last asked first; one more generated under a name. A secret generated or rotated
+   * is shown this once, to be copied to the other machine.
    */
-  function drawOwn(one) {
-    const devices = h('div', { class: 'form', 'data-hmz': 'daemon-devices', 'data-name': one.name })
-    const own = { name: one.name, key: keyOf(one), devices, up: null, node: h('div', { class: 'daemon-own-body' }, devices) }
-    if (one.name === 'local') return own
-    const id = `daemon-ice-${one.name}`
-    const servers = iceBox(id, one.ice || [])
-    own.node.append(
-      h(
-        'details',
-        { class: 'fold', 'data-hmz': 'daemon-ice', 'data-name': one.name, open: one.routes.some((route) => route.startsWith('webrtc:')) },
-        h('summary', {}, t('WebRTC servers')),
+  function drawSecrets() {
+    const node = h('div', { class: 'form', 'data-hmz': 'daemon-secrets' })
+    const listed = h('div', { 'data-hmz': 'secrets' })
+    const shown = h('div', { 'data-hmz': 'secret-shown' })
+    let up = null
+    const on = { on: 'local' }
+    /** Shows a secret just made, this once. */
+    const show = ({ name, secret }) =>
+      fill(
+        shown,
         h(
           'div',
-          { class: 'form' },
-          part(t('STUN and TURN'), id, servers, true, ICE_ABOUT()),
-          h(
-            'div',
-            { class: 'row' },
-            acting(
-              t('Save'),
-              async () => {
-                const written = readIce(servers.value, one.ice || [])
-                await daemons.update(one.name, { ice: written })
-                // Kept as they are drawn, a credential masked from here on.
-                one.ice = written
-                own.key = keyOf(one)
-                servers.value = shownIce(written)
-                // Reached afresh with them, where it was being reached.
-                if (stateOf(one.name).state !== 'idle') await reconnect(one.name)
-              },
-              { kind: 'btn small', busy: t('Saving…'), done: t('Saved') },
-            ),
-          ),
+          { class: 'row', role: 'status' },
+          h('b', {}, name),
+          h('code', { class: 'mono', 'data-hmz': 'secret-value' }, secret),
+          copier(t('Copy'), secret),
+          h('span', { class: 'dim' }, t('Shown only now: copy it to the other machine.')),
         ),
-      ),
-    )
-    return own
-  }
-
-  /** A daemon's devices: once it is up, the devices paired with it, each revoked after confirmation. */
-  function drawDevices(own) {
-    const on = own.name
-    const up = stateOf(on).state === 'up'
-    if (own.up === up) return
-    own.up = up
-    const heading = h('h3', {}, t('Devices'))
-    if (!up) return fill(own.devices, heading, h('p', { class: 'dim', 'data-hmz': 'devices-none' }, t('Not reached. Connect to it to see the devices paired with it.')))
-    // A line is held for them while they are read, so that what is under it moves the least.
-    const devices = h('div', { 'data-hmz': 'devices' }, h('p', { class: 'loading', role: 'status' }, t('Reading the devices…')))
-    const list = () =>
-      call('devices.list', {}, { on }).then(
-        (answer) =>
-          fill(
-            devices,
-            answer.devices.length
-              ? h(
-                  'ul',
-                  { class: 'list-rows' },
-                  answer.devices.map((device) =>
-                    h(
-                      'li',
-                      { class: 'row', 'data-hmz': 'device', 'data-name': device.name },
-                      h('b', {}, device.name),
-                      h('span', { class: 'dim' }, device.live ? t('{n} live@@links', { n: device.live }) : device.seen ? t('seen {when}', { when: ago(device.seen) }) : t('never seen')),
-                      device.name === 'local'
-                        ? null
-                        : confirming({
-                            label: t('Revoke'),
-                            ask: t('Revoke {name}?', { name: device.name }),
-                            yes: t('Revoke'),
-                            small: true,
-                            act: async () => (await call('devices.revoke', { name: device.name }, { on }), list()),
-                          }),
-                    ),
-                  ),
-                )
-              : h('p', { class: 'dim' }, t('No device paired yet.')),
-          ),
-        (error) => fill(devices, problem(error)),
       )
-    list()
-    fill(own.devices, heading, devices)
+    const row = (one) =>
+      h(
+        'li',
+        { class: 'row', 'data-hmz': 'secret', 'data-name': one.name },
+        h('b', {}, one.name),
+        h('span', { class: 'dim' }, t('made {when}', { when: when(one.created) })),
+        h('span', { class: 'dim' }, one.used ? t('used {when}', { when: ago(one.used) }) : t('never used')),
+        acting(t('Rotate'), async () => (show(await call('secrets.rotate', { name: one.name }, on)), list()), { kind: 'btn small quiet', busy: t('Rotating…') }),
+        confirming({
+          label: t('Revoke'),
+          ask: t('Revoke {name}? Whoever reaches this daemon with it is cut off.', { name: one.name }),
+          yes: t('Revoke'),
+          small: true,
+          act: async () => (await call('secrets.revoke', { name: one.name }, on), fill(shown), list()),
+        }),
+      )
+    const list = () =>
+      call('secrets.list', {}, on).then(
+        (answer) => fill(listed, answer.length ? h('ul', { class: 'list-rows' }, answer.map(row)) : h('p', { class: 'dim' }, t('No secret yet: generate one for each machine that reaches this one over TCP or P2P.'))),
+        (error) => fill(listed, problem(error)),
+      )
+    const naming = text('secret-name', '', 'laptop')
+    const generate = acting(
+      t('Generate'),
+      async () => {
+        const name = naming.value.trim()
+        if (!name) throw new Error(t('Say a name for the secret.'))
+        show(await call('secrets.generate', { name }, on))
+        naming.value = ''
+        await list()
+      },
+      { kind: 'btn small', busy: t('Generating…') },
+    )
+    return {
+      node,
+      /** Draws them again where Local has come up or gone since. */
+      drawn(now) {
+        if (up === now) return
+        up = now
+        const heading = h('h3', {}, t('Secrets'))
+        if (!now) return fill(node, heading, h('p', { class: 'dim', 'data-hmz': 'secrets-none' }, t('Not reached. Connect to it to see its secrets.')))
+        // A line is held for them while they are read, so that what is under it moves the least.
+        fill(listed, h('p', { class: 'loading', role: 'status' }, t('Reading the secrets…')))
+        list()
+        fill(node, heading, listed, h('div', { class: 'row' }, part(t('Name'), 'secret-name', naming, false, t('Lowercase letters, digits and -.')), generate), shown)
+      },
+    }
   }
 
   read()
@@ -568,13 +441,9 @@ function shownState({ state, detail = '' }) {
   )
 }
 
-/**
- * A `stdio:ssh` route's parts, percent-decoded; for any other
- * route, an EasyTier one's name.
- */
+/** An `ssh` route's parts, percent-decoded; nothing for any other route. */
 function parsed(route) {
-  if (route.startsWith('easytier:')) return { name: route.slice('easytier:'.length) }
-  const found = /^stdio:ssh:\/\/(?:([^@/?]*)@)?(\[[^\]]*\]|[^:/?]*)(?::([0-9]*))?(?:\?(.*))?$/.exec(route)
+  const found = /^ssh:\/\/(?:([^@/?]*)@)?(\[[^\]]*\]|[^:/?]*)(?::([0-9]*))?(?:\?(.*))?$/.exec(route)
   if (!found) return {}
   const decoded = (text) => {
     try {
@@ -597,14 +466,14 @@ function parsed(route) {
   return said
 }
 
-/** A `stdio:ssh` route of its parts, each percent-encoded. */
+/** An `ssh` route of its parts, each percent-encoded. */
 function sshRoute({ host, user = '', port = '', identity = '', jump = '', options = [] }) {
   const params = [
     ...(identity ? [`identity=${encodeURIComponent(identity)}`] : []),
     ...(jump ? [`jump=${encodeURIComponent(jump)}`] : []),
     ...options.map(([key, value]) => `option=${encodeURIComponent(`${key}=${value}`)}`),
   ]
-  return `stdio:ssh://${user ? `${encodeURIComponent(user)}@` : ''}${host.startsWith('[') ? host : encodeURIComponent(host)}${port ? `:${port}` : ''}${params.length ? `?${params.join('&')}` : ''}`
+  return `ssh://${user ? `${encodeURIComponent(user)}@` : ''}${host.startsWith('[') ? host : encodeURIComponent(host)}${port ? `:${port}` : ''}${params.length ? `?${params.join('&')}` : ''}`
 }
 
 /** What stands in the SSH host dropdown for a host written a part at a time. */
@@ -621,6 +490,7 @@ function carrierOf(one) {
   return Object.keys(CARRIERS).find((key) => CARRIERS[key][1] === kind) || 'tcp'
 }
 
+
 function text(id, value, placeholder, extra = {}) {
   return h('input', { type: 'text', id, value: value || '', placeholder, autocomplete: 'off', spellcheck: 'false', ...extra })
 }
@@ -628,53 +498,6 @@ function text(id, value, placeholder, extra = {}) {
 /** A field: what it is called, what is written in it, and under it, where given, what it is for. */
 function part(label, id, input, wide = false, hint = '') {
   return h('div', { class: ['field', wide && 'wide'] }, h('label', { for: id }, label), input, hint ? h('div', { class: 'hint' }, hint) : null)
-}
-
-/** What a pairing code is, said under where one is pasted. */
-const CODE_ABOUT = () => t('Starts with hmz-pair: and is made on the other machine.')
-
-/** What tells a daemon's entry from another of its name: its routes and its STUN and TURN servers. */
-function keyOf(one) {
-  return JSON.stringify([one.routes, one.ice || []])
-}
-
-/** Where a daemon's STUN and TURN servers are written, a line each. */
-function iceBox(id, servers) {
-  return h('textarea', { id, rows: '3', spellcheck: 'false', 'data-hmz': 'ice-lines', placeholder: 'stun:stun.example:3478\nturn:turn.example:3478 user password' }, shownIce(servers))
-}
-
-/** STUN and TURN servers as they are written, a line each: the URLs, then the username, a credential masked. */
-function shownIce(servers) {
-  return servers.map((one) => [].concat(one.urls).join(',') + (one.username ? ` ${one.username}${one.credential ? ` ${MASKED}` : ''}` : '')).join('\n')
-}
-
-/**
- * The STUN and TURN servers written, a line each: the URL, or several with commas between, then
- * the username and the credential. A credential left as it was shown is the one `was` kept: of
- * the server of that username written with these URLs, or with one of them where they were
- * edited, or else on this line -- and where there is none, it is asked for again, never dropped.
- */
-function readIce(text, was = []) {
-  const urlsOf = (one) => [].concat(one.urls)
-  return text
-    .split('\n')
-    .map((line) => line.trim().split(/\s+/))
-    .filter((words) => words[0])
-    .map(([urls, username, credential], at) => {
-      const each = urls.split(',').filter(Boolean)
-      for (const url of each) if (!ICE.test(url)) throw new Error(t('{url} is not a STUN or TURN server: write one as stun:host:port or turn:host:port.', { url }))
-      // What was kept for a server of this username, the only ones a mask was shown for -- and a
-      // credential kept with no username, which no line shows, stays with the URLs it was under.
-      const mine = (one) => one && one.credential && (one.username || '') === (username || '')
-      const same = was.find((one) => mine(one) && urlsOf(one).join(',') === urls)
-      let kept = credential
-      if (credential === MASKED) {
-        const from = same ?? was.find((one) => mine(one) && urlsOf(one).some((url) => each.includes(url))) ?? (mine(was[at]) ? was[at] : null)
-        if (!from) throw new Error(t('Write the credential of {urls} again: none is kept for it.', { urls }))
-        kept = from.credential
-      } else if (!username && same) kept = same.credential
-      return { urls: each.length === 1 ? each[0] : each, ...(username ? { username } : {}), ...(kept ? { credential: kept } : {}) }
-    })
 }
 
 /** Where a daemon is reached, as its routes say, the first first. */

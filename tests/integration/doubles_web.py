@@ -18,9 +18,9 @@ import urllib.parse
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection, connect
 
-from hmz.reach import WebSocketPipe
 from hmz.rpc import Code, Peer, RpcError, hello
 from hmz.web import listening
 
@@ -32,6 +32,41 @@ if TYPE_CHECKING:
 
 #: How long anything here waits for the interface before failing the test.
 PATIENCE = 30.0
+
+
+class PagePipe:
+    """A WebSocket of the page whose binary messages carry the bytes, as the page's own `Pipe`.
+
+    A text message ends it, as it does the page's.
+    """
+
+    trusted = True
+
+    def __init__(self, socket: ClientConnection) -> None:
+        self._socket = socket
+        self._held = b""
+
+    def recv(self, size: int) -> bytes:
+        while not self._held:
+            try:
+                message = self._socket.recv()
+            except ConnectionClosed:
+                return b""
+            if isinstance(message, str):
+                self.close()
+                return b""
+            self._held = message
+        read, self._held = self._held[:size], self._held[size:]
+        return read
+
+    def sendall(self, data: bytes) -> None:
+        try:
+            self._socket.send(data)
+        except ConnectionClosed as closed:
+            raise BrokenPipeError(str(closed)) from closed
+
+    def close(self) -> None:
+        self._socket.close()
 
 
 @contextlib.contextmanager
@@ -169,9 +204,16 @@ class Browser:
         return contextlib.ExitStack().enter_context(opening)
 
     @contextlib.contextmanager
-    def session(self, path: str = "/rpc") -> Generator[Session]:
-        """A JSON-RPC session over `/rpc`, or over a `/dial` once it is up, hello said."""
+    def session(self, path: str = "/rpc", secret: str = "") -> Generator[Session]:
+        """A JSON-RPC session over `/rpc`, or over a `/dial` once it is up, hello said.
+
+        Args:
+          path: `/rpc`, or `/dial?route=…`.
+          secret: Sent first, as the page sends an untrusted route's secret.
+        """
         socket = self.opens(path)
+        if secret:
+            socket.send(json.dumps({"secret": secret}))
         if path.startswith("/dial"):
             said = states(socket)
             assert said, "the dial said nothing"
@@ -189,7 +231,7 @@ class Browser:
                 heard.append((call.method, call.params))
                 changed.notify_all()
 
-        peer = Peer(WebSocketPipe(socket, trusted=True), serves, name="page")
+        peer = Peer(PagePipe(socket), serves, name="page")
         try:
             said = hello(peer, "page", "web", timeout=PATIENCE)
             yield Session(peer, said, heard, changed)

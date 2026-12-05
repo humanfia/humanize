@@ -4,7 +4,7 @@
 // and again, shared by every view of it. Everything is asked of the daemon the address names --
 // `#/@<name>/…`, Local where it names none -- unless the call names another.
 
-import { bridge, claim, connect, ERRORS, local, registry, RpcError, tauri, webrtc } from './rpc/index.js'
+import { bridge, connect, ERRORS, local, registry, RpcError, tauri } from './rpc/index.js'
 import { fromBase64, toBase64 } from './rpc/pipe.js'
 import { routeKind } from './rpc/routes.js'
 import { t } from './i18n.js'
@@ -15,11 +15,11 @@ const DESKTOP = Boolean(globalThis.__TAURI_INTERNALS__)
 /** What this page is to a daemon, as `session.hello` says it. */
 const CLIENT = { name: '', kind: DESKTOP ? 'desktop' : 'web' }
 
-/** The remote daemons this browser keeps, each with its STUN and TURN servers, and its WebRTC certificate. */
+/** The remote daemons this browser keeps, each with its routes and its secret. */
 export const daemons = registry()
 
-/** What opens a carrier for the page: the server's `/rpc` and `/dial`, or the app's pipes; and WebRTC. */
-export const providers = [DESKTOP ? tauri() : bridge(), webrtc({ certificate: () => daemons.certificate() })]
+/** What opens a carrier for the page: the server's `/rpc` and `/dial`, or the app's pipes. */
+export const providers = [DESKTOP ? tauri() : bridge()]
 
 /** The daemon the address names, or '' where it names none. */
 function named(address) {
@@ -132,8 +132,6 @@ export async function client(name = daemon()) {
   if (clients.has(name)) return clients.get(name)
   const made = connect(entry, providers, {
     client: CLIENT,
-    // An id answered over a trusted route is pinned from then on.
-    pinned: (id) => name !== 'local' && daemons.update(name, { id }).catch(() => {}),
     install: installs.get(name) === entry.routes.join(' '),
   })
   clients.set(name, made)
@@ -218,22 +216,7 @@ export function kindOf(entry) {
 }
 
 /** What each kind of route a remote daemon is first reached over is called. */
-const CARRIERS = { 'stdio:ssh': 'SSH', easytier: 'EasyTier', tcp: 'TCP', ws: 'WebSocket', relay: 'Relay', webrtc: 'WebRTC' }
-
-/**
- * Adds a daemon from a pairing code, claiming it at once (Section 3.13.4 of protocol/web/web.md), as
- * the machine the page is served from is called, over `first` before the code's own routes
- * (Section 3.13.6); reached with, and then kept with, `ice`, its STUN and TURN servers (Section
- * 3.13.21).
- */
-export async function pair(name, code, first, ice = []) {
-  const device = (await hello('local').catch(() => null))?.machine || 'browser'
-  try {
-    return await claim(daemons, { name, code, device, first, ice }, providers, CLIENT)
-  } catch (error) {
-    throw refused(error, name)
-  }
-}
+const CARRIERS = { ssh: 'SSH', wsl: 'WSL', tcp: 'TCP', p2p: 'P2P' }
 
 /** How a daemon is reached, as a failure to reach it says it. */
 const STATES = { idle: t('idle@@link'), connecting: t('connecting'), asking: t('asking@@link'), installing: t('installing'), up: t('up'), failed: t('failed') }
@@ -279,9 +262,9 @@ export function unasked() {
   return asking === 0
 }
 
-/** The id a daemon answered by (`session.hello`), or '' until it is up. */
+/** The machine a daemon answered as (`session.hello`), or '' until it is up. */
 export function idOf(name = daemon()) {
-  return clients.get(name)?.hello?.daemon_id || ''
+  return clients.get(name)?.hello?.machine || ''
 }
 
 /**

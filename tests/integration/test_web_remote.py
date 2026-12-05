@@ -1,37 +1,37 @@
 """Another machine's daemon, reached by the page through `/dial`.
 
-Over `stdio:ssh`, the other machine is this one under a home of its own, reached by the stand-in
-`ssh` of `doubles_ssh`. Over `tcp`, it is a daemon of another home serving a listener, paired by
-a code it made: the page claims it over `/dial`, which opens mutual TLS as this machine's device.
+Over `ssh`, the other machine is this one under a home of its own, reached by the stand-in
+`ssh` of `doubles_ssh`. Over `tcp`, it is a daemon of another home serving a listener, reached
+with a secret it made: the page sends it first over `/dial`, which opens TLS with it.
 """
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from websockets.exceptions import ConnectionClosed
 
 from hmz.daemon import where
-from hmz.reach import WebSocketPipe
 from hmz.rpc import Peer, hello
-from hmz.trust import pairing
 from tests.conftest import places
 
 from .doubles_ssh import Host, faked
-from .doubles_web import PATIENCE, Browser, served, states
+from .doubles_web import PATIENCE, Browser, PagePipe, served, states
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
-    from pathlib import Path
 
     from websockets.sync.client import ClientConnection
 
@@ -41,8 +41,8 @@ pytestmark = [
     pytest.mark.filterwarnings("ignore:.*use of fork.*:DeprecationWarning"),
 ]
 
-#: The other machine, as a `stdio:ssh` route names it.
-BOX = "stdio:ssh://me@box.example?option=Compression=yes"
+#: The other machine, as an `ssh` route names it.
+BOX = "ssh://me@box.example?option=Compression=yes"
 
 
 @pytest.fixture
@@ -57,10 +57,10 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
             os.kill(pid, signal.SIGTERM)
 
 
-def _dial(route: str, pinned: str = "") -> str:
+def _dial(route: str, **more: str) -> str:
     from urllib.parse import urlencode
 
-    return f"/dial?{urlencode({'route': route, 'id': pinned})}"
+    return f"/dial?{urlencode({'route': route} | more)}"
 
 
 def _closed(socket_: ClientConnection) -> tuple[int, str]:
@@ -87,18 +87,23 @@ def test_what_dial_does_not_open_is_refused_saying_why(tmp_path: Path) -> None:
         browser.signs_in()
         for route, why in (
             ("unix:", "unix: is not dialed here."),
-            ("stdio:local", "stdio:local is not dialed here."),
+            ("stdio:local", "stdio:local is not a route."),
             (
                 "webrtc:wss://relay.example",
-                "webrtc:wss://relay.example is not dialed here.",
+                "webrtc:wss://relay.example is not a route.",
             ),
             ("nothing", "nothing is not a route."),
-            (
-                "tcp://127.0.0.1:9",
-                "tcp://127.0.0.1:9 needs the id of the daemon it reaches.",
-            ),
         ):
             assert _closed(browser.opens(_dial(route))) == (1008, why)
+        # An untrusted route's first message names its secret, which the address never does.
+        for route in ("tcp://127.0.0.1:9", "p2p"):
+            for first in ("{}", '{"install": true}', '{"secret": 7}', '{"secret": ""}'):
+                socket_ = browser.opens(_dial(route, secret=_secret()))
+                socket_.send(first)
+                assert _closed(socket_) == (
+                    1008,
+                    f"{route} needs the secret of the daemon it reaches.",
+                )
 
 
 def test_a_daemon_over_ssh_is_dialed_and_spoken_to(host: Host) -> None:
@@ -109,7 +114,7 @@ def test_a_daemon_over_ssh_is_dialed_and_spoken_to(host: Host) -> None:
         browser.signs_in()
         with browser.session(_dial(BOX)) as there:
             assert there.said["device"] == "local"
-            assert len(there.said["daemon_id"]) == 52
+            assert "daemon_id" not in there.said
             assert there.call("hosts.list") == {"held": []}
             listed = there.call("workspaces.list", here=str(project))
             assert str(project) in str(listed)
@@ -183,7 +188,7 @@ def test_none_there_is_asked_about_and_installed_once_the_page_says_to(
         assert "installing" in [one["state"] for one in said]
         assert said[-1] == {"state": "up", "detail": ""}
         assert host.installed().split()[-1].startswith("hmz")
-        peer = Peer(WebSocketPipe(socket_, trusted=True), lambda _: None, name="page")
+        peer = Peer(PagePipe(socket_), lambda _: None, name="page")
         try:
             assert hello(peer, "page", "web", timeout=PATIENCE)["device"] == "local"
         finally:
@@ -223,7 +228,7 @@ def test_a_daemon_that_cannot_be_reached_says_why(host: Host) -> None:
     with served() as site:
         browser = Browser(site)
         browser.signs_in()
-        socket_ = browser.opens(_dial("stdio:ssh://unreachable.example"))
+        socket_ = browser.opens(_dial("ssh://unreachable.example"))
         said = states(socket_)
         assert said[-1]["state"] == "failed"
         assert "Could not resolve hostname" in said[-1]["detail"]
@@ -245,13 +250,25 @@ def test_a_daemon_that_cannot_be_started_there_says_why(host: Host) -> None:
         )
 
 
+def _secret() -> str:
+    """A secret as a daemon writes one: 20 random bytes, 8 groups of 4 of lowercase base32."""
+    text = base64.b32encode(os.urandom(20)).decode().lower()
+    return "-".join(text[at : at + 4] for at in range(0, len(text), 4))
+
+
+#: A secret, as `hmz daemon secrets generate` says it.
+_SECRET = re.compile(r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}")
+
+
 @contextlib.contextmanager
-def _another(tmp_path: Path) -> Generator[pairing.Code]:
-    """A daemon of another home, serving a TCP listener, and a pairing code it made."""
+def _another(tmp_path: Path) -> Generator[tuple[str, str]]:
+    """A daemon of another home serving a TCP listener, its route, and a secret it made."""
     there = dict(os.environ)
     there |= places(tmp_path / "there-home")
-    # Short, as a socket's path under it must be.
-    there["TMPDIR"] = tempfile.mkdtemp(prefix="a", dir=os.environ.get("TMPDIR"))
+    # Short, as a socket's path under it must be; and its daemon's own.
+    there["TMPDIR"] = there["XDG_RUNTIME_DIR"] = tempfile.mkdtemp(
+        prefix="a", dir=os.environ.get("TMPDIR")
+    )
     serving = subprocess.Popen(
         [
             sys.executable,
@@ -268,52 +285,46 @@ def _another(tmp_path: Path) -> Generator[pairing.Code]:
         text=True,
     )
     try:
-        # Listening once it says so: a pair asked before then starts a daemon of its own,
-        # which this one then finds already running.
-        assert serving.stdout is not None
-        said = serving.stdout.readline()
-        assert "listening on tcp://" in said, said + serving.communicate()[1]
+        # Asked once it holds its directory: a secret asked before then starts a daemon of its
+        # own, which this one then finds already running.
         ending = time.monotonic() + PATIENCE
-        while True:
-            paired = subprocess.run(
-                [sys.executable, "-m", "hmz", "devices", "pair"],
-                env=there,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            code = (
-                pairing.read(paired.stdout.strip()) if paired.returncode == 0 else None
-            )
-            if code is not None and code.routes:
-                break
+        machine = Path(there["XDG_RUNTIME_DIR"]) / "hmz"
+        while where.held(machine).get("pid") != serving.pid:
             assert serving.poll() is None, serving.communicate()[1]
-            assert time.monotonic() < ending, paired.stderr
-            time.sleep(0.2)
-        yield code
+            assert time.monotonic() < ending, "the daemon there never started"
+            time.sleep(0.1)
+        made = subprocess.run(
+            [sys.executable, "-m", "hmz", "daemon", "secrets", "generate", "web"],
+            env=there,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        secret = _SECRET.search(made.stdout)
+        assert secret is not None, made.stdout + made.stderr
+        # Its TCP listener opens once it has a secret.
+        assert serving.stdout is not None
+        said = ""
+        while "listening on tcp://" not in said:
+            said = serving.stdout.readline()
+            assert said, serving.communicate()[1]
+        yield said.split("listening on ", 1)[1].strip(), secret.group()
     finally:
         serving.terminate()
         serving.communicate(timeout=PATIENCE)
 
 
-def test_a_daemon_over_tcp_is_paired_through_dial_and_pinned(tmp_path: Path) -> None:
-    with _another(tmp_path) as code, served() as site:
+def test_a_daemon_over_tcp_is_dialed_with_its_secret(tmp_path: Path) -> None:
+    with _another(tmp_path) as (route, secret), served() as site:
         browser = Browser(site)
         browser.signs_in()
-        (route,) = code.routes
-        with browser.session(_dial(route, code.id)) as there:
-            assert there.said["daemon_id"] == code.id
-            assert there.said["paired"] is False
-            claimed = there.call("pair.claim", token=code.token, name="this-machine")
-            assert claimed == {"daemon_id": code.id, "device": "this-machine"}
-        with browser.session(_dial(route, code.id)) as there:
-            assert there.said["paired"] is True
-            assert there.said["device"] == "this-machine"
+        with browser.session(_dial(route), secret) as there:
+            assert there.said["device"] == "web"
             assert there.call("hosts.list") == {"held": []}
 
-        # Pinning another id, the carrier is refused for what answers.
-        other = "a" * 52
-        socket_ = browser.opens(_dial(route, other))
+        # Another secret is refused, saying so.
+        socket_ = browser.opens(_dial(route))
+        socket_.send(json.dumps({"secret": _secret()}))
         said = states(socket_)
         assert said[-1]["state"] == "failed"
-        assert "not the daemon" in said[-1]["detail"]
+        assert "did not accept this secret" in said[-1]["detail"]
