@@ -211,7 +211,7 @@ class Listener:
     def _p2p(self) -> None:
         if p2p is not None and p2p.available():
             serving = p2p.serve(
-                secrets=self._store.all,
+                secrets=lambda: self._store.all().values(),
                 ice=_ice_servers(),
                 accept=self._accepts,
             )
