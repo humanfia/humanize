@@ -164,9 +164,18 @@ litellm = [
 webrtc = [
     "aiortc>=1.16",
 ]
+# A daemon reached over p2p, and a client reaching one: the offer and answer cross public media
+# -- the Mainline DHT (bencode), IPNS records (DAG-CBOR over delegated routing's HTTP) and Nostr
+# relays (secp256k1 Schnorr events) -- before a WebRTC data channel opens.
+p2p = [
+    "cbor2>=6.3.0",
+    "fastbencode>=0.3.12",
+    "httpx>=0.28.1",
+    "nostr-sdk>=0.45.2",
+]
 # All of them, for an install that would rather not choose.
 all = [
-    "hmz[dsh,kimi,litellm,webrtc]",
+    "hmz[dsh,kimi,litellm,p2p,webrtc]",
 ]
 
 [project.urls]
