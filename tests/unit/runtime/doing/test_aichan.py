@@ -110,7 +110,7 @@ def test_a_daemon_scope_names_no_workspace_where_she_names_none(
     # The daemon starts her chat with the workspace of her host, <home>/ai/<machine> for the
     # scope `daemon`; that is where she runs, not a workspace of her scope.
     monkeypatch.setattr(aichan, "linked", mock.Mock(name="linked"))
-    monkeypatch.setattr("hmz.reach.pipes.SocketPipe", mock.Mock(name="SocketPipe"))
+    monkeypatch.setattr("hmz.rpc.pipe.SocketPipe", mock.Mock(name="SocketPipe"))
     monkeypatch.setattr(
         "hmz.runtime.doing.daemons.Client.over", mock.Mock(return_value=client)
     )
