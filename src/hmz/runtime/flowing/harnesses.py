@@ -838,17 +838,17 @@ class HarnessDriver:
         """Whether the machine has the CLI, asked by driving its shell as a native turn would.
 
         Exactly what a turn there would find: the same road, the same `PATH`, the same login.
-        A process of its own, in a session of its own, so that a run stopped while it asks
-        takes it down with everything it started rather than waiting for it.
+        A turn of the controller's, taken down with everything it started when a run is
+        stopped while it asks rather than waited for.
 
         Returns:
           None where it is there; otherwise what refuses it, and why.
         """
         import posixpath
-        import signal
         import subprocess
 
         from hmz.coganchor import backends
+        from hmz.coganchor.launch import popen
 
         program = self._program()
         asking = dataclasses.replace(anchor, native=True, shadow=None, fence=None)
@@ -856,12 +856,12 @@ class HarnessDriver:
             ["/bin/sh", "-c", _HAS, "humanize", program, posixpath.basename(program)]
         )
         try:
-            asked = await asyncio.create_subprocess_exec(
-                *argv,
+            asked = await asyncio.to_thread(
+                popen,
+                argv,
                 stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                start_new_session=True,
             )
         except OSError as why:
             return (
@@ -869,11 +869,14 @@ class HarnessDriver:
                 f"{where} could not be asked whether {self._named()} is there: {why}",
             )
         try:
-            _, err = await asyncio.wait_for(asked.communicate(), _ASKING)
+            _, err = await asyncio.wait_for(
+                asyncio.to_thread(asked.communicate), _ASKING
+            )
         except BaseException as why:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(asked.pid, signal.SIGKILL)
-            await asked.wait()
+            # A turn of the controller's, which takes down everything it started.
+            with contextlib.suppress(OSError):
+                asked.kill()
+            await asyncio.to_thread(asked.wait)
             if not isinstance(why, TimeoutError):
                 raise
             return (
@@ -883,6 +886,7 @@ class HarnessDriver:
                     f"{self._named()} is there"
                 ),
             )
+        err = err or b""
         if asked.returncode == _NOT_FOUND:
             return (
                 HarnessNotInstalled,

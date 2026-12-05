@@ -465,13 +465,13 @@ def test_a_fenced_agent_is_asked_nothing_whatever_the_fence_writes(
         del net
         return True
 
-    def wrapper(fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence) -> list[str]:
         del fence
-        return []
+        return argv
 
     # Held by nothing here: what is checked is what omp is told, not what the fence refuses.
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.wrapper", wrapper)
+    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     work = (tmp_path / "work").resolve()
     work.mkdir()
     drawn = Fence(read=("/",), write=(str(work),) if writes else ())

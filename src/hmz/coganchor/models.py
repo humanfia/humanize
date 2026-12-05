@@ -35,14 +35,13 @@ import http.client
 import json
 import os
 import re
-import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz import machine
-from hmz.coganchor import providers
+from hmz.coganchor import launch, providers
 from hmz.coganchor.backends import Model, elsewhere, named, speaking
 
 if TYPE_CHECKING:
@@ -394,7 +393,7 @@ def _asking(
         argv = [elsewhere(command) or command, *args]
         # Under the provider's own credential paths, which is the whole of what makes the
         # answer that account's rather than this machine's.
-        done = subprocess.run(
+        done = launch.run(
             held.command(argv) if held is not None else argv,
             input=said,
             capture_output=True,

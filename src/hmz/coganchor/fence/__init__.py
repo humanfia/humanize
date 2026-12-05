@@ -10,8 +10,8 @@ else that drives a CLI through coganchor may build one by hand.
 
 A CLI that can be told what it may reach is told natively, and the part it was told is taken
 off the fence by its driver (:meth:`hmz.coganchor.agents.AgentBase.natively`). Whatever is
-left is put around it from outside by ``coganchor internal fence`` (:func:`wrapper`). On
-Linux that is one of two backends, which `sandbox.backend` in this machine's settings chooses
+left is put around it from outside, by the controller that starts the CLI (:func:`inside`).
+On Linux that is one of two backends, which `sandbox.backend` in this machine's settings chooses
 between (:func:`chosen`): Landlock for the filesystem and for TCP, a seccomp filter for every
 other kind of socket, and a supervisor that lets a socket listen on loopback and nowhere else;
 or bubblewrap where Landlock cannot hold it, the paths mounted into a root of their own and the
@@ -23,7 +23,7 @@ What cannot be fenced is refused rather than run wider. A Linux host with no bac
 starts -- a kernel older than 5.13 or booted without Landlock, or older than 6.7 where the
 network is to be cut, and no bubblewrap -- or a Mac already inside a sandbox of its own
 enforces nothing, and :func:`enforceable` is what says so before a session is opened, having
-asked `coganchor internal able`.
+asked the controller (`fence.able`).
 
 The person at the machine may instead name a CLI in `sandbox.native`, whose own sandbox then
 holds what it can say of the fence around the commands the CLI runs, and nothing around the
@@ -55,7 +55,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Self, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
+
+    from hmz.coganchor.launch import Launch
 
 __all__ = [
     "AUTO",
@@ -76,11 +78,11 @@ __all__ = [
     "able",
     "chosen",
     "enforceable",
+    "inside",
     "landlocked",
     "natives",
     "needs",
     "unheld",
-    "wrapper",
 ]
 
 #: What `sandbox.backend` may say: Landlock where it can hold a fence and bubblewrap otherwise,
@@ -951,7 +953,7 @@ class Fence:
         return any(one in written for one in chain)
 
     def dumps(self) -> str:
-        """This fence as JSON, which is what ``hmz internal fence --policy`` takes."""
+        """This fence as JSON, which is the fence object a turn is held to."""
         return json.dumps(dataclasses.asdict(self), separators=(",", ":"))
 
     @classmethod
@@ -1013,7 +1015,7 @@ def enforceable(*, net: bool) -> bool:
       net: Whether the fence cuts the network as well as the filesystem.
 
     Returns:
-      What `coganchor internal able` says of this machine, with the backend this machine's
+      What the controller says this machine can fence, with the backend this machine's
       settings choose (:func:`chosen`): on a Mac, whether Seatbelt can be applied here, which
       holds the network as well as the filesystem; on Linux, whether Landlock is here -- at an
       ABI that governs TCP where `net` is asked for, with the socket filter that shuts every
@@ -1038,7 +1040,7 @@ def landlocked(*, net: bool) -> bool:
       net: Whether the fence cuts the network as well as the filesystem.
 
     Returns:
-      Whether this is Linux and `coganchor internal able` says Landlock can.
+      Whether this is Linux and the controller says Landlock can.
     """
     if not sys.platform.startswith("linux"):
         return False
@@ -1051,7 +1053,7 @@ def landlocked(*, net: bool) -> bool:
 
 @functools.cache
 def able(sandbox: str = AUTO) -> tuple[bool, bool]:
-    """What this machine can fence, as `coganchor internal able` says it.
+    """What this machine can fence, as the controller (`fence.able`) says it.
 
     Asked once per process and backend where it was answered: a kernel's Landlock does not
     come or go while a process runs. Where it could not be asked, it is asked again the next
@@ -1066,7 +1068,7 @@ def able(sandbox: str = AUTO) -> tuple[bool, bool]:
     Raises:
       OSError: If there is no `coganchor` for this machine, or it could not say.
     """
-    said = _asked(f"--sandbox={sandbox}")
+    said = _asked(sandbox=sandbox)
     return said.get("fs") is True, said.get("net") is True
 
 
@@ -1142,7 +1144,7 @@ def unheld(fence: Fence) -> str | None:
     """Why this machine cannot hold what a fence carves out of its grants, if it cannot.
 
     Landlock only allows, so a carve-out is held by granting what is around it instead, which
-    needs every directory above it listed; asked of `coganchor internal able` with the fence,
+    needs every directory above it listed; asked of the controller (`fence.able`) with the fence,
     before a turn is spawned rather than as it is. Seatbelt carves out of a grant itself, and
     a Mac is never asked.
 
@@ -1156,62 +1158,39 @@ def unheld(fence: Fence) -> str | None:
     if not (fence.keep or fence.deny) or sys.platform == "darwin":
         return None
     try:
-        said = _asked(f"--policy={fence.dumps()}", f"--sandbox={chosen()}")
+        said = _asked(policy=fence, sandbox=chosen())
     except OSError as why:
         return str(why)
     why = said.get("unheld")
     return why if isinstance(why, str) else None
 
 
-def _asked(*args: str) -> dict[str, Any]:
-    """What `coganchor internal able` says, with `args`.
+def _asked(*, policy: Fence | None = None, sandbox: str) -> dict[str, Any]:
+    """What the controller says this machine can fence (`fence.able`).
 
     Raises:
       OSError: If there is no `coganchor` for this machine, or it could not say.
     """
-    import subprocess
+    from hmz.coganchor import binary, controller
 
-    from hmz.coganchor import binary
-
-    program = binary.found()
-    if program is None:
+    if binary.found() is None:
         raise FileNotFoundError(errno.ENOENT, "no coganchor is built for this machine")
-    try:
-        done = subprocess.run(
-            [str(program), "internal", "able", *args],
-            capture_output=True,
-            timeout=60,
-            check=False,
-        )
-    except subprocess.SubprocessError as why:
-        raise OSError(f"{program} internal able did not answer: {why}") from why
-    try:
-        told: object = json.loads(done.stdout) if done.returncode == 0 else None
-    except ValueError:
-        told = None
-    if not isinstance(told, dict):
-        raise OSError(f"{program} internal able did not say: {done.stderr!r}")
-    return cast("dict[str, Any]", told)
+    return controller.shared().fence_able(
+        policy=json.loads(policy.dumps()) if policy is not None else None,
+        sandbox=sandbox,
+    )
 
 
-def wrapper(fence: Fence) -> list[str]:
-    """The command a program is put inside a fence with, less the program.
+def inside(argv: Sequence[str], fence: Fence) -> Launch:
+    """A program, put inside a fence by the controller that starts it.
 
     Args:
+      argv: The program and its arguments, or a launch already holding it under more.
       fence: The fence.
 
     Returns:
-      ``coganchor internal fence --policy=... --``, to be followed by the program and its
-      arguments.
-
-    Raises:
-      FileNotFoundError: Where there is no `coganchor` for this machine.
+      The launch, with the fence.
     """
-    from hmz.coganchor import binary
+    from hmz.coganchor.launch import Launch
 
-    return [
-        str(binary.here()),
-        *binary.translated(
-            "fence", [f"--policy={fence.dumps()}", f"--sandbox={chosen()}", "--"]
-        ),
-    ]
+    return Launch.of(argv).fenced(fence)

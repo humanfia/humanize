@@ -1,49 +1,85 @@
-"""The `coganchor cog` line, written out from the settings a session runs under.
+"""The `coganchor cog` options, written out from the settings a session runs under.
 
 `coganchor cog` takes the options `hmz internal anchor` always took and reads them into the
-same settings; :meth:`~hmz.coganchor.anchor.AnchorConfig.command` renders a turn as that line
-for a process of its own, so a setting that :func:`options` does not write is one a spawned
+same settings; :meth:`~hmz.coganchor.anchor.AnchorConfig.command` says a turn as those options
+(:func:`cog`) for the controller to run, so a setting that :func:`cog` does not say is one a
 turn silently loses.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
 
     from .anchor import AnchorConfig
 
-__all__ = ["forget", "kept", "options", "render"]
+__all__ = ["cog", "forget", "kept", "options"]
 
 
-def render(config: AnchorConfig, argv: Sequence[str]) -> list[str]:
-    """Writes the settings back out as the `coganchor cog` line that would read as them.
+def cog(config: AnchorConfig) -> dict[str, Any]:
+    """The settings as the cog options the controller is asked to run a turn under.
+
+    Keyed as `coganchor cog`'s options are named, without the leading `--`: each value as
+    that option takes it, a repeatable one as a list of them and a flag as a boolean, and
+    only where it is not the option's default -- the same settings :func:`options` writes,
+    said to the controller instead of on a command line. The secret is itself rather than
+    a file holding it: the controller is reached over a socket only this user may open,
+    where nothing of it is in anybody's `ps`.
 
     Args:
       config: The settings to run the agent under.
-      argv: The agent to run and its own arguments.
 
     Returns:
-      The command to spawn, which exits with the agent's own status.
-
-    Raises:
-      FileNotFoundError: Where there is no `coganchor` for this machine.
+      The options.
     """
-    from hmz.coganchor import binary, transport
-
-    unshared = [] if transport.reused() else ["--no-ssh-reuse"]
-    return [str(binary.here()), *unshared, "cog", *options(config), *argv]
+    said: dict[str, Any] = {"target": config.target, "net": config.net}
+    said |= {
+        key: value
+        for key, value in (
+            ("workspace", config.workspace),
+            ("chdir", config.chdir),
+            ("remote-path", config.remote_path),
+            ("shadow", config.shadow),
+            ("token", config.token),
+            ("installs", config.installs or None),
+            ("fence", config.fence.dumps() if config.fence is not None else None),
+            ("home", config.home.dumps() if config.home is not None else None),
+            ("tell", config.tells or None),
+        )
+        if value is not None
+    }
+    if config.harness != "local":
+        said["harness"] = config.harness
+    for key, values in (
+        ("local-path", config.local_paths),
+        ("local-exec", config.local_execs),
+        ("net-allow", config.net_allow),
+        ("hush", config.hushes),
+        ("private", config.private),
+    ):
+        if values:
+            said[key] = list(values)
+    for key, pairs in (
+        ("redirect", config.redirects),
+        ("project", config.projects),
+        ("bring", config.brings),
+    ):
+        if pairs:
+            said[key] = [f"{one}={other}" for one, other in pairs]
+    if config.force:
+        said["force"] = True
+    if config.native:
+        said["native"] = True
+    return said
 
 
 def options(config: AnchorConfig) -> list[str]:
     """The settings as the options that read back as them, with nothing in front.
 
-    The half of :func:`render` that says nothing about *where* the line runs, which is what a
-    harness on another machine needs: the same options reach it, in front of the same
-    subcommand, behind whatever that machine runs Humanize as.
+    What a harness on another machine is handed: the same options reach it, in front of the
+    same subcommand, behind whatever that machine runs Humanize as.
 
     Args:
       config: The settings to write out.

@@ -63,6 +63,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
+    from hmz.coganchor.launch import Launch
+
 
 class _Verdict(BaseModel):
     done: bool
@@ -763,21 +765,21 @@ def test_a_fence_lets_the_supervisor_started_inside_it_be_read(
     ours.touch()
     monkeypatch.setattr("hmz.coganchor.binary.found", lambda: ours)
 
-    def walled(agent: Scripted) -> tuple[list[str], Fence]:
-        line = agent.spawned(["claude"])
-        (policy,) = [word for word in line if word.startswith("--policy=")]
-        return line, Fence.loads(policy.removeprefix("--policy="))
+    def walled(agent: Scripted) -> tuple[Launch, Fence]:
+        launch = agent.spawned(["claude"])
+        assert launch.fence is not None
+        return launch, Fence.loads(json.dumps(launch.fence))
 
     # Nothing supervises a turn whose sessions stay where its CLI keeps them.
-    line, fence = walled(_walled(tmp_path / "left", monkeypatch))
-    assert line.count(str(ours)) == 1
+    launch, fence = walled(_walled(tmp_path / "left", monkeypatch))
+    assert launch.cred is None
     assert str(ours) not in fence.read
     # One whose sessions a run keeps is supervised, by `coganchor` again inside the wall,
     # which a fence that reads its workdir alone has to let be read.
     agent = _walled(tmp_path / "kept", monkeypatch)
     agent.keeps = tmp_path / "epic"
-    line, fence = walled(agent)
-    assert line.count(str(ours)) == 2
+    launch, fence = walled(agent)
+    assert launch.cred is not None
     assert str(ours) in fence.read
 
 
@@ -847,9 +849,10 @@ def test_a_harness_on_another_machine_has_its_virtual_home_built_there(
 
     assert told.variable == "CLAUDE_CONFIG_DIR"
     assert told.rewrites == (".claude.json", "backups", "settings.json")
-    assert told.skills == (("b", "/far/skills/ab/b"),)
+    # As this machine has them: the controller carries them to the harness's.
+    assert told.skills == (("b", str(tmp_path / "b")),)
     assert told.merges == merges
-    assert every.skills == (("a", "/far/skills/ab/a"), ("b", "/far/skills/ab/b"))
+    assert every.skills == (("a", str(tmp_path / "a")), ("b", str(tmp_path / "b")))
     assert every.merges == ()
 
 
@@ -1458,15 +1461,13 @@ def test_a_native_turn_brings_back_sessions_kept_under_a_home_it_projects(
     agent = Signed(AgentConfig(model="m", effort="", machine=machine), backend="claude")
     agent.keeps = tmp_path / "epic"
 
-    line = agent.spawned(["claude"])
+    cog = agent.spawned(["claude"]).cog
 
     kept = tmp_path / "epic" / "claude"
-    assert f"--bring=CLAUDE_CONFIG_DIR/projects={kept}" in line
-    assert not any(
-        ".credentials" in word for word in line if word.startswith("--bring")
-    )
-    (tell,) = [word for word in line if word.startswith("--tell=")]
-    assert "hmz." in tell
+    assert cog is not None
+    assert f"CLAUDE_CONFIG_DIR/projects={kept}" in cog["bring"]
+    assert not any(".credentials" in one for one in cog["bring"])
+    assert "hmz." in cog["tell"]
 
 
 def test_a_journal_is_told_every_session_opened(tmp_path: Path) -> None:

@@ -25,7 +25,6 @@ from hmz.coganchor.fence import (
     able,
     enforceable,
     landlocked,
-    wrapper,
 )
 from hmz.coganchor.providers import redirect
 
@@ -211,7 +210,14 @@ def test_a_root_a_seatbelt_profile_writes_cannot_be_swapped_for_a_link(
 
     done = subprocess.run(
         [
-            *wrapper(fence),
+            sys.executable,
+            "-Pm",
+            "hmz",
+            "internal",
+            "fence",
+            f"--policy={fence.dumps()}",
+            "--sandbox=auto",
+            "--",
             sys.executable,
             "-I",
             "-B",

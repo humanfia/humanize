@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from hmz.coganchor import binary
 from hmz.coganchor.providers.redirect import Swaps, command
 
 
@@ -70,20 +67,10 @@ def test_nothing_to_point_anywhere_runs_the_command_as_it_is() -> None:
     assert command([], ["codex", "exec"]) == ["codex", "exec"]
 
 
-def test_the_supervisor_is_coganchor_with_every_swap(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(binary, "here", lambda: Path("/opt/coganchor"))
-
+def test_the_controller_is_asked_to_answer_every_swap() -> None:
     said = command([("/a", "/b")], ["codex"], kept=[("/s", "/t")])
 
-    assert said == [
-        "/opt/coganchor",
-        "internal",
-        "cred",
-        "--map=/a=/b",
-        "--keep=/s=/t",
-        "--",
-        "codex",
-    ]
+    assert said == ["codex"]
+    assert said.cred == {"map": ["/a=/b"], "keep": ["/s=/t"]}
     assert command([], ["codex"]) == ["codex"]
+    assert not command([], ["codex"]).held

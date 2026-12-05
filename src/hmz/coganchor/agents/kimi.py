@@ -65,6 +65,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor.backends import SWARM
+from hmz.coganchor.launch import popen, run, signalled
 
 from .base import AgentBase, SessionBase
 from .config import AgentConfig
@@ -681,7 +682,7 @@ class _AppServer:
         self._stopped = False
         #: The virtual home it was started in, dropped once it is down.
         self.home = home
-        self._proc = subprocess.Popen(
+        self._proc = popen(
             argv,
             # Its log is nobody's to read; what is wanted from it is the one line below.
             stdin=subprocess.DEVNULL,
@@ -787,11 +788,11 @@ class _AppServer:
                 with contextlib.suppress(psutil.Error):
                     kin = psutil.Process(self._proc.pid).children(recursive=True)
             with contextlib.suppress(ProcessLookupError):
-                os.killpg(self._proc.pid, signal.SIGTERM)
+                signalled(self._proc, signal.SIGTERM)
             with contextlib.suppress(subprocess.TimeoutExpired):
                 self._proc.wait(timeout=_STOP_SECONDS)
             with contextlib.suppress(ProcessLookupError):
-                os.killpg(self._proc.pid, signal.SIGKILL)
+                signalled(self._proc, signal.SIGKILL)
             self._proc.wait()
             for one in kin:
                 with contextlib.suppress(psutil.Error):
@@ -1441,7 +1442,7 @@ class KimiCodeCLISession(SessionBase):
             ["kimi", "fork", whence, "--yes", "--cwd", self._workspace()], self.cwd
         )
         try:
-            ran = subprocess.run(
+            ran = run(
                 argv,
                 capture_output=True,
                 text=True,

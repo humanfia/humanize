@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Self
 import psutil
 
 from hmz.coganchor import backends
+from hmz.coganchor.launch import Carried
 
 from .event import Event, Failed, Stopped
 
@@ -578,6 +579,10 @@ class Watchdog:
             return _State.NONE
         if proc.poll() is not None:
             return _State.GONE
+        if isinstance(proc, Carried) and not proc.local:
+            # A turn of the controller's on a process this machine cannot name: nothing to
+            # ask the system about, which is not the same as nothing there.
+            return _State.NONE
         try:
             one = psutil.Process(proc.pid)
             with one.oneshot():

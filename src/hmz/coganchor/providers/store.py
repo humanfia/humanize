@@ -28,6 +28,8 @@ from hmz.coganchor import atomic, backends
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from hmz.coganchor.launch import Launch
+
 __all__ = [
     "ENV",
     "LOCAL",
@@ -167,16 +169,16 @@ class Provider:
                 held.append((settled, instead))
         return tuple(held)
 
-    def command(self, argv: list[str] | tuple[str, ...]) -> list[str]:
-        """Renders the invocation that runs `argv` under this provider's own paths.
+    def command(self, argv: list[str] | tuple[str, ...]) -> Launch:
+        """Says what runs `argv` under this provider's own paths.
 
         Args:
           argv: The backend to run and its own arguments.
 
         Returns:
-          The command to spawn, which exits with the backend's own status. The command itself
-          when there is nothing to point anywhere else, so that a provider which is only
-          variables costs no supervisor at all.
+          `argv`, with the paths the controller answers for it -- held under nothing where
+          there is nothing to point anywhere else, so that a provider which is only variables
+          costs no supervisor at all. Started with :mod:`hmz.coganchor.launch`.
         """
         from .redirect import command
 

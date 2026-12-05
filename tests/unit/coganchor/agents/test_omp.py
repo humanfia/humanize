@@ -256,7 +256,8 @@ def test_any_fence_runs_omp_asking_nothing_and_none_tells_it_nothing(
     _turn(agent.new(work))
 
     argv = spawned[0].args
-    assert argv[argv.index("--") + 2 :] == [*_BARE, "--approval-mode", "yolo"]
+    assert spawned[0].launch is not None
+    assert argv[1:] == [*_BARE, "--approval-mode", "yolo"]
 
 
 @pytest.mark.parametrize(
@@ -418,7 +419,8 @@ def test_a_fence_that_cuts_the_network_is_not_said_to_omp(
 
     argv = spawned[0].args
     # pi's would end `--offline`
-    assert argv[argv.index("--") + 2 :] == [*_BARE, "--approval-mode", "yolo"]
+    assert spawned[0].launch is not None
+    assert argv[1:] == [*_BARE, "--approval-mode", "yolo"]
 
 
 def test_pis_extension_prefixes_a_flows_tools_as_omp_does() -> None:

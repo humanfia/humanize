@@ -1,24 +1,24 @@
 """A fence's paths, rules, carve-outs and wire form, and whether this host can hold one.
 
 Read off objects in this process: nothing is spawned and no wall is put up. Whether the host
-can fence is asked of `coganchor internal able`, which a stand-in for running it answers.
+can fence is asked of the controller (`fence.able`), which a stand-in answers.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import itertools
+import json
 import os
 import stat
-import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from hmz import config
-from hmz.coganchor import binary
+from hmz.coganchor import binary, controller
 from hmz.coganchor import fence as fencing
 from hmz.coganchor.fence import (
     AUTO,
@@ -39,11 +39,11 @@ from hmz.coganchor.fence import (
     able,
     chosen,
     enforceable,
+    inside,
     landlocked,
     natives,
     needs,
     unheld,
-    wrapper,
 )
 
 if TYPE_CHECKING:
@@ -683,26 +683,14 @@ def test_loads_refuses_what_is_not_a_fence(said: str) -> None:
         Fence.loads(said)
 
 
-def test_wrapper_runs_coganchor_with_the_policy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(binary, "here", lambda: Path("/opt/coganchor"))
+def test_a_program_inside_a_fence_is_held_to_it_by_the_controller() -> None:
     fence = drawn(*scoped(READ, NONE, NONE))
 
-    command = wrapper(fence)
+    launch = inside(["claude", "-p"], fence)
 
-    assert command[:3] == ["/opt/coganchor", "internal", "fence"]
-    assert Fence.loads(command[3].removeprefix("--policy=")) == fence
-    assert command[4:] == ["--sandbox=auto", "--"]
-
-
-def test_wrapper_passes_the_backend_the_settings_choose(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(binary, "here", lambda: Path("/opt/coganchor"))
-    _settings('sandbox = {backend = "bwrap"}')
-
-    assert wrapper(Fence())[4] == "--sandbox=bwrap"
+    assert launch == ["claude", "-p"]
+    assert launch.fence is not None
+    assert Fence.loads(json.dumps(launch.fence)) == fence
 
 
 def _settings(said: str) -> None:
@@ -792,7 +780,7 @@ def test_needs_names_coganchor_where_none_is_built_here(
 
 @pytest.fixture
 def asked(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[list[str]]]:
-    """`coganchor internal able` asked afresh, of a build at `/opt/coganchor`."""
+    """The controller asked `fence.able` afresh, with a build at `/opt/coganchor`."""
     held: list[list[str]] = []
     monkeypatch.setattr(binary, "found", lambda: Path("/opt/coganchor"))
     able.cache_clear()
@@ -806,13 +794,29 @@ def answering(
     said: bytes,
     status: int = 0,
 ) -> None:
-    """Has running a program answer with `said` on its stdout and `status`."""
+    """Has the controller answer `fence.able` with `said`, or fail to where `status` is not 0.
 
-    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess[bytes]:
-        asked.append(argv)
-        return subprocess.CompletedProcess(argv, status, said, b"")
+    What it was asked is kept as `able`, then `--policy=` and `--sandbox=` as it was said them.
+    """
 
-    monkeypatch.setattr(subprocess, "run", run)
+    def able(**held: Any) -> dict[str, Any]:
+        policy, sandbox = held.get("policy"), held.get("sandbox")
+        asked.append(
+            [
+                "able",
+                *([f"--policy={json.dumps(policy)}"] if policy is not None else []),
+                f"--sandbox={sandbox}",
+            ]
+        )
+        try:
+            told: Any = json.loads(said)
+        except ValueError:
+            told = None
+        if status or not isinstance(told, dict):
+            raise OSError("the controller did not answer fence.able")
+        return cast("dict[str, Any]", told)
+
+    monkeypatch.setattr(controller.shared(), "fence_able", able)
 
 
 @pytest.mark.parametrize(
@@ -834,7 +838,7 @@ def test_what_this_machine_can_fence_is_what_coganchor_says(
     assert able(AUTO) == held
     assert enforceable(net=False) is held[0]
     assert enforceable(net=True) is held[1]
-    assert asked == [["/opt/coganchor", "internal", "able", "--sandbox=auto"]]
+    assert asked == [["able", "--sandbox=auto"]]
 
 
 def test_enforceable_asks_of_the_backend_the_settings_choose_and_landlocked_of_landlock(
@@ -858,7 +862,7 @@ def test_a_coganchor_that_cannot_say_is_a_machine_that_cannot_fence_until_it_can
 ) -> None:
     answering(monkeypatch, asked, said, status)
 
-    with pytest.raises(OSError, match="internal able"):
+    with pytest.raises(OSError, match=r"fence\.able"):
         able()
     assert not enforceable(net=False)
     answering(monkeypatch, asked, b'{"fs":true,"net":false}')
@@ -879,10 +883,8 @@ def test_what_a_fence_carves_out_is_held_where_coganchor_says_it_is(
     assert unheld(carved) == why
     assert asked == [
         [
-            "/opt/coganchor",
-            "internal",
             "able",
-            f"--policy={carved.dumps()}",
+            f"--policy={json.dumps(json.loads(carved.dumps()))}",
             "--sandbox=auto",
         ]
     ]
@@ -901,7 +903,7 @@ def test_a_coganchor_that_cannot_say_holds_no_carve_out(
     monkeypatch.setattr("sys.platform", "linux")
     answering(monkeypatch, asked, b"not json")
 
-    assert "internal able" in str(unheld(Fence(write=("/w",), keep=("/w/ro",))))
+    assert "fence.able" in str(unheld(Fence(write=("/w",), keep=("/w/ro",))))
 
 
 def test_a_machine_with_no_coganchor_cannot_fence(

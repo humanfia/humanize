@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import errno
-import subprocess
+import io
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import binary, elsewhere, remote, transport
+from hmz.coganchor import binary, controller, remote, transport
 from hmz.coganchor.anchor import (
     UNMIRRORED,
     AnchorConfig,
@@ -116,11 +116,11 @@ def built(monkeypatch: pytest.MonkeyPatch) -> Path:
     return Path("/opt/coganchor")
 
 
-def test_the_command_is_coganchor_anchoring_the_agent(built: Path) -> None:
-    line = AnchorConfig(target="ssh://box").command(["claude", "-p"])
-    assert line[:2] == [str(built), "cog"]
-    assert "--target=ssh://box" in line
-    assert line[-2:] == ["claude", "-p"]
+def test_the_command_is_the_agent_under_a_cog_anchoring_it() -> None:
+    launch = AnchorConfig(target="ssh://box").command(["claude", "-p"])
+    assert launch == ["claude", "-p"]
+    assert launch.cog is not None
+    assert launch.cog["target"] == "ssh://box"
 
 
 @pytest.mark.parametrize(
@@ -135,13 +135,17 @@ def test_one_turn_adds_to_the_settings_what_it_is_given(
     asked: dict[str, Any], settled: dict[str, Any]
 ) -> None:
     config = AnchorConfig(redirects=(("/x", "/y"),), private=("OLD",), chdir="/w")
-    assert config.command(["a"], **asked) == replace(config, **settled).command(["a"])
+    assert (
+        config.command(["a"], **asked).cog
+        == replace(config, **settled).command(["a"]).cog
+    )
 
 
 def test_a_supervised_cli_is_told_the_virtual_home_to_build_around_it() -> None:
     home = Virtual(variable="CODEX_HOME", default=".codex", rewrites=("config.toml",))
-    line = AnchorConfig(target="ssh://box", home=home).command(["codex"])
-    assert f"--home={home.dumps()}" in line
+    launch = AnchorConfig(target="ssh://box", home=home).command(["codex"])
+    assert launch.cog is not None
+    assert launch.cog["home"] == home.dumps()
 
 
 def test_a_swap_that_is_not_two_paths_is_refused() -> None:
@@ -149,17 +153,11 @@ def test_a_swap_that_is_not_two_paths_is_refused() -> None:
         AnchorConfig().command(["a"], swaps=[("/a", "relative")])
 
 
-def test_a_harness_elsewhere_is_spawned_through_the_machine_it_runs_on(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def shipped(road: transport.Road) -> str:
-        return "/cache/coganchor-0123456789abcdef"
-
-    monkeypatch.setattr(transport.Road, "shipped", shipped)
-    line = AnchorConfig(harness="same", target="ssh://box").command(["claude"])
-    assert line[0] == "ssh"
-    assert line[-2] == "box"
-    assert line[-1].endswith("claude")
+def test_a_harness_elsewhere_is_the_same_cog_put_there_by_the_controller() -> None:
+    launch = AnchorConfig(harness="same", target="ssh://box").command(["claude"])
+    assert launch == ["claude"]
+    assert launch.cog is not None
+    assert launch.cog["harness"] == "same"
 
 
 # -------------------------------------------------------------------------- the mount
@@ -308,62 +306,71 @@ def test_driving_nothing_is_refused(
     assert link.asked is None
 
 
-class Spawned:
-    """`subprocess.Popen` for a line that ends at once, with `status`, having been waited for."""
+class Turned:
+    """A turn of the controller's that ends at once, with `status`, having said nothing."""
 
-    lines: list[list[str]] = []  # noqa: RUF012 -- a record shared by every one started
+    asked: list[dict[str, Any]] = []  # noqa: RUF012 -- a record shared by every one started
     status = 0
 
-    def __init__(self, argv: list[str]) -> None:
-        Spawned.lines.append(argv)
+    def __init__(self, cog: dict[str, Any], argv: list[str], **asked: Any) -> None:
+        Turned.asked.append({"cog": cog, "argv": argv, **asked})
+        self.pid = None
+        self.returncode = None
+        self.stdin = io.BytesIO()
+        self.stdout = io.BytesIO()
+        self.stderr = io.BytesIO()
 
-    def wait(self) -> int:
-        return Spawned.status
+    def poll(self) -> int:
+        return Turned.status
+
+    def wait(self, timeout: float | None = None) -> int:
+        del timeout
+        return Turned.status
 
     def send_signal(self, signum: int) -> None:
-        raise AssertionError(f"signal {signum} sent to a line that was never signalled")
+        raise AssertionError(f"signal {signum} sent to a turn that was never signalled")
 
 
 @pytest.fixture
-def spawned(monkeypatch: pytest.MonkeyPatch) -> type[Spawned]:
-    """Every line spawned here, ending at once with `Spawned.status`."""
-    Spawned.lines, Spawned.status = [], 0
-    monkeypatch.setattr(subprocess, "Popen", Spawned)
-    return Spawned
+def spawned(monkeypatch: pytest.MonkeyPatch) -> type[Turned]:
+    """Every turn the controller is asked for, ending at once with `Turned.status`."""
+    Turned.asked, Turned.status = [], 0
+    monkeypatch.setattr(controller.shared(), "start_turn", Turned)
+    return Turned
 
 
 @pytest.mark.parametrize("native", [False, True])
-def test_a_session_is_coganchor_cog_carrying_this_processs_streams(
-    spawned: type[Spawned], built: Path, native: bool
+def test_a_session_is_a_turn_under_a_cog_carrying_this_processs_streams(
+    spawned: type[Turned], native: bool
 ) -> None:
     spawned.status = 5
     config = AnchorConfig(native=native, target="ssh://box", workspace="/w")
 
     assert connect(["claude", "-p"], config) == 5
-    ((program, cog, *rest),) = spawned.lines
-    assert (program, cog) == (str(built), "cog")
-    assert ("--native" in rest) is native
-    assert spawned.lines == [config.command(["claude", "-p"])]
+    ((asked,),) = [spawned.asked]
+    assert asked["argv"] == ["claude", "-p"]
+    assert asked["cog"] == config.command(["claude", "-p"]).cog
+    assert ("native" in asked["cog"]) is native
 
 
-def test_driving_is_connecting_natively(spawned: type[Spawned], built: Path) -> None:
+def test_driving_is_connecting_natively(spawned: type[Turned]) -> None:
     spawned.status = 3
     config = AnchorConfig(target="ssh://box", workspace="/w")
 
     assert drive(["claude"], config) == 3
-    assert spawned.lines == [replace(config, native=True).command(["claude"])]
+    assert [one["cog"] for one in spawned.asked] == [
+        replace(config, native=True).command(["claude"]).cog
+    ]
 
 
-def test_a_line_a_signal_ended_says_so_as_a_shell_does(
-    spawned: type[Spawned], built: Path
-) -> None:
+def test_a_turn_a_signal_ended_says_so_as_a_shell_does(spawned: type[Turned]) -> None:
     spawned.status = -15
 
     assert connect(["claude"], AnchorConfig(target="ssh://box")) == 128 + 15
 
 
 def test_a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it(
-    spawned: type[Spawned], built: Path
+    spawned: type[Turned],
 ) -> None:
     spawned.status = 127
     config = AnchorConfig(
@@ -378,14 +385,11 @@ def test_a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it(
     assert "npm i -g claude" in str(raised.value)
 
 
-def test_a_harness_elsewhere_is_one_process_carrying_its_streams(
-    monkeypatch: pytest.MonkeyPatch, spawned: type[Spawned]
+def test_a_harness_elsewhere_is_one_turn_carrying_its_streams(
+    spawned: type[Turned],
 ) -> None:
-    def afar(config: AnchorConfig, argv: list[str]) -> list[str]:
-        return ["far", *argv]
-
-    monkeypatch.setattr(elsewhere, "afar", afar)
     spawned.status = 3
 
     assert connect(["claude"], AnchorConfig(harness="ssh://box")) == 3
-    assert spawned.lines == [["far", "claude"]]
+    ((asked,),) = [spawned.asked]
+    assert asked["cog"]["harness"] == "ssh://box"
