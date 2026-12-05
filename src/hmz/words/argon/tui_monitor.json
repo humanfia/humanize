@@ -16,9 +16,9 @@
    "text": "on the environment's machine"
   },
   {
-   "wants": "where the harness of an environment's sessions runs: on a runtime of its own, reaching this environment through the anchor",
+   "wants": "where the harness of an environment's sessions runs: on the machine of another environment, reaching this environment through the anchor",
    "where": "value of the row `harness` on the sheet of one environment in the monitor of the terminal interface, a phrase in lower case starting with `on`, no full stop",
-   "text": "on its own runtime, through the anchor"
+   "text": "on another environment's machine, through the anchor"
   },
   {
    "wants": "says which sessions' harnesses went to one place: {where} is the place, {sessions} the sessions' names",

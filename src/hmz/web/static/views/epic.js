@@ -1707,11 +1707,21 @@ function spendingOf(figures) {
  */
 function placesOf(detail, run, chat = false) {
   const places = run
-    ? run.records.filter((one) => one.type === 'opened' && !one.person && (one.env || one.harness)).map((one) => [one.key, placed(one.env, chat), one.harness || '', (one.env && one.env.role) || '', (one.env && one.env.workdir) || ''])
-    : sessionsOf(detail).filter((one) => one.harness).map((one) => [one.key, '', one.harness]).concat(detail.used.map((one) => [one.split('=')[0], one.split('=').slice(1).join('='), '']))
+    ? run.records.filter((one) => one.type === 'opened' && !one.person && (one.env || one.harness)).map((one) => [one.key, placed(one.env, chat), harnessed(one.harness), (one.env && one.env.role) || '', (one.env && one.env.workdir) || ''])
+    : sessionsOf(detail).filter((one) => one.harness).map((one) => [one.key, '', harnessed(one.harness)]).concat(detail.used.map((one) => [one.split('=')[0], one.split('=').slice(1).join('='), '']))
   if (!chat) return places
   const said = new Set()
   return places.map(([, ...place]) => ['', ...place]).filter((place) => !said.has(JSON.stringify(place)) && said.add(JSON.stringify(place)))
+}
+
+/**
+ * Where a session's harness went, as the run said it: `local` for this machine, `env` for the one
+ * installed on its environment's machine, or the `<backend>[@<provider>]` of another
+ * environment's machine it was carried to. `self` is what a run of before wrote for `env`;
+ * anything else of before is said as it was written.
+ */
+function harnessed(harness) {
+  return harness === 'self' ? 'env' : harness || ''
 }
 
 /** Where a session works, as the terminal interface's monitor says it under the session: its role, then its kind and target; a chat's by its kind and target alone. Its workdir is said after them, as a path is. */
