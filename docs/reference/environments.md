@@ -216,7 +216,7 @@ Set `endpoint` on a `docker` or `swarm` runtime to one of these values:
 
 ## Target spellings
 
-A target identifies a destination machine for `hmz internal anchor --target` and `--harness`. See [CLI](/reference/cli).
+A target identifies a destination machine for `coganchor cog --target` and `--harness`. See [CLI](/reference/cli).
 
 | Spelling | Machine |
 | --- | --- |
@@ -227,11 +227,8 @@ A target identifies a destination machine for `hmz internal anchor --target` and
 | `apple-container://CONTAINER` | Running Apple container on this Mac. |
 | `slurm://JOBID[?python=PATH]` | Node of a running Slurm job. `python` is accepted and ignored. |
 | `tcp://HOST:PORT` | Running server listening at this address. |
-| `peer://TICKET@HOST:PORT` | Running server reached through a rendezvous broker. |
 
-Humanize automatically starts its server on `local`, `ssh`, `docker`, `apple-container`, and `slurm` targets. `tcp` and `peer` targets must already be running.
-
-A `tcp://` or `peer://` session runs over TLS 1.3 with ALPN `hmz-anchor`. On startup, the server generates a self-signed P-256 certificate in memory, requiring no configuration or certificate files. Neither side sends the shared secret (`--token`, `--token-file`, or the `peer://` ticket). Instead, each side proves possession with an HMAC bound to the server's public key. Sessions to other targets run unwrapped over a pipe. A server or client built before this TLS layer cannot connect to one built with it.
+The coganchor controller starts the anchor on `local`, `ssh`, `docker`, `apple-container`, and `slurm` targets. A `tcp` target must already be running; the controller dials it over TLS 1.3 with a pre-shared key derived from the shared secret (`--token` or `--token-file`), which neither side sends. Sessions to other targets run over the pipe that started the anchor.
 
 ::: warning
 An `env` option on a `docker://` target appears in command lines and logs. Do not pass secrets in it.

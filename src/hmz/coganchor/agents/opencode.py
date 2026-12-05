@@ -605,7 +605,7 @@ class OpencodeSession(CommandSessionBase):
         Returns:
           The directory holding each one's `SKILL.md`.
         """
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
 
         anchor = self._agent.anchor
         if anchor is not None and (anchor.native or elsewhere(anchor)):
@@ -665,7 +665,7 @@ class OpencodeSession(CommandSessionBase):
 
         Not what holds the agent to the fence. opencode puts nothing around the commands its
         shell runs or around its own process, so those are held from outside by
-        ``hmz internal fence`` whatever is written here -- which is why this driver leaves
+        ``coganchor internal fence`` whatever is written here -- which is why this driver leaves
         :meth:`~hmz.coganchor.agents.AgentBase.natively` as it is. What this is for is the
         agent being refused by its tool, in words it can read, rather than by the kernel in an
         error it may take for something else: its file tools told not to change what the fence

@@ -158,10 +158,10 @@ def road(anchor: AnchorConfig) -> Road | None:
       The road to the target, for a CLI that is the target's own -- which is this machine's
       own road for a `local` target standing in for one; to the harness's machine, for a
       harness put on another one; and None for a CLI supervised here, or on a machine no
-      command is started on -- a `tcp://` or `peer://` target, whose serving half somebody
+      command is started on -- a `tcp://` target, whose anchor somebody
       else started.
     """
-    from hmz.coganchor.elsewhere import elsewhere, harnessed
+    from hmz.coganchor.anchor import elsewhere, harnessed
     from hmz.coganchor.transport import Road, Target
 
     try:

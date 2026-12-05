@@ -100,15 +100,14 @@ def options(config: AnchorConfig) -> list[str]:
         # Written only where there is one, unlike the two above: each defaults to "" rather
         # than to None, and an empty line would read as a CLI nothing installs.
         ("--installs", config.installs or None),
-        ("--broker", config.broker or None),
         ("--fence", config.fence.dumps() if config.fence is not None else None),
         ("--home", config.home.dumps() if config.home is not None else None),
     ):
         if value is not None:
             written.append(f"{flag}={value}")
     # Not written where it is the default, so that the line a harness here is spawned with is
-    # the line it always was -- and a harness elsewhere is handed `local`, since by the time
-    # the line reaches that machine it is the machine the harness runs on.
+    # the line it always was. A harness elsewhere is the controller's to place: it reads this
+    # among the options `turns.start` is handed (:func:`cog`).
     if config.harness != "local":
         written.append(f"--harness={config.harness}")
     for flag, values in (
@@ -132,6 +131,45 @@ def options(config: AnchorConfig) -> list[str]:
     if config.native:
         written.append("--native")
     return written
+
+
+#: The options :func:`options` may write more than once.
+_REPEATED = frozenset(
+    {
+        "local-path",
+        "local-exec",
+        "net-allow",
+        "hush",
+        "redirect",
+        "project",
+        "bring",
+        "private",
+    }
+)
+
+
+def cog(config: AnchorConfig) -> dict[str, object]:
+    """The settings as the `cog` object of the controller's `turns.start`.
+
+    The same options :func:`options` writes, keyed by their names without the leading `--`:
+    a flag given once is its value, one that may be given more than once the list of them,
+    and a switch `true`.
+
+    Args:
+      config: The settings to run the agent under.
+
+    Returns:
+      The object.
+    """
+    said: dict[str, object] = {}
+    repeated: dict[str, list[str]] = {}
+    for written in options(config):
+        name, eq, value = written[2:].partition("=")
+        if name in _REPEATED:
+            repeated.setdefault(name, []).append(value)
+        else:
+            said[name] = value if eq else True
+    return said | repeated
 
 
 def kept(token: str) -> str:

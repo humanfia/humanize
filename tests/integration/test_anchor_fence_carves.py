@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.coganchor import binary
 from hmz.coganchor.fence import BWRAP, NONE, READ, WRITE, Fence, able, enforceable
 
 if TYPE_CHECKING:
@@ -116,9 +117,7 @@ def test_a_fence_holds_what_it_carves_out_of_the_workdir(
 
     done = subprocess.run(
         [
-            sys.executable,
-            "-Pm",
-            "hmz",
+            str(binary.here()),
             "internal",
             "fence",
             f"--policy={fence.dumps()}",

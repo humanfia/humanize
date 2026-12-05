@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.coganchor import binary
 from hmz.coganchor.fence import (
     BWRAP,
     NONE,
@@ -64,8 +65,7 @@ def _turn(
         ]
     else:
         around = [
-            "internal",
-            "anchor",
+            "cog",
             "--target",
             "local",
             "--workspace",
@@ -73,7 +73,7 @@ def _turn(
             f"--fence={fence.dumps()}",
         ]
     return subprocess.run(
-        [sys.executable, "-Pm", "hmz", *around, sys.executable, "-I", "-c", script],
+        [str(binary.here()), *around, sys.executable, "-I", "-c", script],
         capture_output=True,
         text=True,
         timeout=120,

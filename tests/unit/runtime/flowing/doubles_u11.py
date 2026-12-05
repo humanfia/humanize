@@ -462,6 +462,7 @@ class FakeRemote:
     renamed: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     connects: int = 0
     closes: int = 0
+    closed: bool = False
     info: dict[str, Any] = field(default_factory=dict[str, Any])
     unholdable: bool = False
 

@@ -46,7 +46,7 @@ def apart(config: AnchorConfig) -> bool:
     Returns:
       Whether the two are two machines.
     """
-    from hmz.coganchor.elsewhere import elsewhere, harnessed
+    from hmz.coganchor.anchor import elsewhere, harnessed
     from hmz.coganchor.transport import Target
 
     if config.native:

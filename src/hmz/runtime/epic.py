@@ -530,7 +530,7 @@ def harnessed(machine: MachineConfig | None) -> str:
       has, and `<backend>:<name>` for a harness on a runtime of its own -- or the target
       reaching it, for one :func:`harbor` was told nothing of.
     """
-    from hmz.coganchor.elsewhere import HERE
+    from hmz.coganchor.anchor import HERE
     from hmz.coganchor.machines import AnchoredConfig, store
 
     if not isinstance(machine, AnchoredConfig):

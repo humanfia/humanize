@@ -935,8 +935,8 @@ class DshSession(SessionBase):
           agent the flow gave any. Each None where it is not so, and both for a runtime on
           another machine, where no path of this one's is: it runs as that machine's runs.
         """
+        from hmz.coganchor.anchor import elsewhere
         from hmz.coganchor.backends import named
-        from hmz.coganchor.elsewhere import elsewhere
 
         anchor = self._agent.anchor
         if anchor is not None and (anchor.native or elsewhere(anchor)):

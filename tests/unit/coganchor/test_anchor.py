@@ -6,7 +6,7 @@ import errno
 import io
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 
@@ -66,7 +66,6 @@ CUT = Fence(write=("/w",), drawn=(("/", "read"), (".", "write")), online=False)
         ({"target": "nowhere"}, "unsupported target"),
         ({"harness": "nowhere"}, "unsupported target"),
         ({"native": True, "harness": "ssh://box"}, "native session has no harness"),
-        ({"harness": "same", "target": "peer://t@h:1"}, "peer:// target"),
         ({"harness": "ssh://box", "target": "tcp://h:1"}, "tcp:// target"),
         ({"harness": "same", "target": "tcp://h:1"}, "tcp:// target"),
         ({"net": "both"}, "unsupported net"),
@@ -181,7 +180,6 @@ def test_the_workspace_defaults_to_this_directory(
         ({"target": "local:/real", "remote_path": "/other"}, "/w:/other"),
         ({"target": "ssh://box"}, "/w"),
         ({"target": "ssh://box", "remote_path": "/srv/w"}, "/w:/srv/w"),
-        ({"target": "peer://ticket@h:1"}, "/w"),
     ],
 )
 def test_the_export_names_where_the_work_really_is(
@@ -202,76 +200,30 @@ def test_the_errors_of_its_own_are_os_errors_of_their_kind() -> None:
 
 
 class Client:
-    """Answers as a target would: `run` says what each short command exits with."""
+    """An anchor of the controller's, answering as a target would."""
 
-    def __init__(self, run: Callable[[Exec], None]) -> None:
-        self.run = run
-        self.info: dict[str, Any] = {}
-        self.ran: list[Exec] = []
+    def __init__(self) -> None:
+        self.info: dict[str, Any] = {"hostname": "far", "pid": 7}
         self.closed = False
-        self.token: str | None = None
-
-    def start(self, token: str | None = None) -> dict[str, Any]:
-        self.token = token
-        self.info = {"version": 1, "hostname": "far", "pid": 7}
-        return self.info
+        self.asked: tuple[str, list[str], str | None] | None = None
 
     def listdir(self, path: str) -> dict[str, Any]:
         return {"entries": [{"name": "a"}, {"name": "b"}]}
-
-    def start_exec(
-        self,
-        argv: list[str],
-        cwd: str,
-        env: dict[str, str],
-        on_output: Any,
-        on_exit: Any,
-        **options: Any,
-    ) -> Exec:
-        held = Exec(argv, cwd, env, on_output, on_exit, options)
-        self.ran.append(held)
-        self.run(held)
-        return held
-
-    def rmdir(self, path: str) -> None:
-        raise OSError(errno.ENOTEMPTY, "not empty")
-
-    def close(self) -> None:
-        self.closed = True
-
-
-class Link:
-    def __init__(self) -> None:
-        self.channel = object()
-        self.closed = False
-        self.asked: tuple[Target, list[str], str | None] | None = None
 
     def close(self) -> None:
         self.closed = True
 
 
 @pytest.fixture
-def reached(
-    monkeypatch: pytest.MonkeyPatch,
-) -> Callable[[Callable[[Exec], None]], tuple[Client, Link]]:
-    def reach(run: Callable[[Exec], None]) -> tuple[Client, Link]:
-        client, link = Client(run), Link()
+def reached(monkeypatch: pytest.MonkeyPatch) -> Client:
+    client = Client()
 
-        def connected(
-            target: Target, exports: list[str], token: str | None = None
-        ) -> Link:
-            link.asked = (target, exports, token)
-            return link
+    def opened(target: str, exports: list[str], token: str | None = None) -> Client:
+        client.asked = (target, exports, token)
+        return client
 
-        monkeypatch.setattr(transport, "connect", connected)
-
-        def opened(channel: object) -> Client:
-            return client
-
-        monkeypatch.setattr(remote, "RemoteClient", opened)
-        return client, link
-
-    return reach
+    monkeypatch.setattr(controller, "open_anchor", opened)
+    return client
 
 
 def nothing_there(held: Exec) -> None:
@@ -314,13 +266,10 @@ def test_a_workspace_not_on_the_target_is_its_failure(
     assert far.closed == ["a1"]
 
 
-def test_driving_nothing_is_refused(
-    reached: Callable[[Callable[[Exec], None]], tuple[Client, Link]],
-) -> None:
-    _, link = reached(nothing_there)
+def test_driving_nothing_is_refused(reached: Client) -> None:
     with pytest.raises(ValueError, match="no agent given"):
         drive([], AnchorConfig(native=True, target="ssh://box", workspace="/w"))
-    assert link.asked is None
+    assert reached.asked is None
 
 
 class Turned:

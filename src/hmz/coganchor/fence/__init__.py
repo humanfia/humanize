@@ -423,7 +423,7 @@ def _ours() -> tuple[str, ...]:
     """Where the Python running Humanize is, and Humanize itself.
 
     Read inside every fence, because Humanize's own supervisors run inside it: a turn under a
-    provider is `hmz internal cred` around the CLI, and a CLI given a flow's hooks or tools
+    provider is `coganchor internal cred` around the CLI, and a CLI given a flow's hooks or tools
     starts `hmz internal hook` and `hmz internal tools`. An interpreter uv installed lives
     under the user's home, and a checkout installed in place is wherever it was checked out.
     """

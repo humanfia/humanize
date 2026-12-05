@@ -1,4 +1,4 @@
-"""A machine reached over ssh, with coganchor's transport and serving half stood in for."""
+"""A machine reached over ssh, with the coganchor controller's anchor stood in for."""
 
 from __future__ import annotations
 

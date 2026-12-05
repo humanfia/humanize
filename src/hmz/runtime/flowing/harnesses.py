@@ -1075,7 +1075,7 @@ def _afar(machine: MachineConfig | None) -> bool:
     one whose work is on another machine included -- run here in its mirror of that work,
     keeping its conversations where a CLI working here does.
     """
-    from hmz.coganchor.elsewhere import elsewhere
+    from hmz.coganchor.anchor import elsewhere
     from hmz.coganchor.machines import AnchoredConfig
 
     return isinstance(machine, AnchoredConfig) and (

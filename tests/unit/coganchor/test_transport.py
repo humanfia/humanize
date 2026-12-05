@@ -11,23 +11,17 @@ from typing import Any
 
 import pytest
 
-from hmz.coganchor import binary, transport
-from hmz.coganchor.rendezvous import Meeting
+from hmz.coganchor import binary
 from hmz.coganchor.transport import (
     APPLE,
     CONTAINER_CACHE,
-    CONTAINER_MIRRORS,
     REMOTE_CACHE,
-    REMOTE_MIRRORS,
     SLURM,
     Endpoint,
     Road,
     Target,
-    Transport,
     awaiting,
-    coganchor_command,
     idling,
-    serve_line,
     ssh_flags,
 )
 from tests.conftest import setting
@@ -88,7 +82,6 @@ from tests.conftest import setting
         (f"{SLURM}://42?python=~/py", Target(SLURM, host="42", path="~/py")),
         ("tcp://h:9", Target("tcp", host="h", port=9)),
         ("tcp://::1:9", Target("tcp", host="::1", port=9)),
-        ("peer://t@b:7", Target("peer", host="b", port=7, path="t")),
     ],
 )
 def test_a_target_reads_as_what_it_names(spec: str, target: Target) -> None:
@@ -115,7 +108,6 @@ def test_a_target_reads_as_what_it_names(spec: str, target: Target) -> None:
         f"{SLURM}://42?python=/opt/py%20b",
         f"{SLURM}://42?python=~/py",
         "tcp://h:9",
-        "peer://t@b:7",
     ],
 )
 def test_a_target_describes_itself_as_it_was_spelled(spec: str) -> None:
@@ -156,8 +148,7 @@ def test_a_target_describes_itself_as_it_was_spelled(spec: str) -> None:
         f"{SLURM}://42?python=py",
         f"{SLURM}://42?other=/x",
         f"{SLURM}://42?python=/a&python=/b",
-        "peer://b:7",
-        "peer://t@b",
+        "peer://t@b:7",
         "ssh://box?novalue",
         "ssh://box?Key=",
         "ssh://box?1bad=x",
@@ -166,12 +157,8 @@ def test_a_target_describes_itself_as_it_was_spelled(spec: str) -> None:
     ],
 )
 def test_a_misspelled_target_is_refused(spec: str) -> None:
-    with pytest.raises(ValueError, match=r"target|endpoint|meeting"):
+    with pytest.raises(ValueError, match=r"target|endpoint"):
         Target.parse(spec)
-
-
-def test_a_peer_target_names_its_meeting() -> None:
-    assert Target.parse("peer://t@b:7").meeting == Meeting("t", "b", 7)
 
 
 def test_a_docker_target_names_its_daemon() -> None:
@@ -187,9 +174,7 @@ def test_a_docker_option_that_is_not_one_is_named() -> None:
         Target.parse("docker://c?user=me")
 
 
-@pytest.mark.parametrize(
-    ("spec", "asked"), [("ssh://box", "meeting"), ("tcp://h:1", "endpoint")]
-)
+@pytest.mark.parametrize(("spec", "asked"), [("tcp://h:1", "endpoint")])
 def test_a_target_has_only_its_own_kind_of_detail(spec: str, asked: str) -> None:
     with pytest.raises(ValueError, match="is not a"):
         getattr(Target.parse(spec), asked)
@@ -334,48 +319,13 @@ def test_ssh_options_become_flags_in_order(
     assert ssh_flags(options) == flags
 
 
-# ----------------------------------------------------------------- the coganchor line
-
-
-def test_settings_are_made_and_given_after_the_mode() -> None:
-    script = coganchor_command(["cog"], "$HOME/c", setting=(("--shadow", "$HOME/m"),))[
-        2
-    ]
-    assert script.startswith('v0="$HOME/m"; mkdir -p "$v0" || exit 1; ')
-    assert script.endswith('m="$1"; shift; exec "$HOME/c" "$m" --shadow "$v0" "$@"')
-    assert "[ -O" not in script
-
-
-def test_directories_owned_are_checked_and_closed_before_the_settings() -> None:
-    script = coganchor_command(
-        ["anchor"],
-        "/tmp/c-7/coganchor-x",
-        setting=(("--shadow", "/tmp/m-7/abc"),),
-        owned=("/tmp/c-7", "/tmp/m-7"),
-    )[2]
-    assert script.startswith('mkdir -p "/tmp/c-7" && [ -d "/tmp/c-7" ]')
-    for path in ("/tmp/c-7", "/tmp/m-7"):
-        assert (
-            f'[ ! -L "{path}" ] && [ -O "{path}" ] && chmod 700 "{path}" ||' in script
-        )
-        assert (
-            f'echo "Humanize: {path} is not a directory this user owns" >&2' in script
-        )
-    assert (
-        script.index('[ -O "/tmp/c-7" ]')
-        < script.index('[ -O "/tmp/m-7" ]')
-        < script.index('v0="')
-        < script.index("touch -c -h")
-    )
-
-
 # ----------------------------------------------------------------------------- roads
 
 
 def test_a_local_road_runs_a_command_as_it_is() -> None:
     road = Road.to(Target.parse("local"))
     assert road.line(["ls", "a b"]) == ["ls", "a b"]
-    assert (road.cache, road.mirrors) == ("", "")
+    assert road.cache == ""
 
 
 def test_an_ssh_road_quotes_one_line_for_the_far_shell() -> None:
@@ -388,8 +338,7 @@ def test_an_ssh_road_quotes_one_line_for_the_far_shell() -> None:
     line = road.line(["ls", "a b", "$HOME"])
     assert line[: len(prefix)] == prefix
     assert shlex.split(line[-1]) == ["exec", "ls", "a b", "$HOME"]
-    assert (road.cache, road.mirrors) == (REMOTE_CACHE, REMOTE_MIRRORS)
-    assert road.mirror("abc") == f"{REMOTE_MIRRORS}/abc"
+    assert road.cache == REMOTE_CACHE
 
 
 @pytest.mark.parametrize(
@@ -404,7 +353,7 @@ def test_a_container_road_carries_argv_straight_through(
 ) -> None:
     road = Road.to(Target.parse(spec))
     assert road.line(["ls", "a b"]) == [*prefix, "ls", "a b"]
-    assert (road.cache, road.mirrors) == (CONTAINER_CACHE, CONTAINER_MIRRORS)
+    assert road.cache == CONTAINER_CACHE
     assert not road.owned
 
 
@@ -430,18 +379,14 @@ def test_a_container_road_runs_as_its_user_with_its_variables_under_its_wrapper(
         "ls",
         "a b",
     ]
-    assert (road.cache, road.mirrors) == (
-        f"{CONTAINER_CACHE}-1000",
-        f"{CONTAINER_MIRRORS}-1000",
-    )
+    assert road.cache == f"{CONTAINER_CACHE}-1000"
     assert road.owned
-    assert road.mirror("abc") == f"{CONTAINER_MIRRORS}-1000/abc"
 
 
 def test_a_container_road_naming_no_user_keeps_the_containers_directories() -> None:
     road = Road.to(Target.parse("docker://c?env=A=1&exec=/w"))
     assert road.line(["ls"]) == ["docker", "exec", "-i", "-e", "A=1", "c", "/w", "ls"]
-    assert (road.cache, road.mirrors) == (CONTAINER_CACHE, CONTAINER_MIRRORS)
+    assert road.cache == CONTAINER_CACHE
     assert not road.owned
 
 
@@ -452,7 +397,7 @@ def test_a_slurm_road_is_a_step_of_the_job_carrying_argv_straight_through() -> N
     assert "--export=HOME,USER" in line
     assert "--chdir=/" in line
     assert line[-2:] == ["ls", "a b"]
-    assert (road.cache, road.mirrors) == (REMOTE_CACHE, REMOTE_MIRRORS)
+    assert road.cache == REMOTE_CACHE
     assert "/opt/py" not in line
 
 
@@ -461,10 +406,9 @@ def test_a_container_on_another_daemon_is_reached_through_it() -> None:
     assert road.line(["ls"])[-6:] == ["--context", "far", "exec", "-i", "c", "ls"]
 
 
-@pytest.mark.parametrize("spec", ["tcp://h:1", "peer://t@h:1"])
-def test_nothing_is_started_on_the_far_side_of_a_listener(spec: str) -> None:
+def test_nothing_is_started_on_the_far_side_of_a_listener() -> None:
     with pytest.raises(ValueError, match="nothing is started"):
-        Road.to(Target.parse(spec))
+        Road.to(Target.parse("tcp://h:1"))
 
 
 class Ran:
@@ -524,84 +468,6 @@ def _named(program: Path) -> str:
     return f"coganchor-{hashlib.sha256(program.read_bytes()).hexdigest()[:16]}"
 
 
-# -------------------------------------------------------------------- serving lines
-
-
-@pytest.mark.parametrize(
-    ("meeting", "how"),
-    [(None, ["--stdio"]), (Meeting("t", "h", 1), ["--peer", "t@h:1"])],
-)
-def test_the_serving_line_names_its_exports(
-    build: Path, meeting: Meeting | None, how: list[str]
-) -> None:
-    line = serve_line(Target.parse("local"), ["/a", "/b:/c"], meeting=meeting)
-    assert line == [str(build), "anchor", *how, "--export", "/a", "--export", "/b:/c"]
-
-
-def test_a_peer_target_is_met_by_coganchor_and_not_by_this_process() -> None:
-    with pytest.raises(ConnectionError, match="a meeting for one session"):
-        transport.connect(Target.parse("peer://t@b:7"), [])
-
-
-def test_an_ipv6_listener_is_dialled_without_the_brackets_it_is_spelled_in(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    dialled: list[tuple[str, int]] = []
-
-    def refused(address: tuple[str, int], **_: Any) -> Any:
-        dialled.append(address)
-        raise ConnectionRefusedError("nothing listens in a unit test")
-
-    monkeypatch.setattr("socket.create_connection", refused)
-    target = Target.parse("tcp://[::1]:7000")
-    with pytest.raises(ConnectionRefusedError):
-        transport.connect(target, [])
-    assert dialled == [("::1", 7000)]
-    assert target.describe() == "tcp://[::1]:7000"
-
-
-class Child:
-    def __init__(self, *, stubborn: bool) -> None:
-        self.stubborn = stubborn
-        self.calls: list[str] = []
-
-    def poll(self) -> int | None:
-        return None
-
-    def terminate(self) -> None:
-        self.calls.append("terminate")
-
-    def kill(self) -> None:
-        self.calls.append("kill")
-
-    def wait(self, timeout: float | None = None) -> int:
-        self.calls.append("wait")
-        if self.stubborn and timeout is not None:
-            raise subprocess.TimeoutExpired("x", timeout)
-        return 0
-
-
-class Closing:
-    def __init__(self) -> None:
-        self.closed = False
-
-    def close(self) -> None:
-        self.closed = True
-
-
-@pytest.mark.parametrize(
-    ("stubborn", "calls"),
-    [(False, ["terminate", "wait"]), (True, ["terminate", "wait", "kill", "wait"])],
-)
-def test_closing_a_transport_puts_its_process_down(
-    stubborn: bool, calls: list[str]
-) -> None:
-    channel, child = Closing(), Child(stubborn=stubborn)
-    Transport(channel, child).close()  # pyright: ignore[reportArgumentType]
-    assert channel.closed
-    assert child.calls == calls
-
-
 # ----------------------------------------------------------------------- coganchor
 
 
@@ -613,7 +479,7 @@ def test_coganchor_is_shipped_once_per_machine_named_by_its_digest(
     road = Road.to(Target.parse("docker://shipped-once"))
     road.forget()
 
-    line = road.hmz(["internal", "anchor", "serve", "--stdio", "--export", "/w"])
+    where = road.shipped()
 
     name = _named(build)
     (probe, _), (install, fed) = ran.asked
@@ -635,37 +501,13 @@ def test_coganchor_is_shipped_once_per_machine_named_by_its_digest(
     assert 'chmod 700 "$t"' in script
     assert '-name "coganchor-*" ! -name' in script
     assert "-mtime +13" in script
-    assert line[:4] == ["docker", "exec", "-i", "shipped-once"]
-    assert line[-5:] == ["coganchor", "anchor", "--stdio", "--export", "/w"]
-    assert f'exec "{CONTAINER_CACHE}/{name}" "$@"' in line[-6]
-    assert f'touch -c -h "{CONTAINER_CACHE}/{name}"' in line[-6]
+    assert where == f"{CONTAINER_CACHE}/{name}"
 
-    road.hmz(["internal", "anchor", "serve", "--stdio"])
+    road.shipped()
     assert len(ran.asked) == 2
     road.forget()
     road.shipped()
     assert len(ran.asked) == 4
-    road.forget()
-
-
-def test_a_harness_elsewhere_runs_coganchor_cog_with_its_settings(
-    build: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(subprocess, "run", Uname())
-    road = Road.to(Target.parse("ssh://cog-far"))
-    road.forget()
-
-    line = road.hmz(
-        ["internal", "anchor", "--target=local", "claude"],
-        setting=(("--shadow", f"{REMOTE_MIRRORS}/m"),),
-    )
-
-    said = shlex.split(line[-1])
-    assert said[:3] == ["exec", "/bin/sh", "-c"]
-    assert said[4:] == ["coganchor", "cog", "--target=local", "claude"]
-    assert f'v0="{REMOTE_MIRRORS}/m"; mkdir -p "$v0"' in said[3]
-    assert '"$m" --shadow "$v0" "$@"' in said[3]
-    assert f'"{REMOTE_CACHE}/{_named(build)}"' in said[3]
     road.forget()
 
 
@@ -677,13 +519,11 @@ def test_each_user_of_a_container_is_shipped_coganchor_into_their_own_directory(
     road = Road.to(Target.parse("docker://owned-box?user=1000"))
     road.forget()
 
-    line = road.hmz(["internal", "anchor", "serve", "--stdio"])
+    road.shipped()
 
     install = ran.asked[1][0]
     assert install[:6] == ["docker", "exec", "-i", "-u", "1000", "owned-box"]
     assert f'[ -O "{CONTAINER_CACHE}-1000" ]' in install[-1]
-    assert f'[ -O "{CONTAINER_CACHE}-1000" ]' in line[-4]
-    assert CONTAINER_MIRRORS not in line[-4]
     name = _named(build)
     assert road.shipped() == f"{CONTAINER_CACHE}-1000/{name}"
     other = Road.to(Target.parse("docker://owned-box?user=1001:1001"))
@@ -694,10 +534,6 @@ def test_each_user_of_a_container_is_shipped_coganchor_into_their_own_directory(
     road.shipped()
     other.shipped()
     assert len(ran.asked) == asked + 4
-    mirror = road.mirror("abc")
-    harness = road.hmz(["internal", "anchor"], setting=(("--shadow", mirror),))
-    assert f'[ -O "{CONTAINER_CACHE}-1000" ]' in harness[-3]
-    assert f'[ -O "{CONTAINER_MIRRORS}-1000" ]' in harness[-3]
     road.forget()
 
 
@@ -712,7 +548,7 @@ def test_a_machine_nothing_is_built_for_is_refused_by_name(
     with pytest.raises(
         ConnectionError, match="no coganchor is built for Linux riscv64"
     ):
-        road.hmz(["internal", "anchor", "serve", "--stdio"])
+        road.shipped()
     assert len(ran.asked) == 1
     road.forget()
 
@@ -758,38 +594,12 @@ def test_a_slurm_road_ignores_its_python_where_coganchor_runs(
     road = Road.to(Target.parse(f"{SLURM}://4343?python=/opt/py"))
     road.forget()
 
-    line = road.hmz(["internal", "anchor", "serve", "--stdio"])
+    line = road.line([road.shipped(), "anchor", "--stdio"])
 
     assert line[:2] == ["srun", "--jobid=4343"]
     assert "/opt/py" not in " ".join(line)
     assert line[-2:] == ["anchor", "--stdio"]
     road.forget()
-
-
-def test_coganchor_runs_locally_as_this_machines_build(build: Path) -> None:
-    line = serve_line(Target.parse("local"), ["/a"])
-
-    assert line == [str(build), "anchor", "--stdio", "--export", "/a"]
-
-
-def test_coganchor_refuses_a_line_it_does_not_carry_out(build: Path) -> None:
-    with pytest.raises(ValueError, match="hmz internal hook"):
-        Road.to(Target.parse("local")).hmz(["internal", "hook"])
-    with pytest.raises(ValueError, match="hmz web"):
-        Road.to(Target.parse("local")).hmz(["web"])
-
-
-def test_coganchor_line_touches_and_runs_the_program() -> None:
-    line = coganchor_command(
-        ["anchor", "--stdio"], "$HOME/c/coganchor-x", setting=(("--a", "/b"),)
-    )
-
-    assert line[:2] == ["/bin/sh", "-c"]
-    assert line[3:] == ["coganchor", "anchor", "--stdio"]
-    assert line[2].index('v0="/b"') < line[2].index('touch -c -h "$HOME/c/coganchor-x"')
-    assert line[2].endswith('exec "$HOME/c/coganchor-x" "$m" --a "$v0" "$@"')
-    plain = coganchor_command(["anchor"], "$HOME/c/coganchor-x")[2]
-    assert plain.endswith('exec "$HOME/c/coganchor-x" "$@"')
 
 
 def test_a_container_idles_without_python() -> None:

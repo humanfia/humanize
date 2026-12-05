@@ -5,7 +5,7 @@ by starting a program and talking to it over that program's stdin and stdout. Th
 program: it does nothing but carry each line between the two, so that the function runs where
 the flow is rather than in a process of its own.
 
-Spawned rather than typed, like `hmz internal cred`: it is a command line because starting a
+Spawned rather than typed, like `hmz internal hook`: it is a command line because starting a
 process is what a backend does with a tool server, and not because it is a thing anybody runs
 by hand.
 """
