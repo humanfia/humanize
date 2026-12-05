@@ -26,11 +26,6 @@
    "text": "Setting things up"
   },
   {
-   "wants": "heading over the commands about machines: this machine's daemon, other daemons, paired devices, the relay, the web page",
-   "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
-   "text": "Daemons and devices"
-  },
-  {
    "wants": "heading over the commands for notices, Ai-chan and side questions",
    "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
    "text": "Notices and questions"
@@ -106,11 +101,6 @@
    "text": "show the commands of hmz, grouped by what they are about"
   },
   {
-   "wants": "example `hmz help devices revoke`: show everything about `hmz devices revoke`; keep the backticks",
-   "where": "what an example command line does, under the line in --help, lower case start, no full stop",
-   "text": "show everything about `hmz devices revoke`"
-  },
-  {
    "wants": "example `hmz help --all`: print the full help of every command",
    "where": "what an example command line does, under the line in --help, lower case start, no full stop",
    "text": "print the full help of every command"
@@ -119,11 +109,6 @@
    "wants": "example `hmz help --json`: print every command as one JSON document, for an agent to load",
    "where": "what an example command line does, under the line in --help, lower case start, no full stop",
    "text": "print every command as one JSON document, for an agent to load"
-  },
-  {
-   "wants": "example `hmz help --json devices`: print `hmz devices` and the commands under it as one JSON document; keep the backticks",
-   "where": "what an example command line does, under the line in --help, lower case start, no full stop",
-   "text": "print `hmz devices` and the commands under it as one JSON document"
   },
   {
    "wants": "example `hmz help completions bash > FILE`: write the bash completion script to where bash loads completions from",
@@ -324,6 +309,16 @@
    "wants": "meaning of exit status 1 for a command that asks no daemon: the request was refused and the reason was printed",
    "where": "meaning of an exit status in --help, lower case start, no full stop",
    "text": "the request was refused and the reason was printed"
+  },
+  {
+   "wants": "example `hmz help daemons add`; keep the backticks",
+   "where": "what an example line in --help does",
+   "text": "show everything about `hmz daemons add`"
+  },
+  {
+   "wants": "example `hmz help --json daemons`; keep the backticks",
+   "where": "what an example line in --help does",
+   "text": "print `hmz daemons` and the commands under it as one JSON document"
   }
  ],
  "model": "gcp/google/gemini-4-argon"

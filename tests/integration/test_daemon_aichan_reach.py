@@ -169,7 +169,7 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
         ai = _session(link, "ai-chan")
 
         # Each refusal, and the first of them that holds where more than one does.
-        assert _refused(ai, "devices.list") == "Ai-chan cannot call devices.list."
+        assert _refused(ai, "secrets.list") == "Ai-chan cannot call secrets.list."
         assert _refused(ai, "aichan.list") == "Ai-chan cannot call aichan.list."
         assert (
             _refused(ai, "aichan.rename", {"id": 1, "title": "mine"})

@@ -60,7 +60,9 @@ def test_refusals_come_in_their_order(kept: Conversations) -> None:
     held = _held(kept)
 
     assert held.refusal("aichan.list", {}) == "Ai-chan cannot call aichan.list."
-    assert held.refusal("pair.create", {}) == "Ai-chan cannot call pair.create."
+    assert (
+        held.refusal("secrets.generate", {}) == "Ai-chan cannot call secrets.generate."
+    )
     assert (
         held.refusal("hosts.stop", {"workspace": "/x", "slot": "ai:1"})
         == "Ai-chan cannot reach an Ai-chan conversation."

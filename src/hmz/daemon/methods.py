@@ -1,4 +1,4 @@
-"""The methods this machine's daemon serves itself: sessions, pairing, devices, hosts, epics, chats.
+"""The methods this machine's daemon serves itself: sessions, secrets, hosts, epics, chats.
 
 Each is a handler of `hmz.rpc`, given the call and answering its result or raising
 :class:`hmz.rpc.RpcError`. The other families -- settings, epics
@@ -88,6 +88,9 @@ ENV = (
 #: and what they are refused with otherwise (Section 7.14.10 of [DAEMON]).
 _TERMINAL = ("env.term.open", "env.term.input")
 _NO_TERMINALS = "Terminals are off for paired devices; turn on envs.paired_terminals."
+
+#: Why a session over a listener manages no secret.
+_SECRETS_TRUSTED = "Secrets are managed over a trusted route."
 
 
 #: The states of a host whose chat is going.
@@ -183,7 +186,7 @@ class _Methods:
         self._carrying: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
         self._carried = threading.Lock()
 
-    # -- sessions and pairing
+    # -- sessions and secrets
 
     def hello(self, call: Call) -> dict[str, Any]:
         from hmz.rpc import PROTOCOL, admit
@@ -205,99 +208,55 @@ class _Methods:
             name = f"Ai-chan#{session.reach.id}"
         session.name, session.kind = name, kind
         return {
-            "daemon_id": router.daemon_id,
             "version": _version(),
             "protocol": PROTOCOL,
-            "capabilities": router.capabilities(),
             "machine": socket.gethostname().split(".")[0],
             "wsl": os.environ.get("WSL_DISTRO_NAME") or None,
             "newer": _newer(),
-            "paired": session.paired,
             "device": session.device,
         }
 
-    def pair_create(self, call: Call) -> dict[str, Any]:
-        router = self._router
-        routes = call.params.get("routes")
-        given = (
-            [str(one) for one in cast("list[object]", routes)]
-            if isinstance(routes, list)
-            else router.routes()
-        )
-        if not given:
-            raise _refused(409, "There is no route to pair over: give one, or listen.")
+    def _secrets(self, call: Call, change: str) -> Any:
+        """Generates, rotates or revokes the secret a call names, off a trusted session alone.
+
+        The sessions of a name rotated or revoked are closed as the daemon is told of it.
+
+        Raises:
+          RpcError: 403 off an untrusted session; 400, 404 and 409 as the secrets refuse the
+            name; 503 where they cannot be read or written.
+        """
+        from hmz.trust.secrets import SecretError
+
+        self._trusted(call)
         try:
-            code = router.codes.make(
-                router.daemon_id,
-                given,
-                call.params.get("seconds", 600),
-            )
-        except ValueError as why:
-            raise _refused(400, str(why)) from None
-        return {"code": code.text(), "expires": code.expires}
+            return getattr(self._router.secrets, change)(str(call.params.get("name")))
+        except SecretError as why:
+            raise _refused(why.code, str(why)) from None
+        except (OSError, ValueError) as why:
+            raise _refused(503, f"The secrets could not be written: {why}") from None
 
-    def pair_claim(self, call: Call) -> dict[str, Any]:
-        from hmz.trust import pairing
+    def _trusted(self, call: Call) -> None:
+        if not self._router.session(call).trusted:
+            raise _refused(403, _SECRETS_TRUSTED)
 
-        router = self._router
-        session = router.session(call)
-        token, name = str(call.params["token"]), str(call.params["name"])
-        try:
-            if session.paired:
-                router.devices.check(name)
-                device = router.codes.claims(token, lambda: session.device)
-            else:
-                device = pairing.claim(
-                    router.codes, router.devices, token, name, session.fingerprint
-                )
-        except pairing.InvalidCodeError as why:
-            raise _refused(403, str(why)) from None
-        except ValueError as why:
-            raise _refused(400, str(why)) from None
-        except OSError as why:
-            raise _refused(
-                503, f"The device could not be written down: {why}"
-            ) from None
-        router.claimed(session.fingerprint, device)
-        return {"daemon_id": router.daemon_id, "device": device}
+    def secrets_list(self, call: Call) -> list[dict[str, Any]]:
+        self._trusted(call)
+        return [
+            {"name": one["name"], "created": one["created"], "used": one["used"]}
+            for one in self._router.secrets.list()
+        ]
 
-    def devices_list(self, call: Call) -> dict[str, Any]:
-        del call
-        router = self._router
-        live = router.live()
-        return {
-            "devices": [
-                {
-                    "name": one.name,
-                    "fingerprint": one.fingerprint,
-                    "added": one.added,
-                    "seen": one.seen,
-                    "live": live.get(one.fingerprint, 0),
-                }
-                for one in router.devices.listed()
-            ]
-        }
+    def secrets_generate(self, call: Call) -> dict[str, Any]:
+        secret = self._secrets(call, "generate")
+        return {"name": call.params["name"], "secret": str(secret)}
 
-    def devices_revoke(self, call: Call) -> dict[str, Any]:
-        router = self._router
-        name = str(call.params["name"])
-        session = router.session(call)
-        listed = {one.name: one.fingerprint for one in router.devices.listed()}
-        dropped = router.live().get(listed.get(name, ""), 0)
-        try:
-            with router.revoking(session):
-                router.devices.revoke(name)
-        except ValueError as why:
-            raise _refused(400, str(why)) from None
-        except LookupError as why:
-            raise _refused(404, str(why.args[0])) from None
-        except (OSError, TypeError) as why:
-            raise _refused(503, f"The device could not be revoked: {why}") from None
-        if session.fingerprint == listed.get(name):
-            # Its own session too, once it has been answered.
-            call.answer({"dropped": dropped})
-            session.out.flush_then_close()
-        return {"dropped": dropped}
+    def secrets_rotate(self, call: Call) -> dict[str, Any]:
+        secret = self._secrets(call, "rotate")
+        return {"name": call.params["name"], "secret": str(secret)}
+
+    def secrets_revoke(self, call: Call) -> dict[str, Any]:
+        self._secrets(call, "revoke")
+        return {}
 
     # -- hosts
 
@@ -752,10 +711,10 @@ class _Methods:
         return {
             **aichan.served(self._router),
             "session.hello": self.hello,
-            "pair.create": self.pair_create,
-            "pair.claim": self.pair_claim,
-            "devices.list": self.devices_list,
-            "devices.revoke": self.devices_revoke,
+            "secrets.list": self.secrets_list,
+            "secrets.generate": self.secrets_generate,
+            "secrets.rotate": self.secrets_rotate,
+            "secrets.revoke": self.secrets_revoke,
             "hosts.list": self.hosts_list,
             "hosts.running": self.hosts_running,
             "hosts.open": self.hosts_open,

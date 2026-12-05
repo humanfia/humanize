@@ -155,14 +155,16 @@ litellm = [
     "uvicorn>=0.33,<1",
     "uvloop>=0.22.1,<1; sys_platform != 'win32'",
 ]
-# A daemon that answers browsers over WebRTC, as the page reaches it through a relay: aiortc
-# brings its own media stack, which a daemon reached any other way never loads.
-webrtc = [
+# A daemon reached, or reaching one, over p2p: a WebRTC data channel (aiortc, which brings its
+# own media stack) signalled over public media, MQTT brokers among them (paho-mqtt). A daemon
+# reached any other way never loads them.
+p2p = [
     "aiortc>=1.16",
+    "paho-mqtt>=2.1",
 ]
 # All of them, for an install that would rather not choose.
 all = [
-    "hmz[dsh,kimi,litellm,webrtc]",
+    "hmz[dsh,kimi,litellm,p2p]",
 ]
 
 [project.urls]
