@@ -103,7 +103,7 @@ def _typed(line: str) -> list[list[str]]:
 
 
 def test_there_are_commands_to_ask_this_of() -> None:
-    assert "devices list" in LEAVES
+    assert "daemons list" in LEAVES
     assert "help" in LEAVES
 
 
@@ -256,14 +256,14 @@ def _completed(script: str, *line: str) -> list[str]:
 def test_bash_completes_commands_options_and_choices_from_the_script() -> None:
     script = completions.script("bash")
 
-    assert _completed(script, "hmz", "dev") == ["devices"]
-    assert _completed(script, "hmz", "devices", "") == ["list", "revoke", "pair"]
-    assert _completed(script, "hmz", "devices", "pair", "--s") == ["--seconds"]
-    # The value of an option is not a command: what follows it is still under `pair`.
-    assert _completed(script, "hmz", "devices", "pair", "--seconds", "5", "--r") == [
-        "--route"
+    assert _completed(script, "hmz", "daemons") == ["daemons"]
+    assert _completed(script, "hmz", "daemons", "") == ["list", "add", "remove", "show"]
+    assert _completed(script, "hmz", "runtimes", "set", "--s") == ["--set"]
+    # The value of an option is not a command: what follows it is still under `set`.
+    assert _completed(script, "hmz", "runtimes", "set", "--set", "a=1", "--r") == [
+        "--replace"
     ]
-    assert _completed(script, "hmz", "help", "devices", "re") == ["revoke"]
+    assert _completed(script, "hmz", "help", "daemons", "re") == ["remove"]
     assert _completed(script, "hmz", "help", "completions", "") == [
         "bash",
         "zsh",

@@ -44,7 +44,7 @@ GREET = Command(
             prints="Close",
             output=(Field("greeted", "string", "Back"),),
             exits=(Exit(7, "Cancel"),),
-            methods=("devices.list",),
+            methods=("secrets.list",),
             see=("greet say",),
             run=_greets,
         ),
@@ -60,8 +60,13 @@ def greeting(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_commands_are_found_by_walking_the_package() -> None:
     found = tree.commands()
 
-    assert "devices" in found
-    assert [one.name for one in found["devices"].commands] == ["list", "revoke", "pair"]
+    assert "daemons" in found
+    assert [one.name for one in found["daemons"].commands] == [
+        "list",
+        "add",
+        "remove",
+        "show",
+    ]
     assert found["help"].local
 
 
@@ -461,9 +466,9 @@ def test_a_name_no_daemon_is_kept_under_is_refused(
         tree.reach("far")
     assert refused.value.code == 404
 
-    assert main(["devices", "list", "--daemon", "far"]) == tree.REFUSED
+    assert main(["workspaces", "list", "--daemon", "far"]) == tree.REFUSED
     assert capsys.readouterr().err == (
-        "hmz devices list: No daemon is kept under the name far.\n"
+        "hmz workspaces list: No daemon is kept under the name far.\n"
     )
 
 
@@ -476,7 +481,7 @@ def test_a_daemon_kept_that_cannot_be_reached_ends_as_one_that_cannot(
         mock.Mock(side_effect=ConnectionError("no route")),
     )
 
-    assert main(["devices", "list", "--daemon", "gpu", "--json"]) == tree.UNREACHED
+    assert main(["workspaces", "list", "--daemon", "gpu", "--json"]) == tree.UNREACHED
     assert json.loads(capsys.readouterr().out) == {
         "error": {"code": 503, "message": "the daemon cannot be reached: no route"}
     }
@@ -486,13 +491,15 @@ def test_a_session_is_opened_when_first_wanted_and_closed_after(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     client = mock.Mock()
-    client.devices.list.return_value = []
+    client.workspaces.list.return_value = mock.Mock(
+        workspaces=[], answer={"workspaces": []}
+    )
     reach = mock.Mock(return_value=client)
     monkeypatch.setattr(tree, "reach", reach)
 
-    assert main(["devices", "list", "--json"]) == 0
+    assert main(["workspaces", "list", "--json"]) == 0
 
-    assert json.loads(capsys.readouterr().out) == {"devices": []}
+    assert json.loads(capsys.readouterr().out) == {"workspaces": []}
     reach.assert_called_once_with("")
     client.close.assert_called_once_with()
 
@@ -582,7 +589,7 @@ def _removes(call: Call) -> None:
     if call.what == "interrupted":
         raise KeyboardInterrupt
     if call.what == "went":
-        call.client.call("devices.list")
+        call.client.call("secrets.list")
     tree.sure(call, f"Remove {tree.workspace(call)}?")
     call.answers({"removed": call.what}, ["gone"])
 
