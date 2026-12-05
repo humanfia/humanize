@@ -85,6 +85,16 @@ struct Live {
     fold_case: bool,
 }
 
+/// What a handshake over an edge learnt: the edge, the buckets on it and what they are made
+/// from, and the `Node.Hello` reply.
+struct Shaken {
+    edge: Edge,
+    objects: s3::Objects,
+    roots: Vec<(String, String)>,
+    fold_case: bool,
+    info: Meta,
+}
+
 /// A connection to an anchor.
 pub struct RemoteClient {
     source: Mutex<Option<Source>>,
@@ -194,7 +204,13 @@ impl RemoteClient {
             }
         };
         match edge.and_then(|edge| self.handshake(&handle, edge)) {
-            Ok((edge, objects, roots, fold_case, info)) => {
+            Ok(Shaken {
+                edge,
+                objects,
+                roots,
+                fold_case,
+                info,
+            }) => {
                 *locked(&self.info) = info.clone();
                 let _ = self.live.set(Live {
                     handle,
@@ -219,11 +235,7 @@ impl RemoteClient {
     }
 
     /// The edge, its buckets, and the `Node.Hello` reply.
-    fn handshake(
-        &self,
-        handle: &Handle,
-        edge: Edge,
-    ) -> Result<(Edge, s3::Objects, Vec<(String, String)>, bool, Meta), RemoteError> {
+    fn handshake(&self, handle: &Handle, edge: Edge) -> Result<Shaken, RemoteError> {
         let timeout = self.timeout;
         let (edge, hello) = handle.block_on(async move {
             let request = pb::HelloRequest {
@@ -243,7 +255,13 @@ impl RemoteClient {
             .collect();
         let fold_case = CASE_INSENSITIVE.contains(&hello.platform.as_str());
         let objects = s3::Objects::new(edge.h2().clone(), &roots, fold_case)?;
-        Ok((edge, objects, roots, fold_case, hello_meta(hello)))
+        Ok(Shaken {
+            edge,
+            objects,
+            roots,
+            fold_case,
+            info: hello_meta(hello),
+        })
     }
 
     /// The `HELLO` reply, once started.
