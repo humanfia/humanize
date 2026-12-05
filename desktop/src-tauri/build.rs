@@ -11,9 +11,6 @@ const COMMANDS: &[&str] = &[
     "pipe_send",
     "pipe_close",
     "pipe_answer",
-    "easytier_list",
-    "easytier_set",
-    "easytier_remove",
 ];
 
 /// What tauri.conf.json's `frontendDist` builds into the app: the page, and the splash beside it.
