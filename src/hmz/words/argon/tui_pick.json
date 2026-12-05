@@ -1709,29 +1709,9 @@
    "text": "Mode"
   },
   {
-   "wants": "fills the rows below from a host of your ssh config",
-   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "fills the rows below from a host of your ssh config"
-  },
-  {
-   "wants": "a hostname or an IP address",
-   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "a hostname or an IP address"
-  },
-  {
-   "wants": "the code `hmz devices pair` printed on the other machine, claimed now",
-   "where": "quiet line beside a value of the row Mode of the form another machine's daemon is added on, lower-case start, no full stop; write the command without backticks",
-   "text": "the code hmz devices pair printed on the other machine, claimed now"
-  },
-  {
    "wants": "a Host of your ssh config, reached as the config says",
    "where": "quiet line beside a value of the row Mode of the form another machine's daemon is added on, lower-case start, no full stop",
    "text": "a Host of your ssh config, reached as the config says"
-  },
-  {
-   "wants": "what ssh is told a part at a time: typed in, or imported",
-   "where": "quiet line beside a value of the row Mode of the form another machine's daemon is added on, lower-case start, no full stop",
-   "text": "what ssh is told a part at a time: typed in, or imported"
   },
   {
    "wants": "the daemon's routes, in the order they are tried",
@@ -1747,11 +1727,6 @@
    "wants": "what answering the form does: saves this daemon",
    "where": "quiet hint beside the button that answers a form in the terminal interface, lower-case start, no full stop",
    "text": "saves this daemon"
-  },
-  {
-   "wants": "Another machine's hmz, added by the code `hmz devices pair` prints there, or by its routes. Its epics are listed with /epics @<name>.",
-   "where": "a sentence or two under the title of a sheet in the terminal interface; write the command without backticks and keep /epics @<name> as written",
-   "text": "Another machine's hmz, added by the code hmz devices pair prints there, or by its routes. Its epics are listed with /epics @<name>."
   },
   {
    "wants": "what answering the form does: adds each host switched on as a daemon",
@@ -1789,31 +1764,6 @@
    "text": "Nothing to write yet; switch on a page and a daemon."
   },
   {
-   "wants": "Each device paired with the daemon {daemon}. Enter revokes one.",
-   "where": "a sentence or two under the title of a sheet in the terminal interface",
-   "text": "Each device paired with the daemon {daemon}. Enter revokes one."
-  },
-  {
-   "wants": "when a device was paired with a daemon: added {when}",
-   "where": "part of a line about a runtime, joined to others with a middle dot, lower-case start, no full stop",
-   "text": "added {when}"
-  },
-  {
-   "wants": "Revoking a device closes its sessions there; it pairs again only with a new code.",
-   "where": "a sentence or two under the title of a sheet in the terminal interface",
-   "text": "Revoking a device closes its sessions there; it pairs again only with a new code."
-  },
-  {
-   "wants": "revokes the device now",
-   "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
-   "text": "revokes the device now"
-  },
-  {
-   "wants": "keeps the device",
-   "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
-   "text": "keeps the device"
-  },
-  {
    "wants": "refusal: this machine's daemon went away while it was asked",
    "where": "error line under a form in the terminal interface, one short sentence with its full stop",
    "text": "This machine's daemon went away while it was asked."
@@ -1822,11 +1772,6 @@
    "wants": "This machine's daemon, and other machines' reached by their routes. /epics @<name> lists the epics of one; m on one is its menu.",
    "where": "a sentence or two under the title of a sheet in the terminal interface; keep /epics @<name> and the key m as written",
    "text": "This machine's daemon, and other machines' reached by their routes. /epics @<name> lists the epics of one; m on one is its menu."
-  },
-  {
-   "wants": "adds another machine, by its pairing code or its routes",
-   "where": "quiet hint said when a button under a list is pointed at, lower-case start, no full stop",
-   "text": "adds another machine, by its pairing code or its routes"
   },
   {
    "wants": "the button that adds hosts of your ssh config as daemons, opening a form: Import…",
@@ -1864,44 +1809,164 @@
    "text": "changes what reaches the daemon"
   },
   {
-   "wants": "the button that makes a pairing code for another device to add this daemon by: Pair a device",
-   "where": "button under a list in the terminal interface, as the page writes a button: sentence case, a few words, no full stop",
-   "text": "Pair a device"
-  },
-  {
-   "wants": "makes a code another device adds the daemon from, and copies it",
-   "where": "quiet hint said when a button under a list is pointed at, lower-case start, no full stop",
-   "text": "makes a code another device adds the daemon from, and copies it"
-  },
-  {
-   "wants": "lists the devices paired with the daemon, where one is revoked",
-   "where": "quiet hint said when a button under a list is pointed at, lower-case start, no full stop",
-   "text": "lists the devices paired with the daemon, where one is revoked"
-  },
-  {
-   "wants": "the daemon {name} is being asked for a pairing code: asking {name} for a code…",
-   "where": "line a list says under itself while or after something is done, lower-case start, no full stop; ends with an ellipsis character",
-   "text": "asking {name} for a code…"
-  },
-  {
    "wants": "a device was revoked: {name} revoked",
    "where": "line a list says under itself while or after something is done, lower-case start, no full stop",
    "text": "{name} revoked"
   },
   {
-   "wants": "a device was revoked: device {name} revoked",
+   "wants": "adds another machine, by a host of your ssh config or its routes",
+   "where": "quiet hint said when a button under a list is pointed at, lower-case start, no full stop",
+   "text": "adds another machine, by a host of your ssh config or its routes"
+  },
+  {
+   "wants": "Another machine's hmz, reached by a host of your ssh config or by its routes. Its epics are listed with /epics @<name>.",
+   "where": "a sentence or two under the title of a sheet in the terminal interface; keep /epics @<name> as written",
+   "text": "Another machine's hmz, reached by a host of your ssh config or by its routes. Its epics are listed with /epics @<name>."
+  },
+  {
+   "wants": "tcp://host:port, ssh://user@host, wsl, p2p",
+   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop; the route forms another machine's daemon is reached by, kept as written",
+   "text": "tcp://host:port, ssh://user@host, wsl, p2p"
+  },
+  {
+   "wants": "blank keeps the one it has",
+   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop; of the secret a daemon already has",
+   "text": "blank keeps the one it has"
+  },
+  {
+   "wants": "the secret of the daemon, needed by tcp and p2p routes",
+   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
+   "text": "the secret of the daemon, needed by tcp and p2p routes"
+  },
+  {
+   "wants": "{route} needs the secret of the daemon it reaches.",
+   "where": "error line under a form in the terminal interface, one short sentence with its full stop; {route} is a route such as tcp://host:port",
+   "text": "{route} needs the secret of the daemon it reaches."
+  },
+  {
+   "wants": "Secrets",
+   "where": "sheet title in the terminal interface, sentence case, no full stop; also a button in the menu of this machine's daemon",
+   "text": "Secrets"
+  },
+  {
+   "wants": "the secrets this machine's daemon is reached with",
+   "where": "quiet hint said when a button under a list is pointed at, lower-case start, no full stop",
+   "text": "the secrets this machine's daemon is reached with"
+  },
+  {
+   "wants": "Each secret this machine's daemon is reached with over tcp or p2p. Enter rotates or revokes one.",
+   "where": "a sentence or two under the title of a sheet in the terminal interface",
+   "text": "Each secret this machine's daemon is reached with over tcp or p2p. Enter rotates or revokes one."
+  },
+  {
+   "wants": "Generate",
+   "where": "button under a list in the terminal interface, as the page writes a button: sentence case, a word or two, no full stop; makes a new secret",
+   "text": "Generate"
+  },
+  {
+   "wants": "created {when}",
+   "where": "part of a line about a secret, joined to others with a middle dot, lower-case start, no full stop",
+   "text": "created {when}"
+  },
+  {
+   "wants": "used {when}",
+   "where": "part of a line about a secret, joined to others with a middle dot, lower-case start, no full stop",
+   "text": "used {when}"
+  },
+  {
+   "wants": "never used",
+   "where": "part of a line about a secret, joined to others with a middle dot, lower-case start, no full stop",
+   "text": "never used"
+  },
+  {
+   "wants": "No secret yet.",
+   "where": "line under an empty list in the terminal interface, one short sentence with its full stop",
+   "text": "No secret yet."
+  },
+  {
+   "wants": "the device that will hold it, as laptop",
+   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop; of the name of a secret",
+   "text": "the device that will hold it, as laptop"
+  },
+  {
+   "wants": "generates the secret",
+   "where": "quiet hint beside the button that answers a form in the terminal interface, lower-case start, no full stop",
+   "text": "generates the secret"
+  },
+  {
+   "wants": "New secret",
+   "where": "sheet title in the terminal interface, sentence case, no full stop",
+   "text": "New secret"
+  },
+  {
+   "wants": "A secret is shown once, to type into the device that reaches this daemon.",
+   "where": "a sentence or two under the title of a sheet in the terminal interface",
+   "text": "A secret is shown once, to type into the device that reaches this daemon."
+  },
+  {
+   "wants": "There is already a secret {name}; rotate it instead.",
+   "where": "error line under a form in the terminal interface, one short sentence with its full stop",
+   "text": "There is already a secret {name}; rotate it instead."
+  },
+  {
+   "wants": "Rotate",
+   "where": "button under a list in the terminal interface, as the page writes a button: sentence case, a word or two, no full stop; replaces a secret with a new one",
+   "text": "Rotate"
+  },
+  {
+   "wants": "replaces the secret, shown once",
+   "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
+   "text": "replaces the secret, shown once"
+  },
+  {
+   "wants": "forgets the secret, after asking",
+   "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
+   "text": "forgets the secret, after asking"
+  },
+  {
+   "wants": "Revoking a secret closes the sessions it opened; nothing reaches the daemon with it again.",
+   "where": "a sentence or two under the title of a sheet in the terminal interface",
+   "text": "Revoking a secret closes the sessions it opened; nothing reaches the daemon with it again."
+  },
+  {
+   "wants": "revokes the secret now",
+   "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
+   "text": "revokes the secret now"
+  },
+  {
+   "wants": "keeps the secret",
+   "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
+   "text": "keeps the secret"
+  },
+  {
+   "wants": "The secret {name}. Copy it now: it will not be shown again.",
+   "where": "a sentence or two under the title of a sheet in the terminal interface; over a secret shown once",
+   "text": "The secret {name}. Copy it now: it will not be shown again."
+  },
+  {
+   "wants": "copies the secret",
+   "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
+   "text": "copies the secret"
+  },
+  {
+   "wants": "the secret is not shown again",
+   "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
+   "text": "the secret is not shown again"
+  },
+  {
+   "wants": "secret {name} revoked",
    "where": "quiet line written to the log once it is done, lower-case start, no full stop",
-   "text": "device {name} revoked"
+   "text": "secret {name} revoked"
+  },
+  {
+   "wants": "secret {name} saved",
+   "where": "quiet line written to the log once it is done, lower-case start, no full stop",
+   "text": "secret {name} saved"
   },
   {
    "wants": "a daemon was removed from the settings: daemon {name} removed",
    "where": "quiet line written to the log once it is done, lower-case start, no full stop",
    "text": "daemon {name} removed"
-  },
-  {
-   "wants": "this machine is pairing with the daemon {name}: pairing with {name}…",
-   "where": "line a list says under itself while or after something is done, lower-case start, no full stop; ends with an ellipsis character",
-   "text": "pairing with {name}…"
   },
   {
    "wants": "something was written to the settings: {name} saved",
