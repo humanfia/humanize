@@ -1,12 +1,13 @@
 //! The anchor: on the machine the work lands on, carrying out what a cog asks for.
 //!
-//! Port of `hmz.coganchor.serve` and `hmz internal anchor serve`. One [`server::Server`] per
-//! connection reads frames, runs short filesystem operations inline, and hands long-lived work
-//! (commands, tunnels) to [`Sink`]s that stream their output back through an [`Outbox`] from
-//! threads of their own, so the reader never stalls.
+//! Port of `hmz.coganchor.serve` and `hmz internal anchor serve`. A connection carries the
+//! `coganchor.v1` gRPC services of [`grpc`]: short filesystem operations run off the async
+//! threads, and long-lived work (commands, tunnels) is handed to [`Sink`]s that stream their
+//! output back through an [`Outbox`] from threads of their own.
 
 pub mod exports;
 pub mod fsops;
+pub mod grpc;
 pub mod listen;
 pub mod server;
 pub mod sessions;

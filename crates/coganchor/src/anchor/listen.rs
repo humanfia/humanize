@@ -1,13 +1,12 @@
-//! `coganchor anchor`: the three ways a session reaches this machine. Port of the `serve`
-//! half of `hmz.cli.anchor` and of `hmz.coganchor.serve.listener`. [Unit 1]
+//! `coganchor anchor`: the ways a connection reaches this machine. Port of the `serve` half
+//! of `hmz.cli.anchor` and of `hmz.coganchor.serve.listener`.
 //!
-//! `--stdio` serves one session on standard input and output (which are then pointed at
-//! `/dev/null`); `--listen` serves many, writing `hmz internal anchor serve listening HOST
-//! PORT` to standard error once bound, and refusing a non-loopback address without a token;
-//! `--peer` meets one through a broker ([`crate::broker::dial`]), its ticket the secret. The
-//! last two are TLS under a certificate made as this process starts ([`crate::tls`]), and a
-//! client proves the token or ticket inside it; standard input and output are a pipe whoever
-//! started this already trusts, and carry the token as it is.
+//! Each connection is HTTP/2 without TLS (h2c) carrying the `coganchor.v1` gRPC services
+//! ([`crate::anchor::grpc`]). `--stdio` serves one on standard input and output (which are
+//! then pointed at `/dev/null`): a pipe whoever started this already trusts. `--listen`
+//! serves many on a loopback port, writing `hmz internal anchor serve listening HOST PORT` to
+//! standard error once bound; a port another machine may reach, and a token guarding one,
+//! wait on the TLS-PSK edges of the node control, as `--peer`'s broker gave way to them.
 //!
 //! Interrupted from the keyboard, any of them stops what its sessions started and exits 0, as
 //! the Python half's `KeyboardInterrupt` did.
@@ -20,35 +19,36 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
-use crate::anchor::ExportTable;
+use tonic::service::Routes;
+
 use crate::anchor::exports::py_repr;
-use crate::anchor::server::{self, Server};
-use crate::broker::{Meeting, Role};
+use crate::anchor::server;
+use crate::anchor::{ExportTable, grpc};
 use crate::cli::{self, AnchorArgs};
 use crate::exit;
 use crate::log;
-use crate::proto::Channel;
-use crate::tls::Identity;
 
-/// The hosts a listener may take without a token: this machine alone can reach them.
+/// The hosts a listener may take: this machine alone can reach them.
 const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "::1", "localhost"];
-
-/// How long a half met through a broker waits for the other (`rendezvous.PAIRING`).
-const PAIRING: Duration = Duration::from_secs(120);
 
 /// Runs `coganchor anchor`, returning its exit status.
 pub fn main(args: AnchorArgs) -> i32 {
     log::init(args.log_level.as_deref(), "warning");
-    if args.peer.is_some() && (args.token.is_some() || args.token_file.is_some()) {
-        log::say("--token cannot be given with --peer, whose ticket is the secret");
+    if args.peer.is_some() {
+        log::say("--peer is gone: nodes meet over the edges the controller plans");
         return exit::USAGE;
     }
     let token = match cli::secret(args.token.as_deref(), args.token_file.as_deref()) {
-        // An empty one is none: a non-loopback listener refuses it below, and a loopback one
-        // asks nobody for anything.
         Ok(token) => token.filter(|token| !token.is_empty()),
         Err(error) => return exit::failed(format!("cannot read the token file: {error}")),
     };
+    // On standard input and output the pipe is the trust, so a token given there (as a
+    // `local` target's road gives one) asks nothing more; a listener cannot check one
+    // without the TLS-PSK the node control brings.
+    if token.is_some() && !args.stdio {
+        log::say("--token is not served on --listen: its connections are loopback alone");
+        return exit::USAGE;
+    }
     let exports = match ExportTable::parse(&args.exports) {
         Ok(table) => Arc::new(table),
         Err(message) => {
@@ -57,33 +57,30 @@ pub fn main(args: AnchorArgs) -> i32 {
         }
     };
     // Asked now, while this is the only thread (see `server::fences`).
-    server::fences();
+    let routes = grpc::services(exports, server::fences());
     stop_on_interrupt();
-
-    if let Some(peer) = &args.peer {
-        let met = Meeting::parse(peer)
-            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
-            .and_then(|meeting| {
-                let stream = crate::broker::dial(&meeting, Role::Serve, PAIRING)?;
-                let whom = format!("{}:{}", meeting.host, meeting.port);
-                // The ticket is the key the cog proves.
-                Identity::fresh()?.answer(stream, Some(meeting.ticket.into_bytes()), whom)
-            });
-        let channel = match met {
-            Ok(channel) => Arc::new(channel),
-            Err(error) => return exit::failed(error),
-        };
-        Server::new(channel.clone(), exports, None).run();
-        channel.close();
-        return 0;
-    }
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => return exit::failed(error),
+    };
 
     if args.stdio {
-        let channel = match stdio() {
-            Ok(channel) => Arc::new(channel),
+        let (reader, writer) = match stdio() {
+            Ok(pair) => pair,
             Err(error) => return exit::failed(error),
         };
-        Server::new(channel, exports, token).run();
+        let wire = tokio::io::join(
+            tokio::fs::File::from_std(reader),
+            tokio::fs::File::from_std(writer),
+        );
+        if let Err(error) = runtime.block_on(grpc::serve_connection(wire, routes)) {
+            tracing::warn!("connection dropped: {error}");
+        }
+        // Before this process goes: nothing it started outlives the connection.
+        server::close_all();
         return 0;
     }
 
@@ -95,8 +92,8 @@ pub fn main(args: AnchorArgs) -> i32 {
         ));
         return exit::USAGE;
     };
-    if !LOOPBACK_HOSTS.contains(&host.as_str()) && token.is_none() {
-        log::say("cannot listen on a non-loopback address without --token");
+    if !LOOPBACK_HOSTS.contains(&host.as_str()) {
+        log::say("cannot listen on a non-loopback address");
         return exit::USAGE;
     }
     let listener = match bind(&host, port) {
@@ -108,17 +105,13 @@ pub fn main(args: AnchorArgs) -> i32 {
             ));
         }
     };
-    let identity = match Identity::fresh() {
-        Ok(identity) => Arc::new(identity),
-        Err(error) => return exit::failed(error),
-    };
-    serve_forever(listener, exports, identity, token)
+    runtime.block_on(serve_forever(listener, routes))
 }
 
-/// The session's channel on what were standard input and output. Both are duplicated away
+/// The connection's two halves on what were standard input and output. Both are duplicated away
 /// and fds 0 and 1 pointed at `/dev/null`, so a stray write from this process or a child it
 /// starts cannot corrupt the protocol stream; fd 2 keeps carrying the log.
-fn stdio() -> io::Result<Channel> {
+fn stdio() -> io::Result<(File, File)> {
     // Close-on-exec, as Python's `os.dup` makes them: a command started here must not hold
     // the protocol pipe open, or the client would never see it end.
     let reader = dup_cloexec(&io::stdin())?;
@@ -127,10 +120,7 @@ fn stdio() -> io::Result<Channel> {
     let null = OwnedFd::from(null);
     nix::unistd::dup2_stdin(&null)?;
     nix::unistd::dup2_stdout(&null)?;
-    Ok(Channel::new(
-        Box::new(File::from(reader)),
-        Box::new(File::from(writer)),
-    ))
+    Ok((File::from(reader), File::from(writer)))
 }
 
 fn dup_cloexec(fd: &impl AsFd) -> io::Result<OwnedFd> {
@@ -182,15 +172,17 @@ fn strerror(error: &io::Error) -> String {
     }
 }
 
-/// Serves every connection to the listener, each on a thread of its own, until interrupted.
-fn serve_forever(
-    listener: TcpListener,
-    exports: Arc<ExportTable>,
-    identity: Arc<Identity>,
-    token: Option<String>,
-) -> i32 {
+/// Serves every connection to the listener, each on a task of its own, until interrupted.
+async fn serve_forever(listener: TcpListener, routes: Routes) -> i32 {
     let bound: SocketAddr = match listener.local_addr() {
         Ok(bound) => bound,
+        Err(error) => return exit::failed(error),
+    };
+    let listener = match listener
+        .set_nonblocking(true)
+        .and_then(|()| tokio::net::TcpListener::from_std(listener))
+    {
+        Ok(listener) => listener,
         Err(error) => return exit::failed(error),
     };
     // Not a message but a handshake: whoever started this reads the port it landed on off
@@ -205,37 +197,25 @@ fn serve_forever(
         );
         let _ = err.flush();
     }
-    for stream in listener.incoming() {
-        let stream = match stream {
-            Ok(stream) => stream,
+    loop {
+        let (stream, peer) = match listener.accept().await {
+            Ok(accepted) => accepted,
             Err(error) => {
                 // Out of descriptors, say, which accepting again at once would only spin on.
                 tracing::warn!("accept failed: {error}");
-                std::thread::sleep(Duration::from_millis(100));
+                tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             }
         };
-        let exports = exports.clone();
-        let identity = identity.clone();
-        let key = token.as_ref().map(|token| token.as_bytes().to_vec());
-        std::thread::spawn(move || {
-            let peer = stream
-                .peer_addr()
-                .map_or_else(|_| "?".into(), |a| a.to_string());
+        let routes = routes.clone();
+        tokio::spawn(async move {
             tracing::info!("connection from {peer}");
-            let channel = match identity.answer(stream, key, peer.clone()) {
-                Ok(channel) => Arc::new(channel),
-                Err(error) => {
-                    tracing::warn!("connection from {peer} unusable: {error}");
-                    return;
-                }
-            };
-            Server::new(channel.clone(), exports, None).run();
-            channel.close();
+            if let Err(error) = grpc::serve_connection(stream, routes).await {
+                tracing::warn!("connection from {peer} dropped: {error}");
+            }
             tracing::info!("connection from {peer} closed");
         });
     }
-    0
 }
 
 /// The write end of the pipe the `SIGINT` handler wakes [`stop_on_interrupt`]'s thread with.
