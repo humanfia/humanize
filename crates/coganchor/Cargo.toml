@@ -67,6 +67,9 @@ tower = { version = "0.5", features = ["util"] }
 s3s = "0.17"
 async-trait = "0.1"
 percent-encoding = "2"
+# A `p2p` edge is one WebRTC data channel (webrtc-rs: pure Rust, ring, so the static musl
+# builds need nothing more), its signals carried by the controller.
+webrtc = "0.21"
 
 [build-dependencies]
 # protox compiles the proto in Rust, so no system `protoc` is needed.
@@ -77,6 +80,7 @@ tonic-prost-build = "0.14"
 tempfile = "3"
 rusty-s3 = "0.12"
 url = "2"
+tokio = { version = "1", features = ["test-util"] }
 
 [[test]]
 name = "landlock_kernel"
