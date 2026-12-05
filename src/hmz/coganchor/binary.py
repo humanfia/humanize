@@ -19,6 +19,7 @@ from pathlib import Path
 __all__ = [
     "VARIABLE",
     "chosen",
+    "controller",
     "digest",
     "found",
     "here",
@@ -207,6 +208,37 @@ def chosen() -> Path | None:
         return None
     path = Path(said).expanduser()
     return path if path.is_file() else None
+
+
+def controller(
+    socket: Path, record: Path, *, idle: float | None = None, ssh_reuse: bool = True
+) -> list[str]:
+    """The line that starts this machine's `coganchor controller`, its program first.
+
+    The controller detaches itself, holds `record` locked for as long as it runs, serves the
+    daemon side on `socket` alone, and says `listening <pid>` on its standard output once it
+    does (:mod:`hmz.coganchor.controller`).
+
+    Args:
+      socket: The Unix socket it is to listen on.
+      record: The record it keeps, beside its lock `<record>.lock`.
+      idle: How many seconds it goes on with no client and no node before it exits, or None
+        for its own default.
+      ssh_reuse: Whether the ssh connections it opens are shared; `--no-ssh-reuse` where not.
+
+    Returns:
+      The whole line.
+
+    Raises:
+      FileNotFoundError: Where there is no build for this machine.
+    """
+    line = [str(here())]
+    if not ssh_reuse:
+        line.append("--no-ssh-reuse")
+    line += ["controller", "--socket", str(socket), "--record", str(record)]
+    if idle is not None:
+        line += ["--idle", f"{idle:g}"]
+    return line
 
 
 def translated(command: str, argv: list[str]) -> list[str]:
