@@ -4,9 +4,8 @@
 //! Five ways start the anchor and take the pipe they started it down: `local[:REAL]` runs it
 //! as a child; `ssh://`, `docker://`, `apple-container://` and `slurm://` run it on the far
 //! side through a [`Road`], having shipped this very binary there (the right one for that
-//! machine's OS and architecture) if it is not already in its cache. Two ways find one already
-//! running: `tcp://HOST:PORT` dials it, and `peer://TICKET@HOST:PORT` meets it through a broker;
-//! either is then carried inside TLS ([`crate::tls`]), and a pipe as it is.
+//! machine's OS and architecture) if it is not already in its cache. `tcp://HOST:PORT` dials one
+//! already running and carries the session inside TLS ([`crate::tls`]); a pipe is carried as it is.
 
 pub mod road;
 pub mod ship;
@@ -24,15 +23,11 @@ use std::time::{Duration, Instant};
 pub use road::Road;
 pub use target::{Endpoint, Target};
 
-use crate::broker::{Meeting, Role};
 use crate::proto::Channel;
 use crate::tls;
 
 /// How long dialling a `tcp://` target may take. `socket.create_connection(timeout=30.0)`.
 const DIALLING: Duration = Duration::from_secs(30);
-
-/// How long a half waits at the broker for the other. `rendezvous.PAIRING`.
-const PAIRING: Duration = Duration::from_secs(120);
 
 /// How long a started anchor has to end once told to, before it is killed.
 const ENDING: Duration = Duration::from_secs(5);
@@ -80,20 +75,6 @@ pub fn connect(target: &Target, exports: &[String], token: Option<&str>) -> io::
             let key = token
                 .filter(|token| !token.is_empty())
                 .map(|token| token.as_bytes().to_vec());
-            Ok(Link {
-                channel: Arc::new(tls::dial(stream, key, target.describe())?),
-                child: None,
-            })
-        }
-        "peer" => {
-            let meeting = Meeting {
-                ticket: target.path.clone().unwrap_or_default(),
-                host: target.host.clone(),
-                port: target.port.unwrap_or(0),
-            };
-            let stream = crate::broker::dial(&meeting, Role::Anchor, PAIRING)?;
-            // The ticket is the key, whatever token there is.
-            let key = Some(meeting.ticket.into_bytes());
             Ok(Link {
                 channel: Arc::new(tls::dial(stream, key, target.describe())?),
                 child: None,
@@ -230,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn tcp_and_peer_have_no_road() {
+    fn tcp_has_no_road() {
         let target = Target::parse("tcp://127.0.0.1:1").unwrap();
         assert!(Road::to(&target).try_line(&[]).is_err());
     }

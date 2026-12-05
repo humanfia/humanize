@@ -17,7 +17,7 @@
 //! direction finished with `END`, and `RSP` or `ERR` closes it. Errors carry the remote errno
 //! verbatim, never translated between platforms.
 //!
-//! A pipe carries the frames as they are. A `tcp://` or `peer://` connection carries them
+//! A pipe carries the frames as they are. A `tcp://` connection carries them
 //! inside TLS ([`crate::tls`]), where the `HELLO` proves a key instead of presenting a token.
 //!
 //! Strings in the metadata are JSON strings, and a path that is not UTF-8 crosses the wire the

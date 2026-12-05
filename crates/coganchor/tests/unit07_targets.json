@@ -760,15 +760,15 @@
  },
  {
   "said": "docker://c1@",
-  "error": "unsupported target 'docker://c1@'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'docker://c1@'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "docker://@local",
-  "error": "unsupported target 'docker://@local'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'docker://@local'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "docker://",
-  "error": "unsupported target 'docker://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'docker://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "docker://c1@unix:///var/run/docker.sock",
@@ -1359,19 +1359,19 @@
  },
  {
   "said": "apple-container://",
-  "error": "unsupported target 'apple-container://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'apple-container://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "apple-container://a/b",
-  "error": "unsupported target 'apple-container://a/b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'apple-container://a/b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "apple-container://a@b",
-  "error": "unsupported target 'apple-container://a@b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'apple-container://a@b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "apple-container://a?b",
-  "error": "unsupported target 'apple-container://a?b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'apple-container://a?b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "slurm://12345",
@@ -1491,11 +1491,11 @@
  },
  {
   "said": "slurm://12x",
-  "error": "unsupported target 'slurm://12x'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'slurm://12x'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "slurm://",
-  "error": "unsupported target 'slurm://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'slurm://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "tcp://127.0.0.1:7000",
@@ -1537,62 +1537,19 @@
   "error": "malformed target 'tcp://host:'; expected tcp://HOST:PORT"
  },
  {
-  "said": "peer://abc@broker:9000",
-  "describe": "peer://abc@broker:9000",
-  "scheme": "peer",
-  "host": "broker",
-  "port": 9000,
-  "path": "abc",
-  "options": []
- },
- {
-  "said": "peer://abc@[::1]:9000",
-  "describe": "peer://abc@::1:9000",
-  "scheme": "peer",
-  "host": "::1",
-  "port": 9000,
-  "path": "abc",
-  "options": []
- },
- {
-  "said": "peer://a@b@broker:9000",
-  "describe": "peer://a@b@broker:9000",
-  "scheme": "peer",
-  "host": "b@broker",
-  "port": 9000,
-  "path": "a",
-  "options": []
- },
- {
-  "said": "peer://@broker:9000",
-  "error": "malformed meeting '@broker:9000'; expected TICKET@HOST:PORT"
- },
- {
-  "said": "peer://abc@broker",
-  "error": "malformed meeting 'abc@broker'; expected TICKET@HOST:PORT"
- },
- {
-  "said": "peer://abc@:9000",
-  "error": "malformed meeting 'abc@:9000'; expected TICKET@HOST:PORT"
- },
- {
-  "said": "peer://abc",
-  "error": "malformed meeting 'abc'; expected TICKET@HOST:PORT"
- },
- {
   "said": "http://x",
-  "error": "unsupported target 'http://x'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'http://x'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "",
-  "error": "unsupported target ''; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target ''; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "box",
-  "error": "unsupported target 'box'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'box'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "SSH://box",
-  "error": "unsupported target 'SSH://box'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'SSH://box'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
  }
 ]

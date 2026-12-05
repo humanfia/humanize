@@ -257,7 +257,7 @@ mod supervised {
                 shadow: PathBuf::from(&shadow_root),
                 workspace: workspace.to_owned(),
             }],
-            aliases: aliases(config, &shadow_root, workspace, &named),
+            aliases: aliases(&shadow_root, &named),
             local_paths: agent
                 .state
                 .iter()
@@ -429,27 +429,16 @@ mod supervised {
         }
     }
 
-    /// `_aliases` twice (anchor.py:753-789): the workspace's own path for a `peer://` target,
-    /// and the mirror's given name where a link makes it another name than the kernel's;
-    /// nothing for one nested in the other.
-    fn aliases(
-        config: &AnchorConfig,
-        shadow_root: &str,
-        workspace: &str,
-        named: &str,
-    ) -> Vec<(String, String)> {
-        let apart = |other: &str| {
-            path_within(shadow_root, other, false).is_none()
-                && path_within(other, shadow_root, false).is_none()
-        };
-        let mut said: Vec<(String, String)> = Vec::new();
-        for (other, applies) in [(workspace, config.target.scheme == "peer"), (named, true)] {
-            let alias = (other.to_owned(), shadow_root.to_owned());
-            if applies && apart(other) && !said.contains(&alias) {
-                said.push(alias);
-            }
+    /// `_aliases` (anchor.py:753-789): the mirror's given name where a link makes it another
+    /// name than the kernel's; nothing for one nested in the other.
+    fn aliases(shadow_root: &str, named: &str) -> Vec<(String, String)> {
+        if path_within(shadow_root, named, false).is_none()
+            && path_within(named, shadow_root, false).is_none()
+        {
+            vec![(named.to_owned(), shadow_root.to_owned())]
+        } else {
+            Vec::new()
         }
-        said
     }
 
     /// `_unmirrored`: the copy of the workspace that could not be made, in words of its own,

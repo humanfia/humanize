@@ -11,7 +11,6 @@ fn main() {
     let status = match cli.mode {
         Mode::Cog(args) => coganchor::cog::main(args),
         Mode::Anchor(args) => coganchor::anchor::main(args),
-        Mode::Broker(args) => coganchor::broker::main(args),
         Mode::Host(args) => coganchor::host::main(args),
         Mode::Internal(Internal::Fence(args)) => coganchor::fence::main(args),
         Mode::Internal(Internal::Cred(args)) => cred(args),

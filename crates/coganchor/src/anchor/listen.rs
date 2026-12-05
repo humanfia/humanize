@@ -1,15 +1,14 @@
-//! `coganchor anchor`: the three ways a session reaches this machine. Port of the `serve`
+//! `coganchor anchor`: the two ways a session reaches this machine. Port of the `serve`
 //! half of `hmz.cli.anchor` and of `hmz.coganchor.serve.listener`. [Unit 1]
 //!
 //! `--stdio` serves one session on standard input and output (which are then pointed at
 //! `/dev/null`); `--listen` serves many, writing `hmz internal anchor serve listening HOST
-//! PORT` to standard error once bound, and refusing a non-loopback address without a token;
-//! `--peer` meets one through a broker ([`crate::broker::dial`]), its ticket the secret. The
-//! last two are TLS under a certificate made as this process starts ([`crate::tls`]), and a
-//! client proves the token or ticket inside it; standard input and output are a pipe whoever
-//! started this already trusts, and carry the token as it is.
+//! PORT` to standard error once bound, and refusing a non-loopback address without a token.
+//! The latter is TLS under a certificate made as this process starts ([`crate::tls`]), and a
+//! client proves the token inside it; standard input and output are a pipe whoever started
+//! this already trusts, and carry the token as it is.
 //!
-//! Interrupted from the keyboard, any of them stops what its sessions started and exits 0, as
+//! Interrupted from the keyboard, either stops what its sessions started and exits 0, as
 //! the Python half's `KeyboardInterrupt` did.
 
 use std::fs::File;
@@ -23,7 +22,6 @@ use std::time::Duration;
 use crate::anchor::ExportTable;
 use crate::anchor::exports::py_repr;
 use crate::anchor::server::{self, Server};
-use crate::broker::{Meeting, Role};
 use crate::cli::{self, AnchorArgs};
 use crate::exit;
 use crate::log;
@@ -33,16 +31,9 @@ use crate::tls::Identity;
 /// The hosts a listener may take without a token: this machine alone can reach them.
 const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "::1", "localhost"];
 
-/// How long a half met through a broker waits for the other (`rendezvous.PAIRING`).
-const PAIRING: Duration = Duration::from_secs(120);
-
 /// Runs `coganchor anchor`, returning its exit status.
 pub fn main(args: AnchorArgs) -> i32 {
     log::init(args.log_level.as_deref(), "warning");
-    if args.peer.is_some() && (args.token.is_some() || args.token_file.is_some()) {
-        log::say("--token cannot be given with --peer, whose ticket is the secret");
-        return exit::USAGE;
-    }
     let token = match cli::secret(args.token.as_deref(), args.token_file.as_deref()) {
         // An empty one is none: a non-loopback listener refuses it below, and a loopback one
         // asks nobody for anything.
@@ -59,24 +50,6 @@ pub fn main(args: AnchorArgs) -> i32 {
     // Asked now, while this is the only thread (see `server::fences`).
     server::fences();
     stop_on_interrupt();
-
-    if let Some(peer) = &args.peer {
-        let met = Meeting::parse(peer)
-            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
-            .and_then(|meeting| {
-                let stream = crate::broker::dial(&meeting, Role::Serve, PAIRING)?;
-                let whom = format!("{}:{}", meeting.host, meeting.port);
-                // The ticket is the key the cog proves.
-                Identity::fresh()?.answer(stream, Some(meeting.ticket.into_bytes()), whom)
-            });
-        let channel = match met {
-            Ok(channel) => Arc::new(channel),
-            Err(error) => return exit::failed(error),
-        };
-        Server::new(channel.clone(), exports, None).run();
-        channel.close();
-        return 0;
-    }
 
     if args.stdio {
         let channel = match stdio() {

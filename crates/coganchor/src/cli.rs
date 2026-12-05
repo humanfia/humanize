@@ -1,7 +1,7 @@
-//! The command line: `coganchor cog | anchor | broker | host | internal {fence, cred}`.
+//! The command line: `coganchor cog | anchor | host | internal {fence, cred}`.
 //!
-//! `cog` takes every option `hmz internal anchor` takes, with the same defaults; `anchor` is `hmz internal anchor serve`; `broker` is `hmz internal anchor
-//! rendezvous`. `hmz` keeps those older spellings as aliases that run this program.
+//! `cog` takes every option `hmz internal anchor` takes, with the same defaults; `anchor` is `hmz internal anchor serve`.
+//! `hmz` keeps those older spellings as aliases that run this program.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -27,8 +27,6 @@ pub enum Mode {
     Cog(CogArgs),
     /// On the machine the work lands on: carry out what a cog asks for.
     Anchor(AnchorArgs),
-    /// Where both halves can reach: introduce a cog and an anchor that cannot dial each other.
-    Broker(BrokerArgs),
     /// Apart from whatever starts it: run PROGRAM, handing it every connection to SOCKET.
     Host(HostArgs),
     /// Programs coganchor and Humanize start for themselves.
@@ -52,16 +50,12 @@ pub enum Internal {
 #[derive(Clone, Debug, Default, Args)]
 pub struct CogArgs {
     /// Where the work lands: ssh://[USER@]HOST[:PORT], docker://CONTAINER[@ENDPOINT],
-    /// apple-container://NAME, slurm://JOBID, tcp://HOST:PORT, peer://TICKET@HOST:PORT, or
-    /// local[:DIR].
+    /// apple-container://NAME, slurm://JOBID, tcp://HOST:PORT, or local[:DIR].
     #[arg(long, default_value = "local", value_name = "URL")]
     pub target: String,
     /// Where the harness runs: local, or a target URL of its own.
     #[arg(long, default_value = "local", value_name = "WHERE")]
     pub harness: String,
-    /// Where the two halves meet when harness and target differ.
-    #[arg(long, default_value = "", value_name = "HOST")]
-    pub broker: String,
     /// The project directory as it exists on the target (default: this directory).
     #[arg(long, value_name = "PATH")]
     pub workspace: Option<String>,
@@ -142,7 +136,7 @@ pub struct CogArgs {
 
 /// `coganchor anchor`: the options of `hmz internal anchor serve`.
 #[derive(Clone, Debug, Args)]
-#[command(group(clap::ArgGroup::new("how").required(true).args(["stdio", "listen", "peer"])))]
+#[command(group(clap::ArgGroup::new("how").required(true).args(["stdio", "listen"])))]
 pub struct AnchorArgs {
     /// A directory to serve, VIRTUAL[:REAL]; repeatable, at least one.
     #[arg(long = "export", required = true, value_name = "VIRTUAL[:REAL]")]
@@ -153,30 +147,13 @@ pub struct AnchorArgs {
     /// Serve sessions on this address.
     #[arg(long, value_name = "[HOST:]PORT")]
     pub listen: Option<String>,
-    /// Serve one session met through a broker.
-    #[arg(long, value_name = "TICKET@HOST:PORT")]
-    pub peer: Option<String>,
-    /// The secret a client must prove (not with --peer, whose ticket is the secret).
+    /// The secret a client must prove.
     #[arg(long)]
     pub token: Option<String>,
     /// A file holding that secret, read verbatim.
     #[arg(long, value_name = "FILE")]
     pub token_file: Option<PathBuf>,
     /// One of debug, info, warning, error (default: warning).
-    #[arg(long, value_parser = crate::log::LEVELS)]
-    pub log_level: Option<String>,
-}
-
-/// `coganchor broker`: the options of `hmz internal anchor rendezvous`.
-#[derive(Clone, Debug, Args)]
-pub struct BrokerArgs {
-    /// Where to listen.
-    #[arg(long, default_value = "0.0.0.0:0", value_name = "[HOST:]PORT")]
-    pub listen: String,
-    /// How long two halves try to reach each other directly before being relayed.
-    #[arg(long, default_value_t = 4.0, value_name = "SECONDS")]
-    pub punching: f64,
-    /// One of debug, info, warning, error (default: info).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
 }

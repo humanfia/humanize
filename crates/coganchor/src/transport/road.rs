@@ -78,7 +78,7 @@ impl Road {
     ///
     /// # Panics
     ///
-    /// For a `tcp://` or `peer://` target, on whose far side nothing is started, and where a
+    /// For a `tcp://` target, on whose far side nothing is started, and where a
     /// docker endpoint's `ssh` shim cannot be written. [`Road::try_line`] says so instead.
     pub fn line(&self, argv: &[OsString]) -> Vec<OsString> {
         self.try_line(argv)

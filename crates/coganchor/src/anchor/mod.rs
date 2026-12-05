@@ -51,7 +51,7 @@ pub trait Sink: Send {
     fn shutdown(&mut self);
 }
 
-/// `coganchor anchor`: serve sessions on stdio, a port, or through a broker.
+/// `coganchor anchor`: serve sessions on stdio or a port.
 pub fn main(args: AnchorArgs) -> i32 {
     listen::main(args)
 }
