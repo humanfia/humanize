@@ -1,120 +1,36 @@
-//! `coganchor anchor`: the ways a connection reaches this machine. Port of the `serve` half
-//! of `hmz.cli.anchor` and of `hmz.coganchor.serve.listener`.
+//! `coganchor anchor --control stdio|tcp:[HOST:]PORT`: a node of role `anchor` (or `relay`)
+//! the controller drives (protocol/coganchor/coganchor.md §3.4).
 //!
-//! Each connection is HTTP/2 without TLS (h2c) carrying the `coganchor.v1` gRPC services
-//! ([`crate::anchor::grpc`]). `--stdio` serves one on standard input and output (which are
-//! then pointed at `/dev/null`): a pipe whoever started this already trusts. `--listen`
-//! serves many on a loopback port, writing `hmz internal anchor serve listening HOST PORT` to
-//! standard error once bound; a port another machine may reach, and a token guarding one,
-//! wait on the TLS-PSK edges of the node control, as `--peer`'s broker gave way to them.
+//! `stdio` serves one control channel on standard input and output (which are then pointed at
+//! `/dev/null`): a pipe whoever started this already trusts. `tcp:` serves one per connection,
+//! inside TLS-PSK under the secret of the first line of standard input. The operations of the
+//! channel are [`AnchorOps`]; every edge whose server side this anchor is carries HTTP/2, gRPC
+//! ([`crate::anchor::grpc`]) beside S3 ([`crate::anchor::s3`]), over its exports.
 //!
-//! Interrupted from the keyboard, any of them stops what its sessions started and exits 0, as
-//! the Python half's `KeyboardInterrupt` did.
+//! Interrupted from the keyboard, it stops what its channels and edges started and exits 0.
 
 use std::fs::File;
 use std::io::{self, Write};
-use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
+use std::net::{TcpListener, ToSocketAddrs};
 use std::os::fd::{AsFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::time::Duration;
-
-use tonic::service::Routes;
 
 use crate::anchor::exports::py_repr;
-use crate::anchor::server;
-use crate::anchor::{ExportTable, grpc};
-use crate::cli::{self, AnchorArgs};
+use crate::anchor::{ExportTable, grpc, s3, server};
+use crate::cli::AnchorArgs;
 use crate::exit;
+use crate::fence::Able;
 use crate::log;
-use crate::node::control::Start;
-use crate::node::edges::{self, BoxFuture, Delivered, Wiring};
-
-/// The hosts a listener may take: this machine alone can reach them.
-const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "::1", "localhost"];
+use crate::node::control::{Ops, Start};
+use crate::node::edges::{self, BoxFuture, Delivered, Side, Wiring};
+use crate::node::ops::AnchorOps;
+use crate::node::wiring;
 
 /// Runs `coganchor anchor`, returning its exit status.
 pub fn main(args: AnchorArgs) -> i32 {
     log::init(args.log_level.as_deref(), "warning");
-    if let Some(channel) = &args.control {
-        return control(&args, channel);
-    }
-    let token = match cli::secret(args.token.as_deref(), args.token_file.as_deref()) {
-        Ok(token) => token.filter(|token| !token.is_empty()),
-        Err(error) => return exit::failed(format!("cannot read the token file: {error}")),
-    };
-    // On standard input and output the pipe is the trust, so a token given there (as a
-    // `local` target's road gives one) asks nothing more; a listener cannot check one
-    // without the TLS-PSK the node control brings.
-    if token.is_some() && !args.stdio {
-        log::say("--token is not served on --listen: its connections are loopback alone");
-        return exit::USAGE;
-    }
-    let exports = match ExportTable::parse(&args.exports) {
-        Ok(table) => Arc::new(table),
-        Err(message) => {
-            log::say(message);
-            return exit::USAGE;
-        }
-    };
-    // Asked now, while this is the only thread (see `server::fences`).
-    let routes = grpc::services(exports, server::fences());
-    stop_on_interrupt();
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
-        Err(error) => return exit::failed(error),
-    };
-
-    if args.stdio {
-        let (reader, writer) = match stdio() {
-            Ok(pair) => pair,
-            Err(error) => return exit::failed(error),
-        };
-        let wire = tokio::io::join(
-            tokio::fs::File::from_std(reader),
-            tokio::fs::File::from_std(writer),
-        );
-        if let Err(error) = runtime.block_on(grpc::serve_connection(wire, routes)) {
-            tracing::warn!("connection dropped: {error}");
-        }
-        // Before this process goes: nothing it started outlives the connection.
-        server::close_all();
-        return 0;
-    }
-
-    let said = args.listen.as_deref().unwrap_or_default();
-    let Some((host, port)) = listen_on(said, "127.0.0.1") else {
-        log::say(format!(
-            "malformed listen address {}; expected [HOST:]PORT",
-            py_repr(said)
-        ));
-        return exit::USAGE;
-    };
-    if !LOOPBACK_HOSTS.contains(&host.as_str()) {
-        log::say("cannot listen on a non-loopback address");
-        return exit::USAGE;
-    }
-    let listener = match bind(&host, port) {
-        Ok(listener) => listener,
-        Err(error) => {
-            return exit::failed(format!(
-                "cannot listen on {host}:{port}: {}",
-                strerror(&error)
-            ));
-        }
-    };
-    runtime.block_on(serve_forever(listener, routes))
-}
-
-/// The connection's two halves on what were standard input and output. Both are duplicated away
-/// and fds 0 and 1 pointed at `/dev/null`, so a stray write from this process or a child it
-/// starts cannot corrupt the protocol stream; fd 2 keeps carrying the log.
-fn stdio() -> io::Result<(File, File)> {
-    let (reader, writer) = stdio_fds()?;
-    Ok((File::from(reader), File::from(writer)))
+    control(&args, &args.control)
 }
 
 /// What were standard input and output, duplicated away, fds 0 and 1 then pointing at
@@ -162,22 +78,24 @@ fn control(args: &AnchorArgs, control: &str) -> i32 {
             }
         },
     };
+    // Asked now, while this is the only thread (see `server::fences`).
+    let able = server::fences();
     let wiring = Wiring {
-        psk: edges::unbuilt_psk(),
-        p2p: None,
-        deliver: Arc::new(serve_edge),
+        psk: wiring::psk(),
+        p2p: Some(wiring::p2p()),
+        deliver: Arc::new(move |edge| serve_edge(edge, able)),
     };
+    let ops: Arc<dyn Ops> = Arc::new(AnchorOps::new());
     let Some((host, port)) = tcp else {
         let channel = match stdio_fds() {
             Ok(channel) => channel,
             Err(error) => return exit::failed(error),
         };
-        // Asked now, while this is the only thread (see `server::fences`).
         let start = Start {
             kind: edges::Role::Anchor,
             exports,
             about: crate::node::control::about(),
-            ops: None,
+            ops: Some(ops),
         };
         stop_on_interrupt();
         return crate::node::control::main(start, wiring, channel, true);
@@ -198,7 +116,7 @@ fn control(args: &AnchorArgs, control: &str) -> i32 {
         kind: edges::Role::Anchor,
         exports,
         about: crate::node::control::about(),
-        ops: None,
+        ops: Some(ops),
     };
     if let Ok(bound) = listener.local_addr() {
         let mut err = io::stderr().lock();
@@ -235,15 +153,31 @@ fn first_line_secret() -> Option<String> {
     }
 }
 
-/// Serves one established edge: HTTP/2, gRPC and S3 over its carrier (`node::http::serve_h2`).
-/// Until it is wired in, the edge's `ready` is dropped unsent, so no edge comes up.
-fn serve_edge(edge: Delivered) -> BoxFuture<()> {
+/// Serves one established edge whose server side this anchor is: HTTP/2, gRPC and S3 over its
+/// exports (`node::http::serve_h2`), `ready` sent as it starts. An anchor is never an edge's
+/// client side: such an edge is closed at once.
+fn serve_edge(edge: Delivered, able: Able) -> BoxFuture<()> {
     Box::pin(async move {
-        tracing::warn!(
-            "edge {} established by {}, but this build has no HTTP/2 router to serve it",
-            edge.edge,
-            edge.way.name()
-        );
+        if edge.side != Side::Server {
+            tracing::warn!("edge {}: an anchor serves edges, it opens none", edge.edge);
+            return;
+        }
+        let served = match edge.exports {
+            Some(exports) => {
+                let grpc = grpc::services(Arc::clone(&exports), able).prepare();
+                let s3 = s3::service(ExportTable::clone(&exports));
+                let _ = edge.ready.send(());
+                crate::node::http::serve_h2(edge.carrier, grpc, s3).await
+            }
+            None => {
+                let grpc = grpc::cog_services(None, able).prepare();
+                let _ = edge.ready.send(());
+                crate::node::http::serve_h2(edge.carrier, grpc.clone(), grpc).await
+            }
+        };
+        if let Err(error) = served {
+            tracing::info!("edge {} ended: {error}", edge.edge);
+        }
     })
 }
 
@@ -293,52 +227,6 @@ fn strerror(error: &io::Error) -> String {
     match full.rfind(" (os error ") {
         Some(cut) => full[..cut].to_owned(),
         None => full.to_owned(),
-    }
-}
-
-/// Serves every connection to the listener, each on a task of its own, until interrupted.
-async fn serve_forever(listener: TcpListener, routes: Routes) -> i32 {
-    let bound: SocketAddr = match listener.local_addr() {
-        Ok(bound) => bound,
-        Err(error) => return exit::failed(error),
-    };
-    let listener = match listener
-        .set_nonblocking(true)
-        .and_then(|()| tokio::net::TcpListener::from_std(listener))
-    {
-        Ok(listener) => listener,
-        Err(error) => return exit::failed(error),
-    };
-    // Not a message but a handshake: whoever started this reads the port it landed on off
-    // this line, a port of 0 having been the way to ask for any free one.
-    {
-        let mut err = io::stderr().lock();
-        let _ = writeln!(
-            err,
-            "hmz internal anchor serve listening {} {}",
-            bound.ip(),
-            bound.port()
-        );
-        let _ = err.flush();
-    }
-    loop {
-        let (stream, peer) = match listener.accept().await {
-            Ok(accepted) => accepted,
-            Err(error) => {
-                // Out of descriptors, say, which accepting again at once would only spin on.
-                tracing::warn!("accept failed: {error}");
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                continue;
-            }
-        };
-        let routes = routes.clone();
-        tokio::spawn(async move {
-            tracing::info!("connection from {peer}");
-            if let Err(error) = grpc::serve_connection(stream, routes).await {
-                tracing::warn!("connection from {peer} dropped: {error}");
-            }
-            tracing::info!("connection from {peer} closed");
-        });
     }
 }
 

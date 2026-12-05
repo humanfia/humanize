@@ -47,13 +47,17 @@ pub struct Launch {
     pub argv: Vec<OsString>,
     pub env: Vec<(OsString, OsString)>,
     pub cwd: PathBuf,
+    /// The agent's standard input, output and error, where they are not this process's own.
+    pub stdio: Option<[RawFd; 3]>,
+    /// Whether those are a terminal, which the agent then takes as its controlling one.
+    pub terminal: bool,
 }
 
 /// How the agent is held.
 #[derive(Default)]
 pub struct Options {
-    /// The secret presented at the handshake.
-    pub token: Option<String>,
+    /// Where the agent's pid is told once it is forked, for whoever signals it.
+    pub started: Option<Arc<std::sync::atomic::AtomicI32>>,
     /// Variables not passed to commands run on the target.
     pub private: Vec<String>,
     /// False where the fence lets nothing be written: mutations fail `EACCES` unasked.
@@ -405,6 +409,9 @@ impl Running {
 
     fn run(&mut self) -> io::Result<()> {
         self.root = self.fork_tracee()?;
+        if let Some(started) = &self.options.started {
+            started.store(self.root, Ordering::SeqCst);
+        }
         let (_, status) = wait_raw(self.root, 0)?;
         if !libc::WIFSTOPPED(status) {
             self.tracees.clear();
@@ -437,7 +444,7 @@ impl Running {
     fn handshake(&mut self) -> io::Result<()> {
         let info = self
             .client
-            .start(self.options.token.as_deref())
+            .start()
             // Its words kept: an anchor that did not prove the token says so, not just
             // "connection refused".
             .map_err(|error| io::Error::new(error.to_io().kind(), error.to_string()))?;
@@ -515,6 +522,8 @@ impl Running {
             .filter_map(|name| syscalls::number(name))
             .collect();
         let failure = format!("hmz: cannot launch {}: ", launch.program.display());
+        let stdio = launch.stdio;
+        let terminal = launch.terminal;
         let walls = self.options.walls.as_ref();
         let sockets = walls.is_some_and(|w| w.sockets);
 
@@ -545,7 +554,7 @@ impl Running {
         if pid == 0 {
             let theirs = pair.map(|(_, theirs)| theirs);
             let error = child(
-                &cwd, walls, theirs, &trapped, &program, &argv_ptrs, &envp_ptrs,
+                &cwd, stdio, terminal, walls, theirs, &trapped, &program, &argv_ptrs, &envp_ptrs,
             );
             let message = format!("{failure}{error}\n");
             // SAFETY: writing a buffer and leaving without running the parent's code again.
@@ -1002,8 +1011,11 @@ impl Running {
 }
 
 /// The forked child: everything up to `execve`, returning only on failure.
+#[allow(clippy::too_many_arguments)]
 fn child(
     cwd: &CString,
+    stdio: Option<[RawFd; 3]>,
+    terminal: bool,
     walls: Option<&Walls>,
     theirs: Option<OwnedFd>,
     trapped: &[i64],
@@ -1012,8 +1024,21 @@ fn child(
     envp: &[*const libc::c_char],
 ) -> io::Error {
     let steps = || -> io::Result<()> {
-        // SAFETY: plain syscalls on valid pointers.
+        // SAFETY: plain syscalls on valid pointers and descriptors.
         unsafe {
+            if let Some(fds) = stdio {
+                if terminal && libc::setsid() < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                for (to, from) in fds.into_iter().enumerate() {
+                    if libc::dup2(from, to as libc::c_int) < 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                }
+                if terminal && libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
             if libc::chdir(cwd.as_ptr()) != 0 {
                 return Err(io::Error::last_os_error());
             }

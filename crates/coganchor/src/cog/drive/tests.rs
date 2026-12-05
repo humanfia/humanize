@@ -112,7 +112,7 @@ struct FakeFeed {
 }
 
 impl Remote for Fake {
-    fn start(&self, _: Option<&str>) -> Result<(), RemoteError> {
+    fn start(&self) -> Result<(), RemoteError> {
         Ok(())
     }
 
@@ -225,7 +225,6 @@ fn config(workspace: &str) -> AnchorConfig {
         redirects: Vec::new(),
         net_remote: false,
         net_allow: Vec::new(),
-        token: None,
         force: false,
         native: true,
         hushes: Vec::new(),
@@ -235,7 +234,6 @@ fn config(workspace: &str) -> AnchorConfig {
         tell: String::new(),
         installs: String::new(),
         fence: None,
-        check: false,
         command: Vec::new(),
     }
 }
@@ -296,7 +294,7 @@ fn turned(
 
 #[test]
 fn driving_nothing_is_refused() {
-    let said = drive(&config("/w"), &[]).unwrap_err();
+    let said = settled(&config("/w"), &[]).unwrap_err();
     assert!(said.to_string().contains("no agent given"));
 }
 
@@ -304,7 +302,7 @@ fn driving_nothing_is_refused() {
 fn driving_from_outside_the_workspace_is_refused() {
     let mut config = config("/w");
     config.chdir = Some("/w2".into());
-    let said = drive(&config, &words(&["claude"])).unwrap_err();
+    let said = settled(&config, &words(&["claude"])).unwrap_err();
     assert_eq!(said.to_string(), "/w2 is not inside /w");
     config.chdir = Some("/w/sub".into());
     assert_eq!(settled(&config, &words(&["claude"])).unwrap(), "/w/sub");

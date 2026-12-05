@@ -32,8 +32,8 @@ const LOOKING: Duration = Duration::from_millis(200);
 
 /// What a native turn asks of the anchor.
 pub(crate) trait Remote {
-    /// Shakes hands, presenting `token`.
-    fn start(&self, token: Option<&str>) -> Result<(), RemoteError>;
+    /// Shakes hands.
+    fn start(&self) -> Result<(), RemoteError>;
     /// The `HELLO` reply.
     fn info(&self) -> Meta;
     /// Starts a command: `request` is the `EXEC` metadata without `op`.
@@ -96,8 +96,8 @@ impl Feed for Fed {
 }
 
 impl Remote for RemoteClient {
-    fn start(&self, token: Option<&str>) -> Result<(), RemoteError> {
-        RemoteClient::start(self, token).map(|_| ())
+    fn start(&self) -> Result<(), RemoteError> {
+        RemoteClient::start(self).map(|_| ())
     }
 
     fn info(&self) -> Meta {
@@ -567,8 +567,8 @@ pub(crate) struct Watched<'a> {
 }
 
 impl Remote for Watched<'_> {
-    fn start(&self, token: Option<&str>) -> Result<(), RemoteError> {
-        self.remote.start(token)
+    fn start(&self) -> Result<(), RemoteError> {
+        self.remote.start()
     }
 
     fn info(&self) -> Meta {

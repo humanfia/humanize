@@ -181,6 +181,8 @@ message ExecStart {
   Winsize winsize = 6;
   // The fence drawn on the target (Section 6.7.1 of [COGANCHOR]) as UTF-8 JSON; empty for none.
   string fence = 7;
+  // The backend that fence is held with (Section 6.3 of [COGANCHOR]); empty for `auto`.
+  string sandbox = 8;
 }
 
 message ExecStdin {

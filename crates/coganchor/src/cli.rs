@@ -88,12 +88,6 @@ pub struct CogArgs {
     /// A host whose connections stay local under --net=remote; repeatable.
     #[arg(long = "net-allow", value_name = "HOST[:PORT]")]
     pub net_allow: Vec<String>,
-    /// Shared secret expected by the target.
-    #[arg(long)]
-    pub token: Option<String>,
-    /// A file holding the shared secret, read verbatim.
-    #[arg(long, value_name = "FILE")]
-    pub token_file: Option<PathBuf>,
     /// Use the mirror directory even if it holds something else.
     #[arg(long)]
     pub force: bool,
@@ -121,16 +115,8 @@ pub struct CogArgs {
     /// The fence the agent is held to, as JSON.
     #[arg(long, value_name = "JSON")]
     pub fence: Option<String>,
-    /// Only ask the target what it is.
-    #[arg(long)]
-    pub check: bool,
-    /// Run as a node the controller drives, over this channel: `stdio`.
-    #[arg(
-        long,
-        value_name = "CHANNEL",
-        value_parser = ["stdio"],
-        conflicts_with = "check"
-    )]
+    /// The control channel the controller drives this node over: `stdio`.
+    #[arg(long, required = true, value_name = "CHANNEL", value_parser = ["stdio"])]
     pub control: Option<String>,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
@@ -144,40 +130,17 @@ pub struct CogArgs {
     pub command: Vec<OsString>,
 }
 
-/// `coganchor anchor`: the options of `hmz internal anchor serve`.
+/// `coganchor anchor`: a node of role `anchor` (or `relay`) the controller drives.
 #[derive(Clone, Debug, Args)]
-#[command(group(
-    clap::ArgGroup::new("how").required(true).args(["stdio", "listen", "control"])
-))]
 pub struct AnchorArgs {
-    /// A directory to serve, VIRTUAL[:REAL]; repeatable, at least one (with --control, none
-    /// has the control channel name them).
-    #[arg(
-        long = "export",
-        required_unless_present = "control",
-        value_name = "VIRTUAL[:REAL]"
-    )]
+    /// The control channel: `stdio`, or `tcp:[HOST:]PORT` keyed by the secret on the first
+    /// line of standard input.
+    #[arg(long, value_name = "CHANNEL")]
+    pub control: String,
+    /// A directory to serve, VIRTUAL[:REAL]; repeatable. Without any, the control channel
+    /// names what is served.
+    #[arg(long = "export", value_name = "VIRTUAL[:REAL]")]
     pub exports: Vec<String>,
-    /// Run as a node the controller drives, over this channel: `stdio`, or
-    /// `tcp:[HOST:]PORT` keyed by the secret on the first line of standard input.
-    #[arg(
-        long,
-        value_name = "CHANNEL",
-        conflicts_with_all = ["token", "token_file"]
-    )]
-    pub control: Option<String>,
-    /// Serve one session on standard input and output.
-    #[arg(long)]
-    pub stdio: bool,
-    /// Serve sessions on this address.
-    #[arg(long, value_name = "[HOST:]PORT")]
-    pub listen: Option<String>,
-    /// The secret a client must prove.
-    #[arg(long)]
-    pub token: Option<String>,
-    /// A file holding that secret, read verbatim.
-    #[arg(long, value_name = "FILE")]
-    pub token_file: Option<PathBuf>,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,

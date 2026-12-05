@@ -1,16 +1,16 @@
 //! Turns, programs and fences on this machine: `turns.*`, `procs.run`, `fence.able`.
 //!
-//! A turn is a `coganchor cog` the controller starts, or the program itself where there is no
-//! cog, its options written out from the JSON object `cog` -- the keys of the `coganchor cog`
-//! command line without their leading `--` -- and, outermost first, held inside
-//! `coganchor internal fence` where `fence` is given and run under `coganchor internal cred`
-//! where `cred` is. A cog whose `harness` is another machine is started there, the binary
-//! shipped first. A program without a cog may run on a terminal of its own. The turn's output
-//! comes back as `turns.output` notifications, in base64, and its end as `turns.exited`.
+//! A turn without a cog is the program itself, run here, on pipes or a terminal of its own.
+//! A turn with one is a node: `coganchor cog --control stdio`, its options written out from
+//! the JSON object `cog` -- the keys of the `coganchor cog` command line without their leading
+//! `--` -- started on its harness machine (the binary shipped there first), joined by an edge
+//! to an anchor on its target, and asked for its turn over its control channel. Here, both are
+//! held, outermost first, inside `coganchor internal fence` where `fence` is given and run
+//! under `coganchor internal cred` where `cred` is. The turn's output comes back as
+//! `turns.output` notifications, in base64, and its end as `turns.exited`.
 
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::Write as _;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, Stdio};
@@ -25,15 +25,11 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 
+use super::link::{Node, Reach};
 use super::server::{Fault, Params, Session, b64, blocking, locked};
+use crate::cog::config::AnchorConfig;
 use crate::proto::RemoteError;
-use crate::transport::{Road, Target, ship};
-
-/// The descriptor a cog finds its token on.
-const TOKEN_FD: i32 = 3;
-
-/// The longest token handed over: what any pipe holds unread (`PIPE_BUF`'s least).
-const TOKEN_MOST: usize = 4096;
+use crate::transport::Target;
 
 /// How long a stopped turn is given to end before it is killed, and how long the output of
 /// a program killed for its time is waited on.
@@ -53,20 +49,50 @@ enum Input {
 
 /// A turn, running or ended; it is the session's until the session ends.
 pub struct Turn {
-    /// Its process group, which is its pid.
-    group: i32,
-    input: mpsc::UnboundedSender<Input>,
-    /// The terminal it runs on, if any: what its window is set on.
-    terminal: Option<OwnedFd>,
-    /// Set once the turn's process has been reaped, after which its group is no longer its.
-    reaped: Arc<AtomicBool>,
+    how: How,
+}
+
+/// Where a turn runs.
+enum How {
+    /// Here, as a process of its own.
+    Here {
+        /// Its process group, which is its pid.
+        group: i32,
+        input: mpsc::UnboundedSender<Input>,
+        /// The terminal it runs on, if any: what its window is set on.
+        terminal: Option<OwnedFd>,
+        /// Set once the turn's process has been reaped, after which its group is no longer
+        /// its.
+        reaped: Arc<AtomicBool>,
+    },
+    /// Beside a cog, joined to an anchor on its target, through a relay where it had to be.
+    Cog {
+        cog: Arc<Node>,
+        anchor: Arc<Node>,
+        relay: Option<Arc<Node>>,
+        /// What the session sends the turn, in order: a method of the cog's and its params.
+        orders: mpsc::UnboundedSender<(String, Map<String, Value>)>,
+    },
 }
 
 impl Turn {
-    /// Ends the turn: `SIGTERM`, then `SIGKILL` after a while, or `SIGKILL` at once.
+    /// Ends the turn: `SIGTERM`, then `SIGKILL` after a while, or `SIGKILL` at once; a cog's
+    /// turn by ending its nodes.
     pub fn stop(&self, now: bool) {
-        let group = Pid::from_raw(self.group);
-        if self.reaped.load(Ordering::SeqCst) {
+        let (group, reaped) = match &self.how {
+            How::Cog {
+                cog, anchor, relay, ..
+            } => {
+                cog.end();
+                anchor.end();
+                if let Some(relay) = relay {
+                    relay.end();
+                }
+                return;
+            }
+            How::Here { group, reaped, .. } => (Pid::from_raw(*group), reaped),
+        };
+        if reaped.load(Ordering::SeqCst) {
             return;
         }
         if now {
@@ -74,7 +100,7 @@ impl Turn {
             return;
         }
         let _ = killpg(group, Signal::SIGTERM);
-        let reaped = Arc::clone(&self.reaped);
+        let reaped = Arc::clone(reaped);
         std::thread::spawn(move || {
             std::thread::sleep(STOPPING);
             if !reaped.load(Ordering::SeqCst) {
@@ -84,12 +110,9 @@ impl Turn {
     }
 }
 
-/// What starts one turn or program: its command line, the token its cog reads, and whether a
-/// cog is what it starts.
+/// What starts one program: its command line.
 struct Line {
     argv: Vec<OsString>,
-    token: Option<String>,
-    cog: bool,
 }
 
 /// `fence.able {policy?, sandbox?}`: what this machine can fence.
@@ -117,11 +140,9 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     ])?;
     let tty = p.opt_bool("tty")?.unwrap_or(false);
     let winsize = winsize(p)?;
-    if tty && p.get("cog").is_some() {
-        return Err(Fault::new(
-            501,
-            "This controller does not run a cog's program on a terminal yet.",
-        ));
+    // A cog of no options is no cog: the program runs here, under `cred` and `fence` alone.
+    if let Some(cog) = p.opt_object("cog")?.filter(|cog| !cog.is_empty()) {
+        return start_cog(session, p, cog, tty, winsize).await;
     }
     let line = planned(p).await?;
     let (mut child, terminal) = if tty {
@@ -163,10 +184,12 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         }
     };
     let held = Arc::new(Turn {
-        group,
-        input,
-        terminal: resizing,
-        reaped: Arc::clone(&reaped),
+        how: How::Here {
+            group,
+            input,
+            terminal: resizing,
+            reaped: Arc::clone(&reaped),
+        },
     });
     locked(&session.turns).insert(turn.clone(), Arc::clone(&held));
     if session.is_closed() {
@@ -224,16 +247,50 @@ pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
         .get(&name)
         .cloned()
         .ok_or_else(|| Fault::missing(format!("There is no turn {name}.")))?;
-    let running = !turn.reaped.load(Ordering::SeqCst);
+    if let How::Cog { orders, .. } = &turn.how {
+        let mut params = p.without(&["turn"]);
+        match p.method.as_str() {
+            "turns.stdin" => {
+                p.only(&["turn", "data", "eof"])?;
+                p.opt_bytes("data")?;
+                p.opt_bool("eof")?;
+            }
+            "turns.signal" => {
+                p.only(&["turn", "sig"])?;
+                params.insert("sig".into(), Value::from(p.signal("sig")?));
+            }
+            _ => {
+                p.only(&["turn", "rows", "cols"])?;
+                for dim in ["rows", "cols"] {
+                    u16::try_from(p.int(dim)?).map_err(|_| {
+                        Fault::params(format!("turns.resize takes {dim} as a size."))
+                    })?;
+                }
+            }
+        }
+        let method = p.method.replacen("turns.", "turn.", 1);
+        let _ = orders.send((method, params));
+        return Ok(Value::Object(Map::new()));
+    }
+    let How::Here {
+        group,
+        input,
+        terminal,
+        reaped,
+    } = &turn.how
+    else {
+        return Ok(Value::Object(Map::new()));
+    };
+    let running = !reaped.load(Ordering::SeqCst);
     match p.method.as_str() {
         "turns.stdin" => {
             p.only(&["turn", "data", "eof"])?;
             let data = p.opt_bytes("data")?.unwrap_or_default();
             if !data.is_empty() {
-                let _ = turn.input.send(Input::Data(data));
+                let _ = input.send(Input::Data(data));
             }
             if p.opt_bool("eof")?.unwrap_or(false) {
-                let _ = turn.input.send(Input::Eof);
+                let _ = input.send(Input::Eof);
             }
         }
         "turns.signal" => {
@@ -241,7 +298,7 @@ pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
             let signal = Signal::try_from(p.signal("sig")?)
                 .map_err(|_| Fault::params("turns.signal takes sig as a signal."))?;
             if running {
-                let _ = killpg(Pid::from_raw(turn.group), signal);
+                let _ = killpg(Pid::from_raw(*group), signal);
             }
         }
         _ => {
@@ -257,7 +314,7 @@ pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
                 ws_ypixel: 0,
             };
             // A turn on pipes has no window: it is nothing to it.
-            if let Some(master) = &turn.terminal
+            if let Some(master) = terminal
                 && running
             {
                 // SAFETY: TIOCSWINSZ reads one winsize from a valid pointer.
@@ -390,24 +447,19 @@ async fn feed(mut to: impl AsyncWrite + Unpin, mut inputs: mpsc::UnboundedReceiv
     }
 }
 
-/// The command line a call's `cog`, `argv`, `cred` and `fence` say to run.
-async fn planned(p: &Params) -> Result<Line, Fault> {
-    let argv = p.texts("argv")?;
-    if argv.is_empty() {
-        return Err(Fault::params(format!(
-            "{} needs a program in argv.",
-            p.method
-        )));
-    }
-    let cog = p.opt_object("cog")?;
+/// This program, as it runs here.
+fn me() -> Result<OsString, Fault> {
+    std::env::current_exe()
+        .map(OsString::from)
+        .map_err(|e| Fault::internal(format!("cannot find this program: {e}")))
+}
+
+/// What a call's `fence` and `cred` hold a program in, outermost first: `coganchor internal
+/// fence ... --` where `fence` is given, then `coganchor internal cred ... --` where `cred` is.
+fn wrappers(p: &Params) -> Result<Vec<OsString>, Fault> {
     let cred = p.opt_object("cred")?;
     let fence = p.opt_object("fence")?;
     let mut wrappers: Vec<OsString> = Vec::new();
-    let me = || {
-        std::env::current_exe()
-            .map(OsString::from)
-            .map_err(|e| Fault::internal(format!("cannot find this program: {e}")))
-    };
     if let Some(fence) = &fence {
         let wrong = || Fault::params(format!("{} takes fence as {{policy, sandbox}}.", p.method));
         let policy = match fence.get("policy") {
@@ -436,64 +488,211 @@ async fn planned(p: &Params) -> Result<Line, Fault> {
             wrappers.push("--".into());
         }
     }
-    let Some(cog) = cog else {
-        let mut line = wrappers;
-        line.extend(argv.into_iter().map(OsString::from));
-        return Ok(Line {
-            argv: line,
-            token: None,
-            cog: false,
-        });
+    Ok(wrappers)
+}
+
+/// The command line a call's `argv`, `cred` and `fence` say to run here.
+async fn planned(p: &Params) -> Result<Line, Fault> {
+    let argv = p.texts("argv")?;
+    if argv.is_empty() {
+        return Err(Fault::params(format!(
+            "{} needs a program in argv.",
+            p.method
+        )));
+    }
+    let mut line = wrappers(p)?;
+    line.extend(argv.into_iter().map(OsString::from));
+    Ok(Line { argv: line })
+}
+
+/// A turn beside a cog (§5.3.1): an anchor on the cog's target serving its workspace, the cog
+/// on its harness machine, the edge between them up, and then the cog's `turn.start`.
+async fn start_cog(
+    session: &Arc<Session>,
+    p: &Params,
+    cog: Map<String, Value>,
+    tty: bool,
+    window: libc::winsize,
+) -> Result<Value, Fault> {
+    let argv = p.texts("argv")?;
+    if argv.is_empty() {
+        return Err(Fault::params("turns.start needs a program in argv."));
+    }
+    let mut options = Options::of(&p.method, &cog)?;
+    let spelled = cog
+        .get("target")
+        .and_then(Value::as_str)
+        .unwrap_or("local")
+        .to_owned();
+    let target = Target::parse(&spelled).map_err(Fault::refused)?;
+    if !cog.contains_key("workspace") {
+        // As the cog would take it: where it starts.
+        let here = match p.opt_text("cwd")? {
+            Some(cwd) => cwd,
+            None => std::env::current_dir()
+                .map(|cwd| cwd.to_string_lossy().into_owned())
+                .map_err(Fault::internal)?,
+        };
+        options.written.push(format!("--workspace={here}"));
+    }
+    // The settings the cog will read, read here first: what it is refused with is refused
+    // now, and its workspace is what the anchor serves.
+    let mut line: Vec<String> = ["coganchor", "cog", "--control", "stdio"]
+        .map(str::to_owned)
+        .to_vec();
+    line.extend(options.written.iter().cloned());
+    line.push("--".into());
+    line.extend(argv.iter().cloned());
+    let settled = <crate::cli::Cli as clap::Parser>::try_parse_from(&line)
+        .map_err(|e| Fault::refused(e.render().to_string().trim().to_owned()))
+        .and_then(|cli| match cli.mode {
+            crate::cli::Mode::Cog(args) => AnchorConfig::from_args(&args).map_err(Fault::refused),
+            _ => Err(Fault::internal("not a cog")),
+        })?;
+    let export = settled.export();
+    let (virtual_path, real) = export
+        .split_once(':')
+        .map_or((export.as_str(), export.as_str()), |(v, r)| (v, r));
+    let exports = vec![serde_json::json!({"virtual": virtual_path, "real": real})];
+    let harness = match options.harness.as_deref() {
+        None | Some("local") => "local".to_owned(),
+        Some("same") => spelled.clone(),
+        Some(other) => other.to_owned(),
     };
-    let options = Options::of(&p.method, &cog)?;
-    let mut inner: Vec<OsString> = Vec::new();
-    if !crate::transport::road::shared() {
-        inner.push("--no-ssh-reuse".into());
-    }
-    inner.push("cog".into());
+    let harnessed = Target::parse(&harness).map_err(Fault::refused)?;
+    let ice = session.controller.ice_servers().to_vec();
+    let anchor = super::nodes::start_anchor(&target, exports, options.token.take(), &ice).await?;
+    let mut inner: Vec<OsString> = ["cog", "--control", "stdio"].map(OsString::from).to_vec();
     inner.extend(options.written.iter().map(OsString::from));
-    match options.harness.filter(|harness| harness != "local") {
-        None => {
-            if options.token.is_some() {
-                inner.push(format!("--token-file=/dev/fd/{TOKEN_FD}").into());
-            }
-            inner.push("--".into());
-            inner.extend(argv.into_iter().map(OsString::from));
-            let mut line = wrappers;
-            line.push(me()?);
-            line.extend(inner);
-            Ok(Line {
-                argv: line,
-                token: options.token,
-                cog: true,
-            })
+    inner.push("--".into());
+    inner.extend(argv.iter().map(OsString::from));
+    let local = harnessed.scheme == "local";
+    let reach = if local {
+        let wrappers = wrappers(p)?;
+        let mut whole = wrappers;
+        whole.push(me()?);
+        if !crate::transport::road::shared() {
+            whole.push("--no-ssh-reuse".into());
         }
-        Some(harness) => {
-            if !wrappers.is_empty() || options.token.is_some() {
-                return Err(Fault::refused(
-                    "A turn whose harness is another machine takes its fence in cog and no \
-                     cred or token.",
-                ));
-            }
-            let target = Target::parse(&harness).map_err(Fault::refused)?;
-            inner.push("--".into());
-            inner.extend(argv.into_iter().map(OsString::from));
-            let line = blocking(move || {
-                ship::command(&Road::to(&target), &inner).map_err(|e| {
-                    Fault::unreachable(format!(
-                        "cannot put coganchor on {}: {e}",
-                        target.describe()
-                    ))
-                })
-            })
-            .await?;
-            Ok(Line {
-                argv: line,
-                token: None,
-                cog: true,
-            })
+        whole.extend(inner);
+        Reach::Started {
+            argv: whole,
+            cwd: p.opt_text("cwd")?,
+            env: p.opt_env("env")?,
+        }
+    } else {
+        if p.get("cred").is_some() || p.get("fence").is_some() {
+            anchor.end();
+            return Err(Fault::refused(
+                "A turn whose harness is another machine takes its fence in cog and no cred.",
+            ));
+        }
+        Reach::Started {
+            argv: super::nodes::line(&harnessed, inner).await?,
+            cwd: None,
+            env: None,
+        }
+    };
+    let opened = Node::open(harnessed.describe(), local, reach).await;
+    let cog_node = match opened {
+        Ok(node) => node,
+        Err(fault) => {
+            anchor.end();
+            return Err(Fault::unreachable(format!(
+                "The cog cannot be started: {}",
+                fault.message
+            )));
+        }
+    };
+    let edge = session.controller.next("edge");
+    let joined = async {
+        let mut said = Map::new();
+        said.insert("target_edge".into(), Value::from(edge.clone()));
+        said.insert("ice_servers".into(), serde_json::json!(ice));
+        cog_node.configure(Some("cog"), said).await?;
+        super::edges::join(&cog_node, &anchor, &edge, &spelled, &ice).await
+    };
+    let joined = match joined.await {
+        Ok(joined) => joined,
+        Err(fault) => {
+            cog_node.end();
+            anchor.end();
+            return Err(fault);
+        }
+    };
+    let heard = cog_node.listen("turn");
+    let mut asked = Map::new();
+    if tty {
+        asked.insert("tty".into(), Value::Bool(true));
+        asked.insert(
+            "winsize".into(),
+            serde_json::json!([window.ws_row, window.ws_col]),
+        );
+    }
+    if let Err(fault) = cog_node.call("turn.start", Value::Object(asked)).await {
+        cog_node.end();
+        anchor.end();
+        if let Some(relay) = &joined.relay {
+            relay.end();
+        }
+        return Err(fault);
+    }
+    let controller = &session.controller;
+    let (turn, sub) = (controller.next("turn"), controller.next("sub"));
+    let (orders, queued) = mpsc::unbounded_channel();
+    tokio::spawn(hand_on(Arc::clone(&cog_node), queued));
+    let held = Arc::new(Turn {
+        how: How::Cog {
+            cog: Arc::clone(&cog_node),
+            anchor: Arc::clone(&anchor),
+            relay: joined.relay,
+            orders,
+        },
+    });
+    locked(&session.turns).insert(turn.clone(), Arc::clone(&held));
+    if session.is_closed() {
+        held.stop(true);
+    }
+    tokio::spawn(relayed(Arc::clone(session), held, heard, sub.clone()));
+    Ok(serde_json::json!({"turn": turn, "sub": sub}))
+}
+
+/// Hands on what the session sends a cog's turn, one call after another.
+async fn hand_on(cog: Arc<Node>, mut queued: mpsc::UnboundedReceiver<(String, Map<String, Value>)>) {
+    while let Some((method, params)) = queued.recv().await {
+        if let Err(fault) = cog.call(&method, Value::Object(params)).await {
+            tracing::debug!("cannot hand {method} on to the cog: {}", fault.message);
         }
     }
+}
+
+/// Sends the session what the cog says of its turn, as `turns.output` and, last,
+/// `turns.exited`; then ends the turn's nodes.
+async fn relayed(session: Arc<Session>, turn: Arc<Turn>, mut heard: super::link::Heard, sub: String) {
+    let mut exited = None;
+    while let Some((method, params)) = heard.recv().await {
+        let mut said = match params {
+            Value::Object(said) => said,
+            _ => Map::new(),
+        };
+        said.insert("sub".into(), Value::from(sub.clone()));
+        match method.as_str() {
+            "turn.output" => session.notify("turns.output", Value::Object(said)),
+            "turn.exited" => {
+                exited = Some(said);
+                break;
+            }
+            _ => break,
+        }
+    }
+    let said = exited.unwrap_or_else(|| {
+        let mut said = Map::new();
+        said.insert("sub".into(), Value::from(sub));
+        said.insert("exit_code".into(), Value::from(255));
+        said
+    });
+    session.notify("turns.exited", Value::Object(said));
+    turn.stop(false);
 }
 
 /// `cred`'s `map` and `keep`, as `--map=FROM=TO` and `--keep=FROM=TO`; each pair either
@@ -525,6 +724,7 @@ fn swaps(method: &str, cred: &Map<String, Value>) -> Result<Vec<String>, Fault> 
 }
 
 /// A cog's options, written out from its JSON object.
+#[derive(Debug)]
 struct Options {
     written: Vec<String>,
     token: Option<String>,
@@ -535,8 +735,8 @@ impl Options {
     /// Each key is an option of `coganchor cog` without its `--` (`_` read as `-`): a text or
     /// a number is `--key=value`, `true` is `--key`, `false` and `null` are left out, an
     /// array repeats the option once per item (a pair `[A, B]` as `A=B`), and an object is
-    /// its JSON. `token` is handed over on a descriptor rather than on the command line, and
-    /// `harness` says where the cog is started.
+    /// its JSON. `token`, the secret of a `tcp://` target, is the controller's to reach it with,
+    /// and `harness` says where the cog is started.
     fn of(method: &str, cog: &Map<String, Value>) -> Result<Options, Fault> {
         let wrong = |key: &str| Fault::params(format!("{method} takes cog.{key} as a cog option."));
         let mut options = Options {
@@ -561,12 +761,6 @@ impl Options {
                         _ => return Err(wrong(&key)),
                     };
                     if key == "token" {
-                        // Written to a pipe before the cog reads it: no more than one holds.
-                        if text.len() > TOKEN_MOST {
-                            return Err(Fault::params(format!(
-                                "{method} takes cog.token of at most {TOKEN_MOST} bytes."
-                            )));
-                        }
                         options.token = Some(text);
                     } else {
                         options.harness = Some(text);
@@ -605,9 +799,8 @@ impl Options {
 }
 
 /// A command for a line, in the call's `cwd` and with its `env` as the whole environment
-/// where given; the token, if any, on descriptor [`TOKEN_FD`]. Returns the token's pipe, to
-/// be closed once the command has started.
-fn command(line: &Line, p: &Params) -> Result<(Command, Option<OwnedFd>), Fault> {
+/// where given.
+fn command(line: &Line, p: &Params) -> Result<Command, Fault> {
     let (program, args) = line
         .argv
         .split_first()
@@ -620,36 +813,12 @@ fn command(line: &Line, p: &Params) -> Result<(Command, Option<OwnedFd>), Fault>
     if let Some(env) = p.opt_env("env")? {
         command.env_clear().envs(env);
     }
-    let Some(token) = &line.token else {
-        return Ok((command, None));
-    };
-    let (reading, writing) = crate::host::pipe(false)
-        .map_err(|e| Fault::internal(format!("cannot make a pipe: {e}")))?;
-    File::from(writing)
-        .write_all(token.as_bytes())
-        .map_err(|e| Fault::internal(format!("cannot hand the token over: {e}")))?;
-    let raw = reading.as_raw_fd();
-    // SAFETY: only async-signal-safe calls, between fork and exec.
-    unsafe {
-        command.pre_exec(move || {
-            if raw == TOKEN_FD {
-                let flags = libc::fcntl(raw, libc::F_GETFD);
-                libc::fcntl(raw, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
-            } else if libc::dup2(raw, TOKEN_FD) < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    Ok((command, Some(reading)))
+    Ok(command)
 }
 
-/// Why a line could not be started: a cog's is 503, a program's 409 with its errno.
+/// Why a program could not be started: 409 with its errno.
 fn not_started(line: &Line, error: &std::io::Error) -> Fault {
     let named = line.argv[0].to_string_lossy();
-    if line.cog {
-        return Fault::unreachable(format!("cannot start the cog: {error}"));
-    }
     let mut said = RemoteError::from_io(error, Some(&named));
     if said.strerror.is_empty() {
         said.strerror = error.to_string();
@@ -659,15 +828,13 @@ fn not_started(line: &Line, error: &std::io::Error) -> Fault {
 
 /// Starts a line in a process group of its own, its streams piped (stdin only where `input`).
 fn spawned(line: &Line, p: &Params, input: bool) -> Result<Child, Fault> {
-    let (mut command, handed) = command(line, p)?;
+    let mut command = command(line, p)?;
     command
         .stdin(if input { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
-    let child = command.spawn().map_err(|e| not_started(line, &e));
-    drop(handed);
-    child
+    command.spawn().map_err(|e| not_started(line, &e))
 }
 
 /// Starts a line on a new terminal of `window`, as the leader of a session of its own, the
@@ -687,7 +854,7 @@ fn on_terminal(line: &Line, p: &Params, window: libc::winsize) -> Result<(Child,
             nix::fcntl::FcntlArg::F_SETFD(nix::fcntl::FdFlag::FD_CLOEXEC),
         );
     }
-    let (mut command, handed) = command(line, p)?;
+    let mut command = command(line, p)?;
     let stream = |fd: &OwnedFd| {
         fd.try_clone()
             .map(Stdio::from)
@@ -710,7 +877,6 @@ fn on_terminal(line: &Line, p: &Params, window: libc::winsize) -> Result<(Child,
         });
     }
     let child = command.spawn().map_err(|e| not_started(line, &e));
-    drop(handed);
     drop(pty.slave);
     Ok((child?, pty.master))
 }

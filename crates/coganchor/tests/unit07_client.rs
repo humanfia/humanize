@@ -29,7 +29,7 @@ fn os_error(errno: i32, path: &str) -> Status {
         .insert("x-errno", errno.to_string().parse().unwrap());
     status
         .metadata_mut()
-        .insert("x-filename", path.parse().unwrap());
+        .insert_bin("x-filename-bin", tonic::metadata::MetadataValue::from_bytes(path.as_bytes()));
     status
 }
 
@@ -58,60 +58,71 @@ impl pb::node_server::Node for Fake {
         request: Request<pb::HelloRequest>,
     ) -> Result<Response<pb::HelloReply>, Status> {
         Ok(Response::new(pb::HelloReply {
-            version: request.into_inner().version,
+            version: "coganchor 0.0.0".into(),
+            protocol: request.into_inner().protocol,
             hostname: "far".into(),
             platform: "linux".into(),
             pid: 7,
+            role: "anchor".into(),
             exports: vec![
                 pb::Export {
-                    virtual_path: "/w/deep".into(),
-                    real_path: "/r/deep".into(),
+                    r#virtual: b"/w/deep".to_vec(),
+                    real: b"/r/deep".to_vec(),
+                    bucket: "e0".into(),
                 },
                 pb::Export {
-                    virtual_path: "/w".into(),
-                    real_path: "/r".into(),
+                    r#virtual: b"/w".to_vec(),
+                    real: b"/r".to_vec(),
+                    bucket: "e1".into(),
                 },
             ],
-            fence: Some(pb::Fences {
+            fence: Some(pb::FenceAbility {
                 fs: true,
                 net: false,
             }),
-            build: "coganchor 0.0.0".into(),
         }))
     }
 }
 
 type Done = Result<Response<pb::Empty>, Status>;
 
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 #[tonic::async_trait]
 impl pb::fs_server::Fs for Fake {
-    async fn stat(&self, request: Request<pb::PathRequest>) -> Result<Response<pb::Entry>, Status> {
-        let path = request.into_inner().path;
+    async fn stat(
+        &self,
+        request: Request<pb::PathRequest>,
+    ) -> Result<Response<pb::StatReply>, Status> {
+        let path = text(&request.into_inner().path);
         if path == "/w/missing" {
             // Darwin's EAGAIN, verbatim whatever this machine calls 35.
             return Err(os_error(35, &path));
         }
-        Ok(Response::new(pb::Entry {
-            name: String::new(),
-            kind: "link".into(),
+        Ok(Response::new(pb::StatReply {
+            kind: pb::Kind::Link as i32,
             mode: 0o120777,
             size: 3,
             mtime_ns: 5,
-            target: Some("x".into()),
+            target: b"x".to_vec(),
         }))
     }
     async fn list_dir(
         &self,
         _request: Request<pb::PathRequest>,
-    ) -> Result<Response<pb::Listing>, Status> {
-        Ok(Response::new(pb::Listing {
+    ) -> Result<Response<pb::ListDirReply>, Status> {
+        Ok(Response::new(pb::ListDirReply {
             entries: vec![pb::Entry {
-                name: "f".into(),
-                kind: "file".into(),
-                mode: 0o100644,
-                size: 2,
-                mtime_ns: 9,
-                target: None,
+                name: b"f".to_vec(),
+                stat: Some(pb::StatReply {
+                    kind: pb::Kind::File as i32,
+                    mode: 0o100644,
+                    size: 2,
+                    mtime_ns: 9,
+                    target: Vec::new(),
+                }),
             }],
             mode: 0o40755,
             mtime_ns: 11,
@@ -121,7 +132,9 @@ impl pb::fs_server::Fs for Fake {
         let said = request.into_inner();
         self.saw(format!(
             "mkdir {} {:?} {}",
-            said.path, said.mode, said.parents
+            text(&said.path),
+            said.mode,
+            said.parents
         ));
         Ok(Response::new(pb::Empty {}))
     }
@@ -135,7 +148,9 @@ impl pb::fs_server::Fs for Fake {
         let said = request.into_inner();
         self.saw(format!(
             "rename {} {} {:?}",
-            said.src, said.dst, said.replace
+            text(&said.src),
+            text(&said.dst),
+            said.replace
         ));
         Ok(Response::new(pb::Empty {}))
     }
@@ -149,7 +164,9 @@ impl pb::fs_server::Fs for Fake {
         &self,
         _request: Request<pb::PathRequest>,
     ) -> Result<Response<pb::ReadlinkReply>, Status> {
-        Ok(Response::new(pb::ReadlinkReply { target: "t".into() }))
+        Ok(Response::new(pb::ReadlinkReply {
+            target: b"t".to_vec(),
+        }))
     }
     async fn chmod(&self, request: Request<pb::ChmodRequest>) -> Done {
         self.saw(format!("chmod {:o}", request.into_inner().mode));
@@ -157,7 +174,7 @@ impl pb::fs_server::Fs for Fake {
     }
     async fn truncate(&self, request: Request<pb::TruncateRequest>) -> Done {
         // A target that never answers this one.
-        if request.into_inner().path == "/w/slow" {
+        if request.into_inner().path == b"/w/slow" {
             tokio::time::sleep(Duration::from_secs(60)).await;
         }
         Ok(Response::new(pb::Empty {}))
@@ -169,20 +186,18 @@ impl pb::fs_server::Fs for Fake {
     }
 }
 
-type Outputs = ReceiverStream<Result<pb::ExecOutput, Status>>;
-type Tunnelled = ReceiverStream<Result<pb::TunnelOutput, Status>>;
+type Outputs = ReceiverStream<Result<pb::ExecOut, Status>>;
+type Tunnelled = ReceiverStream<Result<pb::TunnelOut, Status>>;
 
-fn output(stream: u32, data: Vec<u8>) -> Result<pb::ExecOutput, Status> {
-    Ok(pb::ExecOutput {
-        event: Some(pb::exec_output::Event::Output(pb::Output { stream, data })),
+fn output(stream: u32, data: Vec<u8>) -> Result<pb::ExecOut, Status> {
+    Ok(pb::ExecOut {
+        msg: Some(pb::exec_out::Msg::Output(pb::ExecOutput { stream, data })),
     })
 }
 
-fn exited(status: pb::exited::Status) -> Result<pb::ExecOutput, Status> {
-    Ok(pb::ExecOutput {
-        event: Some(pb::exec_output::Event::Exited(pb::Exited {
-            status: Some(status),
-        })),
+fn exited(how: pb::exec_exited::How) -> Result<pb::ExecOut, Status> {
+    Ok(pb::ExecOut {
+        msg: Some(pb::exec_out::Msg::Exited(pb::ExecExited { how: Some(how) })),
     })
 }
 
@@ -194,37 +209,37 @@ impl pb::exec_server::Exec for Fake {
 
     async fn run(
         &self,
-        request: Request<Streaming<pb::ExecInput>>,
+        request: Request<Streaming<pb::ExecIn>>,
     ) -> Result<Response<Outputs>, Status> {
         let mut input = request.into_inner();
-        let Some(pb::ExecInput {
-            input: Some(pb::exec_input::Input::Start(start)),
+        let Some(pb::ExecIn {
+            msg: Some(pb::exec_in::Msg::Start(start)),
         }) = input.message().await?
         else {
             return Err(Status::invalid_argument("start first"));
         };
-        if start.argv[0] == "/no/such" {
+        if start.argv[0] == b"/no/such" {
             return Err(os_error(libc::ENOENT, "/no/such"));
         }
         let (tx, rx) = tokio::sync::mpsc::channel(16);
         tokio::spawn(async move {
-            let _ = tx.send(output(2, start.argv.join(" ").into_bytes())).await;
+            let said: Vec<String> = start.argv.iter().map(|word| text(word)).collect();
+            let _ = tx.send(output(2, said.join(" ").into_bytes())).await;
             while let Ok(Some(said)) = input.message().await {
-                let ending = match said.input {
-                    Some(pb::exec_input::Input::Stdin(data)) => {
-                        let _ = tx.send(output(1, data.to_ascii_uppercase())).await;
-                        None
+                let ending = match said.msg {
+                    Some(pb::exec_in::Msg::Stdin(stdin)) => {
+                        if !stdin.data.is_empty() {
+                            let _ = tx.send(output(1, stdin.data.to_ascii_uppercase())).await;
+                        }
+                        stdin.eof.then_some(pb::exec_exited::How::ExitCode(0))
                     }
-                    Some(pb::exec_input::Input::StdinEof(_)) => {
-                        Some(pb::exited::Status::ExitCode(0))
-                    }
-                    Some(pb::exec_input::Input::Signal(signal)) => {
-                        Some(pb::exited::Status::Signal(signal))
+                    Some(pb::exec_in::Msg::Signal(signal)) => {
+                        Some(pb::exec_exited::How::Signal(signal.sig))
                     }
                     _ => None,
                 };
-                if let Some(status) = ending {
-                    let _ = tx.send(exited(status)).await;
+                if let Some(how) = ending {
+                    let _ = tx.send(exited(how)).await;
                     return;
                 }
             }
@@ -240,34 +255,26 @@ impl pb::tunnel_server::Tunnel for Fake {
 
     async fn open(
         &self,
-        request: Request<Streaming<pb::TunnelInput>>,
+        request: Request<Streaming<pb::TunnelIn>>,
     ) -> Result<Response<Tunnelled>, Status> {
         let mut input = request.into_inner();
         match input.message().await? {
-            Some(pb::TunnelInput {
-                input: Some(pb::tunnel_input::Input::Open(to)),
+            Some(pb::TunnelIn {
+                msg: Some(pb::tunnel_in::Msg::Open(to)),
             }) if to.port == 1 => return Err(os_error(libc::ECONNREFUSED, "")),
-            Some(pb::TunnelInput {
-                input: Some(pb::tunnel_input::Input::Open(_)),
+            Some(pb::TunnelIn {
+                msg: Some(pb::tunnel_in::Msg::Open(_)),
             }) => {}
             _ => return Err(Status::invalid_argument("open first")),
         }
         let (tx, rx) = tokio::sync::mpsc::channel(16);
         tokio::spawn(async move {
             while let Ok(Some(said)) = input.message().await {
-                let event = match said.input {
-                    Some(pb::tunnel_input::Input::Data(data)) => {
-                        pb::tunnel_output::Event::Data(data)
-                    }
-                    Some(pb::tunnel_input::Input::Eof(_)) => pb::tunnel_output::Event::Eof(true),
-                    _ => continue,
-                };
-                let last = matches!(event, pb::tunnel_output::Event::Eof(_));
-                let _ = tx.send(Ok(pb::TunnelOutput { event: Some(event) })).await;
-                if last {
-                    return;
+                if let Some(pb::tunnel_in::Msg::Data(data)) = said.msg {
+                    let _ = tx.send(Ok(pb::TunnelOut { data })).await;
                 }
             }
+            // The client's stream ended: so does this side's, the call with it.
         });
         Ok(Response::new(ReceiverStream::new(rx)))
     }
@@ -490,13 +497,13 @@ fn drain(events: &Receiver<Event>) -> (Vec<u8>, Vec<u8>, Option<Meta>, bool) {
 #[test]
 fn hello_is_spelled_as_the_session_wire_spelled_it() {
     let (client, _) = fake();
-    let hello = client.start(None).unwrap();
+    let hello = client.start().unwrap();
     assert_eq!(hello["platform"], "linux");
     assert_eq!(hello["fence"], json!({"fs": true, "net": false}));
     assert_eq!(hello["exports"][1], json!({"virtual": "/w", "real": "/r"}));
     assert_eq!(client.info(), hello);
     // A second start is the first's answer.
-    assert_eq!(client.start(None).unwrap(), hello);
+    assert_eq!(client.start().unwrap(), hello);
 }
 
 #[test]
@@ -509,7 +516,7 @@ fn nothing_runs_before_the_start() {
 #[test]
 fn metadata_calls_and_the_targets_errno() {
     let (client, fake) = fake();
-    client.start(None).unwrap();
+    client.start().unwrap();
     let stat = client.call(Op::Stat, meta! {"path" => "/w/l"}).unwrap();
     assert_eq!(
         stat,
@@ -568,7 +575,7 @@ fn metadata_calls_and_the_targets_errno() {
 #[test]
 fn files_go_by_s3_into_the_deepest_export() {
     let (client, fake) = fake();
-    client.start(None).unwrap();
+    client.start().unwrap();
     let wrote = client
         .write_file("/w/deep/a/f", b"hi", Some(0o100600))
         .unwrap();
@@ -602,7 +609,7 @@ fn files_go_by_s3_into_the_deepest_export() {
 #[test]
 fn a_large_file_is_uploaded_in_parts() {
     let (client, fake) = fake();
-    client.start(None).unwrap();
+    client.start().unwrap();
     let data: Vec<u8> = (0..(coganchor::client::s3::PART * 2 + 12345))
         .map(|at| (at % 251) as u8)
         .collect();
@@ -626,7 +633,7 @@ fn exec(client: &RemoteClient, argv: &[&str]) -> Exchange {
 #[test]
 fn a_command_takes_stdin_and_ends() {
     let (client, _) = fake();
-    client.start(None).unwrap();
+    client.start().unwrap();
     let running = exec(&client, &["cat", "-"]);
     running.send(Stream::Stdin, b"abc").unwrap();
     running.send(Stream::Stdin, b"def").unwrap();
@@ -640,7 +647,7 @@ fn a_command_takes_stdin_and_ends() {
 #[test]
 fn a_command_is_signalled() {
     let (client, _) = fake();
-    client.start(None).unwrap();
+    client.start().unwrap();
     let running = exec(&client, &["sleep", "9"]);
     running.signal(libc::SIGTERM).unwrap();
     let (_, _, done, _) = drain(&running.events);
@@ -655,7 +662,7 @@ fn a_command_is_signalled() {
 #[test]
 fn a_command_that_cannot_start_ends_with_the_errno() {
     let (client, _) = fake();
-    client.start(None).unwrap();
+    client.start().unwrap();
     let running = exec(&client, &["/no/such"]);
     match running
         .events
@@ -670,7 +677,7 @@ fn a_command_that_cannot_start_ends_with_the_errno() {
 #[test]
 fn a_tunnel_carries_bytes_both_ways() {
     let (client, _) = fake();
-    client.start(None).unwrap();
+    client.start().unwrap();
     let tunnel = client.open_tunnel("example.com", 80).unwrap();
     let big = vec![7u8; 300_000];
     tunnel.send(Stream::Data, &big).unwrap();
@@ -695,7 +702,7 @@ fn a_tunnel_carries_bytes_both_ways() {
 #[test]
 fn closing_ends_what_is_open() {
     let (client, _) = fake();
-    client.start(None).unwrap();
+    client.start().unwrap();
     let running = exec(&client, &["sleep", "9"]);
     client.close();
     let mut ended = None;
@@ -717,7 +724,7 @@ fn closing_ends_what_is_open() {
 #[test]
 fn closing_under_a_call_in_flight_fails_it() {
     let (client, _) = fake();
-    client.start(None).unwrap();
+    client.start().unwrap();
     let client = Arc::new(client);
     let calling = {
         let client = client.clone();

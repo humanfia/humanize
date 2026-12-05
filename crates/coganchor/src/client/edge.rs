@@ -81,18 +81,26 @@ impl Edge {
     /// Shakes hands with HTTP/2 over `carrier` and keeps the connection driven by a task of
     /// the current runtime until either end closes it.
     pub async fn connect(carrier: impl Carrier) -> io::Result<Edge> {
+        Edge::watched(carrier).await.map(|(edge, _)| edge)
+    }
+
+    /// [`Edge::connect`], with the task driving the connection, which ends when it does.
+    pub async fn watched(
+        carrier: impl Carrier,
+    ) -> io::Result<(Edge, tokio::task::JoinHandle<()>)> {
         let (sender, connection) = http2::handshake(TokioExecutor::new(), TokioIo::new(carrier))
             .await
             .map_err(io::Error::other)?;
-        tokio::spawn(async move {
+        let driving = tokio::spawn(async move {
             if let Err(error) = connection.await {
                 tracing::debug!("the edge's connection ended: {error}");
             }
         });
-        Ok(Edge {
+        let edge = Edge {
             h2: H2(sender),
             origin: http::Uri::from_static(ORIGIN),
-        })
+        };
+        Ok((edge, driving))
     }
 
     /// The connection, for the S3 client sharing it.
@@ -140,6 +148,14 @@ pub fn status_error(status: &Status) -> RemoteError {
         Code::Unavailable | Code::Cancelled | Code::Aborted => libc::EPIPE,
         _ => libc::EIO,
     });
+    let filename = status
+        .metadata()
+        .get_bin("x-filename-bin")
+        .and_then(|value| value.to_bytes().ok())
+        .map(|bytes| {
+            use std::os::unix::ffi::OsStrExt;
+            crate::proto::json::from_os(std::ffi::OsStr::from_bytes(&bytes))
+        });
     RemoteError {
         errno,
         strerror: if message.is_empty() {
@@ -147,6 +163,6 @@ pub fn status_error(status: &Status) -> RemoteError {
         } else {
             message.to_owned()
         },
-        filename: said("x-filename"),
+        filename,
     }
 }

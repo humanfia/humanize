@@ -36,19 +36,18 @@ pub struct Objects {
 }
 
 impl Objects {
-    /// The buckets of `exports` (virtual roots, in `Hello`'s order) on `h2`.
-    pub fn new(h2: H2, exports: &[String], fold_case: bool) -> Result<Objects, RemoteError> {
+    /// The buckets of `exports` (each virtual root and its bucket, as `Hello` lists them) on
+    /// `h2`.
+    pub fn new(
+        h2: H2,
+        exports: &[(String, String)],
+        fold_case: bool,
+    ) -> Result<Objects, RemoteError> {
         let endpoint: url::Url = ORIGIN.parse().expect("a URL");
         let exports = exports
             .iter()
-            .enumerate()
-            .map(|(index, root)| {
-                Bucket::new(
-                    endpoint.clone(),
-                    UrlStyle::Path,
-                    format!("e{index}"),
-                    "local",
-                )
+            .map(|(root, name)| {
+                Bucket::new(endpoint.clone(), UrlStyle::Path, name.clone(), "local")
                 .map(|bucket| (root.clone(), bucket))
                 .map_err(|error| RemoteError::new(libc::EINVAL, error.to_string()))
             })

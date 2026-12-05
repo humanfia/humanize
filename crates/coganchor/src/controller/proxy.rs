@@ -1,117 +1,29 @@
 //! Files, commands and tunnels on an anchor: `fs.*`, `exec.*`, `tunnel.*`.
 //!
-//! [`Anchor`] is the seam between the controller API and the node an anchor is: today the
-//! anchor's stdio server, reached down the pipe it was started with; the node↔node client
-//! takes its place behind the same methods. Each command and tunnel is a [`Flow`]: what the
-//! session sends it is handed on in order from a thread of its own, and what comes back is
-//! sent to the session as notifications from another.
+//! Each is the method of the same name on the anchor's control channel, less `anchor`
+//! (coganchor.md §5.4). A command or tunnel the anchor runs is a [`Flow`] of the session: what
+//! the session sends it is handed on in the order sent, and what the anchor notifies of it is
+//! sent to the session under the flow's `sub`.
 
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
+use tokio::sync::mpsc;
 
-use super::server::{Fault, Params, Session, b64, blocking, locked};
-use crate::client::{Event, Exchange, RemoteClient};
-use crate::proto::{Meta, Op, RemoteError, Stream};
-use crate::transport::{self, Link, Target};
+use super::link::Node;
+use super::server::{Fault, Params, Session, locked};
 
-/// The most bytes one `fs.read` or `fs.write` carries.
-pub const MOST: usize = 1 << 20;
-
-/// How long a pending write is kept unused.
-pub const PENDING: Duration = Duration::from_secs(600);
-
-/// A file being written in pieces, not yet landed.
-pub struct Pending {
-    data: Vec<u8>,
-    touched: Instant,
-}
-
-/// An anchor the controller started, and the connection to it.
+/// An anchor a session opened.
 pub struct Anchor {
-    client: RemoteClient,
-    link: Mutex<Option<Link>>,
-    hello: Meta,
-    target: String,
+    pub node: Arc<Node>,
 }
 
-impl Anchor {
-    /// Starts an anchor serving `exports` on `target` and shakes hands with it. Blocks.
-    pub fn open(target: &Target, exports: &[String], token: Option<&str>) -> Result<Anchor, Fault> {
-        let link = transport::connect(target, exports, token)
-            .map_err(|e| Fault::unreachable(format!("cannot reach {}: {e}", target.describe())))?;
-        let client = RemoteClient::new(Arc::clone(&link.channel));
-        match client.start(token) {
-            Ok(hello) => Ok(Anchor {
-                client,
-                link: Mutex::new(Some(link)),
-                hello,
-                target: target.describe(),
-            }),
-            Err(error) => {
-                client.close();
-                link.close();
-                Err(Fault::remote(&error))
-            }
-        }
-    }
-
-    /// What the anchor said of itself.
-    pub fn hello(&self) -> &Meta {
-        &self.hello
-    }
-
-    /// What an error of a call to the anchor is answered with: 502 where the anchor has
-    /// ended, else its operating-system error.
-    pub fn fault(&self, error: &RemoteError) -> Fault {
-        let ended = match locked(&self.link).as_mut() {
-            None => true,
-            Some(link) => link
-                .child
-                .as_mut()
-                .is_some_and(|child| matches!(child.try_wait(), Ok(Some(_)))),
-        };
-        // The connection's own failures are spelled by the client, not by an OS.
-        let lost = error.errno == libc::EPIPE
-            && (error.strerror.contains("connection") || error.strerror.contains("disconnected"));
-        if ended || lost {
-            Fault::new(502, format!("The node on {} ended.", self.target))
-        } else {
-            Fault::remote(error)
-        }
-    }
-
-    /// Ends the connection and the anchor's process. Blocks for a while at most.
-    pub fn close(&self) {
-        self.client.close();
-        if let Some(link) = locked(&self.link).take() {
-            link.close();
-        }
-    }
-}
-
-impl Drop for Anchor {
-    fn drop(&mut self) {
-        self.close();
-    }
-}
-
-/// What a session sends a command or a tunnel.
-enum Control {
-    Data(Vec<u8>),
-    Eof,
-    Signal(i32),
-    Resize(i64, i64),
-    Hold(bool),
-}
-
-/// A command or tunnel in progress.
+/// A command or tunnel in progress on an anchor.
 pub struct Flow {
-    control: Sender<Control>,
     /// The handle of the anchor it runs on.
     pub anchor: String,
+    /// What the session sends it, in order: a method of the anchor's and its params.
+    orders: mpsc::UnboundedSender<(String, Map<String, Value>)>,
 }
 
 /// The parameters each `fs.*` call takes beside `anchor`.
@@ -141,8 +53,8 @@ fn anchor_of(session: &Session, p: &Params) -> Result<Arc<Anchor>, Fault> {
 
 /// `fs.*`.
 pub async fn fs(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
-    let op_name = p.method.strip_prefix("fs.").unwrap_or_default();
-    let (Some(taken), Some(op)) = (fs_params(op_name), Op::parse(op_name)) else {
+    let op = p.method.strip_prefix("fs.").unwrap_or_default();
+    let Some(taken) = fs_params(op) else {
         return Err(Fault::new(
             -32601,
             format!("There is no method {}.", p.method),
@@ -151,338 +63,190 @@ pub async fn fs(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     let mut names = vec!["anchor"];
     names.extend_from_slice(taken);
     p.only(&names)?;
-    let anchor_name = p.text("anchor")?;
+    p.text("path").or_else(|_| p.text("src"))?;
+    if op == "write" && p.opt_bytes("data")?.is_some_and(|data| data.len() > MOST) {
+        return Err(Fault::new(413, "That is more than a call here may carry."));
+    }
     let anchor = anchor_of(session, p)?;
-    match op {
-        Op::Read => {
-            let path = p.text("path")?;
-            let offset = nonnegative(p, "offset")?.unwrap_or(0);
-            let length = nonnegative(p, "length")?.unwrap_or(MOST).min(MOST);
-            blocking(move || {
-                let (body, meta) = anchor
-                    .client
-                    .read_file(&path)
-                    .map_err(|e| anchor.fault(&e))?;
-                let start = offset.min(body.len());
-                let end = start.saturating_add(length).min(body.len());
-                let mut said = meta;
-                said.insert("data".into(), Value::from(b64(&body[start..end])));
-                said.insert("eof".into(), Value::Bool(end == body.len()));
-                said.insert("size".into(), Value::from(body.len()));
-                Ok(Value::Object(said))
-            })
-            .await
-        }
-        Op::Write => {
-            let path = p.text("path")?;
-            let offset = nonnegative(p, "offset")?.unwrap_or(0);
-            let data = p.opt_bytes("data")?.unwrap_or_default();
-            if data.len() > MOST {
-                return Err(Fault::new(413, "That is more than a call here may carry."));
-            }
-            let mode = match p.opt_int("mode")? {
-                None => None,
-                Some(mode) => Some(
-                    u32::try_from(mode)
-                        .map_err(|_| Fault::params("fs.write takes mode as an integer."))?,
-                ),
-            };
-            let mtime_ns = p.opt_int("mtime_ns")?;
-            let eof = p.opt_bool("eof")?.unwrap_or(true);
-            let key = (anchor_name, path.clone());
-            let whole = {
-                let mut pending = locked(&session.pending);
-                pending.retain(|_, one| one.touched.elapsed() < PENDING);
-                if offset == 0 {
-                    pending.insert(
-                        key.clone(),
-                        Pending {
-                            data,
-                            touched: Instant::now(),
-                        },
-                    );
-                } else {
-                    let had = pending.get(&key).map_or(0, |one| one.data.len());
-                    if had != offset {
-                        return Err(Fault::new(409, format!("Write at {had}.")));
-                    }
-                    let one = pending.get_mut(&key).expect("pending");
-                    one.data.extend_from_slice(&data);
-                    one.touched = Instant::now();
-                }
-                if !eof {
-                    let size = pending.get(&key).map_or(0, |one| one.data.len());
-                    return Ok(serde_json::json!({"size": size}));
-                }
-                pending.remove(&key).map(|one| one.data).unwrap_or_default()
-            };
-            blocking(move || {
-                // Landed whole, as the anchor lands a file: written aside, then renamed.
-                let size = whole.len();
-                anchor
-                    .client
-                    .write_file(&path, &whole, mode)
-                    .map_err(|e| anchor.fault(&e))?;
-                if let Some(mtime_ns) = mtime_ns {
-                    anchor
-                        .client
-                        .call(
-                            Op::Utime,
-                            crate::meta! {"path" => path, "mtime_ns" => mtime_ns},
-                        )
-                        .map_err(|e| anchor.fault(&e))?;
-                }
-                Ok(serde_json::json!({"size": size}))
-            })
-            .await
-        }
-        _ => {
-            let request = p.without(&["anchor"]);
-            blocking(move || {
-                anchor
-                    .client
-                    .call(op, request)
-                    .map(Value::Object)
-                    .map_err(|e| anchor.fault(&e))
-            })
-            .await
-        }
-    }
+    anchor
+        .node
+        .call(&p.method, Value::Object(p.without(&["anchor"])))
+        .await
 }
 
-fn nonnegative(p: &Params, name: &str) -> Result<Option<usize>, Fault> {
-    match p.opt_int(name)? {
-        None => Ok(None),
-        Some(n) => usize::try_from(n).map(Some).map_err(|_| {
-            Fault::params(format!(
-                "{} takes {name} as a non-negative integer.",
-                p.method
-            ))
-        }),
-    }
-}
+/// The most bytes one `fs.read` or `fs.write` carries.
+pub const MOST: usize = 1 << 20;
 
-/// `exec.start {anchor, argv, program?, cwd, env, tty, winsize?, fence?}` -> `{exec, sub}`.
+/// `exec.start {anchor, argv, program?, cwd, env, tty, winsize?, fence?, sandbox?}` ->
+/// `{exec, sub}`.
 pub async fn exec(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&[
-        "anchor", "argv", "program", "cwd", "env", "tty", "winsize", "fence",
+        "anchor", "argv", "program", "cwd", "env", "tty", "winsize", "fence", "sandbox",
     ])?;
-    p.texts("argv")?;
-    let anchor = anchor_of(session, p)?;
-    let request = p.without(&["anchor"]);
-    let opened = Arc::clone(&anchor);
-    let exchange = blocking(move || {
-        opened
-            .client
-            .start_exec(request)
-            .map_err(|e| opened.fault(&e))
-    })
-    .await?;
-    let (named, sub) = (
-        session.controller.next("exec"),
-        session.controller.next("sub"),
-    );
-    let flow = bridge(
-        session,
-        anchor,
-        exchange,
-        Kind::Exec,
-        p.text("anchor")?,
-        &sub,
-    );
-    locked(&session.execs).insert(named.clone(), flow);
-    Ok(serde_json::json!({"exec": named, "sub": sub}))
+    if p.texts("argv")?.is_empty() {
+        return Err(Fault::params("exec.start needs a program in argv."));
+    }
+    p.text("cwd")?;
+    p.opt_env("env")?;
+    p.opt_text("sandbox")?;
+    started(session, p, "exec").await
 }
 
 /// `tunnel.open {anchor, host, port}` -> `{tunnel, sub}`.
 pub async fn tunnel(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&["anchor", "host", "port"])?;
-    let host = p.text("host")?;
-    let port = u16::try_from(p.int("port")?)
+    p.text("host")?;
+    u16::try_from(p.int("port")?)
         .map_err(|_| Fault::params("tunnel.open takes port as a port."))?;
-    let anchor = anchor_of(session, p)?;
-    let opened = Arc::clone(&anchor);
-    let exchange = blocking(move || {
-        opened
-            .client
-            .open_tunnel(&host, port)
-            .map_err(|e| opened.fault(&e))
-    })
-    .await?;
-    let (named, sub) = (
-        session.controller.next("tunnel"),
-        session.controller.next("sub"),
-    );
-    let flow = bridge(
-        session,
-        anchor,
-        exchange,
-        Kind::Tunnel,
-        p.text("anchor")?,
-        &sub,
-    );
-    locked(&session.tunnels).insert(named.clone(), flow);
-    Ok(serde_json::json!({"tunnel": named, "sub": sub}))
+    started(session, p, "tunnel").await
 }
 
-/// `exec.stdin|signal|resize|hold` and `tunnel.send`, carried out in the order sent.
+/// Starts a command or a tunnel on the anchor, and the flow carrying it for the session.
+async fn started(session: &Arc<Session>, p: &Params, kind: &str) -> Result<Value, Fault> {
+    let named_anchor = p.text("anchor")?;
+    let anchor = anchor_of(session, p)?;
+    let node = Arc::clone(&anchor.node);
+    let said = node
+        .call(&p.method, Value::Object(p.without(&["anchor"])))
+        .await?;
+    let remote = said
+        .get(kind)
+        .and_then(Value::as_str)
+        .ok_or_else(|| Fault::new(502, format!("The node on {} said no {kind}.", node.target)))?
+        .to_owned();
+    let key = format!("{kind}:{remote}");
+    let heard = node.listen(&key);
+    let (named, sub) = (
+        session.controller.next(kind),
+        session.controller.next("sub"),
+    );
+    tokio::spawn(deliver(
+        Arc::clone(session),
+        Arc::clone(&node),
+        key,
+        heard,
+        sub.clone(),
+    ));
+    let (orders, queued) = mpsc::unbounded_channel();
+    tokio::spawn(hand_on(Arc::clone(&node), queued, kind.to_owned(), remote));
+    let flow = Arc::new(Flow {
+        anchor: named_anchor,
+        orders,
+    });
+    let table = if kind == "exec" {
+        &session.execs
+    } else {
+        &session.tunnels
+    };
+    locked(table).insert(named.clone(), flow);
+    let mut answer = Map::new();
+    answer.insert(kind.to_owned(), Value::from(named));
+    answer.insert("sub".into(), Value::from(sub));
+    Ok(Value::Object(answer))
+}
+
+/// `exec.stdin|signal|resize|hold` and `tunnel.send`, handed on in the order sent and answered
+/// `{}` whether or not the command still runs.
 pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
     let (key, table) = if p.method == "tunnel.send" {
         ("tunnel", &session.tunnels)
     } else {
         ("exec", &session.execs)
     };
-    let control = match p.method.as_str() {
+    match p.method.as_str() {
         "exec.stdin" | "tunnel.send" => {
             p.only(&[key, "data", "eof"])?;
-            let data = p.opt_bytes("data")?.unwrap_or_default();
-            let eof = p.opt_bool("eof")?.unwrap_or(false);
-            let mut sent = Vec::new();
-            if !data.is_empty() {
-                sent.push(Control::Data(data));
-            }
-            if eof {
-                sent.push(Control::Eof);
-            }
-            sent
+            p.opt_bytes("data")?;
+            p.opt_bool("eof")?;
         }
         "exec.signal" => {
             p.only(&[key, "sig"])?;
-            vec![Control::Signal(p.signal("sig")?)]
         }
         "exec.resize" => {
             p.only(&[key, "rows", "cols"])?;
-            vec![Control::Resize(p.int("rows")?, p.int("cols")?)]
+            for dim in ["rows", "cols"] {
+                u16::try_from(p.int(dim)?)
+                    .map_err(|_| Fault::params(format!("exec.resize takes {dim} as a size.")))?;
+            }
         }
         _ => {
             p.only(&[key, "held"])?;
-            let held = p
-                .opt_bool("held")?
+            p.opt_bool("held")?
                 .ok_or_else(|| Fault::params("exec.hold needs held."))?;
-            vec![Control::Hold(held)]
         }
-    };
+    }
+    let mut params = p.without(&[key]);
+    if p.method == "exec.signal" {
+        params.insert("sig".into(), Value::from(p.signal("sig")?));
+    }
     let named = p.text(key)?;
     let flow = locked(table)
         .get(&named)
         .cloned()
         .ok_or_else(|| Fault::missing(format!("There is no {key} {named}.")))?;
-    for one in control {
-        let _ = flow.control.send(one);
-    }
+    let _ = flow.orders.send((p.method.clone(), params));
     Ok(Value::Object(Map::new()))
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Exec,
-    Tunnel,
+/// Hands on what the session sends a flow, one call after another, until the flow is
+/// forgotten.
+async fn hand_on(
+    node: Arc<Node>,
+    mut queued: mpsc::UnboundedReceiver<(String, Map<String, Value>)>,
+    kind: String,
+    remote: String,
+) {
+    while let Some((method, mut params)) = queued.recv().await {
+        params.insert(kind.clone(), Value::from(remote.clone()));
+        if let Err(fault) = node.call(&method, Value::Object(params)).await {
+            tracing::debug!("cannot hand {method} on to {}: {}", node.target, fault.message);
+        }
+    }
 }
 
-/// Starts the two threads that carry a command or tunnel: one handing on what the session
-/// sends, one sending the session what comes back.
-fn bridge(
-    session: &Arc<Session>,
-    anchor: Arc<Anchor>,
-    mut exchange: Exchange,
-    kind: Kind,
-    anchor_name: String,
-    sub: &str,
-) -> Arc<Flow> {
-    let (control, controls) = mpsc::channel();
-    let events = std::mem::replace(&mut exchange.events, mpsc::channel().1);
-    let (to, sub_name) = (Arc::clone(session), sub.to_owned());
-    std::thread::spawn(move || deliver(&to, &events, kind, &sub_name));
-    std::thread::spawn(move || hand_on(&anchor, &exchange, &controls, kind));
-    Arc::new(Flow {
-        control,
-        anchor: anchor_name,
-    })
-}
-
-/// Hands on what the session sends, until the flow is forgotten.
-fn hand_on(anchor: &Anchor, exchange: &Exchange, controls: &Receiver<Control>, kind: Kind) {
-    let data = if kind == Kind::Exec {
-        Stream::Stdin
-    } else {
-        Stream::Data
-    };
-    for control in controls {
-        let sent = match control {
-            Control::Data(bytes) => exchange.send(data, &bytes),
-            Control::Eof => exchange.end(data),
-            Control::Signal(signal) => exchange.signal(signal),
-            Control::Resize(rows, cols) => anchor
-                .client
-                .call(
-                    Op::Resize,
-                    crate::meta! {"target" => exchange.id, "rows" => rows, "cols" => cols},
-                )
-                .map(drop),
-            Control::Hold(held) => anchor
-                .client
-                .call(
-                    Op::Hold,
-                    crate::meta! {"target" => exchange.id, "held" => held},
-                )
-                .map(drop),
+/// Sends the session what the anchor notifies of a flow, as `exec.output`/`exec.exited` or
+/// `tunnel.data` under `sub`; a node that ends first ends the flow.
+async fn deliver(
+    session: Arc<Session>,
+    node: Arc<Node>,
+    key: String,
+    mut heard: super::link::Heard,
+    sub: String,
+) {
+    while let Some((method, params)) = heard.recv().await {
+        let mut said = match params {
+            Value::Object(said) => said,
+            _ => Map::new(),
         };
-        if let Err(error) = sent {
-            tracing::debug!("cannot hand on to the anchor: {error}");
-        }
-    }
-}
-
-/// Sends the session what comes back, ending with `exec.exited` or a closing `tunnel.data`.
-fn deliver(session: &Session, events: &Receiver<Event>, kind: Kind, sub: &str) {
-    let mut ended = false;
-    for event in events {
-        match (event, kind) {
-            (Event::Chunk(stream, bytes), Kind::Exec) => session.notify(
-                "exec.output",
-                serde_json::json!({"sub": sub, "stream": stream as u8, "data": b64(&bytes)}),
-            ),
-            (Event::Chunk(_, bytes), Kind::Tunnel) => session.notify(
-                "tunnel.data",
-                serde_json::json!({"sub": sub, "data": b64(&bytes)}),
-            ),
-            (Event::End(_), Kind::Exec) => {}
-            (Event::End(_), Kind::Tunnel) => {
-                if !ended {
-                    ended = true;
-                    session.notify(
-                        "tunnel.data",
-                        serde_json::json!({"sub": sub, "data": "", "eof": true}),
-                    );
+        said.remove("exec");
+        said.remove("tunnel");
+        said.insert("sub".into(), Value::from(sub.clone()));
+        match method.as_str() {
+            "exec.output" | "tunnel.data" => {
+                let last = said.get("eof").and_then(Value::as_bool) == Some(true);
+                session.notify(&method, Value::Object(said));
+                if last {
+                    break;
                 }
             }
-            (Event::Done(outcome), _) => {
-                // Kept, as the session's, until it or its anchor closes: what is sent to it
-                // now is answered and goes nowhere.
-                if kind == Kind::Exec {
-                    let mut said = match &outcome {
-                        Ok(meta) => meta.clone(),
-                        Err(error) => failed(error),
-                    };
-                    said.insert("sub".into(), Value::from(sub));
-                    session.notify("exec.exited", Value::Object(said));
-                } else if !ended {
+            "exec.exited" => {
+                session.notify("exec.exited", Value::Object(said));
+                break;
+            }
+            _ => {
+                // The anchor ended first.
+                let ended = node.ended();
+                if key.starts_with("exec:") {
                     session.notify(
-                        "tunnel.data",
-                        serde_json::json!({"sub": sub, "data": "", "eof": true}),
+                        "exec.exited",
+                        json!({"sub": sub, "exit_code": 255, "error": {"strerror": ended.message}}),
                     );
+                } else {
+                    session.notify("tunnel.data", json!({"sub": sub, "data": "", "eof": true}));
                 }
-                return;
+                break;
             }
         }
     }
-}
-
-fn failed(error: &RemoteError) -> Map<String, Value> {
-    let mut said = Map::new();
-    said.insert(
-        "error".into(),
-        serde_json::json!({"errno": error.errno, "strerror": error.strerror}),
-    );
-    said
+    node.forget(&key);
 }

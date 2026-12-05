@@ -1,42 +1,96 @@
-//! Anchors on targets: `targets.check`, `anchors.open`, `anchors.close`.
+//! Anchors on targets: `targets.check`, `anchors.open`, `anchors.close`, and starting the nodes
+//! the controller runs.
 //!
-//! An anchor is started on its target down the target's road, the binary shipped there
-//! first, and served over the pipe it was started with ([`proxy::Anchor`]); a `tcp://` target
-//! is an anchor already listening there, serving its own exports. It belongs to the session
-//! that opened it and ends with it.
+//! An anchor is `coganchor anchor --control stdio` started on its target down the target's
+//! road, the binary shipped there first ([`ship::command`]); a `tcp://` target is an anchor
+//! already listening there, serving its own exports, reached inside TLS-PSK under its secret.
+//! An anchor a session opened belongs to it and ends with it.
 
+use std::ffi::OsString;
 use std::sync::Arc;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
+use super::link::{Node, Reach};
 use super::proxy::Anchor;
 use super::server::{Fault, Params, Session, blocking, locked};
-use crate::transport::Target;
+use crate::transport::{Road, Target, ship};
 
-/// What an anchor started only to be asked what it is serves where it is given nothing: it
-/// serves at least one export.
-const ROOT: &str = "/";
+/// The command line running `coganchor <args>` on `target`, shipped there first.
+pub async fn line(target: &Target, args: Vec<OsString>) -> Result<Vec<OsString>, Fault> {
+    let mut words: Vec<OsString> = Vec::new();
+    if !crate::transport::road::shared() {
+        words.push("--no-ssh-reuse".into());
+    }
+    words.extend(args);
+    let target = target.clone();
+    blocking(move || {
+        ship::command(&Road::to(&target), &words).map_err(|e| {
+            Fault::unreachable(format!(
+                "{} cannot be reached from here: cannot put coganchor there: {e}",
+                target.describe()
+            ))
+        })
+    })
+    .await
+}
+
+/// Starts an anchor on `target` serving `exports` (`[{virtual, real}]`), or reaches the one
+/// listening at a `tcp://` target with the secret `token`, and configures it.
+pub async fn start_anchor(
+    target: &Target,
+    exports: Vec<Value>,
+    token: Option<String>,
+    ice_servers: &[String],
+) -> Result<Arc<Node>, Fault> {
+    let spelled = target.describe();
+    let local = target.scheme == "local";
+    let reach = if target.scheme == "tcp" {
+        Reach::Dialled {
+            host: target.host.clone(),
+            port: target.port.unwrap_or(0),
+            secret: token.unwrap_or_default(),
+        }
+    } else {
+        let args = ["anchor", "--control", "stdio"].map(OsString::from).to_vec();
+        Reach::Started {
+            argv: line(target, args).await?,
+            cwd: None,
+            env: None,
+        }
+    };
+    let node = Node::open(spelled, local, reach).await?;
+    let mut configure = Map::new();
+    configure.insert("ice_servers".into(), json!(ice_servers));
+    if target.scheme != "tcp" {
+        configure.insert("exports".into(), Value::Array(exports));
+    }
+    node.configure(Some("anchor"), configure).await?;
+    Ok(node)
+}
 
 /// `targets.check {target, exports?, token?}` -> `{hostname, platform, pid, exports, fence}`.
-pub async fn check(p: &Params) -> Result<Value, Fault> {
+pub async fn check(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&["target", "exports", "token"])?;
     let target = parsed(p)?;
     let token = token(p, &target)?;
-    let mut exports = exports(p)?;
-    if exports.is_empty() && target.scheme != "tcp" {
-        exports.push(ROOT.to_owned());
+    let exports = exports(p)?;
+    let ice = session.controller.ice_servers().to_vec();
+    let node = start_anchor(&target, exports, token, &ice).await?;
+    // Asked again now that it serves the exports: the first hello answered before it did.
+    let hello = node
+        .call(
+            "node.hello",
+            json!({"protocol": crate::node::control::PROTOCOL}),
+        )
+        .await;
+    node.end();
+    let hello = hello?;
+    let mut said = Map::new();
+    for key in ["hostname", "platform", "pid", "exports", "fence"] {
+        said.insert(key.into(), hello.get(key).cloned().unwrap_or(Value::Null));
     }
-    blocking(move || {
-        let anchor = Anchor::open(&target, &exports, token.as_deref())?;
-        let hello = anchor.hello().clone();
-        anchor.close();
-        let mut said = Map::new();
-        for key in ["hostname", "platform", "pid", "exports", "fence"] {
-            said.insert(key.into(), hello.get(key).cloned().unwrap_or(Value::Null));
-        }
-        Ok(Value::Object(said))
-    })
-    .await
+    Ok(Value::Object(said))
 }
 
 /// `anchors.open {target, exports, token?}` -> `{anchor}`.
@@ -48,27 +102,22 @@ pub async fn open(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         return Err(Fault::params("anchors.open needs exports."));
     }
     let exports = exports(p)?;
-    match (target.scheme.as_str(), exports.is_empty()) {
-        ("tcp", false) => {
-            return Err(Fault::refused(
-                "An anchor listening at a tcp:// target serves its own exports: give [].",
-            ));
-        }
-        (scheme, true) if scheme != "tcp" => {
-            return Err(Fault::refused("anchors.open needs an export."));
-        }
-        _ => {}
+    if target.scheme == "tcp" && !exports.is_empty() {
+        return Err(Fault::refused(
+            "An anchor listening at a tcp:// target serves its own exports: give [].",
+        ));
     }
-    let anchor = blocking(move || Anchor::open(&target, &exports, token.as_deref())).await?;
+    let ice = session.controller.ice_servers().to_vec();
+    let node = start_anchor(&target, exports, token, &ice).await?;
     let named = session.controller.next("anchor");
-    locked(&session.anchors).insert(named.clone(), Arc::new(anchor));
+    locked(&session.anchors).insert(named.clone(), Arc::new(Anchor { node }));
     if session.is_closed() {
         // The session ended while the anchor was being started: so does the anchor.
         if let Some(anchor) = locked(&session.anchors).remove(&named) {
-            std::thread::spawn(move || anchor.close());
+            anchor.node.end();
         }
     }
-    Ok(serde_json::json!({"anchor": named}))
+    Ok(json!({"anchor": named}))
 }
 
 /// `anchors.close {anchor}`: the handle, its commands and tunnels, and the anchor.
@@ -80,12 +129,8 @@ pub async fn close(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         .ok_or_else(|| Fault::missing(format!("There is no anchor {named}.")))?;
     locked(&session.execs).retain(|_, flow| flow.anchor != named);
     locked(&session.tunnels).retain(|_, flow| flow.anchor != named);
-    locked(&session.pending).retain(|(anchor, _), _| *anchor != named);
-    blocking(move || {
-        anchor.close();
-        Ok(Value::Object(Map::new()))
-    })
-    .await
+    anchor.node.end();
+    Ok(Value::Object(Map::new()))
 }
 
 fn parsed(p: &Params) -> Result<Target, Fault> {
@@ -104,8 +149,8 @@ fn token(p: &Params, target: &Target) -> Result<Option<String>, Fault> {
     Ok(token)
 }
 
-/// `exports`, each `{virtual, real}`, as the anchor's `--export`s; none where absent.
-fn exports(p: &Params) -> Result<Vec<String>, Fault> {
+/// `exports`, each `{virtual, real}`; none where absent.
+fn exports(p: &Params) -> Result<Vec<Value>, Fault> {
     let wrong = || {
         Fault::params(format!(
             "{} takes exports as an array of {{virtual, real}}.",
@@ -115,18 +160,15 @@ fn exports(p: &Params) -> Result<Vec<String>, Fault> {
     let Some(items) = p.get("exports") else {
         return Ok(Vec::new());
     };
-    let mut said = Vec::new();
-    for item in items.as_array().ok_or_else(wrong)? {
+    let items = items.as_array().ok_or_else(wrong)?;
+    for item in items {
         let export = item.as_object().ok_or_else(wrong)?;
-        let virtual_path = export
-            .get("virtual")
-            .and_then(Value::as_str)
-            .ok_or_else(wrong)?;
-        let real = export
-            .get("real")
-            .and_then(Value::as_str)
-            .ok_or_else(wrong)?;
-        said.push(format!("{virtual_path}:{real}"));
+        let texts = ["virtual", "real"]
+            .iter()
+            .all(|key| export.get(*key).is_some_and(Value::is_string));
+        if !texts || export.len() != 2 {
+            return Err(wrong());
+        }
     }
-    Ok(said)
+    Ok(items.clone())
 }

@@ -29,7 +29,6 @@ pub struct AnchorConfig {
     pub redirects: Vec<(String, String)>,
     pub net_remote: bool,
     pub net_allow: Vec<String>,
-    pub token: Option<String>,
     pub force: bool,
     pub native: bool,
     pub hushes: Vec<String>,
@@ -39,7 +38,6 @@ pub struct AnchorConfig {
     pub tell: String,
     pub installs: String,
     pub fence: Option<Fence>,
-    pub check: bool,
     pub command: Vec<OsString>,
 }
 
@@ -66,17 +64,6 @@ impl AnchorConfig {
     /// In the order Python reads them: `argv.settings` reads the token file, then `--home` and
     /// `--fence`, then `__post_init__` parses the target and the harness and checks the rest.
     pub fn settle(args: &CogArgs) -> Result<AnchorConfig, Refusal> {
-        // `_secret(args.token_file) if args.token_file else args.token`: read verbatim.
-        let token_file = args
-            .token_file
-            .as_deref()
-            .filter(|path| !path.as_os_str().is_empty());
-        let token = crate::cli::secret(args.token.as_deref(), token_file).map_err(|why| {
-            Refusal::Failed(os_said(
-                &why,
-                token_file.map(|path| path.to_string_lossy()).as_deref(),
-            ))
-        })?;
         let home = given(&args.home)
             .map(Virtual::loads)
             .transpose()
@@ -105,7 +92,6 @@ impl AnchorConfig {
             redirects: args.redirects.iter().map(|said| pair(said)).collect(),
             net_remote: args.net == "remote",
             net_allow: args.net_allow.clone(),
-            token,
             force: args.force,
             native: args.native,
             hushes: args.hushes.clone(),
@@ -115,7 +101,6 @@ impl AnchorConfig {
             tell: args.tell.clone(),
             installs: args.installs.clone(),
             fence,
-            check: args.check,
             command: args.command.clone(),
         };
         let harness = config.harnessed().map_err(Refusal::Usage)?;
@@ -401,7 +386,6 @@ mod tests {
             redirects: Vec::new(),
             net_remote: false,
             net_allow: Vec::new(),
-            token: None,
             force: false,
             native: false,
             hushes: Vec::new(),
@@ -411,7 +395,6 @@ mod tests {
             tell: String::new(),
             installs: String::new(),
             fence: None,
-            check: false,
             command: Vec::new(),
         }
     }
@@ -693,25 +676,6 @@ mod tests {
         let mut line = vec!["cog"];
         line.extend_from_slice(argv);
         Line::try_parse_from(line).unwrap().cog
-    }
-
-    #[test]
-    fn the_token_file_is_read_verbatim() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("token");
-        std::fs::write(&file, " s3cret\n").unwrap();
-        let said = args(&[&format!("--token-file={}", file.display()), "--token=other"]);
-        let token = crate::cli::secret(said.token.as_deref(), said.token_file.as_deref());
-        assert_eq!(token.unwrap().as_deref(), Some(" s3cret\n"));
-    }
-
-    #[test]
-    fn a_token_file_that_cannot_be_read_fails_rather_than_refuses() {
-        let said = args(&["--token-file=/no/such/token", "claude"]);
-        assert_eq!(
-            AnchorConfig::settle(&said).unwrap_err(),
-            Refusal::Failed("[Errno 2] No such file or directory: '/no/such/token'".into())
-        );
     }
 
     #[test]

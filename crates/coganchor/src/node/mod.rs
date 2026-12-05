@@ -4,4 +4,6 @@
 pub mod control;
 pub mod edges;
 pub mod http;
+pub mod ops;
 pub mod relay;
+pub mod wiring;

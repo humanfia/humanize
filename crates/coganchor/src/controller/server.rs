@@ -29,8 +29,8 @@ pub const MAX_LINE: usize = 32 * 1024 * 1024;
 /// How many bytes may wait for a client before its notifications are dropped: 64 MiB.
 pub const MAX_QUEUED: usize = 64 * 1024 * 1024;
 
-/// How long an ending controller waits for its anchors to close.
-const CLOSING: Duration = Duration::from_secs(6);
+/// How long an ending controller gives the nodes it started to go of themselves.
+const CLOSING: Duration = Duration::from_millis(500);
 
 /// The kinds of client `session.hello` accepts.
 pub const KINDS: [&str; 3] = ["daemon", "worker", "cli"];
@@ -109,19 +109,14 @@ impl Controller {
         activity.since = Instant::now();
     }
 
-    /// Ends whatever every open session started, at once, waiting a while for anchors to
-    /// close.
-    fn close_all(&self) {
+    /// Ends whatever every open session started, at once; the nodes it started go as their
+    /// control channels close, and are killed with the runtime where they linger.
+    async fn close_all(&self) {
         let sessions: Vec<_> = locked(&self.sessions).drain(..).collect();
-        let mut closing = Vec::new();
         for session in sessions.iter().filter_map(Weak::upgrade) {
-            closing.extend(session.close(true));
+            session.close(true);
         }
-        let began = Instant::now();
-        while !closing.iter().all(std::thread::JoinHandle::is_finished) && began.elapsed() < CLOSING
-        {
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        tokio::time::sleep(CLOSING).await;
     }
 }
 
@@ -174,7 +169,7 @@ pub async fn serve(
             _ = hup.recv() => {}
         }
     }
-    controller.close_all();
+    controller.close_all().await;
     0
 }
 
@@ -205,7 +200,6 @@ async fn run(stream: UnixStream, controller: Arc<Controller>) {
         overflowed: tokio::sync::Notify::new(),
         inflight: Mutex::new(HashSet::new()),
         writes,
-        pending: Mutex::new(HashMap::new()),
         turns: Mutex::new(HashMap::new()),
         procs: Mutex::new(HashSet::new()),
         anchors: Mutex::new(HashMap::new()),
@@ -504,8 +498,6 @@ pub struct Session {
     overflowed: tokio::sync::Notify,
     inflight: Mutex<HashSet<String>>,
     writes: mpsc::UnboundedSender<(Id<'static>, Params)>,
-    /// The pending writes, by anchor and path.
-    pub pending: Mutex<HashMap<(String, String), proxy::Pending>>,
     pub turns: Mutex<HashMap<String, Arc<turns::Turn>>>,
     /// The process groups of `procs.run`s still running.
     pub procs: Mutex<HashSet<i32>>,
@@ -704,7 +696,7 @@ impl Session {
     /// A call carried out apart from the others.
     async fn apart(self: &Arc<Self>, p: &Params) -> Result<Value, Fault> {
         match p.method.as_str() {
-            "targets.check" => nodes::check(p).await,
+            "targets.check" => nodes::check(self, p).await,
             "anchors.open" => nodes::open(self, p).await,
             "anchors.close" => nodes::close(self, p).await,
             "fence.able" => turns::able(p).await,
@@ -760,8 +752,8 @@ impl Session {
     }
 
     /// Ends what this session started: its turns, commands, tunnels and anchors. `now` kills
-    /// at once, for a controller that is itself ending. Returns the threads closing anchors.
-    pub fn close(&self, now: bool) -> Vec<std::thread::JoinHandle<()>> {
+    /// at once, for a controller that is itself ending.
+    pub fn close(&self, now: bool) {
         self.closed.store(true, Ordering::SeqCst);
         let turns: Vec<_> = locked(&self.turns).drain().map(|(_, t)| t).collect();
         for turn in turns {
@@ -775,13 +767,9 @@ impl Session {
         }
         locked(&self.execs).clear();
         locked(&self.tunnels).clear();
-        locked(&self.pending).clear();
-        let anchors: Vec<_> = locked(&self.anchors).drain().map(|(_, a)| a).collect();
-        anchors
-            .into_iter()
-            // Closing waits on the anchor's process for a while: not on this thread.
-            .map(|anchor| std::thread::spawn(move || anchor.close()))
-            .collect()
+        for (_, anchor) in locked(&self.anchors).drain() {
+            anchor.node.end();
+        }
     }
 }
 

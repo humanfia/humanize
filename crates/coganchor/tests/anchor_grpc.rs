@@ -40,64 +40,6 @@ async fn anchor(real: &Path) -> Channel {
         .unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn serves_on_standard_input_and_output() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("f"), b"hello").unwrap();
-    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_coganchor"))
-        .args([
-            "anchor",
-            "--stdio",
-            "--token",
-            "ignored-on-a-pipe",
-            "--export",
-        ])
-        .arg(format!("/w:{}", dir.path().display()))
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
-    let wire = tokio::io::join(child.stdout.take().unwrap(), child.stdin.take().unwrap());
-    let mut wire = Some(wire);
-    let channel = Endpoint::try_from("http://anchor")
-        .unwrap()
-        .connect_with_connector(tower::service_fn(move |_| {
-            let io = wire.take();
-            async move {
-                io.map(TokioIo::new)
-                    .ok_or_else(|| std::io::Error::other("connected once already"))
-            }
-        }))
-        .await
-        .unwrap();
-    let hello = NodeClient::new(channel.clone())
-        .hello(pb::HelloRequest {})
-        .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(hello.pid, child.id().unwrap());
-    let stat = FsClient::new(channel.clone())
-        .stat(pb::PathRequest { path: path("/w/f") })
-        .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(stat.size, 5);
-    let (send, mut replies) = exec(channel.clone(), sh("echo hi")).await.unwrap();
-    let (out, _, status) = drain(&mut replies).await;
-    assert_eq!(
-        (out.as_slice(), status),
-        (&b"hi\n"[..], pb::exited::Status::ExitCode(0))
-    );
-    // The connection going ends the anchor.
-    drop((send, replies, channel));
-    let exited = tokio::time::timeout(Duration::from_secs(10), child.wait())
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(exited.success());
-}
-
 fn errno(status: &Status) -> i32 {
     grpc::remote_error(status).errno
 }
@@ -110,12 +52,14 @@ fn path(said: &str) -> Vec<u8> {
 async fn hello_names_the_node_and_its_exports() {
     let dir = tempfile::tempdir().unwrap();
     let mut node = NodeClient::new(anchor(dir.path()).await);
-    let hello = node.hello(pb::HelloRequest {}).await.unwrap().into_inner();
-    assert_eq!(hello.pid, std::process::id());
-    assert!(hello.build.starts_with("coganchor "));
+    let hello = node.hello(pb::HelloRequest { protocol: "1.0.0".into() }).await.unwrap().into_inner();
+    assert_eq!(hello.pid, i64::from(std::process::id()));
+    assert!(hello.version.starts_with("coganchor "));
+    assert_eq!((hello.protocol.as_str(), hello.role.as_str()), ("1.0.0", "anchor"));
     assert!(["linux", "darwin"].contains(&hello.platform.as_str()));
     assert_eq!(hello.exports.len(), 1);
-    assert_eq!(hello.exports[0].r#virtual, "/w");
+    assert_eq!(hello.exports[0].r#virtual, b"/w");
+    assert_eq!(hello.exports[0].bucket, "e0");
     assert!(hello.fence.is_some());
 }
 
@@ -131,7 +75,7 @@ async fn metadata_operations() {
         .await
         .unwrap()
         .into_inner();
-    assert_eq!((stat.kind.as_str(), stat.size), ("file", 5));
+    assert_eq!((stat.kind(), stat.size), (pb::Kind::File, 5));
     assert!(stat.mtime_ns > 0);
 
     fs.mkdir(pb::MkdirRequest {
@@ -160,10 +104,7 @@ async fn metadata_operations() {
         .await
         .unwrap()
         .into_inner();
-    assert_eq!(
-        (link.kind.as_str(), link.target.as_deref()),
-        ("link", Some(&b"f"[..]))
-    );
+    assert_eq!((link.kind(), link.target.as_slice()), (pb::Kind::Link, &b"f"[..]));
 
     let listed = fs
         .list_dir(pb::PathRequest { path: path("/w") })
@@ -285,10 +226,10 @@ async fn errors_carry_the_errno() {
 async fn exec(
     channel: Channel,
     start: pb::ExecStart,
-) -> Result<(mpsc::Sender<pb::ExecRequest>, Streaming<pb::ExecReply>), Status> {
+) -> Result<(mpsc::Sender<pb::ExecIn>, Streaming<pb::ExecOut>), Status> {
     let (send, requests) = mpsc::channel(16);
-    send.send(pb::ExecRequest {
-        msg: Some(pb::exec_request::Msg::Start(start)),
+    send.send(pb::ExecIn {
+        msg: Some(pb::exec_in::Msg::Start(start)),
     })
     .await
     .unwrap();
@@ -307,20 +248,20 @@ fn sh(script: &str) -> pb::ExecStart {
     }
 }
 
-async fn ask(send: &mpsc::Sender<pb::ExecRequest>, msg: pb::exec_request::Msg) {
-    send.send(pb::ExecRequest { msg: Some(msg) }).await.unwrap();
+async fn ask(send: &mpsc::Sender<pb::ExecIn>, msg: pb::exec_in::Msg) {
+    send.send(pb::ExecIn { msg: Some(msg) }).await.unwrap();
 }
 
 /// Everything a command wrote to (stdout, stderr), and how it exited.
-async fn drain(replies: &mut Streaming<pb::ExecReply>) -> (Vec<u8>, Vec<u8>, pb::exited::Status) {
+async fn drain(replies: &mut Streaming<pb::ExecOut>) -> (Vec<u8>, Vec<u8>, pb::exec_exited::How) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     while let Some(reply) = replies.message().await.unwrap() {
         match reply.msg.unwrap() {
-            pb::exec_reply::Msg::Output(output) if output.stream == 1 => out.extend(output.data),
-            pb::exec_reply::Msg::Output(output) => err.extend(output.data),
-            pb::exec_reply::Msg::Exited(exited) => {
+            pb::exec_out::Msg::Output(output) if output.stream == 1 => out.extend(output.data),
+            pb::exec_out::Msg::Output(output) => err.extend(output.data),
+            pb::exec_out::Msg::Exited(exited) => {
                 assert!(replies.message().await.unwrap().is_none());
-                return (out, err, exited.status.unwrap());
+                return (out, err, exited.how.unwrap());
             }
         }
     }
@@ -332,10 +273,10 @@ async fn runs_a_command_fed_its_stdin() {
     let dir = tempfile::tempdir().unwrap();
     let channel = anchor(dir.path()).await;
     let (send, mut replies) = exec(channel, sh("cat; pwd >&2; exit 3")).await.unwrap();
-    use pb::exec_request::Msg;
-    ask(&send, Msg::Stdin(path("hello "))).await;
-    ask(&send, Msg::Stdin(path("there"))).await;
-    ask(&send, Msg::Eof(pb::Empty {})).await;
+    use pb::exec_in::Msg;
+    ask(&send, Msg::Stdin(pb::ExecStdin { data: path("hello "), eof: false })).await;
+    ask(&send, Msg::Stdin(pb::ExecStdin { data: path("there"), eof: false })).await;
+    ask(&send, Msg::Stdin(pb::ExecStdin { data: Vec::new(), eof: true })).await;
     let (out, err, status) = drain(&mut replies).await;
     assert_eq!(out, b"hello there");
     let cwd = std::fs::canonicalize(dir.path()).unwrap();
@@ -343,7 +284,7 @@ async fn runs_a_command_fed_its_stdin() {
         std::fs::canonicalize(String::from_utf8(err).unwrap().trim()).unwrap(),
         cwd
     );
-    assert_eq!(status, pb::exited::Status::ExitCode(3));
+    assert_eq!(status, pb::exec_exited::How::ExitCode(3));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -352,10 +293,10 @@ async fn a_signal_reaches_the_command() {
     let channel = anchor(dir.path()).await;
     let (send, mut replies) = exec(channel, sh("sleep 30 & echo up; wait")).await.unwrap();
     let first = replies.message().await.unwrap().unwrap();
-    assert!(matches!(first.msg, Some(pb::exec_reply::Msg::Output(_))));
-    ask(&send, pb::exec_request::Msg::Signal(libc::SIGTERM)).await;
+    assert!(matches!(first.msg, Some(pb::exec_out::Msg::Output(_))));
+    ask(&send, pb::exec_in::Msg::Signal(pb::ExecSignal { sig: libc::SIGTERM })).await;
     let (_, _, status) = drain(&mut replies).await;
-    assert_eq!(status, pb::exited::Status::Signal(libc::SIGTERM));
+    assert_eq!(status, pb::exec_exited::How::Signal(libc::SIGTERM));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -371,11 +312,11 @@ async fn resizes_the_terminal() {
     let mut seen = Vec::new();
     while !String::from_utf8_lossy(&seen).contains("24 80") {
         match replies.message().await.unwrap().unwrap().msg.unwrap() {
-            pb::exec_reply::Msg::Output(output) => seen.extend(output.data),
+            pb::exec_out::Msg::Output(output) => seen.extend(output.data),
             other => panic!("exited early: {other:?}"),
         }
     }
-    use pb::exec_request::Msg;
+    use pb::exec_in::Msg;
     ask(
         &send,
         Msg::Resize(pb::Winsize {
@@ -384,10 +325,10 @@ async fn resizes_the_terminal() {
         }),
     )
     .await;
-    ask(&send, Msg::Stdin(path("go\n"))).await;
+    ask(&send, Msg::Stdin(pb::ExecStdin { data: path("go\n"), eof: false })).await;
     let (out, _, status) = drain(&mut replies).await;
     assert!(String::from_utf8_lossy(&out).contains("40 120"), "{out:?}");
-    assert_eq!(status, pb::exited::Status::ExitCode(0));
+    assert_eq!(status, pb::exec_exited::How::ExitCode(0));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -398,7 +339,7 @@ async fn the_call_going_kills_the_command() {
     let mut said = Vec::new();
     while !said.ends_with(b"\n") {
         match replies.message().await.unwrap().unwrap().msg.unwrap() {
-            pb::exec_reply::Msg::Output(output) => said.extend(output.data),
+            pb::exec_out::Msg::Output(output) => said.extend(output.data),
             other => panic!("exited early: {other:?}"),
         }
     }
@@ -426,8 +367,8 @@ async fn a_command_that_cannot_start_is_its_errno() {
     assert_eq!(errno(&missing), libc::ENOENT);
 
     let (send, requests) = mpsc::channel(1);
-    send.send(pb::ExecRequest {
-        msg: Some(pb::exec_request::Msg::Stdin(path("x"))),
+    send.send(pb::ExecIn {
+        msg: Some(pb::exec_in::Msg::Stdin(pb::ExecStdin { data: path("x"), eof: false })),
     })
     .await
     .unwrap();
@@ -454,10 +395,10 @@ static PORTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 async fn tunnel(
     channel: Channel,
     port: u16,
-) -> Result<(mpsc::Sender<pb::TunnelRequest>, Streaming<pb::TunnelReply>), Status> {
+) -> Result<(mpsc::Sender<pb::TunnelIn>, Streaming<pb::TunnelOut>), Status> {
     let (send, requests) = mpsc::channel(16);
-    send.send(pb::TunnelRequest {
-        msg: Some(pb::tunnel_request::Msg::Open(pb::TunnelOpen {
+    send.send(pb::TunnelIn {
+        msg: Some(pb::tunnel_in::Msg::Open(pb::TunnelOpen {
             host: "127.0.0.1".into(),
             port: port.into(),
         })),
@@ -485,16 +426,14 @@ async fn tunnels_to_a_local_echo_server() {
     });
     let dir = tempfile::tempdir().unwrap();
     let (send, mut replies) = tunnel(anchor(dir.path()).await, port).await.unwrap();
-    use pb::tunnel_request::Msg;
-    for msg in [
-        Msg::Data(path("ping ")),
-        Msg::Data(path("pong")),
-        Msg::Eof(pb::Empty {}),
-    ] {
-        send.send(pb::TunnelRequest { msg: Some(msg) })
+    use pb::tunnel_in::Msg;
+    for msg in [Msg::Data(path("ping ")), Msg::Data(path("pong"))] {
+        send.send(pb::TunnelIn { msg: Some(msg) })
             .await
             .unwrap();
     }
+    // The end of the client's stream shuts the connection's writing half.
+    drop(send);
     let mut back = Vec::new();
     while let Some(reply) = replies.message().await.unwrap() {
         back.extend(reply.data);

@@ -34,11 +34,7 @@ use crate::meta;
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{Frame, Kind, Meta, Op, ProtocolError, RemoteError, Stream};
 
-/// The code `protox` and `tonic-prost-build` generate from `proto/node.proto`.
-#[allow(clippy::all)]
-pub mod pb {
-    tonic::include_proto!("coganchor.v1");
-}
+pub use crate::pb;
 
 use pb::exec_server::{Exec, ExecServer};
 use pb::fs_server::{Fs, FsServer};
@@ -50,18 +46,35 @@ pub const ERRNO_KEY: &str = "x-errno";
 /// The binary metadata entry carrying the path an error concerns.
 pub const FILENAME_KEY: &str = "x-filename-bin";
 
+/// The node protocol this build speaks (coganchor.md §2.11), which `Node.Hello` checks.
+pub const PROTOCOL: &str = crate::node::control::PROTOCOL;
+
 /// How many frames of one exchange wait for the client to take them before its producer
 /// waits in turn.
 const DEPTH: usize = 16;
 
-/// The four services over `exports`, for an HTTP/2 server to route `application/grpc` to;
-/// `able` is what this machine can fence, as the hello reports it.
+/// The four services of an anchor over `exports`, for an HTTP/2 server to route
+/// `application/grpc` to; `able` is what this machine can fence, as the hello reports it.
 pub fn services(exports: Arc<ExportTable>, able: Able) -> Routes {
-    let anchor = Anchor { exports, able };
+    let anchor = Anchor {
+        exports: Some(exports),
+        able,
+        role: "anchor",
+    };
     Routes::new(NodeServer::new(anchor.clone()))
         .add_service(FsServer::new(anchor.clone()))
         .add_service(ExecServer::new(anchor.clone()))
         .add_service(TunnelServer::new(anchor))
+}
+
+/// What a cog serves on an edge whose server side it is: `Node` alone (coganchor.md §4.1.3),
+/// beside S3 on its state directories, which `exports` names where it has any.
+pub fn cog_services(exports: Option<Arc<ExportTable>>, able: Able) -> Routes {
+    Routes::new(NodeServer::new(Anchor {
+        exports,
+        able,
+        role: "cog",
+    }))
 }
 
 /// Serves `routes` as HTTP/2 without TLS (h2c) on one connection until it closes.
@@ -75,8 +88,8 @@ where
         .await
 }
 
-/// `error` as a gRPC status: its message the error's text, its errno in `x-errno`, and the
-/// path it concerns, if any, in `x-filename-bin`.
+/// `error` as a gRPC status (coganchor.md §4.5): its message the error's text, its errno in
+/// `x-errno`, and the path it concerns, if any, in `x-filename-bin`.
 pub fn status(error: &RemoteError) -> Status {
     let code = match error.errno {
         libc::ENOENT => Code::NotFound,
@@ -84,8 +97,7 @@ pub fn status(error: &RemoteError) -> Status {
         libc::EACCES | libc::EPERM => Code::PermissionDenied,
         libc::EINVAL => Code::InvalidArgument,
         libc::ENOSYS => Code::Unimplemented,
-        libc::ETIMEDOUT => Code::DeadlineExceeded,
-        _ => Code::Unknown,
+        _ => Code::FailedPrecondition,
     };
     let mut metadata = MetadataMap::new();
     metadata.insert(ERRNO_KEY, MetadataValue::from(error.errno));
@@ -119,12 +131,12 @@ pub fn remote_error(status: &Status) -> RemoteError {
     error
 }
 
-/// A path's bytes as the frame server's metadata spells them.
+/// A path's bytes as the operations' metadata spells them.
 fn spelled(bytes: &[u8]) -> Value {
     Value::from(from_os(OsStr::from_bytes(bytes)))
 }
 
-/// A path the frame server's metadata spells, as bytes.
+/// A path the operations' metadata spells, as bytes.
 fn bytes_of(value: &Value) -> Vec<u8> {
     value
         .as_str()
@@ -132,21 +144,45 @@ fn bytes_of(value: &Value) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-fn malformed(why: impl Into<String>) -> Status {
-    status(&RemoteError::new(libc::EINVAL, why))
+fn malformed(method: &str, why: impl std::fmt::Display) -> Status {
+    status(&RemoteError::new(
+        libc::EINVAL,
+        format!("malformed {method} request: {why}"),
+    ))
 }
 
-/// What serves every call: the export table and what this machine can fence.
+/// Whether a client speaking `theirs` may be served by this node (coganchor.md §4.2.2): the
+/// same major version, a minor version no greater than ours.
+pub fn admits(theirs: &str) -> bool {
+    let parsed = |text: &str| semver::Version::parse(text).ok();
+    match (parsed(theirs), parsed(PROTOCOL)) {
+        (Some(theirs), Some(ours)) => theirs.major == ours.major && theirs.minor <= ours.minor,
+        _ => false,
+    }
+}
+
+/// What serves every call: the export table, what this machine can fence, and the role the
+/// node says it has.
 #[derive(Clone)]
 struct Anchor {
-    exports: Arc<ExportTable>,
+    exports: Option<Arc<ExportTable>>,
     able: Able,
+    role: &'static str,
 }
 
 impl Anchor {
+    fn exports(&self) -> Result<Arc<ExportTable>, Status> {
+        self.exports.clone().ok_or_else(|| {
+            status(&RemoteError::new(
+                libc::EACCES,
+                "path is outside every export",
+            ))
+        })
+    }
+
     /// One metadata operation, carried out off the async threads.
     async fn short(&self, op: Op, request: Meta) -> Result<Meta, Status> {
-        let exports = self.exports.clone();
+        let exports = self.exports()?;
         tokio::task::spawn_blocking(move || fsops::run(op, &request, &exports))
             .await
             .map_err(|error| status(&RemoteError::new(libc::EIO, error.to_string())))?
@@ -159,19 +195,35 @@ impl Anchor {
     }
 }
 
+/// The exports of `table` as `Node.Hello` lists them: longest virtual path first, each with
+/// its bucket.
+pub fn hello_exports(table: &ExportTable) -> Vec<pb::Export> {
+    table
+        .exports()
+        .iter()
+        .enumerate()
+        .map(|(index, export)| pb::Export {
+            r#virtual: to_os(&export.virtual_path).as_bytes().to_vec(),
+            real: export.real.as_os_str().as_bytes().to_vec(),
+            bucket: format!("e{index}"),
+        })
+        .collect()
+}
+
 fn stat_reply(said: &Meta) -> pb::StatReply {
     let number = |key: &str| said.get(key).and_then(Value::as_i64).unwrap_or(0);
+    let kind = match said.get("kind").and_then(Value::as_str) {
+        Some("file") => pb::Kind::File,
+        Some("dir") => pb::Kind::Dir,
+        Some("link") => pb::Kind::Link,
+        _ => pb::Kind::Other,
+    };
     pb::StatReply {
-        kind: said
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or("other")
-            .to_owned(),
+        kind: kind as i32,
         mode: number("mode") as u32,
         size: said.get("size").and_then(Value::as_u64).unwrap_or(0),
         mtime_ns: number("mtime_ns"),
-        name: said.get("name").map(bytes_of).unwrap_or_default(),
-        target: said.get("target").map(bytes_of),
+        target: said.get("target").map(bytes_of).unwrap_or_default(),
     }
 }
 
@@ -179,25 +231,29 @@ fn stat_reply(said: &Meta) -> pb::StatReply {
 impl Node for Anchor {
     async fn hello(
         &self,
-        _request: Request<pb::HelloRequest>,
+        request: Request<pb::HelloRequest>,
     ) -> Result<Response<pb::HelloReply>, Status> {
+        let theirs = request.into_inner().protocol;
+        if !admits(&theirs) {
+            return Err(Status::failed_precondition(format!(
+                "the target speaks protocol {PROTOCOL}, this Humanize speaks {theirs}"
+            )));
+        }
         Ok(Response::new(pb::HelloReply {
+            version: concat!("coganchor ", env!("CARGO_PKG_VERSION")).to_owned(),
+            protocol: PROTOCOL.to_owned(),
             hostname: nix::unistd::gethostname()
                 .map(|h| h.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             platform: crate::proto::this_platform().to_owned(),
-            build: concat!("coganchor ", env!("CARGO_PKG_VERSION")).to_owned(),
-            pid: std::process::id(),
+            pid: i64::from(std::process::id()),
+            role: self.role.to_owned(),
             exports: self
                 .exports
-                .exports()
-                .iter()
-                .map(|export| pb::Export {
-                    r#virtual: export.virtual_path.clone(),
-                    real: export.real.as_os_str().as_bytes().to_vec(),
-                })
-                .collect(),
-            fence: Some(pb::Fence {
+                .as_deref()
+                .map(hello_exports)
+                .unwrap_or_default(),
+            fence: Some(pb::FenceAbility {
                 fs: self.able.fs,
                 net: self.able.net,
             }),
@@ -229,7 +285,10 @@ impl Fs for Anchor {
                 entries
                     .iter()
                     .filter_map(Value::as_object)
-                    .map(stat_reply)
+                    .map(|entry| pb::Entry {
+                        name: entry.get("name").map(bytes_of).unwrap_or_default(),
+                        stat: Some(stat_reply(entry)),
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -311,7 +370,7 @@ impl Fs for Anchor {
         request: Request<pb::ChmodRequest>,
     ) -> Result<Response<pb::Empty>, Status> {
         let said = request.into_inner();
-        let request = meta! {"path" => spelled(&said.path), "mode" => said.mode};
+        let request = meta! {"path" => spelled(&said.path), "mode" => said.mode & 0o7777};
         self.done(Op::Chmod, request).await
     }
 
@@ -320,7 +379,9 @@ impl Fs for Anchor {
         request: Request<pb::TruncateRequest>,
     ) -> Result<Response<pb::Empty>, Status> {
         let said = request.into_inner();
-        let request = meta! {"path" => spelled(&said.path), "size" => said.size};
+        let size =
+            i64::try_from(said.size).map_err(|_| malformed("truncate", "size out of range"))?;
+        let request = meta! {"path" => spelled(&said.path), "size" => size};
         self.done(Op::Truncate, request).await
     }
 
@@ -338,13 +399,16 @@ impl Fs for Anchor {
     }
 }
 
-/// The `EXEC` metadata an `ExecStart` stands for.
+/// The metadata of a command an `ExecStart` stands for, as [`sessions::exec`] reads it.
 fn start_meta(start: pb::ExecStart) -> Result<Meta, Status> {
+    if start.argv.is_empty() {
+        return Err(malformed("exec", "argv must not be empty"));
+    }
     let fence = if start.fence.is_empty() {
         Value::Null
     } else {
         serde_json::from_str(&start.fence)
-            .map_err(|error| malformed(format!("fence must be a JSON object: {error}")))?
+            .map_err(|error| malformed("exec", format!("fence must be a JSON object: {error}")))?
     };
     let env: serde_json::Map<String, Value> = start
         .env
@@ -355,15 +419,24 @@ fn start_meta(start: pb::ExecStart) -> Result<Meta, Status> {
         Some(size) => Value::from(vec![size.rows, size.cols]),
         None => Value::Null,
     };
-    Ok(meta! {
+    let program = if start.program.is_empty() {
+        Value::Null
+    } else {
+        spelled(&start.program)
+    };
+    let mut said = meta! {
         "argv" => start.argv.iter().map(|item| spelled(item)).collect::<Vec<_>>(),
-        "program" => spelled(&start.program),
+        "program" => program,
         "cwd" => spelled(&start.cwd),
         "env" => env,
         "tty" => start.tty,
         "winsize" => winsize,
         "fence" => fence,
-    })
+    };
+    if !start.sandbox.is_empty() {
+        said.insert("sandbox".into(), Value::from(start.sandbox));
+    }
+    Ok(said)
 }
 
 /// What the client asks of a running exchange, in the order it asked.
@@ -492,7 +565,7 @@ async fn exchange<Q, F>(
 ) -> Result<(Guard, mpsc::Receiver<Frame>), Status>
 where
     Q: Send + 'static,
-    F: Fn(Q) -> Option<Control> + Send + 'static,
+    F: Fn(Option<Q>) -> Vec<Control> + Send + 'static,
 {
     let key = EXCHANGES.fetch_add(1, Ordering::Relaxed);
     let (frames, replies) = mpsc::channel(DEPTH);
@@ -534,10 +607,19 @@ where
     tokio::spawn(async move {
         // Ends with the client's requests, or with the call; the guard shuts the exchange
         // down when the call goes, not when the client is done asking.
-        while let Ok(Some(request)) = inbound.message().await {
-            if let Some(order) = control(request)
-                && orders.send(order).await.is_err()
-            {
+        loop {
+            let (said, last) = match inbound.message().await {
+                Ok(Some(request)) => (Some(request), false),
+                // The client's end of its stream: a tunnel's writing half is shut (§4.7.2).
+                Ok(None) => (None, true),
+                Err(_) => break,
+            };
+            for order in control(said) {
+                if orders.send(order).await.is_err() {
+                    return;
+                }
+            }
+            if last {
                 break;
             }
         }
@@ -592,9 +674,9 @@ impl<T> AsyncStream for Replies<T> {
 
 impl<T> Unpin for Replies<T> {}
 
-fn exec_output(frame: Frame) -> pb::ExecReply {
-    pb::ExecReply {
-        msg: Some(pb::exec_reply::Msg::Output(pb::Output {
+fn exec_output(frame: Frame) -> pb::ExecOut {
+    pb::ExecOut {
+        msg: Some(pb::exec_out::Msg::Output(pb::ExecOutput {
             stream: frame.stream() as u32,
             data: frame.body,
         })),
@@ -603,12 +685,12 @@ fn exec_output(frame: Frame) -> pb::ExecReply {
 
 /// The one `exited` a command's call closes with; one that cannot say how the command ended
 /// closes with `EIO` instead.
-fn exec_exited(said: Option<Meta>) -> Option<Result<pb::ExecReply, Status>> {
+fn exec_exited(said: Option<Meta>) -> Option<Result<pb::ExecOut, Status>> {
     let said = said.unwrap_or_default();
     let number = |key: &str| said.get(key).and_then(Value::as_i64).map(|n| n as i32);
     let status = match (number("exit_code"), number("signal")) {
-        (Some(code), _) => pb::exited::Status::ExitCode(code),
-        (None, Some(signal)) => pb::exited::Status::Signal(signal),
+        (Some(code), _) => pb::exec_exited::How::ExitCode(code),
+        (None, Some(signal)) => pb::exec_exited::How::Signal(signal),
         (None, None) => {
             return Some(Err(status(&RemoteError::new(
                 libc::EIO,
@@ -616,44 +698,52 @@ fn exec_exited(said: Option<Meta>) -> Option<Result<pb::ExecReply, Status>> {
             ))));
         }
     };
-    Some(Ok(pb::ExecReply {
-        msg: Some(pb::exec_reply::Msg::Exited(pb::Exited {
-            status: Some(status),
-        })),
+    Some(Ok(pb::ExecOut {
+        msg: Some(pb::exec_out::Msg::Exited(pb::ExecExited { how: Some(status) })),
     }))
 }
 
-fn exec_control(request: pb::ExecRequest) -> Option<Control> {
-    use pb::exec_request::Msg;
-    Some(match request.msg? {
-        Msg::Start(_) => return None,
-        Msg::Stdin(data) => Control::Feed(Stream::Stdin, data),
-        Msg::Eof(_) => Control::End(Stream::Stdin),
-        Msg::Signal(signal) => Control::Signal(signal),
+fn exec_control(request: Option<pb::ExecIn>) -> Vec<Control> {
+    use pb::exec_in::Msg;
+    match request.and_then(|request| request.msg) {
+        // A later `start` is not one this call takes (§4.6.1); it is dropped here, the command
+        // running on.
+        None | Some(Msg::Start(_)) => Vec::new(),
+        Some(Msg::Stdin(stdin)) => {
+            let mut orders = Vec::new();
+            if !stdin.data.is_empty() {
+                orders.push(Control::Feed(Stream::Stdin, stdin.data));
+            }
+            if stdin.eof {
+                orders.push(Control::End(Stream::Stdin));
+            }
+            orders
+        }
+        Some(Msg::Signal(signal)) => vec![Control::Signal(signal.sig)],
         // A window too wide for a terminal is no window: left as it is, the command running on.
-        Msg::Resize(size) => Control::Resize(
-            u16::try_from(size.rows).ok()?,
-            u16::try_from(size.cols).ok()?,
-        ),
-        Msg::Hold(held) => Control::Hold(held),
-    })
+        Some(Msg::Resize(size)) => match (u16::try_from(size.rows), u16::try_from(size.cols)) {
+            (Ok(rows), Ok(cols)) => vec![Control::Resize(rows, cols)],
+            _ => Vec::new(),
+        },
+        Some(Msg::Hold(hold)) => vec![Control::Hold(hold.held)],
+    }
 }
 
 #[tonic::async_trait]
 impl Exec for Anchor {
-    type RunStream = Replies<pb::ExecReply>;
+    type RunStream = Replies<pb::ExecOut>;
 
     async fn run(
         &self,
-        request: Request<Streaming<pb::ExecRequest>>,
+        request: Request<Streaming<pb::ExecIn>>,
     ) -> Result<Response<Self::RunStream>, Status> {
+        let exports = self.exports()?;
         let mut inbound = request.into_inner();
         let start = match inbound.message().await?.and_then(|first| first.msg) {
-            Some(pb::exec_request::Msg::Start(start)) => start,
-            _ => return Err(malformed("the first request must be start")),
+            Some(pb::exec_in::Msg::Start(start)) => start,
+            _ => return Err(malformed("exec", "the first message must be start")),
         };
         let request = start_meta(start)?;
-        let exports = self.exports.clone();
         let (guard, frames) = exchange(
             inbound,
             move |id, outbox| sessions::exec(id, &request, exports, outbox),
@@ -670,35 +760,38 @@ impl Exec for Anchor {
     }
 }
 
-fn tunnel_data(frame: Frame) -> pb::TunnelReply {
-    pb::TunnelReply { data: frame.body }
+fn tunnel_data(frame: Frame) -> pb::TunnelOut {
+    pb::TunnelOut { data: frame.body }
 }
 
-fn tunnel_closed(_: Option<Meta>) -> Option<Result<pb::TunnelReply, Status>> {
+fn tunnel_closed(_: Option<Meta>) -> Option<Result<pb::TunnelOut, Status>> {
     None
 }
 
-fn tunnel_control(request: pb::TunnelRequest) -> Option<Control> {
-    use pb::tunnel_request::Msg;
-    Some(match request.msg? {
-        Msg::Open(_) => return None,
-        Msg::Data(data) => Control::Feed(Stream::Data, data),
-        Msg::Eof(_) => Control::End(Stream::Data),
-    })
+fn tunnel_control(request: Option<pb::TunnelIn>) -> Vec<Control> {
+    use pb::tunnel_in::Msg;
+    match request {
+        None => vec![Control::End(Stream::Data)],
+        Some(request) => match request.msg {
+            Some(Msg::Data(data)) if !data.is_empty() => vec![Control::Feed(Stream::Data, data)],
+            _ => Vec::new(),
+        },
+    }
 }
 
 #[tonic::async_trait]
 impl Tunnel for Anchor {
-    type OpenStream = Replies<pb::TunnelReply>;
+    type OpenStream = Replies<pb::TunnelOut>;
 
     async fn open(
         &self,
-        request: Request<Streaming<pb::TunnelRequest>>,
+        request: Request<Streaming<pb::TunnelIn>>,
     ) -> Result<Response<Self::OpenStream>, Status> {
+        self.exports()?;
         let mut inbound = request.into_inner();
         let open = match inbound.message().await?.and_then(|first| first.msg) {
-            Some(pb::tunnel_request::Msg::Open(open)) => open,
-            _ => return Err(malformed("the first request must be open")),
+            Some(pb::tunnel_in::Msg::Open(open)) => open,
+            _ => return Err(malformed("tunnel", "the first message must be open")),
         };
         let request = meta! {"host" => open.host, "port" => open.port};
         let (guard, frames) = exchange(

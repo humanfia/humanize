@@ -12,6 +12,8 @@
 //! filesystem calls, commands and tunnels to them ([`proxy`]). It ends once no client session
 //! has been open for `--idle` seconds; everything a session started ends with that session.
 
+pub mod edges;
+pub mod link;
 pub mod nodes;
 pub mod proxy;
 pub mod server;

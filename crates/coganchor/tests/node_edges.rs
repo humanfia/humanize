@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use coganchor::node::control::{self, Notify, Ops, Refusal, Start};
+use coganchor::node::control::{self, Context, Notify, Ops, Refusal, Start};
 use coganchor::node::edges::{
     BoxFuture, Carrier, Deliver, Delivered, Lookup, P2p, Psk, Role, Signals, Wiring, watched,
 };
@@ -747,6 +747,7 @@ impl Ops for EchoOps {
         method: &str,
         params: Map<String, Value>,
         notify: Notify,
+        _context: Context,
     ) -> BoxFuture<Result<Value, Refusal>> {
         let method = method.to_owned();
         Box::pin(async move {

@@ -53,7 +53,7 @@ const P2P: Duration = Duration::from_secs(60);
 const SOCKET_PATH: usize = 103;
 
 /// A refusal, as a JSON-RPC error.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Refusal {
     pub code: i64,
     pub message: String,
@@ -73,11 +73,30 @@ type Answer = Result<Value, Refusal>;
 /// Sends one notification on the control channel: its method and params.
 pub type Notify = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
+/// What an operation is carried out against: the node's exports as they now are, and, for a
+/// cog, the name of its target edge.
+#[derive(Clone, Default)]
+pub struct Context {
+    pub exports: Option<Arc<ExportTable>>,
+    pub target_edge: Option<String>,
+}
+
 /// The operations served on a control channel beside the node's own methods: an anchor's
 /// `fs.*`, `exec.*` and `tunnel.*` (§5.4), a cog's `turn.*` (§5.5).
 pub trait Ops: Send + Sync {
     /// Answers one call; `notify` sends the notifications it gives rise to.
-    fn call(&self, method: &str, params: Map<String, Value>, notify: Notify) -> BoxFuture<Answer>;
+    fn call(
+        &self,
+        method: &str,
+        params: Map<String, Value>,
+        notify: Notify,
+        context: Context,
+    ) -> BoxFuture<Answer>;
+    /// Answers at once, as it is read, a call that hands something on to a running command,
+    /// tunnel or turn, so that those are carried out in the order sent; `None` for any other.
+    fn at_once(&self, _method: &str, _params: &Map<String, Value>) -> Option<Answer> {
+        None
+    }
     /// The control channel has ended: end every program and tunnel it started (§5.3.9).
     fn end(&self) {}
 }
@@ -343,6 +362,13 @@ impl Node {
                 self.answer(id, configured);
             }
             (_, CONFIGURED) => {
+                if self.served(&method)
+                    && let Some(ops) = &self.start.ops
+                    && let Some(answer) = ops.at_once(&method, &params)
+                {
+                    self.answer(id, answer);
+                    return true;
+                }
                 let node = self.clone();
                 tokio::spawn(async move {
                     let answer = node.call(&method, params).await;
@@ -367,13 +393,7 @@ impl Node {
             "link.splice" => self.splice(&params),
             "link.close" => self.close(&params),
             _ => {
-                let served = match self.role() {
-                    Role::Anchor => ["fs.", "exec.", "tunnel."]
-                        .iter()
-                        .any(|prefix| method.starts_with(prefix)),
-                    Role::Cog => method.starts_with("turn."),
-                    Role::Relay => false,
-                };
+                let served = self.served(method);
                 match (&self.start.ops, served) {
                     (Some(ops), true) => {
                         let out = self.out.clone();
@@ -382,11 +402,26 @@ impl Node {
                                 json!({"jsonrpc": "2.0", "method": method, "params": params}),
                             );
                         });
-                        ops.call(method, params, notify).await
+                        let context = Context {
+                            exports: self.exports(),
+                            target_edge: self.inner().target_edge.clone(),
+                        };
+                        ops.call(method, params, notify, context).await
                     }
                     _ => Err(refuse(-32601, format!("There is no method {method}."))),
                 }
             }
+        }
+    }
+
+    /// Whether this node's role serves `method` on its operations (§5.4, §5.5).
+    fn served(&self, method: &str) -> bool {
+        match self.role() {
+            Role::Anchor => ["fs.", "exec.", "tunnel."]
+                .iter()
+                .any(|prefix| method.starts_with(prefix)),
+            Role::Cog => method.starts_with("turn."),
+            Role::Relay => false,
         }
     }
 
