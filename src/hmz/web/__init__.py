@@ -7,7 +7,7 @@ client of this machine's daemon and of every other the user adds, over JSON-RPC,
 and this process holds no epic itself. What it serves is the page's own files, the
 directory it started in (`/here`), the WebSocket `/rpc` carried to this machine's daemon's
 socket, and the WebSocket `/dial` carried to another machine's daemon over a carrier a browser
-cannot open (Section 4 of protocol/web/web.md).
+cannot open.
 """
 
 from __future__ import annotations
@@ -49,8 +49,7 @@ def _port_file() -> Path:
 def kept_port() -> int:
     """The port the last `hmz web` of this home listened on, or 0 where none is kept.
 
-    A file that does not hold a port from 1 to 65535 is read as none (Section 5.3 of
-    [WEB-RUNTIME]).
+    A file that does not hold a port from 1 to 65535 is read as none.
     """
     try:
         said = _port_file().read_text(encoding="ascii")
@@ -118,7 +117,7 @@ def listening(*, port: int = 0, origin: str = "") -> Generator[Site]:
 
 
 def _reaches() -> None:
-    """Reaches this machine's daemon, starting it where none runs (Section 3.1.3 of [HMZ-WEB]).
+    """Reaches this machine's daemon, starting it where none runs.
 
     Raises:
       hmz.daemon.Older: If it is one of an older Humanize.
@@ -168,7 +167,7 @@ def serve(
       port: The port to listen on, 0 for any free one, or None for the one the last `hmz web`
         of this home listened on -- any free one where that cannot be listened on.
       origin: The origin a proxy that rewrites `Host` serves the page at, as
-        `<scheme>://<host>[:<port>]`, or "" for none (Section 4.4.6 of web/web.md).
+        `<scheme>://<host>[:<port>]`, or "" for none.
       shown: What the address is said through, once the server is listening. The address
         carries the key a browser is let in with.
       opened: What opens that address in a browser, or None to leave that to whoever reads it.
@@ -185,7 +184,7 @@ def serve(
         try:
             site = Site(kept_port(), origin)
         except OSError:
-            # The port kept is taken now: any free one (Section 4.2.2 of [HMZ-WEB]).
+            # The port kept is taken now: any free one.
             site = Site(0, origin)
     else:
         site = Site(port, origin)

@@ -1,0 +1,2307 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "coganchor node control channel",
+    "version": "1.0.0",
+    "description": "The control channel between the `coganchor controller` (client) and one cog, anchor or relay (server). `info.version` is the node protocol. Carriers: the standard input and output of `coganchor cog --control stdio` or `coganchor anchor --control stdio` (trusted; lines carried directly), or a TCP connection to `coganchor anchor --control tcp:...` carried inside TLS 1.3 PSK under the anchor's secret, the controller as TLS client. A side that stops reading or writing closes the channel both ways; a node ends every edge, program and tunnel of a channel when it ends. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Node-to-controller notifications are under `x-notifications`; the controller sends calls and `link.signal`. An unknown call is -32601 `There is no method <method>.` The `fs.*`, `exec.*` and `tunnel.*` methods are those of the controller's openrpc.json without `anchor`, with effects as node.proto states; an operating-system failure is 409 with `data.errno`. Edges between nodes: an edge is one byte stream named by an edge name and keyed by its edge secret, carried by TCP, a Unix-domain socket, a WebRTC data channel, or a hop through a relay. Every edge carries TLS 1.3 PSK under its edge secret, its client side the TLS client; a handshake not complete within 30 seconds, or a PSK identity other than the edge's, is closed. A direct edge then carries the HTTP/2 connection of node.proto; a hop carries, unread, the bytes of the edge spliced through it. A WebRTC carrier has one ordered, reliable data channel labelled `hmz` opened by the offerer (the `link.dial` side), whose binary messages of at most 16384 bytes carry the stream; a text message closes it, and a data channel not open 30 seconds after the answer is closed.",
+    "license": {
+      "name": "Apache-2.0"
+    }
+  },
+  "methods": [
+    {
+      "name": "node.hello",
+      "summary": "Say the controller's node protocol; learn what the node is.",
+      "description": "The first call. Accepted where `protocol` has the node's major version and a minor version no greater than its own; refused otherwise with 426, `data.protocol` the node's. Answers what `Node.Hello` of node.proto answers, paths as strings.",
+      "params": [
+        {
+          "name": "protocol",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "hello",
+        "schema": {
+          "$ref": "#/components/schemas/Hello"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/ProtocolMismatch"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "node.configure",
+      "summary": "Set the node's role, exports, edge secrets and ICE servers.",
+      "description": "The second call; any other call before `node.hello` and `node.configure` is -32600 `The controller says node.hello and node.configure first.` MAY be called again at any time: `role` MUST be the first one given, else 409 `A node keeps its role.`; `exports` replaces the exports; `edge_secrets` is merged, a null value forgetting that edge's secret. A cog's role is `cog` alone. `exports` given to an anchor started with `--export` is 403 `This anchor serves the exports it was started with.` `target_edge` (cog only) names the edge to the cog's target.",
+      "params": [
+        {
+          "name": "role",
+          "required": true,
+          "schema": {
+            "enum": [
+              "cog",
+              "anchor",
+              "relay"
+            ]
+          }
+        },
+        {
+          "name": "exports",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Export"
+            }
+          }
+        },
+        {
+          "name": "edge_secrets",
+          "required": false,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "name": "target_edge",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "ice_servers",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "urls"
+                  ],
+                  "properties": {
+                    "urls": {},
+                    "username": {
+                      "type": "string"
+                    },
+                    "credential": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "link.listen",
+      "summary": "Get ready to carry an edge.",
+      "description": "Makes the node ready to carry `edge` as `side`: with `tcp` (default true) by listening on every address at a free port, answering each `<address>:<port>` in `tcp`; with `p2p` by answering a WebRTC offer for it; with `unix` by listening on a Unix-domain socket of its own, answered in `unix` (null otherwise), 409 `The edge socket path is longer than 103 bytes.` where it would be. Each listener admits only that edge and closes once a carrier is up or the edge closes. `hop` makes the edge a hop: once up it is held for `link.dial` `via` and carries no HTTP/2. A relay holds every edge as a hop.",
+      "params": [
+        {
+          "name": "edge",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "side",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Side"
+          }
+        },
+        {
+          "name": "tcp",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "p2p",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "unix",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "hop",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "listening",
+        "schema": {
+          "type": "object",
+          "required": [
+            "tcp",
+            "unix"
+          ],
+          "properties": {
+            "tcp": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "unix": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "link.dial",
+      "summary": "Open an edge.",
+      "description": "Takes exactly one of `tcp` (addresses tried in order, 10 seconds each), `p2p` (offer a WebRTC connection), `unix` (a socket path) and `via` (a hop that is up, inside which the edge runs), and opens `edge` as `side`. Answered once the edge is up, or 503 `The edge <edge> cannot be opened: <why>` once its carrier fails. An edge whose secret the node does not hold is 404 `There is no edge <edge>.`",
+      "params": [
+        {
+          "name": "edge",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "side",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Side"
+          }
+        },
+        {
+          "name": "tcp",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "name": "p2p",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "unix",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "via",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "hop",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "link.signal",
+      "summary": "Carry a WebRTC signal for an edge (a notification, sent by either side).",
+      "params": [
+        {
+          "name": "edge",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "signal",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Signal"
+          }
+        }
+      ],
+      "x-notification": true,
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "link.splice",
+      "summary": "On a relay, join two hops that are up.",
+      "description": "Carries every byte read from either hop to the other, unread, until either ends, then closes both. 409 `The edge <edge> is not up here.` where either is not up.",
+      "params": [
+        {
+          "name": "edge_a",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "edge_b",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "link.close",
+      "summary": "Close an edge and its listeners, ending what it carried; answered whether or not it was up.",
+      "params": [
+        {
+          "name": "edge",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "turn.start",
+      "summary": "On a cog, run its program, once.",
+      "description": "Answered once the program has started, on a terminal of `winsize` (default [24, 80]) where `tty`, on pipes otherwise; the program never shares the control channel. Output comes as `turn.output` in the order written and, last, `turn.exited`. A second call is 409 `This cog has already started its turn.`; a call before the target edge is up is 503 `The target edge is not up.`",
+      "params": [
+        {
+          "name": "tty",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "winsize",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Winsize"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "turn.stdin",
+      "summary": "Write to the program's standard input; `eof` then closes it. Answered `{}` whether or not it runs.",
+      "params": [
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        },
+        {
+          "name": "eof",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "turn.signal",
+      "summary": "Send `sig` to the program. Answered `{}` whether or not it runs.",
+      "params": [
+        {
+          "name": "sig",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "turn.resize",
+      "summary": "Set the window of the program's terminal. Answered `{}` whether or not it runs.",
+      "params": [
+        {
+          "name": "rows",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Dim"
+          }
+        },
+        {
+          "name": "cols",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Dim"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "fs.stat",
+      "summary": "Describe a path; a final link is not followed.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "stat",
+        "schema": {
+          "$ref": "#/components/schemas/Stat"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "`kind` is `file`, `dir`, `link` or `other`; `target` is given for a link. A final link is not followed."
+    },
+    {
+      "name": "fs.listdir",
+      "summary": "List a directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "listdir",
+        "schema": {
+          "type": "object",
+          "required": [
+            "entries",
+            "mode",
+            "mtime_ns"
+          ],
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Entry"
+              }
+            },
+            "mode": {
+              "type": "integer"
+            },
+            "mtime_ns": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "One entry per name, in the directory's order; `mode` and `mtime_ns` are the directory's own."
+    },
+    {
+      "name": "fs.read",
+      "summary": "Read at most 1 MiB of a file from offset.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Size"
+          }
+        },
+        {
+          "name": "length",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576
+          }
+        }
+      ],
+      "result": {
+        "name": "read",
+        "schema": {
+          "type": "object",
+          "required": [
+            "data",
+            "eof",
+            "size",
+            "mode",
+            "mtime_ns"
+          ],
+          "properties": {
+            "data": {
+              "$ref": "#/components/schemas/Data"
+            },
+            "eof": {
+              "type": "boolean"
+            },
+            "size": {
+              "type": "integer"
+            },
+            "mode": {
+              "type": "integer"
+            },
+            "mtime_ns": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "Answers at most `length` (default and maximum 1048576) bytes from `offset` (default 0); `eof` whether they reach the end; `size`, `mode` and `mtime_ns` of the file as opened for this call. A directory is 409 EISDIR; a missing path 409 ENOENT."
+    },
+    {
+      "name": "fs.write",
+      "summary": "Append to the session's pending write of a path; eof lands it atomically.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        },
+        {
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Size"
+          }
+        },
+        {
+          "name": "mode",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "mtime_ns",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "eof",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "write",
+        "schema": {
+          "type": "object",
+          "required": [
+            "size"
+          ],
+          "properties": {
+            "size": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "`offset` 0 begins the session's pending write of `path`, replacing any; another `offset` appends where it equals the length written so far, else 409 `Write at <size>.` With `eof` (default true) the write lands atomically: the path holds the old content or the new and no other, a symbolic link at the path is followed, missing parent directories are made, the mode is `mode` masked to 0o7777 or the path's existing mode, and the modification time is `mtime_ns` where given. `data` holds at most 1048576 bytes, else 413. A pending write unused for 600 seconds is dropped."
+    },
+    {
+      "name": "fs.mkdir",
+      "summary": "Make a directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "mode",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "parents",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "mkdir",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "`mode` defaults to 0o777. With `parents`, makes every missing parent and does not fail where the path is already a directory."
+    },
+    {
+      "name": "fs.rmdir",
+      "summary": "Remove an empty directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "rmdir",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ]
+    },
+    {
+      "name": "fs.unlink",
+      "summary": "Remove a name.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "unlink",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ]
+    },
+    {
+      "name": "fs.rename",
+      "summary": "Rename src to dst; replace false refuses an existing dst.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "src",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "dst",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "replace",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "rename",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "With `replace` false, fails with EEXIST where `dst` exists; otherwise replaces it."
+    },
+    {
+      "name": "fs.symlink",
+      "summary": "Make a symbolic link at path naming target.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "target",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "symlink",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ]
+    },
+    {
+      "name": "fs.link",
+      "summary": "Make dst a hard link to src.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "src",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "dst",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "link",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "Makes `dst` a hard link to what a symbolic link at `src` names, or to `src`."
+    },
+    {
+      "name": "fs.readlink",
+      "summary": "Read a symbolic link.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "readlink",
+        "schema": {
+          "type": "object",
+          "required": [
+            "target"
+          ],
+          "properties": {
+            "target": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ]
+    },
+    {
+      "name": "fs.chmod",
+      "summary": "Set a path's mode, masked to 0o7777.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "mode",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "chmod",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ]
+    },
+    {
+      "name": "fs.truncate",
+      "summary": "Set a file's size.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "size",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Size"
+          }
+        }
+      ],
+      "result": {
+        "name": "truncate",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ]
+    },
+    {
+      "name": "fs.utime",
+      "summary": "Set times; an absent or null one is kept, both absent set both to now.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "atime_ns",
+          "required": false,
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "mtime_ns",
+          "required": false,
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "utime",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "An absent time is kept; both absent set both to now."
+    },
+    {
+      "name": "exec.start",
+      "summary": "Run a command on an anchor; its output comes as exec.output.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "argv",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Argv"
+          }
+        },
+        {
+          "name": "program",
+          "required": false,
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "cwd",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Env"
+          }
+        },
+        {
+          "name": "tty",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "winsize",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Winsize"
+          }
+        },
+        {
+          "name": "fence",
+          "required": false,
+          "schema": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TargetFence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sandbox",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "start",
+        "schema": {
+          "type": "object",
+          "required": [
+            "exec",
+            "sub"
+          ],
+          "properties": {
+            "exec": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "sub": {
+              "$ref": "#/components/schemas/Handle"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "Runs a command on the anchor's machine,, and answers once it runs. Output comes as `exec.output` and, last, `exec.exited`. `fence` is a `TargetFence` drawn around the anchor's own paths; `sandbox` is `landlock`, `bwrap` or anything else for automatic. A fence the machine cannot hold fails with 409 EPERM, a malformed one with 409 EIO, and the command does not run."
+    },
+    {
+      "name": "exec.stdin",
+      "summary": "Write to a command's standard input; eof closes it.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "exec",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        },
+        {
+          "name": "eof",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "stdin",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "description": "Writes `data` to the command's standard input, then closes it where `eof`. Answered `{}` whether or not it still runs; an unknown `exec` is 404 `There is no exec <exec>.`"
+    },
+    {
+      "name": "exec.signal",
+      "summary": "Send a signal to a command.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "exec",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "sig",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "signal",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "description": "Sends `sig` to the command. Answered `{}` whether or not it still runs."
+    },
+    {
+      "name": "exec.resize",
+      "summary": "Set the window of a command's terminal.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "exec",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "rows",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Dim"
+          }
+        },
+        {
+          "name": "cols",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Dim"
+          }
+        }
+      ],
+      "result": {
+        "name": "resize",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "description": "Sets the window of the command's terminal. Answered `{}` whether or not it still runs."
+    },
+    {
+      "name": "exec.hold",
+      "summary": "Stop, or resume, reading what a command writes.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "exec",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "held",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "hold",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "description": "`held` true stops reading what the command writes, so that it blocks, until `held` false. Answered `{}` whether or not it still runs."
+    },
+    {
+      "name": "tunnel.open",
+      "summary": "Open a TCP connection from an anchor's machine; its bytes come as tunnel.data.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "host",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "port",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          }
+        }
+      ],
+      "result": {
+        "name": "open",
+        "schema": {
+          "type": "object",
+          "required": [
+            "tunnel",
+            "sub"
+          ],
+          "properties": {
+            "tunnel": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "sub": {
+              "$ref": "#/components/schemas/Handle"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "Opens a TCP connection from the anchor's machine to `host`:`port`,, and answers once it is open. Its bytes come as `tunnel.data`, its end as `tunnel.data` with empty `data` and `eof` true."
+    },
+    {
+      "name": "tunnel.send",
+      "summary": "Write to a tunnel; eof shuts its writing half.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "tunnel",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        },
+        {
+          "name": "eof",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "send",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "description": "Writes `data` to the connection, then shuts its writing half where `eof`. An unknown `tunnel` is 404 `There is no tunnel <tunnel>.`"
+    }
+  ],
+  "x-notifications": [
+    {
+      "name": "node.status",
+      "summary": "An edge is up (`state` `up`, `carrier` one of `tcp`, `p2p`, `unix`, `via`) or one that was up closed (`state` `closed`, `why` one sentence).",
+      "params": [
+        {
+          "name": "edge",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "state",
+          "required": true,
+          "schema": {
+            "enum": [
+              "up",
+              "closed"
+            ]
+          }
+        },
+        {
+          "name": "carrier",
+          "required": false,
+          "schema": {
+            "enum": [
+              "tcp",
+              "p2p",
+              "unix",
+              "via"
+            ]
+          }
+        },
+        {
+          "name": "why",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "name": "exec.output",
+      "summary": "Bytes a command wrote.",
+      "params": [
+        {
+          "name": "exec",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "stream",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Stream"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        }
+      ]
+    },
+    {
+      "name": "exec.exited",
+      "summary": "A command ended, with `exit_code` or `signal`; last for that exec.",
+      "params": [
+        {
+          "name": "exec",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "exit_code",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "tunnel.data",
+      "summary": "Bytes from a tunnel; empty `data` with `eof` true is its end.",
+      "params": [
+        {
+          "name": "tunnel",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        },
+        {
+          "name": "eof",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ]
+    },
+    {
+      "name": "turn.output",
+      "summary": "Bytes the cog's program wrote, in the order written.",
+      "params": [
+        {
+          "name": "stream",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Stream"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        }
+      ]
+    },
+    {
+      "name": "turn.exited",
+      "summary": "The cog's program ended, with `exit_code` or `signal`; sent last, after all its output.",
+      "params": [
+        {
+          "name": "exit_code",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "link.signal",
+      "summary": "A WebRTC signal for an edge; the controller passes it to the edge's other node.",
+      "params": [
+        {
+          "name": "edge",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "signal",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Signal"
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "schemas": {
+      "Handle": {
+        "type": "string",
+        "minLength": 1
+      },
+      "Path": {
+        "type": "string",
+        "pattern": "^/",
+        "description": "An absolute virtual path. `.` and empty segments are dropped and `..` collapsed before it is matched against an export; a leading `//` is kept. Paths compare equal after removing a leading `/private` before `/etc`, `/tmp` or `/var`, and, on `darwin`, after Unicode case folding."
+      },
+      "Data": {
+        "type": "string",
+        "contentEncoding": "base64"
+      },
+      "Argv": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1
+      },
+      "Env": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "Size": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "Dim": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 65535
+      },
+      "Stream": {
+        "enum": [
+          1,
+          2
+        ]
+      },
+      "Platform": {
+        "enum": [
+          "darwin",
+          "linux"
+        ]
+      },
+      "Winsize": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Dim"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "Export": {
+        "type": "object",
+        "required": [
+          "virtual",
+          "real"
+        ],
+        "properties": {
+          "virtual": {
+            "type": "string"
+          },
+          "real": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Maps the virtual path a client names onto a real directory of the anchor's machine."
+      },
+      "Served": {
+        "type": "object",
+        "required": [
+          "virtual",
+          "real",
+          "bucket"
+        ],
+        "properties": {
+          "virtual": {
+            "type": "string"
+          },
+          "real": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "description": "An export as served; `bucket` is `e<index>`, its place in the order given, from 0."
+      },
+      "Able": {
+        "type": "object",
+        "required": [
+          "fs",
+          "net"
+        ],
+        "properties": {
+          "fs": {
+            "type": "boolean"
+          },
+          "net": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Rule": {
+        "type": "array",
+        "description": "`[path, access]`, `path` anchored at `/`, `~` or `.`.",
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "enum": [
+              "none",
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "Port": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+      },
+      "TargetFence": {
+        "type": "object",
+        "description": "A fence drawn on the target from rules: `.` is the first export's real path, each further export is drawn as the workdir, `~` is the anchor user's home (or the first export where that is `/` or missing), and the minimum of `Fence` is added.",
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            }
+          },
+          "online": {
+            "type": "boolean",
+            "default": true
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tmp": {
+            "type": "string",
+            "description": "Absolute, not `/`, no `..`; or empty."
+          },
+          "write": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Absolute or beginning `~/`, no `..`."
+            }
+          },
+          "listen": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Port"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Stat": {
+        "type": "object",
+        "required": [
+          "kind",
+          "mode",
+          "size",
+          "mtime_ns"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "file",
+              "dir",
+              "link",
+              "other"
+            ]
+          },
+          "mode": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "mtime_ns": {
+            "type": "integer"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Entry": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "mode",
+          "size",
+          "mtime_ns"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "file",
+              "dir",
+              "link",
+              "other"
+            ]
+          },
+          "mode": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "mtime_ns": {
+            "type": "integer"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Edge": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      },
+      "Side": {
+        "enum": [
+          "client",
+          "server"
+        ]
+      },
+      "Signal": {
+        "type": "object",
+        "required": [
+          "v",
+          "type",
+          "sdp"
+        ],
+        "additionalProperties": false,
+        "description": "Carries every ICE candidate its side gathered; gathering is complete before it is sent.",
+        "properties": {
+          "v": {
+            "const": 1
+          },
+          "type": {
+            "enum": [
+              "offer",
+              "answer"
+            ]
+          },
+          "sdp": {
+            "type": "string"
+          }
+        }
+      },
+      "Hello": {
+        "type": "object",
+        "required": [
+          "version",
+          "protocol",
+          "hostname",
+          "platform",
+          "pid",
+          "role",
+          "exports",
+          "fence"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "cog",
+              "anchor",
+              "relay"
+            ]
+          },
+          "exports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Served"
+            }
+          },
+          "fence": {
+            "$ref": "#/components/schemas/Able"
+          }
+        }
+      }
+    },
+    "errors": {
+      "ParseError": {
+        "code": -32700,
+        "message": "Send JSON."
+      },
+      "InvalidRequest": {
+        "code": -32600,
+        "message": "Not a JSON-RPC 2.0 request, or a call before the hello."
+      },
+      "MethodNotFound": {
+        "code": -32601,
+        "message": "There is no method <method>."
+      },
+      "InvalidParams": {
+        "code": -32602,
+        "message": "<method> takes no <names>. | <method> takes <name> as <type>. | <method> needs <name>."
+      },
+      "InternalError": {
+        "code": -32603,
+        "message": "Something went wrong here: <why>"
+      },
+      "Forbidden": {
+        "code": 403,
+        "message": "Refused to this caller."
+      },
+      "NotFound": {
+        "code": 404,
+        "message": "What the call names does not exist."
+      },
+      "Conflict": {
+        "code": 409,
+        "message": "Refused in the state things are in; for an operating-system failure, its strerror.",
+        "data": {
+          "errno": "<the failing machine's own errno, never translated>",
+          "strerror": "<strerror>",
+          "filename": "<the real path concerned, or null>"
+        }
+      },
+      "TooLarge": {
+        "code": 413,
+        "message": "More than a call or an answer here can carry."
+      },
+      "ProtocolMismatch": {
+        "code": 426,
+        "message": "Another protocol version.",
+        "data": {
+          "protocol": "<the server's protocol>"
+        }
+      },
+      "Unavailable": {
+        "code": 503,
+        "message": "<target> cannot be reached from here."
+      }
+    }
+  }
+}

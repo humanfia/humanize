@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://humanfia.ai/hmz/cli/help.schema.json",
+  "title": "hmz help --json document",
+  "type": "object",
+  "required": ["version", "usage", "description", "conventions", "groups", "commands"],
+  "properties": {
+    "version": { "type": "string" },
+    "usage": { "type": "string" },
+    "description": { "type": "string" },
+    "conventions": {
+      "type": "object",
+      "required": ["options", "exit_status", "json"],
+      "properties": {
+        "options": { "type": "array", "items": { "$ref": "#/$defs/argument" } },
+        "exit_status": { "$ref": "#/$defs/exit_status" },
+        "json": { "type": "string" }
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["title", "commands"],
+        "properties": {
+          "title": { "type": "string" },
+          "commands": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "commands": { "type": "array", "items": { "$ref": "#/$defs/command" } }
+  },
+  "$defs": {
+    "exit_status": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[0-9]+$" },
+      "additionalProperties": { "type": "string" }
+    },
+    "argument": {
+      "type": "object",
+      "required": ["name", "flags", "description", "positional", "required", "repeatable", "takes_value", "choices", "default"],
+      "properties": {
+        "name": { "type": "string" },
+        "flags": { "type": "array", "items": { "type": "string" } },
+        "description": { "type": "string" },
+        "positional": { "type": "boolean" },
+        "required": { "type": "boolean" },
+        "repeatable": { "type": "boolean" },
+        "takes_value": { "type": "boolean" },
+        "choices": {},
+        "default": {}
+      }
+    },
+    "command": {
+      "type": "object",
+      "required": ["command", "summary"],
+      "properties": {
+        "command": { "type": "string", "pattern": "^hmz( |$)" },
+        "summary": { "type": "string" },
+        "description": { "type": "string" },
+        "usage": { "type": "string" },
+        "help": { "type": "string", "description": "For a command that is not declared: the line that writes its help." },
+        "commands": { "type": "array", "items": { "$ref": "#/$defs/command" } },
+        "arguments": { "type": "array", "items": { "$ref": "#/$defs/argument" } },
+        "examples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["line", "does"],
+            "properties": { "line": { "type": "string" }, "does": { "type": "string" } }
+          }
+        },
+        "prints": { "type": "string" },
+        "json": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["field", "type", "description"],
+            "properties": {
+              "field": { "type": "string" },
+              "type": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          }
+        },
+        "exit_status": { "$ref": "#/$defs/exit_status" },
+        "see_also": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

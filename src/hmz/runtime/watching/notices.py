@@ -233,7 +233,7 @@ def _noticed(
         kind = _ENDED.get(str(ended.get("how")), "failed")
         if chat and now.get("run") == ended.get("run") and kind != "failed":
             # A chat ends stopped, which is no news, but where it ended in a turn not yet
-            # told: that turn is done (Section 19.3.1 of daemon/agents.md).
+            # told: that turn is done.
             kind = "" if was.get("turn") == "done" else "done"
         if kind:
             made.append(
@@ -274,7 +274,7 @@ def _noticed(
         ):
             # Asked what to say next with no turn taken since it last was, which would have
             # shown as running or spent something: after a `!` command or a line refused,
-            # which is no turn done (Section 17.10.7 of daemon/agents.md). Or by another host than
+            # which is no turn done. Or by another host than
             # the one that was, which has spent nothing: it came up waiting, as one carrying a
             # chat on does, and has taken no turn at all.
             continue

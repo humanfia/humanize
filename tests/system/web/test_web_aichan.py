@@ -1,6 +1,6 @@
 """Ai-chan's drawer in a real browser: her button, her list, its menu and swipe, and her chat.
 
-Section 3.16 of protocol/web/web.md. Her conversations are faked on the wire where only how the
+Her conversations are faked on the wire where only how the
 list is drawn is under test, and real -- the stand-in `claude` answering -- where a conversation
 is made and talked to.
 """

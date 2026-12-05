@@ -58,15 +58,6 @@ repos:
         files: ^(pyproject\.toml|uv\.lock)$
         pass_filenames: false
 
-      # The protocol's writing rules (protocol/README.md): `.vale.ini` names the documents
-      # held to them, and vale reads only those of the files it is handed.
-      - id: vale
-        name: vale (protocol)
-        entry: uv run --frozen vale
-        language: system
-        files: ^protocol/.*\.md$
-        require_serial: true
-
       # The linter first: `--fix` can emit code the formatter then wants to reflow, so
       # lint-then-format settles in one pass where the other order takes two.
       - id: ruff-check

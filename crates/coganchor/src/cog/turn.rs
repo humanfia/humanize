@@ -1,4 +1,4 @@
-//! A cog's turn as its control channel runs it (coganchor.md §5.5): `turn.start` runs the
+//! A cog's turn as its control channel runs it: `turn.start` runs the
 //! program once, against the target edge the node brought up, its streams pipes (or a
 //! terminal) of its own whose bytes go back as `turn.output`, and its end as `turn.exited`.
 //!
@@ -42,7 +42,7 @@ fn edges() -> MutexGuard<'static, HashMap<String, Edge>> {
 
 /// Serves an edge this cog established: as its client side, HTTP/2 is opened on it at once
 /// and the edge kept for the turn, `ready` sent once it is up; as its server side, the cog's
-/// `Node` is served (coganchor.md §4.1.3).
+/// `Node` is served.
 pub fn deliver(edge: Delivered) -> BoxFuture<()> {
     Box::pin(async move {
         if edge.side == Side::Server {

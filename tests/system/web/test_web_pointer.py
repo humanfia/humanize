@@ -160,7 +160,7 @@ def test_a_runtime_is_set_up_field_by_field(project: Path, engine: str) -> None:
 
 
 def test_a_nous_is_picked_not_spelled(project: Path, engine: str) -> None:
-    """Sections 3.11.2.6 and 3.8.19.1 of protocol/web/web.md: found, and picked by levels."""
+    """Found, and picked by levels."""
     with served() as site, opened(site, engine=engine) as page:
         # What a backend runs is asked as a new chat offers it, and offered here once it said.
         expect(

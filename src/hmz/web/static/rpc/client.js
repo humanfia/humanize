@@ -9,23 +9,21 @@ import { onAbort, toBase64url } from './pipe.js'
 import { race, routeKind, trusted } from './routes.js'
 import { WRITES } from './writes.js'
 
-/** The protocol version this client speaks (Section 5.5.1 of protocol/daemon/rpc.md). */
+/** The protocol version this client speaks. */
 export const PROTOCOL = '4.0.0'
 
 /**
- * How long a carrier and its `session.hello` may take, but while hmz is asked about or installed
- * (Section 3.4.9 of protocol/daemon/rpc.md).
+ * How long a carrier and its `session.hello` may take, but while hmz is asked about or installed.
  */
 const OPENING = 30000
 
 /**
- * The first wait before trying a daemon again, and the longest (Section 3.6.5 of
- * protocol/daemon/rpc.md).
+ * The first wait before trying a daemon again, and the longest.
  */
 const FIRST = 1000
 const LONGEST = 60000
 
-/** Why an epic subscription that fell behind ended (Section 5.10.1 of protocol/daemon/rpc.md). */
+/** Why an epic subscription that fell behind ended. */
 const BEHIND = 'too far behind; attach again'
 
 /**
@@ -53,14 +51,14 @@ const BEHIND = 'too far behind; attach again'
  * @property {{notified?: (method: string, params: object) => void}} handlers
  */
 
-/** A fresh `idem` (Section 5.7.1 of protocol/daemon/rpc.md): 16 random bytes in base64url. */
+/** A fresh `idem`: 16 random bytes in base64url. */
 export function idem() {
   return toBase64url(crypto.getRandomValues(new Uint8Array(16)))
 }
 
 /**
- * Races a daemon's routes once and resolves with the first session whose `session.hello` answers
- * (Section 3.6.3 of protocol/daemon/rpc.md), or rejects with the failure of
+ * Races a daemon's routes once and resolves with the first session whose `session.hello` answers,
+ * or rejects with the failure of
  * the last route to fail.
  *
  * @param {DaemonEntry} entry
@@ -352,8 +350,7 @@ export class Client {
         const refused = new RpcError(ERRORS.UNAVAILABLE, error.message)
         for (const waiter of this.#waiting) waiter.reject(refused)
         this.#waiting.clear()
-        // A client refused for its version calls nothing more (Section 5.5.7 of
-        // protocol/daemon/rpc.md).
+        // A client refused for its version calls nothing more.
         if (error instanceof RpcError && error.code === ERRORS.PROTOCOL) return
         // Nor is a daemon whose machine the user said not to install hmz on reached again by
         // itself.
@@ -404,8 +401,7 @@ export class Client {
   }
 
   /**
-   * Opens a subscription on a session, resuming where it left off (Sections 5.8.4 and 5.8.5 of
-   * protocol/daemon/rpc.md).
+   * Opens a subscription on a session, resuming where it left off.
    */
   async #open(one, session) {
     let params = one.params
@@ -452,8 +448,7 @@ export class Client {
   #deliver(handlers, one, params) {
     const behind = one.kind === 'epic' ? params.message.type === 'gone' && params.message.why === BEHIND : params.gone !== undefined
     if (behind) {
-      // Fallen behind: attached again with `since`, or subscribed again after the last heard
-      // (Section 5.10.1 of protocol/daemon/rpc.md).
+      // Fallen behind: attached again with `since`, or subscribed again after the last heard.
       handlers.subs.set(params.sub, null)
       if (this.#session) this.#resume(one, this.#session)
       return

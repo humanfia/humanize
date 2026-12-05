@@ -1,4 +1,4 @@
-//! A named secret and everything derived from it (concepts §16.4), byte for byte as
+//! A named secret and everything derived from it, byte for byte as
 //! `hmz.trust.secrets` derives it.
 //!
 //! A secret is 20 random bytes the user carries by hand, written as lowercase base32 in eight

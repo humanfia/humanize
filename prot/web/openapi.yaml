@@ -1,0 +1,317 @@
+openapi: 3.1.0
+info:
+  title: hmz web
+  version: 4.0.0
+  summary: The HTTP server `hmz web` runs for its page.
+  description: |
+    The server listens on `127.0.0.1` and, where the machine has IPv6, on `::1`, on one port, and
+    on no other address; port `0` picks one free on both. It does not check `Host`. At each start
+    it makes a fresh key, 32 random bytes in URL-safe base64, and prints the address
+    `http://127.0.0.1:<port>/?key=<key>`. It closes an HTTP connection idle for 60 seconds, but
+    never a WebSocket for being quiet.
+
+    Every request is checked in this order, the first failed check answering its refusal:
+    1. a connection not from a loopback address: 403
+       `Open the address hmz web printed, on the machine it runs on.`;
+    2. `GET /?key=`: 303 or 403, as that operation states;
+    3. `/here`, `/rpc` and `/dial` alone: security scheme `admission`, 401 or 403;
+    4. any method but `GET`, on any path: 405 `Only the page's own files are here.`;
+    5. `/rpc` and `/dial` alone: not a WebSocket upgrade, 400 `Open this as a WebSocket.`
+
+    A failure the server does not anticipate is refused 500 `Something went wrong here: <why>`,
+    its traceback written to standard error alone. A refusal's body is a `Refusal`. Every answer
+    but 101 carries `X-Content-Type-Options`, `Referrer-Policy` and `X-Frame-Options`. No method
+    or path not listed here is served.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: http://127.0.0.1:{port}
+    variables:
+      port:
+        default: "8000"
+        description: The port the server listens on.
+security: []
+paths:
+  /:
+    get:
+      operationId: page
+      summary: The page, or admission with the printed key.
+      description: Without `key`, serves `index.html` as `/{path}` serves a file.
+      parameters:
+        - name: key
+          in: query
+          required: false
+          description: The key the server printed.
+          schema: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/File" }
+        "303":
+          description: The key is the server's; the browser is sent to `/` with the cookie.
+          headers:
+            Location: { required: true, schema: { const: / } }
+            Set-Cookie:
+              required: true
+              description: "`hmz-<port>=<key>`, `<port>` the server's port."
+              schema:
+                type: string
+                pattern: "^hmz-[0-9]+=[A-Za-z0-9_-]+; HttpOnly; SameSite=Strict; Path=/$"
+            X-Content-Type-Options: { $ref: "#/components/headers/XContentTypeOptions" }
+            Referrer-Policy: { $ref: "#/components/headers/ReferrerPolicy" }
+            X-Frame-Options: { $ref: "#/components/headers/XFrameOptions" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "403":
+          description: The key is not the server's.
+          headers:
+            X-Content-Type-Options: { $ref: "#/components/headers/XContentTypeOptions" }
+            Referrer-Policy: { $ref: "#/components/headers/ReferrerPolicy" }
+            X-Frame-Options: { $ref: "#/components/headers/XFrameOptions" }
+          content:
+            application/json; charset=utf-8:
+              schema: { $ref: "#/components/schemas/Refusal" }
+              example: { error: "That key is not this server's: open the address hmz web printed." }
+        default: { $ref: "#/components/responses/Refused" }
+  /here:
+    get:
+      operationId: here
+      summary: The directory the server started in.
+      security: [{ admission: [] }]
+      responses:
+        "200":
+          description: The directory.
+          headers:
+            Cache-Control: { required: true, schema: { const: no-store } }
+            ETag: { $ref: "#/components/headers/ETag" }
+            X-Content-Type-Options: { $ref: "#/components/headers/XContentTypeOptions" }
+            Referrer-Policy: { $ref: "#/components/headers/ReferrerPolicy" }
+            X-Frame-Options: { $ref: "#/components/headers/XFrameOptions" }
+          content:
+            application/json; charset=utf-8:
+              schema:
+                type: object
+                required: [here]
+                additionalProperties: false
+                properties:
+                  here: { type: string, description: An absolute path. }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "401": { $ref: "#/components/responses/NotAdmitted" }
+        "403": { $ref: "#/components/responses/NotFromThePage" }
+        default: { $ref: "#/components/responses/Refused" }
+  /rpc:
+    get:
+      operationId: rpc
+      summary: A WebSocket to the daemon of this machine.
+      description: |
+        Opens a connection to this machine's daemon, starting it where none runs, and carries the
+        daemon's session (`../daemon/asyncapi.yaml`, its methods `../daemon/openrpc.json`) both
+        ways in binary messages: the bytes of its NDJSON lines, a line split across messages as
+        the bytes fall. Each side is closed when the other closes; a text message from the page
+        closes both. A daemon that cannot be reached closes the WebSocket with 1011 and
+        `The daemon cannot be reached: <why>`, cut to 120 bytes.
+      security: [{ admission: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Upgrade"
+      responses:
+        "101": { $ref: "#/components/responses/Upgraded" }
+        "400": { $ref: "#/components/responses/NotAWebSocket" }
+        "401": { $ref: "#/components/responses/NotAdmitted" }
+        "403": { $ref: "#/components/responses/NotFromThePage" }
+        default: { $ref: "#/components/responses/Refused" }
+  /dial:
+    get:
+      operationId: dial
+      summary: A WebSocket to the daemon a route reaches.
+      description: |
+        A `route` that is not a route (`../daemon/asyncapi.yaml`), or is a `unix:` one, closes the
+        WebSocket with 1008 and one sentence. For an untrusted route the page's first message MUST
+        be the text `{"secret": "<secret>"}`, else 1008
+        `<route> needs the secret of the daemon it reaches.`; the server secures that connection
+        with TLS 1.3, the secret its external PSK, and keeps the secret no longer than it. A daemon
+        refusing the secret closes with 1008 `<route> did not accept this secret.`; any other
+        failure to open closes with 1011 and its reason.
+
+        Until the connection is open the server sends text messages
+        `{"state": "connecting"|"asking"|"installing"|"up"|"failed", "detail": "<text>"}`.
+        `asking` means no hmz is on the machine of an `ssh` route: the server installs it there on
+        the page's text message `{"install": true}` alone, never after `{"install": false}`, asks
+        so on every such `/dial`, and remembers no answer.
+
+        Once open, binary messages carry the plain lines of the daemon's session
+        (`../daemon/asyncapi.yaml`) both ways, as `/rpc` does. Each side is closed when the other
+        closes; any other text message from the page closes both. What was started for a route
+        stops once no `/dial` of it is open.
+      security: [{ admission: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Upgrade"
+        - name: route
+          in: query
+          required: true
+          description: A route; it carries no secret.
+          schema: { type: string }
+      responses:
+        "101": { $ref: "#/components/responses/Upgraded" }
+        "400": { $ref: "#/components/responses/NotAWebSocket" }
+        "401": { $ref: "#/components/responses/NotAdmitted" }
+        "403": { $ref: "#/components/responses/NotFromThePage" }
+        default: { $ref: "#/components/responses/Refused" }
+  /{path}:
+    get:
+      operationId: file
+      summary: One of the page's own files, served without the admission cookie.
+      parameters:
+        - name: path
+          in: path
+          required: true
+          description: |
+            May hold `/`. A path not spelled so, or naming no file, is refused 404
+            `There is nothing here by that name.`
+          schema:
+            type: string
+            maxLength: 200
+            pattern: "^([A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.[a-z0-9]+$"
+        - name: Origin
+          in: header
+          required: false
+          description: "`null`, on a file under `vendor/`, adds `Access-Control-Allow-Origin: null`."
+          schema: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/File" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "404":
+          description: No such file.
+          headers:
+            X-Content-Type-Options: { $ref: "#/components/headers/XContentTypeOptions" }
+            Referrer-Policy: { $ref: "#/components/headers/ReferrerPolicy" }
+            X-Frame-Options: { $ref: "#/components/headers/XFrameOptions" }
+          content:
+            application/json; charset=utf-8:
+              schema: { $ref: "#/components/schemas/Refusal" }
+              example: { error: There is nothing here by that name. }
+        default: { $ref: "#/components/responses/Refused" }
+components:
+  securitySchemes:
+    admission:
+      type: apiKey
+      in: cookie
+      name: hmz-<port>
+      description: |
+        The cookie `GET /?key=` sets, `<port>` the server's port; without it, 401
+        `Open the address hmz web printed to let this browser in.` The request MUST also come from
+        the page, else 403 `Use this server's own page to make this request.`: it carries
+        `Sec-Fetch-Site: same-origin`; or, without `Sec-Fetch-Site`, no `Origin`, or an `Origin`
+        that is the origin given to `hmz web --origin`, or whose scheme is `http` or `https` and
+        whose host and port are those of `Host`, an absent port being the scheme's default. No
+        other header is read for the origin or the host.
+  parameters:
+    Upgrade:
+      name: Upgrade
+      in: header
+      required: true
+      schema: { const: websocket }
+  schemas:
+    Refusal:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error: { type: string, description: One sentence saying why. }
+    PagePolicy:
+      description: The `Content-Security-Policy` of every HTML file but `faces/frame.html`.
+      const: "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    FacePolicy:
+      description: |
+        The `Content-Security-Policy` of `faces/frame.html`, which also states it, but
+        `frame-ancestors`, in a `<meta http-equiv="Content-Security-Policy">` of its own.
+      const: "default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src data: blob:; font-src data:; connect-src 'none'; frame-ancestors 'self'"
+  headers:
+    XContentTypeOptions: { required: true, schema: { const: nosniff } }
+    ReferrerPolicy: { required: true, schema: { const: no-referrer } }
+    XFrameOptions:
+      required: true
+      description: "`SAMEORIGIN` on `faces/frame.html` alone."
+      schema: { enum: [DENY, SAMEORIGIN] }
+    ETag:
+      required: true
+      description: Weak; a request whose `If-None-Match` names it is answered 304.
+      schema: { type: string, pattern: '^W/"' }
+  responses:
+    File:
+      description: The file, with the media type of its extension.
+      headers:
+        Cache-Control: { required: true, schema: { const: no-cache } }
+        ETag: { $ref: "#/components/headers/ETag" }
+        Content-Security-Policy:
+          description: On an HTML file alone.
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/PagePolicy"
+              - $ref: "#/components/schemas/FacePolicy"
+        Access-Control-Allow-Origin:
+          description: "On a file under `vendor/` asked for with `Origin: null` alone."
+          schema: { const: "null" }
+        X-Content-Type-Options: { $ref: "#/components/headers/XContentTypeOptions" }
+        Referrer-Policy: { $ref: "#/components/headers/ReferrerPolicy" }
+        X-Frame-Options: { $ref: "#/components/headers/XFrameOptions" }
+      content:
+        text/html: { schema: { type: string } }
+        text/javascript: { schema: { type: string } }
+        text/css: { schema: { type: string } }
+        image/svg+xml: { schema: { type: string } }
+        image/png: { schema: { contentMediaType: image/png } }
+        image/webp: { schema: { contentMediaType: image/webp } }
+        application/json: { schema: {} }
+    NotModified:
+      description: The browser holds the answer already.
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+        Access-Control-Allow-Origin:
+          description: As on `File`.
+          schema: { const: "null" }
+        X-Content-Type-Options: { $ref: "#/components/headers/XContentTypeOptions" }
+        Referrer-Policy: { $ref: "#/components/headers/ReferrerPolicy" }
+        X-Frame-Options: { $ref: "#/components/headers/XFrameOptions" }
+    Upgraded:
+      description: The WebSocket (RFC 6455) is open.
+      headers:
+        Upgrade: { required: true, schema: { const: websocket } }
+        Connection: { required: true, schema: { const: Upgrade } }
+        Sec-WebSocket-Accept: { required: true, schema: { type: string } }
+    NotAdmitted:
+      description: No admission cookie.
+      headers:
+        X-Content-Type-Options: { $ref: "#/components/headers/XContentTypeOptions" }
+        Referrer-Policy: { $ref: "#/components/headers/ReferrerPolicy" }
+        X-Frame-Options: { $ref: "#/components/headers/XFrameOptions" }
+      content:
+        application/json; charset=utf-8:
+          schema: { $ref: "#/components/schemas/Refusal" }
+          example: { error: Open the address hmz web printed to let this browser in. }
+    NotFromThePage:
+      description: Not made by the server's own page.
+      headers:
+        X-Content-Type-Options: { $ref: "#/components/headers/XContentTypeOptions" }
+        Referrer-Policy: { $ref: "#/components/headers/ReferrerPolicy" }
+        X-Frame-Options: { $ref: "#/components/headers/XFrameOptions" }
+      content:
+        application/json; charset=utf-8:
+          schema: { $ref: "#/components/schemas/Refusal" }
+          example: { error: "Use this server's own page to make this request." }
+    NotAWebSocket:
+      description: Not a WebSocket upgrade.
+      headers:
+        X-Content-Type-Options: { $ref: "#/components/headers/XContentTypeOptions" }
+        Referrer-Policy: { $ref: "#/components/headers/ReferrerPolicy" }
+        X-Frame-Options: { $ref: "#/components/headers/XFrameOptions" }
+      content:
+        application/json; charset=utf-8:
+          schema: { $ref: "#/components/schemas/Refusal" }
+          example: { error: Open this as a WebSocket. }
+    Refused:
+      description: A refusal of the checks every request passes (403, 405, 500).
+      headers:
+        X-Content-Type-Options: { $ref: "#/components/headers/XContentTypeOptions" }
+        Referrer-Policy: { $ref: "#/components/headers/ReferrerPolicy" }
+        X-Frame-Options: { $ref: "#/components/headers/XFrameOptions" }
+      content:
+        application/json; charset=utf-8:
+          schema: { $ref: "#/components/schemas/Refusal" }

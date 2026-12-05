@@ -6,7 +6,7 @@ call anything holding a terminal can make. This is that coroutine put on a loop 
 here, or on a thread of its own -- with the things somebody watching a run asks for: what it
 has opened, what it has spent, whether it is still going, and to stop it.
 
-A chat is no flow (Section 17 of daemon/agents.md), but a host holds one as it holds a run: what it
+A chat is no flow, but a host holds one as it holds a run: what it
 opened, what it said and spent, and how it ended. :class:`Chatting` is a chat held so, the one
 kind of epic answering what the other does, and saying which it is by `kind`.
 """
@@ -79,7 +79,7 @@ class Run:
 
     @property
     def kind(self) -> Literal["flow"]:
-        """What it is an epic of (Section 3.2.2 of concepts.md): a flow, whatever it is named."""
+        """What it is an epic of: a flow, whatever it is named."""
         return "flow"
 
     @property
@@ -394,7 +394,7 @@ class Chatting:
 
     @property
     def budget(self) -> None:
-        """What it may spend, which no limit holds (Section 17.1.1 of daemon/agents.md)."""
+        """What it may spend, which no limit holds."""
         return None
 
     @property
@@ -412,7 +412,7 @@ class Chatting:
         """The directory it is written into, once it has opened it, held as a run's epic is.
 
         Not the one it is to carry on: a chat carried on may yet be refused -- one going on
-        already, an agent it cannot open (Section 17.8.6 of daemon/agents.md) -- so the chat it
+        already, an agent it cannot open -- so the chat it
         names is not its own before then.
         """
         if self._end is not None:
@@ -444,7 +444,7 @@ class Chatting:
     def noticed(self, callback: Callable[[str], None]) -> None:
         """Takes what a run tells of an environment moved, which a chat never has.
 
-        A chat works where it was started or last moved to (Section 17.3.2 of daemon/agents.md) and
+        A chat works where it was started or last moved to and
         never falls back to another runtime, so there is nothing of Humanize's own to say
         about where it went.
         """

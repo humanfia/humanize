@@ -505,7 +505,7 @@ async fn planned(p: &Params) -> Result<Line, Fault> {
     Ok(Line { argv: line })
 }
 
-/// A turn beside a cog (§5.3.1): an anchor on the cog's target serving its workspace, the cog
+/// A turn beside a cog: an anchor on the cog's target serving its workspace, the cog
 /// on its harness machine, the edge between them up, and then the cog's `turn.start`.
 async fn start_cog(
     session: &Arc<Session>,

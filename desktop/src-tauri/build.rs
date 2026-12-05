@@ -1,5 +1,5 @@
 /// The app's commands, each granted to its window by capabilities/default.json: the splash's,
-/// and the page's (Section 3.7.11 and Section 3.12 of [DESKTOP]).
+/// and the page's.
 const COMMANDS: &[&str] = &[
     "status",
     "retry",

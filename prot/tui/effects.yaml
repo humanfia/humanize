@@ -1,0 +1,157 @@
+# ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
+# ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
+# {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
+# {route:...} a route of a daemon of `daemons`, {user:...} what the user names in the interface.
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+version: 1
+unit: tui
+
+filesystem:
+  read:
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
+    - ${XDG_STATE_HOME}/hmz/history.jsonl
+    - ${XDG_STATE_HOME}/hmz/navigator.json
+    - ${XDG_STATE_HOME}/hmz/web-port
+    - ${XDG_DATA_HOME}/hmz/flowverses/**
+    - ${XDG_DATA_HOME}/hmz/flows/**
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.json
+    - ${XDG_RUNTIME_DIR}/hmz/prices.json
+    - ${XDG_RUNTIME_DIR}/hmz/releases.json
+    - ${TMPDIR}/hmz-{uid}/daemon.json
+    - ${TMPDIR}/hmz-{uid}/prices.json
+    - ${TMPDIR}/hmz-{uid}/releases.json
+    - "{user:archive}"  # a .hmzepic the user names
+  write:
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # under its lock
+    - ${XDG_STATE_HOME}/hmz/history.jsonl  # appended
+    - ${XDG_STATE_HOME}/hmz/navigator.json
+    - ${XDG_DATA_HOME}/hmz/flowverses/**
+    - ${XDG_DATA_HOME}/hmz/flows/**  # Copy here
+    - ${XDG_RUNTIME_DIR}/hmz/prices.json
+    - ${XDG_RUNTIME_DIR}/hmz/releases.json
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
+    - ${TMPDIR}/hmz-{uid}/prices.json
+    - ${TMPDIR}/hmz-{uid}/releases.json
+    - ${TMPDIR}/hmz-{uid}/daemon.log
+    - ${TMPDIR}/hmz.*/**  # a copy of one file of an env, for the editor
+    - "{user:destination}"  # an exported archive
+  create:
+    - ${XDG_CONFIG_HOME}/hmz/
+    - ${XDG_DATA_HOME}/hmz/
+    - ${XDG_STATE_HOME}/hmz/
+    - ${XDG_RUNTIME_DIR}/hmz/
+    - ${TMPDIR}/hmz-{uid}/
+    - ${TMPDIR}/hmz.*/
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
+    - ${TMPDIR}/hmz-ssh-{uid}/
+  delete:
+    - ${TMPDIR}/hmz.*/**
+    - ${XDG_DATA_HOME}/hmz/flowverses/**  # a flowverse or a flow removed
+  tmpdir: true
+
+network:
+  outbound:
+    - https://pypi.org:443/pypi/hmz/json
+    - https://{settings:releases}
+    - https://openllmprices.com:443/data/prices.json
+    - https://{settings:prices}
+    - https://o4511914126344192.ingest.us.sentry.io:443
+    - https://github.com:443/humanfia/flowverse  # by git
+    - https://github.com:443/{owner}/{repo}  # a flow's repository, by git
+    - git+{settings:flowverses}  # an added flowverse, over https or ssh
+    - git+{flow:repository}
+    - ssh://{route:host}:*  # a route; a probe; an install
+    - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host, installing hmz there
+    - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
+    - stun:stun.l.google.com:19302
+    - stun:stun1.l.google.com:19302
+    - stun:stun.cloudflare.com:3478
+    - stun:global.stun.twilio.com:3478
+    - "{settings:ice_servers}"  # STUN and TURN
+    - udp://{ice:candidate}:*  # the daemon's ICE candidates, WebRTC data channel
+    - mqtts://broker.emqx.io:8883
+    - mqtts://broker.hivemq.com:8883
+    - mqtts://test.mosquitto.org:8886
+    - mqtts://broker-cn.emqx.io:8883
+    - udp://router.bittorrent.com:6881
+    - udp://dht.transmissionbt.com:6881
+    - udp://router.utorrent.com:6881
+    - udp://dht.libtorrent.org:25401
+    - udp://{dht:node}:*
+    - https://delegated-ipfs.dev:443/routing/v1
+    - wss://tracker.openwebtorrent.com:443
+    - wss://tracker.webtorrent.dev:443
+    - wss://tracker.novage.com.ua:443
+    - wss://tracker.peerweb.site:443
+    - wss://relay.damus.io:443
+    - wss://nos.lol:443
+    - wss://relay.primal.net:443
+    - wss://nostr.mom:443
+    - wss://relay.snort.social:443
+    - wss://offchain.pub:443
+    - wss://relay.nostr.net:443
+    - wss://relay.nos.social:443
+    - wss://relay.coinos.io:443
+  listen: []
+
+env:
+  read:
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_STATE_HOME
+    - XDG_CACHE_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR
+    - TEMP
+    - TMP
+    - HOME
+    - NO_COLOR
+    - FORCE_COLOR
+    - TERM
+    - TEXTUAL_THEME
+    - COLORFGBG
+    - TMUX
+    - TERM_PROGRAM
+    - LC_TERMINAL
+    - STY
+    - VTE_VERSION
+    - WT_SESSION
+    - LC_ALL
+    - LC_MESSAGES
+    - LANG
+    - PATH
+    - SHELL
+    - VISUAL
+    - EDITOR
+  write:
+    - TMPDIR  # on the daemon it starts
+    - UV_NO_MODIFY_PATH  # on the install of hmz on an ssh host
+
+subprocess:
+  exec:
+    - "{python}"  # this machine's daemon, where none is present
+    - "{harness:sign-in}"  # making an account by a way that runs a command
+    - ssh
+    - wsl.exe
+    - /bin/sh  # on an ssh host: probing it, installing hmz with curl or wget and uv
+    - git
+    - ${VISUAL}
+    - ${EDITOR}
+    - vi
+  ipc:
+    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock
+    - stdio:{ssh,wsl.exe}  # `hmz daemon connect --stdio` on the far side
+
+system:
+  clock: true
+  random: true
+  hardware:
+    - tty
+
+observability:
+  stdout: false  # stdout is the interface
+  stderr: true
+  endpoints:
+    - https://o4511914126344192.ingest.us.sentry.io:443  # crash and halt reports, once the user says yes

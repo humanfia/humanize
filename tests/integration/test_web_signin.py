@@ -2,7 +2,7 @@
 
 `accounts.list` answers each way of signing in, and each thing it asks for, with an English
 `about`; the page says each in its own language out of a table keyed by that English
-(`web/static/views/settings/signin.js`, Section 3.4.4.14.2 of protocol/web/web.md). A description
+(`web/static/views/settings/signin.js`). A description
 the table lacks would be said in English on a Chinese page, and one no harness gives is dead
 weight in three catalogs: both fail here.
 """

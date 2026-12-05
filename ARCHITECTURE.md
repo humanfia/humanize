@@ -8,7 +8,7 @@ command. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks.
 
 | Path | Holds |
 | --- | --- |
-| `protocol/` | The contract: everything Humanize shows to the outside, in MUST, MUST NOT and MAY terms, and nothing about how it is built. Code follows it; a protocol document changes only when a maintainer asked for it |
+| `prot/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `prot/` changes only when a maintainer asked for it |
 | `src/hmz/` | The Python package `hmz`: the command line, the terminal interface, the web page and its server, the daemon, the flow API, the SDK. Nothing in it runs on a target |
 | `crates/coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; it also holds the fence and the credential helper ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `src/hmz/web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
@@ -19,27 +19,32 @@ Humanize ships no flow. Every flow lives in a repository of its own, listed in
 [humanfia/flowverse](https://github.com/humanfia/flowverse); the stand-ins the integration
 tests run are in `tests/integration/flows/`.
 
-### The protocol documents
+### The protocol
 
-`protocol/` has one directory a component, each stating everything that component shows outside
-itself, including what the other components of hmz call; `protocol/README.md` gives the
-components, what each may cite, and the writing rules.
+`prot/` is written by Protocol Coding, as the `prot-coding` skill in
+`.claude/skills/prot-coding/` states it. It has one directory a unit, each holding that unit's
+inbound interfaces, including what the other units of hmz call, in the standard spec of their
+kind, and its outbound effects in `effects.yaml`: the files it reads and writes, the network it
+reaches and listens on, the environment variables it reads, and the programs it starts. What
+happens inside a unit, and everything a user only looks at (screens, layout, keys, menus,
+texts), is not in it.
 
 | Path | States |
 | --- | --- |
-| `protocol/concepts.md` | the definitions every component's documents use, and nothing else |
-| `protocol/daemon/` | the daemon: epics, agents, accounts, where a turn's harness runs, environments, chats and the rest (`daemon.md`, `agents.md`); how a client reaches it and talks to it (`rpc.md`); every method (`methods.md`, `openrpc.json`); `settings.toml` (`settings.md`, `settings.schema.json`); its variables, files, sockets, connections and programs |
-| `protocol/coganchor/` | the `coganchor` program: its command lines, its controller's methods (`controller.md`, `controller.json`), what its nodes say to each other (`node.proto`), and what it reads, writes, listens on and starts |
-| `protocol/cli/` | one man page per command, in the section order of man-pages(7); what the command line reads, writes, connects to and starts; its texts |
-| `protocol/tui/` | the terminal interface, its keys and screens; its runtime; its texts |
-| `protocol/web/` | the web page and every path `hmz web` serves; its runtime; its texts |
-| `protocol/desktop/` | Humanize Desktop and its menus; its runtime |
-| `protocol/flow/` | the flow API `hmz.flows`, which a flow is written against, every public signature in `hmz/**/*.pyi` |
-| `protocol/sdk/` | the SDK `hmz.sdk`, a client of the daemon that runs flows, every public signature in `hmz/**/*.pyi`; its runtime |
+| `prot/daemon/` | the daemon: every method (`openrpc.json`), every notification (`asyncapi.yaml`), `settings.toml` and the other files it keeps for other versions and tools (`schemas/*.schema.json`) |
+| `prot/coganchor/` | the `coganchor` program: its command lines (`coganchor.1.scd`), its controller's methods (`openrpc.json`), what its nodes say to each other (`node.proto`) |
+| `prot/cli/` | one man page per command (`hmz.1.scd`, `hmz-<command>.1.scd`) |
+| `prot/web/` | every path `hmz web` serves (`openapi.yaml`) |
+| `prot/tui/`, `prot/desktop/` | the terminal interface and Humanize Desktop: their effects alone |
+| `prot/flow/` | the flow API `hmz.flows`, which a flow is written against, every public signature in `hmz/**/*.pyi` |
+| `prot/sdk/` | the SDK `hmz.sdk`, a client of the daemon that runs flows, every public signature in `hmz/**/*.pyi` |
 
-`protocol/daemon/openrpc.json` is the daemon's methods as the protocol states them;
+Each directory also holds its unit's `effects.yaml`.
+
+`prot/daemon/openrpc.json` is the daemon's methods as the protocol states them;
 `src/hmz/rpc/openrpc.json` is the same file, packaged so that `rpc.discover` can return it, and
-`tests/integration/test_core_protocol_openrpc.py` holds the two to the same bytes.
+a test holds the two to the same bytes. `crates/coganchor/proto/node.proto` is likewise
+`prot/coganchor/node.proto`, copied where the crate's build reads it.
 
 ### coganchor
 
@@ -158,7 +163,7 @@ needs no code: it is added from the Accounts page of the settings. Otherwise, in
    mocked. A fake of the CLI, its flags read off the real `--help`, and
    `tests/integration/test_agents_<name>.py` driving it. Its cheapest model in `CHEAPEST` in
    `tests/system/test_harness_task.py`.
-6. **Say so** in the docs pages that list the backends. Where the protocol lists them too,
+6. **Say so** in the docs pages that list the backends. Where `prot/` lists them too,
    propose the change.
 
 ```sh

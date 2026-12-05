@@ -47,7 +47,7 @@ openssl = { version = "0.10", features = ["vendored"] }
 tokio-openssl = "0.6"
 jsonrpsee-types = "0.26"
 semver = "1"
-# A named secret and what it derives (concepts §16.4).
+# A named secret and what it derives.
 hmac = "0.13"
 hkdf = "0.13"
 data-encoding = "2"

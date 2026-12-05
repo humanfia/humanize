@@ -1,7 +1,7 @@
 """IPNS as the `ipfs` signalling medium: records put and got over the Delegated Routing API.
 
 Each slot is an IPNS name of its own, that of the ed25519 key of the seed `ipns <slot>`, `<slot>`
-the room text for an offer and the offer id's text for its answer (rpc.md Section 3.10.2). Its
+the room text for an offer and the offer id's text for its answer. Its
 record is a V2 record (the IPNS Record specification): DAG-CBOR data signed with that key, in
 the protobuf envelope, whose value is `/ipfs/` and the CIDv1 of the blob, codec `raw` and
 multihash `identity`, so the blob is the path itself. A record is put to and got from every
@@ -33,8 +33,7 @@ __all__ = ["ENDPOINTS", "LONGEST", "Ipns", "name", "record", "value"]
 
 log = logging.getLogger(__name__)
 
-#: Delegated Routing V1 endpoints that take an IPNS record as well as give one (rpc.md Section
-#: 3.10.1).
+#: Delegated Routing V1 endpoints that take an IPNS record as well as give one.
 ENDPOINTS: tuple[str, ...] = ("https://delegated-ipfs.dev/routing/v1",)
 
 #: The most bytes a record may take (the IPNS Record specification).

@@ -1,15 +1,15 @@
 """Ai-chan's conversations: the role her chat's assistant plays, and the tools she is given.
 
-Each Ai-chan conversation (Section 20 of daemon/agents.md) is a chat (:mod:`hmz.runtime.chatting`)
+Each Ai-chan conversation is a chat (:mod:`hmz.runtime.chatting`)
 on the host of an `ai:` slot, whose assistant is her nous playing her :class:`Role`: working in her
 scratch directory, confined to her reach, told who she is with the first message of each new
 conversation, and offered hmz's methods as tools. Its turns, folding and carrying on are a
 chat's.
 
 Every tool is a thin call of one or two methods of the daemon over the one session her
-conversation holds to the daemon, through its scoped link (Section 20.4.1 of daemon/agents.md): the
+conversation holds to the daemon, through its scoped link: the
 daemon holds each call to her reach, and a call it refuses is the tool failing, which she reads
-and her turn goes on (Section 20.5.2 of [DAEMON-AGENTS]). The same calls are put on her PATH as the
+and her turn goes on. The same calls are put on her PATH as the
 command line `hmz-ai`, for a harness she would rather run them from her shell in.
 """
 
@@ -48,8 +48,7 @@ __all__ = [
     "role",
 ]
 
-#: The variable naming the socket of her conversation's scoped link (Section 4.3.1 of
-#: [DAEMON-ENVIRONMENT]).
+#: The variable naming the socket of her conversation's scoped link.
 LINK = "HUMANIZE_AICHAN_LINK"
 
 #: The most of one answer she reads back, in characters: a transcript can be far longer than
@@ -460,7 +459,7 @@ async def ask_session(link: Link, said: Asking) -> str:
     """A side question of one session, asked as `btw.ask` asks one, and its aside left.
 
     The daemon's `btw.*` is what tells the side copy what it is, and the epic where it is no
-    fork (Section 18 of daemon/agents.md): the bare question is never put to a side conversation
+    fork: the bare question is never put to a side conversation
     here.
     """
     workspace = link.where(said.workspace)
@@ -730,12 +729,11 @@ def role(reach: Reach, scratch: Path) -> Role:
 
     Args:
       reach: What the conversation was made with.
-      scratch: Its scratch directory, as the daemon keeps it (Section 4.16.3 of [DAEMON-FILES]).
+      scratch: Its scratch directory, as the daemon keeps it.
 
     Raises:
-      OSError: Where no scoped link is named (Section 20.2 of daemon/agents.md).
-      HarnessSandboxed: Where her confinement cannot be held here (Section 20.3.3 of
-      daemon/agents.md).
+      OSError: Where no scoped link is named.
+      HarnessSandboxed: Where her confinement cannot be held here.
     """
     from hmz.flows import HarnessSandboxed
     from hmz.runtime.chatting import Role
@@ -765,8 +763,7 @@ def permission(params: Reach) -> Permission:
 
     `/` denied; the scope's root read-only or writable; the workdir -- her scratch directory
     -- writable, which is what leaves her harness every tool, nothing asked; and, beneath every
-    one of them, the machine directory denied, the daemon's socket and every scoped link in it
-    (Section 20.3 of daemon/agents.md).
+    one of them, the machine directory denied, the daemon's socket and every scoped link in it.
     """
     root = "/" if params.scope == "daemon" else params.workspace
     reach = allow if params.preset == "danger-full-access" else read_only
@@ -778,7 +775,7 @@ def permission(params: Reach) -> Permission:
 
 
 def briefing(params: Reach) -> str:
-    """What she is told with the first message of a conversation (20.4.2 of [DAEMON-AGENTS])."""
+    """What she is told with the first message of a conversation."""
     scope = {
         "daemon": "the whole daemon: every workspace and epic of it",
         "workspace": f"the workspace {params.workspace} and its epics",

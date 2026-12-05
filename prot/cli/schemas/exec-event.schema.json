@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://humanfia.ai/hmz/cli/exec-event.schema.json",
+  "title": "hmz exec --json event",
+  "description": "One line of the NDJSON stream hmz exec --json writes: one object per event of the epic.",
+  "type": "object",
+  "required": ["at", "agent", "cli", "model", "session", "kind", "text", "whose", "tokens", "spent"],
+  "additionalProperties": false,
+  "properties": {
+    "at": { "type": "number", "description": "Unix time the event was recorded." },
+    "agent": { "type": "string", "description": "The agent's own name, never the role it fills." },
+    "cli": { "type": "string", "description": "The harness." },
+    "model": { "type": "string", "description": "The model the agent was configured with." },
+    "session": { "type": "string", "description": "The harness's id for the session; empty before it has one and for an event not about one session." },
+    "kind": {
+      "enum": ["begins", "ends", "text", "reasoning", "tool", "subagent", "subagent-ends", "asks", "took", "notice", "failed", "result"]
+    },
+    "text": { "type": "string" },
+    "whose": { "type": "string", "description": "For subagent and subagent-ends, the harness's id for the subagent; else empty." },
+    "tokens": { "type": "object", "description": "On result, tokens by model where the harness reports them; else empty." },
+    "spent": { "type": "object", "description": "On result, tokens by kind where the harness reports them; else empty." }
+  }
+}

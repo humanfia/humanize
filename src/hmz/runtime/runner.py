@@ -437,8 +437,8 @@ class Runner:
                 saved(said, f"{named}: {name!r}")
             drivers[name] = said
             if isinstance(said, AgentSpec):
-                # The concrete nous, which is what the epic's record states (6.5.1 of
-                # [DAEMON-FILES]), also of a role named by a virtual one.
+                # The concrete nous, which is what the epic's record states, also of a role named by
+                # a virtual one.
                 specs[name] = str(dataclasses.replace(said, nous="")).partition("=")[2]
             else:
                 account = f"@{said.provider}" if said.provider else ""

@@ -8,8 +8,7 @@ import { encode, LineError, Lines } from './lines.js'
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
 /**
- * What a line that is JSON but no JSON-RPC 2.0 message is refused with (Section 5.4.1 of
- * protocol/daemon/rpc.md).
+ * What a line that is JSON but no JSON-RPC 2.0 message is refused with.
  */
 const NOT_REQUEST = 'That is not a JSON-RPC 2.0 request.'
 
@@ -169,7 +168,7 @@ export class Peer {
   }
 
   /**
-   * Takes one message (Sections 5.4.1 and 5.4.3 of protocol/daemon/rpc.md): a call, a notification
+   * Takes one message: a call, a notification
    * or a response.
    */
   #take(message) {
@@ -186,8 +185,7 @@ export class Peer {
       }
       const id = message.id
       if (typeof id !== 'string' && !Number.isInteger(id)) return this.#refuse(null, NOT_REQUEST)
-      // A refusal with the id of a call still unanswered would answer it (Section 5.4.3 of
-      // protocol/daemon/rpc.md).
+      // A refusal with the id of a call still unanswered would answer it.
       if (this.#answering.has(id)) return this.#refuse(null, 'That id is in use by another call.')
       if (!formed) return this.#refuse(id, NOT_REQUEST)
       return this.#answer(id, message.method, params)
@@ -202,7 +200,7 @@ export class Peer {
   }
 
   /**
-   * Refuses a line -32600 (Section 5.4.1 of protocol/daemon/rpc.md).
+   * Refuses a line -32600.
    * @param {string | number | null} id @param {string} why
    */
   #refuse(id, why) {

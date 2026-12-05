@@ -1,9 +1,9 @@
-"""`settings.toml` against `protocol/daemon/settings.schema.json`, which is normative.
+"""`settings.toml` against `prot/daemon/schemas/settings.schema.json`, which is normative.
 
 The schema is checked as a schema; the file every writer of the settings writes, into a home
 of the test's own, is checked against it; and the keys the schema names are checked against the
 keys the code reads and writes, in both directions: a key one side has and the other has not is
-a defect of the protocol (Section 1 of [DAEMON-SETTINGS]).
+a defect of the schema.
 """
 
 from __future__ import annotations
@@ -33,8 +33,10 @@ from hmz.words import LANGUAGES
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-#: The schema, as the protocol publishes it.
-SCHEMA = Path(__file__).resolve().parents[2] / "protocol/daemon/settings.schema.json"
+#: The schema, as prot publishes it.
+SCHEMA = (
+    Path(__file__).resolve().parents[2] / "prot/daemon/schemas/settings.schema.json"
+)
 
 #: The top-level keys hmz reads and never writes -- `sandbox` and `envs`, and `fallbacks`, which
 #: an earlier release wrote -- each with the module that reads it.

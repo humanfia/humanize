@@ -1,6 +1,6 @@
 """New chat: the first message, the chips it starts with, and what waits on its person.
 
-The web page's New chat page (`views/newchat.js`, Section 3.8.18 of [WEB]) as a page of the
+The web page's New chat page (`views/newchat.js`) as a page of the
 terminal interface. A new chat takes one decision -- type and press enter -- so the page
 opens on the box the first message is typed into, and over it the chips say what will apply
 without being opened: the folder the chat is of, where it works, the model that answers it

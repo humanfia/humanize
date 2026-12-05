@@ -1,5 +1,4 @@
-//! The edges of a node: what each is keyed by, how far it has come, and what carries it
-//! (protocol/coganchor/coganchor.md §5.6–5.9).
+//! The edges of a node: what each is keyed by, how far it has come, and what carries it.
 //!
 //! An **edge** joins two nodes under an edge secret the controller makes for it alone, and
 //! has a client side and a server side. It is carried by a Unix-domain connection, a TCP
@@ -43,9 +42,9 @@ pub type Carrier = Box<dyn Io>;
 /// Finds the secret (its text) whose identity is the one offered.
 pub type Lookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
-/// TLS-PSK (concepts §16.5) on a carrier.
+/// TLS-PSK on a carrier.
 pub trait Psk: Send + Sync {
-    /// The identity of the secret of this text (concepts §16.4.5), or why it is no secret.
+    /// The identity of the secret of this text, or why it is no secret.
     fn identity(&self, secret: &str) -> io::Result<String>;
     /// Opens TLS-PSK as its client under `secret`.
     fn offer(&self, carrier: Carrier, secret: String) -> BoxFuture<io::Result<Carrier>>;

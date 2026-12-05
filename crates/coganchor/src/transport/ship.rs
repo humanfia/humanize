@@ -277,8 +277,7 @@ pub fn digest(path: &Path) -> io::Result<String> {
 /// prints where it is. Port of `_installing` and `python_command`'s `owned` checks.
 ///
 /// `cache` is spelled as that machine's shell reads it, `$HOME` and all. Where `owned`, the
-/// cache has to be a directory of the far side's user's alone before anything goes in it
-/// (protocol/coganchor/runtime.md 5.5.2).
+/// cache has to be a directory of the far side's user's alone before anything goes in it.
 ///
 /// A name is only a promise, as `_INSTALL_SOURCE` has it: what arrived and what is already
 /// there are both checked against `size` and `digest` before they are believed (the digest
@@ -289,7 +288,7 @@ pub fn digest(path: &Path) -> io::Result<String> {
 /// alone, opens the file for writing and Linux refuses to run a file anybody has open so
 /// (`Text file busy`); otherwise
 /// it is written under a name of its own, `<file>.hmz-<pid>-1.tmp`
-/// (protocol/coganchor/runtime.md 5.5.3: a fleet coming up installs on one machine by the hundred),
+/// (a fleet coming up installs on one machine by the hundred),
 /// and moved into place, so whoever runs it finds the whole binary or none. Then every
 /// `coganchor-*` nothing has touched in [`KEPT_DAYS`] days goes.
 pub fn installing(cache: &str, digest: &str, size: u64, owned: bool) -> String {

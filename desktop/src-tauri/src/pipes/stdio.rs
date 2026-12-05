@@ -180,7 +180,7 @@ fn piped(command: &mut Command) -> &mut Command {
 }
 
 /// What `"$SHELL" -lc` runs, through `sh` whatever that shell is, for `unix` and, on macOS,
-/// `tcp` and `p2p`: the `hmz` its first argument names (Section 3.4.12 of [DESKTOP]), or else,
+/// `tcp` and `p2p`: the `hmz` its first argument names, or else,
 /// where that is empty, the one on the `PATH` it gives, `$HOME/.local/bin` added where it lacks
 /// it, connecting with the arguments after it.
 #[cfg(unix)]
@@ -310,8 +310,8 @@ const INSTALLING: Duration = Duration::from_secs(900);
 
 /// `ssh` reaching the route's host, asking nothing of anybody, running `script` there with
 /// `sh`. On Windows it is WSL's `ssh`, run through `wsl.exe`: the hosts the page offers and
-/// the identity files it imports are those of Local's ssh config, which is WSL's (Section
-/// 3.13.5 of [WEB] and Section 3.5.6 of [DESKTOP]), and Windows' own `ssh` reads another.
+/// the identity files it imports are those of Local's ssh config, which is WSL's, and Windows' own
+/// `ssh` reads another.
 /// Killing that `wsl.exe` hangs up the `ssh` it runs, which ends on it.
 pub fn ssh(route: &Ssh, script: &str) -> Command {
     #[cfg(not(windows))]

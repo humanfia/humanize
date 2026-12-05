@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://humanfia.ai/hmz/cli/error.schema.json",
+  "title": "hmz --json error document",
+  "description": "What a declared command writes under --json where it did not do what it was asked.",
+  "type": "object",
+  "required": ["error"],
+  "properties": {
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "integer",
+          "description": "The daemon's error code where it answered one; 503 unreachable; 504 no answer in time; 400 usage error; 0 refused by the command itself."
+        },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}

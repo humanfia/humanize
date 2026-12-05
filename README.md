@@ -105,7 +105,10 @@ Agents run with approvals bypassed, so start in a scratch repository. The
 
 Pull requests are welcome:
 [CONTRIBUTING.md](https://github.com/humanfia/humanize/blob/main/CONTRIBUTING.md) says how to
-propose one. Report a bug or request a feature through the
+propose one. The code follows
+[`prot/`](https://github.com/humanfia/humanize/tree/main/prot), which states every interface of
+each part of Humanize in the standard spec of its kind, and what each part touches outside
+itself in `effects.yaml`. Report a bug or request a feature through the
 [issue forms](https://github.com/humanfia/humanize/issues/new/choose), and report a
 vulnerability privately, as [SECURITY.md](https://github.com/humanfia/humanize/blob/main/SECURITY.md)
 says. Everyone taking part follows the

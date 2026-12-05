@@ -1,4 +1,4 @@
-//! Bringing up the edge between two nodes (coganchor.md §5.7): the states `unix`, `tcp`,
+//! Bringing up the edge between two nodes: the states `unix`, `tcp`,
 //! `tcp-back`, `p2p` and `relay`, entered in that order and never gone back to, each under a
 //! fresh edge secret both nodes are given first and made to forget once the state is left.
 
@@ -154,7 +154,7 @@ pub async fn direct(
     Err(failures)
 }
 
-/// Brings `edge` up between `client` and `server` (§5.7.1), through a relay of this machine
+/// Brings `edge` up between `client` and `server`, through a relay of this machine
 /// where no direct carrier serves; fails with 503 naming `target` where none does.
 pub async fn join(
     client: &Arc<Node>,

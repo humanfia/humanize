@@ -1,4 +1,4 @@
-//! What an anchor serves on its control channel (coganchor.md §5.4): `fs.*`, `exec.*` and
+//! What an anchor serves on its control channel: `fs.*`, `exec.*` and
 //! `tunnel.*`, with the params and results of the controller's methods of the same names, less
 //! `anchor`.
 //!
@@ -41,7 +41,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// An operating-system failure as the control channel answers it (§5.4.4): 409, its
+/// An operating-system failure as the control channel answers it: 409, its
 /// `strerror`, and `data {errno, strerror, filename}`.
 pub fn failed(error: &RemoteError) -> Refusal {
     Refusal {
