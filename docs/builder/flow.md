@@ -149,7 +149,7 @@ Pickers list flows in a different order: official, other flowverses alphabetical
 ### In the app
 
 1. Click **New epic**.
-2. Click **Flow** and select `@local/tidy`.
+2. Click **Flow** under the message box and select `@local/tidy`.
 3. Assign an agent to `coder` under **Agents**, set `rounds` under **Parameters**, set a budget, enter your task, and press <kbd>enter</kbd>.
 
 ![Humanize Desktop's New epic page: the Flow menu lists @local/tidy and @local/tidy:once with their descriptions, and picking @local/tidy shows the coder role and the rounds parameter](/shots/builder-flow-app.svg)

@@ -207,10 +207,10 @@ def test_a_new_epic_offers_each_role_the_models_its_cli_runs(
 ) -> None:
     with served() as site, opened(site, engine=engine) as page:
         go(page, _NEW)
-        # The role is a row of the page's middle, in sight with nothing pressed: its
-        # name, and the nous that fills it on a chip.
+        # The role is a row of the panel beside the form, in sight with nothing pressed:
+        # its name, and the nous that fills it on a chip.
         row = page.locator(
-            "[data-hmz=options] [data-hmz=role-row][data-role=assistant]"
+            "[data-hmz=flow-setup] [data-hmz=options] [data-hmz=role-row][data-role=assistant]"
         )
         expect(row).to_be_visible()
         expect(row.locator(".setup-role")).to_have_text("assistant")
@@ -225,12 +225,15 @@ def test_a_new_epic_offers_each_role_the_models_its_cli_runs(
         expect(menu.locator(".choice.step")).to_contain_text(
             ["Claude Code", "Haiku 4.5", "Default"]
         )
-        # Under the chip, its left edge on the chip's: never over the page's bar.
+        # Under the chip, never over the page's bar, and inside the window: the panel at
+        # the window's edge has not the room for it at the chip's own left edge.
         chip_box, menu_box = chip.bounding_box(), menu.bounding_box()
         assert chip_box
         assert menu_box
+        window = page.viewport_size
+        assert window
         assert menu_box["y"] >= chip_box["y"] + chip_box["height"]
-        assert abs(menu_box["x"] - chip_box["x"]) <= 1
+        assert menu_box["x"] + menu_box["width"] <= window["width"]
         # The models the harness picked runs, and no other's.
         menu.locator("[data-hmz=step-model]").click()
         expect(menu.locator(".nous-list [role=menuitem]")).to_have_text(
@@ -247,11 +250,12 @@ def test_a_new_epic_offers_each_role_the_models_its_cli_runs(
         efforts.nth(2).click()
         expect(chip).to_have_text("Claude Code Opus 4.1 Max")
         expect(chip).to_have_attribute("data-agent", "claude/claude-opus-4-1:max")
-        # What is set is said where it is set, and nowhere under the box.
+        # What is set is said where it is set, and nowhere under the box: there, the
+        # folder, the flow and Setup alone.
         expect(page.locator(".composer-summary")).to_have_count(0)
         expect(
-            page.locator("[data-hmz=start] [data-hmz=composer-under] button")
-        ).to_have_count(0)
+            page.locator("[data-hmz=start] [data-hmz=composer-under] button:visible")
+        ).to_have_count(3)
 
 
 def _centre(node: Locator) -> dict[str, float]:
@@ -646,79 +650,112 @@ def test_a_new_chat_is_laid_out_as_a_chat_apps_new_session(
         expect(page.locator("[data-hmz=next-step]")).to_have_count(1)
 
 
-def test_a_new_epic_stands_in_the_frame_of_a_new_chat(
+@pytest.mark.usefixtures("talking")
+def test_a_new_epic_opens_on_no_flow_and_keeps_a_flows_set_up_in_a_panel(
     project: Path, engine: str
 ) -> None:
     with served() as site, opened(site, engine=engine, width=1296, height=792) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        expect(view.locator("[data-hmz=flow-picker] b")).not_to_have_text("…")
-        # The heading in a 44px bar, the flow picked right beside it.
+        flow = view.locator("[data-hmz=flow]")
+        panel = view.locator("aside[data-hmz=flow-setup]")
+        # Opened on no flow, whatever the folder last ran: no panel, and no Setup.
+        expect(flow).to_have_attribute("aria-label", "Flow: None")
+        expect(panel).to_be_hidden()
+        expect(view.locator("[data-hmz=setup]")).to_be_hidden()
+        # Started so, it is refused in so many words, the picker given the focus.
+        text = view.locator("[data-hmz=composer-text]")
+        text.fill("do it")
+        text.press("Enter")
+        expect(view.locator("[data-hmz=start] .composer-said")).to_have_text(
+            "Pick a flow to run first: open Flow under the box and choose one."
+        )
+        expect(flow).to_be_focused()
+        # The menu of Flow, over its picker: the flows, and where one is installed; no None.
+        flow.click()
+        menu = page.get_by_role("menu", name="Flow")
+        expect(menu.get_by_role("menuitem", name="Open Flows")).to_be_visible()
+        expect(menu.get_by_role("menuitem", name="None")).to_have_count(0)
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('[role=menu]')].every((one) =>"
+            " one.getAnimations().every((it) => it.playState !== 'running'))"
+        )
+        chip, box = _at(page, "[data-hmz=start] [data-hmz=flow]"), menu.bounding_box()
+        assert box
+        assert box["y"] + box["height"] <= chip["y"]
+        menu.get_by_role("menuitem", name="@local/talk").click()
+        # Picked, its panel opens beside the form, and the refusal is gone.
+        expect(panel.locator("[data-hmz=role-row]").first).to_be_visible()
+        expect(view.locator("[data-hmz=start] .composer-said")).to_be_empty()
+        expect(panel).to_have_attribute("aria-label", "Flow setup")
+        expect(flow).to_have_attribute("aria-label", "Flow: @local/talk")
+        page.wait_for_url(re.compile(r".*flow=%40local%2Ftalk"))
+        # The heading alone in a 44px bar: the flow is picked under the box, never there.
         assert _at(page, "[data-hmz=bar]")["height"] == 44
         expect(view.locator("[data-hmz=bar] h1")).to_have_text("New epic")
-        heading = _at(page, "[data-hmz=bar] h1")
-        picker = _at(page, "[data-hmz=flow-picker]")
-        assert 0 <= picker["x"] - (heading["x"] + heading["width"]) <= 12
+        expect(view.locator("[data-hmz=bar] [data-hmz=flow]")).to_have_count(0)
         # The box docked at the foot, as a new chat's: Add, what is typed and the button
-        # that sends in it, and nothing under it at either end.
+        # that sends in it; under it at its left Folder, Flow and Setup, at its right nothing.
         pane = _at(page, "[data-hmz=new-epic]")
         boxed = _at(page, "[data-hmz=start] .composer-box")
         under = _at(page, "[data-hmz=start] [data-hmz=composer-under]")
         expect(view.locator(".composer-box > *")).to_have_count(3)
         assert under["y"] >= boxed["y"] + boxed["height"]
         assert pane["y"] + pane["height"] - (under["y"] + under["height"]) == 8
-        expect(view.locator("[data-hmz=composer-under] .under-left > *")).to_have_count(
-            0
-        )
+        left = view.locator("[data-hmz=composer-under] .under-left > :visible")
+        expect(left).to_have_count(3)
+        assert left.evaluate_all(
+            "all => all.map((one) => one.dataset.hmz || one.querySelector('button').dataset.hmz)"
+        ) == ["folder", "flow", "setup"]
         expect(
-            view.locator("[data-hmz=composer-under] .under-right > *")
+            view.locator("[data-hmz=composer-under] .under-right > :visible")
         ).to_have_count(0)
+        # The panel beside the form, the bar over both, once it has slid open.
+        page.wait_for_function(
+            "() => document.querySelector('aside[data-hmz=flow-setup]').getAnimations()"
+            ".every((one) => one.playState !== 'running')"
+        )
+        bar, side = _at(page, "[data-hmz=bar]"), _at(page, "aside[data-hmz=flow-setup]")
+        assert side["y"] >= bar["y"] + bar["height"] - 1
+        assert bar["x"] + bar["width"] >= side["x"] + side["width"] - 1
+        boxed = _at(page, "[data-hmz=start] .composer-box")
+        assert boxed["x"] + boxed["width"] <= side["x"]
+        expect(view.locator("[data-hmz=setup]")).to_have_attribute(
+            "aria-pressed", "true"
+        )
         # Add offers the files of the folder alone, which `@` completes in a task too.
         view.locator("[data-hmz=composer-add]").click()
         expect(
             page.get_by_role("menu", name="Add").get_by_role("menuitem")
         ).to_have_text(["Add files"])
         page.keyboard.press("Escape")
-        # What the flow is set up with is in the middle of the page, over the box, with
-        # nothing pressed: no Options, no Save, and nothing said of it under the box.
+        # In the panel, with nothing pressed: no Options, no Save, and nothing said of it
+        # under the box.
         expect(page.get_by_role("button", name="Options", exact=True)).to_have_count(0)
         expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
         expect(page.locator(".composer-summary")).to_have_count(0)
-        expect(page.locator("[data-hmz=options]")).to_be_visible()
-        opened_ = _at(page, "[data-hmz=options]")
-        assert opened_["y"] >= 44
-        assert opened_["y"] < boxed["y"]
-        # Environment first, the folder its first row: the names in one column and what
-        # each picks in the next. The form neither names nor offers a daemon: which hmz
-        # serves it is the whole page's, said and picked at the foot of the sidebar.
-        parts = view.locator("[data-hmz=options] > *")
-        expect(parts.nth(0)).to_have_attribute("data-hmz", "setup-environment")
-        expect(parts.nth(0).locator("h3")).to_have_text("Environment")
-        expect(parts.nth(0).locator(".setup-row > .setup-name")).to_have_text(
-            ["Folder"]
-        )
+        expect(panel.locator("[data-hmz=options]")).to_be_visible()
+        # Save setup, at the panel's foot, writes it down without starting anything.
+        expect(panel.locator("[data-hmz=save-setup]")).to_be_visible()
+        # Neither the form nor its panel names or offers a daemon, nor the folder again.
         expect(view.locator("[data-hmz=setup-serving]")).to_have_count(0)
         expect(view.locator("[data-hmz=daemon]")).to_have_count(0)
         expect(view.get_by_role("button", name=re.compile("^Daemon"))).to_have_count(0)
-        expect(view.locator("[data-hmz=options] h3")).not_to_contain_text(["Daemon"])
-        folder = _at(page, "[data-hmz=setup-folder] [data-hmz=workspace-picker]")
-        assert folder["height"] == 24
-        expect(view.locator("[data-hmz=workspace-picker] b")).to_have_text(project.name)
-        # Its menu opens under it.
-        view.locator("[data-hmz=workspace-picker]").click()
-        folders = page.get_by_role("menu", name="Folders")
-        expect(folders.get_by_role("menuitem").nth(0)).to_contain_text("No folder")
-        expect(folders.get_by_role("menuitem").nth(-1)).to_contain_text("Open folder…")
-        box = folders.bounding_box()
-        assert box
-        assert box["y"] >= folder["y"] + folder["height"]
-        page.keyboard.press("Escape")
+        expect(panel.locator("[data-hmz=folder]")).to_have_count(0)
         # Each role of the flow is a line of its own, under the one before it.
-        tops = view.locator("[data-hmz=role-row]").evaluate_all(
+        tops = panel.locator("[data-hmz=role-row]").evaluate_all(
             "all => all.map((one) => one.getBoundingClientRect().top)"
         )
         assert tops
         assert tops == sorted(set(tops))
+        # Setup shuts it and opens it again.
+        view.locator("[data-hmz=setup]").click()
+        expect(panel).to_be_hidden()
+        expect(view.locator("[data-hmz=setup]")).to_have_attribute(
+            "aria-pressed", "false"
+        )
+        view.locator("[data-hmz=setup]").click()
+        expect(panel).to_be_visible()
         expect(view.locator(".greeting, .home-mark")).to_have_count(0)
 
 
@@ -1789,7 +1826,7 @@ def test_a_flow_is_opened_and_started_from_the_flows(engine: str) -> None:
             page.locator(".flow-detail").get_by_role("button", name="Copy here")
         ).to_have_count(0)
         page.get_by_role("link", name="New epic").last.click()
-        expect(page.locator("[data-hmz=flow-picker] b")).to_have_text("@user/talk")
+        expect(page.locator("[data-hmz=flow] b")).to_have_text("@user/talk")
 
 
 def test_on_a_phone_the_sidebar_is_a_drawer(project: Path, engine: str) -> None:
@@ -2233,12 +2270,12 @@ def test_a_workspace_read_marks_the_flow_drawn_until_it_is_read(
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         go(page, _NEW)
-        expect(page.locator("[data-hmz=flow-picker] b")).to_have_text("@local/talk")
+        expect(page.locator("[data-hmz=flow] b")).to_have_text("@local/talk")
         expect(page.locator("[data-hmz=options]")).not_to_have_class(
             re.compile("stale")
         )
         wire.holds("flows.get")
-        page.locator("[data-hmz=flow-picker]").click()
+        page.locator("[data-hmz=flow]").click()
         page.get_by_role("menuitem", name=re.compile("talk")).first.click()
         expect(page.locator(".greeting-about [role=status]")).to_have_text("Reading…")
         expect(page.locator("[data-hmz=options]")).to_have_class(re.compile("stale"))

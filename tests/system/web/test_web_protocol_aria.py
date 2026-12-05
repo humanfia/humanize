@@ -118,7 +118,7 @@ def test_every_view_is_structured_as_its_snapshot(project: Path, engine: str) ->
         _matches(page, "exomyth", f"/epics/{name}/exomyth")
         chat = page.locator("[data-hmz=sidebar] a[href*='#/chats/']").first
         _matches(page, "chat", str(chat.get_attribute("href")).lstrip("#"))
-        _matches(page, "new-epic", "/new")
+        _matches(page, "new-epic", "/new?flow=%40local%2Ftalk")
         _matches(page, "flows", "/flows")
         _matches(page, "search", "/search")
         _matches(page, "settings", "/settings")

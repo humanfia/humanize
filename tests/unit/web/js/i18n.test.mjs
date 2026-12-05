@@ -21,9 +21,10 @@ const TRANSLATED = ['zh-Hans', 'zh-Hant']
 
 /**
  * What a Chinese catalog may say exactly as English does: the names the page keeps in Latin
- * script, and a text that is nothing but what is put in it.
+ * script, a text that is nothing but what is put in it, and `Flow` on the picker a flow is picked
+ * by, which keeps its English name.
  */
-const SAME = new Set(['Humanize', 'Ai-chan', 'Exomyth', 'OK'])
+const SAME = new Set(['Humanize', 'Ai-chan', 'Exomyth', 'OK', 'Flow@@picker'])
 
 /**
  * The words of the product that have a Chinese word of their own (the glossary of
@@ -336,9 +337,12 @@ test('a translation is not its English left as it was, but for the names kept in
   }
 })
 
+/** What a Chinese catalog says in Latin script all the same: the `Flow` picker under a box, named so in every language, and what names it. */
+const LATIN = new Set(['Flow@@picker', 'Pick a flow to run first: open Flow under the box and choose one.'])
+
 test('a Chinese text says the product’s words by the glossary, never in Latin script', () => {
   for (const language of TRANSLATED) {
-    const found = Object.entries(CATALOGS[language]).filter(([, value]) => forms(value).some((form) => GLOSSED.test(form))).map(([key]) => JSON.stringify(key))
+    const found = Object.entries(CATALOGS[language]).filter(([key]) => !LATIN.has(key)).filter(([, value]) => forms(value).some((form) => GLOSSED.test(form))).map(([key]) => JSON.stringify(key))
     assert.deepEqual(found, [], language)
   }
 })
