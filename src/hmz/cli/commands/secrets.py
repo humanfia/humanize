@@ -174,7 +174,9 @@ COMMANDS: tuple[Command, ...] = ()
 
 #: `hmz daemon` as the tree knows it: the declared commands under the line it reads itself.
 DAEMON = Command(
-    "daemon", "run, reach and install this machine's daemon", commands=(SECRETS,)
+    "daemon",
+    "run, reach and install this machine's daemon, and keep its secrets",
+    commands=(SECRETS,),
 )
 
 

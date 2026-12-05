@@ -699,7 +699,10 @@ INTERNAL = {
 COMMANDS = {
     "exec": (_exec, "run an agent flow in this directory"),
     "web": (_web, "open this machine's epics in a browser on it"),
-    "daemon": (_daemon, "run, reach and install this machine's daemon"),
+    "daemon": (
+        _daemon,
+        "run, reach and install this machine's daemon, and keep its secrets",
+    ),
     "update": (_update, "update hmz to its newest release"),
     "internal": (_internal, "internal commands used by Humanize; do not run directly"),
 }

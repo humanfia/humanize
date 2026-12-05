@@ -61,7 +61,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hmz daemon",
         allow_abbrev=False,
-        description="Run, reach and install this machine's daemon.",
+        description="Run, reach and install this machine's daemon, and keep its secrets.",
     )
     doing = parser.add_subparsers(dest="doing", metavar="COMMAND", required=True)
     serve = doing.add_parser(

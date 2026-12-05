@@ -43,7 +43,7 @@ python -m hmz ...
 |  | `accounts` | List, add and remove the accounts agents run as. |
 |  | `nous` | List, scan and write nous: models, tries and fallbacks. |
 |  | `runtimes` | List, write, check and remove the runtimes environments are put on. |
-| Daemons | `daemon` | Run, reach and install this machine's daemon. |
+| Daemons | `daemon` | Run, reach and install this machine's daemon, and keep its secrets. |
 |  | `daemons` | List, add and remove the daemons of other machines. |
 |  | `web` | Open this machine's epics in a browser on it. |
 | Notices and questions | `notices` | List and follow what this daemon tells you about your epics and chats. |
