@@ -121,58 +121,12 @@ impl Held {
         }
     }
 
-    /// Takes the record's lock, or says who holds it.
     fn locked(&self) -> Result<Flock<File>, String> {
-        let path = lock_of(&self.record);
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .open(&path)
-            .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-        Flock::lock(file, FlockArg::LockExclusiveNonblock).map_err(|(_, errno)| {
-            if errno == nix::errno::Errno::EWOULDBLOCK {
-                let pid = std::fs::read(&self.record)
-                    .ok()
-                    .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
-                    .and_then(|record| record.get("pid").and_then(serde_json::Value::as_i64))
-                    .map_or_else(|| "?".to_owned(), |pid| pid.to_string());
-                format!("{} is held by pid {pid}", self.record.display())
-            } else {
-                format!("cannot lock {}: {errno}", path.display())
-            }
-        })
+        locked(&self.record)
     }
 
-    /// Binds the socket, in a directory only the user can write.
     fn bound(&self) -> Result<UnixListener, String> {
-        let directory = self.socket.parent().unwrap_or(Path::new("/"));
-        let meta = std::fs::symlink_metadata(directory)
-            .map_err(|e| format!("cannot read {}: {e}", directory.display()))?;
-        if !meta.is_dir()
-            || meta.uid() != nix::unistd::getuid().as_raw()
-            || meta.permissions().mode() & 0o022 != 0
-        {
-            return Err(format!(
-                "{} is not a directory of this user that nobody else can write",
-                directory.display()
-            ));
-        }
-        match std::fs::remove_file(&self.socket) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("cannot remove {}: {e}", self.socket.display())),
-        }
-        let listener = bind_long(&self.socket)
-            .map_err(|e| format!("cannot listen on {}: {e}", self.socket.display()))?;
-        std::fs::set_permissions(&self.socket, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("cannot set the mode of {}: {e}", self.socket.display()))?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|e| format!("cannot listen on {}: {e}", self.socket.display()))?;
-        Ok(listener)
+        bound(&self.socket)
     }
 
     /// The host's part, from the grandchild: start the worker, serve, settle, end.
@@ -331,6 +285,60 @@ impl Held {
     }
 }
 
+/// Takes the record's lock, or says who holds it.
+pub(crate) fn locked(record: &Path) -> Result<Flock<File>, String> {
+    let path = lock_of(record);
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    Flock::lock(file, FlockArg::LockExclusiveNonblock).map_err(|(_, errno)| {
+        if errno == nix::errno::Errno::EWOULDBLOCK {
+            let pid = std::fs::read(record)
+                .ok()
+                .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
+                .and_then(|record| record.get("pid").and_then(serde_json::Value::as_i64))
+                .map_or_else(|| "?".to_owned(), |pid| pid.to_string());
+            format!("{} is held by pid {pid}", record.display())
+        } else {
+            format!("cannot lock {}: {errno}", path.display())
+        }
+    })
+}
+
+/// Binds the socket, in a directory only the user can write.
+pub(crate) fn bound(socket: &Path) -> Result<UnixListener, String> {
+    let directory = socket.parent().unwrap_or(Path::new("/"));
+    let meta = std::fs::symlink_metadata(directory)
+        .map_err(|e| format!("cannot read {}: {e}", directory.display()))?;
+    if !meta.is_dir()
+        || meta.uid() != nix::unistd::getuid().as_raw()
+        || meta.permissions().mode() & 0o022 != 0
+    {
+        return Err(format!(
+            "{} is not a directory of this user that nobody else can write",
+            directory.display()
+        ));
+    }
+    match std::fs::remove_file(socket) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("cannot remove {}: {e}", socket.display())),
+    }
+    let listener =
+        bind_long(socket).map_err(|e| format!("cannot listen on {}: {e}", socket.display()))?;
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))
+        .map_err(|e| format!("cannot set the mode of {}: {e}", socket.display()))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| format!("cannot listen on {}: {e}", socket.display()))?;
+    Ok(listener)
+}
+
 /// The longest path a Unix socket is bound by, in bytes: macOS's, the shorter of the two.
 const LONGEST: usize = 103;
 
@@ -374,7 +382,7 @@ fn hand(stream: &UnixStream, pair: &OwnedFd) {
 
 /// The user id of the process at the other end of a Unix-domain stream.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn peer_uid(stream: &UnixStream) -> Option<u32> {
+pub(crate) fn peer_uid(stream: &impl AsFd) -> Option<u32> {
     nix::sys::socket::getsockopt(stream, nix::sys::socket::sockopt::PeerCredentials)
         .ok()
         .map(|credentials| credentials.uid())
@@ -382,7 +390,7 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
 
 /// The user id of the process at the other end of a Unix-domain stream.
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-fn peer_uid(stream: &UnixStream) -> Option<u32> {
+pub(crate) fn peer_uid(stream: &impl AsFd) -> Option<u32> {
     nix::unistd::getpeereid(stream)
         .ok()
         .map(|(uid, _)| uid.as_raw())
@@ -401,7 +409,7 @@ fn reaped(child: &mut Child) -> Option<i32> {
 }
 
 /// Points descriptor 0 at `/dev/null` and descriptor 1 at what descriptor 2 is.
-fn detach_streams() {
+pub(crate) fn detach_streams() {
     if let Ok(null) = File::open("/dev/null") {
         // SAFETY: dup2 onto the standard descriptors, which nothing else here holds.
         unsafe {
@@ -412,7 +420,7 @@ fn detach_streams() {
 }
 
 /// Sets a path's access and modification times to now, not following a link.
-fn touch(path: &Path) {
+pub(crate) fn touch(path: &Path) {
     let Ok(name) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return;
     };
@@ -428,7 +436,7 @@ fn touch(path: &Path) {
 }
 
 /// A close-on-exec pipe, non-blocking at both ends where asked; portable where `pipe2` is not.
-fn pipe(nonblocking: bool) -> io::Result<(OwnedFd, OwnedFd)> {
+pub(crate) fn pipe(nonblocking: bool) -> io::Result<(OwnedFd, OwnedFd)> {
     let (read, write) = nix::unistd::pipe()?;
     for fd in [&read, &write] {
         nix::fcntl::fcntl(
@@ -443,17 +451,17 @@ fn pipe(nonblocking: bool) -> io::Result<(OwnedFd, OwnedFd)> {
 }
 
 /// `<record>.lock`.
-fn lock_of(record: &Path) -> PathBuf {
+pub(crate) fn lock_of(record: &Path) -> PathBuf {
     let mut name = record.as_os_str().to_owned();
     name.push(".lock");
     PathBuf::from(name)
 }
 
-fn absolute(path: &Path) -> PathBuf {
+pub(crate) fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_owned())
 }
 
-fn now() -> f64 {
+pub(crate) fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |since| since.as_secs_f64())

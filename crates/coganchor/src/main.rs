@@ -12,6 +12,7 @@ fn main() {
         Mode::Cog(args) => coganchor::cog::main(args),
         Mode::Anchor(args) => coganchor::anchor::main(args),
         Mode::Host(args) => coganchor::host::main(args),
+        Mode::Controller(args) => coganchor::controller::main(args),
         Mode::Internal(Internal::Fence(args)) => coganchor::fence::main(args),
         Mode::Internal(Internal::Cred(args)) => cred(args),
         Mode::Internal(Internal::Able(args)) => {
