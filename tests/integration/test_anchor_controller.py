@@ -417,7 +417,6 @@ def test_a_tunnel_opened_from_the_target_carries_bytes_both_ways(
         )
 
 
-
 def test_a_tunnel_to_a_port_nobody_listens_on_fails_when_it_is_opened(
     control: Controlled, anchor: str
 ) -> None:
