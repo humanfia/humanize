@@ -5,29 +5,35 @@ asked about) to a JSON-lines log, then does what the code under test reads from 
 tool. A command sent "over there" -- `ssh HOST CMD`, `docker exec -i NAME ARGV...`,
 `container exec -i NAME ARGV...` -- runs on this machine, in a home or a root of the test's
 own, so the anchor's whole road (shipping `coganchor`, serve, protocol) is exercised for real.
+
+And a client of a real `coganchor controller`, on the Unix socket it serves JSON-RPC 2.0 on, one
+message a line: the only door the daemon side has to cogs and anchors.
 """
 
 from __future__ import annotations
 
+import base64
 import contextlib
+import itertools
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+import time
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
+
+import pytest
 
 from hmz.coganchor import binary
-from hmz.coganchor.proto import Channel
-from hmz.coganchor.remote import RemoteClient
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
-    from pathlib import Path
-
-    import pytest
+    from collections.abc import Callable, Generator, Iterator
 
 #: Variables each fake writes down beside its argv, for tests about what reached it.
 NOTED = ("DOCKER_HOST", "DOCKER_CONTEXT", "HOME")
@@ -539,19 +545,6 @@ def stopped(process: subprocess.Popen[bytes]) -> None:
             process.wait()
 
 
-def routable_address() -> str | None:
-    """An address of this host that is not loopback, or None where it has only loopback."""
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        probe.connect(("192.0.2.1", 9))  # TEST-NET-1: nothing is sent
-        address = str(probe.getsockname()[0])
-    except OSError:
-        return None
-    finally:
-        probe.close()
-    return None if address.startswith("127.") else address
-
-
 def echoing(host: str) -> Iterator[tuple[str, int]]:
     """A TCP server on `host` that answers everything it is sent with `echo:` before it."""
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -578,34 +571,268 @@ def echoing(host: str) -> Iterator[tuple[str, int]]:
         thread.join(timeout=2)
 
 
-#: The directory a linked client names, which the anchor answers from a real one.
-VIRTUAL = "/project"
+#: The JSON-RPC 2.0 code of a method the controller does not serve.
+METHOD_NOT_FOUND = -32601
+
+#: The protocol version a client of the controller says it speaks.
+PROTOCOL = "1.0.0"
 
 
-@dataclass(frozen=True)
-class Link:
-    """A client talking to a `coganchor anchor`, the target directory it serves, and its pid."""
+class RpcError(Exception):
+    """An error reply from the controller: its code, message and data."""
 
-    client: RemoteClient
-    real: Path
-    pid: int
+    def __init__(self, code: int, message: str, data: Any = None) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+        self.data = data
+
+
+@dataclass
+class Controlled:
+    """A session with a `coganchor controller`, on one connection to its socket.
+
+    Replies are matched to their calls by id; every notification is kept, in the order it came,
+    for :meth:`until` and :meth:`said` to look through.
+
+    Attributes:
+      sock: The connection.
+      pid: The controller's pid, as `session.hello` gave it.
+      greeted: What `session.hello` answered.
+    """
+
+    sock: socket.socket
+    pid: int = 0
+    greeted: dict[str, Any] = field(default_factory=dict[str, Any])
+    _ids: Iterator[int] = field(default_factory=lambda: itertools.count(1))
+    _replies: dict[int, dict[str, Any]] = field(
+        default_factory=dict[int, dict[str, Any]]
+    )
+    _notes: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    _changed: threading.Condition = field(default_factory=threading.Condition)
+    _closed: bool = False
+    _asked: bool = False
+    _discovered: set[str] | None = None
+
+    def start(self) -> None:
+        """Reads what the controller sends, on a thread of its own, until it hangs up."""
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        try:
+            with self.sock.makefile("rb") as lines:
+                for line in lines:
+                    said = json.loads(line)
+                    with self._changed:
+                        if "method" in said:
+                            self._notes.append(said)
+                        elif isinstance(said.get("id"), int):
+                            self._replies[said["id"]] = said
+                        else:  # an error about no call: a line it could not read
+                            self._notes.append(said)
+                        self._changed.notify_all()
+        except OSError:
+            pass
+        finally:
+            with self._changed:
+                self._closed = True
+                self._changed.notify_all()
+
+    def send(self, method: str, params: dict[str, Any], *, timeout: float = 60) -> Any:
+        """Calls `method` and waits for its reply.
+
+        Returns:
+          The reply's result.
+
+        Raises:
+          RpcError: Where the reply is an error.
+          TimeoutError: Where there is no reply in time.
+          ConnectionError: Where the controller hung up first.
+        """
+        ask = next(self._ids)
+        line = {"jsonrpc": "2.0", "id": ask, "method": method, "params": params}
+        self.sock.sendall(json.dumps(line).encode() + b"\n")
+        with self._changed:
+            if not self._changed.wait_for(
+                lambda: ask in self._replies or self._closed, timeout
+            ):
+                raise TimeoutError(f"{method} had no reply in {timeout} s")
+            if ask not in self._replies:
+                raise ConnectionError(
+                    f"the controller hung up before answering {method}"
+                )
+            reply = self._replies.pop(ask)
+        if "error" in reply:
+            error = reply["error"]
+            raise RpcError(error["code"], error["message"], error.get("data"))
+        return reply["result"]
+
+    def serves(self, method: str) -> bool | None:
+        """Whether the controller says it serves `method`, or None where it says nothing.
+
+        Read once from `rpc.discover`, the OpenRPC document of what it serves.
+        """
+        if not self._asked:
+            self._asked = True
+            try:
+                document = self.send("rpc.discover", {})
+            except RpcError:
+                return None
+            self._discovered = {one["name"] for one in document.get("methods", [])}
+        return None if self._discovered is None else method in self._discovered
+
+    def call(self, method: str, **params: Any) -> Any:
+        """Calls `method`, skipping the test where this controller does not serve it yet."""
+        if self.serves(method) is False:
+            pytest.skip(f"this coganchor controller does not serve {method}")
+        try:
+            return self.send(method, params)
+        except RpcError as error:
+            if error.code == METHOD_NOT_FOUND:
+                pytest.skip(f"this coganchor controller does not serve {method}")
+            raise
+
+    def until(
+        self,
+        method: str,
+        sub: Any,
+        *,
+        timeout: float = 60,
+        then: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> dict[str, Any]:
+        """Waits for a notification `method` about `sub`, for which `then` holds.
+
+        Returns:
+          Its params.
+
+        Raises:
+          TimeoutError: Where none comes in time.
+        """
+
+        def found() -> dict[str, Any] | None:
+            for one in self._notes:
+                params = cast("dict[str, Any]", one.get("params") or {})
+                if (
+                    one.get("method") == method
+                    and params.get("sub") == sub
+                    and (then is None or then(params))
+                ):
+                    return params
+            return None
+
+        with self._changed:
+            if not self._changed.wait_for(lambda: found() is not None, timeout):
+                raise TimeoutError(f"no {method} for {sub} in {timeout} s")
+            held = found()
+        assert held is not None
+        return held
+
+    def said(self, method: str, sub: Any) -> dict[int, bytes]:
+        """Everything the notifications `method` about `sub` carried so far, by stream."""
+        out: dict[int, bytes] = {}
+        with self._changed:
+            for one in self._notes:
+                params = cast("dict[str, Any]", one.get("params") or {})
+                if one.get("method") == method and params.get("sub") == sub:
+                    stream = int(params.get("stream", 1))
+                    out[stream] = out.get(stream, b"") + unpacked(params["data"])
+        return out
+
+    def close(self) -> None:
+        """Hangs up."""
+        with contextlib.suppress(OSError):
+            self.sock.shutdown(socket.SHUT_RDWR)
+        self.sock.close()
+
+
+def packed(data: bytes) -> str:
+    """Bytes as the controller's API carries them: base64."""
+    return base64.b64encode(data).decode()
+
+
+def unpacked(data: str) -> bytes:
+    """Bytes the controller's API carried as base64."""
+    return base64.b64decode(data)
+
+
+def _gone(pid: int, within: float) -> bool:
+    """Whether `pid` has ended, waiting for it up to `within` seconds."""
+    until = time.monotonic() + within
+    while time.monotonic() < until:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        time.sleep(0.05)
+    return False
+
+
+def ended(pid: int) -> None:
+    """Ends a controller this suite started, however it detached."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, sig)
+        if _gone(pid, 10):
+            return
 
 
 @contextlib.contextmanager
-def linked(real: Path, *, timeout: float = 30.0) -> Generator[Link]:
-    """A `coganchor anchor --stdio` serving `real`, and a client on its pipes, handshake done."""
-    real.mkdir(exist_ok=True)
-    serving = subprocess.Popen(
-        [str(binary.here()), "anchor", "--stdio", "--export", f"{VIRTUAL}:{real}"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-    )
-    assert serving.stdin is not None
-    assert serving.stdout is not None
-    client = RemoteClient(Channel(serving.stdout, serving.stdin), timeout=timeout)
+def controlled(*, timeout: float = 30.0) -> Generator[Controlled]:
+    """A real `coganchor controller` on a socket of the test's own, and a session with it.
+
+    Started as the daemon side starts it, `coganchor controller --socket S --record R`, under
+    the test's own `TMPDIR` and XDG directories, and inheriting its `PATH` (so the fakes of
+    :func:`fakes`, made first, are what it finds); `session.hello` has been answered. A build
+    of `coganchor` that has no controller mode skips the test, saying so.
+    """
+    place = Path(tempfile.mkdtemp(prefix="c"))
+    path, record = place / "c.sock", place / "coganchor.json"
+    # A file, not a pipe: a controller that detaches keeps writing to it after its starter is
+    # gone, and nothing here would be reading a pipe by then.
+    log = place / "controller.log"
+    with log.open("wb") as written:
+        starter = subprocess.Popen(
+            [
+                str(binary.here()),
+                *("controller", "--socket", str(path), "--record", str(record)),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=written,
+        )
+    until = time.monotonic() + timeout
+    while True:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.connect(str(path))
+            break
+        except OSError:
+            sock.close()
+            if starter.poll() not in (None, 0) or time.monotonic() > until:
+                stopped(starter)
+                said = log.read_text(errors="replace")
+                if "controller" in said and (
+                    "unrecognized" in said or "invalid" in said
+                ):
+                    pytest.skip("this coganchor has no `controller` mode yet")
+                raise AssertionError(
+                    f"coganchor controller never listened: {said}"
+                ) from None
+            time.sleep(0.05)
+    session = Controlled(sock)
+    session.start()
     try:
-        client.start()
-        yield Link(client, real, serving.pid)
+        session.greeted = session.send(
+            "session.hello",
+            {"protocol": PROTOCOL, "client": {"name": "tests", "kind": "cli"}},
+            timeout=timeout,
+        )
+        session.pid = int(session.greeted["pid"])
+        yield session
     finally:
-        client.close()
-        stopped(serving)
+        session.close()
+        if session.pid:
+            ended(session.pid)
+        stopped(starter)

@@ -5450,8 +5450,7 @@ Humanize spawns these six internal commands for its own processes. Use this refe
 
 ```text
 hmz internal anchor [OPTIONS] [PROGRAM]...
-hmz internal anchor serve --export VIRTUAL[:REAL]... (--stdio | --listen [HOST:]PORT | --peer TICKET@HOST:PORT)
-hmz internal anchor rendezvous [--listen [HOST:]PORT] [--punching SECONDS]
+hmz internal anchor serve --export VIRTUAL[:REAL]... (--stdio | --listen [HOST:]PORT)
 hmz internal cred (--map FROM=TO | --keep FROM=TO)... [--] PROGRAM [ARGS...]
 hmz internal fence (--policy JSON | --relay DIR) [--sandbox BACKEND] [--] PROGRAM [ARGS...]
 hmz internal hook --at SOCKET
@@ -5463,7 +5462,6 @@ hmz internal cli --at SOCKET --name NAME [-- WORDS...]
 | --- | --- | --- |
 | `anchor` | Runs an agent turn whose work lands on another machine. | The program's own. `1` on a connection or protocol error. `130` if interrupted. `127` with no `coganchor`. |
 | `anchor serve` | Executes requests from `anchor` on the target machine. With `--listen`, prints `hmz internal anchor serve listening <host> <port>` on stderr. | `0` when the session ends or on SIGINT. `1` if it cannot listen or connect. `2` for a refused line. |
-| `anchor rendezvous` | Connects `anchor` and `anchor serve` when they cannot dial each other directly. Prints `hmz internal anchor rendezvous listening <bound> <landed>` on stderr. | `0` on SIGINT. `1` if it cannot listen. `2` for a malformed address. |
 | `cred` | Runs a program with credentials from an account. | The program's own. `1` off Linux, where nothing can supervise it. `127` with no `coganchor`. |
 | `fence` | Runs a program restricted by its flow's policy. | The program's own. `126` if the fence fails. `127` with no `coganchor`, or if the program cannot be started. |
 | `hook` | Relays one agent hook call (from JSON on stdin) to a flow. | `0` after reading input. `1` for bad arguments. |
@@ -5478,9 +5476,10 @@ Run `hmz internal COMMAND --help` for full options.
 | --- | --- |
 | `anchor ...` | `coganchor cog ...` |
 | `anchor serve ...` | `coganchor anchor ...` |
-| `anchor rendezvous ...` | `coganchor broker ...` |
 | `fence ...` | `coganchor internal fence ...` |
 | `cred ...` | `coganchor internal cred ...` |
+
+Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them.
 
 `coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out.
 
@@ -5490,7 +5489,6 @@ Run `hmz internal COMMAND --help` for full options.
 | --- | --- | --- |
 | `--target` | `URL` | Where the work lands. Default `local`. |
 | `--harness` | `WHERE` | Where the harness runs: `local`, or a target URL. |
-| `--broker` | `HOST` | Where the two halves meet when harness and target differ. |
 | `--workspace` | `PATH` | The project directory on the target. Default: this directory. |
 | `--remote-path` | `PATH` | The directory standing in for the target's copy of the workspace. |
 | `--shadow` | `PATH` | The mirror directory on the harness's machine. |
@@ -5515,21 +5513,18 @@ Run `hmz internal COMMAND --help` for full options.
 | `--check` | | Queries the target identity and exits. |
 | `--log-level` | `debug`, `info`, `warning`, `error` | Default `warning`. |
 
-`--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `tcp://HOST:PORT`, `peer://TICKET@HOST:PORT` or `local[:DIR]`.
+`--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `tcp://HOST:PORT` or `local[:DIR]`.
 
-### anchor serve and anchor rendezvous options
+### anchor serve options
 
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
 | `--export` | `serve` | `VIRTUAL[:REAL]` | A directory to serve. Repeatable. At least one required. |
 | `--stdio` | `serve` | | Serves one session over standard input and output. |
 | `--listen` | `serve` | `[HOST:]PORT` | Serves sessions on this address. Host defaults to `127.0.0.1`. A host that is not loopback needs `--token` or `--token-file`; without one it is refused with `cannot listen on a non-loopback address without --token`. |
-| `--peer` | `serve` | `TICKET@HOST:PORT` | Serves one session met through a broker. |
-| `--token` | `serve` | `TOKEN` | The secret a client must prove. Not with `--peer`, whose ticket is the secret. |
+| `--token` | `serve` | `TOKEN` | The secret a client must prove. |
 | `--token-file` | `serve` | `FILE` | A file holding that secret. |
-| `--listen` | `rendezvous` | `[HOST:]PORT` | Listen address. Default `0.0.0.0:0`. |
-| `--punching` | `rendezvous` | `SECONDS` | Direct connection timeout before falling back to relay. Default `4`. |
-| `--log-level` | both | `debug`, `info`, `warning`, `error` | Default `warning` for `serve`, `info` for `rendezvous`. |
+| `--log-level` | `serve` | `debug`, `info`, `warning`, `error` | Default `warning`. |
 
 ### cred, fence, hook, tools and cli options
 
@@ -5543,4 +5538,4 @@ Run `hmz internal COMMAND --help` for full options.
 | `--at` | `hook`, `tools`, `cli` | `SOCKET` | The socket the flow serves. Required. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |
 
-The `anchor` options `--target`, `--harness`, `--broker`, `--shadow`, `--token` and `--log-level`, `--token` and `--log-level` of `anchor serve`, and `--log-level` of `anchor rendezvous` default to environment variables. See [Environment variables](/reference/environment).
+The `anchor` options `--target`, `--harness`, `--shadow`, `--token` and `--log-level`, and `--token` and `--log-level` of `anchor serve`, default to environment variables. See [Environment variables](/reference/environment).

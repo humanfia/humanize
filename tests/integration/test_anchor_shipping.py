@@ -3,14 +3,14 @@
 Every target here is this machine, through the fakes of `doubles_anchor`, so this machine's
 `uname -sm` is what the far side answers and this machine's build is what lands there. The
 program shipped is a stand-in that writes down how it was started, so the road is exercised for
-real; the last test ships the real build and runs it.
+real; the last test ships the real build and runs it. A node the controller ships and
+starts as the anchor is test_anchor_controller.py's.
 """
 
 from __future__ import annotations
 
 import hashlib
 import os
-import stat
 import subprocess
 import time
 from typing import TYPE_CHECKING
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor import binary
-from hmz.coganchor.transport import Road, Target, serve_line
+from hmz.coganchor.transport import Road, Target
 from tests.conftest import setting
 from tests.integration.doubles_anchor import Fakes, fakes
 
@@ -51,46 +51,6 @@ def program(tmp_path: Path, started: Path, monkeypatch: pytest.MonkeyPatch) -> P
 
 def _shipped(program: Path) -> str:
     return f"coganchor-{hashlib.sha256(program.read_bytes()).hexdigest()[:16]}"
-
-
-def test_coganchor_is_shipped_over_ssh_once_and_started_as_the_anchor(
-    far: Fakes, program: Path, started: Path, tmp_path: Path
-) -> None:
-    target = Target.parse(f"ssh://ship-{tmp_path.name}")
-
-    first = serve_line(target, ["/w"])
-    subprocess.run(first, check=True, stdin=subprocess.DEVNULL)
-    second = serve_line(target, ["/w"])
-    subprocess.run(second, check=True, stdin=subprocess.DEVNULL)
-
-    cache = far.home / ".cache" / "hmz"
-    landed = cache / _shipped(program)
-    assert landed.read_bytes() == program.read_bytes()
-    assert stat.S_IMODE(landed.stat().st_mode) == 0o700
-    assert [one.name for one in cache.iterdir()] == [landed.name]
-    assert started.read_text().splitlines() == ["anchor --stdio --export /w"] * 2
-    # Asked what it is, given the program, and started twice: nothing a second time.
-    asked = [argv[-1] for argv in far.calls("ssh")]
-    assert len(asked) == 4
-    assert asked[0] == "exec /bin/sh -c 'exec uname -sm'"
-    assert asked[2].endswith("coganchor anchor --stdio --export /w")
-    assert f"/{landed.name}" in asked[2]
-
-
-def test_coganchor_in_a_container_lands_in_its_own_temp_as_its_user(
-    far: Fakes, program: Path, started: Path, tmp_path: Path
-) -> None:
-    name = f"ship-{tmp_path.name}"
-    target = Target.parse(f"docker://{name}?user={os.getuid()}")
-
-    subprocess.run(serve_line(target, ["/w"]), check=True, stdin=subprocess.DEVNULL)
-
-    cache = far.root / "tmp" / f"hmz-{os.getuid()}"
-    assert (cache / _shipped(program)).is_file()
-    assert stat.S_IMODE(cache.lstat().st_mode) == 0o700
-    assert started.read_text() == "anchor --stdio --export /w\n"
-    assert all(argv[:5] == ["exec", "-i", "-u", str(os.getuid()), name]
-               for argv in far.calls("docker"))  # fmt: skip
 
 
 def test_coganchor_is_shipped_again_to_a_machine_that_has_lost_it(

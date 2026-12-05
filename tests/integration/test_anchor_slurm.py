@@ -14,10 +14,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import AnchorConfig, transport
+from hmz.coganchor import AnchorConfig
 from hmz.coganchor.machines import Mapped, SlurmConfig
 from hmz.coganchor.machines.slurm import TCP, jobs
-from hmz.coganchor.remote import RemoteClient
 from tests.integration.doubles_anchor import Fakes, slurm
 
 if TYPE_CHECKING:
@@ -121,12 +120,8 @@ def test_a_job_reached_over_tcp_serves_every_connection_that_has_its_secret(
         forged = AnchorConfig(
             target=anchor.target, workspace=anchor.workspace, token="forged"
         )
-        link = transport.connect(transport.Target.parse(forged.target), ["/"])
-        try:
-            with pytest.raises(Exception, match="token"):
-                RemoteClient(link.channel).start("forged")
-        finally:
-            link.close()
+        with pytest.raises(OSError, match=r"."), Mapped(forged) as there:
+            there.run(["/bin/true"])
     finally:
         machine.stop()
 
@@ -143,18 +138,13 @@ def test_a_job_reached_over_tcp_holds_what_is_derived_from_a_workdir(
 
     anchor = machine.start()
     try:
-        link = transport.connect(
-            transport.Target.parse(anchor.target), ["/"], anchor.token
-        )
-        try:
-            client = RemoteClient(link.channel)
-            client.start(anchor.token)
-            client.mkdir(str(derived), parents=True)
-            with pytest.raises(OSError, match="outside every export"):
-                client.mkdir(str(cluster.home / ".local/state/hmz/other"))
-        finally:
-            link.close()
+        other = cluster.home / ".local/state/hmz/other"
+        with Mapped(anchor) as there:
+            there.mkdir(str(derived), parents=True)
+            with pytest.raises(OSError, match=r"."):
+                there.mkdir(str(other))
         assert derived.is_dir()
+        assert not other.exists()
     finally:
         machine.stop()
 

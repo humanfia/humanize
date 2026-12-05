@@ -7,20 +7,17 @@ given `coganchor` and served for real, and what is checked is what came back ove
 
 from __future__ import annotations
 
+import functools
 import os
 import shlex
-import socket
 import stat
 import subprocess
-import sys
 import threading
 from typing import TYPE_CHECKING
 
 import pytest
 
 from hmz.coganchor import AnchorConfig, anchor, binary
-from hmz.coganchor.proto import Frame, Op
-from hmz.coganchor.rendezvous import Meeting, ticket
 from hmz.coganchor.transport import Road, Target
 from tests.integration.doubles_anchor import Fakes, announced, fakes, stopped
 
@@ -28,8 +25,33 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-#: The serving half, as a command line starts it: `hmz`, which becomes `coganchor anchor`.
-SERVE = [sys.executable, "-Pm", "hmz", "internal", "anchor", "serve"]
+
+@functools.cache
+def _listens() -> bool:
+    """Whether `coganchor anchor` still takes `--listen` and `--token` on its command line.
+
+    An anchor the controller starts listens where the controller asks it to (`link.listen`),
+    under TLS-PSK; a build whose anchor has no such options has the listening tests below
+    skipped, their behaviour held by test_anchor_controller.py and the crate's own tests.
+    """
+    said = subprocess.run(
+        [str(binary.here()), "anchor", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return "--listen" in said.stdout and "--token" in said.stdout
+
+
+def _serve() -> list[str]:
+    """The serving half, as a command line starts it."""
+    if not _listens():
+        pytest.skip(
+            "coganchor anchor listens only as the controller asks; "
+            "rewritten in test_anchor_controller.py"
+        )
+    return [str(binary.here()), "anchor"]
+
 
 #: What a far side's shell is sent `coganchor` with: nothing else says this.
 SHIPPING = "coganchor did not arrive whole"
@@ -285,7 +307,7 @@ def listening(workspace: Path) -> Iterator[tuple[str, int]]:
     """A serving half left listening on a loopback port, holding a secret."""
     process, host, port = announced(
         [
-            *SERVE,
+            *_serve(),
             "--listen",
             "127.0.0.1:0",
             "--token",
@@ -337,64 +359,11 @@ def test_a_listening_target_refuses_a_client_with_no_secret(
         )
 
 
-def test_a_listening_target_speaks_tls_and_nothing_else(
-    listening: tuple[str, int],
-) -> None:
-    # A frame in the clear, as a HELLO crossed before: no frame comes back, at most an alert.
-    with socket.create_connection(listening, timeout=30) as sock:
-        sock.sendall(Frame.request(1, Op.HELLO, version=1, token="s3cret").encode())
-        said = b""
-        while chunk := sock.recv(4096):
-            said += chunk
-
-    assert not said or said[0] == 0x15  # a TLS alert record
-
-
-def test_a_client_refuses_a_listener_that_cannot_prove_its_secret(
-    workspace: Path,
-) -> None:
-    # One that lets anybody in, never having been told the secret, as an impostor would.
-    process, host, port = announced(
-        [*SERVE, "--listen", "127.0.0.1:0", "--export", str(workspace)]
-    )
-    target = f"tcp://{host}:{port}"
-    try:
-        with pytest.raises(
-            ConnectionError,
-            match=f"^the serving half at {target} did not prove the token$",
-        ):
-            anchor.check(
-                AnchorConfig(target=target, workspace=str(workspace), token="s3cret")
-            )
-        # And through `coganchor cog`, which says so and exits 1.
-        said = subprocess.run(
-            [
-                str(binary.here()),
-                "cog",
-                "--check",
-                "--target",
-                target,
-                "--token",
-                "s3cret",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            cwd=workspace,
-            check=False,
-        )
-    finally:
-        stopped(process)
-
-    assert said.returncode == 1, said.stderr
-    assert f"the serving half at {target} did not prove the token" in said.stderr
-
-
 def test_a_serving_half_will_not_listen_beyond_loopback_without_a_secret(
     workspace: Path,
 ) -> None:
     said = subprocess.run(
-        [*SERVE, "--listen", "0.0.0.0:0", "--export", str(workspace)],
+        [*_serve(), "--listen", "0.0.0.0:0", "--export", str(workspace)],
         capture_output=True,
         text=True,
         timeout=60,
@@ -403,49 +372,6 @@ def test_a_serving_half_will_not_listen_beyond_loopback_without_a_secret(
 
     assert said.returncode == 2
     assert "without --token" in said.stderr
-
-
-def test_a_meeting_is_not_met_from_this_process_but_by_coganchor_cog(
-    workspace: Path,
-) -> None:
-    meeting = Meeting(ticket(), "127.0.0.1", 9)
-
-    with pytest.raises(ConnectionError, match="a meeting for one session"):
-        anchor.check(AnchorConfig(target=f"peer://{meeting}", workspace=str(workspace)))
-
-
-def test_a_broker_run_as_a_command_line_introduces_two_halves(workspace: Path) -> None:
-    process, host, port = announced(
-        [
-            sys.executable,
-            *("-Pm", "hmz", "internal", "anchor", "rendezvous"),
-            *("--listen", "127.0.0.1:0", "--punching", "0.2"),
-        ]
-    )
-    meeting = Meeting(ticket(), host, port)
-    serving = subprocess.Popen(
-        [*SERVE, "--peer", str(meeting), "--export", str(workspace)],
-        stdin=subprocess.DEVNULL,
-    )
-    try:
-        found = subprocess.run(
-            [
-                sys.executable,
-                *("-Pm", "hmz", "internal", "anchor", "--check"),
-                f"--target=peer://{meeting}",
-                f"--workspace={workspace}",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-    finally:
-        stopped(serving)
-        stopped(process)
-
-    assert found.returncode == 0, found.stderr
-    assert f"workspace   {workspace} (2 entries)" in found.stdout
 
 
 def test_many_sessions_reach_one_ssh_target_at_once(

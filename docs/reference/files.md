@@ -250,6 +250,8 @@ When the daemon starts, it moves every chat that an earlier release recorded und
 | `ai-<hex>.sock` | The socket of one Ai-chan conversation. Mode `0600`. | When that conversation's host goes |
 | `hosts/<key>.sock` | The socket of one host's `coganchor host`, which every daemon reaches that host through. Mode `0600`, in a directory of mode `0700`. | When the host's worker ends |
 | `hosts/<key>.json`, `hosts/<key>.json.lock` | The record of one `coganchor host`: `pid`, `worker`, `started`, `socket`, `state` (`running`, `settling`, `ended`), `status`; and its lock, held while it runs. Mode `0600`. | The record, once a daemon has read it as ended; the lock, never |
+| `coganchor.sock` | The socket of `coganchor controller`, which the daemon, its hosts and a flow's runtime reach every cog and anchor through. Mode `0600`. Reached from this machine only. | When the controller ends |
+| `coganchor.json`, `coganchor.json.lock` | The record of `coganchor controller`, with its `pid`; and its lock, held while it runs. Mode `0600`. | The record, when the controller ends; the lock, never |
 | `prices.json` | The price list, fetched from the source the setting [`prices`](/reference/settings) names when older than 24 hours. | Never |
 | `releases.json` | `{"latest": "<version>"}`, the newest release of `hmz`. | Never |
 | `models/<cli>/<account>.json`, `models/<cli>/_local.json` | The model catalogue of one account, and of the CLI's own sign-in. | An account's, with the account |
