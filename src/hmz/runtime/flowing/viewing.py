@@ -113,6 +113,7 @@ from .declaring import Grant
 from .journaling import SESSION
 from .spi import (
     Ask,
+    Harnessing,
     HookTable,
     Kept,
     Limits,
@@ -127,6 +128,7 @@ if TYPE_CHECKING:
         Callable,
         Coroutine,
         Generator,
+        Hashable,
         Mapping,
         Sequence,
     )
@@ -141,6 +143,7 @@ if TYPE_CHECKING:
         HookFn,
         HookParams,
         HookResult,
+        Machine,
         NotificationHookResult,
         OutworlderRunHookResult,
         PermissionRequestHookResult,
@@ -171,6 +174,7 @@ __all__ = [
     "Conversations",
     "EnvView",
     "HeldEnv",
+    "MachineView",
     "OutworlderView",
     "SessionView",
     "away_answer",
@@ -448,6 +452,8 @@ class AgentView:
         # forked from, which is kept open until then however soon the flow lets go of it.
         view._parent = forked
         view._forked_at = forked._turns
+        # A fork carries on the conversation of the harness its parent settled on.
+        view._harness = forked._harness
         return view
 
     def _whose(self, error: BudgetExceeded, budget: Budget | None) -> BudgetExceeded:
@@ -477,6 +483,53 @@ class AgentView:
         # Named for the role it fills, so that whoever watches the run can say which of the
         # flow's environments a session works in and not only which machine.
         return dataclasses.replace(env._driver.placement(), env=env._role)
+
+    def _harnessed(
+        self,
+        session: SessionView,
+        placement: Placement,
+        harness_runtime: Env | Machine | None,
+    ) -> Placement:
+        """`placement`, carrying where `harness_runtime` asks the session's harness to run.
+
+        Raises:
+          TypeError: If `harness_runtime` is an environment or machine no run handed out.
+          UnsupportedOperation: If it is the harness installed on a machine the turn does
+            not work on, another machine than this one for a turn working on this one, or
+            not where the session's first turn asked for its harness.
+        """
+        if harness_runtime is None:
+            return placement
+        turn = _machine_of(placement)
+        if type(harness_runtime) is EnvView:
+            if _machine_of(harness_runtime._driver.placement()) != turn:
+                raise UnsupportedOperation(
+                    f"{self._role}: the harness installed in {harness_runtime._role} is on "
+                    "another machine than the turn works on"
+                )
+            harnessing = Harnessing("env")
+        elif type(harness_runtime) is MachineView:
+            there = harness_runtime._key
+            if there is not None and placement.machine is None:
+                raise UnsupportedOperation(
+                    f"{self._role}: a turn working on this machine runs its harness here, "
+                    f"not on {harness_runtime!r}"
+                )
+            harnessing = Harnessing(
+                "machine", None if there is None else harness_runtime._placement
+            )
+        else:
+            raise TypeError(
+                f"{harness_runtime!r} is not an environment or machine this run handed out"
+            )
+        placement = dataclasses.replace(placement, harness=harnessing)
+        settled = session._harness
+        if settled is not None and settled != _harness_of(placement):
+            raise UnsupportedOperation(
+                f"{self._role}: the session's harness was settled by its first turn, and "
+                "this turn asks for it elsewhere"
+            )
+        return placement
 
     async def _placed(
         self, session: SessionView, placement: Placement
@@ -543,6 +596,8 @@ class AgentView:
                 raise
         session._handle = handle
         session._where = placement
+        if session._harness is None:
+            session._harness = _harness_of(placement)
         opened = Opened(session, self, handle)
         line.sessions[id(handle)] = opened
         node.hold(opened)
@@ -582,6 +637,7 @@ class AgentView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
     ) -> str: ...
 
@@ -592,6 +648,7 @@ class AgentView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
     ) -> TOutput: ...
@@ -602,11 +659,17 @@ class AgentView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[pydantic.BaseModel] | None = None,
         budget: Budget | None = None,
     ) -> str | pydantic.BaseModel:
         taken = self._own(session)
         if self._driver.harness is HarnessKind.LITELLM:
+            if harness_runtime is not None:
+                raise UnsupportedOperation(
+                    f"{self._role}: litellm is a model called directly, with no harness "
+                    "to run anywhere; run it with harness_runtime=None"
+                )
             if env is not None:
                 raise UnsupportedOperation(
                     f"{self._role}: litellm is a model called directly, with no tools and "
@@ -618,7 +681,7 @@ class AgentView:
                     f"{self._role}: litellm is a model called directly, with no shell, so "
                     "it cannot run the role's _clis"
                 )
-        placement = self._placement(env)
+        placement = self._harnessed(taken, self._placement(env), harness_runtime)
         command = prompt.lstrip()
         if command.startswith("/"):
             capabilities = self._grant.capabilities
@@ -910,6 +973,7 @@ class SessionView:
         "_error",
         "_forked_at",
         "_handle",
+        "_harness",
         "_line",
         "_naming",
         "_noted_as",
@@ -944,6 +1008,9 @@ class SessionView:
         self._noted_as: str | None = None
         #: Where its last turn worked, or None before its first.
         self._where: Placement | None = None
+        #: Where its first turn -- or the one of the session it was forked from -- asked its
+        #: harness to run, by :func:`_harness_of`; None where that turn asked nothing.
+        self._harness: tuple[bool, Hashable] | None = None
 
     def __repr__(self) -> str:
         return f"<session of {self._agent.role}>"
@@ -1343,6 +1410,71 @@ def _scratch_grant(role: str, grant: Grant, as_: type[Env]) -> Grant:
     return Grant.of(asked)
 
 
+def _machine_of(placement: Placement) -> tuple[EnvBackendKind, str, Hashable] | None:
+    """Which machine `placement` is on: None for this one, else what tells it from others.
+
+    An anchored machine is its anchor's target -- the host, the container, the job -- which
+    every workdir derived on it shares and no other machine does. A machine reached some
+    other way is its settings.
+    """
+    machine = placement.machine
+    if machine is None:
+        return None
+    target = getattr(getattr(machine, "anchor", None), "target", None)
+    return (
+        placement.backend,
+        placement.provider,
+        machine if target is None else target,
+    )
+
+
+def _harness_of(placement: Placement) -> tuple[bool, Hashable] | None:
+    """Where `placement` asks its harness to run, or None where it asks nothing.
+
+    Whether it is the harness installed there, and the machine it runs on by
+    :func:`_machine_of`: what two turns of one session must agree on.
+    """
+    harness = placement.harness
+    if harness.kind == "auto":
+        return None
+    if harness.kind == "env":
+        return (True, _machine_of(placement))
+    return (False, None if harness.on is None else _machine_of(harness.on))
+
+
+class MachineView:
+    """The machine an environment is on, as a flow is handed it.
+
+    Answers to :class:`hmz.flows.Machine`: equal to another exactly when the two are one
+    machine, by :func:`_machine_of`. Holds the placement of the environment it was read
+    from, which is how a harness carried there is told to reach it.
+    """
+
+    __slots__ = ("_key", "_placement")
+
+    def __init__(self, placement: Placement) -> None:
+        """The machine `placement` is on."""
+        self._placement = placement
+        self._key = _machine_of(placement)
+
+    def __repr__(self) -> str:
+        key = self._key
+        if key is None:
+            return "<machine here>"
+        backend, provider, where = key
+        if isinstance(where, str):
+            return f"<machine {where}>"
+        return f"<machine {backend}:{provider}>"
+
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not MachineView:
+            return NotImplemented
+        return self._key == other._key
+
+    def __hash__(self) -> int:
+        return hash(self._key)
+
+
 class EnvView:
     """An environment, as one flow is handed it: a driver, and what the role was granted.
 
@@ -1426,6 +1558,10 @@ class EnvView:
     def chain(self) -> str:
         """How it was derived from what a command line named, as a journal knows it."""
         return self._chain
+
+    @property
+    def machine(self) -> MachineView:
+        return MachineView(self._driver.placement())
 
     def _need(self, mixin: type, what: str) -> None:
         if mixin not in self._grant.capabilities:
@@ -1998,6 +2134,7 @@ class OutworlderView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
         context: Sequence[Any] = (),
     ) -> str: ...
@@ -2009,6 +2146,7 @@ class OutworlderView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
         context: Sequence[Any] = (),
@@ -2020,10 +2158,17 @@ class OutworlderView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[pydantic.BaseModel] | None = None,
         budget: Budget | None = None,
         context: Sequence[Any] = (),
     ) -> str | pydantic.BaseModel:
+        if harness_runtime is not None:
+            # Taken only so that this answers to `Agent`; `Outworlder.run` names none.
+            raise UnsupportedOperation(
+                f"{self._role or 'outworlder'}: whoever is outside the run has no harness "
+                "to run anywhere"
+            )
         if env is not None and type(env) is not EnvView:
             raise TypeError(f"{env!r} is not an environment this run handed out")
         blocks = _checked(context)
