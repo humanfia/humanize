@@ -1,14 +1,14 @@
 """One client's session with this machine's daemon, as the daemon holds it.
 
 A session is a pipe -- the daemon's socket, or the mutual TLS or the WebRTC data channel over a
-listener's carrier -- carrying the frames and the JSON-RPC of `hmz.rpc`. What the daemon keeps
+listener's carrier -- carrying the lines and the JSON-RPC of `hmz.rpc`. What the daemon keeps
 of it besides is here: who the client is, whether its device is paired, the epic
 subscriptions it holds, and the one queue of everything sent it.
 
 The daemon never waits on a session. What it sends is queued and written by a thread of the
 session's own; once more than 64 MiB wait in the queue the notifications among them are
 dropped, every response kept, and every subscription of the session ended -- an epic one with
-`gone`, a notices one with `notices.event` saying so -- after the frame being written. That
+`gone`, a notices one with `notices.event` saying so -- after the line being written. That
 includes one ended for an earlier fall behind whose end was still waiting and dropped with the
 rest: its client would otherwise follow the subscription on, hearing nothing more of it.
 
@@ -46,9 +46,9 @@ TOO_FAR = "too far behind; attach again"
 #: Why a notices subscription of one is.
 TOO_FAR_NOTICES = "too far behind; subscribe again"
 
-#: What every notification's frame begins with, as `hmz.rpc` writes one: a response carries
+#: What every notification's line begins with, as `hmz.rpc` writes one: a response carries
 #: `id` where a notification carries `method`.
-_NOTIFIED = b'{"jsonrpc": "2.0", "method"'
+_NOTIFIED = b'{"jsonrpc":"2.0","method"'
 
 #: How long an idempotent write's answer is kept, and how many of one device's are.
 _KEPT = 600.0
@@ -58,11 +58,11 @@ _KEPT_MOST = 1024
 class Outgoing:
     """A pipe whose writes are queued and written by a thread of its own.
 
-    `hmz.rpc.Peer` writes one whole frame a call; each is queued here and the call returns at
+    `hmz.rpc.Peer` writes one whole line a call; each is queued here and the call returns at
     once, so that nothing the daemon does waits on a client that reads slowly.
 
     Args:
-      pipe: What the frames go over.
+      pipe: What the lines go over.
       behind: Called once, off the lock, when more than :data:`BEHIND` waits: the
         notifications waiting have been dropped by then; those of them that ended a
         subscription are sent again by :meth:`again`.
@@ -88,12 +88,12 @@ class Outgoing:
         return self._pipe.recv(size)
 
     def sendall(self, data: bytes, /) -> None:
-        """Queues one frame.
+        """Queues one line.
 
         Raises:
           OSError: If the pipe is closed.
         """
-        told = data[4 : 4 + len(_NOTIFIED)] == _NOTIFIED
+        told = data.startswith(_NOTIFIED)
         if told and self.ended and _sub(data) in self.ended:
             return
         with self._lock:
@@ -165,12 +165,12 @@ class Outgoing:
             self._pipe.close()
 
 
-def _ends(frame: bytes) -> bool:
-    """Whether a notification's frame ends its subscription: an epic's `gone`, a notices' `gone`."""
-    if b'"gone"' not in frame:
+def _ends(line: bytes) -> bool:
+    """Whether a notification's line ends its subscription: an epic's `gone`, a notices' `gone`."""
+    if b'"gone"' not in line:
         return False
     try:
-        said: object = json.loads(frame[4:])
+        said: object = json.loads(line)
     except ValueError:
         return False
     if not isinstance(said, dict):
@@ -190,10 +190,10 @@ def _ends(frame: bytes) -> bool:
     )
 
 
-def _sub(frame: bytes) -> str:
-    """The `sub` a notification's frame names, or ""."""
+def _sub(line: bytes) -> str:
+    """The `sub` a notification's line names, or ""."""
     try:
-        said: object = json.loads(frame[4:])
+        said: object = json.loads(line)
     except ValueError:
         return ""
     params: object = (

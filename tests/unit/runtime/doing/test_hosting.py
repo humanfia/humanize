@@ -565,7 +565,7 @@ def test_a_frontend_is_told_who_it_is_then_the_run_then_how_things_stand(
     assert welcome["client"] == alice.client
     assert welcome["kind"] == "sdk"
     assert welcome["workspace"] == str(where.workspace)
-    assert welcome["protocol"] == "3.0.0"
+    assert welcome["protocol"] == "4.0.0"
     assert welcome["epoch"] == host.epoch
     assert kinds[1] == "printed"
     assert seen[1]["text"] == "before anybody"

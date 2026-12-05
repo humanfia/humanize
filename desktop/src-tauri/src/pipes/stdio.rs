@@ -55,7 +55,7 @@ pub type Said = Arc<Mutex<String>>;
 
 /// What `hmz daemon connect --stdio` writes before the daemon's first byte, and what the
 /// carrier begins after.
-const SYNC: &[u8] = b"hmz-stdio/1\n";
+const SYNC: &[u8] = b"{\"hmz\":\"stdio/1\"}\n";
 
 /// How many bytes may come before [`SYNC`] hold it.
 const SYNCING: usize = 1 << 16;
@@ -77,7 +77,7 @@ fn synced(out: &mut impl Read) -> Result<Option<Vec<u8>>, String> {
         }
         if seen.len() >= SYNCING {
             return Err(format!(
-                "No hmz-stdio/1 line came within the first {SYNCING} bytes."
+                "No {{\"hmz\":\"stdio/1\"}} line came within the first {SYNCING} bytes."
             ));
         }
     }
@@ -784,7 +784,7 @@ mod tests {
         let kids = Kids::new();
         // What a shell printed first, then the sync line, then the daemon's bytes.
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", "echo Welcome; echo hmz-stdio/1; exec cat"]);
+        command.args(["-c", "echo Welcome; echo '{\"hmz\":\"stdio/1\"}'; exec cat"]);
         let kid = kids.spawn(piped(&mut command)).unwrap();
         let said = Said::default();
         let mut stream = carried(&kid, &said, false).unwrap();
@@ -807,8 +807,8 @@ mod tests {
     fn a_carrier_begins_after_the_first_sync_line_within_64_kib() {
         let read = |said: &[u8]| synced(&mut std::io::Cursor::new(said.to_vec()));
         assert_eq!(
-            read(b"Welcome\nhmz-stdio/1\nframes hmz-stdio/1\n"),
-            Ok(Some(b"frames hmz-stdio/1\n".to_vec()))
+            read(b"Welcome\n{\"hmz\":\"stdio/1\"}\nlines {\"hmz\":\"stdio/1\"}\n"),
+            Ok(Some(b"lines {\"hmz\":\"stdio/1\"}\n".to_vec()))
         );
         // The line split between two reads.
         let mut split = vec![b'x'; (1 << 14) - 4];
@@ -823,7 +823,7 @@ mod tests {
         late.insert(0, b'x');
         assert_eq!(
             read(&late),
-            Err("No hmz-stdio/1 line came within the first 65536 bytes.".into())
+            Err("No {\"hmz\":\"stdio/1\"} line came within the first 65536 bytes.".into())
         );
         assert_eq!(read(b"hmz: not found\n"), Ok(None));
     }
@@ -833,7 +833,7 @@ mod tests {
     async fn ends_a_carrier_without_the_sync_line_saying_so() {
         let kids = Kids::new();
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", "head -c 70000 /dev/zero; echo hmz-stdio/1; exec cat"]);
+        command.args(["-c", "head -c 70000 /dev/zero; echo '{\"hmz\":\"stdio/1\"}'; exec cat"]);
         let kid = kids.spawn(piped(&mut command)).unwrap();
         let said = Said::default();
         let mut stream = carried(&kid, &said, false).unwrap();
@@ -842,7 +842,7 @@ mod tests {
         assert!(rest.is_empty());
         assert_eq!(
             *lock(&said),
-            "No hmz-stdio/1 line came within the first 65536 bytes."
+            "No {\"hmz\":\"stdio/1\"} line came within the first 65536 bytes."
         );
         tokio::task::spawn_blocking(move || kids.end())
             .await
