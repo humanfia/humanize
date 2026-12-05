@@ -1594,9 +1594,34 @@ the setting `chat.prefer` (Section 5.13 of [DAEMON-SETTINGS]) is `flow`; else `n
 
 ### 17.11. Renaming, forking, archiving and deleting
 
-**17.11.1** A chat's title MUST be the first line of its first message, until the method
-`chat.rename` ([METHODS]) changes it; a title changed MUST be recorded in the chat's record and
-MUST survive carrying on.
+**17.11.1** A chat's title MUST be as the following table maps its chat record; a title changed
+MUST be recorded in the chat's record and MUST survive carrying on:
+
+| The chat record gives | Title |
+| --- | --- |
+| a title, set by the method `chat.rename` ([METHODS]) or given as the chat began | the last title it gives |
+| no title, and a generated title (Section 17.11.1.1) | the last generated title |
+| neither | the first line of its first message |
+
+**17.11.1.1** A chat begun by `chat.start` with a first message, neither carried on nor an Ai-chan
+conversation, MUST be given one generated title, unless the setting `chat.titles` turns these off
+(Section 5.13.2 of [DAEMON-SETTINGS]): the answer of a side conversation of its assistant, held as
+Section 18.1.3 and Section 18.1.4 hold one, asked once, as the chat's first conversation opens, to
+title the first message in at most 6 words, the message told as data and not as instructions. The
+side conversation MUST run on the model, of those the assistant's account last listed, that the
+price list (Section 8.2) prices lowest in input and output per million tokens together, where that
+is below the price of the assistant's own model, and on the assistant's own model otherwise,
+one the price list does not price included; and at the lowest effort that model takes, as its
+account last listed it, else as the lowest of its harness, asking for none where the model takes
+none or its name carries its own. The
+generated title MUST be the first line of the answer that says something, its runs of white space
+single spaces, a leading `Title:` and the quotes around it removed, cut to 6 words and 80
+characters, with no punctuation at its end. An answer that says nothing, a side conversation that
+fails, and an answer not given within 120 s MUST leave the chat with no generated title, said to
+nobody.
+
+**17.11.1.2** Generating a title MUST NOT delay, change or fail any turn of the chat, and its side
+conversation MUST NOT appear as a session of the chat, nor in its monitor, trace or timeline.
 
 **17.11.2** The method `chat.fork` ([METHODS]) MUST make a new chat of the same workspace that
 holds a copy of the sessions kept in the chat's directory; stands as the chat stands, in its first

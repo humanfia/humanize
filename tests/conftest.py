@@ -120,6 +120,8 @@ _SEARCHED = os.pathsep.join(
 #: harness scan fetched. A test writing a settings file of its own starts it with this.
 QUIET = (
     "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\n"
+    # A chat titled by its first line: a title asked of a stand-in would say what it did.
+    "chat.titles = false\n"
 )
 
 

@@ -422,6 +422,10 @@ but `true`, MUST be read as `false`.
 this machine whose own is not overridden (Section 17.10.8 of [DAEMON-AGENTS]); an absent value or a
 value the schema refuses MUST be read as `native`.
 
+**5.13.2** `chat.titles` (`/properties/chat/properties/titles`) set to `false` MUST turn off the
+titles generated for chats (Section 17.11.1.1 of [DAEMON-AGENTS]); any other value MUST be read as
+`true`.
+
 ### 5.14. `harness_sessions`
 
 **5.14.1** `harness_sessions` (`/properties/harness_sessions`) says whether a client lists, with the
@@ -805,6 +809,7 @@ and writes the file itself, under the lock of Section 4.4. "TUI" is the terminal
 | `name` | daemon, TUI, `hmz`, SDK | none | never (Section 5.21) |
 | `ssh_reuse` | daemon, `hmz`, `hmz web` | none | never (Section 5.22) |
 | `scan_harnesses`, `sessions_in_epic`, `watchdog`, `coganchor` | daemon | none | never (Section 5.10 and Section 5.18 to Section 5.20) |
+| `chat.titles` | daemon | none | never (Section 5.13.2) |
 | `workspaces.<path>` | daemon, TUI | daemon, TUI | a workspace is added by its path (Section 6.1.4), and the user removes the workspace's settings (Section 6.1.8) |
 | `workspaces.<path>.flow`, `workspaces.<path>.flows.<flow>` | daemon, TUI | daemon, TUI | a flow's setup is saved (Section 6.3) |
 | `workspaces.<path>.chat.agent` | daemon, TUI | daemon, TUI | a chat is started, or a chat's agent is changed, through a client (Section 6.1.10) |

@@ -1187,7 +1187,7 @@ Section 6.5.20), which a reader MUST read as Section 6.5 specifies them, and of 
 **6.12.6** `hmz` MUST write the event `set` into the chat record each time the preference of the
 chat is overridden, its agent is changed (Section 8.3.18 and Section 17.10.5 of [DAEMON-AGENTS]), its
 permission is set (Section 17.2.3 of [DAEMON-AGENTS]), it is moved to another env (Section 17.3.4 of
-[DAEMON-AGENTS]), its title is changed or it is archived or put back (Section 17.11 of [DAEMON-AGENTS]), with one or
+[DAEMON-AGENTS]), its title is changed or generated or it is archived or put back (Section 17.11 of [DAEMON-AGENTS]), with one or
 more of the keys of the following table:
 
 | Key | JSON type | Required | Meaning |
@@ -1197,13 +1197,14 @@ more of the keys of the following table:
 | `permission` | string | no | `read-only`, `workspace-write` or `danger-full-access` |
 | `env` | string | no | as `began` gives it |
 | `title` | string | no | the title |
+| `auto_title` | string | no | the title generated for the chat (Section 17.11.1.1 of [DAEMON-AGENTS]) |
 | `archived` | boolean | no | whether the chat is archived |
 
 **6.12.6.1** A reader MUST read a chat as working in the env the last `env` gives, and, where no
 event gives one, in the worktree `workdir` names or else in its workspace. A reader MUST take each
 key of Section 6.12.6 from the last event that gives it, `began` included, MUST read a chat whose
-record gives no permission as of permission `workspace-write`, one that gives no title as titled by
-the first line of its `task`, and one that gives no `archived` as not archived.
+record gives no permission as of permission `workspace-write`, its title as Section 17.11.1 of
+[DAEMON-AGENTS] maps its `title` and `auto_title`, and one that gives no `archived` as not archived.
 
 **6.12.7** `hmz` MUST write `opened` into the chat record as Section 6.5.4 specifies it for an epic
 record, `reopened` with the key `task` (string, required, the message that carried it on) each time

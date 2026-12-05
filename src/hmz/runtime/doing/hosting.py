@@ -546,6 +546,8 @@ class _Run:
     ending: bool = False
     #: Of a chat, whether anything has been said to it since it started.
     spoken: bool = False
+    #: Of a chat, whether a title has been asked for it (Section 17.11.1 of daemon/agents.md).
+    titling: bool = False
     #: The role each session was opened for and where it works, which says whose turn is
     #: open in an environment.
     placed: weakref.WeakKeyDictionary[SessionBase, tuple[str, Placement]] = (
@@ -2173,10 +2175,52 @@ class Host:
             self._snap_sessions(current)
             if board is not None:
                 self._snap_board(board)
+        if not person:
+            self._titles(current, agent, session)
         # Whichever turn of it starts next folds in the oldest line waiting for it.
         agent.waiting = functools.partial(self._at_turn_start, current, agent, session)
         if board is not None:
             board.watch(functools.partial(self._boarded, current))
+
+    def _titles(self, current: _Run, agent: AgentBase, session: SessionBase) -> None:
+        """Has a new chat's title generated beside it, as its first conversation opens.
+
+        Only a chat begun here with something said: not one carried on, forked, adopted or of
+        Ai-chan's, and once. Off the chat's thread, so that no turn waits on it, in a read-only
+        copy of its assistant that nothing of the chat shows (Section 17.11.1 of
+        daemon/agents.md).
+        """
+        from hmz.runtime.chatting import titling
+
+        run, task = current.run, str(current.started.get("task") or "")
+        epic = run.epic
+        with self._lock:
+            if (
+                current.titling
+                or run.kind != "chat"
+                or not self._slot.startswith("chat:")
+                or current.started.get("resume")
+                or not task.strip()
+                or epic is None
+                or not titling.wanted()
+            ):
+                return
+            current.titling = True
+        try:
+            cwd: str | None = session.cwd
+        except (OSError, RuntimeError, ValueError):
+            cwd = None
+
+        def gives() -> None:
+            try:
+                side = _read_only(
+                    agent, f"title-{epic.name}", **titling.thrifty(agent)
+                ).new(cwd)
+            except Exception:  # noqa: BLE001 -- no title asked leaves the one there was
+                return
+            titling.gives(epic, task, side)
+
+        threading.Thread(target=gives, daemon=True, name="humanize-title").start()
 
     def _key_of(
         self, current: _Run, agent: AgentBase, session: SessionBase | None
@@ -3190,7 +3234,7 @@ def _made(runs: str) -> AgentBase | None:
         return None
 
 
-def _read_only(source: AgentBase, name: str) -> AgentBase:
+def _read_only(source: AgentBase, name: str, **instead: Any) -> AgentBase:
     """A read-only agent like another, invisible to the run it was taken from.
 
     Held to a fence that writes nothing (:meth:`~hmz.coganchor.fence.Fence.reading`): the
@@ -3202,6 +3246,7 @@ def _read_only(source: AgentBase, name: str) -> AgentBase:
     Args:
       source: The agent.
       name: What the copy is called.
+      instead: Settings of the agent's config the copy has otherwise, by name.
 
     Raises:
       Unfenced: If the fence cannot be held on this machine, saying so -- rather than a side
@@ -3216,7 +3261,7 @@ def _read_only(source: AgentBase, name: str) -> AgentBase:
         if fence is not None
         else Fence.of(rules=[("/", READ)], online=True, workdir=os.sep, home="")
     )
-    settings: dict[str, object] = {"fence": reading, "goals": False}
+    settings: dict[str, object] = {**instead, "fence": reading, "goals": False}
     # Claude's allow-list can approve a write in a normal permission mode, and Cursor's MCP
     # approval would reach every server this workspace names on the flow's say-so.
     if hasattr(source.config, "allowed_tools"):
