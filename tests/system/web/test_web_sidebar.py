@@ -1097,10 +1097,23 @@ def test_new_epic_says_what_an_epic_is_where_its_mark_is_pointed_at(
         expect(entry).to_have_accessible_name("New epic")
         # Said to whoever cannot see it, as the entry's description.
         expect(entry).to_have_accessible_description(about)
-        mark.hover()
-        expect(page.locator(".tip")).to_have_text(about)
+        inside = mark.bounding_box()
+        assert inside
+        tip = page.locator(".tip")
+        # Just at the mark's right, level with its middle, wherever on it the pointer is:
+        # not beside the sidebar, and not following the pointer.
+        for x in (inside["x"] + 2, inside["x"] + inside["width"] - 2):
+            page.mouse.move(400, 600)
+            expect(tip).to_have_count(0)
+            page.mouse.move(x, inside["y"] + inside["height"] / 2)
+            expect(tip).to_have_text(about)
+            said = tip.bounding_box()
+            assert said
+            assert 0 <= said["x"] - (inside["x"] + inside["width"]) <= 12
+            middle = said["y"] + said["height"] / 2
+            assert abs(middle - (inside["y"] + inside["height"] / 2)) <= 1
         # Right after the name, the keys still at the entry's end.
-        name, inside = entry.locator("span").first.bounding_box(), mark.bounding_box()
+        name = entry.locator("span").first.bounding_box()
         keys = entry.locator(".side-keys").bounding_box()
         assert name
         assert inside

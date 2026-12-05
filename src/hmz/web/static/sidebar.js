@@ -192,7 +192,7 @@ export function mountSidebar(root, context, where) {
         { href: hash('/new'), 'data-nav': 'new', 'aria-keyshortcuts': pressed('epic'), 'aria-describedby': 'side-epic-about' },
         icon('epic'),
         h('span', {}, t('New epic')),
-        h('i', { class: 'side-about', 'data-hmz': 'epic-about', 'data-tip': EPIC_ABOUT(), 'aria-hidden': 'true' }, icon('question')),
+        h('i', { class: 'side-about', 'data-hmz': 'epic-about', 'data-tip': EPIC_ABOUT(), 'data-tip-at': 'mark', 'aria-hidden': 'true' }, icon('question')),
         keys('epic'),
       ),
       h('span', { class: 'sr-only', id: 'side-epic-about' }, EPIC_ABOUT()),

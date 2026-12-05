@@ -178,7 +178,7 @@ specifies, and a foot (3.4.1.8).
 
 **3.4.1.2.1** `New chat` MUST open a new chat (Section 3.8.18) and `New epic` a new epic of a flow
 (Section 3.8.1); the two MUST be separate entries, `New chat` the first. `New epic` MUST hold, right
-after its name, a question mark that says, where it is pointed at, `An epic runs a flow on a task: the
+after its name, a question mark that says, where it is pointed at and just beside itself, `An epic runs a flow on a task: the
 agents in its roles work on it, handing it from one to another as the flow says, until it is done
 or its budget runs out.`; that sentence MUST be said to assistive technology as the entry's
 description. The Humanize mark MUST open a new chat.
