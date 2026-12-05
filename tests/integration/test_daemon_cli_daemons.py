@@ -24,7 +24,7 @@ import pytest
 from hmz import cli
 from hmz.sdk.client import Client
 from tests.conftest import places
-from tests.integration.doubles_daemon import hosting, project
+from tests.integration.doubles_daemon import hosting, project, until
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -160,6 +160,19 @@ def served(tmp_path: Path) -> Iterator[_Served]:
     )
     try:
         assert serving.stdout is not None
+        # Up before anything else asks for it, or the asking starts a daemon of its own.
+        mine = subprocess.run(
+            [sys.executable, "-c", "import hmz; print(hmz.machine())"],
+            env=there,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert until(
+            lambda: all(
+                (Path(mine) / one).exists() for one in ("daemon.json", "daemon.sock")
+            )
+        )
         made = _secrets(there, "generate", "laptop", "--json")
         assert made.returncode == 0, made.stderr
         secret = json.loads(made.stdout)["secret"]
