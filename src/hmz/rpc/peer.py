@@ -30,9 +30,7 @@ import json
 import logging
 import threading
 from concurrent.futures import Future
-from typing import TYPE_CHECKING, Any, cast
-
-from typing_extensions import TypeIs
+from typing import TYPE_CHECKING, Any, TypeIs, cast
 
 from hmz.rpc.errors import Closed, Code, RpcError
 from hmz.rpc.frames import FrameError, Frames, encode
