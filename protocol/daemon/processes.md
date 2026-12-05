@@ -37,7 +37,6 @@ lists. It is normative. It is cited by the tag [DAEMON-PROCESSES].
   - [9.3. Apple's `container`](#93-apples-container)
   - [9.4. Slurm](#94-slurm)
 - [10. `git`](#10-git)
-- [11. `easytier-core`](#11-easytier-core)
 - [15. Security Considerations](#15-security-considerations)
 - [16. References](#16-references)
   - [16.1. Normative References](#161-normative-references)
@@ -102,7 +101,6 @@ turn:
 | P14 | `ssh` | this machine | an `ssh` env or target; a docker `ssh` endpoint | 7 |
 | P16 | `docker`, `container`, `sbatch`, `srun`, `squeue`, `scancel` | this machine | an env of those kinds | 9 |
 | P17 | `git` | this machine; the env machine | flowverses, flows, backups, envs | 10 |
-| P18 | `easytier-core` | this machine | an `easytier:` listener | 11 |
 
 ### 3.3. Rules common to every program
 
@@ -276,7 +274,7 @@ directory MUST exist exactly as long (Section 13.2 of [DAEMON-AGENTS]).
 **6.1.1** The `coganchor` the daemon runs on this machine MUST be the build its installed package
 carries at `bin/<os>-<arch>/coganchor` beside the package `hmz.coganchor`, `<os>-<arch>` one of
 `linux-x86_64`, `linux-aarch64`, `darwin-x86_64` and `darwin-aarch64`, or the existing file the
-setting `coganchor` names (Section 5.26 of [DAEMON-SETTINGS] and Section 7.5 of [DAEMON-FILES]).
+setting `coganchor` names (Section 5.10 of [DAEMON-SETTINGS] and Section 7.5 of [DAEMON-FILES]).
 
 ### 6.2. On this machine
 
@@ -460,34 +458,17 @@ up after 120 seconds; where `git` has no author identity the daemon MUST set `us
 commits it makes of an env, `GIT_AUTHOR_NAME=humanize`, `GIT_AUTHOR_EMAIL=humanize@localhost`,
 `GIT_COMMITTER_NAME=humanize` and `GIT_COMMITTER_EMAIL=humanize@localhost`.
 
-## 11. `easytier-core`
-
-**11.1** The daemon MUST run the `easytier-core` of the release it downloads (Section 4.7.1 of
-[DAEMON-NETWORK]), or the existing binary the setting `easytier_core` names (Section 5.24 of
-[DAEMON-SETTINGS]), as:
-
-```text
-easytier-core --network-name <name> --no-tun true --private-mode true --listeners tcp://0.0.0.0:0 udp://0.0.0.0:0 --ipv4 10.144.144.1 --tcp-whitelist 41817 --udp-whitelist 0 --peers <node>…
-```
-
-**11.2** Its environment MUST be the daemon's with every variable whose name begins with `ET_`
-removed and `ET_NETWORK_SECRET` set to the derived secret of Section 3.5.5 of [DAEMON-NETWORK]; the
-user's secret MUST NOT reach it, and its command line MUST NOT hold either secret.
-
-**11.3** Its standard input MUST be `/dev/null`; it MUST run without root.
-
 ## 15. Security Considerations
 
 This section states no requirement of its own. It names the properties stated elsewhere in this
 document on which the security of a user's machine and work depends.
 
 - **Command lines.** Any user of a machine can read the command lines of its processes; no secret
-  is placed on one: tokens go by file or environment, account variables by environment, the
-  EasyTier secret by environment in a derived form, a Slurm token by the job's standard input
-  (Section 3.3.2, Section 6.2.4, Section 9.4.1 and Section 11.2). A confinement policy and a
+  is placed on one: tokens go by file or environment, account variables by environment, a Slurm
+  token by the job's standard input (Section 3.3.2, Section 6.2.4 and Section 9.4.1). A confinement policy and a
   harness's settings are on command lines, and hold no secret.
 - **Who runs what.** Every program runs as the user who runs the daemon; the daemon needs no root on
-  this machine, on an ssh host or for EasyTier (Section 11.3).
+  this machine or on an ssh host.
 - **Unattended remote programs.** `ssh` runs in batch mode and answers no prompt (Section 7).
 - **Confinement.** A confined harness and every program it starts run inside `coganchor internal
   fence` (Section 5.1.2 and Section 6.2); a harness's own sandbox is not relied on but where Section

@@ -17,7 +17,7 @@ __all__ = ["Closed", "Code", "RpcError"]
 class Code(IntEnum):
     """Every code of Section 5.6.2 of [RPC], by what it means."""
 
-    #: The frame does not hold JSON: `Send JSON.`
+    #: The line does not hold JSON: `Send JSON.`
     PARSE_ERROR = -32700
     #: Not a JSON-RPC 2.0 request, a batch, or a call before `session.hello`.
     INVALID_REQUEST = -32600

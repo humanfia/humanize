@@ -34,7 +34,7 @@ lists. It is normative. It is cited by the tag [DAEMON-SETTINGS].
   - [5.7. `spelling`](#57-spelling)
   - [5.8. `listen`](#58-listen)
   - [5.9. `ice_servers`](#59-ice_servers)
-  - [5.10. `easytier`](#510-easytier)
+  - [5.10. `coganchor`](#510-coganchor)
   - [5.11. `sandbox`](#511-sandbox)
   - [5.12. `envs`](#512-envs)
   - [5.13. `chat`](#513-chat)
@@ -48,9 +48,6 @@ lists. It is normative. It is cited by the tag [DAEMON-SETTINGS].
   - [5.21. `name`](#521-name)
   - [5.22. `ssh_reuse`](#522-ssh_reuse)
   - [5.23. `rendezvous`](#523-rendezvous)
-  - [5.24. `easytier_core`](#524-easytier_core)
-  - [5.25. `easytier_nodes`](#525-easytier_nodes)
-  - [5.26. `coganchor`](#526-coganchor)
 - [6. Workspaces](#6-workspaces)
   - [6.1. Workspace entries](#61-workspace-entries)
   - [6.2. Flow entries](#62-flow-entries)
@@ -193,8 +190,8 @@ being written.
 
 **4.3.1** Every write other than that of Section 5.7.2 MUST change exactly one thing: one machine
 key, one workspace's `flow` key together with one flow entry, one workspace entry removed, the
-whole value of `nous`, of `clis`, of `backup`, of `daemons`, of `notifications`, of `listen`, of
-`ice_servers` or of `easytier`, or one runtime; except that one change of the settings that gives
+whole value of `nous`, of `clis`, of `backup`, of `daemons`, of `notifications`, of `listen` or
+of `ice_servers`, or one runtime; except that one change of the settings that gives
 both `listen` and `ice_servers` MUST write both in one write.
 
 **4.3.2** A writer MUST hold the lock of Section 4.4 while it reads the file, makes its change and
@@ -215,8 +212,8 @@ MUST keep its mode.
 writing process MUST keep the change in effect for itself for as long as it runs and MUST NOT report
 an error.
 
-**4.3.8** Where a write of `nous`, `clis`, `daemons`, `notifications`, `listen`, `ice_servers`,
-`easytier` or a runtime fails, or the file is unreadable, the writer MUST refuse the change with an
+**4.3.8** Where a write of `nous`, `clis`, `daemons`, `notifications`, `listen`, `ice_servers`
+or a runtime fails, or the file is unreadable, the writer MUST refuse the change with an
 error that names the file.
 
 ### 4.4. The lock
@@ -319,26 +316,36 @@ clients of this machine that keep them in this file keep them (Section 12); the 
 desktop application keep their own, outside this file. The daemon MUST NOT read or write
 `daemons`.
 
-**5.6.2** Each entry MUST be valid under `/$defs/daemon`, which admits the keys `name`, `id` and
-`routes` and no other.
+**5.6.2** Each entry MUST be valid under `/$defs/daemon`, which admits the keys `name`, `routes`
+and `secret` and no other.
 
 **5.6.3** `name` MUST NOT be `local` in any case.
 
-**5.6.4** `id` MUST be the daemon id this machine pins for that daemon (Section 16.1.5 of
-[CONCEPTS]), or `""` until the daemon is first reached over a trusted route.
+**5.6.4** `secret`, where present, MUST be a secret of that daemon written as its text (Section
+3.6.8 of [DAEMON]), whatever spacing, dashes and case the user typed it in; an entry without one
+reaches its daemon over its trusted routes alone (Section 3.5 of [RPC]).
 
-**5.6.5** `routes` lists routes (Section 16.2 of [CONCEPTS]) in the order they are tried; an entry
-whose `id` is `""` MUST have a trusted route first.
+**5.6.5** `routes` lists routes (Section 16.2 of [CONCEPTS]) in the order they are tried.
 
-**5.6.6** An entry that is not valid under `/$defs/daemon`, or with a `name` an earlier entry has,
-MUST be ignored when read and MUST be removed at the next write of `daemons`.
+**5.6.6** An entry that is not valid under `/$defs/daemon` once read as Section 5.6.8 states, or with
+a `name` an earlier entry has, MUST be ignored when read and MUST be removed at the next write of
+`daemons`.
 
 **5.6.7** The daemon of this machine MUST NOT be written in `daemons`.
 
-**5.6.8** An entry written by an earlier release, of the keys `name` and any of `host`, `user`,
-`port`, `identity_file`, `proxy_jump`, `options`, `alias` and `config`, MUST be read as the entry
-those keys reached: `id` `""` and one `stdio:ssh` route of its fields. The next write of `daemons`
-MUST write it as Section 5.6.2 states.
+**5.6.8** An entry an earlier release wrote MUST be read as the following table maps it, and the
+next write of `daemons` MUST write it as Section 5.6.2 states; an entry left with no route MUST be
+read as no entry.
+
+| Written by an earlier release | Read as |
+| --- | --- |
+| `id` | absent |
+| the keys `name` and any of `host`, `user`, `port`, `identity_file`, `proxy_jump`, `options`, `alias` and `config` | `name` and one `ssh://…` route of those fields |
+| a route `stdio:ssh://<rest>` | `ssh://<rest>` |
+| a route `stdio:wsl` or `stdio:wsl:<distro>` | `wsl` or `wsl:<distro>` |
+| a route `stdio:local` | `unix:` |
+| a route `tcp://<host>:<port>` | itself, reached only once the entry holds a `secret` |
+| a route `ws://…`, `wss://…`, `easytier:…`, `relay:…` or `webrtc:…` | no route |
 
 ### 5.7. `spelling`
 
@@ -360,30 +367,31 @@ become of the runtimes it names.
 
 ### 5.8. `listen`
 
-**5.8.1** `listen` (`/properties/listen`) lists listener specs (Section 16.3 of [CONCEPTS]), each a
-listener the daemon of this machine opens beside its socket (Section 3.4 of [DAEMON-NETWORK]);
-absent or empty, the daemon MUST listen on its socket alone.
+**5.8.1** `listen` (`/properties/listen`) lists listener specs (Section 16.3 of [CONCEPTS]),
+each `tcp://<addr>:<port>` or `p2p`, each a listener the daemon of this machine offers beside its
+socket ([DAEMON-NETWORK]); absent or empty, the daemon MUST listen on its socket alone. A listener
+of `listen` MUST be open only while the daemon holds at least one secret (Section 3.6 of [DAEMON]).
 
 **5.8.2** A writer given a spec that is not a listener spec MUST refuse it with `<spec> is not a
-listener.`, and one naming `easytier:<name>` with no EasyTier entry `<name>` with `There is no
-EasyTier entry <name>.`
+listener.`
+
+**5.8.3** An entry of `listen` an earlier release wrote that is not a listener spec -- a `ws://`,
+`relay:`, `webrtc:` or `easytier:` listener -- MUST be ignored when read, and MUST be removed at the
+next write of `listen`.
 
 ### 5.9. `ice_servers`
 
-**5.9.1** `ice_servers` (`/properties/ice_servers`) MUST name the STUN and TURN servers the daemon
-of this machine uses to answer WebRTC (Section 4.8 of [DAEMON-NETWORK]), each as WebRTC names the
-fields `urls`, `username` and `credential`.
+**5.9.1** `ice_servers` (`/properties/ice_servers`) MUST name the STUN and TURN servers both ends of
+a `p2p` carrier on this machine use beside the STUN servers built into hmz: the daemon of this
+machine for its `p2p` listener, and the clients that keep their daemons in this file (Section 5.6)
+for a `p2p` route. Each MUST be written as WebRTC names the fields `urls`, `username` and
+`credential`.
 
-### 5.10. `easytier`
+### 5.10. `coganchor`
 
-**5.10.1** `easytier` (`/properties/easytier`) maps a name to an EasyTier entry (Section 16.5 of
-[CONCEPTS]), which the daemon of this machine listens on and the clients of this machine dial with.
-
-**5.10.2** `secret` MUST be a string of at least 16 bytes in UTF-8; a writer given a shorter one
-MUST refuse it with `A secret must be at least 16 bytes.`
-
-**5.10.3** `nodes` MUST name at least one shared EasyTier node (Section 16.5 of [CONCEPTS]); a
-writer given none MUST refuse it with `An EasyTier daemon needs at least one node.`
+**5.10.1** `coganchor` (`/properties/coganchor`) MUST name a `coganchor` binary for the daemon to
+run on this machine in place of the build its installation carries (Section 6.1.1 of
+[DAEMON-PROCESSES]); one that names no existing file MUST be ignored.
 
 ### 5.11. `sandbox`
 
@@ -403,9 +411,9 @@ a kind name MUST be ignored.
 **5.12.1** `envs` (`/properties/envs`) says how the daemon of this machine lets clients reach
 environments (Section 7.14 of [DAEMON]); a writer MUST NOT write it.
 
-**5.12.2** `envs.paired_terminals` set to `true` lets a paired device, or a client reaching the
-daemon over EasyTier, open a terminal in an environment and type into it; an absent value, or any
-value but `true`, MUST be read as `false`.
+**5.12.2** `envs.paired_terminals` set to `true` lets a session authenticated by a secret (Section
+3.6 of [DAEMON]) open a terminal in an environment and type into it; an absent value, or any value
+but `true`, MUST be read as `false`.
 
 ### 5.13. `chat`
 
@@ -504,24 +512,6 @@ empty, it MUST be read as the address of this machine that faces the target (Sec
 **5.23.2** `rendezvous.port` (`/properties/rendezvous/properties/port`) MUST be the port of the
 `coganchor broker` the daemon starts on this machine, `0` or an absent value meaning any free port;
 a number that is not whole MUST fail the session.
-
-### 5.24. `easytier_core`
-
-**5.24.1** `easytier_core` (`/properties/easytier_core`) MUST name an `easytier-core` binary to run
-in place of the one hmz downloads (Section 4.7.1 of [DAEMON-NETWORK]); one that names no existing
-file MUST be ignored.
-
-### 5.25. `easytier_nodes`
-
-**5.25.1** `easytier_nodes` (`/properties/easytier_nodes`) MUST name the Uptime Kuma server whose
-status page `easytier` the daemon reads the shared EasyTier nodes from, in place of EasyTier's own,
-`https://easytier.gd.nkbpal.cn` (Section 4.7.2 of [DAEMON-NETWORK]).
-
-### 5.26. `coganchor`
-
-**5.26.1** `coganchor` (`/properties/coganchor`) MUST name a `coganchor` binary for the daemon to
-run on this machine in place of the build its installation carries (Section 6.1.1 of
-[DAEMON-PROCESSES]); one that names no existing file MUST be ignored.
 
 ## 6. Workspaces
 
@@ -813,10 +803,10 @@ and writes the file itself, under the lock of Section 4.4. "TUI" is the terminal
 | `ai_chan` | daemon, TUI | daemon, TUI | an Ai-chan conversation is made (Section 5.3.2) |
 | `every_epic` | TUI | TUI | the user switches the list of epics of the terminal interface between this workspace and this machine |
 | `notifications` | TUI | TUI | the user sets it on the notifications page of the terminal interface |
-| `daemons` | TUI, `hmz`, SDK | TUI, `hmz`, SDK | the user adds, renames, pairs or removes a daemon, and a daemon of `id` `""` is first reached over a trusted route |
+| `daemons` | TUI, `hmz`, SDK | TUI, `hmz`, SDK | the user adds, renames, removes or changes the routes or the secret of a daemon |
 | `spelling` | every reader | every writer | every write (Section 4.3.6) |
-| `listen`, `ice_servers` | daemon | daemon | a client sets them |
-| `easytier` | daemon, `hmz`, SDK, `hmz web` | daemon | a client adds, changes or removes an EasyTier entry |
+| `listen` | daemon | daemon | a client sets it |
+| `ice_servers` | daemon, TUI, `hmz`, SDK, `hmz web` | daemon | a client sets it |
 | `sandbox`, `envs` | daemon | none | never (Section 5.11.1, Section 5.12.1) |
 | `chat.prefer`, `harness_sessions` | daemon, TUI | daemon, TUI | the user sets them |
 | `tui` | TUI | TUI | the user sets the theme, the appearance or the language of the terminal interface |
@@ -824,8 +814,7 @@ and writes the file itself, under the lock of Section 4.4. "TUI" is the terminal
 | `prices` | daemon, TUI | none | never (Section 5.17) |
 | `name` | daemon, TUI, `hmz`, SDK | none | never (Section 5.21) |
 | `ssh_reuse` | daemon, `hmz`, `hmz web` | none | never (Section 5.22) |
-| `easytier_core` | daemon, TUI, `hmz`, `hmz web` | none | never (Section 5.24) |
-| `scan_harnesses`, `sessions_in_epic`, `watchdog`, `rendezvous`, `easytier_nodes`, `coganchor` | daemon | none | never (Section 5.18 to Section 5.26) |
+| `scan_harnesses`, `sessions_in_epic`, `watchdog`, `rendezvous`, `coganchor` | daemon | none | never (Section 5.10, Section 5.18 to Section 5.20 and Section 5.23) |
 | `workspaces.<path>` | daemon, TUI | daemon, TUI | a workspace is added by its path (Section 6.1.4), and the user removes the workspace's settings (Section 6.1.8) |
 | `workspaces.<path>.flow`, `workspaces.<path>.flows.<flow>` | daemon, TUI | daemon, TUI | a flow's setup is saved (Section 6.3) |
 | `workspaces.<path>.chat.agent` | daemon, TUI | daemon, TUI | a chat is started, or a chat's agent is changed, through a client (Section 6.1.10) |
@@ -835,34 +824,32 @@ and writes the file itself, under the lock of Section 4.4. "TUI" is the terminal
 | `backup` | daemon | daemon | a client sets the backup targets or the defaults |
 
 **12.2** A component MUST NOT write `sandbox` or `envs` (Section 5.11.1, Section 5.12.1), nor any
-key of Section 5.16 to Section 5.26, each of which the user writes.
+key of Section 5.10 or of Section 5.16 to Section 5.23, each of which the user writes.
 
 ## 13. Constraints Beyond the Schema
 
 **13.1** The following constraints are part of what a valid settings file is, and the schema does
 not state them:
 
-1. `easytier.<x>.secret` holds at least 16 bytes in UTF-8 (the schema states a lower bound of 4
-   characters).
-2. Every key of `workspaces` is an absolute path with every symbolic link resolved.
-3. No two entries of `daemons` have one `name`, and no two entries of `backup.targets` have one
+1. Every key of `workspaces` is an absolute path with every symbolic link resolved.
+2. No two entries of `daemons` have one `name`, and no two entries of `backup.targets` have one
    `name`.
-4. Every name in `backup.defaults` is the `name` of an entry of `backup.targets`.
-5. A runtime's `fallback` does not name the runtime itself.
-6. Every virtual nous a `graph` or `then` names is a key of `nous`, no nous names itself through a
+3. Every name in `backup.defaults` is the `name` of an entry of `backup.targets`.
+4. A runtime's `fallback` does not name the runtime itself.
+5. Every virtual nous a `graph` or `then` names is a key of `nous`, no nous names itself through a
    chain of `graph` and `then`, and every `start`, `on` and `next` of a graph names a node of that
    graph.
-7. A concrete nous has no `graph` and a virtual nous has one; a concrete nous with `tries` 0 has a
+6. A concrete nous has no `graph` and a virtual nous has one; a concrete nous with `tries` 0 has a
    `then`.
-8. A key of `nous` without `/` names no harness, and a key with `/` is a concrete nous of an
+7. A key of `nous` without `/` names no harness, and a key with `/` is a concrete nous of an
    existing harness.
-9. A `fallback` reference `ssh:<name>` and a docker `endpoint` `ssh:<name>` name an ssh runtime of
+8. A `fallback` reference `ssh:<name>` and a docker `endpoint` `ssh:<name>` name an ssh runtime of
    this file.
-10. A daemon's `routes` each match the grammar of routes (Section 16.2 of [CONCEPTS]), and each
-    entry of `listen` the grammar of listener specs (Section 16.3 of [CONCEPTS]); the schema
-    checks the scheme alone.
-11. The values of `params` validate through the flow's params model.
-12. Outside `runtimes`, a value the schema types `integer` is a TOML integer; within `runtimes`, a
+9. A daemon's `routes` each match the grammar of routes (Section 16.2 of [CONCEPTS]), and each
+   entry of `listen` the grammar of listener specs (Section 16.3 of [CONCEPTS]); the schema checks
+   their shape alone.
+10. The values of `params` validate through the flow's params model.
+11. Outside `runtimes`, a value the schema types `integer` is a TOML integer; within `runtimes`, a
     TOML float with no fractional part is also accepted where the schema types `integer`, and a
     boolean is never accepted where the schema types a number.
 
@@ -872,16 +859,18 @@ This section states no requirement of its own. It names the properties stated el
 document on which the security of a user's machine and work depends.
 
 - **Credentials.** The settings file holds no credential of an account (Section 11.1). It does hold
-  the EasyTier secrets (Section 5.10), the credentials of TURN servers (Section 5.9), and any
+  the secrets of the daemons of other machines (Section 5.6.4), the credentials of TURN servers
+  (Section 5.9), and any
   credential a user wrote into a backup target's `url` (Section 10.2); a file a write creates has
   mode `0600`, and so has its lock file (Section 4.3.4 and Section 4.4.1).
-- **Exposure.** `listen` opens listeners beyond the daemon's socket, and `envs.paired_terminals`
-  gives paired devices a terminal in an environment (Section 5.8, Section 5.12); no component
-  writes the second, and the daemon writes the first only when a client sets it (Section 12).
+- **Exposure.** `listen` opens listeners beyond the daemon's socket, each open only while the
+  daemon holds a secret, and `envs.paired_terminals` gives sessions authenticated by a secret a
+  terminal in an environment (Section 5.8, Section 5.12); no component writes the second, and the
+  daemon writes the first only when a client sets it (Section 12).
 - **Confinement.** `sandbox` chooses how a grant is held and which harnesses hold it themselves;
   no component writes it (Section 5.11).
-- **Pinning.** `daemons.<x>.id` is the daemon id a client pins; an entry without one is dialled only
-  over a trusted route (Section 5.6.4, Section 5.6.5).
+- **Secrets of other daemons.** `daemons.<x>.secret` admits whoever reads it to that daemon as its
+  user; an entry without one is dialled only over a trusted route (Section 5.6.4).
 - **More than one writer.** Every writer, of whichever component, holds one lock while it reads, changes
   and replaces the file, and applies its change to the file as it is (Section 4.3.3 and Section
   4.4); a writer that cannot take the lock within 30 seconds writes without it (Section 4.4.3).
@@ -903,6 +892,7 @@ document on which the security of a user's machine and work depends.
   <https://json-schema.org/draft/2020-12>.
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
 - **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
+- **[RPC]** "The Humanize Protocol: Daemon RPC", [`rpc.md`](rpc.md).
 - **[DAEMON-AGENTS]** "The Humanize Protocol: Daemon Agents", [`agents.md`](agents.md).
 - **[METHODS]** "The Humanize Protocol: Daemon Methods", [`methods.md`](methods.md).
 - **[DAEMON-ENVIRONMENT]** "The Humanize Protocol: Daemon Environment", [`environment.md`](environment.md).

@@ -817,20 +817,24 @@ type `Daemons` is a returned type, not importable from `hmz.sdk`.
 **14.2** The registry MUST read and write the `daemons` list of Section 5.6 of [DAEMON-SETTINGS]; `local`
 MUST name this machine's own daemon, which is never written there.
 
-**14.3** `Daemons.all()` MUST return every daemon written, `{name, id, routes}`, in order, leaving
-out an entry that cannot be one; `Daemons.find(name)` MUST return one of them, or `None`.
+**14.3** `Daemons.all()` MUST return every daemon written, `{name, routes, secret}`, in order,
+`secret` present only where one is written, reading a daemon a settings file of release 0.3.0
+holds as that section maps it and leaving out an entry that cannot be one; `Daemons.find(name)`
+MUST return one of them, or `None`.
 
-**14.4** `Daemons.write(name, fields, replace=...)` MUST write the daemon of `fields` `id` and
-`routes`, or overwrite the one of that name where `replace`, and return it as written; it MUST raise
-`ValueError` where it cannot be one, `FileExistsError` where the name is taken and `replace` is
-false, and `OSError` where the write fails.
+**14.4** `Daemons.write(name, fields, replace=...)` MUST write the daemon of `fields` `routes` and
+`secret`, the latter optional, or overwrite the one of that name where `replace`, and return it as
+written; it MUST raise `ValueError` where it cannot be one -- an untrusted route (Section 16.2 of
+[CONCEPTS]) and no secret, with `<route> needs the secret of the daemon it reaches.`, or a secret
+that is not one (Section 16.4 of [CONCEPTS]) among them --, `FileExistsError` where the name is
+taken and `replace` is false, and `OSError` where the write fails.
 
 **14.5** `Daemons.remove(name)` MUST remove the daemon; it MUST raise `ValueError` for `local`,
 `LookupError` for an unknown name, and `OSError` where the write fails.
 
 **14.6** `Daemons.offered()` MUST map each `Host` entry of the ssh config not yet written to the
-daemon it would be, with the route `stdio:ssh://<Host>`; `Daemons.imported(wanted)` MUST write a
-daemon for each `Host` entry named, skipping those already written, and return their names.
+daemon it would be, with the route `ssh://<Host>` and no secret; `Daemons.imported(wanted)` MUST
+write a daemon for each `Host` entry named, skipping those already written, and return their names.
 `Daemons.imported` MUST raise `ValueError` for an empty list or a host that cannot be one,
 `LookupError` for a host the config does not name, and `OSError` where the config cannot be read or
 the file written.

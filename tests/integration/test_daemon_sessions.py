@@ -1,29 +1,26 @@
-"""The daemon as one JSON-RPC endpoint: on its socket, on listeners, over ssh and a relay.
+"""The daemon as one JSON-RPC endpoint: on its socket, on a TCP listener, and over ssh.
 
-A real daemon, started as the first client starts one, and clients of this test's own: frames
-and JSON-RPC of `hmz.rpc` over a socket, mutual TLS of `hmz.trust` over a TCP listener and over
-a relay's splice, and `hmz daemon connect --stdio` run through the stand-in `ssh`. A client
-device is one of a home of its own, as another machine's is.
+A real daemon, started as the first client starts one, and clients of this test's own: lines
+and JSON-RPC of `hmz.rpc` over a socket, the TLS of a secret of `hmz.trust` over a TCP
+listener, and `hmz daemon connect --stdio` run through the stand-in `ssh`.
 """
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import os
 import queue
-import threading
-import time
+import socket
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz import daemon
 from hmz.daemon import where
-from hmz.reach import dial
+from hmz.reach import SocketPipe, dial
 from hmz.rpc import PROTOCOL, Code, Peer, RpcError, hello
-from hmz.trust import identity, pairing, tls
-from tests.conftest import homed
+from hmz.trust import psk
+from hmz.trust.secrets import Secret
 from tests.integration import doubles_ssh
 from tests.integration.doubles_daemon import WAITS, hosting, project, until, written
 
@@ -53,11 +50,19 @@ def listens(*specs: str) -> None:
     settings.changes(lambda held: held.__setitem__("listen", list(specs)))
 
 
-def device(home: Path, monkeypatch: pytest.MonkeyPatch) -> identity.Identity:
-    """The device of a home of its own: another machine's, as the daemon sees it."""
-    del monkeypatch
-    with homed(home):
-        return identity.device()
+def free() -> int:
+    """A TCP port of loopback nothing listens on now."""
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        return taken.getsockname()[1]
+
+
+def opens(port: int) -> bool:
+    """Whether something listens on a TCP port of loopback."""
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=5).close()
+    except OSError:
+        return False
+    return True
 
 
 class Client:
@@ -90,23 +95,18 @@ def local() -> Client:
     return client
 
 
-def code() -> pairing.Code:
-    """A pairing code of the daemon, asked for over its socket."""
-    client = local()
-    try:
-        return pairing.read(client.call("pair.create")["code"])
-    finally:
-        client.peer.close()
-
-
-def secured(route: str, me: identity.Identity, pin: str) -> Client:
-    """A session over an untrusted route, inside mutual TLS, hello said."""
-    client = Client(tls.dial(dial(route, daemon=pin), me, pin, "there"))
-    hello(client.peer, "afar", "cli", timeout=10)
+def secured(port: int, secret: str) -> Client:
+    """A session over a TCP listener of loopback, inside the TLS of a secret, hello said."""
+    carrier = socket.create_connection(("127.0.0.1", port), timeout=10)
+    carrier.settimeout(None)
+    pipe = psk.dial(SocketPipe(carrier, trusted=False), Secret.read(secret), "there")
+    client = Client(pipe)
+    said = hello(client.peer, "afar", "cli", timeout=10)
+    assert said["device"] == "laptop"
     return client
 
 
-def test_a_session_says_hello_first_and_is_paired_on_the_socket(
+def test_a_session_says_hello_first_and_is_local_on_the_socket(
     workspace: Path,
 ) -> None:
     daemon.start()
@@ -116,10 +116,8 @@ def test_a_session_says_hello_first_and_is_paired_on_the_socket(
         peer.call("hosts.list", timeout=10)
     assert first.value.message == "A client says session.hello first."
     said = hello(peer, "test", "cli", timeout=10)
-    assert said["protocol"] == PROTOCOL
-    assert said["paired"] is True
-    assert said["device"] == "local"
-    assert said["daemon_id"] == identity.device().fingerprint
+    assert set(said) == {"version", "protocol", "machine", "wsl", "newer", "device"}
+    assert (said["protocol"], said["device"]) == (PROTOCOL, "local")
     assert peer.call("rpc.discover", timeout=10)["info"]["version"] == PROTOCOL
     with pytest.raises(RpcError) as missing:
         peer.call("runs.nothing", timeout=10)
@@ -130,8 +128,9 @@ def test_a_session_says_hello_first_and_is_paired_on_the_socket(
 def test_a_newer_client_is_refused_with_the_daemons_protocol(workspace: Path) -> None:
     daemon.start()
     peer = Peer(dial("unix:"))
+    newer = f"{int(PROTOCOL.split('.')[0]) + 1}.0.0"
     with pytest.raises(RpcError) as refused:
-        hello(peer, "test", "cli", protocol="4.0.0", timeout=10)
+        hello(peer, "test", "cli", protocol=newer, timeout=10)
     assert refused.value.code == Code.PROTOCOL_MISMATCH
     assert refused.value.data == {"protocol": PROTOCOL}
     peer.close()
@@ -178,123 +177,88 @@ def test_a_host_is_still_reached_once_its_directory_is_removed(
     assert missing.value.message == f"There is no directory {scratch}."
 
 
-def test_a_code_claimed_pairs_every_session_its_device_holds_open(
-    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_tcp_listener_opens_once_a_secret_exists_and_admits_under_its_name(
+    workspace: Path,
 ) -> None:
-    listens("tcp://127.0.0.1:0")
+    port = free()
+    listens(f"tcp://127.0.0.1:{port}")
     daemon.start()
-    paired = code()
-    (route,) = paired.routes
-    me = device(tmp_path / "afar", monkeypatch)
-    held = secured(route, me, paired.id)
-    with pytest.raises(RpcError) as unpaired:
-        held.call("hosts.list")
-    assert unpaired.value.code == Code.NOT_PAIRED
+    near = local()
+    # No secret yet, so nothing listens.
+    assert not until(lambda: opens(port), seconds=1)
+    made = near.call("secrets.generate", name="laptop")
+    assert set(made) == {"name", "secret"}
+    assert until(lambda: opens(port))
 
-    # Paired is the device's fingerprint among the paired devices,
-    # so the claim of one session pairs the other one too.
-    secured(route, me, paired.id).call("pair.claim", token=paired.token, name="afar")
-    assert held.call("hosts.list") == {"held": []}
-    (listed,) = local().call("devices.list")["devices"]
-    assert listed["live"] == 2
-    assert local().call("devices.revoke", name="afar") == {"dropped": 2}
-
-
-def test_a_device_pairs_over_tcp_and_attaches_and_is_dropped_once_revoked(
-    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    listens("tcp://127.0.0.1:0")
-    daemon.start()
-    paired = code()
-    (route,) = paired.routes
-    # Port 0 named any free port, and the code carries the one taken.
-    assert route.startswith("tcp://127.0.0.1:")
-    assert int(route.rsplit(":", 1)[1]) > 0
-    me = device(tmp_path / "afar", monkeypatch)
-
-    afar = secured(route, me, paired.id)
-    with pytest.raises(RpcError) as unpaired:
-        afar.call("hosts.list")
-    assert unpaired.value.code == Code.NOT_PAIRED
-    with pytest.raises(RpcError) as wrong:
-        afar.call("pair.claim", token="nope", name="afar")
-    assert wrong.value.code == Code.FORBIDDEN
-    assert afar.call("pair.claim", token=paired.token, name="afar") == {
-        "daemon_id": paired.id,
-        "device": "afar",
-    }
-
+    afar = secured(port, made["secret"])
     sub = afar.call("epic.attach", workspace=str(workspace))["sub"]
     afar.until("live")
-    assert (
-        afar.call(
-            "epic.start",
-            sub=sub,
-            flow="./waits",
-            task="t",
-            budget={"cost": 1},
-            idem="a",
-        )["run"]
-        == 1
-    )
+    started = {"sub": sub, "flow": "./waits", "task": "t", "budget": {"cost": 1}}
+    assert afar.call("epic.start", **started, idem="a")["run"] == 1
     afar.until("started", run=1)
+    (listed,) = near.call("secrets.list")
+    assert (listed["name"], set(listed)) == ("laptop", {"name", "created", "used"})
+    with pytest.raises(RpcError) as untrusted:
+        afar.call("secrets.list")
+    assert (untrusted.value.code, untrusted.value.message) == (
+        Code.FORBIDDEN,
+        "Secrets are managed over a trusted route.",
+    )
 
-    near = local()
-    listed = near.call("devices.list")["devices"]
-    assert [(one["name"], one["live"]) for one in listed] == [("afar", 1)]
-    assert near.call("devices.revoke", name="afar") == {"dropped": 1}
+    # Rotated, its sessions are closed, and the secret it was is refused.
+    rotated = near.call("secrets.rotate", name="laptop")
     assert afar.peer.wait(10)
-    again = secured(route, me, paired.id)
-    with pytest.raises(RpcError) as revoked:
-        again.call("hosts.list")
-    assert revoked.value.code == Code.NOT_PAIRED
+    with pytest.raises(OSError, match="did not accept this secret"):
+        secured(port, made["secret"])
+    again = secured(port, rotated["secret"])
+
+    # Revoked, so are they, and with no secret left nothing listens.
+    assert near.call("secrets.revoke", name="laptop") == {}
+    assert again.peer.wait(10)
+    assert until(lambda: not opens(port))
     near.call("hosts.stop", workspace=str(workspace))
 
 
-def test_a_device_reaches_a_websocket_listener_on_an_ipv6_address(
-    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # `ws://<address>:<port>`, an IPv6 address as much as any.
-    listens("ws://[::1]:0")
+def test_a_secret_call_is_refused_with_why(workspace: Path) -> None:
+    del workspace
     daemon.start()
     near = local()
-    assert until(lambda: _routes(near))
-    paired = code()
-    (route,) = paired.routes
-    assert route.startswith("ws://[::1]:")
-    assert int(route.rsplit(":", 1)[1]) > 0
-    afar = secured(route, device(tmp_path / "afar", monkeypatch), paired.id)
-    afar.call("pair.claim", token=paired.token, name="afar")
-    assert afar.call("hosts.list") == {"held": []}
+    near.call("secrets.generate", name="laptop")
+    for method, name, code, message in [
+        (
+            "secrets.generate",
+            "laptop",
+            409,
+            "There is already a secret laptop; rotate it instead.",
+        ),
+        ("secrets.rotate", "phone", 404, "There is no secret phone."),
+        ("secrets.revoke", "phone", 404, "There is no secret phone."),
+        ("secrets.generate", "Not-one", 400, "Not-one is not a secret name."),
+    ]:
+        with pytest.raises(RpcError) as refused:
+            near.call(method, name=name)
+        assert (refused.value.code, refused.value.message) == (code, message)
 
 
 def test_listeners_open_and_close_as_the_setting_changes(workspace: Path) -> None:
+    del workspace
+    port = free()
     daemon.start()
     near = local()
-    with pytest.raises(RpcError):
-        near.call("pair.create")
-    listens("tcp://127.0.0.1:0")
-    assert until(lambda: _routes(near))
+    near.call("secrets.generate", name="laptop")
+    listens(f"tcp://127.0.0.1:{port}")
+    assert until(lambda: opens(port))
     listens()
-    assert until(lambda: not _routes(near))
-
-
-def _routes(client: Client) -> bool:
-    try:
-        client.call("pair.create")
-    except RpcError:
-        return False
-    return True
+    assert until(lambda: not opens(port))
 
 
 def test_a_client_reaches_the_daemon_of_another_machine_over_ssh(
     workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     host = doubles_ssh.faked(tmp_path, monkeypatch)
-    client = Client(dial("stdio:ssh://there"))
+    client = Client(dial("ssh://there"))
     try:
         said = hello(client.peer, "test", "cli", timeout=30)
-        assert said["paired"] is True
         assert said["device"] == "local"
         assert client.call("hosts.list") == {"held": []}
     finally:
@@ -303,77 +267,3 @@ def test_a_client_reaches_the_daemon_of_another_machine_over_ssh(
         if isinstance(pid, int):
             with contextlib.suppress(OSError):
                 os.kill(pid, 15)
-
-
-@pytest.fixture
-def relay() -> Iterator[str]:
-    """A relay on loopback, on a loop of its own."""
-    from hmz.relay import listening
-
-    port: queue.SimpleQueue[int] = queue.SimpleQueue()
-    stopping = threading.Event()
-
-    async def serves() -> None:
-        async with listening("127.0.0.1", 0) as taken:
-            port.put(taken)
-            await asyncio.to_thread(stopping.wait)
-
-    thread = threading.Thread(target=asyncio.run, args=(serves(),), daemon=True)
-    thread.start()
-    yield f"ws://127.0.0.1:{port.get(timeout=10)}/"
-    stopping.set()
-    thread.join(10)
-
-
-def test_a_device_reaches_the_daemon_through_a_relay(
-    workspace: Path, relay: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    listens(f"relay:{relay}")
-    daemon.start()
-    paired = code()
-    assert paired.routes == (f"relay:{relay}",)
-    me = device(tmp_path / "afar", monkeypatch)
-
-    def joins() -> Client | None:
-        try:
-            return secured(paired.routes[0], me, paired.id)
-        except OSError:
-            return None
-
-    assert until(lambda: joins() is not None)
-    afar = secured(paired.routes[0], me, paired.id)
-    afar.call("pair.claim", token=paired.token, name="afar")
-    assert afar.call("hosts.list") == {"held": []}
-
-
-def test_one_relay_takes_native_joins_beside_webrtc_ones(
-    workspace: Path, relay: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # One control connection for both listeners: two would take
-    # the room from each other every second, each refusing the other's kind of join.
-    routes = {f"relay:{relay}", f"webrtc:{relay}"}
-    listens(*sorted(routes))
-    daemon.start()
-
-    def both() -> bool:
-        try:
-            return set(code().routes) == routes
-        except RpcError:
-            return False
-
-    assert until(both)
-    paired = code()
-    me = device(tmp_path / "afar", monkeypatch)
-
-    def joins() -> bool:
-        try:
-            secured(f"relay:{relay}", me, paired.id).peer.close()
-        except OSError:
-            return False
-        return True
-
-    # A listener's route is said before its registration is made.
-    assert until(joins)
-    for _ in range(12):
-        secured(f"relay:{relay}", me, paired.id).peer.close()
-        time.sleep(0.25)

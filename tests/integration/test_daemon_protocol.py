@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 import socket
-import struct
 import subprocess
 import sys
 import time
@@ -20,7 +19,7 @@ import pytest
 from hmz import daemon
 from hmz.daemon import where
 from hmz.daemon.link import reached
-from hmz.rpc import PROTOCOL, Frames, encode
+from hmz.rpc import LONGEST, PROTOCOL, Lines, encode
 from tests.integration.doubles_daemon import hosting, project, standing, until
 
 if TYPE_CHECKING:
@@ -53,14 +52,14 @@ def _bare() -> socket.socket:
 def _said(
     one: socket.socket, *calls: dict[str, Any], more: int = 0
 ) -> list[dict[str, Any]]:
-    """Says each call, in frames of its own, and reads an answer to each and `more`."""
-    frames, answers = Frames(), list[dict[str, Any]]()
+    """Says each call, in lines of its own, and reads an answer to each and `more`."""
+    lines, answers = Lines(), list[dict[str, Any]]()
     for call in calls:
         one.sendall(encode({"jsonrpc": "2.0", **call}))
     while len(answers) < len(calls) + more:
         chunk = one.recv(1 << 16)
         assert chunk, "the daemon closed without answering"
-        answers.extend(json.loads(payload) for payload in frames.feed(chunk))
+        answers.extend(json.loads(payload) for payload in lines.feed(chunk))
     return sorted(answers, key=lambda one: one["id"])
 
 
@@ -119,11 +118,11 @@ def test_a_chat_whose_host_has_gone_is_not_held_again(workspace: Path) -> None:
         reached(where.at(), chat.workspace, slot="chat:0a")
 
 
-def test_a_length_no_frame_has_is_closed_on_and_nobody_else_notices(
+def test_a_line_too_long_is_closed_on_and_nobody_else_notices(
     held: daemon.Daemon,
 ) -> None:
     with _bare() as one:
-        one.sendall(struct.pack(">I", 0xFFFFFFFF))
+        one.sendall(b" " * (LONGEST + 1))
         assert one.recv(1 << 16) == b""
 
     assert held.status()["state"] == "idle"
@@ -131,11 +130,11 @@ def test_a_length_no_frame_has_is_closed_on_and_nobody_else_notices(
 
 def test_a_hello_arriving_in_pieces_is_still_answered(held: daemon.Daemon) -> None:
     del held
-    frame = encode({"jsonrpc": "2.0", **_HELLO})
+    line = encode({"jsonrpc": "2.0", **_HELLO})
     with _bare() as one:
-        one.sendall(frame[:7])
+        one.sendall(line[:7])
         time.sleep(0.1)
-        one.sendall(frame[7:])
+        one.sendall(line[7:])
         hello, said = _said(one, {"id": 1, "method": "rpc.discover"}, more=1)
 
     assert hello["result"]["protocol"] == PROTOCOL

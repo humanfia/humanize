@@ -22,6 +22,7 @@ import hmz.sdk.client
 import hmz.sdk.families
 from hmz import cli
 from hmz.cli import tree
+from hmz.cli.commands.secrets import SECRETS
 from hmz.sdk.families import Family
 
 if TYPE_CHECKING:
@@ -88,7 +89,9 @@ def _leaves(path: tuple[str, ...], command: Command) -> Iterator[tuple[str, Comm
 def _typed() -> dict[str, list[str]]:
     """Each method some declared command calls, with the commands that call it."""
     calls: dict[str, list[str]] = {}
-    for name, command in tree.commands().items():
+    # `hmz daemon secrets` is declared under `hmz daemon`, which is not.
+    declared = {**tree.commands(), "daemon secrets": SECRETS}
+    for name, command in declared.items():
         for line, leaf in _leaves((name,), command):
             for method in leaf.methods:
                 calls.setdefault(method, []).append(line)

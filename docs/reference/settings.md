@@ -19,8 +19,8 @@ Humanize stores its settings in `~/.config/hmz/settings.toml`: `settings.toml` u
 | Writing | One change per write. The writer locks `.settings.toml.lock`, re-reads the file, applies its change, writes a new file, and renames it into place. Concurrent changes are preserved, and so are comments beside keys the change leaves alone. |
 | Exists but unreadable or invalid TOML | Never overwritten. Fix or remove the file. |
 | `settings.yaml` from an earlier release | Converted once, on first run, when there is no `settings.toml`: written to `settings.toml` with mode `0600`, nulls dropped, and the YAML file renamed `settings.yaml.migrated`. A YAML file that cannot be parsed is left in place, and the settings read as unreadable until you fix it. If both files exist, `settings.toml` wins and `settings.yaml` is ignored. |
-| Failed write | A change to `nous`, `clis`, `daemons`, `notifications`, `listen`, `ice_servers`, `easytier`, or a runtime is refused with an error naming the file. Any other change stays in effect for the running process only, with no error. |
-| Secrets | Account credentials are never stored here: accounts appear only as names after `@` and live elsewhere in the home; see [Files on disk](/reference/files). The file does hold each `easytier` `secret` and each TURN `credential` in `ice_servers`. |
+| Failed write | A change to `nous`, `clis`, `daemons`, `notifications`, `listen`, `ice_servers`, or a runtime is refused with an error naming the file. Any other change stays in effect for the running process only, with no error. |
+| Secrets | Account credentials are never stored here: accounts appear only as names after `@` and live elsewhere in the home; see [Files on disk](/reference/files). The file does hold the `secret` of each entry in `daemons` and each TURN `credential` in `ice_servers`. The secrets this machine's daemon accepts are not here: they are in `secrets.json`. |
 
 A writer waits up to 30 seconds for the lock, then writes without it.
 
@@ -30,7 +30,7 @@ A writer waits up to 30 seconds for the lock, then writes without it.
 enable_sentry = false
 details = true
 harness_sessions = true
-listen = ["tcp://0.0.0.0:41817"]
+listen = ["tcp://0.0.0.0:41817", "p2p"]
 spelling = 2
 
 [workspaces."/home/alex/shop"]
@@ -54,8 +54,12 @@ system = true
 
 [[daemons]]
 name = "lab"
-id = ""
-routes = ["stdio:ssh://lab"]
+routes = ["ssh://lab"]
+
+[[daemons]]
+name = "studio"
+routes = ["tcp://studio.example.com:41817", "p2p"]
+secret = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 
 [[ice_servers]]
 urls = "stun:stun.example.org:3478"
@@ -120,10 +124,9 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `tui` | mapping | defaults | Theme, appearance and language of the terminal interface. See [`tui`](#tui). |
 | `daemons` | list | `[]` | Remote daemons reachable by the terminal interface, `hmz exec`, and the SDK. See [`daemons`](#daemons). |
 | `listen` | list of strings | `[]` | Extra listeners opened by this machine's daemon beside its socket. See [`listen`](#listen). |
-| `ice_servers` | list | `[]` | STUN and TURN servers used by this machine's daemon to answer WebRTC. See [`ice_servers`](#ice-servers). |
-| `easytier` | mapping | `{}` | EasyTier networks this machine listens on and dials. See [`easytier`](#easytier). |
+| `ice_servers` | list | `[]` | STUN and TURN servers both ends of a `p2p` route use, on top of a built-in STUN list. See [`ice_servers`](#ice-servers). |
 | `sandbox` | mapping | see below | How this machine enforces agent permissions. Edited by hand only. See [`sandbox`](#sandbox). |
-| `envs.paired_terminals` | boolean | `false` | When `true`, lets a paired device or EasyTier session open and type into an environment terminal. Local and SSH sessions always may. Edited by hand only. See [Files, changes and terminal](/user/environment-panels). |
+| `envs.paired_terminals` | boolean | `false` | When `true`, lets a session authenticated by a secret (over `tcp` or `p2p`) open and type into an environment terminal. Local, SSH and WSL sessions always may. Edited by hand only. See [Files, changes and terminal](/user/environment-panels). |
 | `nous` | mapping | `{}` | Retries, fallback, and virtual nous. See [`nous`](#nous). |
 | `clis` | mapping | `{}` | Custom coding CLIs. See [`clis`](#clis). |
 | `runtimes` | mapping | `{}` | Saved machines where environments run. See [`runtimes`](#runtimes). |
@@ -137,8 +140,6 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `ssh_reuse` | boolean | `true` | `true`: every `ssh` Humanize runs to one host shares one connection (`ControlMaster=auto`, `ControlPersist=120`). `false` turns sharing off, also for the `coganchor` a session starts. Edited by hand only. |
 | `rendezvous.host` | string | this machine's outward-facing address | The address the two halves of a remote turn dial to meet. Edited by hand only. |
 | `rendezvous.port` | integer | `0`, any free port | The port of that meeting point, which listens on every interface. A number that is not whole fails the session. Edited by hand only. |
-| `easytier_core` | string | EasyTier `2.6.4`, downloaded into the home on first use | Path of an `easytier-core` binary to use instead. Ignored when it names no file. Edited by hand only. |
-| `easytier_nodes` | string | `"https://easytier.gd.nkbpal.cn"` | URL of the Uptime Kuma server the list of shared community EasyTier nodes is read from. Edited by hand only. |
 | `coganchor` | string | the build shipped in the package | Path of a `coganchor` binary to run on this machine. Other machines still get the packaged builds. Ignored when it names no file. Edited by hand only. |
 | `spelling` | integer | absent | Format version for environment specs in this file. Every write sets it to `2`. Do not edit. |
 
@@ -175,15 +176,15 @@ Any other value reads as the default. `TEXTUAL_THEME` and `NO_COLOR` override `t
 
 ### `daemons` {#daemons}
 
-Add remote daemons with `/settings daemons` or a pairing code. The app and browser page keep their own lists. See [Connect to other machines](/user/daemons).
+Add remote daemons with `/settings daemons` or `hmz daemons add`. The app and browser page keep their own lists. See [Connect to other machines](/user/daemons).
 
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `name` | string | Daemon name. Starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. Cannot be `local`. Must be unique. |
-| `id` | string | 52-character base32 daemon ID. `""` until filled in when the daemon first answers over a trusted route. |
-| `routes` | list of strings | Routes tried in order (at least one). While `id` is `""`, the first route must be trusted, such as `stdio:ssh://…`. See [Daemon and wire](/reference/daemon). |
+| `routes` | list of strings | Routes tried in order (at least one). See [Daemon and wire](/reference/daemon). |
+| `secret` | string | The [named secret](/reference/daemon#named-secrets) that daemon made for this machine. Needed for `tcp` and `p2p` routes; absent when every route is trusted. |
 
-Entries with unknown keys, invalid values, or duplicate names are ignored and removed on the next write. The local daemon is never listed. Entries an earlier release wrote in its ssh form (with the keys `host`, `user`, `port`, `identity_file`, `proxy_jump`, `options`, `alias` and `config`) are still read, and rewritten in this form on the next write.
+Entries with unknown keys, invalid values, or duplicate names are ignored and removed on the next write. The local daemon is never listed. Entries an earlier release wrote in its ssh form (with the keys `host`, `user`, `port`, `identity_file`, `proxy_jump`, `options`, `alias` and `config`) are still read, and rewritten in this form on the next write. Entries v0.3.0 wrote are read as follows, and rewritten on the next write: `stdio:ssh://…` becomes `ssh://…`, `stdio:wsl…` becomes `wsl…`, `stdio:local` becomes `unix:`, `tcp` routes are kept but need a `secret`, `ws`, `wss`, `easytier`, `relay` and `webrtc` routes are dropped, and so is `id`. An entry left with no route is dropped.
 
 ### `listen` {#listen}
 
@@ -191,34 +192,20 @@ Each item is a listener spec. If empty, the daemon listens only on its local soc
 
 | Spec | Listener |
 | --- | --- |
-| `tcp://<address>:<port>` | TCP |
-| `ws://<address>:<port>` | WebSocket |
-| `relay:<ws-url>` | Registers with that relay |
-| `webrtc:<ws-url>` | Registers with that relay and answers WebRTC |
-| `easytier:<name>` | EasyTier network of that name under `easytier` |
+| `tcp://<address>:<port>` | TCP, under TLS with a secret |
+| `p2p` | The signalling rooms of every secret; requires the `p2p` extra |
 
-Port `0` selects any free port. Invalid specs are skipped and logged by the daemon. See [The daemon](/user/daemon).
+Port `0` selects any free port. Invalid specs are skipped and logged by the daemon. A listener opens only while the daemon has at least one secret; make one with `hmz daemon secrets generate <name>`. Of a `listen` v0.3.0 wrote, only the `tcp` items are kept. See [The daemon](/user/daemon).
 
 ### `ice_servers` {#ice-servers}
 
-A list of WebRTC ICE server entries. See [Relays and WebRTC](/user/relay).
+A list of ICE server entries for `p2p` routes, used on top of a built-in list of public STUN servers. See [Daemon and wire](/reference/daemon#p2p).
 
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `urls` | string or list of strings | One or more `stun:`, `turn:`, or `turns:` URLs. |
 | `username` | string | TURN server username. |
 | `credential` | string | TURN server credential. |
-
-### `easytier` {#easytier}
-
-Maps network names to EasyTier configurations. Names follow the same rules as a daemon `name`.
-
-| Key | Type | Meaning |
-| --- | --- | --- |
-| `secret` | string | Shared network secret (at least 16 bytes). |
-| `nodes` | list of strings | Shared EasyTier rendezvous nodes (at least one), each as `<protocol>://<host>:<port>`, where the protocol is `tcp`, `udp`, `ws`, `wss`, `quic`, or `wg`. |
-
-An entry referenced by a listener cannot be removed from the interfaces.
 
 ### `sandbox` {#sandbox}
 

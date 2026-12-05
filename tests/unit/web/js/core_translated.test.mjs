@@ -80,10 +80,11 @@ test('a nous that balances is said in the page’s language around the names it 
 })
 
 test('why a daemon is not kept, and why an answer was not taken, is said in the page’s language', async () => {
-  const { parsePairing: named } = await import(`${STATIC}rpc/registry.js`)
-  assert.throws(() => named('nonsense'), { message: 'That is not a pairing code.' })
-  await written('zh-Hans', () => assert.throws(() => named('nonsense'), { message: '这不是配对码。' }))
-  await written('zh-Hant', () => assert.throws(() => named('nonsense'), { message: '這不是配對碼。' }))
+  const { registry } = await import(`${STATIC}rpc/registry.js`)
+  const named = () => registry(/** @type {any} */ ({})).add({ name: 'local', routes: [] })
+  await assert.rejects(named(), { message: 'local is Local\'s name.' })
+  await written('zh-Hans', () => assert.rejects(named(), { message: 'local 是本地的名称。' }))
+  await written('zh-Hant', () => assert.rejects(named(), { message: 'local 是本地的名稱。' }))
   const { errorsOf } = await import(`${STATIC}faces/logic.js`)
   assert.deepEqual(errorsOf(null), [{ path: [], message: 'The answer was not taken.' }])
   // What the flow refused with is the flow's, as written.

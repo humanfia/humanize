@@ -1491,11 +1491,17 @@ stands -- `idle`, `connecting`, `asking`, `installing`, `up` or `failed` --, red
 changes.
 
 **19.5.2** The Daemons page MUST offer **Add daemon** and **edit…** on one form, which takes a name
-and either a pairing code, claimed immediately ([CONCEPTS]), or routes in order;
-**Import…** of the hosts of the ssh config not added yet, each as a `stdio:ssh` route; per daemon
-**connect**, **remove** and **copy name**; and, for each daemon that is `up`, **Pair a device…**,
-which shows a pairing code of it, and **Devices…**, which lists the devices paired with it and
-revokes one after confirmation; each written immediately, held for no save.
+and, in the mode `SSH Config`, a host of the ssh config as one `ssh` route, or, in the mode
+`Routes`, routes in order (Section 16.2 of [CONCEPTS]), and in either mode a row `secret`;
+**Import…** of the hosts of the ssh config not added yet, each as an `ssh` route; and per daemon
+**connect**,
+**remove** and **copy name**; each written immediately, held for no save.
+
+**19.5.2.1** The row `secret` MUST be drawn masked and never drawn back; left blank on a daemon that
+has a secret, it MUST keep that one. A form one of whose routes is untrusted and that has no secret
+MUST be refused with `<route> needs the secret of the daemon it reaches.`, and a secret that is not
+one (Section 16.4 of [CONCEPTS]) with `That is not a secret.`; a form all of whose routes are
+trusted MUST be written with no secret.
 
 **19.5.3** The Daemons page MUST offer **Batch apply…**: this machine's settings of the pages
 picked, the accounts excluded, written to each daemon picked, saying of each whether it applied or why it refused. Batch apply
@@ -1510,19 +1516,17 @@ MUST NOT reach that daemon again by itself after **not now**; `esc` MUST answer 
 question MUST go once the daemon is no longer `asking`. **connect** (Section 19.5.2) MUST reach
 again a daemon that failed so.
 
-**19.5.5** The Daemons page MUST offer **EasyTier…**, which lists each EasyTier entry of this
-machine's daemon (Section 15.5.1 of [METHODS]) with its nodes and whether a secret is written, and
-offers **New network** and, on each entry, its form, which offers **Remove**; **Remove** MUST write
-nothing before it is confirmed. The form MUST ask the name of a new entry, its secret, drawn
-masked and never drawn back, a secret left blank on an entry that has one keeping that one, and its
-nodes: a switch for each shared node this machine's daemon offers (Section 15.5.4 of [METHODS]),
-with its name and, where known, whether it is up and its uptime, and nodes the user types; where the
-shared nodes cannot be read, the form MUST say why and take typed nodes alone. A secret shorter
-than 16 bytes in UTF-8 MUST be refused with `A secret must be at least 16 bytes.`, a node that is
-not `<protocol>://<host>:<port>` with `Say a node as tcp://host:port, or udp, ws, wss, quic or wg.`,
-and a form with no node with `An EasyTier daemon needs at least one node.`. Each answer MUST be
-written to this machine's daemon immediately (Section 15.5.2 and Section 15.5.3 of [METHODS]), held
-for no save, and a refusal of the daemon MUST be said.
+**19.5.5** On `Local`, the Daemons page MUST offer **Secrets…**, which lists each secret of this
+machine's daemon (`secrets.list` of [METHODS]) with its name, when it was made and when it was last
+used, and offers **New secret**, which asks a name, and, on each secret, **rotate** and **revoke**;
+**rotate** and **revoke** MUST write nothing before they are confirmed. Each answer MUST be written
+to this machine's daemon immediately (`secrets.generate`, `secrets.rotate` and `secrets.revoke` of
+[METHODS]), held for no save, and a refusal of the daemon MUST be said.
+
+**19.5.6** The secret that **New secret** or **rotate** makes MUST be shown once, in a popup over
+the page that holds the secret, written as Section 16.4 of [CONCEPTS] writes a secret, `Type this
+secret into the client now; it is not shown again.`, and **copy** and **done**; once the popup is
+closed the interface MUST NOT draw that secret again.
 
 ### 19.6. Accounts
 
@@ -2824,8 +2828,9 @@ quotes such a word in lower case is to be read with the word as it is here.
 | 17.2 | an epic said to be `is still going`, `finished` or `was left unfinished` | `still going`, `done` or `unfinished` |
 | 17.3.1.1 | `no folder` | `No folder` |
 | 17.3.2 | `follow`, `export`, `upload`, `copy name`, `copy task`, `copy workspace`, `copy id` | **Follow**, **Export**, **Upload**, **Copy name**, **Copy task**, **Copy workspace**, **Copy ID** |
-| 19.5.2 | **Add daemon**, **edit…**, **connect**, **remove**, **copy name**, **Pair a device…**, **Devices…** | **New daemon**, **Edit**, **Connect**, **Remove**, **Copy name**, **Pair a device**, **Devices** |
-| 19.5.2 | the modes `Pairing code`, `SSH Config`, `Custom`, `Routes` | `Pairing code`, `SSH config`, `Custom`, `Routes` |
+| 19.5.2 | **Add daemon**, **edit…**, **connect**, **remove**, **copy name** | **New daemon**, **Edit**, **Connect**, **Remove**, **Copy name** |
+| 19.5.2 | the modes `SSH Config` and `Routes`, and the row `secret` | the carriers `SSH`, `TCP` and `P2P`, each with the field `Secret` |
+| 19.5.5 | **Secrets…**, **New secret**, **rotate**, **revoke** | the panel **Secrets** on `Local`, **New secret**, **Rotate**, **Revoke** |
 | 19.5.4 | **install** and **not now** | **Install** and **Not now** |
 | 19.6.2 | **edit settings** and **sign in again** | **Edit** and **Sign in again** |
 | 19.6.4 | **Add an account** and **Add a custom CLI** | **Add account** and **Add CLI** |
@@ -2871,7 +2876,8 @@ in this document that bear on security.
   blank on an edit keeps the one saved (Section 19.6.2). The URL of a flowverse and of a backup
   target is shown with any credential hidden (Section 16.3.1 and Section 19.10.1). The interface
   does not read a key file that a runtime names (Section 19.9.5). Batch apply excludes the accounts
-  (Section 19.5.3). An EasyTier secret is drawn masked and never drawn back (Section 19.5.5).
+  (Section 19.5.3). The secret of a daemon is drawn masked and never drawn back (Section 19.5.2.1),
+  and a secret this machine's daemon makes is shown once (Section 19.5.6).
 - **Clipboard.** Copying goes through the terminal to the clipboard of the machine the terminal
   runs on, which need not be the machine hmz runs on (Section 23.2). What is copied
   is text already on the screen (Section 23.1) or an epic's name, task or path (Section 17.2.9 and
@@ -2882,9 +2888,9 @@ in this document that bear on security.
   updated or uninstalled only from `/flow` (Section 16.1.2) and not while an epic is going
   (Section 3.9).
 - **Other machines.** The epics of another machine's daemon are read over a session to it, over
-  ssh or over mutual TLS with a paired device (Section 17.3.1), an epic can be started and steered
-  there (Section 17.3.3 and Section 17.3.4), and a device can be paired with a daemon or revoked
-  from it (Section 19.5.2).
+  ssh or over TLS with a secret of that daemon (Section 17.3.1), an epic can be started and steered
+  there (Section 17.3.3 and Section 17.3.4), and a secret that admits clients to this machine's
+  daemon can be made, rotated or revoked (Section 19.5.5).
   Importing the hosts of an ssh config does not write to that config (Section 19.9.2).
 - **Files taken in and written out.** Importing takes a `.hmzepic` at a path the user gives or
   drops onto the terminal and refuses a file it cannot import (Section 17.1.5); **Download…**

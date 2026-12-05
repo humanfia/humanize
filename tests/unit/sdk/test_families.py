@@ -10,11 +10,11 @@ import pytest
 
 from hmz.sdk.client import Client
 from hmz.sdk.families import Family, Subscription
-from hmz.sdk.families.devices import Code, Device, Devices
+from hmz.sdk.families.secrets import Secret, Secrets
 
 FAMILIES = (
-    "accounts", "aichan", "backups", "btw", "chats", "devices", "easytier", "envs", "epics",
-    "files", "flows", "flowverses", "hosts", "notices", "nous", "paths", "runs", "runtimes",
+    "accounts", "aichan", "backups", "btw", "chats", "envs", "epics", "files", "flows",
+    "flowverses", "hosts", "notices", "nous", "paths", "runs", "runtimes", "secrets",
     "settings", "workspaces",
 )  # fmt: skip
 
@@ -34,65 +34,40 @@ def test_a_client_has_every_family_each_made_once() -> None:
         assert all(isinstance(method, str) for method in family.METHODS)
 
 
-def test_a_call_leaves_out_what_was_not_said(client: mock.Mock) -> None:
-    client.call.return_value = {"code": "hmz-1", "expires": 99}
-
-    Devices(client).pair(seconds=60, idem="k")
-
-    client.call.assert_called_once_with(
-        "pair.create", {"seconds": 60}, idem="k", seconds=None
-    )
-
-
-def test_devices_are_listed_as_they_are_kept(client: mock.Mock) -> None:
-    client.call.return_value = {
-        "devices": [
-            {
-                "name": "phone",
-                "fingerprint": "ab:cd",
-                "added": "2026-01-01T00:00:00Z",
-                "seen": None,
-            }
-        ]
-    }
-
-    assert Devices(client).list() == [
-        Device("phone", "ab:cd", "2026-01-01T00:00:00Z", None)
+def test_secrets_are_listed_without_their_values(client: mock.Mock) -> None:
+    client.call.return_value = [
+        {"name": "phone", "created": "2026-01-01T00:00:00Z", "used": None}
     ]
-    client.call.assert_called_once_with("devices.list", {}, idem=None, seconds=None)
+
+    assert Secrets(client).list() == [Secret("phone", "2026-01-01T00:00:00Z", None)]
+    client.call.assert_called_once_with("secrets.list", {}, idem=None, seconds=None)
 
 
-def test_revoking_says_how_many_sessions_were_closed(client: mock.Mock) -> None:
-    client.call.return_value = {"dropped": 2}
+def test_a_secret_is_generated_rotated_and_revoked(client: mock.Mock) -> None:
+    client.call.return_value = {"name": "phone", "secret": "abcd-efgh"}
 
-    assert Devices(client).revoke("phone") == 2
-    client.call.assert_called_once_with(
-        "devices.revoke", {"name": "phone"}, idem=None, seconds=None
+    assert Secrets(client).generate("phone") == "abcd-efgh"
+    client.call.assert_called_with(
+        "secrets.generate", {"name": "phone"}, idem=None, seconds=None
+    )
+    assert Secrets(client).rotate("phone") == "abcd-efgh"
+    client.call.assert_called_with(
+        "secrets.rotate", {"name": "phone"}, idem=None, seconds=None
+    )
+
+    client.call.return_value = {}
+    assert Secrets(client).revoke("phone") is None
+    client.call.assert_called_with(
+        "secrets.revoke", {"name": "phone"}, idem=None, seconds=None
     )
 
 
-def test_a_pairing_code_is_made_and_claimed(client: mock.Mock) -> None:
-    client.call.return_value = {"code": "hmz-1", "expires": 99}
-
-    assert Devices(client).pair(routes=["tcp:host:1"]) == Code(
-        "hmz-1", 99, {"code": "hmz-1", "expires": 99}
-    )
-    client.call.assert_called_once_with(
-        "pair.create", {"routes": ["tcp:host:1"]}, idem=None, seconds=None
-    )
-    client.call.return_value = {"daemon_id": "d", "device": "phone"}
-    assert Devices(client).claim("token", "phone") == {
-        "daemon_id": "d",
-        "device": "phone",
-    }
-
-
-def test_the_devices_family_names_the_methods_it_makes() -> None:
-    assert Devices.METHODS == (
-        "pair.create",
-        "pair.claim",
-        "devices.list",
-        "devices.revoke",
+def test_the_secrets_family_names_the_methods_it_makes() -> None:
+    assert Secrets.METHODS == (
+        "secrets.list",
+        "secrets.generate",
+        "secrets.rotate",
+        "secrets.revoke",
     )
 
 

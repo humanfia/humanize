@@ -221,21 +221,6 @@
    "text": "set the listeners the daemon opens"
   },
   {
-   "wants": "paragraph for `hmz settings set listen`, saying all of this and nothing more: Writes every listener the daemon opens, replacing the ones written; listeners open and close at once. Give none to listen nowhere.",
-   "where": "paragraph of --help; may run to 60 words; keep every fact",
-   "text": "Writes every listener the daemon opens, replacing the ones written; listeners open and close at once. Give none to listen nowhere."
-  },
-  {
-   "wants": "the SPEC argument of `hmz settings set listen`: a listener spec such as `tcp://0.0.0.0:7000`, `ws://0.0.0.0:7001`, `relay:URL`, `webrtc:URL` or `easytier:NAME`; or one JSON list of them",
-   "where": "argument description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
-   "text": "a listener spec such as `tcp://0.0.0.0:7000`, `ws://0.0.0.0:7001`, `relay:URL`, `webrtc:URL` or `easytier:NAME`; or one JSON list of them"
-  },
-  {
-   "wants": "what the example line `hmz settings set listen tcp://0.0.0.0:7000 ws://0.0.0.0:7001` does: listen on a TCP port and a WebSocket port",
-   "where": "what an example line does, lower case start, no full stop",
-   "text": "listen on a TCP port and a WebSocket port"
-  },
-  {
    "wants": "what the example line `hmz settings set listen` does: close every listener",
    "where": "what an example line does, lower case start, no full stop",
    "text": "close every listener"
@@ -244,11 +229,6 @@
    "wants": "summary of `hmz settings set ice_servers`: set the STUN and TURN servers",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "set the STUN and TURN servers"
-  },
-  {
-   "wants": "paragraph for `hmz settings set ice_servers`, saying all of this and nothing more: Writes every STUN and TURN server, replacing the ones written. They are only used where this daemon is reached over a `webrtc:` route. A TURN server's credential is read from JSON on standard input, never from the command line; `\"credential\": true` keeps the one written.",
-   "where": "paragraph of --help; may run to 60 words; keep every fact",
-   "text": "Writes every STUN and TURN server, replacing the ones written. They are only used where this daemon is reached over a `webrtc:` route. A TURN server's credential is read from JSON on standard input, never from the command line; `\"credential\": true` keeps the one written."
   },
   {
    "wants": "the SERVER argument of `hmz settings set ice_servers`: a server's URL such as `stun:stun.example.org:3478`, a JSON object of `urls`, `username` and `credential`, one JSON list of them, or `-` to read that list from standard input",
@@ -1064,6 +1044,26 @@
    "wants": "what `hmz accounts` says when a command line cannot be read: the answer given for {name} is empty",
    "where": "usage error after `hmz <command>: `, lower case start, no full stop; keep `{names}` and backticks",
    "text": "the answer given for {name} is empty"
+  },
+  {
+   "wants": "paragraph for `hmz settings set listen`: listeners open only while a secret exists",
+   "where": "paragraph of --help, one or two sentences",
+   "text": "Writes every listener the daemon opens, replacing the ones written; listeners open and close at once, and only while a secret exists. Give none to listen nowhere."
+  },
+  {
+   "wants": "the SPEC argument of `hmz settings set listen`; keep the backticks",
+   "where": "description of an argument in --help",
+   "text": "a listener spec, `tcp://ADDRESS:PORT` or `p2p`; or one JSON list of them"
+  },
+  {
+   "wants": "example: listen on a TCP port and peer to peer",
+   "where": "what an example line in --help does",
+   "text": "listen on a TCP port and peer to peer"
+  },
+  {
+   "wants": "paragraph for `hmz settings set ice_servers`: used for `p2p` routes beside built-in STUN servers",
+   "where": "paragraph of --help, one or two sentences",
+   "text": "Writes every STUN and TURN server, replacing the ones written. They are only used where this daemon is reached over a `p2p` route, beside built-in STUN servers. A TURN server's credential is read from JSON on standard input, never from the command line; `\"credential\": true` keeps the one written."
   }
  ],
  "model": "gcp/google/gemini-4-argon"

@@ -26,7 +26,7 @@ normative. It is cited by the tag [DAEMON].
   - [3.3. Lifetime](#33-lifetime)
   - [3.4. Attached clients](#34-attached-clients)
   - [3.5. Versions](#35-versions)
-  - [3.6. Listeners, pairing and services](#36-listeners-pairing-and-services)
+  - [3.6. Listeners, secrets and services](#36-listeners-secrets-and-services)
   - [3.7. What the daemon fetches by itself](#37-what-the-daemon-fetches-by-itself)
 - [4. Requirements on Clients](#4-requirements-on-clients)
   - [4.1. Reaching the daemon of this machine](#41-reaching-the-daemon-of-this-machine)
@@ -34,7 +34,6 @@ normative. It is cited by the tag [DAEMON].
   - [4.3. States of a remote daemon](#43-states-of-a-remote-daemon)
   - [4.4. The hmz on a remote machine](#44-the-hmz-on-a-remote-machine)
   - [4.5. Using a remote daemon](#45-using-a-remote-daemon)
-  - [4.6. EasyTier](#46-easytier)
 - [5. Epics](#5-epics)
   - [5.1. States of an epic](#51-states-of-an-epic)
   - [5.2. Starting](#52-starting)
@@ -131,7 +130,6 @@ Out of scope, and specified where cited:
 - The files the daemon keeps ([DAEMON-FILES]), the sockets it opens and the destinations it
   reaches ([DAEMON-NETWORK]), and the programs it starts ([DAEMON-PROCESSES]).
 - The program `coganchor`, which serves a target and holds a fence ([COGANCHOR]).
-- The relay through which a daemon is reached ([RELAY]).
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
@@ -165,14 +163,14 @@ stopping, and it keeps no ended epic for the next client under Section 3.3.9.
 client, and **newer** when it speaks a protocol of a later one (Section 5.5 of [RPC]).
 
 **2.6** A **remote daemon** is the daemon of another machine, reached from this machine over a
-route. A remote daemon whose first route is `stdio:ssh` is an **SSH daemon**, one whose first route
-is `easytier:` an **EasyTier daemon**, and any other a **paired daemon**. The kind of a remote
-daemon, by its first route, is named `SSH`, `EasyTier`, `TCP`, `WebSocket`, `Relay` or `WebRTC`.
+route. A remote daemon whose first route is `ssh://` is an **SSH daemon**. The kind of a remote
+daemon, by its first route, is named `Unix`, `SSH`, `WSL`, `TCP` or `P2P`.
 
 **2.7** **Local** is the daemon of this machine, as a client that switches between daemons names
 it.
 
-**2.8** **EasyTier** is the peer-to-peer virtual network of that name.
+**2.8** A **secret** is one of the named secrets a daemon admits sessions over an untrusted
+carrier with (Section 3.6.8).
 
 **2.9** A **listener** is a carrier end the daemon offers beside its socket (Section 3.6).
 
@@ -214,8 +212,8 @@ epic of a program's tests on fakes, which MUST run in a private daemon of that p
 ### 3.2. Starting
 
 **3.2.1** The daemon of this machine MUST be started by the first client on this machine that needs
-it and finds none, over `unix:` or `stdio:local`, or by `hmz daemon connect --stdio` run over `ssh`
-or WSL (Section 4.1.7 of [DAEMON-PROCESSES] and Section 3.4.12 of [RPC]); the user MUST NOT
+it and finds none, over `unix:`, or by `hmz daemon connect --stdio` run on this machine, over `ssh`
+or in WSL (Section 4.1.7 of [DAEMON-PROCESSES] and Section 3.4.9 of [RPC]); the user MUST NOT
 need to start it.
 
 **3.2.2** `hmz daemon serve` and the service `hmz daemon install` writes (Section 3.6.7) MUST run
@@ -402,37 +400,34 @@ beside one.
 installed, it holds no Ai-chan host, and no session has been open for 2 seconds, leaving its hosts
 to the next daemon (Section 3.3.14 and Section 3.3.15).
 
-### 3.6. Listeners, pairing and services
+### 3.6. Listeners, secrets and services
 
 **3.6.1** The daemon MUST always accept sessions on its socket (Section 3.3 of [DAEMON-NETWORK]), and
-MUST also listen on each listener the setting `listen` names (Section 3.4 of [DAEMON-FILES]) and each
-`--listen` of `hmz daemon serve`.
+MUST also listen on each listener the setting `listen` names (Section 5.8 of [DAEMON-SETTINGS]) and
+each `--listen` of `hmz daemon serve`, while it holds a secret (Section 3.6.10).
 
 **3.6.2** A listener spec MUST map to a listener as the following table states, a port `0` meaning
-any free port (Section 3.4 of [DAEMON-NETWORK]):
+any free port ([DAEMON-NETWORK]):
 
 | Spec | Listener |
 | --- | --- |
-| `tcp://<address>:<port>` | a TCP listener carrying pinned mutual TLS |
-| `ws://<address>:<port>` | a WebSocket listener carrying pinned mutual TLS in its binary messages, answering every other request 404 |
-| `relay:<ws-url>` | a registration with that relay accepting native joins ([RELAY]) |
-| `webrtc:<ws-url>` | a registration with that relay answering WebRTC joins ([RELAY]) |
-| `easytier:<name>` | the listener of Section 4.6.3 |
+| `tcp://<address>:<port>` | a TCP listener carrying TLS 1.3 keyed by a secret of the daemon ([RPC]) |
+| `p2p` | the WebRTC data channels of every secret of the daemon, signalled through the public media of [DAEMON-NETWORK], each carrying TLS 1.3 keyed by that secret ([RPC]) |
 
-**3.6.3** The route of a listener, as a pairing code carries it, MUST be the listener spec, with an
-unspecified address (`0.0.0.0` or `::`) replaced by this machine's host name and a port `0` by the
+**3.6.3** The route of a listener, as the daemon names it to a user, MUST be the listener spec, with
+an unspecified address (`0.0.0.0` or `::`) replaced by this machine's host name and a port `0` by the
 port taken.
 
-**3.6.4** A listener that cannot be opened, or a relay that cannot be reached, MUST be written to
-`daemon.log` and tried again as Section 3.6.5 of [RPC] states, and MUST NOT keep the daemon
-from serving its socket and its other listeners.
+**3.6.4** A listener that cannot be opened, or a `p2p` listener none of whose media can be reached,
+MUST be written to `daemon.log` and tried again as Section 3.6.5 of [RPC] states, and MUST NOT keep
+the daemon from serving its socket and its other listeners.
 
-**3.6.5** A daemon MUST pair devices and revoke them through the methods `pair.create`,
-`pair.claim`, `devices.list` and `devices.revoke` ([METHODS]), as Section 4.5 of [RPC] and
-Section 4.6 of [RPC] state.
+**3.6.5** A daemon MUST keep its secrets in `<data>/secrets.json` (Section 4.13 of [DAEMON-FILES]),
+and MUST make, rotate, revoke and list them only through the methods `secrets.*` (Section 11.2 of
+[METHODS]), which a session over a trusted carrier alone is served.
 
 **3.6.6** Every session of any carrier MUST be as whole as a session over the daemon's socket, with
-the one exception of Section 7.14.10.
+the exceptions of Section 7.14.10 and of the methods `secrets.*` (Section 3.6.5).
 
 **3.6.7** `hmz daemon install` MUST write, enable and start a service that runs `<hmz> daemon serve`
 for the user at login and keeps it running, and `hmz daemon uninstall` MUST stop, disable and remove
@@ -441,8 +436,19 @@ it. Where the systemd configuration directory is not
 `hmz daemon install` or `hmz daemon uninstall` succeeds, and `hmz daemon uninstall` MUST take that
 unit, where it is the only one, as the service it removes.
 
-**3.6.8** Removing a daemon's `easytier:` listener MUST stop its EasyTier, and MUST NOT stop any
-epic it holds.
+**3.6.8** A secret MUST be a name, matching `^[a-z0-9][a-z0-9-]{0,31}$`, and 20 random bytes, made
+afresh each time it is made or rotated. Its **text** MUST be the base32 [RFC4648] of the 20 bytes
+in lowercase, 32 letters and digits, in 8 groups of 4 joined by `-`; a text a user types MUST be
+read with every space and `-` dropped and every letter lowercased.
+
+**3.6.9** A session over an untrusted carrier MUST be admitted only where it authenticates with a
+secret the daemon holds ([RPC]), and its device MUST then be that secret's name; the device of a
+session over a trusted carrier MUST be `local`. Rotating or revoking a secret MUST close every
+session that authenticated with it.
+
+**3.6.10** A listener of Section 3.6.2 MUST be open exactly while the daemon holds at least one
+secret; while it holds none, the listener MUST be written to `daemon.log` as closed for want of a
+secret. Removing a listener from `listen` MUST stop no epic the daemon holds.
 
 ### 3.7. What the daemon fetches by itself
 
@@ -478,12 +484,12 @@ of more than one machine MUST state it of the daemon that refused it, and MUST s
 ### 4.2. Keeping remote daemons
 
 **4.2.1** Each client MUST keep the remote daemons for itself: the terminal interface, `hmz exec`
-and the software development kit in the setting `daemons` of this machine (Section 3.4 of
-[DAEMON-FILES]), and the web page and the desktop application in the page's own storage. The daemon
+and the software development kit in the setting `daemons` of this machine (Section 5.6 of
+[DAEMON-SETTINGS]), and the web page and the desktop application in the page's own storage. The daemon
 MUST NOT read the setting `daemons`.
 
-**4.2.2** Each remote daemon MUST be kept as its name; the daemon id the client pins (Section 4.4.7 of [RPC]), `""` until it is first reached over a trusted carrier; and its routes, in the order
-they are tried.
+**4.2.2** Each remote daemon MUST be kept as its name; its routes, in the order they are tried;
+and, where the user typed one in, a secret of it (Section 3.6.8).
 
 **4.2.3** Local MUST always be present, and MUST NOT be removed, renamed or written among the remote
 daemons.
@@ -491,11 +497,12 @@ daemons.
 **4.2.4** The name of a remote daemon MUST start with a letter or a digit, MUST consist of letters,
 digits, `.`, `_` and `-`, and MUST NOT be `local`.
 
-**4.2.5** A remote daemon MUST be added from a pairing code (Section 4.5 of [RPC]), taking its
-id and routes, or from routes alone where its first route is trusted.
+**4.2.5** A remote daemon MUST be added from its name, its routes and, where a route of it is
+untrusted, a secret of it the user types in; a client MUST NOT take a secret as an argument of its
+command line.
 
 **4.2.6** Removing a remote daemon MUST forget only how to reach it; the epics and the hmz on its
-machine, and its pairing of this device, MUST stay as they are.
+machine, and its secrets, MUST stay as they are.
 
 ### 4.3. States of a remote daemon
 
@@ -508,9 +515,9 @@ the last line of an install included:
 | State | Meaning |
 | --- | --- |
 | `idle` | Not reached yet |
-| `connecting` | A route is being opened: ssh reaching the host, EasyTier joining, a relay joining |
+| `connecting` | A route is being opened: ssh reaching the host, WSL starting, TCP connecting, p2p signalling |
 | `asking` | The user is asked whether to install hmz on the host, where none is |
-| `installing` | hmz is being installed on the host, or EasyTier on this machine |
+| `installing` | hmz is being installed on the host |
 | `up` | A session is up |
 | `failed` | Not reached, with the reason |
 
@@ -520,18 +527,19 @@ the last line of an install included:
 | --- | --- | --- |
 | `idle`, `failed` | a client asks for it, or the user asks to connect | `connecting` |
 | `connecting` | a route finds no hmz on its host and a user can be asked (Section 4.4.7) | `asking` |
-| `connecting`, `asking` | an install of hmz or a download of EasyTier begins | `installing` |
+| `connecting`, `asking` | an install of hmz begins | `installing` |
 | `asking` | the user answers no | `failed`, `hmz is not installed on <name>.` |
 | `connecting`, `installing` | a session is up over a route | `up` |
 | `asking` | a session is up over another route | `up` |
 | `connecting`, `installing` | every route has failed | `failed`, with the reason |
 | `up` | the session drops or fails | `connecting`, retried as Section 3.6.5 of [RPC] states, save under Section 4.4.9 |
-| `connecting`, `up` | the daemon answers with an id other than the one pinned | `failed`, `<name> is not the daemon it was paired with.` |
 
-**4.3.4** A remote daemon first reached over a trusted carrier MUST have the id it answered pinned.
+**4.3.4** A client MUST NOT open an untrusted route of a remote daemon for which it keeps no
+secret; that route MUST fail with `<route> needs the secret of the daemon it reaches.`, and a route
+over which the daemon does not accept the secret with `<name> did not accept this secret.`
 
 **4.3.5** A client that lets go of a remote daemon, or exits, MUST close its sessions to it and stop
-the `ssh`, `wsl.exe` and EasyTier processes it started for it; the epics on that machine MUST keep
+the `ssh`, `wsl.exe` and `hmz daemon connect --stdio` processes it started for it; the epics on that machine MUST keep
 going, held by its daemon.
 
 **4.3.6** Reaching a remote daemon MUST NOT ask the user for a password or to accept a host key; a
@@ -539,11 +547,11 @@ host that needs either MUST be `failed` with what ssh said.
 
 ### 4.4. The hmz on a remote machine
 
-**4.4.1** Before a client runs `hmz daemon connect --stdio` over a `stdio:ssh` route, it MUST know
+**4.4.1** Before a client runs `hmz daemon connect --stdio` over an `ssh://` route, it MUST know
 the hmz there as a login shell finds it, with `~/.local/bin` included, its version and whether it
 has `hmz daemon connect`.
 
-**4.4.2** What a client does with the hmz on the machine of a `stdio:ssh` route MUST be the
+**4.4.2** What a client does with the hmz on the machine of an `ssh://` route MUST be the
 following mapping, where "release" is the client's release and "said yes" is Section 4.4.7:
 
 | The hmz there | Its daemon | Client's release | Result |
@@ -563,7 +571,7 @@ an install after which another version answers MUST leave it `failed` with `hmz 
 installed, and hmz <there> answers.`; an install by a development build after which no hmz answers
 MUST leave it `failed` with `hmz could not be installed.`
 
-**4.4.4** A client MUST install nothing on the machine of a route other than `stdio:ssh`, and MUST
+**4.4.4** A client MUST install nothing on the machine of a route other than `ssh://`, and MUST
 change no shell profile there.
 
 **4.4.5** An hmz of another release than the client's MUST NOT be asked about.
@@ -598,7 +606,7 @@ which it MUST take for a yes.
 failed by itself, the client lets go of the remote daemon, or a session to that daemon is up over
 another route, which MUST go on being tried meanwhile. A client that lets go of a remote daemon MUST
 close every carrier it was opening to it, the one that asked included. The time the question stands
-MUST NOT count toward the time a route has to open (Section 3.4.9 of [RPC]).
+MUST NOT count toward the time a route has to open (Section 3.4.6 of [RPC]).
 
 ### 4.5. Using a remote daemon
 
@@ -608,51 +616,6 @@ steering epics there, its flows, and its daemon settings.
 
 **4.5.2** A client MUST state that a remote daemon that is not `up` is unavailable, with its state,
 wherever it asks that daemon something.
-
-### 4.6. EasyTier
-
-**4.6.1** An EasyTier network MUST be kept, on each side, as an EasyTier entry of a name, a secret
-of at least 16 bytes in UTF-8, and the shared EasyTier nodes it meets through (Section 4.13 of
-[DAEMON-FILES]); the daemon MUST keep its entries through the methods `easytier.list`, `easytier.set`
-and `easytier.remove` ([METHODS]), and MUST refuse a shorter secret with `A secret must be at least
-16 bytes.`
-
-**4.6.2** The name and the secret of the EasyTier network MUST be derived from the entry's secret
-by SHA-256, each under a label of its own: the name the SHA-256 of the UTF-8 of
-`hmz-easytier-name`, a NUL and the secret, and the network's secret that of `hmz-easytier-secret`, a
-NUL and the secret, each in lowercase hexadecimal. The entry's secret MUST NOT leave the machine it
-is set on, and MUST NOT be passed on any command line.
-
-**4.6.3** A daemon whose `listen` names `easytier:<name>` MUST join the network of that entry and
-make a TCP listener of its own, on its machine's loopback alone and at the port 41817, reachable
-over that network at the virtual address `10.144.144.1`, which it MUST take, and at that port alone,
-carrying pinned mutual TLS as a `tcp` listener does.
-
-**4.6.4** A client opening `easytier:<name>` MUST join the network of its own entry of that name,
-expose the daemon's port, `10.144.144.1:41817`, on a port of this machine's loopback, and open
-pinned mutual TLS over it once it answers (Section 4.4 of [RPC]).
-
-**4.6.5** EasyTier MUST run without root and without a virtual network device, on either side.
-
-**4.6.6** hmz MUST use the official release of EasyTier of the version it pins, for this machine's
-system and architecture, downloaded into its home, checked against the SHA-256 it pins, and reused
-once there; an EasyTier daemon MUST be `installing` while it downloads, saying `Downloading EasyTier
-<version>`, and `failed` with the reason where the download or the check fails. The binary the setting
-`easytier_core` names, where it is an existing file, MUST be used in its place (Section 5.24 of
-[DAEMON-SETTINGS]).
-
-**4.6.7** An EasyTier entry MUST name at least one shared EasyTier node, as a URL
-`<protocol>://<host>:<port>` with protocol `tcp`, `udp`, `ws`, `wss`, `quic` or `wg`; an entry that
-names no node MUST be refused with `An EasyTier daemon needs at least one node.` The two sides MUST
-meet only through the nodes they name; hmz MUST NOT name a node of its own, and a client MUST reach
-a daemon only where both name a node in common.
-
-**4.6.8** The method `easytier.nodes` ([METHODS]) MUST offer the shared nodes of EasyTier's
-community, as the status page EasyTier's own apps read lists them, each with its URL, its name, its
-version, whether it is up and its uptime over the last 24 hours, and after them the public nodes
-EasyTier's documentation names that the page does not list, how each stands unknown; where the
-page cannot be read, it MUST offer those public nodes alone. A node the user types MUST be taken
-whether or not it is offered.
 
 ## 5. Epics
 
@@ -1664,9 +1627,9 @@ the epic's history, naming the client, what it did and the path it named where i
 typed into a terminal and what it prints MUST NOT be recorded.
 
 **7.14.10** The daemon MUST refuse `env.term.open` and `env.term.input` on a session over an
-untrusted carrier with `Terminals are off for paired devices; turn on envs.paired_terminals.`
-unless the setting `envs.paired_terminals` of the daemon's machine is `true` (Section 5.12 of
-[DAEMON-SETTINGS]), read at each call.
+untrusted carrier, a session authenticated by a secret, with `Terminals are off for paired
+devices; turn on envs.paired_terminals.` unless the setting `envs.paired_terminals` of the daemon's
+machine is `true` (Section 5.12 of [DAEMON-SETTINGS]), read at each call.
 
 **7.14.11** Rewinding an env through `env.git.rewind` MUST be refused while a session working in
 that env has a turn open.
@@ -2060,16 +2023,17 @@ after it was installed.
 This section states no requirement of its own. It names the properties stated elsewhere in this
 document on which the security of a user's machine, credentials and work depends.
 
-- Who can reach the daemon is the business of its socket, its listeners and pinned mutual TLS
-  (Section 3.3 of [DAEMON-NETWORK] and Section 3.4 of [DAEMON-NETWORK]); a daemon listens beyond its
-  socket only where `listen` or `hmz daemon serve` asks it to (Section 3.6.1).
-- Every paired session is whole (Section 3.6.6): it can start, steer, stop and force epics, take
-  over a role another client claims, close a host, read and write the settings, accounts, runtimes
-  and flows of the daemon's machine, import a bundle from any path, make pairing codes and revoke
-  other devices. Pairing a device is therefore equivalent to giving it the daemon's user's account
-  on that machine. The name a client gives in `session.hello` is taken as given and is not verified
-  (Section 3.4.4).
-- A paired session reads and writes the files of every env of every epic its daemon holds, and works
+- Who can reach the daemon is the business of its socket, its listeners and the TLS keyed by its
+  secrets ([DAEMON-NETWORK], [RPC]); a daemon listens beyond its socket only where `listen` or `hmz
+  daemon serve` asks it to, and only while it holds a secret (Section 3.6.1 and Section 3.6.10).
+- Every session is whole but for the methods `secrets.*` (Section 3.6.6): it can start, steer, stop
+  and force epics, take over a role another client claims, close a host, read and write the
+  settings, accounts, runtimes and flows of the daemon's machine, and import a bundle from any path.
+  Handing someone a secret is therefore equivalent to giving them the daemon's user's account on
+  that machine, until that secret is rotated or revoked, which closes its sessions (Section 3.6.9).
+  Secrets are made, rotated, revoked and listed over a trusted carrier alone (Section 3.6.5). The
+  name a client gives in `session.hello` is taken as given and is not verified (Section 3.4.4).
+- A session reads and writes the files of every env of every epic its daemon holds, and works
   their git repositories, as the daemon's user (Section 7.14). A terminal is a shell on the env
   machine; a session over an untrusted carrier opens one, or types into one, only where
   `envs.paired_terminals` is on (Section 7.14.10). Every change a client makes to an env is written
@@ -2077,16 +2041,11 @@ document on which the security of a user's machine, credentials and work depends
   7.14.9).
 - A client finding a daemon of another protocol starts no daemon beside it (Section 3.5.5), and
   installing another release stops no daemon and no epic (Section 3.5.2).
-- A `stdio:ssh` route never asks for a password or the acceptance of a host key (Section 4.3.6).
+- An `ssh://` route never asks for a password or the acceptance of a host key (Section 4.3.6).
   Reaching an SSH daemon can install hmz, and uv, on the remote machine, installs none where none is
   there before the user says to, and does not replace an hmz there whose daemon holds running epics
-  (Section 4.4.2 and Section 4.4.7). A client pins a remote daemon's id and fails a daemon that
-  answers with another (Section 4.3.3).
-- An EasyTier network is derived from a secret of at least 16 bytes that does not leave the machine
-  it is set on and is not passed on any command line; EasyTier runs without root and without a
-  virtual network device, and the binary is checked against a pinned SHA-256 unless the setting
-  `easytier_core` names another (Section 4.6). Whoever holds the secret reaches the daemon's
-  port over the network, but is still held to mutual TLS and pairing there (Section 4.6.3).
+  (Section 4.4.2 and Section 4.4.7). A client opens no untrusted route without a secret, and
+  takes none from its command line (Section 4.2.5 and Section 4.3.4).
 - `hmz daemon install` makes the daemon run at login and keeps it running, with every listener
   `listen` names, until `hmz daemon uninstall` (Section 3.6.7).
 - An account's credentials cross to another machine only for a native harness, where its
@@ -2124,6 +2083,8 @@ document on which the security of a user's machine, credentials and work depends
 
 - **[RFC2119]** Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
+- **[RFC4648]** Josefsson, S., "The Base16, Base32, and Base64 Data Encodings", RFC 4648, October
+  2006, <https://www.rfc-editor.org/info/rfc4648>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
@@ -2139,5 +2100,4 @@ document on which the security of a user's machine, credentials and work depends
 - **[DAEMON-PROCESSES]** "The Humanize Protocol: Daemon Processes", [`processes.md`](processes.md).
 - **[COGANCHOR]** "The Humanize Protocol: coganchor",
   [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
-- **[RELAY]** "The Humanize Protocol: Relay", [`../relay/relay.md`](../relay/relay.md).
 - **[FLOW]** "The Humanize Protocol: The Flow API", [`../flow/flows.md`](../flow/flows.md).

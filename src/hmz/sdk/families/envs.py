@@ -828,7 +828,7 @@ class EnvTerminals:
 
         Raises:
           hmz.sdk.Refused: `<role>: this environment has no shell.`, `There is no terminal
-            <term>.`, or that terminals are off for paired devices.
+            <term>.`, or that terminals are off for sessions authenticated by a secret.
         """
         if term is not None:
             self._terms.comes(term)

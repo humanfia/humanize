@@ -4,7 +4,7 @@ The same settings the terminal interface's `/settings` reads and writes, through
 object: what a workspace was last set up to run, which agent a side question goes to,
 whether a turn's working is shown, whether Humanize reports its own failures, the git
 repositories epics are backed up to, the listeners the daemon opens and the STUN and TURN
-servers it answers WebRTC through. Nothing signed in
+servers both ends of `p2p` use. Nothing signed in
 comes out: a backup URL is shown with its credentials struck, and one sent back as it was
 shown is kept as it is written; a TURN server's credential is shown as `true`, and one sent
 back as `true` is kept the same way.
@@ -20,16 +20,12 @@ from hmz.rpc import Code, RpcError
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from hmz.reach.routes import Route
     from hmz.rpc import Call, Handler
 
 __all__ = ["METHODS", "forget", "listening", "read", "write"]
 
 #: The schemes a STUN or TURN server's URL is written with (Section 5.9.1 of [DAEMON-SETTINGS]).
 _ICE = ("stun:", "turn:", "turns:")
-
-#: The kinds of route a listener may be.
-_LISTENERS = frozenset({"tcp", "ws", "relay", "webrtc", "easytier"})
 
 
 def read(hmz: Any) -> dict[str, Any]:
@@ -117,7 +113,7 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     held = kept.read()
     machine: dict[str, Any] = {}
     if "listen" in said:
-        machine["listen"] = _listen(said["listen"], held)
+        machine["listen"] = _listen(said["listen"])
     if "ice_servers" in said:
         machine["ice_servers"] = _ice(said["ice_servers"], _ice_servers(held))
     # First of what is written, as it is refused without writing anything.
@@ -189,61 +185,19 @@ def _back_up_to(hmz: Any, said: object) -> None:
         raise _refused(f"{str(why)[:1].upper()}{str(why)[1:]}.") from why
 
 
-def _listen(said: object, held: Mapping[str, Any]) -> list[str]:
-    """The listeners sent, each a listener spec, the EasyTier entry it names written down."""
-    from hmz.reach.routes import Route
+def _listen(said: object) -> list[str]:
+    """The listeners sent, each a listener spec: `tcp://<address>:<port>` or `p2p`."""
+    from hmz.daemon.listening import spec
 
     if not isinstance(said, list):
         raise _refused("listen is a list of listener specs.")
     specs = cast("list[object]", said)
-    entries: object = held.get("easytier")
     for one in specs:
         try:
-            route = Route.parse(_any_port(one)) if isinstance(one, str) else None
+            spec(one if isinstance(one, str) else "")
         except ValueError:
-            route = None
-        if route is None or not _listener(route):
-            raise _refused(f"{one} is not a listener.")
-        if route.kind == "easytier" and not (
-            isinstance(entries, dict) and route.name in entries
-        ):
-            raise _refused(f"There is no EasyTier entry {route.name}.")
+            raise _refused(f"{one} is not a listener.") from None
     return cast("list[str]", specs)
-
-
-def _any_port(spec: str) -> str:
-    """A listener spec read as the route it otherwise is, its port `0` read as any port.
-
-    A route names a port from 1 to 65535, but a listener spec may
-    name `0` for any free port; in the one place the two differ,
-    the spec is checked as the route it becomes once a port is taken.
-    """
-    scheme, _, rest = spec.partition("://")
-    if scheme not in {"tcp", "ws"}:
-        return spec
-    address, slash, path = rest.partition("/")
-    host, colon, port = address.rpartition(":")
-    if colon and port == "0":
-        return f"{scheme}://{host}:1{slash}{path}"
-    return spec
-
-
-def _listener(route: Route) -> bool:
-    """Whether a route is one a daemon listens on: a `tcp` or `ws` one naming its port."""
-    from urllib.parse import urlsplit
-
-    if route.kind not in _LISTENERS:
-        return False
-    if route.kind == "tcp":
-        return route.port is not None
-    if route.kind == "ws":
-        parts = urlsplit(route.url)
-        try:
-            port = parts.port
-        except ValueError:
-            return False
-        return parts.scheme == "ws" and not parts.path and port is not None
-    return True
 
 
 def _ice_servers(held: Mapping[str, Any]) -> list[dict[str, Any]]:

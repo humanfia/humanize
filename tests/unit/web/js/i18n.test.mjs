@@ -23,7 +23,7 @@ const TRANSLATED = ['zh-Hans', 'zh-Hant']
  * What a Chinese catalog may say exactly as English does: the names the page keeps in Latin
  * script, and a text that is nothing but what is put in it.
  */
-const SAME = new Set(['Humanize', 'Ai-chan', 'Exomyth', 'EasyTier', 'OK'])
+const SAME = new Set(['Humanize', 'Ai-chan', 'Exomyth', 'OK'])
 
 /**
  * The words of the product that have a Chinese word of their own (the glossary of
@@ -334,13 +334,6 @@ test('a translation is not its English left as it was, but for the names kept in
   for (const language of TRANSLATED) {
     covered(context, `${language} says as English does`, Object.entries(CATALOGS[language]).filter(([key, value]) => forms(value).includes(key.replace(/@@.*$/s, '')) && !SAME.has(key) && /[A-Za-z]{2}/.test(key.replace(/\{\w+\}/g, ''))).map(([key]) => JSON.stringify(key)))
   }
-})
-
-test('a community node that is up is said to be online, not connected as a daemon reached is', () => {
-  // `up` alone is the state of this page's link to a daemon; a node listed is only online.
-  assert.deepEqual([CATALOGS['zh-Hans']['up@@node'], CATALOGS['zh-Hant']['up@@node']], ['在线', '上線'])
-  for (const language of TRANSLATED) assert.notEqual(CATALOGS[language]['up@@node'], CATALOGS[language].up, language)
-  assert.equal(t('up@@node'), 'up')
 })
 
 test('a Chinese text says the product’s words by the glossary, never in Latin script', () => {

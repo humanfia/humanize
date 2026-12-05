@@ -159,6 +159,8 @@ def fake_psutil(
         profile, "psutil", types.SimpleNamespace(Process=Root, Error=psutil.Error)
     )
     monkeypatch.setattr(profile, "time", types.SimpleNamespace(time=lambda: NOW))
+    # A platform that says a program's threads, whichever this test runs on.
+    monkeypatch.setattr(profile, "sys", types.SimpleNamespace(platform="linux"))
 
 
 def written(path: Path) -> list[tuple[str, int]]:

@@ -1,4 +1,4 @@
-"""`hmz.daemon.methods` and `hmz.daemon.listening`: calls, envs, and listener specs."""
+"""`hmz.daemon.methods`: calls, envs, hello and secrets."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from unittest import mock
 import pytest
 
 from hmz.daemon import where
-from hmz.daemon.listening import Listener, spec
 from hmz.daemon.methods import ENV, EPIC, families, methods, slot, workspace
 from hmz.rpc import RpcError
 
@@ -107,79 +106,6 @@ def test_each_family_names_its_methods(
     monkeypatch.setattr(hmz.daemon.api, "__path__", [str(tmp_path)])
 
     assert families() == {"settings.get": dict}
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "tcp://0.0.0.0:0",
-        "ws://127.0.0.1:8080",
-        "relay:wss://relay.example/x",
-        "webrtc:ws://relay.example",
-        "easytier:home",
-    ],
-)
-def test_a_listener_spec_is_a_route_a_daemon_listens_on(text: str) -> None:
-    assert str(spec(text)) == text
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "unix:",
-        "stdio:local",
-        "nothing",
-        "tcp://h",
-        "ws://h",
-        "wss://h:1",
-        "ws://h:1/x",
-        "ws://h:0/x",
-        "ws://h:x",
-    ],
-)
-def test_anything_else_is_no_listener(text: str) -> None:
-    with pytest.raises(ValueError, match=f"{text} is not a listener."):
-        spec(text)
-
-
-def _nobody(*_: object) -> Any:
-    raise AssertionError("no client joins a listener that never opened")
-
-
-def test_a_listener_still_being_opened_is_not_settled_until_it_could_not_be() -> None:
-    # Its identity is the first thing a `relay:` listener asks for, on its own thread.
-    asked, let = threading.Event(), threading.Event()
-
-    def identity() -> Any:
-        asked.set()
-        let.wait(10)
-        raise OSError("no identity can be made here")
-
-    one = Listener("relay:ws://relay.invalid/", _nobody, identity, _nobody)
-    try:
-        assert asked.wait(10)
-        assert not one.settled(0.05)
-        let.set()
-        assert one.settled(10)
-        assert one.route == ""
-    finally:
-        let.set()
-        one.close()
-
-
-def test_a_listener_closed_before_it_opened_is_settled() -> None:
-    let = threading.Event()
-
-    def identity() -> Any:
-        let.wait(10)
-        raise OSError("no identity can be made here")
-
-    one = Listener("relay:ws://relay.invalid/", _nobody, identity, _nobody)
-    try:
-        one.close()
-        assert one.settled(0)
-    finally:
-        let.set()
 
 
 class _Hosted:
@@ -334,7 +260,7 @@ def test_a_paired_device_opens_no_terminal_unless_the_setting_lets_it(
         served[one](_call(one, env="1:w", term="t1", cols=80, rows=24, data=""))
     assert (refused.value.code, refused.value.message) == (
         409,
-        "Terminals are off for paired devices; turn on envs.paired_terminals.",
+        "Terminals are off for sessions authenticated by a secret; turn on envs.paired_terminals.",
     )
     assert hosted.asked == []
 
@@ -462,3 +388,159 @@ def test_a_subscription_ended_as_it_attaches_lets_the_hosts_frontend_go(
             "message": {"type": "gone", "why": "too far behind; attach again"},
         }
     ]
+
+
+class _Store:
+    """The daemon's secrets, as `hmz.trust.secrets.Secrets` keeps them, in memory."""
+
+    def __init__(self, *names: str) -> None:
+        self.made = dict.fromkeys(names, "aaaa-bbbb")
+        self.done: list[tuple[str, str]] = []
+
+    def list(self) -> list[dict[str, Any]]:
+        return [
+            {"name": one, "created": "2026-12-05T00:00:00Z", "used": None}
+            for one in sorted(self.made)
+        ]
+
+    def _named(self, name: str, *, known: bool) -> None:
+        from hmz.trust.secrets import NAME, BadNameError, TakenError, UnknownError
+
+        if not NAME.fullmatch(name):
+            raise BadNameError(name)
+        if known and name not in self.made:
+            raise UnknownError(name)
+        if not known and name in self.made:
+            raise TakenError(name)
+
+    def generate(self, name: str) -> str:
+        self._named(name, known=False)
+        self.done.append(("generate", name))
+        self.made[name] = "cccc-dddd"
+        return self.made[name]
+
+    def rotate(self, name: str) -> str:
+        self._named(name, known=True)
+        self.done.append(("rotate", name))
+        self.made[name] = "eeee-ffff"
+        return self.made[name]
+
+    def revoke(self, name: str) -> None:
+        self._named(name, known=True)
+        self.done.append(("revoke", name))
+        del self.made[name]
+
+
+class _Saying:
+    """A session that says hello, over a trusted carrier or under a secret's name."""
+
+    def __init__(self, *, trusted: bool, device: str) -> None:
+        self.trusted, self.device, self.reach = trusted, device, None
+        self.name = self.kind = ""
+
+
+def _secrets(
+    store: _Store, *, trusted: bool = True
+) -> tuple[dict[str, Handler], _Saying]:
+    session = _Saying(trusted=trusted, device="local" if trusted else "laptop")
+
+    def held(call: object) -> _Saying:
+        del call
+        return session
+
+    router = SimpleNamespace(secrets=store, session=held)
+    return methods(cast("Router", router), {}), session
+
+
+def _named(method: str, **params: object) -> Call:
+    return cast("Call", SimpleNamespace(method=method, params=params))
+
+
+@pytest.mark.parametrize(("trusted", "device"), [(True, "local"), (False, "laptop")])
+def test_hello_says_who_the_daemon_is_and_the_device_of_the_session(
+    trusted: bool, device: str
+) -> None:
+    from hmz.rpc import PROTOCOL
+
+    served, session = _secrets(_Store(), trusted=trusted)
+
+    said = served["session.hello"](
+        _named("session.hello", protocol=PROTOCOL, client={"name": "t", "kind": "cli"})
+    )
+
+    assert set(said) == {"version", "protocol", "machine", "wsl", "newer", "device"}
+    assert (said["protocol"], said["device"]) == (PROTOCOL, device)
+    assert (session.name, session.kind) == ("t", "cli")
+
+
+def test_secrets_are_listed_without_the_secrets_themselves() -> None:
+    served, _ = _secrets(_Store("laptop"))
+
+    assert served["secrets.list"](_named("secrets.list")) == [
+        {"name": "laptop", "created": "2026-12-05T00:00:00Z", "used": None}
+    ]
+
+
+def test_a_secret_is_generated_rotated_and_revoked_by_name() -> None:
+    store = _Store()
+    served, _ = _secrets(store)
+
+    assert served["secrets.generate"](_named("secrets.generate", name="phone")) == {
+        "name": "phone",
+        "secret": "cccc-dddd",
+    }
+    assert served["secrets.rotate"](_named("secrets.rotate", name="phone")) == {
+        "name": "phone",
+        "secret": "eeee-ffff",
+    }
+    assert served["secrets.revoke"](_named("secrets.revoke", name="phone")) == {}
+    assert store.done == [
+        ("generate", "phone"),
+        ("rotate", "phone"),
+        ("revoke", "phone"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("method", "name", "code", "message"),
+    [
+        (
+            "secrets.generate",
+            "laptop",
+            409,
+            "There is already a secret laptop; rotate it instead.",
+        ),
+        ("secrets.rotate", "phone", 404, "There is no secret phone."),
+        ("secrets.revoke", "phone", 404, "There is no secret phone."),
+        ("secrets.generate", "Not one", 400, "Not one is not a secret name."),
+        ("secrets.revoke", "-x", 400, "-x is not a secret name."),
+        ("secrets.rotate", "x" * 33, 400, f"{'x' * 33} is not a secret name."),
+    ],
+)
+def test_a_secret_call_is_refused_with_why(
+    method: str, name: str, code: int, message: str
+) -> None:
+    store = _Store("laptop")
+    served, _ = _secrets(store)
+
+    with pytest.raises(RpcError) as refused:
+        served[method](_named(method, name=name))
+    assert (refused.value.code, refused.value.message) == (code, message)
+    assert store.done == []
+
+
+@pytest.mark.parametrize(
+    "method",
+    ["secrets.list", "secrets.generate", "secrets.rotate", "secrets.revoke"],
+)
+def test_secrets_are_managed_over_a_trusted_route_alone(method: str) -> None:
+    store = _Store("laptop")
+    served, _ = _secrets(store, trusted=False)
+
+    with pytest.raises(RpcError) as refused:
+        served[method](_named(method, name="laptop"))
+    assert (refused.value.code, refused.value.message) == (
+        403,
+        "Secrets are managed over a trusted route.",
+    )
+    assert store.done == []
