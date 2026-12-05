@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import models
+from hmz.coganchor import models, prices
+from hmz.coganchor.agents.config import AgentConfig
 from hmz.coganchor.backends import Model
 from hmz.runtime import epic
 from hmz.runtime.chatting import titling
@@ -110,32 +111,82 @@ def test_titles_are_generated_unless_turned_off(said: str, wanted: bool) -> None
 
 def _agent(model: str, effort: str, backend: str = "claude") -> Any:
     node = SimpleNamespace(name="")
-    config = SimpleNamespace(model=model, effort=effort)
+    config = AgentConfig(model=model, effort=effort)
     return SimpleNamespace(backend=backend, config=config, node=lambda: node)
 
 
+#: What the price list says each model costs, in and out per million tokens.
+_PRICES = {"dear": (15.0, 75.0), "mid": (3.0, 15.0), "cheap": (1.0, 5.0)}
+
+
 @pytest.mark.parametrize(
-    ("listed", "agent", "effort"),
+    ("listed", "agent", "instead"),
     [
-        # The lowest rung the account said the model takes.
-        ((Model("m", ("high", "medium"), False),), _agent("m", "high"), "medium"),
+        # The cheapest model priced, at the lowest effort it takes.
+        (
+            (
+                Model("dear", ("high", "medium"), False),
+                Model("cheap", ("medium", "low"), False),
+            ),
+            _agent("dear", "high"),
+            {"model": "cheap", "effort": "low"},
+        ),
+        # The agent's own model already the cheapest: kept, at its lowest effort.
+        (
+            (
+                Model("dear", ("high",), False),
+                Model("cheap", ("high", "medium"), False),
+            ),
+            _agent("cheap", "high"),
+            {"effort": "medium"},
+        ),
+        # A model the list does not price is not known to be dearer: kept.
+        (
+            (
+                Model("unpriced", ("high", "low"), False),
+                Model("cheap", ("low",), False),
+            ),
+            _agent("unpriced", "high"),
+            {"effort": "low"},
+        ),
+        # Models listed that the list does not price are not picked.
+        (
+            (Model("dear", ("high",), False), Model("free?", ("low",), False)),
+            _agent("dear", "high"),
+            {"effort": "high"},
+        ),
         # A model never listed: the lowest of the harness's ladder.
-        ((), _agent("m", "max"), "low"),
-        # A model that takes no rung, or whose name carries its own: left as it is.
-        ((Model("m", (), False),), _agent("m", "max"), "max"),
-        ((), _agent("m-high", ""), ""),
+        ((), _agent("mid", "max"), {"effort": "low"}),
+        # A cheaper model that takes no rung is asked for none.
+        (
+            (Model("dear", ("high",), False), Model("cheap", (), False)),
+            _agent("dear", "high"),
+            {"model": "cheap", "effort": ""},
+        ),
+        # A model whose name carries its effort: asked for no rung beside it.
+        ((Model("dear", ("high",), False),), _agent("dear", ""), {"effort": ""}),
         # A backend nothing here knows.
-        ((), _agent("m", "max", "nothing-known"), "max"),
+        ((), _agent("dear", "max", "nothing-known"), {}),
     ],
 )
-def test_a_title_is_asked_at_the_lowest_effort_its_model_takes(
-    listed: tuple[Model, ...], agent: Any, effort: str, monkeypatch: pytest.MonkeyPatch
+def test_a_title_is_asked_of_the_cheapest_model_at_its_lowest_effort(
+    listed: tuple[Model, ...],
+    agent: Any,
+    instead: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def offered(*_: object) -> tuple[Model, ...]:
         return listed
 
+    def price(model: str) -> prices.Price | None:
+        said = _PRICES.get(model)
+        if said is None:
+            return None
+        return prices.Price(model, "", {"input": said[0], "output": said[1]})
+
     monkeypatch.setattr(models, "offered", offered)
-    assert titling.lowest(agent) == effort
+    monkeypatch.setattr(prices, "price", price)
+    assert titling.thrifty(agent) == instead
 
 
 def test_a_title_answered_is_recorded_and_the_conversation_closed(chat: Path) -> None:

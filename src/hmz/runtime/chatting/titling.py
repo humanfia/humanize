@@ -12,14 +12,15 @@ from __future__ import annotations
 import contextlib
 import re
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.agents.base import AgentBase, SessionBase
+    from hmz.coganchor.backends import Model
 
-__all__ = ["PATIENCE", "TITLES", "asked", "gives", "lowest", "titled", "wanted"]
+__all__ = ["PATIENCE", "TITLES", "asked", "gives", "thrifty", "titled", "wanted"]
 
 #: The setting that turns generating titles off: `titles` in the table `chat`.
 TITLES = ("chat", "titles")
@@ -51,32 +52,76 @@ def wanted() -> bool:
     return settings.switch(*TITLES, otherwise=True)
 
 
-def lowest(agent: AgentBase) -> str:
-    """The effort a chat's title is asked at: the lowest its agent's model takes.
+def thrifty(agent: AgentBase) -> dict[str, Any]:
+    """What a chat's title is asked at in place of its agent's: the cheapest it can be.
 
-    Read off what the agent's account last said the model runs at, else off its backend's
-    whole ladder, which is written hardest first. The agent's own effort where neither names
-    a rung: a model that takes none, or one whose name carries its own.
+    The cheapest model by price of those the agent's account last said it runs, where the
+    price list prices it below the agent's own model; the agent's own model otherwise, one
+    the list does not price included. Either at the lowest effort that model takes.
 
     Args:
       agent: The chat's agent.
+
+    Returns:
+      The settings of the agent's config to change, by name: its model-scoped settings back
+      at their defaults where the model changes.
     """
     from hmz.coganchor import models
+    from hmz.coganchor.agents.base import (
+        _unscoped,  # pyright: ignore[reportPrivateUsage]
+    )
     from hmz.coganchor.backends import named
 
-    effort = agent.config.effort
+    model, effort = agent.config.model, agent.config.effort
     profile = named(agent.backend)
-    if profile is None or (not effort and agent.config.model):
-        return effort
+    if profile is None:
+        return {}
     try:
         listed = models.offered(agent.backend, agent.node().name)
     except (OSError, ValueError):
         listed = ()
-    ladder = next(
-        (one.efforts for one in listed if one.name == agent.config.model),
-        profile.efforts,
-    )
-    return ladder[-1] if ladder else effort
+    own = next((one for one in listed if one.name == model), None)
+    ladder = own.efforts if own is not None else profile.efforts
+    pick = _cheaper(model, listed)
+    # A model whose name carries its effort is asked for no rung beside it.
+    carried = not effort and bool(model)
+    if pick is None:
+        return {"effort": effort if carried or not ladder else ladder[-1]}
+    return {
+        **_unscoped(type(agent.config)),
+        "model": pick.name,
+        "effort": "" if carried or not pick.efforts else pick.efforts[-1],
+    }
+
+
+def _cheaper(model: str, listed: tuple[Model, ...]) -> Model | None:
+    """The cheapest of `listed` by price, where it is cheaper than `model`; None otherwise."""
+    own = _dearness(model)
+    if own is None:
+        return None
+    priced = [
+        (dear, one) for one in listed if (dear := _dearness(one.name)) is not None
+    ]
+    if not priced:
+        return None
+    dear, pick = min(priced, key=lambda one: one[0])
+    return pick if dear < own else None
+
+
+def _dearness(model: str) -> float | None:
+    """What a model costs per million tokens in and per million out; None where not priced."""
+    from hmz.coganchor import prices
+
+    try:
+        listed = prices.price(model) if model else None
+    except prices.PriceError:
+        return None
+    if listed is None:
+        return None
+    per = listed.per_million
+    if "input" not in per or "output" not in per:
+        return None
+    return per["input"] + per["output"]
 
 
 def asked(task: str) -> str:

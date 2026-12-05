@@ -2214,7 +2214,7 @@ class Host:
         def gives() -> None:
             try:
                 side = _read_only(
-                    agent, f"title-{epic.name}", effort=titling.lowest(agent)
+                    agent, f"title-{epic.name}", **titling.thrifty(agent)
                 ).new(cwd)
             except Exception:  # noqa: BLE001 -- no title asked leaves the one there was
                 return
@@ -3234,7 +3234,7 @@ def _made(runs: str) -> AgentBase | None:
         return None
 
 
-def _read_only(source: AgentBase, name: str, effort: str | None = None) -> AgentBase:
+def _read_only(source: AgentBase, name: str, **instead: Any) -> AgentBase:
     """A read-only agent like another, invisible to the run it was taken from.
 
     Held to a fence that writes nothing (:meth:`~hmz.coganchor.fence.Fence.reading`): the
@@ -3246,7 +3246,7 @@ def _read_only(source: AgentBase, name: str, effort: str | None = None) -> Agent
     Args:
       source: The agent.
       name: What the copy is called.
-      effort: How hard the copy thinks, where not as hard as the agent.
+      instead: Settings of the agent's config the copy has otherwise, by name.
 
     Raises:
       Unfenced: If the fence cannot be held on this machine, saying so -- rather than a side
@@ -3261,9 +3261,7 @@ def _read_only(source: AgentBase, name: str, effort: str | None = None) -> Agent
         if fence is not None
         else Fence.of(rules=[("/", READ)], online=True, workdir=os.sep, home="")
     )
-    settings: dict[str, object] = {"fence": reading, "goals": False}
-    if effort is not None:
-        settings["effort"] = effort
+    settings: dict[str, object] = {**instead, "fence": reading, "goals": False}
     # Claude's allow-list can approve a write in a normal permission mode, and Cursor's MCP
     # approval would reach every server this workspace names on the flow's say-so.
     if hasattr(source.config, "allowed_tools"):
