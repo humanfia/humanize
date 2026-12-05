@@ -27,11 +27,10 @@ from typing import TYPE_CHECKING, Any
 from .places import AFAR, NATIVE_CLI, SUPERVISED
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Sequence
+    from collections.abc import Sequence
 
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.homes import Virtual
-    from hmz.coganchor.remote import RemoteClient
     from hmz.coganchor.transport import Target
 
 __all__ = ["AnchorConfig", "NotInstalled", "Unmirrored", "check", "connect", "drive"]
@@ -398,6 +397,23 @@ class AnchorConfig:
         Raises:
           ValueError: If the target cannot be read.
         """
+        target, workspace, real = self.exported()
+        return (
+            target,
+            workspace,
+            workspace if real == workspace else f"{workspace}:{real}",
+        )
+
+    def exported(self) -> tuple[Target, str, str]:
+        """Reads the target, and the workspace as it is exported to it.
+
+        Returns:
+          The target as parsed, the workspace's absolute path on this machine -- which is
+          what the target names it -- and the directory on the target that path stands for.
+
+        Raises:
+          ValueError: If the target cannot be read.
+        """
         from hmz.coganchor.transport import Target
 
         target = Target.parse(self.target)
@@ -405,62 +421,37 @@ class AnchorConfig:
         # A `local:` target's path is the directory standing in for the far side; any other
         # target's path is something else of its own -- a ticket, a container's daemon.
         real = self.remote_path or (target.path if target.scheme == "local" else "")
-        return target, workspace, f"{workspace}:{real}" if real else workspace
-
-
-@contextlib.contextmanager
-def _reached(config: AnchorConfig) -> Generator[tuple[Target, str, RemoteClient]]:
-    """Opens the road to the target and puts it down again, whatever was asked of it.
-
-    What a caller that talks to a target *itself* begins with -- read the settings for where
-    the work lands, open a channel to the serving half, and speak the protocol down it --
-    unwound in the order it was made. :func:`connect` does none of it: `coganchor cog` does.
-
-    Args:
-      config: Where the work lands.
-
-    Yields:
-      The target as parsed, the workspace's absolute path here, and the client speaking to
-      the half that answers for it. The handshake is not done.
-
-    Raises:
-      ValueError: If the target cannot be read.
-      OSError: If it cannot be reached.
-    """
-    from hmz.coganchor import transport
-    from hmz.coganchor.remote import RemoteClient
-
-    target, workspace, export = config.mount()
-    link = transport.connect(target, [export], config.token)
-    client = RemoteClient(link.channel)
-    try:
-        yield target, workspace, client
-    finally:
-        client.close()
-        link.close()
+        return target, workspace, real or workspace
 
 
 def check(config: AnchorConfig | None = None) -> dict[str, Any]:
     """Asks the target what it is, without running anything on it.
 
+    Asked of the controller of this machine, which reaches the target: what the target says of
+    itself, and then a listing of the workspace through an anchor opened there and closed.
+
     Args:
       config: Where the work would land, defaulting to this directory on a local target.
 
     Returns:
-      What the target says about itself -- its `hostname`, the `pid` of the `coganchor`
-      serving it and the `exports` it opened -- along with the `target` it was reached at, the
-      `workspace`, and how many `entries` that workspace holds.
+      What the target says about itself -- its `hostname`, its `platform`, the `pid` of the
+      `coganchor` serving it, its `exports` and whether it can `fence` -- along with the
+      `target` it was reached at, the `workspace`, and how many `entries` that workspace
+      holds.
 
     Raises:
       ValueError: If the target cannot be read.
       OSError: If the target cannot be reached, or the workspace is not there.
     """
+    from hmz.coganchor.opened import Opened
+
     config = config or AnchorConfig()
-    with _reached(config) as (target, workspace, client):
-        return client.start(config.token) | {
-            "target": target.describe(),
+    opened, workspace = Opened.at(config)
+    with opened:
+        return opened.check() | {
+            "target": opened.target,
             "workspace": workspace,
-            "entries": len(client.listdir(workspace)["entries"]),
+            "entries": len(opened.listdir(workspace)),
         }
 
 

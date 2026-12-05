@@ -177,11 +177,10 @@ async def test_a_host_reached_says_what_it_has_and_where_home_is(
 @pytest.mark.parametrize(
     ("refused", "kind"),
     [
-        (ValueError("bad target"), EnvUnavailable),
         (OSError("ssh: Could not resolve hostname box"), EnvUnavailable),
-        (OSError("Connection refused"), EnvConnectionError),
+        (ConnectionError("Connection refused"), EnvConnectionError),
     ],
-    ids=["no-target", "no-such-host", "unreachable"],
+    ids=["no-such-host", "unreachable"],
 )
 async def test_a_host_that_cannot_be_reached_says_why(
     monkeypatch: pytest.MonkeyPatch, refused: Exception, kind: type[EnvError]
@@ -192,6 +191,17 @@ async def test_a_host_that_cannot_be_reached_says_why(
     with pytest.raises(kind, match="box"):
         await machine.probe()
     assert not machine.available(PurePosixPath("/w"), seen=True)
+
+
+async def test_a_target_that_cannot_be_read_is_no_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    remote = reach(monkeypatch)
+    machine = SSHMachine("box", "bogus://box")
+
+    with pytest.raises(EnvUnavailable, match="box"):
+        await machine.probe()
+    assert remote.connects == 0
 
 
 async def test_a_host_that_will_not_say_where_home_is_was_not_reached(
@@ -245,11 +255,11 @@ async def test_a_command_past_its_timeout_is_killed_there(
 async def test_a_command_the_host_could_not_start_in_its_workdir_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from hmz.coganchor import proto
-    from hmz.coganchor.proto import RemoteOSError
+    from hmz.coganchor import paths
+    from hmz.coganchor.opened import TargetError
 
-    monkeypatch.setattr(proto, "path_key", same_path)
-    gone = RemoteOSError(errno.ENOENT, "No such file or directory", "/work")
+    monkeypatch.setattr(paths, "path_key", same_path)
+    gone = TargetError(errno.ENOENT, "No such file or directory", "/work")
     driver = await _driver(monkeypatch, FakeRemote(answer=lambda argv, cwd: gone))
 
     with pytest.raises(EnvUnavailable, match="/work"):
@@ -375,7 +385,7 @@ async def test_a_terminal_there_streams_what_it_writes_and_hears_what_is_typed(
 async def test_a_terminal_that_could_not_start_says_why_on_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from hmz.coganchor.proto import RemoteOSError
+    from hmz.coganchor.opened import TargetError
 
     remote = FakeRemote()
     driver = await _driver(monkeypatch, remote)
@@ -383,7 +393,7 @@ async def test_a_terminal_that_could_not_start_says_why_on_it(
     (running,) = remote.execs
     assert running.ended is not None
 
-    running.ended(None, RemoteOSError(errno.ENOENT, "No such file or directory"))
+    running.ended(None, TargetError(errno.ENOENT, "No such file or directory"))
 
     assert await pty.read() == b"nope: No such file or directory\r\n"
     assert await pty.read() == b""
@@ -405,7 +415,7 @@ async def test_a_terminal_whose_connection_went_is_hung_up_on(
     assert not driver.available
 
 
-async def test_what_a_terminal_wrote_and_nobody_read_is_bounded(
+async def test_what_a_terminal_wrote_before_it_ended_is_all_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     remote = FakeRemote()
@@ -424,14 +434,41 @@ async def test_what_a_terminal_wrote_and_nobody_read_is_bounded(
     read = b""
     while piece := await pty.read():
         read += piece
+    assert read == chunk * 20 + b"last"
+
+
+async def test_a_terminal_the_host_would_not_hold_is_bounded_here(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    remote = FakeRemote(unholdable=True)
+    driver = await _driver(monkeypatch, remote)
+    pty = await driver.pty(None, cols=80, rows=24)
+    (running,) = remote.execs
+    assert running.wrote is not None
+    chunk = bytes(1 << 20)
+
+    running.wrote(1, chunk)
+    running.wrote(1, chunk)
+    await until(lambda: running.holds == [True])
+    await asyncio.sleep(0.05)  # the refusal heard back, off the thread that asked
+    for _ in range(18):
+        running.wrote(1, chunk)
+    running.wrote(1, b"last")
+    assert running.ended is not None
+    running.ended({"exit_code": 0}, None)
+
+    read = b""
+    while piece := await pty.read():
+        read += piece
     assert read.endswith(b"last")
-    assert len(read) <= (8 << 20) + len(chunk)
+    # What was read before the rest arrived, and at most the bound of what had not been.
+    assert len(read) <= (8 << 20) + 2 * len(chunk)
 
 
 async def test_a_terminal_nobody_reads_is_held_on_the_host_and_loses_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    remote = FakeRemote(info={"hold": True})
+    remote = FakeRemote()
     driver = await _driver(monkeypatch, remote)
     pty = await driver.pty(None, cols=80, rows=24)
     (running,) = remote.execs
@@ -456,7 +493,7 @@ async def test_a_terminal_nobody_reads_is_held_on_the_host_and_loses_nothing(
 async def test_a_held_terminal_is_let_go_of_to_be_killed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    remote = FakeRemote(info={"hold": True})
+    remote = FakeRemote()
     driver = await _driver(monkeypatch, remote)
     pty = await driver.pty(None, cols=80, rows=24)
     (running,) = remote.execs
@@ -506,16 +543,16 @@ async def test_a_workdir_not_on_the_host_is_unavailable(
 
 
 class _MacRemote(FakeRemote):
-    """A Mac's serving half: `/tmp` links into `/private`, which it folds away again."""
+    """A Mac's anchor: `/tmp` links into `/private`, which it folds away again."""
 
-    def call(self, op: object, *, path: str) -> dict[str, Any]:
+    def stat(self, path: str) -> dict[str, Any]:
         if path.removeprefix("/private") == "/tmp":
             return {"kind": "link", "size": 11, "mtime_ns": 0, "target": "private/tmp"}
-        return super().call(op, path=path)
+        return super().stat(path)
 
-    def listdir(self, path: str) -> dict[str, Any]:
+    def listdir(self, path: str) -> list[dict[str, Any]]:
         if path.removeprefix("/private") == "/tmp":
-            return {"entries": []}
+            return []
         return super().listdir(path)
 
 
@@ -528,9 +565,9 @@ def _mac_path(path: str, *, fold_case: bool = False) -> str:
 async def test_a_directory_a_mac_reaches_through_private_is_a_workdir_there(
     monkeypatch: pytest.MonkeyPatch, workdir: str
 ) -> None:
-    from hmz.coganchor import proto
+    from hmz.coganchor import paths
 
-    monkeypatch.setattr(proto, "path_key", _mac_path)
+    monkeypatch.setattr(paths, "path_key", _mac_path)
     reach(monkeypatch, _MacRemote())
     driver = MachineEnvDriver(SSHMachine("box"), PurePosixPath(workdir))
 
@@ -540,14 +577,14 @@ async def test_a_directory_a_mac_reaches_through_private_is_a_workdir_there(
 
 
 class _LoopRemote(FakeRemote):
-    """A serving half whose `/work/loop` is a link to itself, as its errno says on a Mac."""
+    """An anchor whose `/work/loop` is a link to itself, as its errno says on a Mac."""
 
-    def call(self, op: object, *, path: str) -> dict[str, Any]:
+    def stat(self, path: str) -> dict[str, Any]:
         if path == "/work/loop":
             return {"kind": "link", "size": 4, "mtime_ns": 0, "target": "loop"}
-        return super().call(op, path=path)
+        return super().stat(path)
 
-    def listdir(self, path: str) -> dict[str, Any]:
+    def listdir(self, path: str) -> list[dict[str, Any]]:
         if path == "/work/loop":
             raise OSError(62, "Too many levels of symbolic links")
         return super().listdir(path)

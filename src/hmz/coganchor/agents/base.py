@@ -4787,7 +4787,7 @@ class AgentBase(ABC):
           OSError: If it cannot be reached at all.
         """
         from hmz.coganchor import check
-        from hmz.coganchor.proto import hello_fences
+        from hmz.coganchor.paths import hello_fences
 
         net = not fence.online
         key = (anchor.target, net)

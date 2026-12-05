@@ -147,9 +147,9 @@ def test_an_os_error_comes_to_the_environment_error_it_is(
 def test_a_program_that_could_not_start_in_a_missing_workdir_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from hmz.coganchor import proto
+    from hmz.coganchor import paths
 
-    monkeypatch.setattr(proto, "path_key", same_path)
+    monkeypatch.setattr(paths, "path_key", same_path)
     gone = OSError(errno.ENOENT, "No such file or directory", "/work")
     elsewhere = OSError(errno.ENOENT, "No such file or directory", "/usr/bin/nope")
 

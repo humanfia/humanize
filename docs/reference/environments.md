@@ -193,7 +193,7 @@ Run `docker inspect` to view the resource labels on a container Humanize starts.
 | `qos` | string | `""` | Quality of service. Empty uses the default. |
 | `time` | string | `""` | Time limit passed to `--time`: minutes, `MM:SS`, `HH:MM:SS`, `D-HH[:MM[:SS]]`, `UNLIMITED`, or `INFINITE`. Empty uses the partition default. |
 | `constraint` | string | `""` | Required node features passed to `--constraint`. |
-| `via` | string | `srun` | Node connection method: `srun` (one job step per connection) or `tcp` (direct connection to a node port reachable from this machine). |
+| `via` | string | `srun` | `srun` or `tcp`; accepted and not used, since the coganchor controller picks how it reaches the job node. |
 | `run_args` | list | `[]` | Extra arguments for `sbatch`. |
 | `cpus` | number | `0` | Total CPUs across jobs. `0` means cluster capacity. |
 | `memory` | integer | `0` | Total bytes of memory across jobs. `0` means cluster capacity. |

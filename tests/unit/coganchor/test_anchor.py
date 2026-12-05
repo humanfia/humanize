@@ -24,6 +24,7 @@ from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import Virtual
 from hmz.coganchor.places import AFAR, NATIVE_CLI, SUPERVISED
 from hmz.coganchor.transport import Target
+from tests.unit.coganchor.doubles_controller import controlled
 from tests.unit.coganchor.doubles_u8 import Exec
 
 if TYPE_CHECKING:
@@ -279,24 +280,40 @@ def nothing_there(held: Exec) -> None:
     held.answer(code=127)
 
 
-def test_checking_a_target_asks_it_what_it_is(
-    reached: Callable[[Callable[[Exec], None]], tuple[Client, Link]],
+def test_checking_a_target_asks_the_controller_what_it_is(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client, link = reached(nothing_there)
+    far = controlled(monkeypatch)
+    far.dirs |= {"/w", "/w/a", "/w/b"}
+
     said = check(AnchorConfig(target="ssh://box", workspace="/w", token="tok"))
+
     assert said == {
-        "version": 1,
-        "hostname": "far",
+        "hostname": "box",
+        "platform": "linux",
         "pid": 7,
+        "exports": [],
+        "fence": {"fs": True, "net": False},
         "target": "ssh://box",
         "workspace": "/w",
         "entries": 2,
     }
-    assert link.asked == (Target("ssh", host="box"), ["/w"], "tok")
-    assert client.token == "tok"
-    assert client.closed
-    assert link.closed
-    assert client.ran == []
+    assert far.opened == [("ssh://box", [{"virtual": "/w", "real": "/w"}], "tok")]
+    assert far.closed == ["a1"]
+    assert far.sessions == 1
+    assert far.execs == []
+
+
+def test_a_workspace_not_on_the_target_is_its_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    far = controlled(monkeypatch)
+
+    with pytest.raises(OSError, match="/w") as missing:
+        check(AnchorConfig(target="ssh://box", workspace="/w"))
+
+    assert missing.value.errno == errno.ENOENT
+    assert far.closed == ["a1"]
 
 
 def test_driving_nothing_is_refused(

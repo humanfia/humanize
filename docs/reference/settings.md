@@ -95,7 +95,7 @@ my-agent = ["my-agent", "--acp"]
 gpu-box = { host = "10.0.0.2", user = "alex" }
 
 [runtimes.slurm]
-hpc = { partition = "batch", time = "04:00:00", via = "tcp", max_jobs = 8 }
+hpc = { partition = "batch", time = "04:00:00", max_jobs = 8 }
 
 [backup]
 defaults = ["lab"]
@@ -370,7 +370,7 @@ Requires `host` or `alias`.
 | --- | --- | --- |
 | `partition`, `account`, `qos`, `constraint` | string | `""` |
 | `time` | string | `""`. Minutes, `MM:SS`, `HH:MM:SS`, `D-HH[:MM[:SS]]`, `UNLIMITED`, or `INFINITE`. |
-| `via` | `srun` or `tcp` | `srun` |
+| `via` | `srun` or `tcp` | `srun`. Accepted and ignored. |
 | `python` | string | `""`. Accepted and ignored. |
 | `run_args` | list of strings | `[]` |
 | `cpus` | number | `0` |

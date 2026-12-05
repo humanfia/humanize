@@ -34,6 +34,7 @@ from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers import Provider
 from tests.conftest import setting
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, fenceable
+from tests.unit.coganchor.doubles_controller import controlled
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -1018,7 +1019,10 @@ def test_a_native_codex_cut_off_the_network_is_not_configured_from_this_machines
 ) -> None:
     """The target's Codex runs the command, so this machine's features say nothing of it."""
     monkeypatch.setattr(fence, "enforceable", fenceable)
-    # The target is never reached here: only what was started on the way to it matters.
+    # The target is asked only whether it can fence: what was started on the way matters.
+    far = controlled(monkeypatch)
+    far.info["fence"] = {"fs": True, "net": True}
+    far.dirs.add(str(tmp_path))
     spawner.script = lambda proc: proc.exit(255)
     anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
     offline = Fence.of(

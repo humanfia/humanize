@@ -913,7 +913,7 @@ class HarnessDriver:
           None where it can; otherwise what refuses it, and why.
         """
         from hmz.coganchor import check
-        from hmz.coganchor.proto import hello_fences
+        from hmz.coganchor.paths import hello_fences
 
         try:
             said = await asyncio.to_thread(check, anchor)
