@@ -2,13 +2,17 @@
 // session and each program it ran as processes over time -- the Timeline -- or as a flame graph
 // -- the Flame -- with a panel beside them of what is picked: the epic, a process, a span and
 // what it carried, or a stretch of time. An epic still going is read again every few seconds,
-// for as long as it is looked at.
+// for as long as it is looked at. It stands under the strip of the epic's views, as its graph and
+// its sessions do, `Timeline` marked on it.
 
 import { call, hash, poll, refresh } from '../../api.js'
-import { stays } from '../../app.js'
+import { go, stays } from '../../app.js'
 import { badge, copier, empty, fill, h, headline, icon, iconButton, problem } from '../../dom.js'
 import { t } from '../../i18n.js'
-import { bar, sidePanel, tabbed } from '../../shell.js'
+import { written } from '../../epic.js'
+import { bar, keep, sidePanel, tabbed } from '../../shell.js'
+import { barButton } from '../chatbar.js'
+import { strip } from '../epicnav.js'
 import { overview, processOf, rangeOf, spanOf } from './details.js'
 import { counted, lasted, load } from './model.js'
 import { timeline } from './timeline.js'
@@ -33,8 +37,24 @@ export function mount(root, name, query) {
   let flaming = 0
   let left = false
 
-  const panel = sidePanel('Exomyth')
+  /** What shows and hides the panel of what is picked, said pressed while it is shown. */
+  let shows = null
+  const panel = sidePanel('Exomyth', { told: (open) => shows && shows.setAttribute('aria-pressed', String(open)) })
+  shows = barButton('details', t('Details'), { class: 'pane-toggle', 'aria-pressed': String(!panel.node.hidden), 'data-hmz': 'pane-details', onclick: () => panel.set(panel.node.hidden) })
   const head = h('div', { class: 'bar-holder' })
+  // The epic's other views, from here as from each of them: its graph and its list, as this
+  // browser keeps the shape it is drawn in, and its sessions and logs as it last told of them.
+  const views = strip({
+    epic: name,
+    agents: () => (detail ? written(detail, null).agents : []),
+    picked: (key) => {
+      if (key === 'timeline') return
+      keep('hmz-shape', key === 'graph' ? null : key)
+      go(`/epics/${encodeURIComponent(name)}`)
+    },
+  })
+  views.said({ view: 'timeline' })
+  const nav = h('div', { class: 'epic-nav' }, views.node)
   const tools = h('div', { class: 'exo-tools', 'data-hmz': 'exomyth-tools' })
   const flameHost = h('div', { class: 'exo-flame', 'data-hmz': 'exomyth-flame' })
   const chart = timeline({
@@ -47,17 +67,16 @@ export function mount(root, name, query) {
     },
   })
   const main = h('div', { class: 'exo-main' }, chart.node, flameHost)
-  fill(root, h('div', { class: 'view view-epic view-exomyth', 'data-hmz': 'exomyth' }, h('div', { class: 'work' }, head, tools, main), panel.node))
+  fill(root, h('div', { class: 'view view-epic view-exomyth', 'data-hmz': 'exomyth' }, h('div', { class: 'work' }, head, nav, tools, main), panel.node))
 
   // ---------------------------------------------------------------- the bar and the tools
 
   function drawHead() {
-    const link = hash(`/epics/${encodeURIComponent(name)}`)
-    const title = h('span', { class: 'crumbs' }, h('a', { href: link }, detail ? headline(detail.task) : name), h('span', { 'aria-hidden': 'true' }, ' / '), h('span', {}, 'Exomyth'))
+    const title = detail ? headline(detail.task) : name
     const sub = model
       ? [badge(model.live ? 'running' : (detail && detail.how) || 'done'), h('span', {}, t('{count} processes', { count: counted(model.summary.processes) })), h('span', {}, t('{count} spans', { count: counted(model.summary.spans) })), h('span', { class: 'mono' }, lasted(model.end))]
       : []
-    fill(head, bar({ title, sub, actions: [copier(t('Copy link'), () => location.href), panel.toggle] }))
+    fill(head, bar({ title, sub, actions: [copier(t('Copy link'), () => location.href), shows] }))
   }
 
   const finding = h('input', { type: 'search', class: 'exo-find', placeholder: t('Find'), 'aria-label': t('Find'), 'data-hmz': 'exomyth-find', spellcheck: 'false' })

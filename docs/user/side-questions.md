@@ -15,18 +15,18 @@ Use a side question to ask what an agent is doing or why it did something. To te
 
 ### Ask beside an epic
 
-1. Open the epic. If the side panel is closed, click **Toggle panel** at the right of the bar.
-2. Click the **Aside** tab.
+1. Open the epic.
+2. Click **Side questions** at the right of the top bar.
 3. Click **Ask** (`Pick a conversation`), pick an agent, then pick one of its conversations. The newest is first. Type in **Find whom to ask** to filter by agent, role, or conversation.
 4. Type the question in **Ask about the epic** and press <kbd>enter</kbd>.
 
-![The Aside tab of a running epic: a conversation is picked from the Ask menu, a question is typed, and the answer appears while the epic keeps running](/shots/user-side-questions-aside.svg)
+![The Side questions pane of a running epic: a conversation is picked from the Ask menu, a question is typed, and the answer appears while the epic keeps running](/shots/user-side-questions-aside.svg)
 
 *Pick a conversation, ask, read the answer.*
 
-While the copy answers, the tab says `<agent>/<n> is thinking…`, and the answer appears under your question. Follow-up questions in the same aside go to the same side conversation and can refer to earlier answers.
+While the copy answers, the pane says `<agent>/<n> is thinking…`, and the answer appears under your question. Follow-up questions in the same aside go to the same side conversation and can refer to earlier answers.
 
-![An epic's graph with its agent still working, and beside it the Aside tab holding one question and its answer](/shots/user-side-questions-epic.svg)
+![An epic's graph with its agent still working, and beside it the Side questions pane holding one question and its answer](/shots/user-side-questions-epic.svg)
 
 *The agent is still on its turn. The question is only in the panel.*
 
@@ -109,7 +109,7 @@ hmz btw ask "And after that?" --aside 3f9c2a1b
 | `hmz btw show ASIDE` | Prints every question and answer of one. |
 | `hmz btw leave ASIDE` | Closes one. `hmz btw leave --all` closes every one in the workspace. |
 
-These are the same asides the app shows, so one opened here appears in the app's **Aside** tab. Add `--json` to any command for one JSON document. See [hmz btw](/reference/cli#hmz-btw).
+These are the same asides the app shows, so one opened here appears in the app's **Side questions** pane. Add `--json` to any command for one JSON document. See [hmz btw](/reference/cli#hmz-btw).
 
 ## What the copy knows and can do
 

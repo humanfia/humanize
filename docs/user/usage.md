@@ -38,7 +38,7 @@ On the **New chat** page, the ring shows only the folder's figures. With no fold
 
 ### Watch a run
 
-Open an epic and check the **Epic** tab in the side panel. **Figures** shows time, spent, tokens, and the budget. **Spending** lists one row per model with tokens of each kind, **Cost**, and **Out/s**, followed by an **All** row. Once the epic ends, **Figures** shows what it spent, its output tokens, and how long it took. In a chat, the **Details** pane shows the same under **Usage**. See [Budgets](/user/budgets) for budget meters and [Watch a run](/user/watch-a-run) for the rest of the panel.
+Open an epic and check its **Details** pane. **Figures** shows time, spent, tokens, and the budget. **Spending** lists one row per model with tokens of each kind, **Cost**, and **Out/s**, followed by an **All** row. Once the epic ends, **Figures** shows what it spent, its output tokens, and how long it took. In a chat, the **Details** pane shows the same under **Usage**. See [Budgets](/user/budgets) for budget meters and [Watch a run](/user/watch-a-run) for the rest of the panel.
 
 ![The Spending table of a running epic: Opus 4.1 has tokens and a rate but a dash for cost, Haiku 4.5 has a cost](/shots/user-usage-spending.svg)
 

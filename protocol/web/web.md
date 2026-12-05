@@ -627,16 +627,46 @@ over the epic's time, and MUST mark a turn still open.
 pinch or a wheel about the pointer, and to bring it back to the middle with `Recenter`.
 
 **3.6.2.4** The user MUST be able to switch the graph to a list of the agents, the working agents
-first; the page MUST remember the choice in this browser.
+first, by the strip of 3.6.2.6; the page MUST remember the choice in this browser.
 
 **3.6.2.5** Choosing an agent MUST mark it on the graph and give it its own address.
 
+**3.6.2.6** Under the bar of an epic other than a chat, the page MUST draw one strip of the epic's
+views, the same strip on its graph, its list, its Exomyth (Section 3.7), each of its sessions and
+each of its logs (Section 3.6.5), holding in this order `Graph`, `List`, `Timeline` and one control,
+`Sessions`, and marking the view shown. The page MUST NOT draw another switch among these views on
+the view itself: no switch of shape over the graph, and no path of the epic's views in the bar's
+title.
+
+**3.6.2.7** `Graph` and `List` MUST open the epic as its graph and as its list (3.6.2.4), and
+`Timeline` MUST open its Exomyth on its `Timeline` tab.
+
+**3.6.2.8** `Sessions` MUST open a menu of the epic's agents, each naming the agent and the role it
+fills, under which are that agent's sessions, newest first, each marked while it has a turn open,
+and then that agent's log; and after the agents, the log of each person of the flow. Choosing one
+MUST open it. While a session or a log is shown, `Sessions` MUST name it in place of its own label.
+
+**3.6.2.9** The bar of an epic other than a chat MUST hold, at its left, the epic's task as its
+title and right after it one menu, `More options`, offering what the epic's menu offers (Section
+3.5.12) but opening it, its Exomyth and `Resume`; under the title, how the epic stands, its flow,
+when it began, how long it took and what it spent; and at its right, in this order, `Stop`, `Force
+stop` or `Resume` where Section 3.6.4.4 and Section 3.6.7 offer them, the buttons of 3.6.3.1, and
+Ai-chan's button (Section 3.16.1), with which the bar MUST end. The bar MUST NOT draw `Export`,
+`Upload` or `Copy link` as buttons of its own.
+
 #### 3.6.3. The panel
 
-**3.6.3.1** Beside the graph, the page MUST offer a panel that the user can hide and show, with the
-tabs `Epic`, `Aside`, `Board` where the epic has a board, and `People` where its flow has a person.
+**3.6.3.1** Beside every view of an epic other than a chat but its Exomyth, the page MUST offer a
+panel that shows one pane at a time: `Details`, `Side questions`, `Board` where the epic has a
+board, and `People` where its flow has a person. Each pane MUST be opened by a button of its own on
+the epic's bar, 28 CSS pixels square, in that order, and a pane the epic has none of MUST have no
+button. A button MUST say whether its pane is the one open, and pressing the one open MUST shut the
+panel. The panel MUST be headed by the name of the pane shown, and MUST NOT draw a row of tabs to
+pick it by. Where the panel stands beside the epic, the bar MUST run over both, so that a button
+stays where it is as its pane opens and shuts. The panel MUST be open on `Details` until the user
+shuts it, and then open or shut as this browser last left an epic's.
 
-**3.6.3.2** `Epic` MUST show: how long the epic has gone, what it has spent and its output tokens per second, one meter
+**3.6.3.2** `Details` MUST show: how long the epic has gone, what it has spent and its output tokens per second, one meter
 for each limit of its budget, its task, who handed to whom, its spending by model and by kind of
 token, each session's environment and where its harness went, the interfaces reading it, the flows
 going or that it called, how it was set up, and where it is written down.
@@ -644,16 +674,16 @@ going or that it called, how it was set up, and where it is written down.
 **3.6.3.3** The spending MUST NOT be summed over kinds of token into one figure, and a figure that
 is only a lower bound MUST be marked as one.
 
-**3.6.3.4** `Aside` MUST let the user ask a side question of one session of the epic as Section 18 of [DAEMON-AGENTS] specifies. `Aside` MUST offer this also for an epic its host no longer holds and for that
+**3.6.3.4** `Side questions` MUST let the user ask a side question of one session of the epic as Section 18 of [DAEMON-AGENTS] specifies. `Side questions` MUST offer this also for an epic its host no longer holds and for that
 epic's sessions.
 
-**3.6.3.5** `Aside` MUST hold any number of side conversations, as Section 3.6.3.13 to Section
+**3.6.3.5** `Side questions` MUST hold any number of side conversations, as Section 3.6.3.13 to Section
 3.6.3.20 state, each picking the session it asks at its start with the control of Section 3.6.3.15
 -- the epic's
 agents, each opening its sessions -- above the box its question is typed in, and MUST NOT offer a
 choice of any agent.
 
-**3.6.3.6** `Aside` MUST keep each side conversation, the side questions asked in it and their
+**3.6.3.6** `Side questions` MUST keep each side conversation, the side questions asked in it and their
 answers for the page opened again, MUST show while each is answering, MUST let the user close each,
 and MUST say that side questions never reach the epic.
 
@@ -663,7 +693,7 @@ offer to change a line the flow owns.
 **3.6.3.8** `People` MUST, for each person the flow has, let the user claim the role for this
 browser, take it over from another interface, release it, and set it away or back.
 
-**3.6.3.9** While a host holds the epic, `Epic` MUST link each environment it shows to that env in
+**3.6.3.9** While a host holds the epic, `Details` MUST link each environment it shows to that env in
 the Environments view (Section 3.17).
 
 **3.6.3.10** The page MUST state a duration of an epic's figures as whole seconds below one minute
@@ -677,7 +707,7 @@ two decimals and the suffix `M`.
 **3.6.3.12** The page MUST mark a figure of spending that is only a lower bound (Section 3.6.3.3) by
 a `+` immediately after the figure.
 
-**3.6.3.13** `Aside` MUST hold any number of side conversations, each asking one session of the
+**3.6.3.13** `Side questions` MUST hold any number of side conversations, each asking one session of the
 epic, MUST let the user open a new one, and MUST show one at a time, offering the others to switch
 to.
 
@@ -685,7 +715,7 @@ to.
 question, and MUST NOT be asked of any other after; to ask another, the user opens another side
 conversation.
 
-**3.6.3.15** `Aside` MUST offer, until a side conversation is opened by its first question, one
+**3.6.3.15** `Side questions` MUST offer, until a side conversation is opened by its first question, one
 control that picks the session that side conversation asks, outside the box its question is typed
 in, and MUST NOT offer that control once the side conversation is open.
 
@@ -699,10 +729,10 @@ name, a role or a session.
 drawn again, MUST drop the pick only where the session picked is no longer of the epic, and MUST
 NOT let a question be sent while no session is picked.
 
-**3.6.3.19** `Aside` MUST name each side conversation by the session it asks, as `btw ·
+**3.6.3.19** `Side questions` MUST name each side conversation by the session it asks, as `btw ·
 <agent>/<n>`.
 
-**3.6.3.20** While a side conversation is answering, `Aside` MUST show that it is, on that side
+**3.6.3.20** While a side conversation is answering, `Side questions` MUST show that it is, on that side
 conversation and where it is offered to switch to, and MUST NOT let the user send that side
 conversation another question.
 
@@ -802,9 +832,8 @@ and the choice of Section 3.6.6.9. The bar MUST NOT say how the chat stands
 
 **3.6.6.11** The panel beside a chat MUST show one pane at a time, picked on the chat's bar
 (Section 3.6.6.19) and headed by its name, and MUST NOT draw a row of tabs to pick it by, nor the
-tabs of the Environments view over the chat's `Environment`. It MUST call `Details` and `Side
-questions` what Section 3.6.3 calls `Epic` and `Aside`, MUST show under `Details` everything `Epic`
-shows that a chat has, each under the label `Epic` gives it, and MUST say that side questions never reach the
+tabs of the Environments view over the chat's `Environment`. It MUST show under `Details` everything
+the `Details` of Section 3.6.3 shows that a chat has, each under the label given it there, and MUST say that side questions never reach the
 chat. `Details` MUST NOT count the chat's sessions, MUST NOT name a session or the role of an
 agent, and MUST say where the chat works by the kind and the target of its environment, each said
 once. `Side questions` MUST NOT offer a session to pick (Section 3.6.3.5): a side question about a
@@ -1242,6 +1271,10 @@ total and own time, average, median, 95th percentile, longest, and tokens -- sor
 thousand spans.
 
 **3.7.11** The Exomyth of an epic still going MUST be read again while it is shown.
+
+**3.7.12** The Exomyth MUST be drawn under the strip of Section 3.6.2.6, `Timeline` marked on it, and
+its bar MUST hold, at its right, `Copy link`, one button `Details` that shows and hides the panel of
+what is picked beside it, and Ai-chan's button.
 
 ### 3.8. A new epic
 

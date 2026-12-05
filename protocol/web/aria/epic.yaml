@@ -3,22 +3,20 @@
 # MUST be there in this order, and what is not listed MAY be there too.
 - main:
   - heading [level=1]
-  - link "Exomyth"
-  - button "Export"
-  - button "Upload"
-  - button "Copy link"
-  - button "Toggle panel"
+  - button "More options"
+  - button "Details"
+  - button "Side questions"
   - button "Ai-chan"
+  - navigation "Views of the epic":
+    - button "Graph"
+    - button "List"
+    - button "Timeline"
+    - button "Sessions"
   - group "The agents of the epic and who handed to whom"
   - group "Zoom":
     - button "Zoom out"
     - button "Zoom in"
     - button "Recenter"
-  - group "Shape":
-    - button "Graph"
-    - button "List"
   - complementary "the epic":
     - button "Close panel"
-    - tablist:
-      - tab "Epic"
-      - tab "Aside"
+    - heading "Details" [level=2]

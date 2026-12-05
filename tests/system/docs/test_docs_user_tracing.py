@@ -289,8 +289,7 @@ def test_exomyth_in_the_app(world: World) -> None:
     name = _profiled(world)
     with world.page(desktop=True, height=900) as page:
         _open(page, name)
-        bar = page.locator("[data-hmz=bar]")
-        opener = bar.locator("[data-hmz=exomyth-open]")
+        opener = page.locator("[data-hmz=epic-views] [data-hmz=view-timeline]")
         opener.hover()
         page.wait_for_timeout(700)
         shots.web(

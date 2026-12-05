@@ -2,11 +2,15 @@
 # snapshot (Playwright 1.55), roles and accessible names only, matched partially: what is listed
 # MUST be there in this order, and what is not listed MAY be there too.
 - main:
-  - heading [level=1]:
-    - link
+  - heading [level=1]
   - button "Copy link"
-  - button "Toggle panel"
+  - button "Details"
   - button "Ai-chan"
+  - navigation "Views of the epic":
+    - button "Graph"
+    - button "List"
+    - button "Timeline"
+    - button "Sessions"
   - tablist:
     - tab "Timeline"
     - tab "Flame"

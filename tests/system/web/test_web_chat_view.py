@@ -544,29 +544,52 @@ def test_a_flows_epic_keeps_its_bar_its_tabs_and_its_words(
         expect(bar.locator(".bar-sub")).to_contain_text("swe")
         expect(bar.locator(".bar-sub")).to_contain_text("began")
         expect(bar.locator("[data-hmz=chat-menu]")).to_have_count(0)
+        # Export, Upload and Copy link are in its one menu, after its title, not on its bar.
         for label in ("Export", "Upload", "Copy link"):
-            expect(bar.get_by_role("button", name=label)).to_be_visible()
-        expect(bar.locator("[data-hmz=exomyth-open]")).to_be_visible()
+            expect(bar.get_by_role("button", name=label)).to_have_count(0)
+        bar.locator("[data-hmz=epic-menu]").click()
+        menu = page.get_by_role("menu", name="Epic menu")
+        for label in ("Export", "Upload", "Copy link"):
+            expect(menu.get_by_role("menuitem", name=label)).to_be_visible()
+        expect(menu.get_by_role("menuitem", name="Exomyth")).to_have_count(0)
+        page.keyboard.press("Escape")
 
-        # Its bar ends with Ai-chan's button, as every view's does.
+        # A button for each pane it has, then Ai-chan's, which ends its bar as every view's.
+        expect(bar.locator(".pane-toggle:visible")).to_have_count(2)
         assert bar.locator(".bar-actions > *").last.get_attribute("data-hmz") == (
             "aichan-toggle"
         )
-        # What says where its handovers come from stands clear of what picks the shape.
-        note = _box(page, ".graph-note")
-        switch = _box(page, ".shape-switch")
-        assert (
-            note["y"] >= switch["y"] + switch["height"]
-            or note["x"] + note["width"] <= switch["x"]
+        # Its views are one strip under its bar: the graph marked, the timeline a press away.
+        views = page.locator("[data-hmz=epic-views]")
+        expect(views.get_by_role("button")).to_have_text(
+            ["Graph", "List", "Timeline", "Sessions"]
         )
+        expect(views.get_by_role("button", name="Graph")).to_have_attribute(
+            "aria-current", "page"
+        )
+        expect(page.locator(".shape-switch")).to_have_count(0)
 
+        # Its panel opens on Details, headed by its name and no tabs; its button shuts it.
         panel = page.locator("[data-hmz=inspector]")
-        expect(panel.get_by_role("tab")).to_have_text(["Epic", "Aside"])
+        details = bar.locator("[data-hmz=pane-details]")
+        aside = bar.locator("[data-hmz=pane-aside]")
+        expect(details).to_have_attribute("aria-pressed", "true")
+        expect(panel.get_by_role("tab")).to_have_count(0)
+        expect(panel.locator("[data-hmz=pane-title]")).to_have_text("Details")
         expect(panel.locator("h3")).to_contain_text(["Figures", "Task", "Setup"])
         expect(panel.locator("dt")).to_contain_text(["epic", "written to", "workdir"])
-        panel.get_by_role("tab", name="Aside").click()
+        # The bar runs over the panel: a button stays where it was pressed.
+        where = aside.bounding_box()
+        aside.click()
+        expect(aside).to_have_attribute("aria-pressed", "true")
+        expect(details).to_have_attribute("aria-pressed", "false")
+        expect(panel.locator("[data-hmz=pane-title]")).to_have_text("Side questions")
         expect(panel).to_contain_text("Side questions never reach the epic.")
         expect(panel.locator("[data-hmz=btw-tab]")).to_have_text("New aside")
+        assert aside.bounding_box() == where
+        aside.click()
+        expect(panel).to_be_hidden()
+        expect(aside).to_have_attribute("aria-pressed", "false")
 
 
 def test_an_ended_epics_turns_are_read_on_their_own_and_the_note_goes_once_read(
@@ -584,9 +607,10 @@ def test_an_ended_epics_turns_are_read_on_their_own_and_the_note_goes_once_read(
         wire.answer(page, "runs.trace", {"sessions": []})
         expect(note).to_have_count(0)
         # Drawn again, it is not read again.
-        page.locator(".shape-switch").get_by_role("button", name="List").click()
-        page.locator(".shape-switch").get_by_role("button", name="Graph").click()
-        expect(page.locator(".shape-switch")).to_be_visible()
+        views = page.locator("[data-hmz=epic-views]")
+        views.get_by_role("button", name="List").click()
+        views.get_by_role("button", name="Graph").click()
+        expect(page.locator("[data-hmz=graph]")).to_be_visible()
         expect(note).to_have_count(0)
         assert wire.params("runs.trace") == [{"name": _EPIC}]
 
@@ -608,9 +632,10 @@ def test_read_turns_is_offered_only_once_an_ended_epics_turns_could_not_be_read(
         expect(again).to_be_visible()
         expect(note).not_to_contain_text("Reading handovers and turns")
         # What failed is not read again by being drawn again, in either shape.
-        page.locator(".shape-switch").get_by_role("button", name="List").click()
+        views = page.locator("[data-hmz=epic-views]")
+        views.get_by_role("button", name="List").click()
         expect(page.locator("[data-hmz=agent-list]")).to_be_visible()
-        page.locator(".shape-switch").get_by_role("button", name="Graph").click()
+        views.get_by_role("button", name="Graph").click()
         expect(again).to_be_visible()
         assert len(wire.params("runs.trace")) == 1
 
