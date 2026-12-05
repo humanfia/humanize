@@ -295,7 +295,7 @@ fn installing(version: Option<&str>) -> String {
          then curl -LsSf https://astral.sh/uv/{UV}/install.sh | sh; \
          else wget -qO- https://astral.sh/uv/{UV}/install.sh | sh; fi; \
          command -v uv >/dev/null 2>&1 || exit 1; fi; \
-         uv tool install --force --python '>=3.12' '{hmz}'{checked}"
+         uv tool install --force --python '>=3.13' '{hmz}'{checked}"
     )
 }
 
@@ -903,7 +903,10 @@ page"#;
     async fn ends_a_carrier_without_the_sync_line_saying_so() {
         let kids = Kids::new();
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", "head -c 70000 /dev/zero; echo '{\"hmz\":\"stdio/1\"}'; exec cat"]);
+        command.args([
+            "-c",
+            "head -c 70000 /dev/zero; echo '{\"hmz\":\"stdio/1\"}'; exec cat",
+        ]);
         let kid = kids.spawn(piped(&mut command)).unwrap();
         let said = Said::default();
         let mut stream = carried(&kid, &said, false, None).unwrap();

@@ -623,7 +623,7 @@ the Downloads folder but those of Section 4.5.
 ### 4.6. Installing hmz
 
 **4.6.1** On Windows, the **app** MUST install `hmz` in WSL by running `uv tool install --force
---python '>=3.12' --refresh-package hmz hmz[<extras>]==<version>` there through `wsl.exe`, in
+--python '>=3.13' --refresh-package hmz hmz[<extras>]==<version>` there through `wsl.exe`, in
 `$HOME`, the home directory of the **user** in WSL, where `<version>` is the version of the **app**
 and `<extras>` the extras, comma-separated, the installed `hmz` was installed with, read from its
 `uv-receipt.toml`, `p2p` added where they lack it, so that the app's hmz can open a `p2p` route

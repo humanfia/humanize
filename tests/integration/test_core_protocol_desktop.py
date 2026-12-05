@@ -302,20 +302,20 @@ def _files() -> list[tuple[str, list[str], str, list[str]]]:
             "4.6.1",
             [
                 (
-                    "`uv tool install --force --python '>=3.12' --refresh-package hmz "
+                    "`uv tool install --force --python '>=3.13' --refresh-package hmz "
                     "hmz[<extras>]==<version>`"
                 ),
                 "`uv-receipt.toml`",
-                "`hmz==<version>`",
+                "`p2p` added where they lack it",
             ],
             "src/install.rs",
             [
                 '.args(["tool", "install", "--force"])',
-                'const PYTHON: &str = ">=3.12";',
+                'const PYTHON: &str = ">=3.13";',
                 '.args(["--python", PYTHON])',
                 '.args(["--refresh-package", "hmz"])',
                 'format!("hmz[{}]=={pinned}", extras.join(","))',
-                'format!("hmz=={pinned}")',
+                'const P2P: &str = "p2p";',
                 "/uv-receipt.toml",
             ],
         ),
