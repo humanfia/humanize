@@ -65,7 +65,7 @@ behaviour.
 | --- | --- | --- |
 | README | [`README.md`](README.md) | Scope, documents, conventions and writing rules |
 | [CONCEPTS] | [`concepts.md`](concepts.md) | The definitions every document shares |
-| [DAEMON] | [`daemon/daemon.md`](daemon/daemon.md) | The daemon: epics, workspaces, placements, environments, backups, error reports, updates |
+| [DAEMON] | [`daemon/daemon.md`](daemon/daemon.md) | The daemon: epics, workspaces, where harnesses run, environments, backups, error reports, updates |
 | [DAEMON-AGENTS] | [`daemon/agents.md`](daemon/agents.md) | The daemon: agents, accounts, chats, side questions, monitoring and Ai-chan |
 | [RPC] | [`daemon/rpc.md`](daemon/rpc.md) | The daemon's carriers, mutual TLS, pairing, frames and JSON-RPC |
 | [METHODS] | [`daemon/methods.md`](daemon/methods.md) | Every method the daemon answers and every notification it sends |
