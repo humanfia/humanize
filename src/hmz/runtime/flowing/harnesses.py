@@ -905,8 +905,8 @@ class HarnessDriver:
                 HarnessNotInstalled,
                 (
                     f"{self._named()} is not installed on {where}: "
-                    f"{backends.installing(self._spec.cli)} there, or set the harness of "
-                    "the runtime it is on to local"
+                    f"{backends.installing(self._spec.cli)} there, or run "
+                    "it with harness_runtime=envs.workspace.machine"
                 ),
             )
         if asked.returncode:
@@ -946,7 +946,7 @@ class HarnessDriver:
             (
                 f"{where} cannot fence the agent to its permission: it needs Landlock"
                 f"{'' if fence.online else ' ABI 4 and seccomp'}; grant the agent "
-                "everything, or set the harness of the runtime it is on to local"
+                "everything, or run it with harness_runtime=envs.workspace.machine"
             ),
         )
 

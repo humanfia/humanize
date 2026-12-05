@@ -140,7 +140,7 @@ async def review(
 - A session's first turn decides where its harness runs. A later turn that asks for another place raises `UnsupportedOperation`.
 - What fails, such as `HarnessNotInstalled` or `HarnessSandboxed`, fails at the turn, not before the epic starts. Catch it like any other [turn error](#handle-turn-errors).
 - A mirror needs Linux on the harness's machine.
-- A `litellm` agent takes no `harness_runtime`: leave it `None`. The person (`Outworlder`) has none.
+- A `litellm` agent takes no `harness_runtime`: leave it `None`; any other value raises `UnsupportedOperation`. The person (`Outworlder`) has none, and raises `UnsupportedOperation` for one too.
 - Chats always use the default.
 
 ## Read the turn's answer
