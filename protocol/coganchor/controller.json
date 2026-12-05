@@ -1,0 +1,2759 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "coganchor controller",
+    "version": "1.0.0",
+    "description": "The methods a coganchor controller serves on its Unix-domain socket, as protocol/coganchor/controller.md states them. Parameters are by name; a parameter a method does not list is refused. Server-to-client notifications are listed under x-notifications.",
+    "license": {
+      "name": "Apache-2.0"
+    }
+  },
+  "methods": [
+    {
+      "name": "session.hello",
+      "summary": "Open the session: say the client's controller protocol and name.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "protocol",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "client",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "required": [
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "daemon",
+                  "worker",
+                  "cli"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "result": {
+        "name": "hello",
+        "schema": {
+          "type": "object",
+          "required": [
+            "version",
+            "protocol",
+            "pid"
+          ],
+          "properties": {
+            "version": {
+              "type": "string"
+            },
+            "protocol": {
+              "type": "string"
+            },
+            "pid": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/ProtocolMismatch"
+        }
+      ]
+    },
+    {
+      "name": "session.cancel",
+      "summary": "Ask the controller to give up a call (a notification; never answered).",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        }
+      ],
+      "x-notification": true
+    },
+    {
+      "name": "targets.check",
+      "summary": "Ask a target what it is, through an anchor started for the call.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "target",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "exports",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Export"
+            }
+          }
+        },
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "check",
+        "schema": {
+          "type": "object",
+          "required": [
+            "hostname",
+            "platform",
+            "pid",
+            "exports",
+            "fence"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string"
+            },
+            "platform": {
+              "$ref": "#/components/schemas/Platform"
+            },
+            "pid": {
+              "type": "integer"
+            },
+            "exports": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Served"
+              }
+            },
+            "fence": {
+              "$ref": "#/components/schemas/Able"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fence.able",
+      "summary": "What this machine can fence, as coganchor internal able answers.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "policy",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Fence"
+          }
+        },
+        {
+          "name": "sandbox",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "able",
+        "schema": {
+          "type": "object",
+          "required": [
+            "fs",
+            "net"
+          ],
+          "properties": {
+            "fs": {
+              "type": "boolean"
+            },
+            "net": {
+              "type": "boolean"
+            },
+            "unheld": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        }
+      ]
+    },
+    {
+      "name": "procs.run",
+      "summary": "Run a program on this machine and answer what it wrote.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "argv",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Argv"
+          }
+        },
+        {
+          "name": "cred",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Cred"
+          }
+        },
+        {
+          "name": "fence",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Wrap"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "env",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Env"
+          }
+        },
+        {
+          "name": "input",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        },
+        {
+          "name": "timeout",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      ],
+      "result": {
+        "name": "run",
+        "schema": {
+          "type": "object",
+          "required": [
+            "stdout",
+            "stderr"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "exit_code"
+              ]
+            },
+            {
+              "required": [
+                "signal"
+              ]
+            }
+          ],
+          "properties": {
+            "exit_code": {
+              "type": "integer"
+            },
+            "signal": {
+              "type": "integer"
+            },
+            "stdout": {
+              "$ref": "#/components/schemas/Data"
+            },
+            "stderr": {
+              "$ref": "#/components/schemas/Data"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ]
+    },
+    {
+      "name": "turns.start",
+      "summary": "Run a program, beside a cog where one is asked for; its output comes as turns.output.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cog",
+          "required": false,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "const": true
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "argv",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Argv"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "env",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Env"
+          }
+        },
+        {
+          "name": "cred",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Cred"
+          }
+        },
+        {
+          "name": "fence",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Wrap"
+          }
+        },
+        {
+          "name": "tty",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "winsize",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Winsize"
+          }
+        }
+      ],
+      "result": {
+        "name": "start",
+        "schema": {
+          "type": "object",
+          "required": [
+            "turn",
+            "sub"
+          ],
+          "properties": {
+            "turn": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "sub": {
+              "$ref": "#/components/schemas/Handle"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "turns.stdin",
+      "summary": "Write to a turn's standard input; eof closes it.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        },
+        {
+          "name": "eof",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "stdin",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ]
+    },
+    {
+      "name": "turns.signal",
+      "summary": "Send a signal to a turn's program.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "sig",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "signal",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ]
+    },
+    {
+      "name": "turns.resize",
+      "summary": "Set the window of a turn's terminal.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "rows",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Dim"
+          }
+        },
+        {
+          "name": "cols",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Dim"
+          }
+        }
+      ],
+      "result": {
+        "name": "resize",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ]
+    },
+    {
+      "name": "anchors.open",
+      "summary": "Start an anchor on a target serving the exports given.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "target",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "exports",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Export"
+            }
+          }
+        },
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "open",
+        "schema": {
+          "type": "object",
+          "required": [
+            "anchor"
+          ],
+          "properties": {
+            "anchor": {
+              "$ref": "#/components/schemas/Handle"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "anchors.close",
+      "summary": "End an anchor handle and what was opened on it.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        }
+      ],
+      "result": {
+        "name": "close",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ]
+    },
+    {
+      "name": "fs.stat",
+      "summary": "Describe a path; a final link is not followed.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "stat",
+        "schema": {
+          "$ref": "#/components/schemas/Stat"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.listdir",
+      "summary": "List a directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "listdir",
+        "schema": {
+          "type": "object",
+          "required": [
+            "entries",
+            "mode",
+            "mtime_ns"
+          ],
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Entry"
+              }
+            },
+            "mode": {
+              "type": "integer"
+            },
+            "mtime_ns": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.read",
+      "summary": "Read at most 1 MiB of a file from offset.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Size"
+          }
+        },
+        {
+          "name": "length",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576
+          }
+        }
+      ],
+      "result": {
+        "name": "read",
+        "schema": {
+          "type": "object",
+          "required": [
+            "data",
+            "eof",
+            "size",
+            "mode",
+            "mtime_ns"
+          ],
+          "properties": {
+            "data": {
+              "$ref": "#/components/schemas/Data"
+            },
+            "eof": {
+              "type": "boolean"
+            },
+            "size": {
+              "type": "integer"
+            },
+            "mode": {
+              "type": "integer"
+            },
+            "mtime_ns": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.write",
+      "summary": "Append to the session's pending write of a path; eof lands it atomically.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        },
+        {
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Size"
+          }
+        },
+        {
+          "name": "mode",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "mtime_ns",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "eof",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "write",
+        "schema": {
+          "type": "object",
+          "required": [
+            "size"
+          ],
+          "properties": {
+            "size": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.mkdir",
+      "summary": "Make a directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "mode",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "parents",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "mkdir",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.rmdir",
+      "summary": "Remove an empty directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "rmdir",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.unlink",
+      "summary": "Remove a name.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "unlink",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.rename",
+      "summary": "Rename src to dst; replace false refuses an existing dst.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "src",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "dst",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "replace",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "rename",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.symlink",
+      "summary": "Make a symbolic link at path naming target.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "target",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "symlink",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.link",
+      "summary": "Make dst a hard link to src.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "src",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "dst",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "link",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.readlink",
+      "summary": "Read a symbolic link.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "readlink",
+        "schema": {
+          "type": "object",
+          "required": [
+            "target"
+          ],
+          "properties": {
+            "target": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.chmod",
+      "summary": "Set a path's mode, masked to 0o7777.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "mode",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "chmod",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.truncate",
+      "summary": "Set a file's size.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "size",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Size"
+          }
+        }
+      ],
+      "result": {
+        "name": "truncate",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "fs.utime",
+      "summary": "Set times; an absent or null one is kept, both absent set both to now.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "atime_ns",
+          "required": false,
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "mtime_ns",
+          "required": false,
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "utime",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "exec.start",
+      "summary": "Run a command on an anchor; its output comes as exec.output.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "argv",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Argv"
+          }
+        },
+        {
+          "name": "program",
+          "required": false,
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "cwd",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Path"
+          }
+        },
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Env"
+          }
+        },
+        {
+          "name": "tty",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "winsize",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Winsize"
+          }
+        },
+        {
+          "name": "fence",
+          "required": false,
+          "schema": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "start",
+        "schema": {
+          "type": "object",
+          "required": [
+            "exec",
+            "sub"
+          ],
+          "properties": {
+            "exec": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "sub": {
+              "$ref": "#/components/schemas/Handle"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "exec.stdin",
+      "summary": "Write to a command's standard input; eof closes it.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "exec",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        },
+        {
+          "name": "eof",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "stdin",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ]
+    },
+    {
+      "name": "exec.signal",
+      "summary": "Send a signal to a command.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "exec",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "sig",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "signal",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ]
+    },
+    {
+      "name": "exec.resize",
+      "summary": "Set the window of a command's terminal.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "exec",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "rows",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Dim"
+          }
+        },
+        {
+          "name": "cols",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Dim"
+          }
+        }
+      ],
+      "result": {
+        "name": "resize",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ]
+    },
+    {
+      "name": "exec.hold",
+      "summary": "Stop, or resume, reading what a command writes.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "exec",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "held",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "hold",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ]
+    },
+    {
+      "name": "tunnel.open",
+      "summary": "Open a TCP connection from an anchor's machine; its bytes come as tunnel.data.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "host",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "port",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          }
+        }
+      ],
+      "result": {
+        "name": "open",
+        "schema": {
+          "type": "object",
+          "required": [
+            "tunnel",
+            "sub"
+          ],
+          "properties": {
+            "tunnel": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "sub": {
+              "$ref": "#/components/schemas/Handle"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "tunnel.send",
+      "summary": "Write to a tunnel; eof shuts its writing half.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "tunnel",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        },
+        {
+          "name": "eof",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "send",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ]
+    },
+    {
+      "name": "sessions.migrate",
+      "summary": "Copy the state of an exited turn to another harness machine.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "to_harness",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "migrate",
+        "schema": {
+          "type": "object",
+          "required": [
+            "files"
+          ],
+          "properties": {
+            "files": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotImplemented"
+        },
+        {
+          "$ref": "#/components/errors/Upstream"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    }
+  ],
+  "x-notifications": [
+    {
+      "name": "turns.output",
+      "summary": "Bytes a turn's program wrote.",
+      "params": [
+        {
+          "name": "sub",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "stream",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Stream"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        }
+      ]
+    },
+    {
+      "name": "turns.exited",
+      "summary": "A turn's program ended, with exit_code or signal; the last notification of the turn.",
+      "params": [
+        {
+          "name": "sub",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "exit_code",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "exec.output",
+      "summary": "Bytes a command wrote.",
+      "params": [
+        {
+          "name": "sub",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "stream",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Stream"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        }
+      ]
+    },
+    {
+      "name": "exec.exited",
+      "summary": "A command ended, with exit_code or signal; the last notification of the exec.",
+      "params": [
+        {
+          "name": "sub",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "exit_code",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "tunnel.data",
+      "summary": "Bytes from a tunnel; eof true, with empty data, marks its end.",
+      "params": [
+        {
+          "name": "sub",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        },
+        {
+          "name": "eof",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "schemas": {
+      "Handle": {
+        "type": "string",
+        "minLength": 1
+      },
+      "Path": {
+        "type": "string",
+        "pattern": "^/"
+      },
+      "Data": {
+        "type": "string",
+        "contentEncoding": "base64"
+      },
+      "Argv": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1
+      },
+      "Env": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "Size": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "Dim": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 65535
+      },
+      "Stream": {
+        "enum": [
+          1,
+          2
+        ]
+      },
+      "Platform": {
+        "enum": [
+          "darwin",
+          "linux"
+        ]
+      },
+      "Winsize": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Dim"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "Export": {
+        "type": "object",
+        "required": [
+          "virtual",
+          "real"
+        ],
+        "properties": {
+          "virtual": {
+            "type": "string"
+          },
+          "real": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Served": {
+        "type": "object",
+        "required": [
+          "virtual",
+          "real",
+          "bucket"
+        ],
+        "properties": {
+          "virtual": {
+            "type": "string"
+          },
+          "real": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Able": {
+        "type": "object",
+        "required": [
+          "fs",
+          "net"
+        ],
+        "properties": {
+          "fs": {
+            "type": "boolean"
+          },
+          "net": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Fence": {
+        "type": "object",
+        "description": "A fence object, Section 6.1 of protocol/coganchor/coganchor.md."
+      },
+      "Wrap": {
+        "type": "object",
+        "required": [
+          "policy"
+        ],
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/Fence"
+          },
+          "sandbox": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Pairs": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "Cred": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "map": {
+            "$ref": "#/components/schemas/Pairs"
+          },
+          "keep": {
+            "$ref": "#/components/schemas/Pairs"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Stat": {
+        "type": "object",
+        "required": [
+          "kind",
+          "mode",
+          "size",
+          "mtime_ns"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "file",
+              "dir",
+              "link",
+              "other"
+            ]
+          },
+          "mode": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "mtime_ns": {
+            "type": "integer"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Entry": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "mode",
+          "size",
+          "mtime_ns"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "file",
+              "dir",
+              "link",
+              "other"
+            ]
+          },
+          "mode": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "mtime_ns": {
+            "type": "integer"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "errors": {
+      "ParseError": {
+        "code": -32700,
+        "message": "Send JSON."
+      },
+      "InvalidRequest": {
+        "code": -32600,
+        "message": "Not a JSON-RPC 2.0 request, or a call before session.hello."
+      },
+      "MethodNotFound": {
+        "code": -32601,
+        "message": "There is no method <method>."
+      },
+      "InvalidParams": {
+        "code": -32602,
+        "message": "Parameters not as this document states."
+      },
+      "InternalError": {
+        "code": -32603,
+        "message": "Something went wrong here: <why>"
+      },
+      "Cancelled": {
+        "code": -32800,
+        "message": "The call was cancelled."
+      },
+      "Refused": {
+        "code": 400,
+        "message": "A value the method refuses."
+      },
+      "Forbidden": {
+        "code": 403,
+        "message": "Refused to this caller."
+      },
+      "NotFound": {
+        "code": 404,
+        "message": "What the call names does not exist."
+      },
+      "Conflict": {
+        "code": 409,
+        "message": "Refused in the state things are in, an operating-system failure on an anchor included.",
+        "data": {
+          "errno": "<errno>",
+          "strerror": "<strerror>",
+          "filename": "<real path or null>"
+        }
+      },
+      "TooLarge": {
+        "code": 413,
+        "message": "More than a call or an answer here can carry."
+      },
+      "ProtocolMismatch": {
+        "code": 426,
+        "message": "Another protocol version."
+      },
+      "NotImplemented": {
+        "code": 501,
+        "message": "A method this controller does not carry out."
+      },
+      "Upstream": {
+        "code": 502,
+        "message": "A node did not answer."
+      },
+      "Unavailable": {
+        "code": 503,
+        "message": "What the call needs cannot be reached now."
+      }
+    }
+  }
+}

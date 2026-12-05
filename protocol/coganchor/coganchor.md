@@ -3,14 +3,16 @@
 ## Abstract
 
 This document specifies the program `coganchor` as the programs that start it and the machines it
-talks to observe it: its command lines, the wire its halves speak to each other, the wire of its
-broker, the fences it holds around a program, the credentials it answers a program with, and the
-behaviour of a mirrored session and of a serving half.
+talks to observe it: its command lines, the control channel between its controller and its nodes,
+the wire its nodes speak to each other and the edges that carry it, the fences it holds around a
+program, the credentials it answers a program with, and the behaviour of a mirrored session and of a
+serving half.
 
 ## Status of This Document
 
 This document is one of the documents of the Humanize Protocol, which [README](../README.md)
-lists. It is normative. It is cited by the tag [COGANCHOR].
+lists. It is normative. It is cited by the tag [COGANCHOR], which also names the file
+[`node.proto`](node.proto) beside it.
 
 ## Table of Contents
 
@@ -21,27 +23,30 @@ lists. It is normative. It is cited by the tag [COGANCHOR].
   - [3.2. Rules common to every mode](#32-rules-common-to-every-mode)
   - [3.3. `coganchor cog`](#33-coganchor-cog)
   - [3.4. `coganchor anchor`](#34-coganchor-anchor)
-  - [3.5. `coganchor broker`](#35-coganchor-broker)
+  - [3.5. `coganchor controller`](#35-coganchor-controller)
   - [3.6. `coganchor internal fence`](#36-coganchor-internal-fence)
   - [3.7. `coganchor internal cred`](#37-coganchor-internal-cred)
   - [3.8. `coganchor internal able`](#38-coganchor-internal-able)
   - [3.9. `coganchor host`](#39-coganchor-host)
-- [4. The Session Wire](#4-the-session-wire)
-  - [4.1. Carriers](#41-carriers)
-  - [4.2. Frames](#42-frames)
-  - [4.3. Exchanges and streams](#43-exchanges-and-streams)
-  - [4.4. Strings and paths](#44-strings-and-paths)
-  - [4.5. The handshake](#45-the-handshake)
-  - [4.6. Operations](#46-operations)
-  - [4.7. `exec`](#47-exec)
-  - [4.8. `connect`](#48-connect)
-  - [4.9. Errors](#49-errors)
-  - [4.10. TLS and proofs](#410-tls-and-proofs)
-- [5. The Broker Wire](#5-the-broker-wire)
-  - [5.1. Lines](#51-lines)
-  - [5.2. A meeting](#52-a-meeting)
-  - [5.3. The punched greeting](#53-the-punched-greeting)
-  - [5.4. Limits](#54-limits)
+- [4. The Node Wire](#4-the-node-wire)
+  - [4.1. The connection of an edge](#41-the-connection-of-an-edge)
+  - [4.2. `Node.Hello` and versions](#42-nodehello-and-versions)
+  - [4.3. `Fs`](#43-fs)
+  - [4.4. S3](#44-s3)
+  - [4.5. Errors](#45-errors)
+  - [4.6. `Exec.Run`](#46-execrun)
+  - [4.7. `Tunnel.Open`](#47-tunnelopen)
+  - [4.8. Paths](#48-paths)
+- [5. The Control Channel and Edges](#5-the-control-channel-and-edges)
+  - [5.1. Control carriers](#51-control-carriers)
+  - [5.2. Lines and JSON-RPC](#52-lines-and-json-rpc)
+  - [5.3. Control methods](#53-control-methods)
+  - [5.4. Operations on the control channel](#54-operations-on-the-control-channel)
+  - [5.5. The turn of a cog](#55-the-turn-of-a-cog)
+  - [5.6. Edge carriers and TLS-PSK](#56-edge-carriers-and-tls-psk)
+  - [5.7. Edge states](#57-edge-states)
+  - [5.8. The p2p carrier](#58-the-p2p-carrier)
+  - [5.9. Relays](#59-relays)
 - [6. Fences](#6-fences)
   - [6.1. The fence object](#61-the-fence-object)
   - [6.2. What a fence permits](#62-what-a-fence-permits)
@@ -69,25 +74,29 @@ lists. It is normative. It is cited by the tag [COGANCHOR].
 
 ## 1. Introduction
 
-`coganchor` is one program with three parts: the cog, which runs beside an agent on its harness
-machine; the anchor, which runs on the machine the work lands on and serves the cog's requests; and
-the broker, which introduces the two where neither can dial the other. It also holds a program
-apart from the process that starts it, as a host whose life outlives that process. It carries internal
-modes that hold a program to a fence, answer a program's credential paths from an account, and
-report what a machine can fence. Any program that starts `coganchor`, or speaks to one of its
-parts, depends on the interfaces this document states.
+`coganchor` is one program with three parts: the controller, the one process through which every
+other program of the user reaches the rest of `coganchor`, over a Unix-domain socket; the cog, a
+node that runs beside an agent on its harness machine; and the anchor, a node that runs on the
+machine the work lands on and serves the cog's requests. The controller starts every node, speaks
+to each over its control channel, and plans the edges over which nodes speak to each other. It also
+holds a program apart from the process that starts it, as a host whose life outlives that process,
+and carries internal modes that hold a program to a fence, answer a program's credential paths from
+an account, and report what a machine can fence. Any program that starts `coganchor`, or speaks to
+one of its parts, depends on the interfaces this document and [COGANCHOR-CONTROLLER] state.
 
 In scope: the command lines of every mode, their exit statuses and the texts they write; the
-session wire, version 1, between a cog and an anchor; the broker's wire; the fence object and how a
-fence is held; how credential paths are answered; the observable behaviour of a mirrored session
-and of a serving half; and the socket, record and lifetime of a host.
+control channel between the controller and a node; the node wire, gRPC and S3 over HTTP/2, between
+two nodes, and the edges that carry it; the fence object and how a fence is held; how credential
+paths are answered; the observable behaviour of a mirrored session and of a serving half; and the
+socket, record and lifetime of a host.
 
 Out of scope, and specified where cited:
 
+- The controller's socket, record, lifetime and methods ([COGANCHOR-CONTROLLER]).
 - The variables `coganchor` reads and sets, the files it writes, the sockets it opens and the
   programs it starts ([COGANCHOR-RUNTIME]).
 - Which grant, account, target and harness location a session is given, which a program that
-  starts `coganchor` decides.
+  speaks to the controller decides.
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
@@ -98,13 +107,18 @@ The conventions for numbering and citation are those of [README](../README.md).
 
 **2.1** **Harness machine**, **env machine**, **target**, **serving half**, **mirror**,
 **mirrored session** and **harness location** carry the meanings of Section 6.1 of [CONCEPTS];
-the **target spellings** are those of Section 6.2 of [CONCEPTS].
+the **target spellings** are those of Section 6.2 of [CONCEPTS]. **Secret**, the **text** of a
+secret, its **identity** and its **PSK**, and **TLS-PSK**, carry the meanings of Section 16.4 and
+Section 16.5 of [CONCEPTS].
 
-**2.2** The **cog** is a process of `coganchor cog`. The **anchor** is a process of `coganchor
-anchor`, the serving half. The **broker** is a process of `coganchor broker`.
+**2.2** The **controller** is a process of `coganchor controller`. A **node** is a process of
+`coganchor cog` or `coganchor anchor` that the controller speaks to. The **cog** is a node of
+`coganchor cog`; the **anchor** is a node of `coganchor anchor` serving exports, the serving half;
+a **relay** is a node of `coganchor anchor` that splices edges (Section 5.9). The **role** of a node
+is `cog`, `anchor` or `relay`.
 
-**2.3** A **session link** is one connection between a cog and an anchor, carrying the session
-wire of Section 4. The cog is its **client**.
+**2.3** The **control channel** of a node is the one connection between the controller and that
+node, carrying the lines of Section 5.2. The controller is its client.
 
 **2.4** An **export** maps a **virtual path**, the path a client names, onto a **real path**, a
 directory on the anchor's machine. An export written `VIRTUAL` alone has the same real path.
@@ -113,13 +127,14 @@ directory on the anchor's machine. An export written `VIRTUAL` alone has the sam
 reach, written as the object of Section 6.1. A **carve-out** is a path to which a fence gives less
 access than to the path above it.
 
-**2.6** A **meeting** is `TICKET@HOST:PORT`: a ticket naming one introduction at the broker that
-listens at `HOST:PORT`. A **ticket** is a secret text; a fresh one is 16 random bytes as 32
-lowercase hexadecimal digits. The **meeting name** of a ticket is the lowercase hexadecimal SHA-256
-of the bytes `hmz-anchor ticket`, a NUL byte, and the ticket.
+**2.6** An **edge** is one byte stream between two nodes, named by an **edge name** the controller
+chooses, matching `[a-z0-9][a-z0-9-]{0,63}`, and keyed by an **edge secret**, a secret the
+controller makes for that edge alone. An edge has a **client side** and a **server side**. An edge
+is **direct** where it joins the two nodes it serves, and a **hop** where it joins a node to a relay
+that splices it to another hop (Section 5.9).
 
-**2.7** The **binding** of a session link carried inside TLS is the SHA-256 of the DER encoding of
-the `SubjectPublicKeyInfo` of the anchor's certificate in that TLS session.
+**2.7** The **target edge** of a cog is the edge whose client side is the cog and whose server side
+is the anchor of its target.
 
 **2.8** **Loopback** is `127.0.0.1`, `::1` and the name `localhost`.
 
@@ -130,17 +145,18 @@ lower-casing its letters.
 its **starter** the process that ran `coganchor host`. The **host socket** is the socket
 `--socket` names, and the **host record** the file `--record` names.
 
+**2.11** A **version** is a version of Semantic Versioning 2.0.0 [SEMVER]. The **node protocol**
+this document defines is `1.0.0`.
+
 ## 3. The Command Line
 
 ### 3.1. Synopsis
 
 ```text
-coganchor cog [<options>] [--] <program> [<args>...]
-coganchor cog [<options>] --check
-coganchor anchor --export <virtual>[:<real>]... (--stdio | --listen [<host>:]<port>
-                 | --peer <ticket>@<host>:<port>) [--token <secret> | --token-file <file>]
+coganchor cog --control stdio [<options>] [--] <program> [<args>...]
+coganchor anchor --control (stdio | tcp:[<host>:]<port>) [--export <virtual>[:<real>]]...
                  [--log-level <level>]
-coganchor broker [--listen [<host>:]<port>] [--punching <seconds>] [--log-level <level>]
+coganchor controller --socket <path> --record <path> [--idle <seconds>] [--log-level <level>]
 coganchor internal fence (--policy (<json> | @<path>) [--sandbox <backend>] | --relay <dir>)
                          [--] <program> [<args>...]
 coganchor internal cred (--map <from>=<to> | --keep <from>=<to>)... [--] <program> [<args>...]
@@ -155,23 +171,23 @@ Every mode also takes `--no-ssh-reuse`, before or after the mode (Section 3.2.11
 
 ### 3.2. Rules common to every mode
 
-**3.2.1** `coganchor` MUST have exactly the modes `cog`, `anchor`, `broker`, `host` and `internal`, and
-`internal` exactly the modes `fence`, `cred` and `able`. No mode, or a mode it does not have, MUST
-be a usage error.
+**3.2.1** `coganchor` MUST have exactly the modes `cog`, `anchor`, `controller`, `host` and
+`internal`, and `internal` exactly the modes `fence`, `cred` and `able`. No mode, or a mode it does
+not have, MUST be a usage error.
 
 **3.2.2** A usage error MUST write its reason to standard error and exit with status 2.
 
 **3.2.3** `coganchor --version` MUST write `coganchor <version>` and a line feed to standard
 output and exit with status 0, `<version>` being the version of hmz it was built with.
 
-**3.2.4** The help of `coganchor` MUST list `cog`, `anchor`, `broker` and `host`, and MUST NOT
+**3.2.4** The help of `coganchor` MUST list `cog`, `anchor`, `controller` and `host`, and MUST NOT
 list `internal`.
 
-**3.2.5** A failure of `cog`, `anchor`, `broker` and `host` that ends the process with status 1 MUST write
-`hmz: <reason>` and a line feed to standard error.
+**3.2.5** A failure of `cog`, `anchor`, `controller` and `host` that ends the process with status 1
+MUST write `hmz: <reason>` and a line feed to standard error.
 
-**3.2.6** The log level of `cog`, `anchor`, `broker` and `host` MUST be `--log-level` where given,
-else `info` for `broker` and `warning` for `cog`, `anchor` and `host`.
+**3.2.6** The log level of `cog`, `anchor`, `controller` and `host` MUST be `--log-level` where
+given, else `info` for `controller` and `warning` for `cog`, `anchor` and `host`.
 
 **3.2.7** A log line MUST be written to standard error as `<YYYY-MM-DD HH:MM:SS,mmm> hmz <LEVEL>
 <message>`, the time local, `<LEVEL>` one of `DEBUG`, `INFO`, `WARNING` and `ERROR`.
@@ -183,18 +199,17 @@ MUST be a usage error.
 
 | Status | Condition |
 | --- | --- |
-| the program's own | `cog`, `internal fence` and `internal cred` ran their program; a program ended by a signal gives 128 plus the signal's number; the host of `host` once its worker ended (Section 3.9.11) |
-| 0 | `--version` or a help was written; `cog --check` answered; `anchor` served until its connection ended or it was interrupted; `broker` was interrupted with `SIGINT`; `internal able` answered; `host` is listening apart from its starter (Section 3.9.2) |
-| 1 | a connection, protocol, operating-system or value error (Section 3.2.5); `host` found its record held (Section 3.9.3) |
+| the program's own | `internal fence` and `internal cred` ran their program; a program ended by a signal gives 128 plus the signal's number; the host of `host` once its worker ended (Section 3.9.11) |
+| 0 | `--version` or a help was written; `cog` or `anchor` served until its control channel ended or it was interrupted; `controller` is listening apart from its starter, or stopped (Section 3.2 of [COGANCHOR-CONTROLLER]); `internal able` answered; `host` is listening apart from its starter (Section 3.9.2) |
+| 1 | a connection, protocol, operating-system or value error (Section 3.2.5); `controller` or `host` found its record held (Section 3.9.3; Section 3.3 of [COGANCHOR-CONTROLLER]) |
 | 2 | a usage error |
 | 126 | `internal fence` cannot put up the fence (Section 3.6.4) |
-| 127 | `internal fence` cannot run its program; `cog --native` found no such program on the target |
+| 127 | `internal fence` cannot run its program |
 | 130 | `cog` was interrupted from the keyboard |
 
-**3.2.10** A secret MUST NOT be read from a command line where a file can carry it: a process that
-starts `coganchor` with a token MUST pass it as `--token-file <file>`, a file only the user can
-read or a descriptor `/dev/fd/<n>` it inherits, and never as `--token` nor in its environment
-(Section 9.6).
+**3.2.10** A secret MUST NOT be read from a command line nor from an environment variable: a
+process that gives a node a secret MUST give it as the first line of the node's standard input
+(Section 3.4.4) or over its control channel (Section 5.3).
 
 **3.2.11** `--no-ssh-reuse`, given before or after the mode, MUST make every `ssh` command
 `coganchor` runs open a connection of its own, sharing none ([COGANCHOR-RUNTIME]); without it,
@@ -202,14 +217,16 @@ read or a descriptor `/dev/fd/<n>` it inherits, and never as `--token` nor in it
 
 ### 3.3. `coganchor cog`
 
-**3.3.1** `coganchor cog` MUST run `<program>` with its work landing on the target `--target`
-names, as Section 8 states, and MUST take exactly the options of the following table:
+**3.3.1** `coganchor cog` MUST be a node of role `cog` whose control channel is its standard input
+and standard output, MUST run `<program>` with its work landing on the target `--target` names, as
+Section 8 states, once its control channel asks it to (Section 5.5), and MUST take exactly the
+options of the following table:
 
 | Option | Value | Repeatable | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `--control` | `stdio` | no | none; required | the control channel |
 | `--target` | a target spelling | no | `local` | where the work lands |
 | `--harness` | `local`, `same`, or a target spelling | no | `local` | where the harness runs; `same` is the target |
-| `--broker` | a host name or address | no | empty | where the two machines of a session whose harness and target differ meet |
 | `--workspace` | a path | no | the working directory | the workspace as the target names it |
 | `--remote-path` | a path | no | none | the directory standing in for the target's copy of the workspace |
 | `--shadow` | a path | no | the workspace | the mirror directory on the harness machine |
@@ -220,8 +237,6 @@ names, as Section 8 states, and MUST take exactly the options of the following t
 | `--private` | a variable name | yes | none | a variable not passed to commands run on the target |
 | `--net` | `local` or `remote` | no | `local` | where the agent's own TCP connections leave from |
 | `--net-allow` | `HOST[:PORT]` | yes | none | a destination whose connections leave from the harness machine under `--net remote` |
-| `--token` | a secret | no | none | the secret the serving half expects |
-| `--token-file` | a file | no | none | a file holding that secret, read verbatim; it wins over `--token` |
 | `--force` | none | no | off | use the mirror directory even where Section 8.6.1 refuses it |
 | `--native` | none | no | off | run the program installed on the target instead of the harness machine's |
 | `--hush` | a variable name | yes | none | under `--native`, a file of the program's home not carried to the target |
@@ -231,37 +246,24 @@ names, as Section 8 states, and MUST take exactly the options of the following t
 | `--home` | JSON | no | none | the program's virtual home (Section 3.3.6) |
 | `--installs` | a shell line | no | empty | under `--native`, the line that installs what the program needs on the target |
 | `--fence` | JSON | no | none | the fence the agent is held to (Section 6.1) |
-| `--check` | none | no | off | ask the target what it is and run nothing |
 | `--log-level` | a level | no | Section 3.2.6 | the log level |
 
-**3.3.2** `coganchor cog` with neither a program nor `--check` MUST be a usage error.
+**3.3.2** `coganchor cog` without `--control stdio`, or with no program, MUST be a usage error.
 
 **3.3.3** The following MUST be usage errors of `coganchor cog`: a `--target` or `--harness` that
-is not a target spelling; `--native` with a harness machine other than `local`; a `peer://` target
-with `--harness` other than `local`; a `tcp://` target with a harness machine other than `local`; a
-`--net` other than `local` and `remote`; a `--redirect` whose sides are not both absolute; a
-`--hush` that is empty or holds `=`; a `--project` whose name is empty or holds `=` or whose
-directory is not absolute; a `--tell` that is not absolute; a `--bring` that breaks the grammar of
-Section 3.3.1; a `--home` or `--fence` that is not the object Section 3.3.6 or Section 6.1 states;
-and, for a `--fence` that is not open, one with no `drawn` rules, one with a harness machine other
-than `local`, and one whose `online` is false under `--net remote`.
+is not a target spelling; `--native` with a harness machine other than `local`; a `--net` other than
+`local` and `remote`; a `--redirect` whose sides are not both absolute; a `--hush` that is empty or
+holds `=`; a `--project` whose name is empty or holds `=` or whose directory is not absolute; a
+`--tell` that is not absolute; a `--bring` that breaks the grammar of Section 3.3.1; a `--home` or
+`--fence` that is not the object Section 3.3.6 or Section 6.1 states; and, for a `--fence` that is
+not open, one with no `drawn` rules, one with a harness machine other than `local`, and one whose
+`online` is false under `--net remote`.
 
-**3.3.4** `coganchor cog --check` MUST write to standard output, and nothing else, the lines:
+**3.3.4** A cog MUST reach its target through its target edge alone, and MUST NOT start a process
+on the target itself.
 
-```text
-target      <target>
-hostname    <hostname>
-python      <python> (pid <pid>)
-export      <virtual> -> <real>
-workspace   <workspace> (<n> entries)
-```
-
-with one `export` line per export of the `hello` reply, in its order, `<hostname>`, `<python>`,
-`<pid>`, `<virtual>` and `<real>` taken from that reply (Section 4.5.3) and written `None` where
-absent, and `<n>` the number of entries a `listdir` of the workspace returns; then exit with
-status 0.
-
-**3.3.5** A token file that cannot be read MUST end `coganchor cog` with status 1.
+**3.3.5** A cog MUST exit with status 0 once its control channel ends, ending its program and every
+process it started as Section 8.2.5 states.
 
 **3.3.6** `--home` MUST be a JSON object with exactly these keys, the first seven required:
 `variable`, `default`, `lodges`, `secures` (strings); `rewrites`, `private`, `made`, `kept` (lists
@@ -274,53 +276,48 @@ the target as, and no other.
 
 ### 3.4. `coganchor anchor`
 
-**3.4.1** `coganchor anchor` MUST serve the session wire of Section 4 on the exports `--export`
-names, and MUST require at least one `--export` and exactly one of `--stdio`, `--listen` and
-`--peer`.
+**3.4.1** `coganchor anchor` MUST be a node of role `anchor`, or of role `relay` where its control
+channel configures it so (Section 5.3), and MUST require `--control`.
 
 **3.4.2** An `--export` MUST be `VIRTUAL[:REAL]`, split at its first `:`; one that cannot be read
-MUST be a usage error.
+MUST be a usage error. An anchor started with `--export` MUST serve those exports alone; one started
+without MUST serve the exports its control channel configures (Section 5.3).
 
-**3.4.3** `--stdio` MUST serve one session link on standard input and standard output, and MUST
-point descriptors 0 and 1 at `/dev/null` for itself and every program it starts.
+**3.4.3** `--control stdio` MUST serve one control channel on standard input and standard output,
+MUST point descriptors 0 and 1 at `/dev/null` for every program it starts, and MUST exit with
+status 0 once that control channel ends.
 
-**3.4.4** `--listen [<host>:]<port>` MUST serve one session link per accepted TCP connection,
-inside TLS (Section 4.10), `<host>` defaulting to `127.0.0.1`, `0` meaning any free port; once
-listening it MUST write `hmz internal anchor serve listening <host> <port>` and a line feed to
-standard error, `<port>` the port bound.
+**3.4.4** `--control tcp:[<host>:]<port>` MUST first read from standard input one line holding the
+JSON object `{"secret": <text>}`, `<text>` the text of a secret, then close its standard input, and
+MUST serve one control channel per accepted TCP connection, inside TLS-PSK under that secret as its
+server, `<host>` defaulting to `127.0.0.1`, `0` meaning any free port; once listening it MUST write
+`hmz internal anchor serve listening <host> <port>` and a line feed to standard error, `<port>` the
+port bound. A first line that is not such an object MUST write `hmz: the first line of standard
+input is not {"secret": <text>}` and exit with status 1.
 
-**3.4.5** `--listen` on a host other than loopback without a token MUST write `hmz: cannot listen
-on a non-loopback address without --token` and exit with status 2. A malformed address MUST be a
-usage error; an address it cannot bind MUST end it with status 1.
+**3.4.5** A malformed `--control` MUST be a usage error; an address it cannot bind MUST end it with
+status 1.
 
-**3.4.6** `--peer <ticket>@<host>:<port>` MUST meet one cog through the broker at `<host>:<port>`
-as the half `serve` (Section 5), MUST then serve one session link inside TLS whose key is the
-ticket, and MUST exit with status 0 when it ends.
+**3.4.6** An anchor under `--control tcp:…` MUST serve its control channels concurrently, each
+with its own edges, programs and tunnels, and MUST run until it is interrupted.
 
-**3.4.7** `--peer` given with `--token` or `--token-file` MUST write `hmz: --token cannot be given
-with --peer, whose ticket is the secret` and exit with status 2.
+**3.4.7** Interrupted from the keyboard, `coganchor anchor` MUST stop every program and tunnel its
+control channels and edges started and exit with status 0.
 
-**3.4.8** The token of `--stdio` and `--listen` MUST be `--token-file`'s content, else `--token`,
-else none; an empty token MUST be read as none.
+### 3.5. `coganchor controller`
 
-**3.4.9** Interrupted from the keyboard, `coganchor anchor` MUST stop every program and tunnel its
-session links started and exit with status 0.
+**3.5.1** `coganchor controller` MUST serve the methods of [COGANCHOR-CONTROLLER] on the Unix-domain
+socket `--socket` names, apart from its starter, and MUST hold its record at `--record`, as Section
+3 of [COGANCHOR-CONTROLLER] states.
 
-### 3.5. `coganchor broker`
+**3.5.2** `--idle <seconds>` MUST be how long the controller runs with no client session and no
+node, 600 where it is not given; one that is not a positive number MUST be a usage error.
 
-**3.5.1** `coganchor broker` MUST hold meetings (Section 5) at the address `--listen` names,
-`0.0.0.0:0` where none is given, `<host>` defaulting to `0.0.0.0` and `0` meaning any free port.
-
-**3.5.2** Once listening it MUST write `hmz internal anchor rendezvous listening <bound> <landed>`
-and a line feed to standard error, `<bound>` the address bound and `<landed>` the port bound.
-
-**3.5.3** `--punching <seconds>` MUST be how long two halves try to reach each other directly
-before the broker carries them, 4 seconds where none is given.
-
-**3.5.4** A malformed address MUST write `hmz: malformed listen address '<value>'; expected
-[HOST:]PORT` and exit with status 2; an address it cannot bind MUST end it with status 1.
-
-**3.5.5** `coganchor broker` MUST run until it receives `SIGINT`, and MUST then exit with status 0.
+**3.5.3** The controller MUST read from its standard input, before it writes `listening <pid>`, one
+line holding the JSON object `{"ice_servers": [<url>, …]}`, each `<url>` a STUN or TURN server URL
+[RFC7064] [RFC7065] it gives every node for its p2p carriers (Section 5.8.5), and MUST then close
+its standard input; a line that is not such an object MUST end it with status 1, as Section 3.2.3
+of [COGANCHOR-CONTROLLER] states.
 
 ### 3.6. `coganchor internal fence`
 
@@ -433,317 +430,454 @@ remove the host record or `<record>.lock`.
 **3.9.12** While it runs, the host MUST update the modification time of the host socket, the host
 record and `<record>.lock` at least once every 3600 seconds.
 
-## 4. The Session Wire
+## 4. The Node Wire
 
-### 4.1. Carriers
+### 4.1. The connection of an edge
 
-**4.1.1** A session link MUST carry the frames of Section 4.2 as they are over a pipe: the standard
-streams of the anchor, started on the target directly or through `ssh`, `docker exec`, `container
-exec` or `srun` ([COGANCHOR-RUNTIME]).
+**4.1.1** Every direct edge MUST carry exactly one HTTP/2 connection [RFC9113], begun with prior
+knowledge and with no upgrade, whose HTTP/2 client is the edge's client side and whose server is
+its server side, whichever node opened the carrier beneath it.
 
-**4.1.2** A session link over TCP, to a `tcp://` target or met through a broker for a `peer://`
-target, MUST carry the frames inside TLS as Section 4.10 states, and over a pipe the frames MUST
-NOT be inside TLS.
+**4.1.2** On that connection a request whose `content-type` is `application/grpc` or begins with
+`application/grpc+` MUST be a gRPC call [GRPC-HTTP2] of a service of [`node.proto`](node.proto),
+package `coganchor.v1`, encoded as protocol buffers; every other request MUST be an S3 request of
+Section 4.4.
 
-**4.1.3** The protocol version MUST be 1.
+**4.1.3** A node MUST serve the services of [`node.proto`](node.proto) of the following table on
+every edge whose server side it is, and no other:
 
-### 4.2. Frames
+| Role | Services |
+| --- | --- |
+| `anchor` | `Node`, `Fs`, `Exec`, `Tunnel`, and S3 on its exports |
+| `cog` | `Node`, and S3 on the state directories of its turn (Section 5.5.6) |
+| `relay` | none: a relay serves no direct edge |
 
-**4.2.1** A frame MUST be a 16-byte header followed by `payload` bytes:
+A call of a service the node does not serve MUST be answered with the gRPC status `UNIMPLEMENTED`.
 
-| Offset | Size | Encoding | Field |
-| --- | --- | --- | --- |
-| 0 | 4 bytes | unsigned, little-endian | `payload`: the number of bytes after the header |
-| 4 | 4 bytes | unsigned, little-endian | `meta_len`: the number of bytes of metadata |
-| 8 | 8 bytes | unsigned, little-endian | the message id |
-| 16 | `meta_len` bytes | UTF-8 JSON | the metadata, a JSON object |
-| 16 + `meta_len` | `payload` − `meta_len` bytes | opaque | the body |
+**4.1.4** Every path of a request MUST be a virtual path resolved through the server's exports
+(Section 9), and of a cog through the directories of Section 5.5.6.
 
-**4.2.2** A header whose `meta_len` exceeds `payload`, or whose `payload` exceeds 1 073 741 824
-bytes, MUST be refused as malformed, and so MUST metadata that is not a JSON object.
+**4.1.5** A node MUST end every program and tunnel an edge's calls started once that edge's
+connection ends.
 
-**4.2.3** The metadata MUST hold the key `k`, written last, naming the kind of the frame: `q` a
-request, `r` a reply, `e` an error, `c` a chunk, `z` an end. A frame of another kind MUST be
-refused as malformed.
+### 4.2. `Node.Hello` and versions
 
-**4.2.4** A stream that ends between frames MUST end the session link cleanly; one that ends
-inside a frame MUST be a protocol error.
+**4.2.1** `Node.Hello` MUST be answered whenever it is called, and MUST answer `version`
+(`coganchor <version>`), `protocol` (the node protocol, Section 2.11), `hostname`, `platform`
+(`darwin` or `linux`), `pid`, `role`, `exports` (each with its `bucket`, longest virtual path first)
+and `fence`, `{fs, net}` as Section 3.8.1 with no `--sandbox`.
 
-### 4.3. Exchanges and streams
+**4.2.2** A node MUST accept a client whose `protocol` has the node's own major version and a minor
+version no greater than its own, and MUST answer every other with the gRPC status
+`FAILED_PRECONDITION` and the message `the target speaks protocol <protocol>, this Humanize speaks
+<client protocol>`; a client MUST call nothing else of a node that refused its `Hello`.
 
-**4.3.1** Every frame of one exchange MUST carry the message id of the request that opened it. A
-request (`q`) MUST open an exchange, and exactly one reply (`r`) or error (`e`) MUST close it.
+**4.2.3** A client MUST NOT ask `Exec` for `hold` or `resize`, nor any operation, of a node whose
+`role` does not serve it (Section 4.1.3), and MUST read a `fence` with both members false as a node
+that can fence nothing.
 
-**4.3.2** Between them, either side MAY send chunks (`c`) on the exchange, and MUST mark a
-direction finished with an end (`z`). A chunk and an end MUST name their stream as `s`: `0`
-standard input, `1` standard output, `2` standard error, `3` data; one that names none MUST be
-read as `3`.
+### 4.3. `Fs`
 
-**4.3.3** A side MUST split a large payload into chunks of at most 65 536 bytes of body.
+**4.3.1** The methods of `Fs` MUST have the effects of the following table, every path resolved as
+Section 4.1.4 states:
 
-**4.3.4** A chunk or end for an exchange that is not open MUST be dropped. A reply or error that the
-anchor receives MUST be ignored.
-
-### 4.4. Strings and paths
-
-**4.4.1** A string in metadata MUST be a JSON string. A path that is not UTF-8 MUST cross the wire
-with each byte `0xXX` that cannot be decoded written as the lone surrogate `\udcXX`, and MUST be
-turned back into those bytes at the operating system.
-
-**4.4.2** Both sides MUST compare paths after removing a leading `/private` where it names
-`/private/etc`, `/private/tmp` or `/private/var` as whole segments, and after full Unicode case
-folding where the target's platform is `darwin`.
-
-**4.4.3** A virtual path MUST be absolute; `.` and empty segments MUST be dropped and `..` collapsed
-before it is matched against an export, and a leading `//` of exactly two slashes kept.
-
-**4.4.4** The platforms a target MUST say are `darwin` and `linux`, and the platform whose file
-system ignores case MUST be `darwin` alone.
-
-### 4.5. The handshake
-
-**4.5.1** The first request of a client MUST be `hello`, with `version` 1 and, over a pipe, `token`
-where it has one, or, inside TLS, `proof` (Section 4.10.4).
-
-**4.5.2** The anchor MUST answer every request but `hello`, until a `hello` is accepted, with
-`EACCES` `not authenticated`, unless no token or ticket is held, in which case it MUST accept
-requests from the first frame.
-
-**4.5.3** An accepted `hello` MUST be answered with a reply of these keys:
-
-| Key | JSON type | Meaning |
+| Method | Effect | Reply |
 | --- | --- | --- |
-| `version` | integer | `1` |
-| `hostname` | string | the anchor machine's host name |
-| `platform` | string | `darwin` or `linux` |
-| `python` | string | `coganchor <version>` |
-| `pid` | integer | the anchor's process id |
-| `exports` | array of objects | each export as `{"virtual": <path>, "real": <path>}`, longest virtual path first |
-| `fence` | object | `{"fs": <bool>, "net": <bool>}`, as Section 3.8.1 with no `--sandbox` |
-| `resize` | boolean | `true`: the anchor serves `resize` |
-| `hold` | boolean | `true`: the anchor serves `hold` |
-| `proof` | string or null | inside TLS alone: the anchor's proof (Section 4.10.5) |
+| `Stat` | none | `kind`, `mode`, `size`, `mtime_ns`, and `target` for a link; a final link is not followed |
+| `ListDir` | none | one entry per name, in the directory's order, as `Stat` describes it; `mode` and `mtime_ns` of the directory |
+| `Mkdir` | makes the directory with `mode`, `0o777` where absent | empty |
+| `Rmdir` | removes the empty directory | empty |
+| `Unlink` | removes the name | empty |
+| `Rename` | renames `src` to `dst` | empty |
+| `Symlink` | makes at `path` a symbolic link naming `target` | empty |
+| `Link` | makes `dst` a hard link to what a symbolic link at `src` names, or to `src` | empty |
+| `Readlink` | none | `target` |
+| `Chmod` | applies `mode` masked to `0o7777` | empty |
+| `Truncate` | sets the file's size to `size` | empty |
+| `Utime` | sets `atime_ns` and `mtime_ns`; an absent one is kept, and both absent set both to now | empty |
 
-**4.5.4** A `hello` whose token or proof is not the one held MUST be answered with `EACCES`
-`invalid token`, and one whose `version` is not 1 with `EPROTO` `client speaks protocol <version>,
-this Humanize speaks 1`; either MUST close the session link. A `hello` repeated after one was
-accepted MUST be answered again.
-
-**4.5.5** A client MUST end the session with `the target speaks protocol <version>, this Humanize
-speaks 1` where the reply's `version` is not 1, and with `the serving half at <target> did not
-prove the token` where, inside TLS, the reply's `proof` is not the anchor's proof.
-
-**4.5.6** A client MUST NOT ask `resize` or `hold` of an anchor whose `hello` reply does not hold
-that key `true`, and MUST read a reply with no `fence` object as an anchor that can fence nothing.
-
-### 4.6. Operations
-
-**4.6.1** The anchor MUST serve exactly the operations of the following table, named in the
-request's `op`. Every path key MUST be a virtual path resolved through the exports (Section 9).
-
-| `op` | Request keys | Frames on the exchange | Reply |
-| --- | --- | --- | --- |
-| `hello` | `version`, `token` or `proof` | none | Section 4.5.3 |
-| `listdir` | `path` | none | `entries`: one object per entry, in the directory's order, as `stat` describes it plus `name`; `mode` and `mtime_ns` of the directory |
-| `stat` | `path` | none | `kind` (`dir`, `link`, `file`, `other`), `mode`, `size`, `mtime_ns`, and `target` for a link; a final link is not followed |
-| `read` | `path` | the anchor sends the content as chunks on stream 3 | `size`, `mode`, `mtime_ns` of the file as opened |
-| `write` | `path`; `mode` optional | the request's body, then client chunks on stream 3, then the client's end | the written file as `stat` describes it |
-| `mkdir` | `path`; `mode` (default `0o777`); `parents` | none | `{}` |
-| `rmdir` | `path` | none | `{}` |
-| `unlink` | `path` | none | `{}` |
-| `rename` | `src`, `dst`; `replace` optional | none | `{}` |
-| `symlink` | `path`, `target` | none | `{}` |
-| `link` | `src`, `dst` | none | `{}` |
-| `readlink` | `path` | none | `target` |
-| `chmod` | `path`, `mode` | none | `{}` |
-| `truncate` | `path`, `size` | none | `{}` |
-| `utime` | `path`; `atime_ns`, `mtime_ns`, each integer or null | none | `{}` |
-| `exec` | Section 4.7 | Section 4.7 | `exit_code` or `signal` |
-| `signal` | `target`, `sig` | none | `{}` |
-| `resize` | `target`, `rows`, `cols` | none | `{}` |
-| `hold` | `target`, `held` | none | `{}` |
-| `connect` | `host`, `port` | Section 4.8 | `{}` |
-
-**4.6.2** `mkdir` with `parents` true MUST make every missing directory above the path and MUST
+**4.3.2** `Mkdir` with `parents` true MUST make every missing directory above the path and MUST
 NOT fail where the path is already a directory.
 
-**4.6.3** `rename` with `replace` present and false MUST fail with `EEXIST` where `dst` exists, and
+**4.3.3** `Rename` with `replace` present and false MUST fail with `EEXIST` where `dst` exists, and
 otherwise MUST replace `dst`.
 
-**4.6.4** `link` MUST link to what a symbolic link at `src` names. `chmod` MUST apply `mode` masked
-to `0o7777`. `utime` with both times null MUST set both to now, and with one null MUST keep that
-time.
+### 4.4. S3
 
-**4.6.5** `read` of a directory MUST fail with `EISDIR`. The reply of `read` MUST describe the
-file as it was when opened, whatever happens to it while it is sent.
+**4.4.1** A request that is not gRPC MUST be an Amazon S3 REST request [S3-API] in path style,
+`/<bucket>/<key>`, of exactly the operations `GetObject`, `HeadObject`, `PutObject`,
+`CreateMultipartUpload`, `UploadPart`, `CompleteMultipartUpload`, `AbortMultipartUpload` and
+`ListObjectsV2`; any other MUST be answered with the S3 error `NotImplemented`.
 
-**4.6.6** `write` MUST land the content on a sibling file `<real>.hmz-<pid>-<n>.tmp` and
-rename it over the path on the client's end, so that the path holds the old content or the new and
-no other; MUST follow a symbolic link at the path; MUST make the directories above it; MUST give
-the file `mode` where given, else the mode the path already had; and MUST remove the sibling where
-the write fails or the session link ends first.
+**4.4.2** The bucket `e<index>` MUST name the export at `<index>` in the order the exports were
+given, from 0, and a key MUST name the path, below that export's virtual path, whose bytes are the
+key's percent-decoded bytes, whether or not they are UTF-8: a client MUST percent-encode every
+byte of a key that is not an unreserved character of [RFC3986]; any other bucket MUST be answered with `NoSuchBucket`, and a key
+naming a path outside the export (Section 4.8.3) with `AccessDenied`.
 
-**4.6.7** `signal`, `resize` and `hold` MUST be passed to the command of the exchange `target`
-names where it still runs, and MUST be answered whether or not it does. `resize` MUST set the
-window of the command's terminal to `rows` by `cols`, each from 0 to 65 535. `hold` with `held`
-true MUST stop the reading of what the command writes until a `hold` with `held` false, so that the
-command waits where it runs.
+**4.4.3** A node MUST NOT check a signature and MUST ignore the headers `authorization`,
+`x-amz-date`, `x-amz-content-sha256` and `x-amz-security-token`: the edge has already admitted its
+client (Section 5.6). A client MUST NOT be asked for credentials.
 
-### 4.7. `exec`
+**4.4.4** The operations MUST map onto the anchor's files as the following table states:
 
-**4.7.1** `exec` MUST take these keys: `argv`, a non-empty array of strings; `program`, a string
-run in place of `argv[0]`, absent, null or empty for none; `cwd`, a virtual path; `env`, an object
-of string values; `tty`, a boolean; `winsize`, `[rows, cols]` or empty; `fence`, an object or null
-(Section 6.7). Another type MUST fail with `EINVAL`.
+| Operation | Effect | Answer |
+| --- | --- | --- |
+| `GetObject` | none | the content of the regular file, of the byte range `Range` names where given, as the file was when opened |
+| `HeadObject` | none | the file's size as `content-length` |
+| `PutObject` | the file holds the request body, written as Section 4.4.6 states | `ETag` |
+| `CreateMultipartUpload` | an upload of the key begins | `UploadId` |
+| `UploadPart` | the part is kept with the upload | `ETag` of the part |
+| `CompleteMultipartUpload` | the file holds the listed parts joined in their listed order, written as Section 4.4.6 states | `ETag` |
+| `AbortMultipartUpload` | the upload and its parts are removed | none |
+| `ListObjectsV2` | none | the regular files below `prefix`, keys in byte order, under `delimiter`, `max-keys` (1000 where absent) and `continuation-token` as [S3-API] states |
 
-**4.7.2** The anchor MUST rewrite every virtual path prefix of an export in each word of `argv`, in
+**4.4.5** Every answer that describes one file MUST carry `x-amz-meta-mode`, the decimal `st_mode`
+of the file, type bits included, `x-amz-meta-mtime-ns`, its decimal modification time in
+nanoseconds, `last-modified`, and `ETag`, the quoted text `<mtime_ns>-<size>`.
+
+**4.4.6** A `PutObject` and a `CompleteMultipartUpload` MUST land the content on a sibling file
+`<real>.hmz-<pid>-<n>.tmp` and rename it over the path, so that the path holds the old content or
+the new and no other; MUST follow a symbolic link at the path; MUST make the directories above it;
+MUST give the file the mode in the request's `x-amz-meta-mode` masked to `0o7777` where given, else
+the mode the path already had; MUST set its modification time to the request's
+`x-amz-meta-mtime-ns` where given; and MUST remove the sibling, and every part of an upload, where
+the write fails, the upload is aborted, or the edge ends first.
+
+**4.4.7** `GetObject` and `HeadObject` of a directory, and of a path that does not exist, MUST be
+answered with `NoSuchKey`, and an operating-system failure with the S3 error `InternalError`; every
+S3 error MUST carry the header `x-errno`, the decimal errno of the anchor machine: `EISDIR` for a
+directory, `ENOENT` for a path that does not exist, and the failure's own otherwise.
+
+### 4.5. Errors
+
+**4.5.1** A failure of a gRPC call MUST be a gRPC status whose message is the `strerror` of the
+failure, carrying the trailer `x-errno`, the decimal errno of the anchor machine, never translated
+between platforms, and, where a path is concerned, the trailer `x-filename-bin` holding that real
+path's bytes.
+
+**4.5.2** The gRPC status code MUST be `NOT_FOUND` for `ENOENT`, `ALREADY_EXISTS` for `EEXIST`,
+`PERMISSION_DENIED` for `EACCES` and `EPERM`, `INVALID_ARGUMENT` for `EINVAL`, `UNIMPLEMENTED` for
+`ENOSYS`, and `FAILED_PRECONDITION` for every other errno.
+
+**4.5.3** A node MUST answer: a path outside every export with `EACCES` and the message `path is
+outside every export`; a relative path, a missing field or a value out of range with `EINVAL` and
+the message `malformed <method> request: <why>`; an operating-system failure with its errno; and
+any other failure with `EIO`.
+
+**4.5.4** A client MUST give the program it serves the errno of `x-errno` as that program's own
+error.
+
+### 4.6. `Exec.Run`
+
+**4.6.1** The first message of `Exec.Run` MUST be `start`, with a non-empty `argv`; a call whose
+first message is not, or whose `start` is malformed, MUST fail with `EINVAL`. A later `start` MUST
+fail the call with `EINVAL`.
+
+**4.6.2** The anchor MUST rewrite every virtual path prefix of an export in each word of `argv`, in
 `program` and in each value of `env`, wherever it stands between the start or end of the text, `/`,
 white space or one of `'"=:,;()[]<>|&`, into its real path.
 
-**4.7.3** The command's working directory MUST be `cwd` resolved through the exports, or, where
+**4.6.3** The command's working directory MUST be `cwd` resolved through the exports, or, where
 `cwd` is outside every export, the anchor user's home directory.
 
-**4.7.4** The command's environment MUST be the anchor's own, overlaid with `env` less `DISPLAY`,
+**4.6.4** The command's environment MUST be the anchor's own, overlaid with `env` less `DISPLAY`,
 `HOME`, `HOSTNAME`, `HOSTTYPE`, `LOGNAME`, `MACHTYPE`, `MAIL`, `OLDPWD`, `OSTYPE`, `PATH`, `PWD`,
 `SECURITYSESSIONID`, `SHELL`, `SHLVL`, `TEMP`, `TMP`, `TMPDIR`, `USER`, `WAYLAND_DISPLAY`, `_` and
 every name beginning `Apple`, `DYLD_`, `HUMANIZE_`, `LD_`, `SSH_`, `XDG_`, `XPC_` or `__CF`; with
 `PWD` the working directory; and, under `tty`, `TERM` `xterm-256color` where the anchor's has none.
 
-**4.7.5** The command MUST run in a session of its own, on pipes, or under `tty` on a terminal of
+**4.6.5** The command MUST run in a session of its own, on pipes, or under `tty` on a terminal of
 the window `winsize` gives. A program given by a path that does not exist on the anchor machine
 MUST be looked up by its last component on the command's `PATH`; `argv[0]` MUST stay as the client
 sent it.
 
-**4.7.6** The anchor MUST send the command's standard output as chunks on stream 1 and its standard
-error on stream 2, both on stream 1 under `tty`, and MUST send no end for them. Client chunks on
-stream 0 MUST reach the command's standard input, and the client's end on stream 0 MUST close it.
+**4.6.6** The anchor MUST send the command's standard output as `output` messages of `stream` 1 and
+its standard error of `stream` 2, both of `stream` 1 under `tty`. `stdin` messages MUST reach the
+command's standard input in order, and one with `eof` true MUST close it after its `data`.
 
-**4.7.7** The anchor MUST close the exchange once every output descriptor of the command has
-reached its end and the command has exited, with `{"exit_code": <n>}`, or `{"signal": <n>}` where
-a signal ended it. A program that cannot be started MUST fail the request with its errno.
+**4.6.7** `signal`, `resize` and `hold` MUST be passed to the command where it still runs, and
+MUST be ignored where it does not. `resize` MUST set the window of the command's terminal to `rows`
+by `cols`, each from 0 to 65 535. `hold` with `held` true MUST stop the reading of what the command
+writes until a `hold` with `held` false, so that the command waits where it runs.
 
-### 4.8. `connect`
+**4.6.8** The anchor MUST send `exited` last, once every output descriptor of the command has
+reached its end and the command has exited, with `exit_code`, or `signal` where a signal ended it,
+and MUST then end the call with the status `OK`. A program that cannot be started MUST fail the
+call with its errno. A client that ends the call before `exited` MUST have the command's process
+group sent `SIGKILL`.
 
-**4.8.1** `connect` MUST open a TCP connection from the anchor machine to `host` at `port` (an
-integer from 0 to 65 535, or its decimal text), trying every address the name resolves to, each for
-30 seconds.
+### 4.7. `Tunnel.Open`
 
-**4.8.2** Client chunks MUST be written to the connection in order, including those sent before it
-is open; the connection's bytes MUST be sent to the client as chunks on stream 3; the client's end
-MUST shut the connection's writing half; and the exchange MUST close with `{}` once the remote side
-ends.
+**4.7.1** The first message of `Tunnel.Open` MUST be `open`, and MUST open a TCP connection from
+the anchor machine to `host` at `port` (from 0 to 65 535), trying every address the name resolves
+to, each for 30 seconds.
 
-**4.8.3** A name that does not resolve MUST fail with the resolver's own code as `errno` and its
+**4.7.2** Every later `data` message of the client MUST be written to the connection in order,
+those sent before it is open included; the connection's bytes MUST be sent to the client as `data`
+messages; the client's end of its stream MUST shut the connection's writing half; and the call
+MUST end with the status `OK` once the remote side ends.
+
+**4.7.3** A name that does not resolve MUST fail with the resolver's own code as `x-errno` and its
 message; a name that resolves to no address with `EHOSTUNREACH`; a connection that times out with
 `ETIMEDOUT`.
 
-### 4.9. Errors
+### 4.8. Paths
 
-**4.9.1** An error frame MUST carry `errno` (integer), `strerror` (string) and `filename` (string
-or null), the errno being the anchor machine's own, never translated between platforms.
+**4.8.1** A path MUST cross the node wire as its bytes, and a control channel and the controller's
+socket as a JSON text in which each byte `0xXX` of the path that cannot be decoded as UTF-8 is
+written as the lone surrogate `\udcXX`, turned back into that byte at the operating system. Both sides MUST compare paths after
+removing a leading `/private` where it names `/private/etc`, `/private/tmp` or `/private/var` as
+whole segments, and after full Unicode case folding where the target's platform is `darwin`.
 
-**4.9.2** The anchor MUST answer: a missing or unknown `op` with `ENOSYS`; a request before the
-handshake with `EACCES` (Section 4.5.2); a path outside every export with `EACCES` `path is outside
-every export`; a relative path, a missing key or a value of the wrong type with `EINVAL`
-`malformed <op> request: <why>`; an operating-system failure with its errno, `filename` the real
-path concerned; and any other failure with `EIO`.
+**4.8.2** The platforms a node MUST say are `darwin` and `linux`, and the platform whose file
+system ignores case MUST be `darwin` alone.
 
-**4.9.3** A client MUST give the program it serves the errno of the error frame as that program's
-own error.
+**4.8.3** A virtual path MUST be absolute; `.` and empty segments MUST be dropped and `..` collapsed
+before it is matched against an export, and a leading `//` of exactly two slashes kept.
 
-### 4.10. TLS and proofs
+## 5. The Control Channel and Edges
 
-**4.10.1** A session link over TCP MUST be TLS 1.3 [RFC8446] and no earlier version, with the
-application protocol `hmz-anchor` [RFC7301] on both sides; a handshake that agrees on no
-application protocol MUST be closed.
+### 5.1. Control carriers
 
-**4.10.2** The anchor MUST be the TLS server, presenting a self-signed ECDSA P-256 certificate it
-makes when it starts and keeps nowhere, sending no session ticket; the cog MUST be the client,
-presenting no certificate, sending no server name, resuming no session, and accepting any server
-certificate whose handshake signature verifies.
+**5.1.1** A control channel MUST be one of the carriers of the following table:
 
-**4.10.3** A TLS handshake MUST complete within 30 seconds, and a closed session link MUST have
-1 second to send its last records.
+| Carrier | Node | Trust |
+| --- | --- | --- |
+| the standard input and output of `coganchor cog --control stdio` or `coganchor anchor --control stdio`, started on the target directly or through `ssh`, `docker exec`, `container exec` or `srun` ([COGANCHOR-RUNTIME]) | started by the controller | trusted: the operating system or the carrier has already admitted the controller as the user |
+| a TCP connection to `coganchor anchor --control tcp:…`, inside TLS-PSK under the anchor's secret, the controller as TLS client | started by the user, a `tcp://` target | untrusted |
 
-**4.10.4** The **key** of a session link MUST be the token on a `tcp://` target and the ticket on a
-`peer://` target. The cog's `proof` MUST be the lowercase hexadecimal HMAC-SHA256 under the key of
-the bytes `hmz-anchor cog`, a NUL byte, and the binding.
+**5.1.2** Lines MUST be carried directly on a trusted carrier, and on an untrusted carrier only
+inside its TLS-PSK.
 
-**4.10.5** The anchor MUST compare the cog's proof in constant time and, where it holds, MUST
-answer `proof`: the lowercase hexadecimal HMAC-SHA256 under the key of the bytes `hmz-anchor
-anchor`, a NUL byte, the binding, and the cog's proof as raw bytes. With no key, `proof` MUST be
-`null` and none MUST be asked.
+**5.1.3** A control channel MUST NOT be half-closed: a side that stops reading or writing it MUST
+close it both ways.
 
-**4.10.6** A proof made for one TLS session MUST NOT be accepted in another, which the binding
-ensures.
+### 5.2. Lines and JSON-RPC
 
-## 5. The Broker Wire
+**5.2.1** Every byte of a control channel, and of a session of the controller's socket
+([COGANCHOR-CONTROLLER]), MUST belong to a line: one JSON object [RFC8259] in UTF-8 followed by a
+line feed (0x0A), the object holding no line feed of its own, encoded with no white space between
+its tokens.
 
-### 5.1. Lines
+**5.2.2** A reader MUST accept a line of up to 33 554 432 bytes before its line feed, and MUST close
+the connection on a longer one; a writer MUST NOT send one.
 
-**5.1.1** Every message between a half and the broker MUST be one compact JSON object followed by a
-line feed, at most 65 536 bytes before it; a longer line, or an end of stream inside one, MUST end
-the meeting for that half.
+**5.2.3** Every line MUST carry one JSON-RPC 2.0 request, notification or response [JSONRPC], with
+`params` an object; a batch, and a line that is not JSON, MUST close the connection.
 
-**5.1.2** A half MUST read the broker a byte at a time, so that nothing of the session link that
-follows on the same connection is read as part of a line.
+**5.2.4** A **call** is a request that carries `id`, a text or an integer not in use by another
+call of that side still unanswered; a **notification** is one without. Each side MUST answer every
+call it is sent exactly once, and MAY answer calls in another order than they were made.
 
-### 5.2. A meeting
+**5.2.5** An error MUST carry `code`, `message`, one sentence saying why, and, where Section 5.3 or
+[COGANCHOR-CONTROLLER] states further fields, `data`, an object holding them. The codes and the
+meanings of the table of Section 5.6 of [COGANCHOR-CONTROLLER] MUST be those of every control
+channel.
 
-**5.2.1** A meeting MUST pass through the states of the following table, each message on the
-half's TCP connection to the broker:
+**5.2.6** A side MUST ignore a notification whose method it does not know, and a member of a result
+or of a notification it does not know.
 
-| State | Sender | Message | Next |
-| --- | --- | --- | --- |
-| connected | half | `{"ticket": <meeting name>, "role": "anchor" \| "serve", "at": [[<ip>, <port>], …]}` | seen |
-| connected | broker | `{"go": "no", "why": "say a ticket and a role"}` where `ticket` is empty or `role` is neither | closed |
-| seen | broker | `{"seen": [<ip>, <port>]}`: the half's address as the broker sees it | waiting |
-| waiting | broker | `{"go": "no", "why": "this rendezvous is already holding 65536 meetings"}` | closed |
-| waiting | broker | `{"go": "no", "why": "the other half never arrived"}`, 120 seconds after `seen` with no other half | closed |
-| waiting | broker | `{"peer": [[<ip>, <port>], …], "punch": <seconds>}`: the other half's addresses, its seen address last | punching |
-| punching | half | `{"direct": true \| false}`: whether a punched connection was won (Section 5.3) | settled |
-| settled | broker | `{"go": "direct"}` where both halves said `true`, else `{"go": "relay"}` | direct or relayed |
+### 5.3. Control methods
 
-**5.2.2** The role `anchor` MUST be the cog's half and `serve` the anchor's half; one meeting MUST
-hold one half of each.
+**5.3.1** On a control channel the controller MUST send exactly the calls and notifications, and
+the node exactly the notifications, of the following table; a call a node does not serve MUST be
+answered with -32601 `There is no method <method>.`:
 
-**5.2.3** A half MUST name its meeting by its meeting name, and the ticket of a `peer://` target
-MUST NOT leave the machine that holds it but inside the TLS of a session link, as the key of
-Section 4.10.4 (Section 5.2.3); a half MUST NOT send it to the broker.
+| Method | Sender | Kind | Params | Result |
+| --- | --- | --- | --- | --- |
+| `node.hello` | controller | call | `protocol` | as `Node.Hello` answers (Section 4.2.1), as JSON, paths as texts |
+| `node.configure` | controller | call | `role`; `exports`; `edge_secrets`; `target_edge`; `ice_servers` | `{}` |
+| `link.listen` | controller | call | `edge`, `side`; `tcp`; `p2p`; `unix` | `{tcp, unix}` |
+| `link.dial` | controller | call | `edge`, `side`; one of `tcp`, `p2p`, `unix` and `via` | `{}` |
+| `link.signal` | both | notification | `edge`, `signal` | none |
+| `link.splice` | controller | call | `edge_a`, `edge_b` | `{}` |
+| `link.close` | controller | call | `edge` | `{}` |
+| `node.status` | node | notification | `edge`, `state`; `carrier`; `why` | none |
+| `fs.<op>`, `exec.<op>`, `tunnel.<op>` | controller | call | Section 5.4 | Section 5.4 |
+| `exec.output`, `exec.exited`, `tunnel.data` | node | notification | Section 5.4 | none |
+| `turn.start`, `turn.stdin`, `turn.signal`, `turn.resize` | controller | call | Section 5.5 | Section 5.5 |
+| `turn.output`, `turn.exited` | node | notification | Section 5.5 | none |
 
-**5.2.4** The `at` addresses MUST be the half's own IPv4 addresses with the port it will punch
-from; the broker MUST add the address it sees to them.
+**5.3.2** The first call on a control channel MUST be `node.hello`, and the second `node.configure`;
+every other call before them MUST be answered with -32600 `The controller says node.hello and
+node.configure first.` A `node.hello` whose `protocol` the node refuses (Section 4.2.2) MUST be
+answered with 426, its `data` holding the node's `protocol`.
 
-**5.2.5** `punch` MUST be `--punching`, or 0 where two machines between which the broker carried 3
-or more meetings in a row since their last direct one meet again, except on every 16th such
-failure; the broker MUST remember at most 1024 such pairs.
+**5.3.3** `node.configure` MUST take: `role`, `cog`, `anchor` or `relay`, the role of a cog being
+`cog` alone; `exports`, an array of `{virtual, real}`, given only to an anchor started without
+`--export`, which MUST refuse it otherwise with 403 `This anchor serves the exports it was started
+with.`; `edge_secrets`, an object mapping each edge name to the text of its edge secret, or to
+`null` to forget it; `target_edge`, for a cog alone, the edge name of its target edge; and
+`ice_servers`, an array of STUN and TURN server URLs. A node MUST accept `node.configure` again at
+any time: `role` MUST then be the role first given, or 409 `A node keeps its role.`, `exports`
+MUST replace the exports, and `edge_secrets` MUST be merged into those held.
 
-**5.2.6** On `direct`, the half MUST carry its session link on the punched connection it won and
-the broker MUST close its connections; on `relay`, the broker MUST carry every byte of either
-half's connection to the other, unread, in pieces of at most 65 536 bytes, until either closes.
+**5.3.4** `link.listen` MUST make the node ready to carry the edge named, as its `side`, `client` or
+`server`: with `tcp` true, the default, by listening on every address of the machine at a free
+port, answering in `tcp` every `<address>:<port>` it listens at; with `p2p` true by answering an
+offer of that edge (Section 5.8); with `unix` true by listening on a Unix-domain socket of its own
+(Section 5.10 of [COGANCHOR-RUNTIME]), answering its path in `unix`, `null` otherwise, and refused
+with 409 `The edge socket path is longer than 103 bytes.` where that path is longer. A node MUST
+close every listener of an edge once a carrier of that edge is up or the edge is closed, and MUST
+admit on each only the edge it was opened for (Section 5.6).
 
-**5.2.7** A half MUST wait at most 30 seconds for each answer of the broker, and at most
-`punch` plus 30 seconds for `go`.
+**5.3.5** `link.dial` MUST take exactly one of `tcp`, `p2p`, `unix` and `via`, and MUST open the
+edge named, as its `side`: with `tcp`, an array of `<address>:<port>`, by connecting to each in
+order, each for 10 seconds; with `p2p` true by offering it (Section 5.8); with `unix`, a path, by
+connecting to it; with `via`, the name of a hop that is up, by carrying the edge inside that hop
+(Section 5.9). It MUST be answered once the edge is up (Section 5.6.4), and with 503 `The edge
+<edge> cannot be opened: <why>` once the carrier it was given has failed.
 
-### 5.3. The punched greeting
+**5.3.6** An edge named in `link.listen` or `link.dial` whose edge secret the node does not hold
+MUST be refused with 404 `There is no edge <edge>.`
 
-**5.3.1** During `punch` seconds, each half MUST both connect to every address of the other and
-listen, from and on the port it said in `at`.
+**5.3.7** `link.close` MUST close the edge and every listener of it, ending what its connection
+carried (Section 4.1.5), and MUST be answered whether or not the edge was up.
 
-**5.3.2** On every punched connection, each half MUST first send `HMZ1 <proof> <role>` and a line
-feed, `<proof>` the lowercase hexadecimal SHA-256 of its meeting name and `<role>` its own, and
-MUST drop a connection whose first line is not `HMZ1`, the same proof and the other role.
+**5.3.8** A node MUST send `node.status` `{edge, state: "up", carrier}` once an edge is up,
+`carrier` one of `tcp`, `p2p`, `unix` and `via`, and `{edge, state: "closed", why}` once an edge
+that was up closes, `why` the reason as one sentence.
 
-**5.3.3** The half `anchor` MUST then send `GO` and a line feed on each connection it keeps and the
-half `serve` MUST answer `OK` and a line feed to exactly one `GO`; the connection so answered MUST
-be the one won. Each line of the greeting MUST come within 3 seconds.
+**5.3.9** A node MUST end every edge, program and tunnel of its control channel once that channel
+ends.
 
-### 5.4. Limits
+### 5.4. Operations on the control channel
 
-**5.4.1** A broker MUST hold at most 65 536 meetings at a time.
+**5.4.1** An anchor MUST serve on its control channel the methods `fs.stat`, `fs.listdir`,
+`fs.read`, `fs.write`, `fs.mkdir`, `fs.rmdir`, `fs.unlink`, `fs.rename`, `fs.symlink`, `fs.link`,
+`fs.readlink`, `fs.chmod`, `fs.truncate`, `fs.utime`, `exec.start`, `exec.stdin`, `exec.signal`,
+`exec.resize`, `exec.hold`, `tunnel.open` and `tunnel.send`, each with the params and the result
+the method of the same name of [COGANCHOR-CONTROLLER] takes and answers, but without `anchor`, and
+with `exec` and `tunnel` naming the node's own command and tunnel.
 
-**5.4.2** The broker MUST admit any TCP client; it carries no secret, and the session link it
-carries MUST be TLS (Section 4.10) between the halves.
+**5.4.2** The effect of each MUST be that of the operation of Section 4 it names: `fs.read` and
+`fs.write` those of `GetObject` and `PutObject` (Section 4.4), the others those of `Fs` (Section
+4.3), `Exec.Run` (Section 4.6) and `Tunnel.Open` (Section 4.7), paths given as texts (Section
+4.8.1). Every failure MUST be answered with the errno the operation of Section 4 carries, as
+Section 5.4.4 states: `fs.read` of a directory with `EISDIR`, of a path that does not exist with
+`ENOENT`.
+
+**5.4.3** An anchor MUST send the output of a command `exec.start` started as `exec.output`
+`{exec, stream, data}`, `data` the base64 [RFC4648] of the bytes, and its end as `exec.exited`
+`{exec, exit_code}` or `{exec, signal}`, last; and the bytes of a tunnel `tunnel.open` opened as
+`tunnel.data` `{tunnel, data}`, and its end as `tunnel.data` `{tunnel, data: "", eof: true}`.
+
+**5.4.4** An operating-system failure MUST be answered with 409, the message its `strerror`, and
+`data` `{errno, strerror, filename}`, `errno` the anchor machine's own and `filename` the real path
+concerned or `null`.
+
+### 5.5. The turn of a cog
+
+**5.5.1** A cog MUST run its program exactly once, when `turn.start` `{tty?, winsize?}` is called,
+answering it once the program has started, on a terminal of the window `winsize` `[rows, cols]`
+gives where `tty` is true and on pipes otherwise; a second `turn.start` MUST be answered with 409 `This cog has
+already started its turn.`, and one before the target edge is up with 503 `The target edge is not
+up.`
+
+**5.5.2** The cog MUST give its program standard input, output and error of its own, never its
+control channel, the cog itself staying on its pipes, and MUST send what the program writes as `turn.output` `{stream, data}`, `stream`
+1 or 2 and `data` the base64 of the bytes, in the order written.
+
+**5.5.3** `turn.stdin` `{data, eof?}` MUST write the base64-decoded `data` to the program's standard
+input, and with `eof` true MUST then close it; `turn.signal` `{sig}` MUST send the signal `sig` to
+the program; `turn.resize` `{rows, cols}` MUST set the window of the program's terminal where it
+has one. Each MUST be answered `{}` whether or not the program still runs.
+
+**5.5.4** Once the program has exited and every output of it has been sent, the cog MUST send
+`turn.exited` `{exit_code}`, or `{signal}` where a signal ended it, last.
+
+**5.5.5** A cog MUST NOT write anything but lines to its standard output, and MUST write its log to
+its standard error.
+
+**5.5.6** A cog MUST serve, on an edge whose server side it is, S3 on the directories its program
+keeps its state in under `--native` (`--project` and `--tell`), each a bucket `e<index>` in the
+order its options give them.
+
+### 5.6. Edge carriers and TLS-PSK
+
+**5.6.1** An edge MUST be carried by exactly one of: a TCP connection; the data channel of a WebRTC
+connection (Section 5.8); a Unix-domain stream connection between two nodes of one user on one
+machine; or a hop through a relay (Section 5.9).
+
+**5.6.2** Every edge MUST carry its HTTP/2 connection inside TLS-PSK under its edge secret, whose
+TLS client is the edge's client side, and the TLS server its server side, whichever opened the
+carrier.
+
+**5.6.3** A hop MUST carry, inside its own TLS-PSK under the hop's edge secret, the bytes of the
+edge spliced through it, unread, and nothing else.
+
+**5.6.4** A hop MUST be **up** once its TLS-PSK handshake has completed, and a direct edge once its
+HTTP/2 connection is also established.
+
+**5.6.5** A TLS-PSK handshake that does not complete within 30 seconds of the carrier opening, and
+a connection that holds a PSK identity other than that of the edge's secret, MUST be closed.
+
+### 5.7. Edge states
+
+**5.7.1** For each direct edge it needs, the controller MUST pass through the states of the
+following table, entering first the first state whose condition holds, and MUST NOT move back:
+
+| State | Applies where | Controller's calls | Next on success | Next on failure |
+| --- | --- | --- | --- | --- |
+| `unix` | both nodes run on the controller's machine | `link.listen` `{unix: true, tcp: false}` on the server side; `link.dial` `{unix}` on the client side | up | `tcp` |
+| `tcp` | always | `link.listen` on the server side; `link.dial` `{tcp}` on the client side | up | `tcp-back` |
+| `tcp-back` | always | `link.listen` on the client side; `link.dial` `{tcp}` on the server side | up | `p2p` |
+| `p2p` | always | `link.listen` `{p2p: true, tcp: false}` on the server side; `link.dial` `{p2p: true}` on the client side | up | `relay` |
+| `relay` | a relay holds up both hops, each joining it to one node of the edge, each hop opened through the states `tcp`, `tcp-back` and `p2p` | `link.splice` on the relay; `link.dial` `{via}` on both nodes, each naming its own hop | up | failed |
+| up | — | none | — | the state after the one it was up in, on `node.status` `closed` |
+| failed | — | none | — | — |
+
+**5.7.2** A failed edge MUST fail every method of [COGANCHOR-CONTROLLER] that needs it with 503
+`<target> cannot be reached from here.`
+
+**5.7.3** The controller MUST make a fresh edge secret for each state an edge or a hop enters, and
+give it to both nodes of that edge or hop by `node.configure` before it calls them for that state;
+it MUST forget the secret of a state, and have both nodes forget it, once the edge leaves that
+state.
+
+### 5.8. The p2p carrier
+
+**5.8.1** A p2p carrier MUST be one WebRTC connection [RFC8831] whose offerer is the node `link.dial`
+named and whose answerer is the node `link.listen` named, signalled by the signals of Section 5.8.3
+alone, which the controller carries between the two control channels.
+
+**5.8.2** The offer MUST open exactly one data channel, labelled `hmz`, ordered and reliable, whose
+binary messages carry consecutive bytes of the carrier, each at most 16 384 bytes; a text message on
+it MUST close it.
+
+**5.8.3** A **signal** MUST be the JSON object `{"v": 1, "type": <type>, "sdp": <sdp>}`, `<type>`
+`offer` or `answer` and `<sdp>` the session description as text, with exactly those keys, carrying
+every ICE [RFC8445] candidate its side gathered, gathering being complete before it is sent. A node
+MUST send its signal as `link.signal` `{edge, signal}` on its control channel; the controller MUST
+send each to the other node of the edge as the same notification, and MUST drop a signal of an edge
+whose other node it does not hold.
+
+**5.8.4** A node MUST close a WebRTC connection whose data channel has not opened within 30 seconds
+of its answer.
+
+**5.8.5** The STUN and TURN servers of each node MUST be those of the following table and those of
+`ice_servers` (Section 5.3.3); `coganchor` MUST NOT serve STUN or TURN of its own:
+
+| Built-in STUN server |
+| --- |
+| `stun:stun.l.google.com:19302` |
+| `stun:stun1.l.google.com:19302` |
+| `stun:stun.cloudflare.com:3478` |
+| `stun:global.stun.twilio.com:3478` |
+
+### 5.9. Relays
+
+**5.9.1** A relay MUST be a node of role `relay` the controller starts on its own machine, as
+`coganchor anchor --control stdio` with no export, and MUST serve no direct edge.
+
+**5.9.2** `link.splice` `{edge_a, edge_b}` MUST be called on a relay, both hops being up on it, and
+MUST carry every byte read from either hop to the other, unread, until either ends, then close both;
+it MUST be refused with 409 `The edge <edge> is not up here.` where either is not up.
+
+**5.9.3** `link.dial` with `via` MUST run the edge's TLS-PSK, and its HTTP/2 connection, inside the
+hop `via` names, as the edge's `side`; the two nodes of the edge MUST each be given `via` the hop
+that joins it to the relay.
 
 ## 6. Fences
 
@@ -904,7 +1038,7 @@ proxy's port; `NO_PROXY` and `no_proxy` set to the empty string; and `NODE_USE_E
 
 ### 6.7. A fence drawn on the target
 
-**6.7.1** The `fence` of an `exec` request MUST be an object of these keys: `rules`, an array of
+**6.7.1** The `fence` of an `ExecStart` (Section 4.6), and of `exec.start` (Section 5.4), MUST be an object of these keys: `rules`, an array of
 `[path, access]`; `online`, a boolean, default true; `hosts`, an array of strings; `tmp`, an
 absolute path other than `/` with no `..`, or empty; `write`, an array of paths each beginning `~/`
 or absolute, with no `..`; `listen`, an array of ports from 1 to 65 535.
@@ -914,7 +1048,7 @@ path, each further export drawn as the workdir is, `~` the anchor user's home wh
 directory other than `/` and else the first export, and the minimum of Section 6.2.2; and MUST run
 the command beneath `coganchor internal fence` with it.
 
-**6.7.3** An `exec` whose `fence` this machine cannot hold MUST fail with `EPERM`, and one whose
+**6.7.3** A command whose `fence` this machine cannot hold MUST fail with `EPERM`, and one whose
 `fence` is malformed with `EIO`; the command MUST NOT run.
 
 **6.7.4** Under harness location local and env location standalone, a fence MUST be held both
@@ -987,9 +1121,9 @@ aarch64 MUST fail with `a mirrored session needs Linux on x86-64 or aarch64` bef
 `darwin-aarch64`; the anchor MUST run on such a machine with a POSIX `/bin/sh`, and MUST NOT
 require root, a compiler, a kernel module, a Python or an installed package there (Section 8.1.2).
 
-**8.1.3** A cog reaching a target other than `local`, `tcp://` and `peer://` MUST start there the
-build for the platform the target's `uname -sm` reports, and MUST fail with `no coganchor built for
-<platform>: …` where there is none (Section 8.1.3).
+**8.1.3** The controller starting a node on a machine other than its own, but for a `tcp://`
+target, MUST start there the build for the platform the machine's `uname -sm` reports, and MUST
+fail with `no coganchor built for <platform>: …` where there is none (Section 8.1.3).
 
 ### 8.2. Programs, files and network
 
@@ -1067,7 +1201,7 @@ Section 8.4.5).
 `<mirror> cannot be shared with other turns working in it, which may then lose what this one
 writes: <reason>` (Section 8.4.6).
 
-**8.4.7** Losing the session link MUST NOT stop the agent: work that needs the env machine MUST
+**8.4.7** Losing the target edge MUST NOT stop the agent: work that needs the env machine MUST
 fail, files already in the mirror MUST stay readable, and the agent MUST exit with its own status.
 An operation that receives no answer MUST fail on the harness machine (Section 6.6.3.8 and Section
 8.4.7).
@@ -1110,16 +1244,18 @@ first, joining the rest onto the export's real path, and MUST refuse a path outs
 **9.2** An export MUST bound only which paths a request names: an anchor MAY run any command a
 request asks for, and MAY follow a symbolic link that leads out of the exported tree (Section 9.2).
 
-**9.3** An anchor MUST end every process and tunnel a session link started when that session link
-ends (Section 9.3).
+**9.3** An anchor MUST end every process and tunnel an edge or a control channel started when that
+edge or control channel ends (Section 9.3).
 
-**9.4** An anchor listening on an address other than loopback without a token MUST refuse to
-listen (Section 9.4).
+**9.4** An anchor MUST admit a control channel over TCP only inside TLS-PSK under the secret it was
+given (Section 3.4.4), and an edge, whatever its carrier, only inside TLS-PSK under that edge's
+secret (Section 5.6; Section 9.4).
 
-**9.5** An anchor listening on a TCP port, or met through a broker, MUST accept only a session link
-that speaks TLS 1.3 and proves the key (Section 4.10; Section 9.5).
+**9.5** An anchor MUST serve an edge only where its control channel gave it that edge's secret, and
+MUST forget the secret once the edge closes (Section 5.3.3; Section 9.5).
 
-**9.6** A token MUST NOT appear on any command line (Section 3.2.10; Section 9.6).
+**9.6** A secret MUST NOT appear on any command line nor in any environment (Section 3.2.10;
+Section 9.6).
 
 ## 10. Security Considerations
 
@@ -1127,16 +1263,19 @@ This section states no requirement of its own. It names the properties stated el
 document on which the security of a user's machine and work depends.
 
 - **What a serving half admits.** An anchor answers only paths under its exports, but runs any
-  command it is asked to (Section 9.2); anyone who completes its handshake acts as its user on its
-  machine. Over a pipe the starter already trusts the stream; over TCP the anchor refuses a
-  non-loopback address without a token, and admits only a client proving the token or ticket inside
-  TLS 1.3 (Section 3.4.5 and Section 4.10).
-- **Proofs.** A proof is an HMAC over the binding of one TLS session, so it cannot be replayed into
-  another, and each side proves the key to the other; the anchor's certificate is made at start and
-  kept nowhere (Section 4.10).
-- **The broker.** The broker admits anyone and learns meeting names, never tickets; what it carries
-  is TLS between the halves (Section 5.2.3 and Section 5.4.2). A punched connection is kept only
-  after both halves greet each other with the hash of the meeting name (Section 5.3).
+  command it is asked to (Section 9.2); anyone who opens its control channel or one of its edges
+  acts as its user on its machine. Over a pipe the starter already trusts the stream; over TCP,
+  WebRTC, a relay or an edge socket the anchor admits only a peer holding the secret, inside TLS 1.3
+  under a PSK with an (EC)DHE exchange (Section 5.6 and Section 9.4).
+- **Edges.** Each edge has a secret of its own, made by the controller, given to its two nodes over
+  their control channels and forgotten once it closes, so that an edge's secret opens no other edge
+  (Section 5.7.3). A relay carries the TLS of the edge it splices, which it cannot read (Section
+  5.6.3).
+- **S3 without signatures.** The S3 requests of an edge carry no signature: the TLS-PSK beneath
+  them has already admitted the client (Section 4.4.3).
+- **Signals.** The controller carries WebRTC signals between nodes over their control channels;
+  they cross no medium of anybody else, and the data channel they set up carries TLS-PSK (Section
+  5.8).
 - **Fences.** A fence is held by the kernel's Landlock, by bubblewrap's namespaces or by Seatbelt,
   never by the fenced program's cooperation; a fence that cannot be held in full refuses the program
   (Section 6.2.6, Section 6.3.4 and Section 6.4.5). Where the network is cut, the only way out is a
@@ -1144,8 +1283,8 @@ document on which the security of a user's machine and work depends.
 - **Credentials.** A program run under `internal cred` reads the account's credentials, never those
   of whoever is signed in on the machine, and a path that cannot be answered fails rather than
   falls through (Section 7.1.2); staged copies are read-only caches (Section 7.2).
-- **Secrets on command lines.** Tokens travel by file or environment, never as an argument (Section
-  3.2.10).
+- **Secrets on command lines.** Secrets travel on a standard input or a control channel, never as an
+  argument or in an environment (Section 3.2.10).
 - **Hosts.** A host socket is of mode `0600` in a directory no other user can write, and a
   connection from another user is closed before the worker sees it (Section 3.9.4).
 
@@ -1155,11 +1294,35 @@ document on which the security of a user's machine and work depends.
 
 - **[RFC2119]** Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
+- **[RFC3986]** Berners-Lee, T., Fielding, R., and L. Masinter, "Uniform Resource Identifier (URI):
+  Generic Syntax", STD 66, RFC 3986, January 2005, <https://www.rfc-editor.org/info/rfc3986>.
+- **[RFC4648]** Josefsson, S., "The Base16, Base32, and Base64 Data Encodings", RFC 4648, October
+  2006, <https://www.rfc-editor.org/info/rfc4648>.
+- **[RFC7064]** Nandakumar, S., Salgueiro, G., Jones, P., and M. Petit-Huguenin, "URI Scheme for the
+  Session Traversal Utilities for NAT (STUN) Protocol", RFC 7064, November 2013,
+  <https://www.rfc-editor.org/info/rfc7064>.
+- **[RFC7065]** Petit-Huguenin, M., Nandakumar, S., Salgueiro, G., and P. Jones, "Traversal Using
+  Relays around NAT (TURN) Uniform Resource Identifiers", RFC 7065, November 2013,
+  <https://www.rfc-editor.org/info/rfc7065>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[RFC7301]** Friedl, S., et al., "Transport Layer Security (TLS) Application-Layer Protocol
-  Negotiation Extension", RFC 7301, July 2014, <https://www.rfc-editor.org/info/rfc7301>.
-- **[RFC8446]** Rescorla, E., "The Transport Layer Security (TLS) Protocol Version 1.3", RFC 8446,
-  August 2018, <https://www.rfc-editor.org/info/rfc8446>.
+- **[RFC8259]** Bray, T., Ed., "The JavaScript Object Notation (JSON) Data Interchange Format", STD
+  90, RFC 8259, December 2017, <https://www.rfc-editor.org/info/rfc8259>.
+- **[RFC8445]** Keranen, A., Holmberg, C., and J. Rosenberg, "Interactive Connectivity Establishment
+  (ICE): A Protocol for Network Address Translator (NAT) Traversal", RFC 8445, July 2018,
+  <https://www.rfc-editor.org/info/rfc8445>.
+- **[RFC8831]** Jesup, R., Loreto, S., and M. Tüxen, "WebRTC Data Channels", RFC 8831, January
+  2021, <https://www.rfc-editor.org/info/rfc8831>.
+- **[RFC9113]** Thomson, M., Ed., and C. Benfield, Ed., "HTTP/2", RFC 9113, June 2022,
+  <https://www.rfc-editor.org/info/rfc9113>.
+- **[JSONRPC]** JSON-RPC Working Group, "JSON-RPC 2.0 Specification", 4 January 2013,
+  <https://www.jsonrpc.org/specification>.
+- **[GRPC-HTTP2]** gRPC Authors, "gRPC over HTTP2", as of gRPC 1.76.0,
+  <https://github.com/grpc/grpc/blob/v1.76.0/doc/PROTOCOL-HTTP2.md>.
+- **[S3-API]** Amazon Web Services, "Amazon Simple Storage Service API Reference", API version
+  2006-03-01, <https://docs.aws.amazon.com/AmazonS3/latest/API/>.
+- **[SEMVER]** Preston-Werner, T., "Semantic Versioning 2.0.0", <https://semver.org/spec/v2.0.0.html>.
+- **[COGANCHOR-CONTROLLER]** "The Humanize Protocol: the coganchor controller",
+  [`controller.md`](controller.md).
 - **[COGANCHOR-RUNTIME]** "The Humanize Protocol: coganchor Runtime", [`runtime.md`](runtime.md).
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
