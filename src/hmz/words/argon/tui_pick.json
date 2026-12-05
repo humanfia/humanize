@@ -1859,11 +1859,6 @@
    "text": "Each secret this machine's daemon is reached with over tcp or p2p. Enter rotates or revokes one."
   },
   {
-   "wants": "Generate",
-   "where": "button under a list in the terminal interface, as the page writes a button: sentence case, a word or two, no full stop; makes a new secret",
-   "text": "Generate"
-  },
-  {
    "wants": "created {when}",
    "where": "part of a line about a secret, joined to others with a middle dot, lower-case start, no full stop",
    "text": "created {when}"
@@ -1914,11 +1909,6 @@
    "text": "Rotate"
   },
   {
-   "wants": "replaces the secret, shown once",
-   "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
-   "text": "replaces the secret, shown once"
-  },
-  {
    "wants": "forgets the secret, after asking",
    "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
    "text": "forgets the secret, after asking"
@@ -1939,11 +1929,6 @@
    "text": "keeps the secret"
   },
   {
-   "wants": "The secret {name}. Copy it now: it will not be shown again.",
-   "where": "a sentence or two under the title of a sheet in the terminal interface; over a secret shown once",
-   "text": "The secret {name}. Copy it now: it will not be shown again."
-  },
-  {
    "wants": "copies the secret",
    "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
    "text": "copies the secret"
@@ -1962,6 +1947,46 @@
    "wants": "secret {name} saved",
    "where": "quiet line written to the log once it is done, lower-case start, no full stop",
    "text": "secret {name} saved"
+  },
+  {
+   "wants": "Rotate {name}?",
+   "where": "the question of a box in the terminal interface, asking whether to rotate the secret {name}",
+   "text": "Rotate {name}?"
+  },
+  {
+   "wants": "Rotating a secret closes the sessions it opened; the device reaches the daemon again with the new one.",
+   "where": "a sentence or two under the title of a sheet in the terminal interface",
+   "text": "Rotating a secret closes the sessions it opened; the device reaches the daemon again with the new one."
+  },
+  {
+   "wants": "SSH Config",
+   "where": "a value of the row Mode of the form another machine's daemon is added on, as written",
+   "text": "SSH Config"
+  },
+  {
+   "wants": "Secrets…",
+   "where": "button in the menu of this machine's daemon in the terminal interface, sentence case, ends with an ellipsis character",
+   "text": "Secrets…"
+  },
+  {
+   "wants": "That is not a secret.",
+   "where": "error line under a form in the terminal interface, one short sentence with its full stop",
+   "text": "That is not a secret."
+  },
+  {
+   "wants": "Type this secret into the client now; it is not shown again.",
+   "where": "a sentence or two under the title of a sheet in the terminal interface; over a secret shown once",
+   "text": "Type this secret into the client now; it is not shown again."
+  },
+  {
+   "wants": "replaces the secret, after asking",
+   "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
+   "text": "replaces the secret, after asking"
+  },
+  {
+   "wants": "rotates the secret now",
+   "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
+   "text": "rotates the secret now"
   },
   {
    "wants": "a daemon was removed from the settings: daemon {name} removed",

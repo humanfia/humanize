@@ -12000,6 +12000,18 @@ def _untrusted(said: str) -> Route | None:
     return next((one for one in routes if one is not None and not one.trusted), None)
 
 
+def _secret(said: str) -> str:
+    """A secret as it was typed, written as a secret is written, or "" where it is none.
+
+    Args:
+      said: The secret, with or without its spaces, `-` and capitals.
+    """
+    plain = re.sub(r"[\s-]", "", said).lower()
+    if not re.fullmatch(r"[a-z2-7]{32}", plain):
+        return ""
+    return "-".join(plain[at : at + 4] for at in range(0, len(plain), 4))
+
+
 class Daemoning(Form["dict[str, Any] | str"]):
     """One daemon of another machine, on one form: what it is called, and what reaches it.
 
@@ -12061,20 +12073,17 @@ class Daemoning(Form["dict[str, Any] | str"]):
             ),
             Question(_MODE, t("Mode"), self.means(_MODE, mode), _STEPS),
         ]
-        if mode == _SSH_CONFIG:
-            return [
-                *rows,
-                Question(
-                    _ALIAS,
-                    t("Host"),
-                    t("A host in your SSH config"),
-                    _STEPS,
-                    needed=not typed[_ALIAS],
-                ),
-            ]
         return [
             *rows,
             Question(
+                _ALIAS,
+                t("Host"),
+                t("A host in your SSH config"),
+                _STEPS,
+                needed=not typed[_ALIAS],
+            )
+            if mode == _SSH_CONFIG
+            else Question(
                 _ROUTES,
                 t("Routes"),
                 t("tcp://host:port, ssh://user@host, wsl, p2p"),
@@ -12089,6 +12098,7 @@ class Daemoning(Form["dict[str, Any] | str"]):
                 secret=True,
                 needed=not self._kept
                 and not typed[_SECRET].strip()
+                and mode == _ROUTED
                 and _untrusted(typed[_ROUTES]) is not None,
             ),
         ]
@@ -12113,7 +12123,7 @@ class Daemoning(Form["dict[str, Any] | str"]):
         """
         if held != _MODE:
             return value
-        return {_SSH_CONFIG: t("SSH config"), _ROUTED: t("Routes")}.get(value, value)
+        return {_SSH_CONFIG: t("SSH Config"), _ROUTED: t("Routes")}.get(value, value)
 
     def means(self, held: str, value: str) -> str:
         """What each mode is, on the list it is picked from."""
@@ -12215,7 +12225,13 @@ class Daemoning(Form["dict[str, Any] | str"]):
         if self._wrong:
             self._fill()
             return
-        secret = "" if typed[_MODE] == _SSH_CONFIG else typed[_SECRET] or self._kept
+        secret = ""
+        if typed[_MODE] == _ROUTED and _untrusted(typed[_ROUTES]) is not None:
+            secret = _secret(typed[_SECRET]) if typed[_SECRET] else self._kept
+            if not secret:
+                self._wrong = t("That is not a secret.")
+                self._fill()
+                return
         self.dismiss(
             {"name": name, "routes": routes, **({"secret": secret} if secret else {})}
         )
@@ -12362,7 +12378,7 @@ class Secrets(Picks):
         "Each secret this machine's daemon is reached with over "
         "tcp or p2p. Enter rotates or revokes one."
     )
-    adds = t("Generate")
+    adds = t("New secret")
     SEARCHES: ClassVar = False
 
     def __init__(self, secrets: Sequence[Mapping[str, Any]]) -> None:
@@ -12471,33 +12487,49 @@ class Secreted(Popup):
     def rows(self) -> list[tuple[str, str, str]]:
         """Rotating it, or revoking it."""
         return [
-            (_ROTATES, t("Rotate"), t("replaces the secret, shown once")),
+            (_ROTATES, t("Rotate"), t("replaces the secret, after asking")),
             (_REVOKES, t("Revoke"), t("forgets the secret, after asking")),
         ]
 
 
-class Revoking(Popup):
-    """Whether to revoke a secret of this machine's daemon, which closes its sessions."""
+class Confirming(Popup):
+    """Whether to rotate or revoke a secret of this machine's daemon, which closes its sessions."""
 
-    CSS = _popup("Revoking")
+    CSS = _popup("Confirming")
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, done: str, name: str) -> None:
         """Initializes the question.
 
         Args:
+          done: Rotating it, or revoking it.
           name: The secret, by name.
         """
         super().__init__()
-        self.asked = t("Revoke {name}?", name=escape(name))
-        self.about = t(
-            "Revoking a secret closes the sessions it opened; nothing reaches the "
-            "daemon with it again."
+        self._done = done
+        rotates = done == _ROTATES
+        self.asked = (
+            t("Rotate {name}?", name=escape(name))
+            if rotates
+            else t("Revoke {name}?", name=escape(name))
+        )
+        self.about = (
+            t(
+                "Rotating a secret closes the sessions it opened; the "
+                "device reaches the daemon again with the new one."
+            )
+            if rotates
+            else t(
+                "Revoking a secret closes the sessions it opened; nothing reaches the "
+                "daemon with it again."
+            )
         )
 
     def rows(self) -> list[tuple[str, str, str]]:
-        """Revoking it, or keeping it."""
+        """Doing it, or keeping the secret."""
         return [
-            (_REVOKES, t("Revoke"), t("revokes the secret now")),
+            (_ROTATES, t("Rotate"), t("rotates the secret now"))
+            if self._done == _ROTATES
+            else (_REVOKES, t("Revoke"), t("revokes the secret now")),
             ("no", t("Cancel"), t("keeps the secret")),
         ]
 
@@ -12509,20 +12541,16 @@ class Revealed(Popup):
 
     PRIMARY: ClassVar = "copy"
 
-    def __init__(self, name: str, secret: str) -> None:
+    def __init__(self, secret: str) -> None:
         """Initializes the showing.
 
         Args:
-          name: The secret, by name.
           secret: The secret itself.
         """
         super().__init__()
         self._secret = secret
         self.asked = escape(secret)
-        self.about = t(
-            "The secret {name}. Copy it now: it will not be shown again.",
-            name=escape(name),
-        )
+        self.about = t("Type this secret into the client now; it is not shown again.")
 
     def rows(self) -> list[tuple[str, str, str]]:
         """Copying it, or leaving it."""
@@ -12886,7 +12914,7 @@ class Daemons(Pages):
                 [
                     Action(
                         _SECRETS,
-                        t("Secrets"),
+                        t("Secrets…"),
                         t("the secrets this machine's daemon is reached with"),
                         self._lists_secrets,
                     )
@@ -12987,9 +13015,8 @@ class Daemons(Pages):
             named, done = await showing.push_screen_wait(Naming(taken)), "generate"
         else:
             named, done = picked, await showing.push_screen_wait(Secreted(picked))
-            if (
-                done == _REVOKES
-                and await showing.push_screen_wait(Revoking(picked)) != _REVOKES
+            if done not in (_ROTATES, _REVOKES) or (
+                await showing.push_screen_wait(Confirming(done, picked)) != done
             ):
                 return
         if not named or done not in ("generate", _ROTATES, _REVOKES):
@@ -13009,7 +13036,7 @@ class Daemons(Pages):
             "[dim]" + t("secret {name} saved", name=escape(named)) + "[/dim]"
         )
         self._fill()
-        await showing.push_screen_wait(Revealed(named, str(said["secret"])))
+        await showing.push_screen_wait(Revealed(str(said["secret"])))
 
     def _removes_daemon(self, name: str) -> None:
         """Takes one daemon away, at once."""

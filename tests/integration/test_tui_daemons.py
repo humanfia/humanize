@@ -34,6 +34,7 @@ from hmz.tui import Humanize, pick
 from hmz.tui.pick import (
     Acts,
     Batching,
+    Confirming,
     Daemoning,
     Epics,
     Exporting,
@@ -41,7 +42,6 @@ from hmz.tui.pick import (
     Naming,
     RemoteEpics,
     Revealed,
-    Revoking,
     Secreted,
     Secrets,
     Starting,
@@ -672,7 +672,14 @@ async def test_a_daemon_is_added_in_each_mode(ssh_config: None, tmp_path: Path) 
         )
         await pilot.press("tab")
         await onto(pilot, "secret")
-        await pilot.press(*_SECRET, "enter")
+        await pilot.press(*"nope", "enter")
+        await pilot.click("#act-done")
+        await shows(pilot, "That is not a secret.")
+        # Typed with capitals and spaces, written as a secret is written.
+        await pilot.press("tab")
+        await onto(pilot, "secret")
+        await pilot.press("enter", *["backspace"] * 4)
+        await pilot.press(*_SECRET.upper().replace("-", " "), "enter")
         # Drawn masked, never as it was typed.
         assert _SECRET not in await shows(pilot, "Secret")
         pilot.app.save_screenshot("daemon-routes.svg", str(tmp_path))
@@ -683,7 +690,7 @@ async def test_a_daemon_is_added_in_each_mode(ssh_config: None, tmp_path: Path) 
     written = _written()
     assert written["cfg"] == {"routes": ["ssh://gpu"]}
     assert written["far"]["routes"] == ["ssh://box", "tcp://10.0.0.1:41817"]
-    assert written["far"]["secret"].replace("-", "") == _SECRET.replace("-", "")
+    assert written["far"]["secret"] == _SECRET
 
 
 async def test_a_daemon_edited_opens_in_its_mode_and_keeps_its_secret(
@@ -721,7 +728,7 @@ async def test_a_daemon_edited_opens_in_its_mode_and_keeps_its_secret(
 
     written = _written()
     assert written["box"] == {"routes": ["ssh://me@box.example:2222"]}
-    assert written["lab"]["secret"].replace("-", "") == _SECRET.replace("-", "")
+    assert written["lab"]["secret"] == _SECRET
 
 
 class _Secrets:
@@ -803,7 +810,7 @@ async def test_a_secret_is_generated_shown_once_rotated_and_revoked(
         await pilot.press(*"laptop", "enter")
         await pilot.click("#act-done")
         await on(pilot, Revealed)
-        await shows(pilot, _made(1), "it will not be shown again", "Copy")
+        await shows(pilot, _made(1), "it is not shown again", "Copy")
         pilot.app.save_screenshot("secret-shown.svg", str(tmp_path))
         await pilot.click("#act-copy")
         await on(pilot, Adjusts)
@@ -816,6 +823,9 @@ async def test_a_secret_is_generated_shown_once_rotated_and_revoked(
         await pilot.press("enter")
         await on(pilot, Secreted)
         await pilot.click("#act-rotate")
+        await on(pilot, Confirming)
+        await shows(pilot, "Rotate laptop?")
+        await pilot.click("#act-rotate")
         await on(pilot, Revealed)
         await shows(pilot, _made(2))
         await pilot.press("escape")
@@ -827,7 +837,7 @@ async def test_a_secret_is_generated_shown_once_rotated_and_revoked(
         await pilot.press("enter")
         await on(pilot, Secreted)
         await pilot.click("#act-revoke")
-        await on(pilot, Revoking)
+        await on(pilot, Confirming)
         await shows(pilot, "Revoke laptop?")
         await pilot.click("#act-revoke")
         await on(pilot, Adjusts)
