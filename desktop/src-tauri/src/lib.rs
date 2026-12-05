@@ -227,7 +227,7 @@ fn again(app: AppHandle, shell: &Shell, how: How, from: impl Fn(&Status) -> bool
     }
 }
 
-/// On macOS, shows the page at once: it reaches Local over `stdio:local`, and says so where no
+/// On macOS, shows the page at once: it reaches Local over `unix:`, and says so where no
 /// `hmz` is found (Section 3.5.5 of [DESKTOP]).
 #[cfg(not(windows))]
 fn start(app: &AppHandle) {
@@ -606,10 +606,7 @@ pub fn run() {
             pipes::pipe_open,
             pipes::pipe_send,
             pipes::pipe_close,
-            pipes::pipe_answer,
-            pipes::easytier_list,
-            pipes::easytier_set,
-            pipes::easytier_remove
+            pipes::pipe_answer
         ])
         .setup(|app| {
             menu::init(app.handle())?;

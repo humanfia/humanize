@@ -55,7 +55,7 @@ pub type Said = Arc<Mutex<String>>;
 
 /// What `hmz daemon connect --stdio` writes before the daemon's first byte, and what the
 /// carrier begins after.
-const SYNC: &[u8] = b"hmz-stdio/1\n";
+const SYNC: &[u8] = b"{\"hmz\":\"stdio/1\"}\n";
 
 /// How many bytes may come before [`SYNC`] hold it.
 const SYNCING: usize = 1 << 16;
@@ -77,7 +77,7 @@ fn synced(out: &mut impl Read) -> Result<Option<Vec<u8>>, String> {
         }
         if seen.len() >= SYNCING {
             return Err(format!(
-                "No hmz-stdio/1 line came within the first {SYNCING} bytes."
+                "No {{\"hmz\":\"stdio/1\"}} line came within the first {SYNCING} bytes."
             ));
         }
     }
@@ -85,8 +85,15 @@ fn synced(out: &mut impl Read) -> Result<Option<Vec<u8>>, String> {
 
 /// The carrier a started process's standard input and output are, from after the line
 /// [`SYNC`], its standard error logged line by line and its last line kept. On Windows, the
-/// first line a `wsl.exe` says there is the pid in WSL of what it runs.
-pub fn carried(kid: &Arc<Child>, said: &Said, wsl: bool) -> Result<Stream, String> {
+/// first line a `wsl.exe` says there is the pid in WSL of what it runs. A `secret` is written
+/// first, as the line `{"secret":"<secret>"}`, before any byte of the page.
+pub fn carried(
+    kid: &Arc<Child>,
+    said: &Said,
+    wsl: bool,
+    secret: Option<&str>,
+) -> Result<Stream, String> {
+    let first = secret.map(|secret| format!("{}\n", serde_json::json!({ "secret": secret })));
     let (Some(mut stdin), Some(mut stdout), Some(stderr)) =
         (kid.take_stdin(), kid.take_stdout(), kid.take_stderr())
     else {
@@ -141,6 +148,14 @@ pub fn carried(kid: &Arc<Child>, said: &Said, wsl: bool) -> Result<Stream, Strin
         let _ = reading.block_on(to.shutdown());
     });
     thread::spawn(move || {
+        if let Some(first) = first
+            && stdin
+                .write_all(first.as_bytes())
+                .and_then(|()| stdin.flush())
+                .is_err()
+        {
+            return;
+        }
         let mut chunk = vec![0; 1 << 14];
         while let Ok(n @ 1..) = handle.block_on(from.read(&mut chunk)) {
             if stdin
@@ -164,16 +179,22 @@ fn piped(command: &mut Command) -> &mut Command {
         .stderr(Stdio::piped())
 }
 
-/// What `"$SHELL" -lc` runs, through `sh` whatever that shell is, for `stdio:local`: the `hmz`
-/// its first argument names (Section 3.4.12 of [DESKTOP]), or else the one on the `PATH` it
-/// gives, `$HOME/.local/bin` added where it lacks it, connecting.
+/// What `"$SHELL" -lc` runs, through `sh` whatever that shell is, for `unix` and, on macOS,
+/// `tcp` and `p2p`: the `hmz` its first argument names (Section 3.4.12 of [DESKTOP]), or else,
+/// where that is empty, the one on the `PATH` it gives, `$HOME/.local/bin` added where it lacks
+/// it, connecting with the arguments after it.
 #[cfg(unix)]
-const LOCALLY: &str = r#"case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$PATH:$HOME/.local/bin"; export PATH ;; esac; exec "${1:-hmz}" daemon connect --stdio"#;
+const LOCALLY: &str = r#"case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$PATH:$HOME/.local/bin"; export PATH ;; esac; h=${1:-hmz}; shift; exec "$h" daemon connect --stdio "$@""#;
 
-/// `"$SHELL" -lc` running [`LOCALLY`] with the `hmz` named, where one is, `/bin/sh` standing
-/// for `$SHELL` where it is not set, in the environment given, from `home`.
+/// `"$SHELL" -lc` running [`LOCALLY`] with the `hmz` named, where one is, and `--route
+/// <route>` where a route is given, `/bin/sh` standing for `$SHELL` where it is not set, in the
+/// environment given, from `home`.
 #[cfg(unix)]
-pub fn local(env: &crate::shell_env::Env, named: Option<&std::path::Path>) -> Command {
+pub fn local(
+    env: &crate::shell_env::Env,
+    named: Option<&std::path::Path>,
+    route: Option<&str>,
+) -> Command {
     let shell = env
         .get(std::ffi::OsStr::new("SHELL"))
         .filter(|shell| !shell.is_empty())
@@ -182,7 +203,7 @@ pub fn local(env: &crate::shell_env::Env, named: Option<&std::path::Path>) -> Co
     let mut command = Command::new(shell);
     command
         .arg("-lc")
-        .arg(locally(named))
+        .arg(locally(named, route))
         .env_clear()
         .envs(env)
         .current_dir(crate::shell_env::home(env));
@@ -190,31 +211,33 @@ pub fn local(env: &crate::shell_env::Env, named: Option<&std::path::Path>) -> Co
     command
 }
 
-/// What the login shell runs for `stdio:local`: [`LOCALLY`], handed the `hmz` named.
+/// What the login shell runs: [`LOCALLY`], handed the `hmz` named, empty where none is, and
+/// `--route <route>` where a route is given.
 #[cfg(unix)]
-fn locally(named: Option<&std::path::Path>) -> String {
-    let named = named.map(|named| quoted(&named.to_string_lossy()));
-    format!(
-        "exec /bin/sh -c {} sh {}",
-        quoted(LOCALLY),
-        named.unwrap_or_default()
-    )
+fn locally(named: Option<&std::path::Path>, route: Option<&str>) -> String {
+    let named = named.map_or_else(String::new, |named| named.to_string_lossy().into_owned());
+    let mut line = format!("exec /bin/sh -c {} sh {}", quoted(LOCALLY), quoted(&named));
+    if let Some(route) = route {
+        line.push_str(&format!(" --route {}", quoted(route)));
+    }
+    line
 }
 
-/// What WSL runs for `stdio:wsl`: says its pid on its standard error, then becomes, through a
-/// login shell, the `hmz` its first argument names, or else the one it finds with
-/// `$HOME/.local/bin` put in front of its `PATH`, connecting.
+/// What WSL runs for `wsl` and, on Windows, `tcp` and `p2p`: says its pid on its standard
+/// error, then becomes, through a login shell, the `hmz` its first argument names, or else,
+/// where that is empty, the one it finds with `$HOME/.local/bin` put in front of its `PATH`,
+/// connecting with the arguments after it.
 #[cfg(any(windows, test))]
-const IN_WSL: &str = r#"echo $$ >&2; exec "${SHELL:-/bin/sh}" -lc "exec /bin/sh -c 'PATH=\"\$HOME/.local/bin:\$PATH\"; export PATH; exec \"\${1:-hmz}\" daemon connect --stdio' sh \"\$1\"" sh "${1:-}""#;
+const IN_WSL: &str = r#"echo $$ >&2; exec "${SHELL:-/bin/sh}" -lc "exec /bin/sh -c 'PATH=\"\$HOME/.local/bin:\$PATH\"; export PATH; h=\${1:-hmz}; shift; exec \"\$h\" daemon connect --stdio \"\$@\"' sh \"\$@\"" sh "$@""#;
 
-/// `wsl.exe [-d <distro>] --exec /bin/sh -c … sh [hmz]`, with `hmz`, a path in WSL, where one
-/// is given.
+/// `wsl.exe [-d <distro>] --exec /bin/sh -c … sh <hmz> [--route <route>]`, with `hmz`, a path
+/// in WSL, where one is given, and empty where not.
 #[cfg(windows)]
-pub fn wsl(distro: Option<&str>, hmz: Option<&str>) -> Command {
+pub fn wsl(distro: Option<&str>, hmz: Option<&str>, route: Option<&str>) -> Command {
     let mut command = crate::wsl::command_in(distro, "/bin/sh", None);
-    command.args(["-c", IN_WSL, "sh"]);
-    if let Some(hmz) = hmz {
-        command.arg(hmz);
+    command.args(["-c", IN_WSL, "sh", hmz.unwrap_or_default()]);
+    if let Some(route) = route {
+        command.args(["--route", route]);
     }
     piped(&mut command);
     command
@@ -690,7 +713,7 @@ mod tests {
         let path = format!("{}:/usr/bin:/bin", elsewhere.display());
         // What WSL's login shell is handed, run by sh here.
         let out = Command::new("/bin/sh")
-            .args(["-c", IN_WSL])
+            .args(["-c", IN_WSL, "sh", ""])
             .env_clear()
             .env("HOME", home.path())
             .env("PATH", &path)
@@ -716,6 +739,19 @@ mod tests {
         assert_eq!(
             String::from_utf8(out.stdout).unwrap(),
             "path hmz daemon connect --stdio\n"
+        );
+        // A route after it, handed on as it is.
+        let out = Command::new("/bin/sh")
+            .args(["-c", IN_WSL, "sh", "", "--route", "tcp://h:1"])
+            .env_clear()
+            .env("HOME", home.path())
+            .env("PATH", "/usr/bin:/bin")
+            .env("SHELL", &shell)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            "local hmz daemon connect --stdio --route tcp://h:1\n"
         );
         // What ssh has the host's shell run, run by sh here.
         let out = Command::new("/bin/sh")
@@ -745,35 +781,45 @@ mod tests {
             env
         };
         let said = |path: &str| {
-            let out = local(&env(path, Some(&shell)), None).output().unwrap();
+            let out = local(&env(path, Some(&shell)), None, None)
+                .output()
+                .unwrap();
             String::from_utf8(out.stdout).unwrap()
         };
         // The login shell's PATH first; ~/.local/bin after it, where it lacks it.
         let path = format!("{}:/usr/bin:/bin", elsewhere.display());
         assert_eq!(said(&path), "path hmz daemon connect --stdio\n");
         assert_eq!(said("/usr/bin:/bin"), "local hmz daemon connect --stdio\n");
-        let command = local(&env("/usr/bin:/bin", Some(&shell)), None);
+        let command = local(&env("/usr/bin:/bin", Some(&shell)), None, None);
         assert_eq!(command.get_program(), shell.as_os_str());
         assert_eq!(
             args(&command),
             [
                 "-lc".to_owned(),
-                format!("exec /bin/sh -c {} sh ", quoted(LOCALLY))
+                format!("exec /bin/sh -c {} sh ''", quoted(LOCALLY))
             ]
         );
         assert_eq!(command.get_current_dir(), Some(home.path()));
         // The hmz config.json names, where it names one.
         let named = elsewhere.join("hmz");
-        let out = local(&env("/usr/bin:/bin", Some(&shell)), Some(&named))
+        let out = local(&env("/usr/bin:/bin", Some(&shell)), Some(&named), None)
             .output()
             .unwrap();
         assert_eq!(
             String::from_utf8(out.stdout).unwrap(),
             "path hmz daemon connect --stdio\n"
         );
+        // A route, handed on as it is.
+        let out = local(&env("/usr/bin:/bin", Some(&shell)), None, Some("p2p"))
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            "local hmz daemon connect --stdio --route p2p\n"
+        );
         // /bin/sh where $SHELL is not set.
         assert_eq!(
-            local(&env("/usr/bin:/bin", None), None).get_program(),
+            local(&env("/usr/bin:/bin", None), None, None).get_program(),
             "/bin/sh"
         );
     }
@@ -784,10 +830,10 @@ mod tests {
         let kids = Kids::new();
         // What a shell printed first, then the sync line, then the daemon's bytes.
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", "echo Welcome; echo hmz-stdio/1; exec cat"]);
+        command.args(["-c", "echo Welcome; echo '{\"hmz\":\"stdio/1\"}'; exec cat"]);
         let kid = kids.spawn(piped(&mut command)).unwrap();
         let said = Said::default();
-        let mut stream = carried(&kid, &said, false).unwrap();
+        let mut stream = carried(&kid, &said, false, None).unwrap();
         stream.write_all(b"hello, daemon").await.unwrap();
         let mut back = [0u8; 13];
         stream.read_exact(&mut back).await.unwrap();
@@ -803,12 +849,36 @@ mod tests {
         assert!(rest.is_empty());
     }
 
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn writes_the_secret_line_before_any_byte_of_the_page() {
+        let kids = Kids::new();
+        // Says back its first line only once it has read it, as `hmz` reads the secret.
+        let mut command = Command::new("/bin/sh");
+        command.args([
+            "-c",
+            r#"read -r line; echo '{"hmz":"stdio/1"}'; echo "$line"; exec cat"#,
+        ]);
+        let kid = kids.spawn(piped(&mut command)).unwrap();
+        let said = Said::default();
+        let mut stream = carried(&kid, &said, false, Some(r#"ab"c"#)).unwrap();
+        stream.write_all(b"page").await.unwrap();
+        let want = br#"{"secret":"ab\"c"}
+page"#;
+        let mut back = vec![0u8; want.len()];
+        stream.read_exact(&mut back).await.unwrap();
+        assert_eq!(back, want);
+        tokio::task::spawn_blocking(move || kids.end())
+            .await
+            .unwrap();
+    }
+
     #[test]
     fn a_carrier_begins_after_the_first_sync_line_within_64_kib() {
         let read = |said: &[u8]| synced(&mut std::io::Cursor::new(said.to_vec()));
         assert_eq!(
-            read(b"Welcome\nhmz-stdio/1\nframes hmz-stdio/1\n"),
-            Ok(Some(b"frames hmz-stdio/1\n".to_vec()))
+            read(b"Welcome\n{\"hmz\":\"stdio/1\"}\nlines {\"hmz\":\"stdio/1\"}\n"),
+            Ok(Some(b"lines {\"hmz\":\"stdio/1\"}\n".to_vec()))
         );
         // The line split between two reads.
         let mut split = vec![b'x'; (1 << 14) - 4];
@@ -823,7 +893,7 @@ mod tests {
         late.insert(0, b'x');
         assert_eq!(
             read(&late),
-            Err("No hmz-stdio/1 line came within the first 65536 bytes.".into())
+            Err("No {\"hmz\":\"stdio/1\"} line came within the first 65536 bytes.".into())
         );
         assert_eq!(read(b"hmz: not found\n"), Ok(None));
     }
@@ -833,16 +903,16 @@ mod tests {
     async fn ends_a_carrier_without_the_sync_line_saying_so() {
         let kids = Kids::new();
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", "head -c 70000 /dev/zero; echo hmz-stdio/1; exec cat"]);
+        command.args(["-c", "head -c 70000 /dev/zero; echo '{\"hmz\":\"stdio/1\"}'; exec cat"]);
         let kid = kids.spawn(piped(&mut command)).unwrap();
         let said = Said::default();
-        let mut stream = carried(&kid, &said, false).unwrap();
+        let mut stream = carried(&kid, &said, false, None).unwrap();
         let mut rest = Vec::new();
         stream.read_to_end(&mut rest).await.unwrap();
         assert!(rest.is_empty());
         assert_eq!(
             *lock(&said),
-            "No hmz-stdio/1 line came within the first 65536 bytes."
+            "No {\"hmz\":\"stdio/1\"} line came within the first 65536 bytes."
         );
         tokio::task::spawn_blocking(move || kids.end())
             .await
@@ -864,7 +934,7 @@ mod tests {
         command.args(["-c", "echo one >&2; echo 'two words' >&2; echo >&2"]);
         let kid = kids.spawn(piped(&mut command)).unwrap();
         let said = Said::default();
-        let mut stream = carried(&kid, &said, false).unwrap();
+        let mut stream = carried(&kid, &said, false, None).unwrap();
         let mut rest = Vec::new();
         stream.read_to_end(&mut rest).await.unwrap();
         let _ = kid.wait();

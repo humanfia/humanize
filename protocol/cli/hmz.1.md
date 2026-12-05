@@ -116,8 +116,8 @@ a page, and Section 3.1.3 to Section 3.1.16 do not hold of them.
 excluding the program name.
 
 **3.2.2** A **command** is the first argument of a command line where it is one of `exec`, `web`,
-`daemon`, `relay`, `update`, `internal`, `accounts`, `ai`, `backup`, `btw`, `chat`, `daemons`,
-`devices`, `easytier`, `env`, `epic`, `flows`, `flowverses`, `help`, `hosts`, `notices`, `nous`,
+`daemon`, `update`, `internal`, `accounts`, `ai`, `backup`, `btw`, `chat`, `daemons`, `env`,
+`epic`, `flows`, `flowverses`, `help`, `hosts`, `notices`, `nous`,
 `runs`, `runtimes`, `settings`, `skills` and `workspaces`.
 
 **3.2.3** A **usage error** is a refusal of a command line in which the refusing parser writes its
@@ -179,8 +179,7 @@ summaries of the commands that are not declared commands MUST be:
 ```text
 exec      run an agent flow in this directory
 web       open this machine's epics in a browser on it
-daemon    run, reach and install this machine's daemon
-relay     relay daemons and the devices that reach them
+daemon    run, reach and install this machine's daemon, and keep its secrets
 update    update hmz to its newest release
 internal  internal commands used by Humanize; do not run directly
 ```
@@ -245,10 +244,10 @@ states, each as the page it names states:
 
 **3.9.1** A _declared command_ is a command written as one declaration: its name, its summary, what
 it takes, example lines, what it prints, the fields of its JSON document and its exit statuses. The
-declared commands are `accounts`, `ai`, `backup`, `btw`, `chat`, `daemons`, `devices`, `easytier`,
-`env`, `epic`, `flows`, `flowverses`, `help`, `hosts`, `notices`, `nous`, `runs`, `runtimes`,
-`settings`, `skills` and `workspaces`, with every command under them; `exec`, `web`, `daemon`,
-`relay`, `update` and `internal` are not declared commands.
+declared commands are `accounts`, `ai`, `backup`, `btw`, `chat`, `daemons`, `env`, `epic`, `flows`,
+`flowverses`, `help`, `hosts`, `notices`, `nous`, `runs`, `runtimes`, `settings`, `skills` and
+`workspaces`, with every command under them, and `daemon secrets`, with every command under it;
+`exec`, `web`, `daemon` but `daemon secrets`, `update` and `internal` are not declared commands.
 
 **3.9.2** A group of declared commands, named with no command after it, MUST write its help to
 standard output and exit with status 0.
@@ -266,7 +265,7 @@ declared command MUST NOT take an argument, print a field or exit with a status 
 state.
 
 **3.9.5** Every declared command MUST take `--json`, `--daemon <name>` and `--no-color`. `--daemon`
-MUST name the daemon to ask as Section 3.7 of [HMZ-DAEMONS] keeps it, this machine's where it is
+MUST name the daemon to ask as Section 3.6 of [HMZ-DAEMONS] keeps it, this machine's where it is
 absent. `--daemon` given more than once MUST be a usage error (Section 3.9.9) saying
 ``this command takes `--daemon` once``, but for a command that writes to more than one daemon
 (Section 3.9.14).
@@ -410,20 +409,20 @@ protocol/cli/ state.
   removed (Section 3.7, [HMZ-UPDATE]). The answers of turns, the event stream of `--json` and a
   flow's traceback are written as the agents and the flow produced them ([HMZ-EXEC]), so they hold
   whatever those produced. The line `hmz web` writes to standard output carries the key of the
-  address it serves ([HMZ-WEB]), and the code `hmz devices pair` writes admits one device to the
-  daemon until it is claimed or expires ([HMZ-DEVICES]).
+  address it serves ([HMZ-WEB]), and the secret `hmz daemon secrets generate` and `hmz daemon
+  secrets rotate` write admits whoever holds it to the daemon until it is rotated or revoked
+  ([HMZ-DAEMON]).
 - **Secrets on command lines.** No option of `hmz exec` has an equivalent environment variable
-  ([HMZ-EXEC]).
+  ([HMZ-EXEC]). No command takes a secret of a daemon as an argument: `hmz daemons add` reads it
+  from the terminal or from standard input ([HMZ-DAEMONS]).
 - **Listening addresses.** `hmz web` listens on loopback addresses only (Section 3.1 of [HMZ-WEB]).
   `hmz daemon serve` makes this machine's daemon reachable on every listener it is given, each
-  admitting only paired devices over mutual TLS or WebRTC ([HMZ-DAEMON]). `hmz relay serve` listens
-  where it is told, on plain WebSockets, admits anybody, and carries only what is secured end to
-  end ([HMZ-RELAY]).
+  admitting only a client that holds one of its secrets, over TLS with that secret ([HMZ-DAEMON]).
 - **Services.** `hmz daemon install` makes the daemon start at login and keeps it running with its
   listeners ([HMZ-DAEMON]).
 - **Programs hmz runs.** `hmz update` runs `uv`, `pipx` or pip as found on `PATH` or in the running
   interpreter, and asks PyPI, or the source the setting `releases` names, for the newest release
-  ([HMZ-UPDATE]). A daemon with an `easytier:` listener can download EasyTier ([RPC]).
+  ([HMZ-UPDATE]).
   `hmz web` opens a browser unless `--no-open` is given ([HMZ-WEB]).
 
 ## 4. OPTIONS
@@ -491,12 +490,11 @@ hmz --help
 [hmz-accounts(1)](hmz-accounts.1.md), [hmz-ai(1)](hmz-ai.1.md),
 [hmz-backup(1)](hmz-backup.1.md), [hmz-btw(1)](hmz-btw.1.md), [hmz-chat(1)](hmz-chat.1.md),
 [hmz-daemon(1)](hmz-daemon.1.md), [hmz-daemons(1)](hmz-daemons.1.md),
-[hmz-devices(1)](hmz-devices.1.md), [hmz-easytier(1)](hmz-easytier.1.md),
 [hmz-env(1)](hmz-env.1.md), [hmz-epic(1)](hmz-epic.1.md), [hmz-exec(1)](hmz-exec.1.md),
 [hmz-flows(1)](hmz-flows.1.md), [hmz-flowverses(1)](hmz-flowverses.1.md),
 [hmz-help(1)](hmz-help.1.md), [hmz-hosts(1)](hmz-hosts.1.md),
 [hmz-notices(1)](hmz-notices.1.md), [hmz-nous(1)](hmz-nous.1.md),
-[hmz-relay(1)](hmz-relay.1.md), [hmz-runs(1)](hmz-runs.1.md),
+[hmz-runs(1)](hmz-runs.1.md),
 [hmz-runtimes(1)](hmz-runtimes.1.md), [hmz-settings(1)](hmz-settings.1.md),
 [hmz-skills(1)](hmz-skills.1.md), [hmz-update(1)](hmz-update.1.md),
 [hmz-web(1)](hmz-web.1.md), [hmz-workspaces(1)](hmz-workspaces.1.md).
@@ -513,8 +511,8 @@ hmz --help
 - **[CLI-TEXTS]** "The Humanize Protocol: Command-Line Texts", [`texts.md`](texts.md).
 - **[FLOWS]** "The Humanize Protocol: The Flow API", [`../flow/flows.md`](../flow/flows.md).
 - **[HMZ-HELP]** "The Humanize Protocol: the command `hmz help`", [`hmz-help.1.md`](hmz-help.1.md).
-- **[HMZ-EXEC]**, **[HMZ-WEB]**, **[HMZ-DAEMON]**, **[HMZ-RELAY]**, **[HMZ-UPDATE]**,
-  **[HMZ-CHAT]**, **[HMZ-DAEMONS]**, **[HMZ-DEVICES]**, **[HMZ-ENV]**, **[HMZ-RUNTIMES]**: the pages
+- **[HMZ-EXEC]**, **[HMZ-WEB]**, **[HMZ-DAEMON]**, **[HMZ-UPDATE]**, **[HMZ-CHAT]**,
+  **[HMZ-DAEMONS]**, **[HMZ-ENV]**, **[HMZ-RUNTIMES]**: the pages
   of those commands, listed in Section 10.
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
 - **[DAEMON]** "The Humanize Protocol: Daemon", [`../daemon/daemon.md`](../daemon/daemon.md).
@@ -525,9 +523,7 @@ hmz --help
 - **[HMZ-CHAT]** "hmz-chat(1)", [`hmz-chat.1.md`](hmz-chat.1.md).
 - **[HMZ-DAEMON]** "hmz-daemon(1)", [`hmz-daemon.1.md`](hmz-daemon.1.md).
 - **[HMZ-DAEMONS]** "hmz-daemons(1)", [`hmz-daemons.1.md`](hmz-daemons.1.md).
-- **[HMZ-DEVICES]** "hmz-devices(1)", [`hmz-devices.1.md`](hmz-devices.1.md).
 - **[HMZ-ENV]** "hmz-env(1)", [`hmz-env.1.md`](hmz-env.1.md).
-- **[HMZ-RELAY]** "hmz-relay(1)", [`hmz-relay.1.md`](hmz-relay.1.md).
 - **[HMZ-RUNTIMES]** "hmz-runtimes(1)", [`hmz-runtimes.1.md`](hmz-runtimes.1.md).
 - **[HMZ-UPDATE]** "hmz-update(1)", [`hmz-update.1.md`](hmz-update.1.md).
 - **[HMZ-WEB]** "hmz-web(1)", [`hmz-web.1.md`](hmz-web.1.md).

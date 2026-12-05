@@ -1,10 +1,9 @@
 """The pictures of `docs/user/daemons.md`: other machines' daemons, reached from this one.
 
 A second machine, `devbox`, whose daemon is real and listens on a port of loopback: added to
-the app by its pairing code, listed in Settings with the devices paired with it, turned to
-from the foot of the sidebar and written this machine's settings by Batch apply; the form
-that adds a machine over SSH; the same in the terminal interface's
-`/settings daemons`; and `hmz devices pair` and `hmz devices list` on the command line.
+the app by its address and a secret it made, listed in Settings, turned to from the foot of
+the sidebar and written this machine's settings by Batch apply; the form that adds a machine
+over SSH; and the same in the terminal interface's `/settings daemons`.
 
 Run it by naming it: `uv run pytest tests/system/docs/test_docs_user_daemons.py`.
 """
@@ -43,8 +42,8 @@ _PAGE = "user-daemons"
 _DEVBOX = "devbox"
 _LISTENS = 41820
 
-#: A third, which is paired with this machine's daemon: a device of it.
-_LAPTOP = "laptop"
+#: A secret as `hmz daemon secrets generate` prints it.
+_SECRET = re.compile(r"\b[a-z2-7]{4}(?:-[a-z2-7]{4}){7}\b")
 
 #: The hosts of the person's ssh config.
 _SSH_CONFIG = """
@@ -58,16 +57,6 @@ Host build-server
     Port 2222
 """
 
-_CLAIMS = """
-import sys
-from hmz.runtime.doing.daemons import Remotes
-remotes = Remotes()
-try:
-    remotes.pair("studio", sys.argv[1], device=sys.argv[2])
-finally:
-    remotes.close()
-"""
-
 
 @dataclasses.dataclass(frozen=True)
 class _Devbox:
@@ -76,23 +65,7 @@ class _Devbox:
     env: dict[str, str]
     port: int
 
-    def code(self) -> str:
-        """A pairing code it makes, carrying the route another machine reaches it by."""
-        return subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "hmz",
-                "devices",
-                "pair",
-                "--route",
-                f"tcp://{_DEVBOX}:{self.port}",
-            ],
-            env=self.env,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()[0]
+    secret: str
 
 
 @contextlib.contextmanager
@@ -132,10 +105,21 @@ def _devbox(world: World, port: int = _LISTENS) -> Generator[_Devbox]:
         text=True,
     )
     try:
+        # Its tcp listener opens once it holds a secret: the one this machine is given.
+        made = subprocess.run(
+            [sys.executable, "-m", "hmz", "daemon", "secrets", "generate", "studio"],
+            env=there,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        ).stdout
+        secret = _SECRET.search(made)
+        assert secret, made
         assert serving.stdout is not None
         said = serving.stdout.readline()
         assert "listening on tcp://" in said, said
-        yield _Devbox(there, int(said.strip().rsplit(":", 1)[1]))
+        yield _Devbox(there, int(said.strip().rsplit(":", 1)[1]), secret[0])
     finally:
         serving.terminate()
         serving.wait(10)
@@ -150,27 +134,6 @@ def _named(monkeypatch: pytest.MonkeyPatch) -> None:
         return asked("127.0.0.1" if host == _DEVBOX else host, *more, **how)
 
     monkeypatch.setattr(socket, "getaddrinfo", found)
-
-
-def _paired(world: World) -> None:
-    """Pairs a machine called `laptop` with the world's daemon, by a code it claims."""
-    world.call("settings.set", listen=["tcp://127.0.0.1:0"])
-    code = world.call("pair.create")["code"]
-    base = world.home.parent
-    home = base / _LAPTOP / "alex"
-    home.mkdir(parents=True)
-    there = dict(
-        os.environ,
-        HOME=str(home),
-        **own(home),
-        TMPDIR=tempfile.mkdtemp(prefix="l", dir=str(base)),
-    )
-    subprocess.run(
-        [sys.executable, "-c", _CLAIMS, code, _LAPTOP],
-        env=there,
-        check=True,
-        timeout=120,
-    )
 
 
 def _form(page: Page, kind: str, title: str) -> Locator:
@@ -189,30 +152,35 @@ def _centred(page: Page, part: Locator) -> None:
     page.wait_for_timeout(400)
 
 
-def _added(page: Page, devbox: _Devbox) -> Locator:
-    """Adds `devbox` to the page by its pairing code, and answers its line once it is up."""
-    form = _form(page, "TCP", "Reach over TCP")
+def _filled(form: Locator, devbox: _Devbox) -> None:
+    """The TCP form, filled in with where `devbox` listens and the secret it made."""
     form.get_by_label("Name").fill(_DEVBOX)
-    form.locator("#daemon-code").fill(devbox.code())
+    form.get_by_label("Host").fill(_DEVBOX)
+    form.get_by_label("Port").fill(str(devbox.port))
+    form.get_by_label("Secret").fill(devbox.secret)
+
+
+def _added(page: Page, devbox: _Devbox) -> Locator:
+    """Adds `devbox` to the page by its address and secret, and answers its line once up."""
+    form = _form(page, "TCP", "Reach over TCP")
+    _filled(form, devbox)
     form.get_by_role("button", name="Add", exact=True).click()
     return _up(page, devbox)
 
 
 def _up(page: Page, devbox: _Devbox) -> Locator:
-    """The line of `devbox`, once it is reached and lists its devices."""
+    """The line of `devbox`, once it is reached."""
     row = page.locator(f"[data-hmz=daemon][data-name={_DEVBOX}]")
     expect(row).to_contain_text(f"tcp://{_DEVBOX}:{devbox.port}")
     connect = row.get_by_role("button", name="Connect")
     if connect.count() and connect.is_visible():
         connect.click()
     expect(row.locator("[data-hmz=daemon-state]")).to_contain_text("up")
-    devices = page.locator(f"[data-hmz=daemon-devices][data-name={_DEVBOX}]")
-    expect(devices.locator("[data-hmz=device] b")).to_contain_text(["studio"])
     return row
 
 
 @pytest.mark.usefixtures("_named")
-def test_a_machine_is_added_by_its_code_and_turned_to(world: World) -> None:
+def test_a_machine_is_added_by_its_secret_and_turned_to(world: World) -> None:
     with _devbox(world) as devbox, world.page(desktop=True) as page:
         go(page, "/settings/daemons")
         dialog = page.get_by_role("dialog")
@@ -228,8 +196,7 @@ def test_a_machine_is_added_by_its_code_and_turned_to(world: World) -> None:
         expect(form.locator("[data-hmz=daemon-about] h3")).to_have_text(
             "Reach over TCP"
         )
-        form.get_by_label("Name").fill(_DEVBOX)
-        form.locator("#daemon-code").fill(devbox.code())
+        _filled(form, devbox)
         add = form.get_by_role("button", name="Add", exact=True)
         add.scroll_into_view_if_needed()
         page.wait_for_timeout(300)
@@ -241,8 +208,8 @@ def test_a_machine_is_added_by_its_code_and_turned_to(world: World) -> None:
         reel.web(page, hold=4, pointer=row, poster=True)
         reel.save()
 
-        # The list alone: each machine's line, and under it the devices paired with it,
-        # clear of the heading that stays at the top of the page.
+        # The list alone: each machine's line, clear of the heading that stays at the top
+        # of the page.
         _centred(page, page.locator("[data-hmz=daemons]"))
         shots.web(page, f"{_PAGE}-list", clip="[data-hmz=daemons]", pad=8)
 
@@ -315,7 +282,6 @@ async def test_a_machine_is_added_in_the_terminal(world: World) -> None:
     from hmz.tui.settings import Adjusts
 
     with _devbox(world, _LISTENS + 2) as devbox:
-        code = devbox.code()
         async with world.tui((100, 26)) as (app, pilot):
             await shows(pilot, MODEL)
             reel = shots.Reel(f"{_PAGE}-terminal")
@@ -328,12 +294,14 @@ async def test_a_machine_is_added_in_the_terminal(world: World) -> None:
             await pilot.click("#act-add")
             await on(pilot, Daemoning)
             await pilot.press(*_DEVBOX, "enter")
-            await shows(pilot, "Pairing code")
+            await shows(pilot, "SSH config")
             await pilot.pause(0.4)
             reel.tui(app, hold=2.6, caption="New daemon")
-            await picks(pilot, "mode", "pair")
-            await onto(pilot, "code")
-            await pilot.press(*code, "enter")
+            await picks(pilot, "mode", "routes")
+            await onto(pilot, "routes")
+            await pilot.press(*f"tcp://{_DEVBOX}:{devbox.port}", "enter")
+            await onto(pilot, "secret")
+            await pilot.press(*devbox.secret, "enter")
             await pilot.click("#act-done")
             await on(pilot, Adjusts)
             await shows(pilot, f"{_DEVBOX} saved", "idle")
@@ -354,11 +322,3 @@ async def test_a_machine_is_added_in_the_terminal(world: World) -> None:
             await pilot.pause(0.4)
             reel.tui(app, hold=4, keys="enter", poster=True)
             reel.save()
-
-
-def test_a_code_is_made_and_devices_are_listed(world: World) -> None:
-    _paired(world)
-    reel = shots.Reel(f"{_PAGE}-pair")
-    reel.cli(["hmz", "devices", "pair"], columns=100, rows=9, hold=3.5)
-    reel.cli(["hmz", "devices", "list"], columns=100, rows=9, hold=3.5)
-    reel.save()

@@ -231,7 +231,7 @@ If you leave a menu with unsaved changes, `Save changes?` opens with **Save** an
 | `/flow`, Flowverses | `Open`, `Fetch`, `Remove`, `Copy URL` |
 | `/resume` in a chat | `Rename`, `Fork`, `Archive`, `Upload`, `Delete`, `Copy ID` |
 | `/ai` | `Rename`, `Pin` or `Unpin`, `Mark as read` or `Mark as unread`, `Delete` |
-| `/settings daemons` | `Connect`, `Edit`, `Remove`, `Copy name`, and on a daemon that is up `Pair a device` and `Devices`. `Local` has only the last two. |
+| `/settings daemons` | `Connect`, `Edit`, `Remove`, `Copy name`. `Local` has only `Secrets`. |
 | `/epics` on another daemon | An epic: `Follow`, `Export`, `Upload`, `Copy name`, `Copy task`, `Copy workspace`. A chat: `Follow`, `Copy ID`. |
 
 When an SSH machine has no hmz, a box asks `hmz is not installed on <name>. Install it?` over whatever is on screen, with `Install` and `Not now`. <kbd>esc</kbd> answers `Not now`, which leaves the daemon `failed` with `hmz is not installed on <name>.` until you pick `Connect` again. After `Install`, that daemon is not asked about again while the interface runs and its routes stay the same.

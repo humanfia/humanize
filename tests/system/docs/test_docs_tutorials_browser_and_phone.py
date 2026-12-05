@@ -2,7 +2,7 @@
 
 `hmz web` as it says where it serves; a chat started in the browser; the page at a phone's
 width, its sidebar a drawer; the Notifications settings; and a second machine, `devbox`, whose
-daemon is real, listens on a port of loopback and is added to the page by its pairing code.
+daemon is real, listens on a port of loopback and is added to the page by its secret.
 
 Run it by naming it: `uv run pytest tests/system/docs/test_docs_tutorials_browser_and_phone.py`.
 """
@@ -51,6 +51,9 @@ _PHONE = (392, 760)
 #: The second machine, and the port its daemon listens on.
 _DEVBOX = "devbox"
 _LISTENS = 41817
+
+#: A secret as `hmz daemon secrets generate` prints it.
+_SECRET = re.compile(r"\b[a-z2-7]{4}(?:-[a-z2-7]{4}){7}\b")
 
 _TASK = "Add a discount code to checkout"
 _NEXT = "Should an expired code be refused?"
@@ -230,23 +233,7 @@ class _Devbox:
     env: dict[str, str]
     port: int
 
-    def code(self) -> str:
-        """A pairing code it makes, carrying the route another machine reaches it by."""
-        return subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "hmz",
-                "devices",
-                "pair",
-                "--route",
-                f"tcp://{_DEVBOX}:{self.port}",
-            ],
-            env=self.env,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()[0]
+    secret: str
 
 
 @contextlib.contextmanager
@@ -287,10 +274,21 @@ def _devbox(world: World) -> Generator[_Devbox]:
         text=True,
     )
     try:
+        # Its tcp listener opens once it holds a secret: the one this machine is given.
+        made = subprocess.run(
+            [sys.executable, "-m", "hmz", "daemon", "secrets", "generate", "studio"],
+            env=there,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        ).stdout
+        secret = _SECRET.search(made)
+        assert secret, made
         assert serving.stdout is not None
         said = serving.stdout.readline()
         assert "listening on tcp://" in said, said
-        yield _Devbox(there, int(said.strip().rsplit(":", 1)[1]))
+        yield _Devbox(there, int(said.strip().rsplit(":", 1)[1]), secret[0])
     finally:
         serving.terminate()
         serving.wait(10)
@@ -307,15 +305,8 @@ def _named(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", found)
 
 
-def test_a_pairing_code_is_made(world: World) -> None:
-    # A daemon makes a code over its listeners: this machine's is given one, as the
-    # tutorial gives the other machine's.
-    world.call("settings.set", listen=["tcp://127.0.0.1:0"])
-    shots.cli(["hmz", "devices", "pair"], f"{_PAGE}-pair", columns=72)
-
-
 @pytest.mark.usefixtures("_named")
-def test_another_machine_is_added_by_its_code(world: World) -> None:
+def test_another_machine_is_added_by_its_secret(world: World) -> None:
     with (
         _devbox(world) as devbox,
         world.page(width=_PHONE[0], height=_PHONE[1]) as page,
@@ -329,7 +320,9 @@ def test_another_machine_is_added_by_its_code(world: World) -> None:
             "Reach over TCP"
         )
         form.get_by_label("Name").fill(_DEVBOX)
-        form.locator("#daemon-code").fill(devbox.code())
+        form.get_by_label("Host").fill(_DEVBOX)
+        form.get_by_label("Port").fill(str(devbox.port))
+        form.get_by_label("Secret").fill(devbox.secret)
         add = form.get_by_role("button", name="Add", exact=True)
         add.scroll_into_view_if_needed()
         shots.web(page, f"{_PAGE}-add", clip=form, pad=8)
@@ -341,9 +334,7 @@ def test_another_machine_is_added_by_its_code(world: World) -> None:
         if connect.count():
             connect.click()
         expect(row.locator("[data-hmz=daemon-state]")).to_contain_text("up")
-        devices = page.locator(f"[data-hmz=daemon-devices][data-name={_DEVBOX}]")
-        expect(devices.locator("[data-hmz=device] b")).to_contain_text(["studio"])
-        # Its line alone: under it stand its devices, where this machine is now listed.
+        # Its line alone.
         row.scroll_into_view_if_needed()
         page.wait_for_timeout(300)
         shots.web(page, f"{_PAGE}-daemons", clip=row, pad=6)

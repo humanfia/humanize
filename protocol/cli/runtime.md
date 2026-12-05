@@ -29,8 +29,8 @@ lists. It is normative. It is cited by the tag [CLI-RUNTIME].
   - [5.1. The table](#51-the-table)
   - [5.2. The home](#52-the-home)
   - [5.3. The machine directory](#53-the-machine-directory)
-  - [5.4. The device identity](#54-the-device-identity)
-  - [5.5. EasyTier](#55-easytier)
+  - [5.4. The secrets of other daemons](#54-the-secrets-of-other-daemons)
+  - [5.5. The registry of an earlier release](#55-the-registry-of-an-earlier-release)
   - [5.6. The kept release](#56-the-kept-release)
   - [5.7. Exported epics](#57-exported-epics)
 - [6. Reaching a Daemon](#6-reaching-a-daemon)
@@ -41,15 +41,15 @@ lists. It is normative. It is cited by the tag [CLI-RUNTIME].
   - [7.1. The destinations](#71-the-destinations)
   - [7.2. Releases of hmz](#72-releases-of-hmz)
   - [7.3. Error reports](#73-error-reports)
-  - [7.4. EasyTier](#74-easytier)
-  - [7.5. Relays](#75-relays)
+  - [7.4. Peer to peer](#74-peer-to-peer)
+  - [7.5. TCP](#75-tcp)
   - [7.6. ssh](#76-ssh)
 - [8. Processes](#8-processes)
   - [8.1. The programs](#81-the-programs)
   - [8.2. Rules common to every program](#82-rules-common-to-every-program)
-  - [8.3. The command a `stdio:` route runs](#83-the-command-a-stdio-route-runs)
+  - [8.3. The command an `ssh` or a `wsl` route runs](#83-the-command-an-ssh-or-a-wsl-route-runs)
   - [8.4. The service](#84-the-service)
-  - [8.5. `easytier-core`](#85-easytier-core)
+  - [8.5. Programs of other routes](#85-programs-of-other-routes)
   - [8.6. Installers](#86-installers)
   - [8.7. Programs it never starts](#87-programs-it-never-starts)
 - [9. Security Considerations](#9-security-considerations)
@@ -65,14 +65,13 @@ The following are out of scope of this document and are specified where cited:
 
 - The command lines `hmz` takes, what each command writes to its standard streams and its exit
   statuses ([HMZ] and the page of each command).
-- What a daemon does with what a command asks of it, the carriers and frames over which it is
+- What a daemon does with what a command asks of it, the carriers and lines over which it is
   asked, and the files, connections and programs of the daemon itself ([RPC], [METHODS],
   [DAEMON-FILES], [DAEMON-NETWORK], [DAEMON-PROCESSES]).
 - The keys and values of the settings file ([DAEMON-SETTINGS]).
-- The terminal interface `hmz` opens with an empty command line once it has started, the server
-  `hmz web` runs and the relay `hmz relay serve` runs, which the documents of those components
-  state; this document states of `hmz` with an empty command line only what it does before the
-  terminal interface starts.
+- The terminal interface `hmz` opens with an empty command line once it has started and the server
+  `hmz web` runs, which the documents of those components state; this document states of `hmz` with
+  an empty command line only what it does before the terminal interface starts.
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
@@ -84,8 +83,7 @@ of the shared glossary is that of [CONCEPTS].
 
 **2.1** The **command line** is every process that runs the program `hmz` of [HMZ], from the moment
 it reads its arguments, except the daemon `hmz daemon serve` runs in its own process, the server
-`hmz web` runs, the relay `hmz relay serve` runs, the terminal interface once it has started, and
-`hmz internal`.
+`hmz web` runs, the terminal interface once it has started, and `hmz internal`.
 
 **2.2** A variable is **set** and **unset**, and a value is a **switch value**, as Section 2.1 and
 Section 15.2 of [CONCEPTS] define them.
@@ -94,8 +92,8 @@ Section 15.2 of [CONCEPTS] define them.
 (`<tmp>`), the **machine directory** (`<mdir>`) and **atomic replacement** carry the meanings of
 Section 2 and Section 14 of [CONCEPTS].
 
-**2.4** A **route**, a **trusted** route, the **device certificate**, the **daemon id** and **pinned
-mutual TLS** carry the meanings of Section 16.1 of [CONCEPTS].
+**2.4** A **route**, a **trusted** route, a **secret** and **TLS-PSK** carry the meanings of
+Section 16 of [CONCEPTS].
 
 **2.5** **`<python>`** is the Python interpreter that runs hmz, as `sys.executable` names it. The
 **login shell** of a user is `$SHELL`, `/bin/sh` where `SHELL` is unset. An **argv pattern** writes
@@ -112,10 +110,9 @@ condition the clause states.
 **3.1.1** A variable set to the empty string MUST be treated as unset unless Section 3 says
 otherwise.
 
-**3.1.2** A variable Section 3 does not name MUST NOT change what the command line does, except
-the variable `--env` of `hmz accounts` ([HMZ-ACCOUNTS]) or `--secret-env` of `hmz easytier`
-([HMZ-EASYTIER]) names on its command line, and except a variable of a program the command line
-starts, which that program reads on its own account.
+**3.1.2** A variable Section 3 does not name MUST NOT change what the command line does, except the
+variable `--env` of `hmz accounts` ([HMZ-ACCOUNTS]) names on its command line, and except a variable
+of a program the command line starts, which that program reads on its own account.
 
 ### 3.2. The variables
 
@@ -176,26 +173,25 @@ except as the following table states:
 | --- | --- | --- | --- |
 | `TMPDIR` | the daemon the command line starts | the command line's temporary directory | 6.1.4 |
 | `TEXTUAL_DISABLE_KITTY_KEY` | the command line's own process, `hmz` with an empty command line | `1` | Section 3.10.5 of [HMZ] |
-| `ET_NETWORK_SECRET`; every other variable beginning with `ET_` removed | `easytier-core` | the derived secret | 8.5.2 |
 
 ## 4. The Settings File
 
 **4.1** The command line MUST read of the settings file ([DAEMON-SETTINGS]) the keys
-`enable_sentry`, `daemons`, `easytier`, `releases`, `name`, `ssh_reuse` and `easytier_core` alone, and MUST write `daemons` alone; it
+`enable_sentry`, `daemons`, `ice_servers`, `releases`, `name` and `ssh_reuse` alone, and MUST
+write `daemons` alone; it
 MUST read and change every other setting through a daemon ([METHODS]), never in the file.
 
 **4.2** `hmz exec` MUST read `enable_sentry` as the answer kept (Section 4.2), an
 absent `enable_sentry` being unanswered, and MUST NOT write it.
 
 **4.3** The command line MUST read `daemons` (Section 4.3) as the registry of the
-daemons of other machines: every declared command whose `--daemon` names one (Section 3.7 of
-[HMZ-DAEMONS]), and every command of `hmz daemons`. It MUST write `daemons` where `hmz daemons add`,
-`hmz daemons remove`, `hmz daemons pair` or `hmz daemons show --connect` changes it, and where a
-daemon kept with the `id` `""` is first reached over a trusted route, which writes the daemon id it
-answered with.
+daemons of other machines, each `{name, routes, secret}`, `secret` absent for a daemon whose routes
+are all trusted: every declared command whose `--daemon` names one (Section 3.6 of [HMZ-DAEMONS]),
+`hmz daemon connect --stdio --route`, and every command of `hmz daemons`. It MUST write `daemons`
+where `hmz daemons add` or `hmz daemons remove` changes it, and nowhere else.
 
-**4.4** The command line MUST read `easytier` (Section 4.4) to open an
-`easytier:` route, and MUST NOT write it.
+**4.4** A command opening a `p2p` route MUST read `ice_servers` (Section 5.9 of [DAEMON-SETTINGS])
+as the STUN and TURN servers it uses beside its own (Section 7.4.3), and MUST NOT write it.
 
 **4.5** The command line MUST write the settings file under its lock and by atomic replacement, one
 change a write, as Section 4.5 states; a write of `daemons` that
@@ -212,13 +208,9 @@ the empty string making the release source one that cannot be asked (Section 7.2
 the user's name, in place of the login name, in the name by which the other interfaces of an epic
 show what a command of this process did to it.
 
-**4.9** A command opening a `stdio:ssh` route MUST read `ssh_reuse` (Section 5.22 of
+**4.9** A command opening an `ssh` route MUST read `ssh_reuse` (Section 5.22 of
 [DAEMON-SETTINGS]); `false` MUST stop it sharing one ssh connection between the `ssh` commands it
 runs to one destination (Section 8.3.4).
-
-**4.10** A command opening an `easytier:` route MUST read `easytier_core` (Section 5.24 of
-[DAEMON-SETTINGS]), and run the existing binary it names in place of the one it keeps (Section
-8.5.1); one that names no existing file MUST be ignored.
 
 ## 5. Files
 
@@ -230,13 +222,11 @@ the commands state those), each as the clause the last column names states:
 
 | Path | Touched by | Mode | Clause |
 | --- | --- | --- | --- |
-| `<config>/settings.toml`, `<config>/.settings.toml.lock` | a command writing `daemons` | `0600` | 4.5 |
+| `<config>/settings.toml`, `<config>/.settings.toml.lock` | a command writing `daemons` | `0600` | 4.5, 5.4 |
 | `<mdir>` | every command reaching this machine's daemon | `0700` | 5.3 |
 | `<mdir>/daemon.log` | a command starting this machine's daemon, opened for appending | `0600` | 6.1.4 |
 | `<mdir>/releases.json` | `hmz update` | umask mode | 5.6 |
-| `<data>/identity/<machine>/`, `key.pem` and `cert.pem` in it | a command opening an untrusted route or claiming a pairing code | `0700`; `0600` | 5.4 |
-| `<cache>/easytier/<version>/` | a command opening an `easytier:` route | umask mode | 5.5 |
-| `<dir>/hmz-ssh-<uid>/` and the control sockets in it | `ssh` a command starts for a `stdio:ssh` route | `0700` | 8.3.4 |
+| `<dir>/hmz-ssh-<uid>/` and the control sockets in it | `ssh` a command starts for an `ssh` route | `0700` | 8.3.4 |
 | the archive `hmz runs export` writes, and `.<file name>.<random>.new` beside it | `hmz runs export` | `0600` | 5.7 |
 | `~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist` | `hmz daemon install`, `hmz daemon uninstall`, on macOS | umask mode | 8.4.1 |
 | `<config>/systemd/user/hmz-daemon.service` | `hmz daemon install`, `hmz daemon uninstall`, on Linux | umask mode | 8.4.2 |
@@ -269,22 +259,29 @@ directory only this user can write; remove it`.
 **5.3.3** The command line MUST create again, when it next needs it, every entry of `<mdir>` of
 Section 5.1 that is missing.
 
-### 5.4. The device identity
+### 5.4. The secrets of other daemons
 
-**5.4.1** A command that opens an untrusted route, or claims a pairing code, MUST present the device
-certificate of this machine, kept in `<data>/identity/<machine>/`, and MUST create it where it is
-not there, as Section 4.14.1 to Section 5.4.1 state: the directory with mode
-`0700`, `key.pem` the private key in unencrypted PKCS #8 PEM and `cert.pem` the certificate in PEM,
-each with mode `0600`, written together by atomic replacement once and never rewritten.
+**5.4.1** The secret of a daemon of the registry MUST be kept as its `secret` in `daemons` of the
+settings file, mode `0600`, written as Section 16.4 of [CONCEPTS] writes a secret, and in no other
+file; the command line MUST NOT write it to a standard stream, to a log or to an argument vector.
 
-**5.4.2** The command line MUST NOT write `devices.yaml` in that directory.
+**5.4.2** The command line MUST NOT write `identity/`, `devices.yaml`, `secrets.json` or
+`easytier/` under the home, and MUST leave every such file an earlier release wrote as it is.
 
-### 5.5. EasyTier
+### 5.5. The registry of an earlier release
 
-**5.5.1** `<cache>/easytier/<version>/` MUST hold the binaries of the release `<version>` of
-EasyTier that the command line or another process of hmz downloaded (Section 7.4.5), each
-executable by the user; the command line MUST NOT leave in it a binary that has not passed the
-SHA-256 check of Section 7.4.5, and MUST NOT download again a binary present there.
+**5.5.1** The command line MUST read a daemon of `daemons` that a settings file of release 0.3.0
+holds as the following mapping states, and MUST write it so mapped at the next write of `daemons`:
+
+| Held | Read as |
+| --- | --- |
+| a route `stdio:ssh://…` | the route `ssh://…` |
+| a route `stdio:wsl` or `stdio:wsl:<distro>` | the route `wsl` or `wsl:<distro>` |
+| a route `stdio:local` | the route `unix:` |
+| a route `tcp://…` | the same route, which needs a secret before it opens (Section 6.2.1) |
+| a route `ws://…`, `wss://…`, `easytier:…`, `relay:…` or `webrtc:…` | no route |
+| `id` | nothing |
+| a daemon left with no route | no daemon |
 
 ### 5.6. The kept release
 
@@ -331,28 +328,37 @@ start one; it MUST NOT stop, restart or signal any running process of hmz, a dae
 ### 6.2. Daemons of other machines
 
 **6.2.1** A declared command whose `--daemon` names a daemon of the registry (Section 4.3), and
-`hmz daemons pair`, MUST open the routes of that daemon as Section 4.10.1 to Section 7.5.3 state: in their order, each started 250 milliseconds after the one before it,
-keeping the first that opens to the daemon id it pins, giving up on a route that has not opened
-within 30 seconds, and opening no untrusted route of a daemon whose id it does not pin.
+`hmz daemon connect --stdio --route`, MUST open the routes of that daemon in their order, each
+started 250 milliseconds after the one before it, keeping the first whose session answers
+`session.hello` ([RPC]) and giving up on a route that has not answered within 30 seconds. An
+untrusted route of a daemon kept with no secret MUST be refused, before its carrier is opened, with
+`<route> needs the secret of the daemon it reaches.`
 
-**6.2.2** The command line MUST open the routes `unix:`, `stdio:local`, `stdio:ssh`, `tcp:`, `ws:`,
-`wss:`, `easytier:` and `relay:`, and `stdio:wsl` on Windows alone; it MUST NOT open a `webrtc:`
-route, and MUST refuse one, and `stdio:wsl` off Windows, with `<route> cannot be reached from
-here.`
+**6.2.2** The command line MUST open the routes `unix:`, `ssh://…`, `tcp://…` and `p2p`, and `wsl`
+on Windows alone; it MUST refuse `wsl` off Windows, and `p2p` where the `p2p` extra of hmz is not
+installed, with `<route> cannot be reached from here.`
 
-**6.2.3** Over an untrusted route, the command line MUST speak pinned mutual TLS, presenting the
-device certificate of this machine (Section 5.4).
+**6.2.3** Over an untrusted route, the command line MUST speak TLS 1.3 with the daemon's secret as
+its external PSK ([RPC]); a daemon that refuses the handshake MUST end the route with `<name> did
+not accept this secret.`, `<name>` the name the daemon is kept under.
 
 **6.2.4** A session to a daemon that drops MUST end the command as Section 3.9.8 of [HMZ] states;
 the command line MUST NOT open it again.
 
 ### 6.3. `hmz daemon connect --stdio`
 
-**6.3.1** `hmz daemon connect --stdio` MUST be the far end of a `stdio:` route (Section 8.3): the
-bytes on its standard input MUST be the bytes the client sends the daemon of its machine over the
-carrier of Section 7.6.3, the bytes on its standard output MUST be those the
-daemon sends back and nothing else, and it MUST reach and start that daemon as Section 6.1 states
-(Section 3.2 of [HMZ-DAEMON]).
+**6.3.1** `hmz daemon connect --stdio` without `--route` MUST be the far end of an `ssh` or a `wsl`
+route (Section 8.3): it MUST write the line `{"hmz":"stdio/1"}` and a line feed to its standard
+output, and then carry the bytes on its standard input to the daemon of its machine and the bytes
+that daemon sends back to its standard output and nothing else, reaching and starting that daemon as
+Section 6.1 states (Section 3.2 of [HMZ-DAEMON]).
+
+**6.3.2** `hmz daemon connect --stdio --route <route>` MUST open `<route>` as Section 6.2 states and
+carry the plain lines of the session as Section 6.3.1 states, the TLS of an untrusted route ended in
+its own process. For an untrusted `<route>`, the first line of its standard input MUST be the JSON
+object `{"secret": "<secret>"}`, which is read as the daemon's secret and is not carried; a first
+line that is not one MUST end the command with `<route> needs the secret of the daemon it reaches.`
+The secret MUST NOT be taken from its arguments.
 
 ## 7. Outbound Connections
 
@@ -366,11 +372,11 @@ under the conditions of the clause the last column names:
 | C1 | `https://pypi.org/pypi/hmz/json`, or the URL the setting `releases` names | 443 | HTTPS GET | `hmz update` | the request alone, `User-Agent: humanize` | the setting `releases = false` | 7.2 |
 | C2 | the index PyPI serves to `uv`, `pipx` or `pip` | 443 | HTTPS | `hmz update` running an installer | what that installer sends | not running `hmz update` | 7.2.4 |
 | C3 | `https://o4511914126344192.ingest.us.sentry.io` | 443 | HTTPS POST | a crash report or a halt report | Section 9.4 of [DAEMON] | an effective answer other than yes | 7.3 |
-| C4 | `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier:` route where the binary is not kept | the request alone | a kept binary, or the setting `easytier_core` naming one | 7.4.5 |
-| C5 | each node URL of the EasyTier entry, and the other end of the network | the node's; any | `tcp`, `udp`, `ws`, `wss`, `quic` or `wg` of EasyTier | an `easytier:` route opened | EasyTier's protocol, the derived network name, pinned mutual TLS inside | closing the route | 7.4 |
-| C6 | the `{ws-url}` of a `relay:` route | the URL's | WebSocket, `ws` or `wss` | a `relay:` route opened | joins, the carrier's bytes | closing the route | 7.5 |
-| C7 | `tcp://{host}:{port}`, `ws://…`, `wss://…` of a route | the route's | TCP; WebSocket | a route opened | pinned mutual TLS | closing the route | 7.5.3 |
-| C8 | the host of a `stdio:ssh` route | 22, or the port given | ssh | a `stdio:ssh` route opened | ssh's | not naming the host | 7.6 |
+| C7 | `tcp://{host}:{port}` of a route | the route's | TCP | a `tcp` route opened | TLS 1.3 with the daemon's secret as external PSK | closing the route | 7.5 |
+| C8 | the host of an `ssh` route | 22, or the port given | ssh | an `ssh` route opened | ssh's | not naming the host | 7.6 |
+| C9 | every signalling provider of every medium of [RPC]: MQTT brokers, BitTorrent Mainline DHT nodes, IPFS delegated routing, WebTorrent trackers and Nostr relays | each provider's | MQTT over TLS, KRPC over UDP, HTTPS, WebSocket over TLS | a `p2p` route opened | the room of the hour and the sealed offer | not opening a `p2p` route | 7.4 |
+| C10 | the STUN servers of [RPC] and of the setting `ice_servers` | each server's | STUN, TURN over UDP or TCP | a `p2p` route opened | ICE's | not opening a `p2p` route | 7.4.3 |
+| C11 | the daemon's ICE candidates | any | WebRTC data channel: DTLS and SCTP over UDP | a `p2p` route opened | TLS 1.3 with the daemon's secret as external PSK, inside the data channel | closing the route | 7.4.2 |
 
 ### 7.2. Releases of hmz
 
@@ -405,51 +411,33 @@ forbids, and the command line MUST NOT attach to it the address it is sent from.
 **7.3.4** A reporter that cannot start, information that cannot be gathered, and a report that
 cannot be sent MUST each leave the command and every epic behaving as they would without reporting.
 
-### 7.4. EasyTier
+### 7.4. Peer to peer
 
-**7.4.1** The `easytier-core` the command line starts for an `easytier:` route MUST listen on
-`tcp://0.0.0.0:0` and `udp://0.0.0.0:0`, a free TCP port and a free UDP port on every interface,
-and MUST run without a TUN device and without root, creating no network interface.
+**7.4.1** A command opening a `p2p` route MUST ask every signalling medium of [RPC] in parallel for
+the rooms the daemon's secret gives for the current hour, with its offer sealed by that secret's
+signalling key, and MUST keep the first answer whose data channel opens, cancelling every other.
 
-**7.4.2** It MUST take a virtual address by DHCP, MUST let through no TCP and no UDP from the
-network, and MUST forward a free TCP port of `127.0.0.1` to `10.144.144.1:41817`; the route MUST be
-a TCP connection to that port.
+**7.4.2** The route MUST be the WebRTC data channel `hmz` so opened, ordered and reliable, its
+messages each at most 16 384 bytes, and the bytes over it MUST be TLS 1.3 with the daemon's secret
+as external PSK ([RPC]).
 
-**7.4.3** It MUST join the network whose name is the lowercase hexadecimal SHA-256 of
-`hmz-easytier-name`, a NUL and the secret of the EasyTier entry the route names, and whose network
-secret is that of `hmz-easytier-secret`, a NUL and that secret; the entry's secret MUST NOT leave
-the machine, and the derived secret MUST reach `easytier-core` in its environment alone (Section
-8.5.2).
+**7.4.3** ICE MUST use the built-in STUN servers of [RPC] and the servers of the setting
+`ice_servers` (Section 4.4), and no other.
 
-**7.4.4** It MUST connect to each node the EasyTier entry names, and to the other end of the network
-directly where it can, and MUST NOT connect to a node of hmz's own: hmz names none. Closing the
-route MUST stop it.
+### 7.5. TCP
 
-**7.4.5** The command line MUST download EasyTier 2.6.4 from
-`https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip`,
-`{asset}` one of `macos-aarch64`, `macos-x86_64`, `linux-x86_64`, `linux-aarch64` and
-`windows-x86_64`, MUST check the zip against the SHA-256 it pins for that asset, and MUST keep it
-as Section 5.5 states; it MUST NOT download a binary it keeps.
-
-### 7.5. Relays
-
-**7.5.1** A command opening a `relay:` route MUST open one WebSocket to the relay at its URL.
-
-**7.5.2** Over the relay, the bytes of the route MUST be pinned mutual TLS end to end between the
-command line and the daemon.
-
-**7.5.3** `tcp://{host}:{port}` MUST be a TCP connection to that host and port, and `ws://…` and
-`wss://…` a WebSocket [RFC6455] on that URL, its binary messages each at most 1 048 576 bytes.
+**7.5.1** `tcp://{host}:{port}` MUST be a TCP connection to that host and port, and the bytes over
+it MUST be TLS 1.3 with the daemon's secret as external PSK ([RPC]).
 
 ### 7.6. ssh
 
 **7.6.1** The command line MUST reach another machine by ssh only with the system `ssh` program, the
 user's own keys and the user's ssh configuration.
 
-**7.6.2** The `ssh` of a `stdio:ssh` route MUST run in batch mode, asking for no password and
+**7.6.2** The `ssh` of an `ssh` route MUST run in batch mode, asking for no password and
 accepting no unknown host key; one that would need either MUST fail with what `ssh` said.
 
-**7.6.3** Over a `stdio:ssh` route, the connection to the daemon MUST be the standard streams of
+**7.6.3** Over an `ssh` route, the connection to the daemon MUST be the standard streams of
 `hmz daemon connect --stdio` run there (Section 6.3); the daemon there MUST NOT be reached over any
 other socket.
 
@@ -463,10 +451,9 @@ conditions of the clause the last column names:
 | # | Program | Started by | Machine | Trigger | Clause |
 | --- | --- | --- | --- | --- | --- |
 | P1 | `<python>` running the daemon | a command of Section 6.1.1 | this machine | no daemon is present | 6.1.4 |
-| P2 | `/bin/sh` → login shell → `hmz daemon connect --stdio` | a command opening a `stdio:` route | this machine, an ssh host, WSL | a `stdio:` route opened | 8.3 |
-| P3 | `ssh` | a command opening a `stdio:ssh` route | this machine | a `stdio:ssh` route opened | 8.3.3 |
-| P4 | `wsl.exe` | a command opening a `stdio:wsl` route | Windows | a `stdio:wsl` route opened | 8.3.5 |
-| P5 | `easytier-core` | a command opening an `easytier:` route | this machine | an `easytier:` route opened | 8.5 |
+| P2 | `/bin/sh` → login shell → `hmz daemon connect --stdio` | a command opening an `ssh` or a `wsl` route | an ssh host, WSL | an `ssh` or a `wsl` route opened | 8.3 |
+| P3 | `ssh` | a command opening an `ssh` route | this machine | an `ssh` route opened | 8.3.3 |
+| P4 | `wsl.exe` | a command opening a `wsl` route | Windows | a `wsl` route opened | 8.3.5 |
 | P6 | `launchctl`, `systemctl --user` | `hmz daemon install`, `hmz daemon uninstall` | this machine | the command | 8.4 |
 | P7 | `uv`, `pipx`, `<python> -m pip` | `hmz update` | this machine | the command | 8.6 |
 
@@ -477,26 +464,26 @@ between, except where this document names `/bin/sh` or a login shell as the prog
 
 **8.2.2** A secret MUST NOT appear in any argument vector the command line builds.
 
-**8.2.3** A program the command line started to reach a daemon -- `/bin/sh`, `ssh`, `wsl.exe`,
-`easytier-core` -- MUST be stopped once the command lets go of that daemon; the epics the daemon
+**8.2.3** A program the command line started to reach a daemon -- `/bin/sh`, `ssh`, `wsl.exe` --
+MUST be stopped once the command lets go of that daemon; the epics the daemon
 holds MUST keep going.
 
-### 8.3. The command a `stdio:` route runs
+### 8.3. The command an `ssh` or a `wsl` route runs
 
-**8.3.1** For `stdio:local`, the command line MUST run:
+**8.3.1** The command run on the far machine of an `ssh` or a `wsl` route MUST be:
 
 ```text
 /bin/sh -c 'exec "${SHELL:-/bin/sh}" -lc <q>'
 ```
 
-where `<q>` runs `/bin/sh -c`, which adds `$HOME/.local/bin` behind `PATH` where `PATH` lacks it
-and then runs `exec hmz daemon connect --stdio`, the carrier handed to it as descriptors 3 and 4
-and what the login shell's profile prints sent to standard error.
+where `<q>` runs `/bin/sh -c`, which puts `$HOME/.local/bin` in front of `PATH` and then runs `exec
+hmz daemon connect --stdio`, the carrier handed to it as descriptors 3 and 4 and what the login
+shell's profile prints sent to standard error.
 
-**8.3.2** For `stdio:ssh` and `stdio:wsl`, the command run there MUST be the same, but that it puts
-`$HOME/.local/bin` in front of `PATH`.
+**8.3.2** The command line MUST read the carrier of an `ssh` or a `wsl` route from after the line
+`{"hmz":"stdio/1"}` that command writes (Section 6.3.1), discarding every byte before it.
 
-**8.3.3** For `stdio:ssh`, the command line MUST run the system's `ssh` as:
+**8.3.3** For an `ssh` route, the command line MUST run the system's `ssh` as:
 
 ```text
 ssh <route options>… -T -o BatchMode=no -o ServerAliveInterval=30 [<sharing>] [-p <port>] [<user>@]<host> 'exec …'
@@ -505,7 +492,7 @@ ssh <route options>… -T -o BatchMode=no -o ServerAliveInterval=30 [<sharing>] 
 where `<route options>` are, first, `-o BatchMode=yes -o ConnectTimeout=30`, then the route's
 identity file, proxy jump and options as `-o IdentityFile=…`, `-o ProxyJump=…` and `-o
 <Keyword>=<value>` in the order given; `ssh` keeping the first value it is given for each option,
-batch mode holds. The one remote command MUST be that of Section 8.3.2.
+batch mode holds. The one remote command MUST be that of Section 8.3.1.
 
 **8.3.4** `<sharing>` MUST be `-o ControlMaster=auto -o ControlPersist=120 -o
 ControlPath=<dir>/hmz-ssh-<uid>/%C[-<8 hex digits>]`, the suffix a digest of the route's own
@@ -513,8 +500,8 @@ options, `<dir>` the directory `XDG_RUNTIME_DIR` names, else `<tmp>`, and `hmz-s
 directory of mode `0700` owned by the user, unless the setting `ssh_reuse` turns it off (Section
 4.9).
 
-**8.3.5** For `stdio:wsl[:<distro>]`, the command line on Windows MUST run `wsl.exe [-d <distro>]
---exec /bin/sh -c 'exec "${SHELL:-/bin/sh}" -lc …'`, the command of Section 8.3.2.
+**8.3.5** For `wsl[:<distro>]`, the command line on Windows MUST run `wsl.exe [-d <distro>]
+--exec /bin/sh -c 'exec "${SHELL:-/bin/sh}" -lc …'`, the command of Section 8.3.1.
 
 **8.3.6** A destination starting with `-`, or holding a space, a tab, a line feed, a carriage return
 or a NUL, MUST NOT be passed to `ssh`; the route MUST be refused with `<route> cannot be reached
@@ -556,20 +543,9 @@ and `~/.config` otherwise or where that command fails.
 **8.4.3** On any other system both commands MUST start nothing and fail (Section 3.3.2 of
 [HMZ-DAEMON]).
 
-### 8.5. `easytier-core`
+### 8.5. Programs of other routes
 
-**8.5.1** For an `easytier:` route the command line MUST run the `easytier-core` of the release it
-keeps (Section 5.5), or the existing binary the setting `easytier_core` names (Section 4.10), as:
-
-```text
-easytier-core --network-name <name> --no-tun true --private-mode true --listeners tcp://0.0.0.0:0 udp://0.0.0.0:0 --dhcp true --tcp-whitelist 0 --udp-whitelist 0 --port-forward tcp://127.0.0.1:<local>/10.144.144.1:41817 --peers <node>…
-```
-
-**8.5.2** Its environment MUST be the command line's with every variable whose name begins with
-`ET_` removed and `ET_NETWORK_SECRET` set to the derived secret of Section 7.4.3; the entry's secret
-MUST NOT reach it, and neither secret MUST be on its command line.
-
-**8.5.3** Its standard input MUST be `/dev/null`; it MUST run without root.
+**8.5.1** The command line MUST start no program to open a `unix:`, a `tcp` or a `p2p` route.
 
 ### 8.6. Installers
 
@@ -583,8 +559,8 @@ MUST NOT reach it, and neither secret MUST be on its command line.
 user's terminal (Section 3.4.5 of [HMZ-ACCOUNTS]) is not made by `hmz accounts` (Section 3.4.5 of
 [HMZ-ACCOUNTS]).
 
-**8.7.2** The command line MUST NOT probe a machine for hmz or install hmz there: a `stdio:` route
-to a machine with no `hmz daemon connect` fails as the route fails (Section 3.7.2 of
+**8.7.2** The command line MUST NOT probe a machine for hmz or install hmz there: an `ssh` or a
+`wsl` route to a machine with no `hmz daemon connect` fails as the route fails (Section 3.6.2 of
 [HMZ-DAEMONS]).
 
 ## 9. Security Considerations
@@ -592,13 +568,15 @@ to a machine with no `hmz daemon connect` fails as the route fails (Section 3.7.
 This section states no requirement of its own. It names the properties stated elsewhere in this
 document on which the security of a user's machine and work depends.
 
-- **Secrets.** No secret is on a command line the command line builds; the EasyTier secret reaches
-  `easytier-core` in its environment, and in a derived form alone (Section 8.2.2, Section 8.5.2).
-  The device's private key is kept unencrypted with mode `0600` (Section 5.4).
+- **Secrets.** No secret is on a command line the command line builds (Section 8.2.2). The secrets
+  of other daemons are kept unencrypted in the settings file, mode `0600` (Section 5.4); whoever
+  reads that file can reach those daemons.
 - **Destinations named by a setting.** The setting `releases` moves the connection `hmz update`
   makes elsewhere, or turns it off (Section 7.2.3).
-- **Remote daemons.** An untrusted route is opened only to a daemon whose id is pinned, over pinned
-  mutual TLS (Section 6.2); `ssh` runs in batch mode and answers no prompt (Section 7.6, Section
+- **Remote daemons.** An untrusted route is opened only to a daemon whose secret is kept, over TLS
+  1.3 with that secret as external PSK, which authenticates both ends (Section 6.2); a `p2p` route
+  hands its sealed offers to public signalling providers, which see each time it is opened but not
+  the secret (Section 7.4); `ssh` runs in batch mode and answers no prompt (Section 7.6, Section
   8.3.7); hmz is installed on no other machine (Section 8.7.2).
 - **Error reports.** Reports go to one destination, only while the effective answer is yes
   (Section 7.3).
@@ -613,8 +591,6 @@ document on which the security of a user's machine and work depends.
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[RFC6455]** Fette, I. and A. Melnikov, "The WebSocket Protocol", RFC 6455, December 2011,
-  <https://www.rfc-editor.org/info/rfc6455>.
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
 - **[HMZ]** "The Humanize Protocol: the program `hmz`", [`hmz.1.md`](hmz.1.md).
 - **[HMZ-ACCOUNTS]** "The Humanize Protocol: the command `hmz accounts`",
@@ -623,8 +599,6 @@ document on which the security of a user's machine and work depends.
   [`hmz-daemon.1.md`](hmz-daemon.1.md).
 - **[HMZ-DAEMONS]** "The Humanize Protocol: the command `hmz daemons`",
   [`hmz-daemons.1.md`](hmz-daemons.1.md).
-- **[HMZ-EASYTIER]** "The Humanize Protocol: the command `hmz easytier`",
-  [`hmz-easytier.1.md`](hmz-easytier.1.md).
 - **[HMZ-EXEC]** "The Humanize Protocol: the command `hmz exec`", [`hmz-exec.1.md`](hmz-exec.1.md).
 - **[HMZ-SKILLS]** "The Humanize Protocol: the command `hmz skills`",
   [`hmz-skills.1.md`](hmz-skills.1.md).

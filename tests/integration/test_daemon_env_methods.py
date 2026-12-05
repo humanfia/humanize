@@ -15,7 +15,7 @@ import pytest
 
 from hmz import daemon
 from hmz.daemon import where
-from hmz.rpc import PROTOCOL, Frames, encode
+from hmz.rpc import PROTOCOL, Lines, encode
 from tests.integration.doubles_daemon import WAITS, hosting, project, until, written
 
 if TYPE_CHECKING:
@@ -61,7 +61,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
 
 def _client(one: socket.socket) -> Callable[..., dict[str, Any]]:
     """Calls one method at a time over a bare session, answering its response whole."""
-    frames, ids = Frames(), itertools.count()
+    lines, ids = Lines(), itertools.count()
 
     def call(method: str, **params: Any) -> dict[str, Any]:
         asked = next(ids)
@@ -71,7 +71,7 @@ def _client(one: socket.socket) -> Callable[..., dict[str, Any]]:
         while True:
             chunk = one.recv(1 << 16)
             assert chunk, "the daemon closed without answering"
-            for payload in frames.feed(chunk):
+            for payload in lines.feed(chunk):
                 said = json.loads(payload)
                 if said.get("id") == asked:
                     return said

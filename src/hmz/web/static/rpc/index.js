@@ -1,5 +1,5 @@
 // The page's RPC client: how the page speaks JSON-RPC to a daemon, whichever pipe
-// provider carries it. Layers, bottom up: a pipe (`pipe.js`), frames (`frames.js`), a JSON-RPC 2.0
+// provider carries it. Layers, bottom up: a pipe (`pipe.js`), lines (`lines.js`), a JSON-RPC 2.0
 // session (`peer.js`), and a daemon reached and kept reached (`client.js`).
 //
 // Reaching a daemon:
@@ -54,7 +54,7 @@
 
 export { bridge } from './bridge.js'
 export { Client, connect, idem, NotPinned, PROTOCOL, reach } from './client.js'
-export { encode, Frames, FrameError, MAX } from './frames.js'
+export { encode, LineError, Lines, LONGEST } from './lines.js'
 export { Dropped, ERRORS, Peer, RpcError } from './peer.js'
 export { Pipe } from './pipe.js'
 export { claim, local, parsePairing, registry } from './registry.js'
