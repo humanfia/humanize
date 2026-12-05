@@ -1,18 +1,13 @@
-"""The `coganchor cog` line, written out from the settings a session runs under."""
+"""The `coganchor cog` options, written out from the settings a session runs under."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from hmz.coganchor import binary
 from hmz.coganchor.anchor import AnchorConfig
-from hmz.coganchor.argv import forget, kept, options, render
+from hmz.coganchor.argv import cog, forget, kept, options
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.homes import Virtual
-
-if TYPE_CHECKING:
-    import pytest
 
 
 def test_the_defaults_are_written_as_the_target_and_net_alone() -> None:
@@ -146,11 +141,46 @@ def test_a_secret_is_never_on_the_command_line_but_in_a_file_only_its_user_reads
     assert not held.exists()
 
 
-def test_render_runs_coganchor_cog_with_the_agent_after(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(binary, "here", lambda: Path("/opt/coganchor"))
+def test_the_defaults_are_said_to_the_controller_as_the_target_and_net_alone() -> None:
+    assert cog(AnchorConfig()) == {"target": "local", "net": "local"}
 
-    line = render(NATIVE, ["claude", "-p", "hi"])
 
-    assert line == ["/opt/coganchor", "cog", *options(NATIVE), "claude", "-p", "hi"]
+def test_a_supervised_session_is_said_to_the_controller_option_by_option() -> None:
+    assert cog(SUPERVISED) == {
+        "target": "ssh://box",
+        "net": "remote",
+        "workspace": "/srv/project",
+        "chdir": "/srv/project/sub",
+        "remote-path": "/data/project",
+        "shadow": "/mirror",
+        "token": "-starts-with-a-dash",
+        "local-path": ["/srv/project/.venv", "/srv/project/node_modules"],
+        "local-exec": ["/usr/local/bin"],
+        "net-allow": ["api.example.com:443"],
+        "private": ["ANTHROPIC_API_KEY"],
+        "redirect": ["/home/me/.claude=/accounts/one/.claude"],
+        "force": True,
+    }
+
+
+def test_a_native_session_is_said_to_the_controller_option_by_option() -> None:
+    said = cog(NATIVE)
+
+    assert NATIVE.home is not None
+    assert said == {
+        "target": "docker://box",
+        "net": "local",
+        "installs": "npm install -g some-cli",
+        "home": NATIVE.home.dumps(),
+        "tell": "/tmp/homes",
+        "hush": ["ANTHROPIC_API_KEY"],
+        "project": ["CODEX_HOME=/accounts/codex"],
+        "bring": ["CODEX_HOME/sessions=/epic/codex"],
+        "native": True,
+    }
+
+
+def test_a_fence_and_a_harness_elsewhere_are_said_to_the_controller() -> None:
+    assert FENCED.fence is not None
+    assert cog(FENCED)["fence"] == FENCED.fence.dumps()
+    assert cog(AnchorConfig(target="ssh://box", harness="same"))["harness"] == "same"

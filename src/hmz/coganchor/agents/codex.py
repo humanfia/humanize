@@ -102,6 +102,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor import prices
 from hmz.coganchor.homes import merged, merger
+from hmz.coganchor.launch import popen, signalled
 
 from .base import AgentBase, SessionBase
 from .config import AgentConfig
@@ -1062,7 +1063,7 @@ class _AppServer:
         #: Whether its agent has been moved off what it was started with, and so whether it
         #: goes down once no turn is running on it. Written under `_routing`.
         self._retired = False
-        self._proc = subprocess.Popen(
+        self._proc = popen(
             argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -1829,11 +1830,11 @@ class _AppServer:
                 # prevents a stopped flow from leaving either wrapper or server behind. A group
                 # already gone is refused on macOS as EPERM rather than ESRCH.
                 with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(self._proc.pid, signal.SIGTERM)
+                    signalled(self._proc, signal.SIGTERM)
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     self._proc.wait(timeout=_STOP_SECONDS)
                 with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(self._proc.pid, signal.SIGKILL)
+                    signalled(self._proc, signal.SIGKILL)
                 # And the server itself, in case its group refused the signal.
                 with contextlib.suppress(OSError):
                     self._proc.kill()

@@ -34,6 +34,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.coganchor.launch import run
+
 from .base import AgentBase, CommandSessionBase
 from .config import AgentConfig, Unserved
 from .event import Event, Failed, Usage
@@ -392,7 +394,7 @@ class OpencodeSession(CommandSessionBase):
         except (OSError, ValueError):
             return None
         try:
-            done = subprocess.run(
+            done = run(
                 argv,
                 # As a turn's own process is: an anchored one is put there by the anchor.
                 cwd=None if self._agent.anchor is not None else self._workspace(),

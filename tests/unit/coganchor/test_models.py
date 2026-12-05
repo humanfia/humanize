@@ -1,8 +1,8 @@
 """`hmz.coganchor.models`: what each backend runs, asked of it and kept per account.
 
 Asking starts a coding agent, so every test that asks takes the `asking` fixture and answers
-in place of the agent: `subprocess.run` is replaced by a fake that never starts anything, and
-an endpoint is answered by a fake opener that never reaches a socket.
+in place of the agent: `hmz.coganchor.launch.run` is replaced by a fake that never starts
+anything, and an endpoint is answered by a fake opener that never reaches a socket.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 
 from hmz import machine
-from hmz.coganchor import backends, models, providers
+from hmz.coganchor import backends, launch, models, providers
 from hmz.coganchor.backends import Model
 
 if TYPE_CHECKING:
@@ -60,11 +60,7 @@ def backend(asking: None, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Ran]
 
     def answering(stdout: str = "", returncode: int = 0, stderr: str = "") -> Ran:
         ran = Ran(stdout, returncode, stderr)
-        monkeypatch.setattr(
-            models,
-            "subprocess",
-            types.SimpleNamespace(run=ran, TimeoutExpired=subprocess.TimeoutExpired),
-        )
+        monkeypatch.setattr(launch, "run", ran)
         return ran
 
     return answering
@@ -286,13 +282,7 @@ def test_an_answer_is_kept_where_it_was_asked_for_wherever_the_machine_keeps_it_
         monkeypatch.setattr(tempfile, "tempdir", str(moved))
         return ran(argv, **given)
 
-    monkeypatch.setattr(
-        models,
-        "subprocess",
-        types.SimpleNamespace(
-            run=answers_late, TimeoutExpired=subprocess.TimeoutExpired
-        ),
-    )
+    monkeypatch.setattr(launch, "run", answers_late)
 
     models.ask("claude")
 

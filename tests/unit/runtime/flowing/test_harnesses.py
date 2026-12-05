@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import dataclasses
+import io
 import threading
 import time
 from dataclasses import dataclass, field
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pydantic
 import pytest
 
-from hmz.coganchor import AnchorConfig, backends, crossing, prices
+from hmz.coganchor import AnchorConfig, backends, controller, crossing, prices
 from hmz.coganchor import agents as coganchor_agents
 from hmz.coganchor.agents import Question
 from hmz.coganchor.agents import base as coganchor_base
@@ -566,13 +567,25 @@ class Runtime:
 
 
 class Asked:
-    """A machine asked whether it has the CLI, which says it has."""
+    """A machine asked whether it has the CLI, as a turn of the controller's: it has."""
 
-    pid = 0
-    returncode = 0
+    def __init__(self, *asked: Any, **said: Any) -> None:
+        del asked, said
+        self.pid = None
+        self.returncode = 0
+        self.stdin = None
+        self.stdout = io.BytesIO()
+        self.stderr = io.BytesIO()
 
-    async def communicate(self) -> tuple[bytes, bytes]:
-        return b"", b""
+    def poll(self) -> int:
+        return 0
+
+    def wait(self, timeout: float | None = None) -> int:
+        del timeout
+        return 0
+
+    def send_signal(self, sig: int) -> None:
+        del sig
 
 
 async def test_a_harness_runtime_for_work_on_a_tcp_target_is_refused_as_it_is_settled(
@@ -598,12 +611,7 @@ async def test_a_harness_runtime_for_work_on_a_tcp_target_is_refused_as_it_is_se
 @pytest.fixture
 def answering(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every machine asked whether it has the CLI says it has, and is not started."""
-
-    async def ask(*argv: Any, **_: Any) -> Asked:
-        del argv
-        return Asked()
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", ask)
+    monkeypatch.setattr(controller.shared(), "start_turn", Asked)
 
 
 def _gate(hooks: HookTable, kind: HookKind) -> None:

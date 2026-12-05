@@ -315,7 +315,7 @@ def test_a_harness_on_another_machine_has_humanize_s_agents_written_there(
 
     _turn(agent.new(tmp_path))
 
-    told = carried(spawned[0].args)
+    told = carried(spawned[0])
     assert told.flag == "--app_data_dir"
     far = tmp_path / "far"
     _card(far / ".gemini/antigravity-cli/agents/mine.md", "the user's own")

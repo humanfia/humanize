@@ -10,8 +10,9 @@ is the one that runs, and this process carries its streams. Which to use is a fa
 anchor rather than about the machine, so it is a setting and
 :attr:`AnchorConfig.capabilities` is what says it out loud.
 
-Both are carried out by `coganchor cog`, the line :meth:`AnchorConfig.command` renders; what is
-here is the front door that renders it, spawns it and waits for it.
+Both are carried out by a `coganchor cog` the controller runs, under the options
+:meth:`AnchorConfig.command` says; what is here is the front door that says them, asks for the
+turn and waits for it.
 """
 
 from __future__ import annotations
@@ -20,10 +21,10 @@ import contextlib
 import errno
 import logging
 import os
-import subprocess
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from .launch import carried
 from .places import AFAR, NATIVE_CLI, SUPERVISED
 
 if TYPE_CHECKING:
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.homes import Virtual
+    from hmz.coganchor.launch import Launch
     from hmz.coganchor.transport import Target
 
 __all__ = ["AnchorConfig", "NotInstalled", "Unmirrored", "check", "connect", "drive"]
@@ -340,8 +342,8 @@ class AnchorConfig:
         swaps: Sequence[tuple[str, str]] = (),
         private: Sequence[str] = (),
         chdir: str = "",
-    ) -> list[str]:
-        """Renders the invocation that runs `argv` under this anchor in a process of its own.
+    ) -> Launch:
+        """Says what runs `argv` under this anchor, as a turn of the controller's.
 
         What :func:`connect` does in this one, for callers that cannot lend it theirs. A
         method rather than the function it calls, so that a caller holding a stand-in for
@@ -360,15 +362,15 @@ class AnchorConfig:
             so, rather than the settings saying it for every session.
 
         Returns:
-          The command to spawn, which exits with the agent's own status.
+          `argv`, under the cog these settings are (:func:`hmz.coganchor.argv.cog`): what
+          the controller runs, wherever the harness is, and which exits with the agent's own
+          status.
 
         Raises:
           ValueError: If a swap is not between two absolute paths.
-          ConnectionError: If the harness runs on another machine and Humanize cannot be put
-            there, or the serving half cannot be left where the work lands.
         """
-        from hmz.coganchor.argv import render
-        from hmz.coganchor.elsewhere import afar, elsewhere
+        from hmz.coganchor.argv import cog
+        from hmz.coganchor.launch import Launch
 
         answering = (
             replace(
@@ -380,12 +382,10 @@ class AnchorConfig:
             if swaps or private or chdir
             else self
         )
-        # A harness on another machine is the same line behind whatever runs Humanize there,
-        # which is why it is answered here: what the layers above spawn is one command whose
-        # streams are the agent's, and where that command runs is no part of what they read.
-        if elsewhere(answering):
-            return afar(answering, argv)
-        return render(answering, argv)
+        # A harness on another machine is the same cog, which the controller puts there:
+        # what the layers above spawn is one turn whose streams are the agent's, and where it
+        # runs is no part of what they read.
+        return Launch(argv, cog=cog(answering))
 
     def mount(self) -> tuple[Target, str, str]:
         """Reads the target, and works out where the workspace is on each side of it.
@@ -465,8 +465,9 @@ def connect(command: Sequence[str], config: AnchorConfig | None = None) -> int:
     been pushed. Where the settings say `native`, it is :func:`drive` instead; where the harness
     is on another machine, it is that machine's to run.
 
-    All three are `coganchor cog`, spawned as :meth:`AnchorConfig.command` renders it with this
-    process's own three streams, and waited for: a signal aimed here is aimed at it.
+    All three are a turn of the controller's, under the cog :meth:`AnchorConfig.command` says,
+    carried on this process's own three streams and waited for: a signal aimed here is aimed
+    at it.
 
     Args:
       command: The agent to run and its own arguments, e.g. `["claude", "--print"]`.
@@ -477,17 +478,15 @@ def connect(command: Sequence[str], config: AnchorConfig | None = None) -> int:
 
     Raises:
       ValueError: If the target cannot be read, or no agent was named.
-      FileNotFoundError: If there is no `coganchor` for this machine.
+      OSError: If the controller cannot be reached.
       NotInstalled: If the session is native and the agent is not installed on the target.
-      ConnectionError: If the harness runs on another machine and `coganchor` cannot be put
-        there, or the serving half cannot be left where the work lands.
     """
     config = config or AnchorConfig()
     if config.native:
         return drive(command, config)
     if not command:
         raise ValueError("no agent given")
-    return _carried(config.command(command))
+    return carried(config.command(command))
 
 
 def drive(command: Sequence[str], config: AnchorConfig | None = None) -> int:
@@ -497,7 +496,7 @@ def drive(command: Sequence[str], config: AnchorConfig | None = None) -> int:
     target, in the target's own copy of the workspace, and this process is a pipe -- what it
     is given on stdin reaches the CLI's stdin, what the CLI writes reaches these streams
     unchanged and unbuffered, a signal aimed here is aimed there, and the call returns with
-    the CLI's own status. `coganchor cog --native` carries it out.
+    the CLI's own status. A turn of the controller's under a native cog carries it out.
 
     Args:
       command: The agent to run and its own arguments, e.g. `["claude", "--print"]`.
@@ -508,14 +507,14 @@ def drive(command: Sequence[str], config: AnchorConfig | None = None) -> int:
 
     Raises:
       ValueError: If the target cannot be read, or no agent was named.
-      FileNotFoundError: If there is no `coganchor` for this machine.
+      OSError: If the controller cannot be reached.
       NotInstalled: If the agent is not installed on the target, which `coganchor` says by
         exiting as a shell does for a command it could not find.
     """
     config = replace(config or AnchorConfig(), native=True)
     if not command:
         raise ValueError("no agent given")
-    status = _carried(config.command(command))
+    status = carried(config.command(command))
     if status == _NOTHING_TO_RUN:
         fix = f"; install it there with `{config.installs}`" if config.installs else ""
         raise NotInstalled(
@@ -529,50 +528,3 @@ def drive(command: Sequence[str], config: AnchorConfig | None = None) -> int:
 #: What a shell exits with for a command it could not find, which a native turn's CLI not
 #: being on the target is.
 _NOTHING_TO_RUN = 127
-
-#: What a status has added to it to say a signal ended the command, as every shell reports it.
-_SIGNALLED = 128
-
-
-def _carried(argv: Sequence[str]) -> int:
-    """Runs a line with this process's own three streams, and waits for it.
-
-    A signal aimed at this process is aimed at the line: whatever asked for it -- a flow taking
-    a session down, a service manager -- asked for the agent to stop, and `coganchor` is what
-    stops it, bringing back what it has to on the way. So it is passed on rather than acted on,
-    from the main thread, which is the one a handler can be put up on. `SIGINT` is the
-    exception, and is ignored: a ctrl-c at a terminal already reaches the whole group, so
-    passing it on would deliver it twice.
-
-    Args:
-      argv: The line.
-
-    Returns:
-      Its exit status, or 128 plus the signal that ended it.
-    """
-    import signal
-    import threading
-
-    started = subprocess.Popen(list(argv))
-
-    def passed(signum: int, _frame: object) -> None:
-        with contextlib.suppress(OSError):
-            started.send_signal(signum)
-
-    was: dict[int, Any] = {}
-    if threading.current_thread() is threading.main_thread():
-        for signum, then in (
-            (signal.SIGINT, signal.SIG_IGN),
-            (signal.SIGTERM, passed),
-            (signal.SIGQUIT, passed),
-            (signal.SIGHUP, passed),
-        ):
-            with contextlib.suppress(OSError, ValueError):
-                was[signum] = signal.signal(signum, then)
-    try:
-        status = started.wait()
-    finally:
-        for signum, before in was.items():
-            with contextlib.suppress(OSError, ValueError):
-                signal.signal(signum, signal.SIG_DFL if before is None else before)
-    return _SIGNALLED - status if status < 0 else status

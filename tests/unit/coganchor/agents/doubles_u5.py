@@ -116,9 +116,12 @@ class Process:
         stdin: object = None,
         env: dict[str, str] | None = None,
         cwd: str | None = None,
+        launch: dict[str, Any] | None = None,
         **_: object,
     ) -> None:
         self.args = list(argv)
+        #: What the controller was to hold it under, or None for a plain process.
+        self.launch = launch
         self.env = env
         self.cwd = cwd
         self.pid = UNREAL_PID
@@ -340,11 +343,13 @@ def afar(monkeypatch: pytest.MonkeyPatch, workspace: Path) -> AnchoredConfig:
     return AnchoredConfig(anchor=anchor)
 
 
-def carried(argv: list[str]) -> Virtual:
-    """The virtual home a harness's machine is told to build, read out of the ssh line to it."""
-    import shlex
+def carried(said: Any) -> Virtual:
+    """The virtual home a harness's machine is told to build, read out of the cog it runs under.
 
+    Args:
+      said: What `spawned` answered, or a process the controller was asked to start.
+    """
     from hmz.coganchor.homes import Virtual
 
-    (said,) = [one for one in shlex.split(argv[-1]) if one.startswith("--home=")]
-    return Virtual.loads(said.removeprefix("--home="))
+    held: Any = said.launch if isinstance(said, Process) else {"cog": said.cog}
+    return Virtual.loads(str(held["cog"]["home"]))
