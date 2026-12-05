@@ -215,7 +215,6 @@ fn config(workspace: &str) -> AnchorConfig {
             options: Vec::new(),
         },
         harness: "local".into(),
-        broker: String::new(),
         workspace: workspace.into(),
         chdir: None,
         remote_path: None,

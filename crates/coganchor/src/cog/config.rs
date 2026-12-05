@@ -18,7 +18,6 @@ use crate::transport::Target;
 pub struct AnchorConfig {
     pub target: Target,
     pub harness: String,
-    pub broker: String,
     /// The workspace as the target names it (absolute; this directory by default).
     pub workspace: String,
     pub chdir: Option<String>,
@@ -96,7 +95,6 @@ impl AnchorConfig {
         let config = AnchorConfig {
             target,
             harness: args.harness.clone(),
-            broker: args.broker.clone(),
             workspace,
             chdir: given(&args.chdir).map(str::to_owned),
             remote_path: given(&args.remote_path).map(str::to_owned),
@@ -170,13 +168,6 @@ pub fn refused(config: &AnchorConfig, harness: &Target, net: &str) -> Result<(),
         return Err(
             "a native session has no harness to put anywhere: the CLI on the target is the one \
              that runs, so --harness and --native ask for opposite things"
-                .into(),
-        );
-    }
-    if config.harness != "local" && config.target.scheme == "peer" {
-        return Err(
-            "a peer:// target is a meeting Humanize books for a harness it is placing; naming \
-             both is naming the same introduction twice"
                 .into(),
         );
     }
@@ -400,7 +391,6 @@ mod tests {
         AnchorConfig {
             target: local(),
             harness: "local".into(),
-            broker: String::new(),
             workspace: "/w".into(),
             chdir: None,
             remote_path: None,
@@ -476,14 +466,6 @@ mod tests {
                 ..config()
             },
             "native session has no harness",
-        );
-        refuses(
-            AnchorConfig {
-                harness: "same".into(),
-                target: target("peer", "h", None),
-                ..config()
-            },
-            "peer:// target",
         );
         for harness in ["ssh://box", "same"] {
             refuses(
@@ -634,7 +616,6 @@ mod tests {
             ),
             (target("ssh", "box", None), None, "/w"),
             (target("ssh", "box", None), Some("/srv/w"), "/w:/srv/w"),
-            (target("peer", "h", Some("ticket")), None, "/w"),
             (local(), None, "/w"),
             (local(), Some(""), "/w"),
         ] {

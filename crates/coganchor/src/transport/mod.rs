@@ -5,7 +5,7 @@
 //! as a child; `ssh://`, `docker://`, `apple-container://` and `slurm://` run it on the far
 //! side through a [`Road`], having shipped this very binary there (the right one for that
 //! machine's OS and architecture) if it is not already in its cache. Two ways find one already
-//! running: `tcp://HOST:PORT` dials it, and `peer://TICKET@HOST:PORT` meets it through a broker.
+//! running: `tcp://HOST:PORT` dials it.
 //!
 //! TODO(coganchor controller, units 7 and 10): neither has a carrier for the frame wire any
 //! more. The certificate-and-HMAC TLS they were carried in is gone; a network link is TLS-PSK
@@ -71,7 +71,7 @@ pub fn connect(target: &Target, exports: &[String], token: Option<&str>) -> io::
     match target.scheme.as_str() {
         // TODO(units 7 and 10): a network link is TLS-PSK carrying HTTP/2, set up by the
         // node edges; the frame wire has no network carrier.
-        "tcp" | "peer" => Err(io::Error::new(
+        "tcp" => Err(io::Error::new(
             io::ErrorKind::Unsupported,
             format!(
                 "{} is not reachable from here: network links move to the coganchor controller",
@@ -194,14 +194,14 @@ mod tests {
     }
 
     #[test]
-    fn tcp_and_peer_have_no_road() {
+    fn tcp_has_no_road() {
         let target = Target::parse("tcp://127.0.0.1:1").unwrap();
         assert!(Road::to(&target).try_line(&[]).is_err());
     }
 
     #[test]
-    fn tcp_and_peer_are_refused_until_the_edges_carry_them() {
-        for said in ["tcp://127.0.0.1:1", "peer://t@127.0.0.1:1"] {
+    fn tcp_is_refused_until_the_edges_carry_it() {
+        for said in ["tcp://127.0.0.1:1"] {
             let target = Target::parse(said).unwrap();
             let refused = connect(&target, &[], Some("t")).err().unwrap();
             assert_eq!(refused.kind(), io::ErrorKind::Unsupported);

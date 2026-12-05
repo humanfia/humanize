@@ -1,4 +1,4 @@
-//! `coganchor anchor`: the three ways a session reaches this machine. Port of the `serve`
+//! `coganchor anchor`: the two ways a session reaches this machine. Port of the `serve`
 //! half of `hmz.cli.anchor` and of `hmz.coganchor.serve.listener`. [Unit 1]
 //!
 //! `--stdio` serves one session on standard input and output (which are then pointed at
@@ -11,7 +11,7 @@
 //! certificate-and-HMAC TLS they were served in is gone, and a node's network edges are
 //! TLS-PSK ([`crate::net::psk`]) carrying HTTP/2, which `node::edges` sets up.
 //!
-//! Interrupted from the keyboard, any of them stops what its sessions started and exits 0, as
+//! Interrupted from the keyboard, either stops what its sessions started and exits 0, as
 //! the Python half's `KeyboardInterrupt` did.
 
 use std::fs::File;
@@ -23,7 +23,6 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use crate::anchor::ExportTable;
 use crate::anchor::exports::py_repr;
 use crate::anchor::server::{self, Server};
-use crate::broker::Meeting;
 use crate::cli::{self, AnchorArgs};
 use crate::exit;
 use crate::log;
@@ -35,10 +34,6 @@ const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "::1", "localhost"];
 /// Runs `coganchor anchor`, returning its exit status.
 pub fn main(args: AnchorArgs) -> i32 {
     log::init(args.log_level.as_deref(), "warning");
-    if args.peer.is_some() && (args.token.is_some() || args.token_file.is_some()) {
-        log::say("--token cannot be given with --peer, whose ticket is the secret");
-        return exit::USAGE;
-    }
     let token = match cli::secret(args.token.as_deref(), args.token_file.as_deref()) {
         // An empty one is none: a non-loopback listener refuses it below, and a loopback one
         // asks nobody for anything.
@@ -55,15 +50,6 @@ pub fn main(args: AnchorArgs) -> i32 {
     // Asked now, while this is the only thread (see `server::fences`).
     server::fences();
     stop_on_interrupt();
-
-    if let Some(peer) = &args.peer {
-        if let Err(message) = Meeting::parse(peer) {
-            log::say(message);
-            return exit::USAGE;
-        }
-        // TODO(unit 10): a node meets another over its edges, in TLS-PSK.
-        return exit::failed("--peer is not served any more: a node's edges carry its links");
-    }
 
     if args.stdio {
         let channel = match stdio() {
