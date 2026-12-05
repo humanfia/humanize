@@ -31,11 +31,12 @@ impl Secret {
         Secret { raw }
     }
 
-    /// A new secret, of 20 bytes from the operating system's secure source.
+    /// A new secret, of 20 bytes from a cryptographically secure generator the operating
+    /// system seeds.
     pub fn generate() -> Secret {
-        let mut raw = [0u8; BYTES];
-        openssl::rand::rand_bytes(&mut raw).expect("the system has a random source");
-        Secret { raw }
+        Secret {
+            raw: rand::random(),
+        }
     }
 
     /// A secret as the user typed it, with or without its spaces, `-` and capitals.
