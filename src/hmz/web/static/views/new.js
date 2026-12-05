@@ -251,6 +251,8 @@ export function mount(root, { query }) {
   /** Picks a flow, reading it and drawing what it is set up with in the panel. */
   async function choose(name, ran, focus = focusing()) {
     choosing = name
+    // A refusal said of the flow before, or of none, is no longer so.
+    fill(box.said)
     const at = workspace
     run = ran
     // The address of a dialog opened over it is the dialog's own.

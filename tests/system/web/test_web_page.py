@@ -684,8 +684,9 @@ def test_a_new_epic_opens_on_no_flow_and_keeps_a_flows_set_up_in_a_panel(
         assert box
         assert box["y"] + box["height"] <= chip["y"]
         menu.get_by_role("menuitem", name="@local/talk").click()
-        # Picked, its panel opens beside the form.
+        # Picked, its panel opens beside the form, and the refusal is gone.
         expect(panel.locator("[data-hmz=role-row]").first).to_be_visible()
+        expect(view.locator("[data-hmz=start] .composer-said")).to_be_empty()
         expect(panel).to_have_attribute("aria-label", "Flow setup")
         expect(flow).to_have_attribute("aria-label", "Flow: @local/talk")
         page.wait_for_url(re.compile(r".*flow=%40local%2Ftalk"))
