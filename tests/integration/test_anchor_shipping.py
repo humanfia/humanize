@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor import binary
-from hmz.coganchor.transport import Road, Target, serve_line
+from hmz.coganchor.transport import Road, Target
 from tests.conftest import setting
 from tests.integration.doubles_anchor import Fakes, fakes
 
@@ -53,14 +53,21 @@ def _shipped(program: Path) -> str:
     return f"coganchor-{hashlib.sha256(program.read_bytes()).hexdigest()[:16]}"
 
 
+def _started(road: Road, *argv: str) -> list[str]:
+    """The line that runs what :meth:`Road.shipped` put there, as the controller starts it."""
+    return road.line(
+        ["/bin/sh", "-c", f'exec "{road.shipped()}" "$@"', "coganchor", *argv]
+    )
+
+
 def test_coganchor_is_shipped_over_ssh_once_and_started_as_the_anchor(
     far: Fakes, program: Path, started: Path, tmp_path: Path
 ) -> None:
-    target = Target.parse(f"ssh://ship-{tmp_path.name}")
+    road = Road.to(Target.parse(f"ssh://ship-{tmp_path.name}"))
 
-    first = serve_line(target, ["/w"])
+    first = _started(road, "anchor", "--stdio", "--export", "/w")
     subprocess.run(first, check=True, stdin=subprocess.DEVNULL)
-    second = serve_line(target, ["/w"])
+    second = _started(road, "anchor", "--stdio", "--export", "/w")
     subprocess.run(second, check=True, stdin=subprocess.DEVNULL)
 
     cache = far.home / ".cache" / "hmz"
@@ -81,9 +88,13 @@ def test_coganchor_in_a_container_lands_in_its_own_temp_as_its_user(
     far: Fakes, program: Path, started: Path, tmp_path: Path
 ) -> None:
     name = f"ship-{tmp_path.name}"
-    target = Target.parse(f"docker://{name}?user={os.getuid()}")
+    road = Road.to(Target.parse(f"docker://{name}?user={os.getuid()}"))
 
-    subprocess.run(serve_line(target, ["/w"]), check=True, stdin=subprocess.DEVNULL)
+    subprocess.run(
+        _started(road, "anchor", "--stdio", "--export", "/w"),
+        check=True,
+        stdin=subprocess.DEVNULL,
+    )
 
     cache = far.root / "tmp" / f"hmz-{os.getuid()}"
     assert (cache / _shipped(program)).is_file()
@@ -132,17 +143,6 @@ def test_shipping_coganchor_sweeps_what_nobody_has_run_for_a_fortnight(
     )
 
 
-def test_a_harness_elsewhere_is_coganchor_cog(
-    far: Fakes, program: Path, started: Path, tmp_path: Path
-) -> None:
-    road = Road.to(Target.parse(f"ssh://cog-{tmp_path.name}"))
-
-    line = road.hmz(["internal", "anchor", "--target=local:/w", "claude"])
-    subprocess.run(line, check=True, stdin=subprocess.DEVNULL)
-
-    assert started.read_text() == "cog --target=local:/w claude\n"
-
-
 def test_the_real_coganchor_runs_where_it_was_shipped(
     far: Fakes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -153,7 +153,7 @@ def test_the_real_coganchor_runs_where_it_was_shipped(
     road = Road.to(Target.parse(f"ssh://real-{tmp_path.name}"))
 
     said = subprocess.run(
-        road.hmz(["internal", "anchor", "serve", "--help"]),
+        _started(road, "anchor", "--help"),
         capture_output=True,
         text=True,
         check=False,

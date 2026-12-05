@@ -4,11 +4,11 @@
   files and directories in dictionaries, and every program it is asked to start answered by a
   function -- the shell scripts the driver copies, removes and adds worktrees with among them;
   a terminal it opens is a :class:`MemoryPty`, which echoes what is typed at it.
-- :class:`FakeRemote` stands for coganchor's `RemoteClient` at the far end of an ssh or a
+- :class:`FakeRemote` stands for an anchor of coganchor's controller at the far end of an ssh or a
   `docker exec`: it says what :data:`~hmz.runtime.flowing.environing_ssh.PROBE_SCRIPT` asks,
   answers commands from a function and keeps files in memory; a command it is asked to run on
   a pty is a :class:`FakeExec` the test speaks for. :func:`reach` puts it where
-  `hmz.coganchor.transport.connect` would have connected.
+  `hmz.coganchor.controller.open_anchor` would have opened one.
 - :class:`Runtime` is a saved runtime of any backend, as `hmz.coganchor.machines.store` keeps
   one, and :class:`Held` a container a runtime already runs.
 """
@@ -459,12 +459,10 @@ class FakeRemote:
     renamed: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     connects: int = 0
     closes: int = 0
+    closed: bool = False
     info: dict[str, Any] = field(default_factory=dict[str, Any])
 
-    # --- what `RemoteClient` does
-
-    def start(self, token: str | None = None) -> None:
-        del token
+    # --- what an `Anchor` does
 
     def close(self) -> None:
         self.closes += 1
@@ -504,8 +502,7 @@ class FakeRemote:
             ended({"exit_code": status}, None)
         return running
 
-    def call(self, op: object, *, path: str) -> dict[str, Any]:
-        del op
+    def stat(self, path: str) -> dict[str, Any]:
         if path in self.dirs:
             return {"kind": "dir", "size": 64, "mtime_ns": 2_000_000_000}
         if path in self.files:
@@ -526,8 +523,7 @@ class FakeRemote:
         ]
         return {
             "entries": [
-                {**self.call(None, path=one), "name": posixpath.basename(one)}
-                for one in under
+                {**self.stat(one), "name": posixpath.basename(one)} for one in under
             ]
         }
 
@@ -558,21 +554,9 @@ class FakeRemote:
 
 def _remote(number: int, path: str) -> OSError:
     """An error the far end sent back, as coganchor raises one."""
-    from hmz.coganchor.proto import RemoteOSError
+    from hmz.coganchor.controller import RemoteOSError
 
     return RemoteOSError(number, errno.errorcode[number], path)
-
-
-class _Link:
-    """What `transport.connect` hands back: the `ssh` and the channel over it."""
-
-    def __init__(self) -> None:
-        self.channel = object()
-        self.process = None
-        self.closed = 0
-
-    def close(self) -> None:
-        self.closed += 1
 
 
 def reach(
@@ -581,31 +565,25 @@ def reach(
     *,
     refused: Exception | None = None,
 ) -> FakeRemote:
-    """Has every connection coganchor's transport makes reach `remote`, or be `refused`.
+    """Has every anchor the controller opens reach `remote`, or be `refused`.
 
     Returns:
       The remote, made fresh where none was given.
     """
-    from hmz.coganchor import remote as coganchor_remote
-    from hmz.coganchor import transport
+    from hmz.coganchor import controller
 
     far = FakeRemote() if remote is None else remote
-    targets: list[str] = []
 
-    def connect(target: object, exported: list[str], token: str | None = None) -> _Link:
-        del exported, token
-        targets.append(str(target))
+    def open_anchor(
+        target: str, exported: list[str], token: str | None = None
+    ) -> FakeRemote:
+        del target, exported, token
         if refused is not None:
             raise refused
         far.connects += 1
-        return _Link()
-
-    def client(channel: object) -> FakeRemote:
-        del channel
         return far
 
-    monkeypatch.setattr(transport, "connect", connect)
-    monkeypatch.setattr(coganchor_remote, "RemoteClient", client)
+    monkeypatch.setattr(controller, "open_anchor", open_anchor)
     return far
 
 

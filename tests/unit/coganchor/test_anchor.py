@@ -6,11 +6,11 @@ import errno
 import subprocess
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 
-from hmz.coganchor import binary, elsewhere, remote, transport
+from hmz.coganchor import binary, controller
 from hmz.coganchor.anchor import (
     UNMIRRORED,
     AnchorConfig,
@@ -24,10 +24,6 @@ from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import Virtual
 from hmz.coganchor.places import AFAR, NATIVE_CLI, SUPERVISED
 from hmz.coganchor.transport import Target
-from tests.unit.coganchor.doubles_u8 import Exec
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 # ------------------------------------------------------------------------ the settings
 
@@ -65,7 +61,6 @@ CUT = Fence(write=("/w",), drawn=(("/", "read"), (".", "write")), online=False)
         ({"target": "nowhere"}, "unsupported target"),
         ({"harness": "nowhere"}, "unsupported target"),
         ({"native": True, "harness": "ssh://box"}, "native session has no harness"),
-        ({"harness": "same", "target": "peer://t@h:1"}, "peer:// target"),
         ({"harness": "ssh://box", "target": "tcp://h:1"}, "tcp:// target"),
         ({"harness": "same", "target": "tcp://h:1"}, "tcp:// target"),
         ({"net": "both"}, "unsupported net"),
@@ -149,17 +144,11 @@ def test_a_swap_that_is_not_two_paths_is_refused() -> None:
         AnchorConfig().command(["a"], swaps=[("/a", "relative")])
 
 
-def test_a_harness_elsewhere_is_spawned_through_the_machine_it_runs_on(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def shipped(road: transport.Road) -> str:
-        return "/cache/coganchor-0123456789abcdef"
-
-    monkeypatch.setattr(transport.Road, "shipped", shipped)
+def test_a_harness_elsewhere_is_the_same_line_naming_where_it_runs(built: Path) -> None:
     line = AnchorConfig(harness="same", target="ssh://box").command(["claude"])
-    assert line[0] == "ssh"
-    assert line[-2] == "box"
-    assert line[-1].endswith("claude")
+    assert line[:2] == [str(built), "cog"]
+    assert "--harness=same" in line
+    assert line[-1] == "claude"
 
 
 # -------------------------------------------------------------------------- the mount
@@ -182,7 +171,6 @@ def test_the_workspace_defaults_to_this_directory(
         ({"target": "local:/real", "remote_path": "/other"}, "/w:/other"),
         ({"target": "ssh://box"}, "/w"),
         ({"target": "ssh://box", "remote_path": "/srv/w"}, "/w:/srv/w"),
-        ({"target": "peer://ticket@h:1"}, "/w"),
     ],
 )
 def test_the_export_names_where_the_work_really_is(
@@ -203,109 +191,49 @@ def test_the_errors_of_its_own_are_os_errors_of_their_kind() -> None:
 
 
 class Client:
-    """Answers as a target would: `run` says what each short command exits with."""
+    """An anchor of the controller's, answering as a target would."""
 
-    def __init__(self, run: Callable[[Exec], None]) -> None:
-        self.run = run
-        self.info: dict[str, Any] = {}
-        self.ran: list[Exec] = []
+    def __init__(self) -> None:
+        self.info: dict[str, Any] = {"hostname": "far", "pid": 7}
         self.closed = False
-        self.token: str | None = None
-
-    def start(self, token: str | None = None) -> dict[str, Any]:
-        self.token = token
-        self.info = {"version": 1, "hostname": "far", "pid": 7}
-        return self.info
+        self.asked: tuple[str, list[str], str | None] | None = None
 
     def listdir(self, path: str) -> dict[str, Any]:
         return {"entries": [{"name": "a"}, {"name": "b"}]}
-
-    def start_exec(
-        self,
-        argv: list[str],
-        cwd: str,
-        env: dict[str, str],
-        on_output: Any,
-        on_exit: Any,
-        **options: Any,
-    ) -> Exec:
-        held = Exec(argv, cwd, env, on_output, on_exit, options)
-        self.ran.append(held)
-        self.run(held)
-        return held
-
-    def rmdir(self, path: str) -> None:
-        raise OSError(errno.ENOTEMPTY, "not empty")
-
-    def close(self) -> None:
-        self.closed = True
-
-
-class Link:
-    def __init__(self) -> None:
-        self.channel = object()
-        self.closed = False
-        self.asked: tuple[Target, list[str], str | None] | None = None
 
     def close(self) -> None:
         self.closed = True
 
 
 @pytest.fixture
-def reached(
-    monkeypatch: pytest.MonkeyPatch,
-) -> Callable[[Callable[[Exec], None]], tuple[Client, Link]]:
-    def reach(run: Callable[[Exec], None]) -> tuple[Client, Link]:
-        client, link = Client(run), Link()
+def reached(monkeypatch: pytest.MonkeyPatch) -> Client:
+    client = Client()
 
-        def connected(
-            target: Target, exports: list[str], token: str | None = None
-        ) -> Link:
-            link.asked = (target, exports, token)
-            return link
+    def opened(target: str, exports: list[str], token: str | None = None) -> Client:
+        client.asked = (target, exports, token)
+        return client
 
-        monkeypatch.setattr(transport, "connect", connected)
-
-        def opened(channel: object) -> Client:
-            return client
-
-        monkeypatch.setattr(remote, "RemoteClient", opened)
-        return client, link
-
-    return reach
+    monkeypatch.setattr(controller, "open_anchor", opened)
+    return client
 
 
-def nothing_there(held: Exec) -> None:
-    held.answer(code=127)
-
-
-def test_checking_a_target_asks_it_what_it_is(
-    reached: Callable[[Callable[[Exec], None]], tuple[Client, Link]],
-) -> None:
-    client, link = reached(nothing_there)
+def test_checking_a_target_asks_it_what_it_is(reached: Client) -> None:
     said = check(AnchorConfig(target="ssh://box", workspace="/w", token="tok"))
     assert said == {
-        "version": 1,
         "hostname": "far",
         "pid": 7,
         "target": "ssh://box",
         "workspace": "/w",
         "entries": 2,
     }
-    assert link.asked == (Target("ssh", host="box"), ["/w"], "tok")
-    assert client.token == "tok"
-    assert client.closed
-    assert link.closed
-    assert client.ran == []
+    assert reached.asked == ("ssh://box", ["/w"], "tok")
+    assert reached.closed
 
 
-def test_driving_nothing_is_refused(
-    reached: Callable[[Callable[[Exec], None]], tuple[Client, Link]],
-) -> None:
-    _, link = reached(nothing_there)
+def test_driving_nothing_is_refused(reached: Client) -> None:
     with pytest.raises(ValueError, match="no agent given"):
         drive([], AnchorConfig(native=True, target="ssh://box", workspace="/w"))
-    assert link.asked is None
+    assert reached.asked is None
 
 
 class Spawned:
@@ -378,14 +306,20 @@ def test_a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it(
     assert "npm i -g claude" in str(raised.value)
 
 
-def test_a_harness_elsewhere_is_one_process_carrying_its_streams(
+def test_a_harness_elsewhere_is_a_turn_the_controller_runs(
     monkeypatch: pytest.MonkeyPatch, spawned: type[Spawned]
 ) -> None:
-    def afar(config: AnchorConfig, argv: list[str]) -> list[str]:
-        return ["far", *argv]
+    started: list[tuple[dict[str, object], list[str]]] = []
 
-    monkeypatch.setattr(elsewhere, "afar", afar)
+    def turns_start(cog: dict[str, object], argv: list[str]) -> Spawned:
+        started.append((cog, argv))
+        return Spawned(argv)
+
+    monkeypatch.setattr(controller, "turns_start", turns_start)
     spawned.status = 3
 
-    assert connect(["claude"], AnchorConfig(harness="ssh://box")) == 3
-    assert spawned.lines == [["far", "claude"]]
+    assert connect(["claude"], AnchorConfig(harness="ssh://box", target="ssh://w")) == 3
+    ((cog, argv),) = started
+    assert argv == ["claude"]
+    assert cog["harness"] == "ssh://box"
+    assert cog["target"] == "ssh://w"

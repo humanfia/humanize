@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import AnchorConfig, crossing, remote, transport
+from hmz.coganchor import AnchorConfig, controller, crossing
 from hmz.coganchor.backends import PROFILES, Launcher
-from hmz.coganchor.proto import RemoteOSError
+from hmz.coganchor.controller import RemoteOSError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -149,28 +149,13 @@ class _Target:
         self.read: list[str] = []
         self.closed = 0
 
-    def connect(self, target: Any, exports: Any, token: Any) -> Any:
+    def open_anchor(self, target: Any, exports: Any, token: Any) -> Any:
         del target, exports, token
         if self.unreachable:
             raise ConnectionRefusedError("nobody there")
         held = self
 
-        class Link:
-            channel = None
-
-            def close(self) -> None:
-                held.closed += 1
-
-        return Link()
-
-    def client(self, channel: Any) -> Any:
-        del channel
-        held = self
-
         class Client:
-            def start(self, token: Any) -> dict[str, Any]:
-                return {}
-
             def read_file(self, path: str, sink: BinaryIO) -> dict[str, Any]:
                 held.read.append(path)
                 if held.denied:
@@ -195,8 +180,7 @@ class _Target:
 def target(monkeypatch: pytest.MonkeyPatch) -> _Target:
     def make(files: Mapping[str, str]) -> _Target:
         made = _Target(files)
-        monkeypatch.setattr(transport, "connect", made.connect)
-        monkeypatch.setattr(remote, "RemoteClient", made.client)
+        monkeypatch.setattr(controller, "open_anchor", made.open_anchor)
         return made
 
     return make({})
@@ -219,7 +203,7 @@ def test_a_project_is_read_from_the_session_s_directory_up_to_the_workspace(
     ]
     assert "/w/desk/.mcp.json" in target.read
     assert not [one for one in target.read if not one.startswith("/w/")]
-    assert target.closed == 2, "the road put down again"
+    assert target.closed == 1, "the anchor let go of again"
 
 
 def test_a_directory_of_plugins_counts_where_it_holds_anything(target: _Target) -> None:
@@ -249,7 +233,7 @@ def test_a_file_the_target_will_not_let_be_read_is_held_for_what_it_might_say(
     )
 
     assert said == [f"{one.path} (unreadable)" for one in CLAUDE]
-    assert target.closed == 2
+    assert target.closed == 1
 
 
 def test_a_target_that_cannot_be_reached_is_its_failure(target: _Target) -> None:

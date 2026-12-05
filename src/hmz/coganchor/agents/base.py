@@ -4649,7 +4649,7 @@ class AgentBase(ABC):
         if anchor is None or not config.provider:
             return
         from hmz.coganchor import providers
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
 
         if not (anchor.native or elsewhere(anchor)):
             return
@@ -4735,7 +4735,7 @@ class AgentBase(ABC):
             sent to the target past a cut network, or this machine cannot wall in an agent
             supervised here.
         """
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
         from hmz.coganchor.fence import landlocked
 
         fence = config.fence
@@ -4787,7 +4787,7 @@ class AgentBase(ABC):
           OSError: If it cannot be reached at all.
         """
         from hmz.coganchor import check
-        from hmz.coganchor.proto import hello_fences
+        from hmz.coganchor.paths import hello_fences
 
         net = not fence.online
         key = (anchor.target, net)
@@ -4817,7 +4817,7 @@ class AgentBase(ABC):
         driver enforces that part where it builds its command line and settings -- reading
         :meth:`fenced`, which is the fence with everything the agent itself needs added, or
         ``self.config.fence`` where those additions do not matter to it -- and returns here
-        what it did not enforce. :meth:`spawned` puts ``hmz internal fence`` around the CLI to
+        what it did not enforce. :meth:`spawned` puts ``coganchor internal fence`` around the CLI to
         hold that rest, and nothing at all where the rest is
         :attr:`~hmz.coganchor.fence.Fence.open`. The default enforces nothing and returns
         `fence` as given, so every CLI is fenced from outside until its driver says otherwise.
@@ -5527,7 +5527,7 @@ class AgentBase(ABC):
         # has nothing kept anywhere to be read back.
         if self._anchor is None:
             return True
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
 
         # A CLI that runs on the target, or under a harness on another machine, keeps its
         # sessions on that machine: nothing of this one's is there to keep them in.
@@ -5696,7 +5696,7 @@ class AgentBase(ABC):
           OSError: If it could not be built.
         """
         from hmz.coganchor import homes
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
         from hmz.coganchor.providers.redirect import Swaps
 
         # Brought up if it is not yet, as the process this is for is about to bring it up.
@@ -5917,7 +5917,7 @@ class AgentBase(ABC):
         to answer anything.
 
         Outermost of all is the fence, for an agent held to one its CLI does not enforce in
-        full by itself: ``hmz internal fence`` around everything else, so that the supervisor
+        full by itself: ``coganchor internal fence`` around everything else, so that the supervisor
         answering a provider's paths is inside the wall with the CLI it supervises, and the
         wall is put up before anything of the turn has run. What it is told is
         :meth:`natively`'s rest of :meth:`fenced`, with the programs the CLI is made of
@@ -6117,7 +6117,7 @@ class AgentBase(ABC):
 
         Under a harness on another machine it is also the CLI's virtual home, which the anchor
         supervising the CLI there builds around it, with the flow's skills carried there
-        (:func:`~hmz.coganchor.elsewhere.afar`) and what the driver manages merged into it.
+        by the coganchor controller, and what the driver manages merged into it.
 
         Args:
           anchor: Where this agent's turns land.
@@ -6183,7 +6183,7 @@ class AgentBase(ABC):
             )
         import sys
 
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
 
         execs, paths = list(anchor.local_execs), list(anchor.local_paths)
         if not (self._toolbox.empty() or self.pipes_tools):

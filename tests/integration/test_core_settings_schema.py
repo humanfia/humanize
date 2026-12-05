@@ -49,7 +49,6 @@ UNWRITTEN = {
     "watchdog": "hmz.coganchor.agents.watchdog",
     "name": "hmz.daemon.link",
     "ssh_reuse": "hmz.coganchor.transport",
-    "rendezvous": "hmz.coganchor.rendezvous",
     "coganchor": "hmz.coganchor.binary",
 }
 

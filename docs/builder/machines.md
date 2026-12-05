@@ -200,11 +200,11 @@ drive(["claude", "--print", "fix the failing test"], box)  # the agent runs ther
 | `drive(command, config)` | Runs the CLI installed on the target and forwards its three streams. Raises `hmz.coganchor.anchor.NotInstalled` if missing. | The CLI's exit status |
 | `Mapped(config)` | Exposes the target's workspace via `read_text`, `read_bytes`, `write_text`, `write_bytes`, `listdir`, `exists`, `mkdir`, `remove`, and `run` (returns a `Ran` with `argv`, `status`, `output` and `ok`). | |
 
-Format a target as `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER`, `apple-container://CONTAINER`, `slurm://JOBID`, `tcp://HOST:PORT`, `peer://TICKET@HOST:PORT` or `local[:DIR]`. An invalid format raises `ValueError` when creating `AnchorConfig`. `check`, `connect` and `Mapped` require no pre-installed software on the target because Humanize copies its own helper binary over.
+Format a target as `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER`, `apple-container://CONTAINER`, `slurm://JOBID`, `tcp://HOST:PORT` or `local[:DIR]`. An invalid format raises `ValueError` when creating `AnchorConfig`. `check`, `connect` and `Mapped` require no pre-installed software on the target because Humanize copies its own helper binary over.
 
 ### Configure AnchorConfig
 
-Pass keyword arguments to construct a frozen `AnchorConfig`. These match the flags on `hmz internal anchor` in the [CLI reference](/reference/cli).
+Pass keyword arguments to construct a frozen `AnchorConfig`. These match the options of `coganchor cog` in the [CLI reference](/reference/cli).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -212,8 +212,7 @@ Pass keyword arguments to construct a frozen `AnchorConfig`. These match the fla
 | `workspace` | this directory | The project directory path on the target. |
 | `remote_path` | `None` | Actual workspace path on the target, if different from `workspace`. |
 | `chdir` | `None` | Starting subdirectory inside the workspace. |
-| `harness` | `"local"` | Where the agent process runs: `local`, `same` (the target), or another target string. |
-| `broker` | `""` | Rendezvous address when `harness` and `target` are separate remote machines. |
+| `harness` | `"local"` | Where the agent process runs: `local`, `same` (the target), or another target string. The coganchor controller puts it there and joins it to the target. |
 | `native` | `False` | Run the CLI installed on the target, like `drive`. Incompatible with a non-`local` `harness`. |
 | `shadow` | `None` | Mirror directory on the harness machine. Defaults to the workspace path. |
 | `force` | `False` | Allow a mirror directory that already contains unrelated files. |

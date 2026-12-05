@@ -847,9 +847,9 @@ def test_a_harness_on_another_machine_has_its_virtual_home_built_there(
 
     assert told.variable == "CLAUDE_CONFIG_DIR"
     assert told.rewrites == (".claude.json", "backups", "settings.json")
-    assert told.skills == (("b", "/far/skills/ab/b"),)
+    assert told.skills == (("b", str(tmp_path / "b")),)
     assert told.merges == merges
-    assert every.skills == (("a", "/far/skills/ab/a"), ("b", "/far/skills/ab/b"))
+    assert every.skills == (("a", str(tmp_path / "a")), ("b", str(tmp_path / "b")))
     assert every.merges == ()
 
 

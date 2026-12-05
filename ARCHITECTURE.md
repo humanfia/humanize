@@ -10,7 +10,7 @@ command. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks.
 | --- | --- |
 | `protocol/` | The contract: everything Humanize shows to the outside, in MUST, MUST NOT and MAY terms, and nothing about how it is built. Code follows it; a protocol document changes only when a maintainer asked for it |
 | `src/hmz/` | The Python package `hmz`: the command line, the terminal interface, the web page and its server, the daemon, the flow API, the SDK. Nothing in it runs on a target |
-| `crates/coganchor/` | `coganchor`, one static Rust program: `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on, `coganchor broker` where two halves that cannot dial each other meet; it also holds the fence and the credential helper. `hmz.coganchor` finds the build for a machine and drives it. A release puts a build per platform in the wheel at `src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
+| `crates/coganchor/` | `coganchor`, one static Rust program: `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on, and `coganchor controller`, the one process the daemon side reaches over a Unix socket, which starts and joins the other two; it also holds the fence and the credential helper. `hmz.coganchor` finds the build for a machine and drives it. A release puts a build per platform in the wheel at `src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `src/hmz/web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `docs/` | The documentation site |
 | `tests/` | `unit/`, `integration/` and `system/`: [where a test goes](CONTRIBUTING.md#where-a-test-goes) |
@@ -100,7 +100,7 @@ what it holds, in the words `hmz` and the docs use.
 | --- | --- |
 | how a coding agent CLI is driven, or its accounts, models, nous or prices | `coganchor/` |
 | the machine an agent's turns land on | `coganchor/machines/` |
-| what runs beside the agent or on its target: mirrors, the supervisor, the fence, the serving half, the broker | `crates/coganchor/` |
+| what runs beside the agent or on its target: mirrors, the supervisor, the fence, the anchor, the controller | `crates/coganchor/` |
 | a type, mixin, hook or error a flow imports | `flows/`, then check the flows flowverse lists still work |
 | how a flow runs | `runtime/flowing/`, then check those flows too |
 | the `hmz exec` line: a flag, a refusal | `runtime/runner.py` |

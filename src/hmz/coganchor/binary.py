@@ -1,8 +1,9 @@
 """Where `coganchor` is: the anchor, as one program built from `crates/coganchor`.
 
-Every layer that launches the anchor -- the `hmz internal anchor` line a turn is spawned as,
-the serving half shipped to a target, the `cred` and `fence` wrappers -- starts this program,
-and nothing of the anchor runs as Python: a target needs no interpreter at all.
+Every layer that launches the anchor -- the `coganchor controller` the daemon side reaches, the
+`coganchor cog` a turn is, the anchor shipped to a target, the `cred` and `fence` wrappers --
+starts this program, and nothing of the anchor runs as Python: a target needs no interpreter
+at all.
 
 The wheel carries a build for every platform a target can be, under `bin/<os>-<arch>/coganchor`
 beside this module, and :func:`found` is what reaches it: that build, else one in this
@@ -210,11 +211,11 @@ def chosen() -> Path | None:
 
 
 def translated(command: str, argv: list[str]) -> list[str]:
-    """The `coganchor` line that does what `hmz internal <command> <argv>` does.
+    """The `coganchor` line that runs one of its internal commands.
 
     Args:
-      command: `anchor`, `fence` or `cred`.
-      argv: What followed the command's name.
+      command: `fence` or `cred`.
+      argv: What follows the command's name.
 
     Returns:
       The arguments to give `coganchor`, without its own name.
@@ -222,12 +223,6 @@ def translated(command: str, argv: list[str]) -> list[str]:
     Raises:
       ValueError: For a command `coganchor` does not carry out.
     """
-    if command == "anchor":
-        if argv[:1] == ["serve"]:
-            return ["anchor", *argv[1:]]
-        if argv[:1] == ["rendezvous"]:
-            return ["broker", *argv[1:]]
-        return ["cog", *argv]
     if command in ("fence", "cred"):
         return ["internal", command, *argv]
-    raise ValueError(f"coganchor does not run `hmz internal {command}`")
+    raise ValueError(f"coganchor does not run `internal {command}`")

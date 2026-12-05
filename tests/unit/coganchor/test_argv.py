@@ -22,7 +22,6 @@ def test_the_defaults_are_written_as_the_target_and_net_alone() -> None:
 SUPERVISED = AnchorConfig(
     target="ssh://box",
     harness="local",
-    broker="meet.example",
     workspace="/srv/project",
     chdir="/srv/project/sub",
     remote_path="/data/project",
@@ -76,7 +75,6 @@ def test_a_supervised_session_is_written_option_by_option() -> None:
         "--remote-path=/data/project",
         "--shadow=/mirror",
         f"--token-file={kept('-starts-with-a-dash')}",
-        "--broker=meet.example",
         "--local-path=/srv/project/.venv",
         "--local-path=/srv/project/node_modules",
         "--local-exec=/usr/local/bin",
@@ -121,11 +119,10 @@ def test_a_harness_elsewhere_is_written_after_the_settings() -> None:
 
 
 def test_a_local_harness_and_empty_settings_are_not_written() -> None:
-    written = options(AnchorConfig(harness="local", installs="", broker=""))
+    written = options(AnchorConfig(harness="local", installs=""))
 
     assert not any(
-        one.startswith(("--harness", "--installs", "--broker", "--fence"))
-        for one in written
+        one.startswith(("--harness", "--installs", "--fence")) for one in written
     )
 
 

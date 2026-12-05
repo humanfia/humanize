@@ -1,4 +1,4 @@
-"""A machine reached over ssh, with coganchor's transport and serving half stood in for."""
+"""A machine reached over ssh, with the coganchor controller's anchor stood in for."""
 
 from __future__ import annotations
 
@@ -245,10 +245,10 @@ async def test_a_command_past_its_timeout_is_killed_there(
 async def test_a_command_the_host_could_not_start_in_its_workdir_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from hmz.coganchor import proto
-    from hmz.coganchor.proto import RemoteOSError
+    from hmz.coganchor import paths
+    from hmz.coganchor.controller import RemoteOSError
 
-    monkeypatch.setattr(proto, "path_key", same_path)
+    monkeypatch.setattr(paths, "path_key", same_path)
     gone = RemoteOSError(errno.ENOENT, "No such file or directory", "/work")
     driver = await _driver(monkeypatch, FakeRemote(answer=lambda argv, cwd: gone))
 
@@ -375,7 +375,7 @@ async def test_a_terminal_there_streams_what_it_writes_and_hears_what_is_typed(
 async def test_a_terminal_that_could_not_start_says_why_on_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from hmz.coganchor.proto import RemoteOSError
+    from hmz.coganchor.controller import RemoteOSError
 
     remote = FakeRemote()
     driver = await _driver(monkeypatch, remote)
@@ -506,12 +506,12 @@ async def test_a_workdir_not_on_the_host_is_unavailable(
 
 
 class _MacRemote(FakeRemote):
-    """A Mac's serving half: `/tmp` links into `/private`, which it folds away again."""
+    """A Mac's anchor: `/tmp` links into `/private`, which it folds away again."""
 
-    def call(self, op: object, *, path: str) -> dict[str, Any]:
+    def stat(self, path: str) -> dict[str, Any]:
         if path.removeprefix("/private") == "/tmp":
             return {"kind": "link", "size": 11, "mtime_ns": 0, "target": "private/tmp"}
-        return super().call(op, path=path)
+        return super().stat(path)
 
     def listdir(self, path: str) -> dict[str, Any]:
         if path.removeprefix("/private") == "/tmp":
@@ -528,9 +528,9 @@ def _mac_path(path: str, *, fold_case: bool = False) -> str:
 async def test_a_directory_a_mac_reaches_through_private_is_a_workdir_there(
     monkeypatch: pytest.MonkeyPatch, workdir: str
 ) -> None:
-    from hmz.coganchor import proto
+    from hmz.coganchor import paths
 
-    monkeypatch.setattr(proto, "path_key", _mac_path)
+    monkeypatch.setattr(paths, "path_key", _mac_path)
     reach(monkeypatch, _MacRemote())
     driver = MachineEnvDriver(SSHMachine("box"), PurePosixPath(workdir))
 
@@ -540,12 +540,12 @@ async def test_a_directory_a_mac_reaches_through_private_is_a_workdir_there(
 
 
 class _LoopRemote(FakeRemote):
-    """A serving half whose `/work/loop` is a link to itself, as its errno says on a Mac."""
+    """An anchor whose `/work/loop` is a link to itself, as its errno says on a Mac."""
 
-    def call(self, op: object, *, path: str) -> dict[str, Any]:
+    def stat(self, path: str) -> dict[str, Any]:
         if path == "/work/loop":
             return {"kind": "link", "size": 4, "mtime_ns": 0, "target": "loop"}
-        return super().call(op, path=path)
+        return super().stat(path)
 
     def listdir(self, path: str) -> dict[str, Any]:
         if path == "/work/loop":

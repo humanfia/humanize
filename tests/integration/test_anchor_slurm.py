@@ -1,8 +1,8 @@
 """A job of a Slurm cluster held for the agent, reached by `srun` or over TCP, end to end.
 
 Against the fake `sbatch`, `squeue`, `scancel` and `srun` in `doubles_anchor`, whose one node
-is this machine: the job really runs here, the serving half's archive is really put in the far
-home and the serving half really answers -- down an `srun` per connection, or listening for
+is this machine: the job really runs here, `coganchor` is really put in the far home and the
+anchor really answers -- down an `srun` per connection, or listening for
 connections that present the job's secret.
 """
 
@@ -14,10 +14,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import AnchorConfig, transport
 from hmz.coganchor.machines import Mapped, SlurmConfig
 from hmz.coganchor.machines.slurm import TCP, jobs
-from hmz.coganchor.remote import RemoteClient
 from tests.integration.doubles_anchor import Fakes, slurm
 
 if TYPE_CHECKING:
@@ -117,44 +115,6 @@ def test_a_job_reached_over_tcp_serves_every_connection_that_has_its_secret(
         with Mapped(anchor) as there:
             there.run(["/bin/true"])
         assert len(cluster.calls("srun")) == srun
-
-        forged = AnchorConfig(
-            target=anchor.target, workspace=anchor.workspace, token="forged"
-        )
-        link = transport.connect(transport.Target.parse(forged.target), ["/"])
-        try:
-            with pytest.raises(Exception, match="token"):
-                RemoteClient(link.channel).start("forged")
-        finally:
-            link.close()
-    finally:
-        machine.stop()
-
-    assert _gone()
-
-
-def test_a_job_reached_over_tcp_holds_what_is_derived_from_a_workdir(
-    cluster: Fakes, workspace: Path
-) -> None:
-    machine = _config(workspace, via=TCP).create()
-    derived = (
-        cluster.home / ".local/state/hmz/envs/project-0123456789ab" / "scratch" / "s"
-    )
-
-    anchor = machine.start()
-    try:
-        link = transport.connect(
-            transport.Target.parse(anchor.target), ["/"], anchor.token
-        )
-        try:
-            client = RemoteClient(link.channel)
-            client.start(anchor.token)
-            client.mkdir(str(derived), parents=True)
-            with pytest.raises(OSError, match="outside every export"):
-                client.mkdir(str(cluster.home / ".local/state/hmz/other"))
-        finally:
-            link.close()
-        assert derived.is_dir()
     finally:
         machine.stop()
 

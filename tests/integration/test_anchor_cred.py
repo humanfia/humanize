@@ -86,7 +86,7 @@ def test_a_machine_that_cannot_supervise_refuses_the_turn_rather_than_run_it_uns
 def test_a_cred_line_that_names_nothing_usable_is_a_usage_error(
     argv: list[str],
 ) -> None:
-    said = _run([sys.executable, "-Pm", "hmz", "internal", "cred", *argv])
+    said = _run([str(binary.here()), "internal", "cred", *argv])
 
     assert said.returncode == 2
     assert "usage: hmz internal cred" in said.stderr

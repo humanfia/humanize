@@ -421,7 +421,7 @@ def _ours() -> tuple[str, ...]:
     """Where the Python running Humanize is, and Humanize itself.
 
     Read inside every fence, because Humanize's own supervisors run inside it: a turn under a
-    provider is `hmz internal cred` around the CLI, and a CLI given a flow's hooks or tools
+    provider is `coganchor internal cred` around the CLI, and a CLI given a flow's hooks or tools
     starts `hmz internal hook` and `hmz internal tools`. An interpreter uv installed lives
     under the user's home, and a checkout installed in place is wherever it was checked out.
     """
@@ -951,7 +951,7 @@ class Fence:
         return any(one in written for one in chain)
 
     def dumps(self) -> str:
-        """This fence as JSON, which is what ``hmz internal fence --policy`` takes."""
+        """This fence as JSON, which is what ``coganchor internal fence --policy`` takes."""
         return json.dumps(dataclasses.asdict(self), separators=(",", ":"))
 
     @classmethod

@@ -47,7 +47,7 @@ def apart(config: AnchorConfig) -> bool:
     Returns:
       Whether the two are two machines.
     """
-    from hmz.coganchor.elsewhere import elsewhere, harnessed
+    from hmz.coganchor.anchor import elsewhere, harnessed
     from hmz.coganchor.transport import Target
 
     if config.native:
@@ -120,20 +120,17 @@ def found(
     """
     if not launchers:
         return []
-    from hmz.coganchor import transport
-    from hmz.coganchor.proto import ProtocolError, RemoteOSError
-    from hmz.coganchor.remote import RemoteClient
+    from hmz.coganchor import controller
+    from hmz.coganchor.controller import RemoteOSError
 
     target, workspace, export = config.mount()
     where = os.path.abspath(cwd) if cwd is not None else workspace  # noqa: PTH100
     said: list[str] = []
-    link = transport.connect(target, [export], config.token)
-    client = RemoteClient(link.channel)
     try:
-        try:
-            client.start(config.token)
-        except ProtocolError as why:
-            raise ConnectionError(f"{config.target}: {why}") from why
+        client = controller.open_anchor(target.describe(), [export], config.token)
+    except controller.ControllerError as why:
+        raise ConnectionError(f"{config.target}: {why}") from why
+    try:
 
         def read(path: str) -> bytes | None:
             sink = io.BytesIO()
@@ -162,7 +159,6 @@ def found(
             )
     finally:
         client.close()
-        link.close()
     return said
 
 

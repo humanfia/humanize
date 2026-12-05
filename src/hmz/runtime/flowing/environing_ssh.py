@@ -1,16 +1,16 @@
 """A machine reached over ssh, as an environment driver does its work on it.
 
-Over coganchor's own road rather than one of its own: :func:`hmz.coganchor.transport.connect`
-ships coganchor's serving half to the host -- `coganchor`, built for the host's OS and
-architecture and cached there by its digest, which needs no Python there -- and starts it with
-`ssh`, and a
-:class:`~hmz.coganchor.remote.RemoteClient` speaks to it. That half runs each command in a
+Over coganchor's own road rather than one of its own: the coganchor controller opens an
+anchor on the host (:func:`hmz.coganchor.controller.open_anchor`) -- `coganchor`, built for the
+host's OS and architecture and cached there by its digest, which needs no Python there,
+started with `ssh` -- and an :class:`~hmz.coganchor.controller.Anchor` speaks to it. It runs
+each command in a
 process group of its own and sends its stdout and stderr apart, kills the group when asked,
 and reads and writes files -- a write atomically, making the directories above it -- lists them, and
 runs a command on a pty of its own whose window it sets again when asked, which is
 everything a driver needs. Every `ssh` it starts rides
-one master connection per host (`ControlMaster`), and the serving half is started once per
-root driver and shared by everything derived from it.
+one master connection per host (`ControlMaster`), and the anchor is opened once per root
+driver and shared by everything derived from it.
 
 Exported whole, `/` to `/`: the paths a driver names are the host's own, and a flow may read
 any file the user there may.
@@ -57,9 +57,7 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Coroutine, Mapping, Sequence
 
-    from hmz.coganchor.proto import Stream
-    from hmz.coganchor.remote import ExecHandle, RemoteClient
-    from hmz.coganchor.transport import Transport
+    from hmz.coganchor.controller import Anchor, Exec
 
 __all__ = ["PROBE_SCRIPT", "SSHMachine", "facts_of"]
 
@@ -153,7 +151,7 @@ def facts_of(said: str) -> _Facts:
 # ---------------------------------------------------------------------- the connection
 
 
-def _ran_now(client: RemoteClient, argv: list[str], cwd: str, within: float) -> str:
+def _ran_now(client: Anchor, argv: list[str], cwd: str, within: float) -> str:
     """Runs a short command over a client, from a thread that may wait, for its stdout.
 
     Raises:
@@ -164,7 +162,7 @@ def _ran_now(client: RemoteClient, argv: list[str], cwd: str, within: float) -> 
     done = threading.Event()
     ended: list[tuple[dict[str, Any] | None, OSError | None]] = []
 
-    def wrote(stream: Stream, data: bytes) -> None:
+    def wrote(stream: int, data: bytes) -> None:
         (err if int(stream) == 2 else out).append(data)  # noqa: PLR2004 -- stderr
 
     def finished(payload: dict[str, Any] | None, why: OSError | None) -> None:
@@ -188,72 +186,66 @@ def _ran_now(client: RemoteClient, argv: list[str], cwd: str, within: float) -> 
 
 def _opened(
     provider: str, target: str, over: str = "ssh", token: str | None = None
-) -> tuple[Transport, RemoteClient, _Facts]:
+) -> tuple[Anchor, _Facts]:
     """Reaches a host and learns what it has, from a thread that may wait.
 
     Args:
       provider: The host as it was named, which is what an error says.
       target: The coganchor target that reaches it.
       over: What reaches it, which is what an error says too.
-      token: The secret a serving half left listening asks for, or None for one started
-        down a pipe.
+      token: The secret an anchor left listening asks for, or None for one started down a
+        pipe.
 
     Raises:
       EnvUnavailable: If there is no such host.
       EnvConnectionError: If it could not be reached, or would not serve.
     """
-    from hmz.coganchor import transport
-    from hmz.coganchor.proto import ProtocolError
-    from hmz.coganchor.remote import RemoteClient
+    from hmz.coganchor import controller
+    from hmz.coganchor.transport import Target
 
     try:
-        link = transport.connect(transport.Target.parse(target), ["/"], token)
+        Target.parse(target)
+        client = controller.open_anchor(target, ["/"], token)
     except ValueError as error:
         raise EnvUnavailable(f"{provider!r} is not an ssh host: {error}") from error
-    except OSError as error:
+    except (OSError, controller.ControllerError) as error:
         said = str(error)
         if any(clue in said for clue in _NO_SUCH_HOST):
             raise EnvUnavailable(f"there is no ssh host {provider}: {said}") from error
         raise EnvConnectionError(
             f"could not reach {provider} over {over}: {said}"
         ) from error
-    client = RemoteClient(link.channel)
     try:
-        client.start(token)
         facts = facts_of(
             _ran_now(client, ["/bin/sh", "-c", PROBE_SCRIPT], "/", _PROBE_WITHIN)
         )
     except BaseException as error:
-        _shut(link, client)
-        if isinstance(error, (OSError, ProtocolError)):
+        _shut(client)
+        if isinstance(error, (OSError, controller.ControllerError)):
             raise EnvConnectionError(
                 f"could not reach {provider} over {over}: {error}"
             ) from error
         raise
-    return link, client, facts
+    return client, facts
 
 
-def _shut(link: Transport | None, client: RemoteClient | None) -> None:
-    """Lets go of a connection, from a thread that may wait: the client, then `ssh`."""
-    try:
-        if client is not None:
-            client.close()
-    finally:
-        if link is not None:
-            link.close()
+def _shut(client: Anchor | None) -> None:
+    """Lets go of an anchor, from a thread that may wait."""
+    if client is not None:
+        client.close()
 
 
-def _is_dir_now(client: RemoteClient, path: str) -> bool:
+def _is_dir_now(client: Anchor, path: str) -> bool:
     """Whether a directory is at a path on the host, following links, from a thread."""
-    from hmz.coganchor.proto import Op, path_key
+    from hmz.coganchor.paths import path_key
 
     try:
         for _ in range(40):
-            said = client.call(Op.STAT, path=path)
+            said = client.stat(path)
             if said.get("kind") != "link":
                 return said.get("kind") == "dir"
             target = str(said.get("target") or "")
-            # The link is where the serving half looked, which is the path as it folds it.
+            # The link is where the anchor looked, which is the path as it folds it.
             held = path_key(path)
             aimed = posixpath.normpath(posixpath.join(posixpath.dirname(held), target))
             if aimed != held and path_key(aimed) == held:
@@ -322,9 +314,9 @@ class _RemoteRun:
         #: The one killing of it, however many ask for it.
         self._killing: asyncio.Task[None] | None = None
         self._released = False
-        self.handle: ExecHandle | None = None
+        self.handle: Exec | None = None
 
-    def start_now(self, client: RemoteClient) -> None:
+    def start_now(self, client: Anchor) -> None:
         """Starts it, with nothing on its stdin, from a thread that may wait to send."""
         self.handle = client.start_exec(
             list(self._argv), self._cwd, {}, self.wrote, self.ended
@@ -332,7 +324,7 @@ class _RemoteRun:
         with contextlib.suppress(OSError):
             self.handle.close_stdin()
 
-    def wrote(self, stream: Stream, data: bytes) -> None:
+    def wrote(self, stream: int, data: bytes) -> None:
         """Keeps what it wrote. On the reader thread, before :meth:`ended` for it."""
         (self._err if int(stream) == 2 else self._out).append(data)  # noqa: PLR2004
 
@@ -466,9 +458,9 @@ class _RemotePty(Pty):
         self._hold = False
         self._told = False
         self._telling = False
-        self.handle: ExecHandle | None = None
+        self.handle: Exec | None = None
 
-    def start_now(self, client: RemoteClient, cols: int, rows: int) -> None:
+    def start_now(self, client: Anchor, cols: int, rows: int) -> None:
         """Starts it, from a thread that may wait to send."""
         self._sent = (rows, cols)
         self._holds = bool(client.info.get("hold"))
@@ -482,7 +474,7 @@ class _RemotePty(Pty):
             winsize=(rows, cols),
         )
 
-    def wrote(self, stream: Stream, data: bytes) -> None:
+    def wrote(self, stream: int, data: bytes) -> None:
         """Hands what it wrote to the loop. On the reader thread, before :meth:`ended`."""
         del stream
         with contextlib.suppress(RuntimeError):  # the loop is gone, and nobody reads
@@ -618,7 +610,7 @@ def _abandoned(
 
 def _reported() -> type[OSError]:
     """What an error the host sent is raised as."""
-    from hmz.coganchor.proto import RemoteOSError
+    from hmz.coganchor.controller import RemoteOSError
 
     return RemoteOSError
 
@@ -656,10 +648,9 @@ class SSHMachine(Machine):
         self.identity = "ssh:" + self.target.removeprefix("ssh://")
         #: The secret the target asks for, where it is a serving half left listening.
         self.token: str | None = None
-        self._link: Transport | None = None
-        self._client: RemoteClient | None = None
+        self._client: Anchor | None = None
         self._facts: _Facts | None = None
-        self._opening: asyncio.Task[tuple[RemoteClient, _Facts]] | None = None
+        self._opening: asyncio.Task[tuple[Anchor, _Facts]] | None = None
         self._generation = 0
         self._reached = False
         self._broken = False
@@ -670,16 +661,14 @@ class SSHMachine(Machine):
         """Marks the connection broken, so that the next ask connects again."""
         self._broken = True
 
-    def _live(self) -> RemoteClient | None:
+    def _live(self) -> Anchor | None:
         """The client, while its connection holds."""
-        client, link = self._client, self._link
-        if client is None or link is None or self._broken:
-            return None
-        if link.process is not None and link.process.poll() is not None:
+        client = self._client
+        if client is None or self._broken or client.closed:
             return None
         return client
 
-    async def _connected(self) -> tuple[RemoteClient, _Facts]:
+    async def _connected(self) -> tuple[Anchor, _Facts]:
         """A client that is connected, and what the host said, connecting where need be.
 
         One connection is made however many ask at once; a caller cancelled while it is
@@ -695,7 +684,7 @@ class SSHMachine(Machine):
             opening = asyncio.ensure_future(self._open(self._generation))
             self._opening = opening
 
-            def landed(task: asyncio.Task[tuple[RemoteClient, _Facts]]) -> None:
+            def landed(task: asyncio.Task[tuple[Anchor, _Facts]]) -> None:
                 if self._opening is task:
                     self._opening = None
                 if not task.cancelled():
@@ -704,22 +693,21 @@ class SSHMachine(Machine):
             opening.add_done_callback(landed)
         return await asyncio.shield(opening)
 
-    async def _open(self, generation: int) -> tuple[RemoteClient, _Facts]:
-        stale = (self._link, self._client)
-        self._link = self._client = None
-        if stale != (None, None):
-            await asyncio.to_thread(_shut, *stale)
+    async def _open(self, generation: int) -> tuple[Anchor, _Facts]:
+        stale, self._client = self._client, None
+        if stale is not None:
+            await asyncio.to_thread(_shut, stale)
         try:
-            link, client, facts = await asyncio.to_thread(
+            client, facts = await asyncio.to_thread(
                 _opened, self.provider, self.target, self.over, self.token
             )
         except EnvError:
             self._reached = False
             raise
         if generation != self._generation:
-            await asyncio.to_thread(_shut, link, client)
+            await asyncio.to_thread(_shut, client)
             raise EnvConnectionError(f"the connection to {self.provider} was closed")
-        self._link, self._client, self._facts = link, client, facts
+        self._client, self._facts = client, facts
         self._reached, self._broken = True, False
         return client, facts
 
@@ -742,10 +730,9 @@ class SSHMachine(Machine):
 
     async def close(self) -> None:
         self._generation += 1
-        link, client = self._link, self._client
-        self._link = self._client = None
-        if link is not None or client is not None:
-            await asyncio.to_thread(_shut, link, client)
+        client, self._client = self._client, None
+        if client is not None:
+            await asyncio.to_thread(_shut, client)
 
     # --- what is known without asking
 
@@ -860,11 +847,9 @@ class SSHMachine(Machine):
         return [_entry(one, str(one.get("name", ""))) for one in entries]
 
     async def stat(self, path: PurePosixPath) -> EnvEntry:
-        from hmz.coganchor.proto import Op
-
         client, _ = await self._connected()
         try:
-            said = await asyncio.to_thread(client.call, Op.STAT, path=str(path))
+            said = await asyncio.to_thread(client.stat, str(path))
         except OSError as error:
             raise self._failed(
                 error, f"could not look at {path}", missing=True

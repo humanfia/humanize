@@ -4,27 +4,19 @@ Each fake is a small Python program that appends its argv (and the few variables
 asked about) to a JSON-lines log, then does what the code under test reads from the real
 tool. A command sent "over there" -- `ssh HOST CMD`, `docker exec -i NAME ARGV...`,
 `container exec -i NAME ARGV...` -- runs on this machine, in a home or a root of the test's
-own, so the anchor's whole road (shipping `coganchor`, serve, protocol) is exercised for real.
+own, so the anchor's whole road (shipping `coganchor`, running it there) is exercised for real.
 """
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
-import socket
 import subprocess
 import sys
-import threading
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from hmz.coganchor import binary
-from hmz.coganchor.proto import Channel
-from hmz.coganchor.remote import RemoteClient
-
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
     from pathlib import Path
 
     import pytest
@@ -502,32 +494,6 @@ def slurm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fakes:
     return made
 
 
-def announced(
-    command: list[str], *, env: dict[str, str] | None = None
-) -> tuple[subprocess.Popen[bytes], str, int]:
-    """Starts a command that says `... listening HOST PORT` on stderr, and reads that line.
-
-    Returns:
-      The process, and the host and port it said it landed on.
-
-    Raises:
-      AssertionError: If it ended before saying so.
-    """
-    process = subprocess.Popen(
-        command, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env
-    )
-    assert process.stderr is not None
-    for raw in process.stderr:
-        line = raw.decode(errors="replace").split()
-        if "listening" in line:
-            host, port = line[-2], int(line[-1])
-            # Keep draining, so a chatty child never blocks on a full pipe.
-            threading.Thread(target=process.stderr.read, daemon=True).start()
-            return process, host, port
-    process.wait()
-    raise AssertionError(f"{command} never said where it listened")
-
-
 def stopped(process: subprocess.Popen[bytes]) -> None:
     """Ends a process this suite started, and reaps it."""
     if process.poll() is None:
@@ -537,75 +503,3 @@ def stopped(process: subprocess.Popen[bytes]) -> None:
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
-
-
-def routable_address() -> str | None:
-    """An address of this host that is not loopback, or None where it has only loopback."""
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        probe.connect(("192.0.2.1", 9))  # TEST-NET-1: nothing is sent
-        address = str(probe.getsockname()[0])
-    except OSError:
-        return None
-    finally:
-        probe.close()
-    return None if address.startswith("127.") else address
-
-
-def echoing(host: str) -> Iterator[tuple[str, int]]:
-    """A TCP server on `host` that answers everything it is sent with `echo:` before it."""
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    listener.bind((host, 0))
-    listener.listen(8)
-
-    def serve() -> None:
-        while True:
-            try:
-                connection, _ = listener.accept()
-            except OSError:
-                return
-            with connection:
-                while data := connection.recv(4096):
-                    connection.sendall(b"echo:" + data)
-
-    thread = threading.Thread(target=serve, daemon=True)
-    thread.start()
-    try:
-        yield listener.getsockname()[:2]
-    finally:
-        listener.close()
-        thread.join(timeout=2)
-
-
-#: The directory a linked client names, which the anchor answers from a real one.
-VIRTUAL = "/project"
-
-
-@dataclass(frozen=True)
-class Link:
-    """A client talking to a `coganchor anchor`, the target directory it serves, and its pid."""
-
-    client: RemoteClient
-    real: Path
-    pid: int
-
-
-@contextlib.contextmanager
-def linked(real: Path, *, timeout: float = 30.0) -> Generator[Link]:
-    """A `coganchor anchor --stdio` serving `real`, and a client on its pipes, handshake done."""
-    real.mkdir(exist_ok=True)
-    serving = subprocess.Popen(
-        [str(binary.here()), "anchor", "--stdio", "--export", f"{VIRTUAL}:{real}"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-    )
-    assert serving.stdin is not None
-    assert serving.stdout is not None
-    client = RemoteClient(Channel(serving.stdout, serving.stdin), timeout=timeout)
-    try:
-        client.start()
-        yield Link(client, real, serving.pid)
-    finally:
-        client.close()
-        stopped(serving)

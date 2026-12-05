@@ -32,8 +32,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import AnchorConfig
+from hmz.coganchor.paths import path_spellings
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE
-from hmz.coganchor.proto import path_spellings
 from hmz.coganchor.transport import APPLE, Road, Target, idling
 
 from .base import MachineBase, MachineConfig

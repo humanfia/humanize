@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
     from hmz.coganchor import AnchorConfig
-    from hmz.coganchor.remote import RemoteClient
+    from hmz.coganchor.controller import Anchor
 
 __all__ = ["Mapped", "Ran"]
 
@@ -83,8 +83,7 @@ class Mapped:
           anchor: Where the run's work lands, which is what a turn of it is run under.
         """
         self._anchor = anchor
-        self._client: RemoteClient | None = None
-        self._link: Any = None
+        self._client: Anchor | None = None
         self._lock = threading.RLock()
         self._workspace = ""
 
@@ -267,40 +266,25 @@ class Mapped:
         """Lets go of the connection, for a run that is over. Doing it twice does it once."""
         with self._lock:
             client, self._client = self._client, None
-            link, self._link = self._link, None
         if client is not None:
             client.close()
-        if link is not None:
-            link.close()
 
     def _open(self) -> None:
         """Connects, once, the first time a flow asks for anything."""
         with self._lock:
             if self._client is not None:
                 return
-            from hmz.coganchor import transport
-            from hmz.coganchor.remote import RemoteClient
+            from hmz.coganchor import controller
 
             target, workspace, export = self._anchor.mount()
-            link = transport.connect(target, [export], self._anchor.token)
-            client = RemoteClient(link.channel)
-            try:
-                client.start(self._anchor.token)
-            except BaseException:
-                # Held only once it is whole. A handshake that failed halfway is what every
-                # later ask reads as an open mapping -- an empty workspace, and a path that
-                # is there because asking about it failed -- so it is let go of here and the
-                # next ask connects again. The link is let go of whatever the client makes of
-                # being closed: it is the child process and the pipes, and leaking those is
-                # the very thing this handler is here to stop.
-                try:
-                    client.close()
-                finally:
-                    link.close()
-                raise
-            self._link, self._client, self._workspace = link, client, workspace
+            # Held only once it is open: one that failed is not an open mapping, and the next
+            # ask opens it again.
+            client = controller.open_anchor(
+                target.describe(), [export], self._anchor.token
+            )
+            self._client, self._workspace = client, workspace
 
-    def _client_of(self) -> RemoteClient:
+    def _client_of(self) -> Anchor:
         """The connection, opening it where nothing has yet."""
         self._open()
         assert self._client is not None  # noqa: S101 -- `_open` set it or raised

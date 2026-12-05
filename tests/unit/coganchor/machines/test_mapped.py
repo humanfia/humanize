@@ -6,15 +6,11 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 
 import pytest
 
-import hmz.coganchor.remote
-import hmz.coganchor.transport
-from hmz.coganchor import AnchorConfig
+from hmz.coganchor import AnchorConfig, controller
 from hmz.coganchor.machines import Mapped, Ran
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from hmz.coganchor.transport import Target
 
 WORKSPACE = "/srv/w"
 
@@ -31,17 +27,8 @@ class Handle:
 
 
 @dataclass
-class Link:
-    channel: object = "channel"
-    closed: int = 0
-
-    def close(self) -> None:
-        self.closed += 1
-
-
-@dataclass
 class Far:
-    """The target, as a `RemoteClient` speaks to it: a dict of files and what runs say."""
+    """The target, as an anchor speaks to it: a dict of files and what runs say."""
 
     files: dict[str, bytes] = field(default_factory=dict[str, bytes])
     dirs: dict[str, list[Any]] = field(default_factory=dict[str, list[Any]])
@@ -57,7 +44,6 @@ class Far:
         None,
     )
     handle: Handle = field(default_factory=Handle)
-    started: list[str | None] = field(default_factory=list[str | None])
     refuses: BaseException | None = None
     closed: int = 0
 
@@ -65,12 +51,6 @@ class Far:
 class Client:
     def __init__(self, far: Far) -> None:
         self.far = far
-
-    def start(self, token: str | None = None) -> dict[str, Any]:
-        self.far.started.append(token)
-        if self.far.refuses is not None:
-            raise self.far.refuses
-        return {}
 
     def close(self) -> None:
         self.far.closed += 1
@@ -117,7 +97,6 @@ class Client:
 @dataclass
 class Wire:
     far: Far = field(default_factory=Far)
-    links: list[Link] = field(default_factory=list[Link])
     connected: list[tuple[str, list[str], str | None]] = field(
         default_factory=list[tuple[str, list[str], str | None]]
     )
@@ -127,18 +106,15 @@ class Wire:
 def wire(monkeypatch: pytest.MonkeyPatch) -> Wire:
     held = Wire()
 
-    def connect(target: Target, exports: list[str], token: str | None = None) -> Link:
-        held.connected.append((target.describe(), exports, token))
-        link = Link()
-        held.links.append(link)
-        return link
-
-    monkeypatch.setattr(hmz.coganchor.transport, "connect", connect)
-
-    def client(_: object) -> Client:
+    def open_anchor(
+        target: str, exports: list[str], token: str | None = None
+    ) -> Client:
+        held.connected.append((target, exports, token))
+        if held.far.refuses is not None:
+            raise held.far.refuses
         return Client(held.far)
 
-    monkeypatch.setattr(hmz.coganchor.remote, "RemoteClient", client)
+    monkeypatch.setattr(controller, "open_anchor", open_anchor)
     return held
 
 
@@ -167,18 +143,16 @@ def test_nothing_connects_until_something_is_asked(wire: Wire, mapped: Mapped) -
     assert mapped.workspace == WORKSPACE
     assert mapped.workspace == WORKSPACE
     assert wire.connected == [("ssh://box", [WORKSPACE], "tok")]
-    assert wire.far.started == ["tok"]
 
 
-def test_a_handshake_that_failed_lets_go_and_connects_again(
+def test_an_anchor_that_did_not_open_is_opened_again(
     wire: Wire, mapped: Mapped
 ) -> None:
     wire.far.refuses = OSError("refused")
 
     with pytest.raises(OSError, match="refused"):
         mapped.read_text("a")
-    assert wire.far.closed == 1
-    assert wire.links[0].closed == 1
+    assert wire.far.closed == 0
 
     wire.far.refuses = None
     wire.far.files[f"{WORKSPACE}/a"] = b"x"
@@ -194,7 +168,6 @@ def test_closing_lets_go_once_however_often_it_is_asked(
     mapped.close()
 
     assert wire.far.closed == 1
-    assert wire.links[0].closed == 1
 
 
 def test_closing_what_never_opened_does_nothing(wire: Wire, mapped: Mapped) -> None:

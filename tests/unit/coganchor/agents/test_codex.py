@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, cast
 import pytest
 from pydantic import BaseModel, Field, Json
 
+import hmz.coganchor
 from hmz.coganchor import AnchorConfig, fence, gateway, prices, providers
 from hmz.coganchor.agents import (
     CodexAgent,
@@ -1018,7 +1019,12 @@ def test_a_native_codex_cut_off_the_network_is_not_configured_from_this_machines
 ) -> None:
     """The target's Codex runs the command, so this machine's features say nothing of it."""
     monkeypatch.setattr(fence, "enforceable", fenceable)
+
     # The target is never reached here: only what was started on the way to it matters.
+    def able(_: object) -> dict[str, object]:
+        return {"fence": {"fs": True, "net": True}}
+
+    monkeypatch.setattr(hmz.coganchor, "check", able)
     spawner.script = lambda proc: proc.exit(255)
     anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
     offline = Fence.of(
