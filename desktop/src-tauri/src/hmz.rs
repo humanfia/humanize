@@ -13,7 +13,7 @@ use std::process::Stdio;
 
 use crate::shell_env::Env;
 
-/// The `hmz` `config.json` names (Section 3.4.12 of [DESKTOP]), or the first on `PATH`. On
+/// The `hmz` `config.json` names, or the first on `PATH`. On
 /// Windows, a Linux path in WSL.
 pub fn find(env: &Env, named: Option<&Path>) -> Option<PathBuf> {
     first(candidates(env, named))

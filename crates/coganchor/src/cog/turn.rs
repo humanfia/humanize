@@ -1,4 +1,4 @@
-//! A cog's turn as its control channel runs it (coganchor.md §5.5): `turn.start` runs the
+//! A cog's turn as its control channel runs it: `turn.start` runs the
 //! program once, against the target edge the node brought up, its streams pipes (or a
 //! terminal) of its own whose bytes go back as `turn.output`, and its end as `turn.exited`.
 //!
@@ -42,7 +42,7 @@ fn edges() -> MutexGuard<'static, HashMap<String, Edge>> {
 }
 
 /// The directories a cog's program keeps its state in under `--native`, as the exports S3
-/// serves them from on an edge whose server side the cog is (coganchor.md §5.5.6): each
+/// serves them from on an edge whose server side the cog is: each
 /// `--project` directory in the order given, then `--tell`, each its own bucket `e<index>`.
 /// `None` where there are none.
 pub fn state_dirs(args: &CogArgs) -> Result<Option<Arc<ExportTable>>, String> {
@@ -56,7 +56,7 @@ pub fn state_dirs(args: &CogArgs) -> Result<Option<Arc<ExportTable>>, String> {
 
 /// Serves an edge this cog established: as its client side, HTTP/2 is opened on it at once
 /// and the edge kept for the turn, `ready` sent once it is up; as its server side, the cog's
-/// `Node` is served, and S3 on `state`, its state directories (coganchor.md §4.1.3).
+/// `Node` is served, and S3 on `state`, its state directories.
 pub fn deliver(edge: Delivered, state: Option<Arc<ExportTable>>) -> BoxFuture<()> {
     Box::pin(async move {
         if edge.side == Side::Server {
@@ -137,7 +137,7 @@ impl CogOps {
         })
     }
 
-    /// `state.pull {edge}` -> `{files}` (coganchor.md §5.5.7): every file the cog at the server
+    /// `state.pull {edge}` -> `{files}`: every file the cog at the server
     /// side of `edge` keeps its state in, copied into this cog's own directory of the same
     /// index.
     fn pull(&self, params: &Map<String, Value>) -> BoxFuture<Answer> {

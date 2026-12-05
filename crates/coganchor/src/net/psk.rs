@@ -1,4 +1,4 @@
-//! TLS-PSK (concepts §16.5): TLS 1.3 with an external PSK, over any carrier at all, as
+//! TLS-PSK: TLS 1.3 with an external PSK, over any carrier at all, as
 //! `hmz.trust.psk` speaks it.
 //!
 //! Both ends prove they hold one named secret and nothing else: the client offers the

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:humanize:coganchor-controller-record",
+  "title": "coganchor.json",
+  "description": "The record of `coganchor controller`, at its `--record` (`<machine directory>/coganchor.json` as the daemon starts it), mode 0600, written by atomic replacement once its lock `<record>.lock` is held and before the socket is bound. The daemon reads it, and takes a controller as running exactly while that lock is held.",
+  "type": "object",
+  "required": ["pid", "started", "socket", "version", "protocol"],
+  "properties": {
+    "pid": {"type": "integer", "minimum": 1, "description": "The controller's process id."},
+    "started": {"type": "number", "description": "The Unix time it started."},
+    "socket": {"type": "string", "description": "The absolute path of its socket."},
+    "version": {"type": "string", "pattern": "^coganchor ", "description": "`coganchor <version>`."},
+    "protocol": {"type": "string", "description": "The controller protocol."}
+  },
+  "additionalProperties": false
+}

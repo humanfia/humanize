@@ -3,8 +3,8 @@
 // who handed to whom -- off the records of the run going, as the terminal interface's monitor
 // works them out, or off the epic written down and, once read, the logs it kept.
 //
-// A chat is no epic: it is listed and read by `chat.*`, by its id (Section 3.5.20 of
-// protocol/web/web.md). Its row and its record are read here into the shape an epic's have
+// A chat is no epic: it is listed and read by `chat.*`, by its id. Its row and its record are read
+// here into the shape an epic's have
 // (chats.js), marked a chat by their `kind`, so that every list and the view of a conversation
 // draw the two alike where they are alike.
 //
@@ -121,7 +121,7 @@ const SAME = 120
  * Whether what is read is a chat, read as a conversation rather than as a flow: by its kind -- a
  * row's as chats.js says it, a `started` record's `kind`, a host's `epic_kind` --
  * and, where none is given, as a host's run of before chats had a kind of their own, by its flow
- * named `chat` (Section 3.2.2 of protocol/concepts.md).
+ * named `chat`.
  *
  * @param {{kind?: string, epic_kind?: string, flow?: string}} epic
  */
@@ -153,7 +153,7 @@ export function markOf(how, { chat = false, turn = '', asked = [], epic = '' } =
     if (waits.some((key) => !looked().has(lookedKey(epic, key)))) return 'asking'
     return ['failed', 'refused', 'crashed'].includes(how) ? how : 'stopped'
   }
-  // A question comes before the stopping of the epic that asks it (Section 3.5.8 of web/web.md).
+  // A question comes before the stopping of the epic that asks it.
   if ((how !== 'running' && how !== 'stopping') || !asked.length) return how
   return asked.some((key) => !looked().has(lookedKey(epic, key))) ? 'asking' : 'waiting'
 }
@@ -356,7 +356,7 @@ export function live(held, run, detail) {
   }
 }
 
-/** What an agent runs as the page names it (Section 3.4.4.11 of protocol/web/web.md): a nous that is no harness's model, as written. */
+/** What an agent runs as the page names it: a nous that is no harness's model, as written. */
 const runsSaid = (spec) => agentLabel(spec) || spec
 
 /** What each agent of a run written down was, from its epic and -- once read -- its logs. */

@@ -1,6 +1,6 @@
 // `#/hosts/stop?workspace=<path>`: stopping a folder's hosts, asked first in a dialog over the
-// page: which folder, that every epic and chat running there stops, then `Cancel` and `Stop host`
-// (Section 3.5.7.2 of protocol/web/web.md). A folder the daemon holds no host for has nothing to
+// page: which folder, that every epic and chat running there stops, then `Cancel` and `Stop host`.
+// A folder the daemon holds no host for has nothing to
 // stop, and says so; what the daemon refuses is said in the dialog, in its words.
 
 import { refresh } from '../api.js'

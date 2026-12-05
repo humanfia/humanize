@@ -467,8 +467,7 @@ def _named(epic: str) -> Any:
     from hmz.runtime.epic import chats, chatted, every, read
 
     if epic and "/" not in epic and not epic.startswith("."):
-        # Not a chat an earlier hmz kept as an epic, which is neither until it is moved
-        # (Section 17.9.1 of daemon/agents.md).
+        # Not a chat an earlier hmz kept as an epic, which is neither until it is moved.
         kept = (one for one in every() if one.name == epic and not chatted(one))
         for at in (*kept, *chats()):
             if at.name == epic and (ran := read(at)) is not None:
@@ -507,8 +506,7 @@ def _recalled(epic: str) -> tuple[FlowSnapshot, Callable[[str], dict[str, Any]]]
 
     began, ended = _moment(ran.began), _moment(ran.ended)
     about = FlowSnapshot(
-        # A chat has no flow to name, and says what it is instead (Section 18.2.2 of
-        # [DAEMON-AGENTS]).
+        # A chat has no flow to name, and says what it is instead.
         flow="chat" if ran.chat else ran.flow,
         task=ran.task,
         workspace=ran.workspace,

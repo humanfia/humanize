@@ -1,15 +1,15 @@
-// The remote daemons the page keeps (Section 3.13 of protocol/web/web.md), in the browser's IndexedDB:
+// The remote daemons the page keeps, in the browser's IndexedDB:
 // each its name, its routes in order and, for its `tcp` and `p2p` routes, the secret of the
 // daemon they reach.
 
 import { t } from '../i18n.js'
 import { routeKind, trusted } from './routes.js'
 
-/** A daemon's name (Section 3.13.3 of protocol/web/web.md). */
+/** A daemon's name. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
 /**
- * Refuses a remote daemon's name that is not one (Section 3.13.2 and 3.13.3 of protocol/web/web.md).
+ * Refuses a remote daemon's name that is not one.
  *
  * @param {string} name
  */
@@ -35,8 +35,8 @@ function entered({ secret, ...rest }) {
 }
 
 /**
- * A route as an earlier version of the page kept it, as it is now (Section 3.13.1 of
- * protocol/web/web.md): a `stdio:ssh` or `stdio:wsl` one without its prefix; null for one of a
+ * A route as an earlier version of the page kept it, as it is now: a `stdio:ssh` or `stdio:wsl` one
+ * without its prefix; null for one of a
  * kind there is no more, `stdio:local`, `ws`, `wss`, `easytier`, `relay` or `webrtc`.
  *
  * @param {string} route
@@ -47,7 +47,7 @@ export function migrated(route) {
   return routeKind(now) ? now : null
 }
 
-/** Local's one route, by where the page is shown (Section 4.9.1 and 4.9.2 of protocol/web/web.md). */
+/** Local's one route, by where the page is shown. */
 const LOCAL = /** @type {const} */ ({ web: 'unix:', macos: 'unix:', windows: 'wsl' })
 
 /**
@@ -64,7 +64,7 @@ function shown() {
 /**
  * Local, the daemon of the machine the page is served from or shown on, as the page keeps it:
  * reached over `unix:`, through `/rpc` in `hmz web` and through the app on macOS, and over `wsl`
- * on Windows in the desktop application (Section 3.5 of protocol/desktop/desktop.md).
+ * on Windows in the desktop application.
  *
  * @param {keyof typeof LOCAL} [where] Where the page is shown; found out where not given.
  * @returns {import('./client.js').DaemonEntry}

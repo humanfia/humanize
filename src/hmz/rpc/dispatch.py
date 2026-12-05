@@ -3,10 +3,9 @@
 A :class:`Dispatcher` is the `serve` of a :class:`hmz.rpc.Peer`, and may be that of many: it
 holds a handler for each method by name, answers `rpc.discover` with the document itself,
 refuses a method it holds no handler for with -32601, and refuses
-parameters the document does not give the method with -32602 in the words of Section 5.6.3 of [RPC]
+parameters the document does not give the method with -32602
 -- a name it does not take, a required one absent, or one of another JSON type. Where the document
-lists `session.hello`, a session's first call must be that and no later one may be (Section
-5.5.2 of [RPC]).
+lists `session.hello`, a session's first call must be that and no later one may be.
 
 Those three refusals of parameters are checked here, by hand, against each parameter's own
 `type` in the document; what a parameter's schema says beneath its type -- a pattern, a range,
@@ -16,9 +15,9 @@ development dependency, which holds the document itself to the OpenRPC meta-sche
 and pydantic validates models declared in Python rather than schemas read from a document.
 
 Each call is carried out on a thread of its own, so that one call of a session waits on no
-other (Section 5.4.4 of [RPC]) -- but for the calls of one session that name one `sub`, which are
-carried out one after another in the order sent, `epic.aside` and the calls to an environment apart
-(Section 5.4.5 of [RPC]). A notification is handed to its handler on the peer's reading thread, in
+other -- but for the calls of one session that name one `sub`, which are
+carried out one after another in the order sent, `epic.aside` and the calls to an environment apart.
+A notification is handed to its handler on the peer's reading thread, in
 the order notifications arrive.
 """
 
@@ -61,7 +60,7 @@ _TYPES: dict[str, Callable[[object], bool]] = {
 #: The first call of a session.
 _HELLO = "session.hello"
 
-#: The calls naming a subscription that wait on none of the others (Section 5.4.5 of [RPC]):
+#: The calls naming a subscription that wait on none of the others:
 #: `epic.aside`, and every method of the namespace `env`, as the names they begin with.
 _APART = ("epic.aside", "env.")
 
@@ -110,7 +109,7 @@ class Dispatcher:
 
         Raises:
           ValueError: If the document lists no such method or notification, which may not be
-            served (Section 5.11.1 of [RPC]).
+            served.
         """
         if name not in self._methods and name not in self._told:
             raise ValueError(f"{name} is not in the OpenRPC document")
@@ -212,13 +211,12 @@ def _invalid(message: str) -> RpcError:
 def _carry_out(handler: Handler, call: Call) -> None:
     """Carries out one call and answers it, with -32603 for a failure nobody anticipated.
 
-    The failure itself, with its traceback, goes to the log rather than into the answer
-    (Section 5.6.5 of [RPC]).
+    The failure itself, with its traceback, goes to the log rather than into the answer.
     """
     try:
         call.answer(handler(call))
     except RpcError as e:
         call.fail(e)
-    except Exception as e:  # noqa: BLE001 -- answered -32603, as Section 5.6.2 of [RPC] says
+    except Exception as e:  # noqa: BLE001 -- answered -32603
         _log.exception("%s failed", call.method)
         call.fail(RpcError.unanticipated(e))

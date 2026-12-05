@@ -66,7 +66,7 @@ def _nous(said: object) -> str:
 
 
 def _checked(params: Mapping[str, Any]) -> tuple[str, str, str]:
-    """The scope, workspace and epic a creation names, checked as 18.2.3 of [METHODS] states.
+    """The scope, workspace and epic a creation names, checked.
 
     Raises:
       RpcError: 400 for a scope, workspace or epic said wrongly.
@@ -138,7 +138,7 @@ def _create(router: Router, call: Call) -> dict[str, Any]:
 
 
 def _state(router: Router, conversation: Mapping[str, Any]) -> str:
-    """`running`, `waiting` or `folded`, as Section 18.3.2 of [METHODS] states, starting no host."""
+    """`running`, `waiting` or `folded`, starting no host."""
     hosted = router.hosts.get(str(conversation["workspace"]), str(conversation["slot"]))
     if hosted is None:
         return "folded"

@@ -151,7 +151,7 @@ _READERS = ("read_file", "grep", "list_dir", "run_terminal_cmd")
 #: The web tools by their `--tools` ids, added to :data:`_READERS` where the agent may search the
 #: web (:func:`_searches`). An allowlist leaves out what it does not name, so a fence that writes
 #: nothing would otherwise take web search away from an agent whose grant is online -- and
-#: Section 6.4.1 of [DAEMON-AGENTS] has a grant on the network switch its web search on, whatever
+#: a grant on the network switches its web search on, whatever
 #: it may write. 1.0.62 takes both ids without a word, as it does not a name that is no tool.
 _SEARCHERS = ("web_search", "web_fetch")
 
@@ -874,7 +874,7 @@ class GrokBuildSession(StreamSessionBase):
         fence `--always-approve` has settled every tool before one is asked about -- or, where an
         administrator locks it off, every tool is asked about and granted alike -- and a turn
         that falls to `grok -p` has no client to ask at all, so a hook hung on it would be one
-        that looked held and was never called (Section 4.4.2 of [CONCEPTS]).
+        that looked held and was never called.
 
         Args:
           at: The id it asked under.
@@ -1682,8 +1682,7 @@ class GrokBuildAgent(AgentBase):
           name: What to call this agent, defaulting to one nothing else answers to.
         """
         super().__init__(config, name=name)
-        #: Whether it has been said that this agent runs asking (Section 6.2 of [DAEMON-AGENTS]
-        #: has that said once per agent).
+        #: Whether it has been said that this agent runs asking, which is said once per agent.
         self._noted = False
         self._noting = threading.Lock()
         #: What locks always-approve off on this machine, once asked (:meth:`locks`).

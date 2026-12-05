@@ -16,7 +16,7 @@ A path written on a form is finished as well, as a shell finishes one (:func:`pa
 export lands is a file or a directory somebody has to spell, and spelling a path a letter at a
 time with nothing to say what is there is spelling it wrong.
 
-In a chat the harness's own input is offered beside Humanize's (Section 11.10 of [TUI]): its `/`
+In a chat the harness's own input is offered beside Humanize's: its `/`
 commands after Humanize's, its `$` skills ahead of the flows and grouped apart from them, a file
 after `@`. What each of them is, and which one a `$` name that is both would start, is said
 beside it (:func:`tagged`), since a skill and a flow of one name are two things to start.

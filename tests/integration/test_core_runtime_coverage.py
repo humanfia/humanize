@@ -1,29 +1,31 @@
-"""Every variable the code names, and every host it connects to, the protocol names too.
+"""Every variable the code names, and every host it connects to, the effect manifests name too.
 
-Each component's directory of `protocol/` states the environment variables that component reads
-and sets, and the destinations it connects to. Read here against the sources of each program hmz
-ships -- `hmz` (the daemon, the command line, the terminal interface, `hmz web`, the flow API
-and the SDK), `coganchor` and the desktop application: a `HUMANIZE_*` or `HMZ_*` name a program's
-code spells is one its components' documents state, and one the documents state is one some code
-spells; a host an `http://` or `https://` literal of the code names is one its components'
-documents name, but for the few written down here, each with why nothing connects to it.
+Each unit's `prot/<unit>/effects.yaml` lists the environment variables that unit reads and sets,
+and the destinations it connects to. Read here against the sources of each program hmz ships --
+`hmz` (the daemon, the command line, the terminal interface, `hmz web`, the flow API and the
+SDK), `coganchor` and the desktop application: a `HUMANIZE_*`, `HMZ_*` or `COGANCHOR_*` name a
+program's code spells is one its units' `env` lists, and one an `env` lists is one some code
+spells; a host an `http://` or `https://` literal of the code names is one its units' `network`
+lists, but for the few written down here, each with why nothing connects to it.
 """
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
-PROTOCOL = ROOT / "protocol"
+PROT = ROOT / "prot"
 
 #: The sources of every program hmz ships, as source files of each language they are in, each
-#: with the components of the protocol that program is.
+#: with the units of `prot/` that program is.
 PROGRAMS = {
-    ROOT / "src" / "hmz": ("daemon", "cli", "tui", "web", "flow", "sdk", "relay"),
+    ROOT / "src" / "hmz": ("daemon", "cli", "tui", "web", "flow", "sdk"),
     ROOT / "crates" / "coganchor" / "src": ("coganchor",),
     ROOT / "desktop" / "src-tauri" / "src": ("desktop",),
 }
@@ -36,6 +38,16 @@ SKIPPED = (
     ROOT / "src" / "hmz" / "web" / "static" / "i18n",
 )
 
+#: The six surfaces every manifest states, each with the keys it holds.
+SURFACES = {
+    "filesystem": {"read", "write", "create", "delete", "tmpdir"},
+    "network": {"outbound", "listen"},
+    "env": {"read", "write"},
+    "subprocess": {"exec", "ipc"},
+    "system": {"clock", "random", "hardware"},
+    "observability": {"stdout", "stderr", "endpoints"},
+}
+
 #: A variable's name, whole: not part of a longer word, and not ending in `_`, which a
 #: JavaScript global or a marker written between two `__` is (`__HMZ_ENV__`).
 VARIABLE = re.compile(
@@ -47,8 +59,8 @@ TESTS_ONLY = {
     "HUMANIZE_X": "a variable a `coganchor` test hands a session, to see it passed through",
 }
 
-#: The sources whose URL literals are held to their documents: hmz's and `coganchor`'s. The
-#: desktop application's destinations are stated in [DESKTOP-RUNTIME] by hand.
+#: The sources whose URL literals are held to their manifests: hmz's and `coganchor`'s. The
+#: desktop application's destinations are stated in its manifest by hand.
 CONNECTING = SOURCES[:2]
 
 #: The host of a URL literal: after any user information, a name of at least two labels.
@@ -65,7 +77,7 @@ NOT_CONNECTED = {
     "api.example.com": "an example in a docstring",
     "gw.example": "an example in a docstring",
     # The base URL a way in fills into an account's variable: the harness connects to it, on
-    # its own account ([DAEMON-NETWORK]), and hmz does not.
+    # its own account, and hmz does not.
     "api.kimi.com": "a base URL a way in names for the `kimi` harness",
     "api.moonshot.ai": "a base URL a way in names for the `kimi` harness",
     "coding.dashscope.aliyuncs.com": "a base URL a way in names for a harness",
@@ -77,13 +89,25 @@ NOT_CONNECTED = {
 }
 
 
-def _stated(top: Path) -> str:
-    """What the documents of a program's components say, as one text."""
-    return "\n".join(
-        path.read_text()
-        for component in PROGRAMS[top]
-        for path in sorted((PROTOCOL / component).rglob("*.md"))
-    )
+def _manifest(unit: str) -> dict[str, Any]:
+    """A unit's effect manifest."""
+    return yaml.safe_load((PROT / unit / "effects.yaml").read_text())
+
+
+def _units() -> list[str]:
+    """Every unit of every program hmz ships."""
+    return [unit for units in PROGRAMS.values() for unit in units]
+
+
+def _listed(top: Path, surface: str, keys: tuple[str, ...]) -> list[str]:
+    """What the manifests of a program's units list under `surface`, in `keys`."""
+    items: list[object] = [
+        item
+        for unit in PROGRAMS[top]
+        for key in keys
+        for item in _manifest(unit)[surface][key]
+    ]
+    return [str(item) for item in items]
 
 
 def _program(path: Path) -> Path:
@@ -122,24 +146,43 @@ def _hosts() -> dict[str, Path]:
     }
 
 
-def test_every_variable_the_code_spells_is_stated() -> None:
-    stated = {top: set(VARIABLE.findall(_stated(top))) for top in SOURCES}
+@pytest.mark.parametrize("unit", _units())
+def test_every_manifest_states_every_surface(unit: str) -> None:
+    manifest = _manifest(unit)
+
+    assert manifest["version"] == 1
+    assert manifest["unit"] == unit
+    assert set(manifest) == {"version", "unit", *SURFACES}
+    for surface, keys in SURFACES.items():
+        assert set(manifest[surface]) == keys, f"{unit}: {surface}"
+        for key in keys:
+            value: object = manifest[surface][key]
+            assert isinstance(value, (bool, list)), f"{unit}: {surface}.{key}"
+
+
+def test_every_variable_the_code_spells_is_listed() -> None:
+    listed = {
+        top: set(VARIABLE.findall("\n".join(_listed(top, "env", ("read", "write")))))
+        for top in SOURCES
+    }
 
     missing = {
         name: str(path.relative_to(ROOT))
         for path in _sources()
         for name in VARIABLE.findall(path.read_text(errors="replace"))
-        if name not in stated[_program(path)] and name not in TESTS_ONLY
+        if name not in listed[_program(path)] and name not in TESTS_ONLY
     }
 
     assert not missing, (
-        f"the documents of the program that spells each do not state {missing}"
+        f"the manifests of the program that spells each do not list {missing}"
     )
 
 
-def test_every_variable_stated_is_one_the_code_spells() -> None:
+def test_every_variable_listed_is_one_the_code_spells() -> None:
     spelled = _spelled()
-    every = "\n".join(path.read_text() for path in sorted(PROTOCOL.rglob("*.md")))
+    every = "\n".join(
+        item for top in SOURCES for item in _listed(top, "env", ("read", "write"))
+    )
 
     unspelled = sorted(set(VARIABLE.findall(every)) - set(spelled))
 
@@ -151,8 +194,12 @@ def test_a_name_only_tests_spell_is_still_spelled(name: str) -> None:
     assert name in _spelled(), f"{name} is spelled nowhere: drop it from TESTS_ONLY"
 
 
-def test_every_host_the_code_connects_to_is_named() -> None:
-    named = {top: _stated(top).lower() for top in CONNECTING}
+def test_every_host_the_code_connects_to_is_listed() -> None:
+    # A host a program binds (`127.0.0.1`) is as much a destination of its own as one it dials.
+    listed = {
+        top: "\n".join(_listed(top, "network", ("outbound", "listen"))).lower()
+        for top in CONNECTING
+    }
 
     missing = {
         host: str(path.relative_to(ROOT))
@@ -162,11 +209,11 @@ def test_every_host_the_code_connects_to_is_named() -> None:
             found.lower().rstrip(".")
             for found in HOST.findall(path.read_text(errors="replace"))
         }
-        if host not in NOT_CONNECTED and host not in named[_program(path)]
+        if host not in NOT_CONNECTED and host not in listed[_program(path)]
     }
 
     assert not missing, (
-        f"the documents of the program that connects do not name {missing}"
+        f"the manifests of the program that connects do not list {missing}"
     )
 
 

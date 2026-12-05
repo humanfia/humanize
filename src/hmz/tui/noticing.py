@@ -1,10 +1,10 @@
 """What each daemon this interface reaches tells its person, heard as each tells it.
 
 This machine's daemon and every daemon of another machine that is up are each subscribed to
-(`notices.subscribe`, Section 16 of protocol/daemon/methods.md), from the moment they are first
+(`notices.subscribe`), from the moment they are first
 reached; a session that ends is reached and subscribed to again after the last notice heard of
-that daemon, so that what was said in between is told then (Section 19.4.4 of
-protocol/tui/tui.md). Nothing here asks a host how it stands: the daemon works notices out, and
+that daemon, so that what was said in between is told then. Nothing here asks a host how it stands:
+the daemon works notices out, and
 which kinds a person is told of is the interface's to choose.
 """
 

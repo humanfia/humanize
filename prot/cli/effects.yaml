@@ -1,0 +1,136 @@
+# ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
+# ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
+# {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
+# {route:...} a route of a daemon of `daemons`, {arg:...} what the command line names.
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+version: 1
+unit: cli
+
+filesystem:
+  read:
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.json
+    - ${TMPDIR}/hmz-{uid}/daemon.json
+    - ${XDG_RUNTIME_DIR}/hmz/releases.json
+    - ${TMPDIR}/hmz-{uid}/releases.json
+    - "{harness:home}/**"  # `hmz skills`: each harness's real home, where its variable moves it
+    - "{arg:file}"  # a file a command names, e.g. a .hmzepic to import
+  write:
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, under its lock
+    - ${XDG_RUNTIME_DIR}/hmz/releases.json
+    - ${TMPDIR}/hmz-{uid}/releases.json
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by a daemon the command starts
+    - ${TMPDIR}/hmz-{uid}/daemon.log
+    - "{arg:destination}"  # the archive `hmz runs export` writes, mode 0600
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+  create:
+    - ${XDG_CONFIG_HOME}/hmz/
+    - ${XDG_RUNTIME_DIR}/hmz/
+    - ${TMPDIR}/hmz-{uid}/
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
+    - ${TMPDIR}/hmz-ssh-{uid}/
+    - "{arg:destination-dir}/.*.new"  # an export in progress, renamed over the destination
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+  delete:
+    - "{arg:destination-dir}/.*.new"
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz daemon uninstall`
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+  tmpdir: false
+
+network:
+  outbound:
+    - https://pypi.org:443/pypi/hmz/json
+    - https://{settings:releases}
+    - https://o4511914126344192.ingest.us.sentry.io:443
+    - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
+    - ssh://{route:host}:*
+    - stun:stun.l.google.com:19302
+    - stun:stun1.l.google.com:19302
+    - stun:stun.cloudflare.com:3478
+    - stun:global.stun.twilio.com:3478
+    - "{settings:ice_servers}"  # STUN and TURN
+    - udp://{ice:candidate}:*  # the daemon's ICE candidates, WebRTC data channel
+    - mqtts://broker.emqx.io:8883
+    - mqtts://broker.hivemq.com:8883
+    - mqtts://test.mosquitto.org:8886
+    - mqtts://broker-cn.emqx.io:8883
+    - udp://router.bittorrent.com:6881
+    - udp://dht.transmissionbt.com:6881
+    - udp://router.utorrent.com:6881
+    - udp://dht.libtorrent.org:25401
+    - udp://{dht:node}:*
+    - https://delegated-ipfs.dev:443/routing/v1
+    - wss://tracker.openwebtorrent.com:443
+    - wss://tracker.webtorrent.dev:443
+    - wss://tracker.novage.com.ua:443
+    - wss://tracker.peerweb.site:443
+    - wss://relay.damus.io:443
+    - wss://nos.lol:443
+    - wss://relay.primal.net:443
+    - wss://nostr.mom:443
+    - wss://relay.snort.social:443
+    - wss://offchain.pub:443
+    - wss://relay.nostr.net:443
+    - wss://relay.nos.social:443
+    - wss://relay.coinos.io:443
+  listen: []
+
+env:
+  read:
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_STATE_HOME
+    - XDG_CACHE_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR
+    - TEMP
+    - TMP
+    - HOME
+    - PATH
+    - NO_COLOR
+    - FORCE_COLOR
+    - TERM
+    - TMUX
+    - TERM_PROGRAM
+    - LC_TERMINAL
+    - CLAUDE_CONFIG_DIR  # `hmz skills`: each harness's home variable
+    - CODEX_HOME
+    - CURSOR_CONFIG_DIR
+    - DSH_HOME
+    - GROK_HOME
+    - KIMI_CODE_HOME
+    - MINIMAX_DATA_DIR
+    - PI_CODING_AGENT_DIR
+    - QWEN_HOME
+  write:
+    - TMPDIR  # on the daemon it starts
+    - TEXTUAL_DISABLE_KITTY_KEY
+
+subprocess:
+  exec:
+    - "{python}"  # this machine's daemon, where none is present; `-m pip` for `hmz update`
+    - ssh
+    - wsl.exe
+    - launchctl
+    - systemctl
+    - uv
+    - pipx
+  ipc:
+    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock
+    - stdio:{ssh,wsl.exe}  # `hmz daemon connect --stdio` on the far side
+
+system:
+  clock: true
+  random: true
+  hardware:
+    - tty
+
+observability:
+  stdout: false  # stdout is the commands' output
+  stderr: true
+  endpoints:
+    - https://o4511914126344192.ingest.us.sentry.io:443  # crash and halt reports, once the user says yes

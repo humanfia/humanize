@@ -1,7 +1,7 @@
 """Making, running and following an epic through a daemon, as a program of the SDK does.
 
 :class:`Hmz` is the workspace with everything :class:`hmz.runtime.Hmz` offers, its epics run
-by a daemon rather than in the calling process (Section 4 of protocol/sdk/sdk.md): this machine's,
+by a daemon rather than in the calling process: this machine's,
 where every role is given as a spec, and a private daemon of the program's own where any is a
 driver object (:mod:`hmz.sdk.private`). :meth:`Hmz.runner` has the daemon check the epic,
 and :class:`Run` is that epic held on a new exec slot of the workspace and followed by one
@@ -56,7 +56,7 @@ _MISFIT = 400
 #: How often a run looks at whether its session is still open.
 _LOOKING = 0.5
 
-#: How long an epic that has ended is waited on for its backups (Section 3.11.4 of [HMZ-EXEC]).
+#: How long an epic that has ended is waited on for its backups.
 BACKING = 60.0
 
 
@@ -700,7 +700,7 @@ class Run:
         return Epics(client).of(sub)
 
     def _follows(self) -> None:
-        """Attaches again where the session ends before the `ended` record (3.6 of [RPC])."""
+        """Attaches again where the session ends before the `ended` record."""
         while not self._ended.wait(_LOOKING):
             with self._lock:
                 client = self._client

@@ -5,8 +5,7 @@
 // again with its scrollback when the panel comes back, or when the daemon is reached again, and
 // leaving the panel never closes one. What is typed goes as `env.term.input`, gathered a frame at
 // a time and in order; what a shell says comes as `term` messages and is acknowledged once drawn,
-// so a page slow to draw slows the shell rather than drowning in its output (Section 3.17.3.4 of
-// protocol/web/web.md).
+// so a page slow to draw slows the shell rather than drowning in its output.
 
 import { fill, h, icon, iconButton } from '../../dom.js'
 import { pieces, t } from '../../i18n.js'

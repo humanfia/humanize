@@ -454,8 +454,7 @@ def test_ai_chan_keeps_her_nous_and_the_workspaces_chat_agent(
         120,
     ), _said(user, made)
 
-    # Refused, her nous being hers for as long as the conversation lasts (Section 20.1.1 of
-    # [DAEMON-AGENTS]).
+    # Refused, her nous being hers for as long as the conversation lasts.
     assert "make another conversation" in _said(user, made)
     events = [
         json.loads(one)["event"]

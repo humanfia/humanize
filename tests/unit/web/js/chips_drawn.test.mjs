@@ -540,7 +540,7 @@ test('a chat drawn from what the page kept of it says its parts, and picks none 
     button.click()
     const menu = made.node.querySelector('[role=menu]')
     await until(() => menu.querySelectorAll('.model-fact').length)
-    // Section 3.6.12.4 of web/web.md: what was kept is drawn, and nothing is carried on from it.
+    // What was kept is drawn, and nothing is carried on from it.
     assert.deepEqual(menu.querySelectorAll('.model-fact').map((one) => one.textContent), ['HarnessLiteLLM', 'AccountLocal', 'ModelOpus 2', 'EffortDefault'])
     assert.deepEqual(levelsOf(menu), [])
     // The daemon answers, another model than the one kept: the menu open picks of that one.

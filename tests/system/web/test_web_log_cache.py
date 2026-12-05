@@ -1,6 +1,6 @@
 """A conversation opened again is drawn at once, and read again behind what is drawn.
 
-Section 3.6.12 of protocol/web/web.md. The page keeps what it last saw of each chat, each epic and
+The page keeps what it last saw of each chat, each epic and
 each of Ai-chan's conversations, and draws one opened again by it in the frame it opens in: no
 note that it is being read is ever put on the page, no frame shows the view without its lines,
 and what the daemon then answers is drawn over what was kept in place -- the lines it had stay

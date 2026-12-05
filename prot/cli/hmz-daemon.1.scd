@@ -1,0 +1,146 @@
+hmz-daemon(1)
+
+# NAME
+
+hmz-daemon - run, reach and install this machine's daemon, and keep its secrets
+
+# SYNOPSIS
+
+*hmz daemon serve* [*--listen* _SPEC_]...
+
+*hmz daemon connect* *--stdio* [*--route* _ROUTE_]
+
+*hmz daemon install*
+
+*hmz daemon uninstall*
+
+*hmz daemon secrets list*
+
+*hmz daemon secrets generate* _NAME_
+
+*hmz daemon secrets rotate* _NAME_
+
+*hmz daemon secrets revoke* _NAME_
+
+# DESCRIPTION
+
+*hmz daemon* takes one of *serve*, *connect*, *install*, *uninstall* and
+*secrets*; anything else is a usage error. _SPEC_ is a listener spec, _ROUTE_ a
+route and _NAME_ a secret name, as the concepts of hmz define them.
+
+*serve*
+	Runs this machine's daemon in the foreground, listening on its socket, on
+	every listener the setting *listen* names and on every *--listen*, until
+	*SIGINT* or *SIGTERM*; *SIGHUP* is ignored. As each listener opens it writes
+	*hmz daemon: listening on* _ROUTE_ to standard output. Refused where a
+	daemon already runs or it cannot listen.
+
+*connect --stdio*
+	Carries standard input to the daemon and what the daemon answers to
+	standard output, after the line *{"hmz":"stdio/1"}*, until either side
+	ends, starting this machine's daemon where none runs. It is what an *ssh*
+	or *wsl* route runs. With *--route*, it carries the streams to the daemon
+	that route reaches, speaking the route's TLS itself; for an untrusted route
+	the first line of standard input is *{"secret": "*_SECRET_*"}* and is not
+	carried, and a missing or refused secret exits 1. *SIGINT* exits 130 at once.
+
+*install*, *uninstall*
+	Write, enable and start, or stop, disable and remove, the login service of
+	this machine's daemon (launchd on macOS, a systemd user unit on Linux), and
+	write *hmz daemon: installed* _PATH_ or *hmz daemon: uninstalled* _PATH_ to
+	standard output. Refused on other systems, where the service manager fails,
+	and by *uninstall* where no service is installed.
+
+*secrets*
+	A group of declared commands (see *hmz*(1)) on the secrets that admit
+	clients to the daemon *--daemon* names; each takes *--json*, *--daemon*
+	_NAME_ and *--no-color*. *list* lists each secret with when it was made and
+	last used. *generate* makes a secret and *rotate* replaces one, closing the
+	sessions the old one admitted; each writes the new secret once, alone, to
+	standard output (under *--json*, the fields *name* and *secret*), and it is
+	never shown again. *revoke* removes a secret, closing the sessions it
+	admitted. Over an untrusted route each is refused with code *403*;
+	*generate* refuses a name already kept (*409*), *rotate* and *revoke* a
+	name not kept (*404*), and each a malformed name (*400*).
+
+# OPTIONS
+
+*--listen* _SPEC_
+	*serve*: a listener to open beside the socket. Repeatable.
+
+*--stdio*
+	*connect*: carry standard input and output. Required.
+
+*--route* _ROUTE_
+	*connect*: the daemon to reach; this machine's by default.
+
+*-h*, *--help*
+	Write the help and exit 0.
+
+# EXIT STATUS
+
+*0*
+	*serve* was stopped; *connect --stdio* ended with either side; *install*,
+	*uninstall* or a command of *secrets* did what was asked; or help was
+	written.
+
+*1*
+	A refusal.
+
+*2*
+	Usage error.
+
+*3*
+	A command of *secrets* whose daemon cannot be reached, did not answer in
+	time, or went away.
+
+*130*
+	*connect --stdio* or a command of *secrets* was interrupted.
+
+# ENVIRONMENT
+
+*SHELL*, *PATH*, *UV_TOOL_BIN_DIR*
+	Read by *serve* from the login shell for the daemon.
+
+*XDG_CONFIG_HOME*
+	Where *install* writes the systemd unit.
+
+# FILES
+
+_MDIR_/daemon.sock, _MDIR_/daemon.json, _MDIR_/daemon.lock, _MDIR_/daemon.log
+	The daemon's socket and state.
+
+_CONFIG_/settings.toml
+	The settings *listen*, *daemons* and *ice_servers*.
+
+~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
+	The service on macOS.
+
+_CONFIG_/systemd/user/hmz-daemon.service
+	The service on Linux.
+
+# EXAMPLES
+
+Run the daemon in the foreground, reachable on port 7443 of every address:
+
+```
+hmz daemon serve --listen tcp://0.0.0.0:7443
+```
+
+Keep the daemon running from login on:
+
+```
+hmz daemon install
+```
+
+Make a secret to type into *hmz daemons add* on a laptop:
+
+```
+hmz daemon secrets generate laptop
+```
+
+Open a plain session with the daemon of *box*:
+
+```
+printf '{"secret": "%s"}\n' "$SECRET" | hmz daemon connect --stdio --route tcp://box:7443
+```

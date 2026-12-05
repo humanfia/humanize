@@ -35,7 +35,7 @@ impl Route {
         matches!(self, Route::Unix(_) | Route::Ssh(_) | Route::Wsl(_))
     }
 
-    /// Whether the app opens it here (Section 3.12.2 of [DESKTOP]): `unix` on macOS, `wsl` on
+    /// Whether the app opens it here: `unix` on macOS, `wsl` on
     /// Windows, and `tcp`, `p2p` and `ssh` on both -- an `ssh` one only where `ssh` reads its
     /// destination as one destination.
     pub fn offered(&self) -> bool {

@@ -1,7 +1,7 @@
 //! Files, commands and tunnels on an anchor: `fs.*`, `exec.*`, `tunnel.*`.
 //!
-//! Each is the method of the same name on the anchor's control channel, less `anchor`
-//! (coganchor.md §5.4). A command or tunnel the anchor runs is a [`Flow`] of the session: what
+//! Each is the method of the same name on the anchor's control channel, less `anchor`. A command or
+//! tunnel the anchor runs is a [`Flow`] of the session: what
 //! the session sends it is handed on in the order sent, and what the anchor notifies of it is
 //! sent to the session under the flow's `sub`.
 

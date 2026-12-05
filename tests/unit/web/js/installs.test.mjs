@@ -1,6 +1,5 @@
-// The dialog that asks before hmz is installed on a remote daemon's machine (Section 3.13.22 of
-// protocol/web/web.md), drawn in a page with no browser: a `dialog` here is shown and closed as a
-// browser's is, as far as the page tells.
+// The dialog that asks before hmz is installed on a remote daemon's machine, drawn in a page with
+// no browser: a `dialog` here is shown and closed as a browser's is, as far as the page tells.
 
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'

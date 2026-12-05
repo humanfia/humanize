@@ -1,0 +1,303 @@
+// The wire between two coganchor nodes.
+//
+// An edge carries one HTTP/2 connection (RFC 9113, prior knowledge, no upgrade) inside TLS 1.3
+// PSK under the edge's secret; the edge's client side is the HTTP/2 and TLS client whichever node
+// opened the carrier. A request whose content-type is `application/grpc` or `application/grpc+*`
+// is a gRPC call (gRPC over HTTP2, protocol buffers) of the services below; every other request is
+// an S3 request.
+//
+// Services by role: `anchor` serves Node, Fs, Exec, Tunnel, and S3 on its exports; `cog` serves
+// Node, and S3 on the directories `--project` and `--tell` name, in that order; `relay` serves no
+// direct edge. Any other call is UNIMPLEMENTED. A node ends every program and tunnel an edge's
+// calls started when that edge's connection ends.
+//
+// Paths are virtual: absolute, carried as bytes so that a path that is not UTF-8 crosses
+// unchanged, resolved through the server's exports longest virtual path first. A path outside
+// every export is EACCES `path is outside every export`.
+//
+// Errors: a failed call is a gRPC status whose message is the strerror, with the trailer `x-errno`
+// (the decimal errno of the server's machine, never translated between platforms) and, where a
+// path is concerned, `x-filename-bin` (that real path's bytes). The status is NOT_FOUND for
+// ENOENT, ALREADY_EXISTS for EEXIST, PERMISSION_DENIED for EACCES and EPERM, INVALID_ARGUMENT for
+// EINVAL (`malformed <method> request: <why>`), UNIMPLEMENTED for ENOSYS, FAILED_PRECONDITION
+// otherwise; an unanticipated failure is EIO. A client gives its program `x-errno` as its own
+// error.
+//
+// S3 (Amazon S3 REST API 2006-03-01, path style `/<bucket>/<key>`): exactly GetObject (with
+// Range), HeadObject, PutObject, CreateMultipartUpload, UploadPart, CompleteMultipartUpload,
+// AbortMultipartUpload and ListObjectsV2 (keys in byte order; max-keys default 1000); any other is
+// NotImplemented. Bucket `e<index>` is the export at that index, from 0; any other bucket is
+// NoSuchBucket. A key is the path below the export's virtual path, every byte that is not an RFC
+// 3986 unreserved character percent-encoded; a key outside the export is AccessDenied. No
+// signature is checked and no credential is asked for. Every answer describing a file carries
+// `x-amz-meta-mode` (decimal st_mode), `x-amz-meta-mtime-ns`, `last-modified` and ETag
+// `"<mtime_ns>-<size>"`. PutObject and CompleteMultipartUpload land atomically (the path holds the
+// old content or the new), follow a symbolic link at the path, make missing parent directories,
+// set the mode from `x-amz-meta-mode` masked to 0o7777 (else keep the existing mode) and the
+// modification time from `x-amz-meta-mtime-ns`, and leave nothing behind when the write fails, is
+// aborted or the edge ends. GetObject or HeadObject of a directory or a missing path is NoSuchKey;
+// an operating-system failure is InternalError; every S3 error carries `x-errno` (EISDIR, ENOENT
+// or the failure's own).
+
+syntax = "proto3";
+
+package coganchor.v1;
+
+// What a node is and what it serves.
+service Node {
+  // Answered by every node at any time. A client whose `protocol` has another major version, or
+  // a greater minor version, than the node's is FAILED_PRECONDITION `the target speaks protocol
+  // <protocol>, this Humanize speaks <client protocol>`, and calls nothing else of that node.
+  rpc Hello(HelloRequest) returns (HelloReply);
+}
+
+// The metadata operations of an anchor on the paths of its exports. File contents are carried by
+// S3. Stat and ListDir do not follow a final link. Link makes `dst` a hard link to what a symbolic
+// link at `src` names, or to `src`. Chmod masks `mode` to 0o7777.
+service Fs {
+  rpc Stat(PathRequest) returns (StatReply);
+  rpc ListDir(PathRequest) returns (ListDirReply);
+  rpc Mkdir(MkdirRequest) returns (Empty);
+  rpc Rmdir(PathRequest) returns (Empty);
+  rpc Unlink(PathRequest) returns (Empty);
+  rpc Rename(RenameRequest) returns (Empty);
+  rpc Symlink(SymlinkRequest) returns (Empty);
+  rpc Link(LinkRequest) returns (Empty);
+  rpc Readlink(PathRequest) returns (ReadlinkReply);
+  rpc Chmod(ChmodRequest) returns (Empty);
+  rpc Truncate(TruncateRequest) returns (Empty);
+  rpc Utime(UtimeRequest) returns (Empty);
+}
+
+// A command run on the anchor's machine.
+service Exec {
+  // The client's first message is `start` (a missing or malformed one, or a later one, is
+  // EINVAL); every later one is `stdin`, `signal`, `resize` or `hold`, each ignored once the
+  // command has exited. The server sends `output` messages and, last, once every output has ended
+  // and the command has exited, one `exited`, then status OK. A program that cannot be started
+  // fails the call with its errno. A client ending the call before `exited` has the command's
+  // process group killed.
+  rpc Run(stream ExecIn) returns (stream ExecOut);
+}
+
+// A TCP connection opened from the anchor's machine.
+service Tunnel {
+  // The client's first message is `open`; every later one is `data`, written in order, those sent
+  // before the connection is open included. The server sends the connection's bytes as `data`.
+  // The client's end of stream shuts the connection's writing half; the call ends OK when the
+  // remote side ends. Every resolved address is tried, 30 seconds each; a name that does not
+  // resolve fails with the resolver's code, one with no address EHOSTUNREACH, a timeout ETIMEDOUT.
+  rpc Open(stream TunnelIn) returns (stream TunnelOut);
+}
+
+message Empty {}
+
+message HelloRequest {
+  // The protocol version of the client, a version of semantic versioning 2.0.0.
+  string protocol = 1;
+}
+
+message Export {
+  bytes virtual = 1;
+  bytes real = 2;
+  // The S3 bucket of the export: `e<index>`, `<index>` its place in the order the exports were
+  // given, from 0.
+  string bucket = 3;
+}
+
+message FenceAbility {
+  bool fs = 1;
+  bool net = 2;
+}
+
+message HelloReply {
+  // `coganchor <version>`.
+  string version = 1;
+  // The node protocol version of the server.
+  string protocol = 2;
+  string hostname = 3;
+  // `darwin` or `linux`.
+  string platform = 4;
+  int64 pid = 5;
+  // `cog`, `anchor` or `relay`.
+  string role = 6;
+  // Longest virtual path first.
+  repeated Export exports = 7;
+  // What this machine can fence; both false means nothing.
+  FenceAbility fence = 8;
+}
+
+message PathRequest {
+  bytes path = 1;
+}
+
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_FILE = 1;
+  KIND_DIR = 2;
+  KIND_LINK = 3;
+  KIND_OTHER = 4;
+}
+
+message StatReply {
+  Kind kind = 1;
+  // `st_mode`, the type bits included.
+  uint32 mode = 2;
+  uint64 size = 3;
+  int64 mtime_ns = 4;
+  // What a symbolic link names; empty for any other kind.
+  bytes target = 5;
+}
+
+message Entry {
+  bytes name = 1;
+  StatReply stat = 2;
+}
+
+message ListDirReply {
+  // In the directory's own order.
+  repeated Entry entries = 1;
+  // The mode and modification time of the directory itself.
+  uint32 mode = 2;
+  int64 mtime_ns = 3;
+}
+
+message MkdirRequest {
+  bytes path = 1;
+  // Absent: 0o777.
+  optional uint32 mode = 2;
+  bool parents = 3;
+}
+
+message RenameRequest {
+  bytes src = 1;
+  bytes dst = 2;
+  // Absent or true: replace `dst`; false: fail with EEXIST where `dst` exists.
+  optional bool replace = 3;
+}
+
+message SymlinkRequest {
+  bytes path = 1;
+  bytes target = 2;
+}
+
+message LinkRequest {
+  bytes src = 1;
+  bytes dst = 2;
+}
+
+message ReadlinkReply {
+  bytes target = 1;
+}
+
+message ChmodRequest {
+  bytes path = 1;
+  uint32 mode = 2;
+}
+
+message TruncateRequest {
+  bytes path = 1;
+  uint64 size = 2;
+}
+
+message UtimeRequest {
+  bytes path = 1;
+  // An absent time is kept; both absent set both to now.
+  optional int64 atime_ns = 2;
+  optional int64 mtime_ns = 3;
+}
+
+// Each of 0 to 65535.
+message Winsize {
+  uint32 rows = 1;
+  uint32 cols = 2;
+}
+
+// Every virtual path prefix of an export in `argv`, `program` and the values of `env` is
+// rewritten to its real path wherever it stands between the start or end of the text, `/`, white
+// space or one of '"=:,;()[]<>|&. The command runs in a session of its own, on pipes or, under
+// `tty`, on a terminal of `winsize`; a `program` path missing on the machine is looked up by its
+// last component on PATH, `argv[0]` kept as sent.
+message ExecStart {
+  // Not empty.
+  repeated bytes argv = 1;
+  // Run in place of argv[0]; empty for none.
+  bytes program = 2;
+  // Resolved through the exports; outside every export, the anchor user's home.
+  bytes cwd = 3;
+  // Overlaid on the anchor's own environment, less DISPLAY, HOME, HOSTNAME, HOSTTYPE, LOGNAME,
+  // MACHTYPE, MAIL, OLDPWD, OSTYPE, PATH, PWD, SECURITYSESSIONID, SHELL, SHLVL, TEMP, TMP, TMPDIR,
+  // USER, WAYLAND_DISPLAY, _ and every name beginning Apple, DYLD_, HUMANIZE_, LD_, SSH_, XDG_,
+  // XPC_ or __CF; PWD is the working directory, and under `tty` TERM is xterm-256color where the
+  // anchor has none.
+  map<string, bytes> env = 4;
+  bool tty = 5;
+  Winsize winsize = 6;
+  // The fence drawn on the target, the `TargetFence` schema of openrpc.json, as UTF-8 JSON;
+  // empty for none. One this machine cannot hold fails EPERM, a malformed one EIO; neither runs.
+  string fence = 7;
+  // The backend that fence is held with: `landlock`, `bwrap`, or empty for automatic.
+  string sandbox = 8;
+}
+
+message ExecStdin {
+  bytes data = 1;
+  // Close the command's standard input after `data`.
+  bool eof = 2;
+}
+
+message ExecSignal {
+  int32 sig = 1;
+}
+
+message ExecHold {
+  // True stops reading what the command writes, so that it blocks, until false.
+  bool held = 1;
+}
+
+message ExecIn {
+  oneof msg {
+    ExecStart start = 1;
+    ExecStdin stdin = 2;
+    ExecSignal signal = 3;
+    Winsize resize = 4;
+    ExecHold hold = 5;
+  }
+}
+
+message ExecOutput {
+  // 1 standard output, 2 standard error; both are 1 under `tty`.
+  uint32 stream = 1;
+  bytes data = 2;
+}
+
+message ExecExited {
+  oneof how {
+    int32 exit_code = 1;
+    int32 signal = 2;
+  }
+}
+
+message ExecOut {
+  oneof msg {
+    ExecOutput output = 1;
+    ExecExited exited = 2;
+  }
+}
+
+message TunnelOpen {
+  string host = 1;
+  // 0 to 65535.
+  uint32 port = 2;
+}
+
+message TunnelIn {
+  oneof msg {
+    TunnelOpen open = 1;
+    bytes data = 2;
+  }
+}
+
+message TunnelOut {
+  bytes data = 1;
+}

@@ -2468,8 +2468,8 @@ _CALLED_COMMANDS = (
 
 #: The `/` commands of Codex's own prompt that are a dialog, a picker or a setting of its own
 #: interactive interface, which the app server has no call for (codex-cli 0.163.0). The ones a
-#: frontend keeps for hmz -- `/clear`, `/resume`, `/exit`, `/quit`, `/btw` and the rest of
-#: `protocol/daemon/agents.md` 17.10.6 -- and the ones that are a conversation of their own rather
+#: frontend keeps for hmz -- `/clear`, `/resume`, `/exit`, `/quit`, `/btw` and the rest
+#: -- and the ones that are a conversation of their own rather
 #: than a turn of this one -- `/new`, `/fork`, `/archive` -- are no entry of the catalogue at all.
 _INTERACTIVE = (
     "permissions",

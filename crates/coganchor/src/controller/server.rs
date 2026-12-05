@@ -1,7 +1,7 @@
 //! The controller's sessions: JSON-RPC 2.0 over NDJSON lines on a Unix socket.
 //!
 //! Each line is one compact JSON object of at most [`MAX_LINE`] bytes. The first call of a
-//! session is `session.hello`; errors carry the codes of the daemon's RPC (rpc.md §5.6), and
+//! session is `session.hello`; errors carry the codes of the daemon's RPC, and
 //! an anchor's operating-system error carries its `errno` in `data`. Calls that only hand
 //! something on to a running turn, command or tunnel are carried out in the order they come;
 //! every other call is carried out apart, so that no call waits on another.
