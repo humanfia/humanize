@@ -1,0 +1,1311 @@
+//! A node's control channel (protocol/coganchor/coganchor.md §5.1–5.3).
+//!
+//! The controller speaks JSON-RPC 2.0 to the node, one object a line, as its client; the node
+//! answers calls and sends notifications, and never calls. `coganchor cog|anchor --control
+//! stdio` serves one channel on standard input and output, a carrier the controller trusts;
+//! `coganchor anchor --control tcp:…` serves one per TCP connection, inside TLS-PSK under the
+//! secret of its first line ([`serve_tcp`]).
+//!
+//! This module serves `node.hello`, `node.configure`, `link.listen`, `link.dial`,
+//! `link.signal`, `link.splice` and `link.close`, and sends `node.status` and `link.signal`.
+//! The operations an anchor serves on its channel (`fs.*`, `exec.*`, `tunnel.*`) and the turn a
+//! cog runs (`turn.*`) go to the [`Ops`] the node is started with.
+
+use std::collections::HashMap;
+use std::io;
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::{TcpListener, TcpStream, UnixListener, UnixStream};
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::timeout;
+use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
+
+use crate::anchor::ExportTable;
+use crate::node::edges::{
+    BoxFuture, Carrier, Delivered, Edge, Edges, Lookup, Role, Side, Signals, State, Way, Wiring,
+    claim_socket, is_edge_name, release_socket,
+};
+use crate::node::relay;
+
+/// The node protocol (coganchor.md §2.11).
+pub const PROTOCOL: &str = "1.0.0";
+
+/// The longest line read (§5.2.2).
+const MAX_LINE: usize = 32 * 1024 * 1024;
+
+/// How long one TCP address is given to connect (§5.3.5).
+const CONNECTING: Duration = Duration::from_secs(10);
+/// How long TLS-PSK is given to complete (§5.6.5), and then HTTP/2 to start.
+const HANDSHAKE: Duration = Duration::from_secs(30);
+/// How long a p2p data channel is given to open.
+const P2P: Duration = Duration::from_secs(60);
+
+/// The longest path of an edge socket (§5.3.4).
+const SOCKET_PATH: usize = 103;
+
+/// A refusal, as a JSON-RPC error.
+#[derive(Debug)]
+pub struct Refusal {
+    pub code: i64,
+    pub message: String,
+    pub data: Option<Value>,
+}
+
+pub fn refuse(code: i64, message: impl Into<String>) -> Refusal {
+    Refusal {
+        code,
+        message: message.into(),
+        data: None,
+    }
+}
+
+type Answer = Result<Value, Refusal>;
+
+/// Sends one notification on the control channel: its method and params.
+pub type Notify = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
+/// The operations served on a control channel beside the node's own methods: an anchor's
+/// `fs.*`, `exec.*` and `tunnel.*` (§5.4), a cog's `turn.*` (§5.5).
+pub trait Ops: Send + Sync {
+    /// Answers one call; `notify` sends the notifications it gives rise to.
+    fn call(&self, method: &str, params: Map<String, Value>, notify: Notify) -> BoxFuture<Answer>;
+    /// The control channel has ended: end every program and tunnel it started (§5.3.9).
+    fn end(&self) {}
+}
+
+/// What a node is started as.
+#[derive(Clone)]
+pub struct Start {
+    /// `Cog` or `Anchor`: the program it runs as.
+    pub kind: Role,
+    /// The exports given as `--export`, which then are all it serves.
+    pub exports: Option<Arc<ExportTable>>,
+    /// What it says of itself in `node.hello` beside its version, pid and role.
+    pub about: Value,
+    pub ops: Option<Arc<dyn Ops>>,
+}
+
+/// How far the channel has come: `node.hello` and `node.configure` come first (§5.3.2).
+const NEW: u8 = 0;
+const GREETED: u8 = 1;
+const CONFIGURED: u8 = 2;
+
+/// A node, serving one control channel.
+pub struct Node {
+    start: Start,
+    wiring: Wiring,
+    out: mpsc::UnboundedSender<Value>,
+    edges: Edges,
+    stage: AtomicU8,
+    /// Set once the control channel has ended: nothing more is begun or brought up.
+    over: AtomicBool,
+    inner: Mutex<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    role: Option<Role>,
+    exports: Option<Arc<ExportTable>>,
+    target_edge: Option<String>,
+    ice_servers: Vec<String>,
+    /// Pairs carried as one: a hop and the edge riding it, or two spliced hops.
+    rides: HashMap<String, String>,
+}
+
+/// Runs a node on the control channel `channel` (what were standard input and output), with
+/// one runtime thread or many, returning its exit status once the channel ends.
+pub fn main(start: Start, wiring: Wiring, channel: (OwnedFd, OwnedFd), threads: bool) -> i32 {
+    let runtime = match runtime(threads) {
+        Ok(runtime) => runtime,
+        Err(error) => return crate::exit::failed(error),
+    };
+    let (reader, writer) = channel;
+    runtime.block_on(serve(
+        start,
+        wiring,
+        tokio::fs::File::from_std(std::fs::File::from(reader)),
+        tokio::fs::File::from_std(std::fs::File::from(writer)),
+    ));
+    // Whatever still serves an edge goes with the runtime.
+    runtime.shutdown_background();
+    0
+}
+
+fn runtime(threads: bool) -> io::Result<tokio::runtime::Runtime> {
+    if threads {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+    } else {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+    }
+}
+
+/// `coganchor anchor --control tcp:…`: serves a control channel on every connection to
+/// `listener`, each inside TLS-PSK under `secret` and with edges of its own, until interrupted.
+pub fn serve_tcp(
+    start: Start,
+    wiring: Wiring,
+    listener: std::net::TcpListener,
+    secret: String,
+) -> i32 {
+    let runtime = match runtime(true) {
+        Ok(runtime) => runtime,
+        Err(error) => return crate::exit::failed(error),
+    };
+    let identity = match wiring.psk.identity(&secret) {
+        Ok(identity) => identity,
+        Err(error) => return crate::exit::failed(error),
+    };
+    runtime.block_on(async move {
+        let _ = listener.set_nonblocking(true);
+        let listener = match TcpListener::from_std(listener) {
+            Ok(listener) => listener,
+            Err(error) => return crate::exit::failed(error),
+        };
+        loop {
+            let Ok((stream, peer)) = listener.accept().await else {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            };
+            let (start, wiring) = (start.clone(), wiring.clone());
+            let (secret, identity) = (secret.clone(), identity.clone());
+            tokio::spawn(async move {
+                let _ = stream.set_nodelay(true);
+                let lookup: Lookup =
+                    Arc::new(move |offered: &str| (offered == identity).then(|| secret.clone()));
+                let secured = within(HANDSHAKE, wiring.psk.answer(Box::new(stream), lookup)).await;
+                match secured {
+                    Ok((_, carrier)) => {
+                        let (reader, writer) = tokio::io::split(carrier);
+                        serve(start, wiring, reader, writer).await;
+                    }
+                    Err(error) => tracing::warn!("control connection from {peer}: {error}"),
+                }
+            });
+        }
+    })
+}
+
+/// Serves the control channel on `reader` and `writer` until it ends, then ends every edge,
+/// program and tunnel of it.
+pub async fn serve<R, W>(start: Start, wiring: Wiring, reader: R, writer: W)
+where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
+    let (out, mut outgoing) = mpsc::unbounded_channel::<Value>();
+    let writing = tokio::spawn(async move {
+        let mut lines = FramedWrite::new(writer, LinesCodec::new());
+        while let Some(line) = outgoing.recv().await {
+            if lines.send(line.to_string()).await.is_err() {
+                break;
+            }
+        }
+    });
+    let node = Arc::new(Node {
+        start,
+        wiring,
+        out,
+        edges: Edges::default(),
+        stage: AtomicU8::new(NEW),
+        over: AtomicBool::new(false),
+        inner: Mutex::default(),
+    });
+    let mut lines = FramedRead::new(reader, LinesCodec::new_with_max_length(MAX_LINE));
+    // A line too long, not UTF-8, not JSON or a batch ends the channel as its end does.
+    while let Some(Ok(line)) = lines.next().await {
+        if !node.take(&line) {
+            break;
+        }
+    }
+    {
+        // Under the edges' lock, so that a call still under way begins and brings up nothing
+        // once the edges are closed.
+        let _edges = node.edges.lock();
+        node.over.store(true, Ordering::SeqCst);
+    }
+    node.edges.close_all();
+    if let Some(ops) = &node.start.ops {
+        ops.end();
+    }
+    drop(node);
+    // What is answered already still goes out, for as long as the other side takes it.
+    let aborting = writing.abort_handle();
+    if timeout(Duration::from_secs(1), writing).await.is_err() {
+        aborting.abort();
+    }
+}
+
+impl Node {
+    fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn notify(&self, method: &str, params: Value) {
+        let _ = self
+            .out
+            .send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+    }
+
+    fn answer(&self, id: Value, answer: Answer) {
+        let line = match answer {
+            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            Err(refusal) => {
+                let mut error = json!({"code": refusal.code, "message": refusal.message});
+                if let Some(data) = refusal.data {
+                    error["data"] = data;
+                }
+                json!({"jsonrpc": "2.0", "id": id, "error": error})
+            }
+        };
+        let _ = self.out.send(line);
+    }
+
+    fn up(&self, edge: &str, way: Way) {
+        self.notify(
+            "node.status",
+            json!({"edge": edge, "state": "up", "carrier": way.name()}),
+        );
+    }
+
+    fn role(&self) -> Role {
+        self.inner().role.unwrap_or(self.start.kind)
+    }
+
+    /// Takes one line from the controller (§5.2); false where it ends the channel.
+    fn take(self: &Arc<Self>, line: &str) -> bool {
+        let Ok(message) = serde_json::from_str::<Value>(line) else {
+            return false;
+        };
+        let not_rpc = || refuse(-32600, "That is not a JSON-RPC 2.0 request.");
+        let Value::Object(message) = message else {
+            // A batch, or no object at all.
+            return false;
+        };
+        let id = message.get("id").cloned();
+        let callable = match &id {
+            Some(Value::String(_)) => true,
+            Some(Value::Number(n)) => n.is_i64() || n.is_u64(),
+            _ => false,
+        };
+        let reply_to = id.clone().filter(|_| callable).unwrap_or(Value::Null);
+        if message.get("jsonrpc") != Some(&Value::from("2.0")) {
+            self.answer(reply_to.clone(), Err(not_rpc()));
+            return true;
+        }
+        let Some(method) = message.get("method") else {
+            // A node makes no calls, so no response answers one of its.
+            if !(message.contains_key("result") || message.contains_key("error")) {
+                self.answer(reply_to.clone(), Err(not_rpc()));
+            }
+            return true;
+        };
+        let params = match message.get("params") {
+            None => Some(Map::new()),
+            Some(Value::Object(params)) => Some(params.clone()),
+            Some(_) => None,
+        };
+        let Some(id) = id else {
+            if let (Some(method), Some(params)) = (method.as_str(), params) {
+                self.notified(method, &params);
+            }
+            return true;
+        };
+        let (true, Some(method)) = (callable, method.as_str().map(str::to_owned)) else {
+            self.answer(reply_to.clone(), Err(not_rpc()));
+            return true;
+        };
+        let Some(params) = params else {
+            self.answer(id, Err(typed(&method, "params", "object")));
+            return true;
+        };
+        match (method.as_str(), self.stage.load(Ordering::SeqCst)) {
+            ("node.hello", _) => self.answer(id, self.hello(&params)),
+            ("node.configure", GREETED | CONFIGURED) => {
+                let configured = self.configure(&params);
+                if configured.is_ok() {
+                    self.stage.store(CONFIGURED, Ordering::SeqCst);
+                }
+                self.answer(id, configured);
+            }
+            (_, CONFIGURED) => {
+                let node = self.clone();
+                tokio::spawn(async move {
+                    let answer = node.call(&method, params).await;
+                    node.answer(id, answer);
+                });
+            }
+            _ => self.answer(
+                id,
+                Err(refuse(
+                    -32600,
+                    "The controller says node.hello and node.configure first.",
+                )),
+            ),
+        }
+        true
+    }
+
+    async fn call(self: &Arc<Self>, method: &str, params: Map<String, Value>) -> Answer {
+        match method {
+            "link.listen" => self.listen(&params).await,
+            "link.dial" => self.dial(&params).await,
+            "link.splice" => self.splice(&params),
+            "link.close" => self.close(&params),
+            _ => {
+                let served = match self.role() {
+                    Role::Anchor => ["fs.", "exec.", "tunnel."]
+                        .iter()
+                        .any(|prefix| method.starts_with(prefix)),
+                    Role::Cog => method.starts_with("turn."),
+                    Role::Relay => false,
+                };
+                match (&self.start.ops, served) {
+                    (Some(ops), true) => {
+                        let out = self.out.clone();
+                        let notify: Notify = Arc::new(move |method: &str, params: Value| {
+                            let _ = out.send(
+                                json!({"jsonrpc": "2.0", "method": method, "params": params}),
+                            );
+                        });
+                        ops.call(method, params, notify).await
+                    }
+                    _ => Err(refuse(-32601, format!("There is no method {method}."))),
+                }
+            }
+        }
+    }
+
+    fn notified(self: &Arc<Self>, method: &str, params: &Map<String, Value>) {
+        // A notification whose method this node does not know is ignored (§5.2.6).
+        if method == "link.signal" && self.stage.load(Ordering::SeqCst) == CONFIGURED {
+            self.signalled(params);
+        }
+    }
+
+    fn hello(&self, params: &Map<String, Value>) -> Answer {
+        let protocol = text("node.hello", params, "protocol")?;
+        let Some((major, minor)) = version(&protocol) else {
+            return Err(refuse(-32602, "node.hello takes protocol as a version."));
+        };
+        let (own_major, own_minor) = version(PROTOCOL).unwrap_or_default();
+        if major != own_major || minor > own_minor {
+            return Err(Refusal {
+                code: 426,
+                message: format!(
+                    "the target speaks protocol {PROTOCOL}, this Humanize speaks {protocol}"
+                ),
+                data: Some(json!({"protocol": PROTOCOL})),
+            });
+        }
+        let _ = self
+            .stage
+            .compare_exchange(NEW, GREETED, Ordering::SeqCst, Ordering::SeqCst);
+        let exports = self
+            .exports()
+            .map_or_else(|| json!([]), |table| buckets(&table));
+        let mut said = json!({
+            "version": concat!("coganchor ", env!("CARGO_PKG_VERSION")),
+            "protocol": PROTOCOL,
+            "pid": std::process::id(),
+            "role": self.role().name(),
+            "exports": exports,
+        });
+        if let (Value::Object(said), Value::Object(about)) = (&mut said, &self.start.about) {
+            for (key, value) in about {
+                said.entry(key.clone()).or_insert_with(|| value.clone());
+            }
+        }
+        Ok(said)
+    }
+
+    fn exports(&self) -> Option<Arc<ExportTable>> {
+        self.start
+            .exports
+            .clone()
+            .or_else(|| self.inner().exports.clone())
+    }
+
+    fn configure(&self, params: &Map<String, Value>) -> Answer {
+        const METHOD: &str = "node.configure";
+        takes(
+            METHOD,
+            params,
+            &[
+                "role",
+                "exports",
+                "edge_secrets",
+                "target_edge",
+                "ice_servers",
+            ],
+        )?;
+        let said = text(METHOD, params, "role")?;
+        let role = Role::named(&said)
+            .filter(|role| match self.start.kind {
+                Role::Cog => *role == Role::Cog,
+                _ => *role != Role::Cog,
+            })
+            .ok_or_else(|| refuse(400, format!("This node cannot be a {said}.")))?;
+        if self.inner().role.is_some_and(|first| first != role) {
+            return Err(refuse(409, "A node keeps its role."));
+        }
+        let exports = match params.get("exports") {
+            None | Some(Value::Null) => None,
+            Some(_) if self.start.exports.is_some() => {
+                return Err(refuse(
+                    403,
+                    "This anchor serves the exports it was started with.",
+                ));
+            }
+            Some(_) if role != Role::Anchor => {
+                return Err(refuse(400, "Only an anchor serves exports."));
+            }
+            Some(Value::Array(exports)) => Some(Arc::new(export_table(exports)?)),
+            Some(_) => return Err(typed(METHOD, "exports", "array")),
+        };
+        let mut secrets = Vec::new();
+        match params.get("edge_secrets") {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(given)) => {
+                for (edge, secret) in given {
+                    if !is_edge_name(edge) {
+                        return Err(refuse(400, format!("{edge:?} is not an edge name.")));
+                    }
+                    let keyed = match secret {
+                        Value::Null => None,
+                        Value::String(secret) => {
+                            let identity = self.wiring.psk.identity(secret).map_err(|_| {
+                                refuse(400, format!("The secret of {edge} is not a secret."))
+                            })?;
+                            Some((secret.clone(), identity))
+                        }
+                        _ => return Err(typed(METHOD, "edge_secrets", "an object of texts")),
+                    };
+                    secrets.push((edge.clone(), keyed));
+                }
+            }
+            Some(_) => return Err(typed(METHOD, "edge_secrets", "object")),
+        }
+        let target_edge = match params.get("target_edge") {
+            None | Some(Value::Null) => None,
+            Some(_) if role != Role::Cog => {
+                return Err(refuse(400, "Only a cog has a target edge."));
+            }
+            Some(_) => Some(text(METHOD, params, "target_edge")?),
+        };
+        let ice_servers = match params.get("ice_servers") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(all)) => Some(
+                all.iter()
+                    .map(|one| one.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| typed(METHOD, "ice_servers", "an array of texts"))?,
+            ),
+            Some(_) => return Err(typed(METHOD, "ice_servers", "array")),
+        };
+        let mut forgotten = Vec::new();
+        {
+            let mut edges = self.edges.lock();
+            for (name, keyed) in secrets {
+                match (keyed, edges.get_mut(&name)) {
+                    (Some((secret, identity)), Some(known)) => {
+                        known.secret = secret;
+                        known.identity = identity;
+                    }
+                    (Some((secret, identity)), None) => {
+                        edges.insert(name, Edge::new(secret, identity));
+                    }
+                    (None, Some(known)) => {
+                        if known.close() {
+                            forgotten.push(name.clone());
+                        }
+                        edges.remove(&name);
+                    }
+                    (None, None) => {}
+                }
+            }
+        }
+        {
+            let mut inner = self.inner();
+            inner.role = Some(role);
+            if exports.is_some() {
+                inner.exports = exports;
+            }
+            if target_edge.is_some() {
+                inner.target_edge = target_edge;
+            }
+            if let Some(ice_servers) = ice_servers {
+                inner.ice_servers = ice_servers;
+            }
+        }
+        for name in forgotten {
+            self.closed(&name, "The controller forgot its secret.");
+        }
+        Ok(json!({}))
+    }
+
+    /// The edge named `edge` in `params`, which must be keyed (§5.3.6), with its side.
+    fn edge(&self, method: &str, params: &Map<String, Value>) -> Result<(String, Side), Refusal> {
+        let edge = text(method, params, "edge")?;
+        let side = text(method, params, "side")?;
+        let side = Side::named(&side).ok_or_else(|| typed(method, "side", "client or server"))?;
+        if !self.edges.lock().contains_key(&edge) {
+            return Err(refuse(404, format!("There is no edge {edge}.")));
+        }
+        Ok((edge, side))
+    }
+
+    /// Starts `way` on `edge` as `side`.
+    fn begin(&self, edge: &str, way: Way, side: Side, hop: bool) -> Result<(), Refusal> {
+        let relay = self.role() == Role::Relay;
+        let mut edges = self.edges.lock();
+        if self.over.load(Ordering::SeqCst) {
+            return Err(refuse(503, "The control channel has ended."));
+        }
+        let Some(known) = edges.get_mut(edge) else {
+            return Err(refuse(404, format!("There is no edge {edge}.")));
+        };
+        known.begin(way).map_err(|why| refuse(409, why))?;
+        known.side = side;
+        known.hop = hop || relay;
+        Ok(())
+    }
+
+    fn failed(&self, edge: &str, way: Way) {
+        if let Some(known) = self.edges.lock().get_mut(edge) {
+            known.fail(way);
+        }
+        // A hop an attempt took went with it.
+        let hops: Vec<String> = {
+            let mut inner = self.inner();
+            let mut hops = Vec::new();
+            inner.rides.retain(|hop, rider| {
+                let under = rider == edge;
+                if under {
+                    hops.push(hop.clone());
+                }
+                !under
+            });
+            hops
+        };
+        for hop in hops {
+            let was_up = self
+                .edges
+                .lock()
+                .get_mut(&hop)
+                .is_some_and(|known| known.close());
+            if was_up {
+                self.closed(&hop, "The edge it carried could not be opened.");
+            }
+        }
+    }
+
+    /// Runs TLS-PSK on `carrier` as `edge`'s side: the client side as TLS client, the server
+    /// side as TLS server admitting the edge's identity alone.
+    async fn secure(&self, edge: &str, carrier: Carrier) -> io::Result<Carrier> {
+        let found = self
+            .edges
+            .lock()
+            .get(edge)
+            .map(|known| (known.side, known.secret.clone(), known.identity.clone()));
+        let (side, secret, identity) =
+            found.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the edge is gone"))?;
+        match side {
+            Side::Client => within(HANDSHAKE, self.wiring.psk.offer(carrier, secret)).await,
+            Side::Server => {
+                let lookup: Lookup =
+                    Arc::new(move |offered: &str| (offered == identity).then(|| secret.clone()));
+                within(HANDSHAKE, self.wiring.psk.answer(carrier, lookup))
+                    .await
+                    .map(|(_, carrier)| carrier)
+            }
+        }
+    }
+
+    /// Secures `carrier` and makes `edge` up on it.
+    async fn carry(self: &Arc<Self>, edge: &str, way: Way, carrier: Carrier) -> io::Result<()> {
+        let secured = self.secure(edge, carrier).await?;
+        self.arrive(edge, way, secured).await
+    }
+
+    /// An edge has its carrier, TLS-PSK up: a hop is held, a direct edge handed on and up once
+    /// its HTTP/2 connection is.
+    async fn arrive(self: &Arc<Self>, edge: &str, way: Way, carrier: Carrier) -> io::Result<()> {
+        let moved_on =
+            || io::Error::new(io::ErrorKind::ConnectionAborted, "it was closed meanwhile");
+        let exports = self.exports();
+        let role = self.role();
+        let ready = {
+            let mut edges = self.edges.lock();
+            let Some(known) = edges.get_mut(edge) else {
+                return Err(moved_on());
+            };
+            if self.over.load(Ordering::SeqCst) || !known.establish(way) {
+                return Err(moved_on());
+            }
+            if known.hop {
+                known.held = Some(carrier);
+                known.said_up = true;
+                None
+            } else {
+                let (ready, readied) = oneshot::channel();
+                let serving = (self.wiring.deliver)(Delivered {
+                    edge: edge.to_owned(),
+                    role,
+                    side: known.side,
+                    way,
+                    carrier,
+                    exports,
+                    ready,
+                });
+                let node = self.clone();
+                let name = edge.to_owned();
+                let task = tokio::spawn(async move {
+                    serving.await;
+                    node.ended(&name);
+                });
+                known.task = Some(task.abort_handle());
+                Some(readied)
+            }
+        };
+        if let Some(readied) = ready {
+            if !matches!(timeout(HANDSHAKE, readied).await, Ok(Ok(()))) {
+                // Still being tried: another connection of the attempt may yet carry it.
+                if let Some(known) = self.edges.lock().get_mut(edge) {
+                    known.unready();
+                }
+                return Err(io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    "its HTTP/2 connection did not start",
+                ));
+            }
+            let mut edges = self.edges.lock();
+            match edges.get_mut(edge) {
+                Some(known) if matches!(known.state, State::Up(_)) => known.said_up = true,
+                _ => return Err(moved_on()),
+            }
+        }
+        self.up(edge, way);
+        Ok(())
+    }
+
+    /// An up edge's connection has ended.
+    fn ended(&self, edge: &str) {
+        let was_up = match self.edges.lock().get_mut(edge) {
+            // Its own task is the one ending: nothing to abort. One that ends before it is up
+            // is left to `arrive`, which then finds it not ready.
+            Some(known) if known.said_up => {
+                known.task = None;
+                known.close()
+            }
+            Some(known) => {
+                known.task = None;
+                false
+            }
+            None => false,
+        };
+        if was_up {
+            self.closed(edge, "Its connection ended.");
+        }
+    }
+
+    /// Says `edge` closed, and closes what is carried as one with it: the edge riding a hop,
+    /// the hop an edge rides, the hop spliced to a hop.
+    fn closed(&self, edge: &str, why: &str) {
+        let linked = {
+            let mut inner = self.inner();
+            let mut linked: Vec<String> = inner.rides.remove(edge).into_iter().collect();
+            inner.rides.retain(|hop, rider| {
+                let under = rider == edge;
+                if under {
+                    linked.push(hop.clone());
+                }
+                !under
+            });
+            linked
+        };
+        self.notify(
+            "node.status",
+            json!({"edge": edge, "state": "closed", "why": why}),
+        );
+        for other in linked {
+            let was_up = self
+                .edges
+                .lock()
+                .get_mut(&other)
+                .is_some_and(|known| known.close());
+            if was_up {
+                self.closed(
+                    &other,
+                    &format!("{edge} closed, which it was carried with."),
+                );
+            }
+        }
+    }
+
+    async fn listen(self: &Arc<Self>, params: &Map<String, Value>) -> Answer {
+        const METHOD: &str = "link.listen";
+        takes(
+            METHOD,
+            params,
+            &["edge", "side", "tcp", "p2p", "unix", "hop"],
+        )?;
+        let (edge, side) = self.edge(METHOD, params)?;
+        let tcp = flag(METHOD, params, "tcp")?.unwrap_or(true);
+        let p2p = flag(METHOD, params, "p2p")?.unwrap_or(false);
+        let unix = flag(METHOD, params, "unix")?.unwrap_or(false);
+        let hop = flag(METHOD, params, "hop")?.unwrap_or(false);
+        let way = match (unix, tcp, p2p) {
+            (true, _, _) => Way::Unix,
+            (_, true, _) => Way::Tcp,
+            (_, _, true) => Way::P2p,
+            _ => {
+                return Err(refuse(
+                    -32602,
+                    "link.listen needs one of tcp, p2p and unix.",
+                ));
+            }
+        };
+        if p2p && self.wiring.p2p.is_none() {
+            return Err(refuse(503, "This node has no p2p carrier."));
+        }
+        let path = if unix {
+            let path = socket_path(&edge)
+                .map_err(|why| refuse(503, format!("No edge socket can be made here: {why}")))?;
+            if path.as_os_str().len() > SOCKET_PATH {
+                return Err(refuse(
+                    409,
+                    "The edge socket path is longer than 103 bytes.",
+                ));
+            }
+            Some(path)
+        } else {
+            None
+        };
+        self.begin(&edge, way, side, hop)?;
+        if p2p && let Some(known) = self.edges.lock().get_mut(&edge) {
+            known.answering = true;
+        }
+        let listened = async {
+            let mut tcp_said = Value::Null;
+            let mut unix_said = Value::Null;
+            if let Some(path) = &path {
+                if !claim_socket(path) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AddrInUse,
+                        "another edge of this process has its socket",
+                    ));
+                }
+                let _ = std::fs::remove_file(path);
+                let listener = match UnixListener::bind(path) {
+                    Ok(listener) => listener,
+                    Err(error) => {
+                        release_socket(path);
+                        return Err(error);
+                    }
+                };
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+                match self.edges.lock().get_mut(&edge) {
+                    Some(known) if known.state == State::Trying => {
+                        known.socket = Some(path.clone());
+                    }
+                    _ => release_socket(path),
+                }
+                self.accept(&edge, Listening::Unix(listener));
+                unix_said = Value::from(path.to_string_lossy().into_owned());
+            }
+            if tcp {
+                let listener = TcpListener::bind(("0.0.0.0", 0)).await?;
+                let port = listener.local_addr()?.port();
+                self.accept(&edge, Listening::Tcp(listener));
+                tcp_said = json!(addresses(port));
+            }
+            io::Result::Ok(json!({"tcp": tcp_said, "unix": unix_said}))
+        };
+        match listened.await {
+            Ok(said) => Ok(said),
+            Err(why) => {
+                self.failed(&edge, way);
+                Err(refuse(
+                    503,
+                    format!("The edge {edge} cannot be listened for: {why}"),
+                ))
+            }
+        }
+    }
+
+    /// Accepts on a listener of `edge` until the edge is up or closed, which aborts it: each
+    /// connection is secured as the edge's side, and the first to succeed carries the edge.
+    fn accept(self: &Arc<Self>, edge: &str, listening: Listening) {
+        let way = listening.way();
+        let node = Arc::downgrade(self);
+        let name = edge.to_owned();
+        let task = tokio::spawn(async move {
+            loop {
+                let Ok(carrier) = listening.next().await else {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                };
+                let Some(node) = node.upgrade() else { return };
+                let name = name.clone();
+                // Not aborted with the listener: the connection that makes the edge up is the
+                // one whose arrival stops the listener.
+                tokio::spawn(async move {
+                    if let Err(why) = node.carry(&name, way, carrier).await {
+                        tracing::info!("a connection for edge {name} was not admitted: {why}");
+                    }
+                });
+            }
+        });
+        let mut edges = self.edges.lock();
+        match edges.get_mut(edge) {
+            Some(known) if known.state == State::Trying => {
+                known.listeners.push(task.abort_handle());
+            }
+            _ => task.abort(),
+        }
+    }
+
+    async fn dial(self: &Arc<Self>, params: &Map<String, Value>) -> Answer {
+        const METHOD: &str = "link.dial";
+        takes(
+            METHOD,
+            params,
+            &["edge", "side", "tcp", "p2p", "unix", "via", "hop"],
+        )?;
+        let (edge, side) = self.edge(METHOD, params)?;
+        let hop = flag(METHOD, params, "hop")?.unwrap_or(false);
+        let given: Vec<&str> = ["tcp", "p2p", "unix", "via"]
+            .into_iter()
+            .filter(|way| params.contains_key(*way))
+            .collect();
+        let [given] = given[..] else {
+            return Err(refuse(
+                -32602,
+                "link.dial needs exactly one of tcp, p2p, unix and via.",
+            ));
+        };
+        let (way, opened) = match given {
+            "tcp" => {
+                let Some(tcp) = params["tcp"].as_array().and_then(|all| {
+                    all.iter()
+                        .map(|one| one.as_str().map(str::to_owned))
+                        .collect::<Option<Vec<_>>>()
+                }) else {
+                    return Err(typed(METHOD, "tcp", "an array of texts"));
+                };
+                self.begin(&edge, Way::Tcp, side, hop)?;
+                (Way::Tcp, self.dial_tcp(&edge, tcp).await)
+            }
+            "unix" => {
+                let path = text(METHOD, params, "unix")?;
+                self.begin(&edge, Way::Unix, side, hop)?;
+                let opened = async {
+                    let stream = within(CONNECTING, UnixStream::connect(&path)).await?;
+                    self.carry(&edge, Way::Unix, Box::new(stream)).await
+                };
+                (Way::Unix, opened.await)
+            }
+            "p2p" => {
+                if params["p2p"] != Value::Bool(true) {
+                    return Err(typed(METHOD, "p2p", "true"));
+                }
+                let Some(p2p) = self.wiring.p2p.clone() else {
+                    return Err(refuse(503, "This node has no p2p carrier."));
+                };
+                self.begin(&edge, Way::P2p, side, hop)?;
+                let signals = self.signals(&edge);
+                let ice = self.inner().ice_servers.clone();
+                let opened = async {
+                    let carrier = within(P2P, p2p.offer(signals, ice)).await?;
+                    self.carry(&edge, Way::P2p, carrier).await
+                };
+                (Way::P2p, opened.await)
+            }
+            _ => {
+                let via = text(METHOD, params, "via")?;
+                self.begin(&edge, Way::Via, side, hop)?;
+                let carrier = match self.take_hop(&via) {
+                    Ok(carrier) => carrier,
+                    Err(refusal) => {
+                        self.failed(&edge, Way::Via);
+                        return Err(refusal);
+                    }
+                };
+                self.inner().rides.insert(via, edge.clone());
+                (Way::Via, self.carry(&edge, Way::Via, carrier).await)
+            }
+        };
+        match opened {
+            Ok(()) => Ok(json!({})),
+            Err(why) => {
+                self.failed(&edge, way);
+                Err(refuse(
+                    503,
+                    format!("The edge {edge} cannot be opened: {why}"),
+                ))
+            }
+        }
+    }
+
+    async fn dial_tcp(self: &Arc<Self>, edge: &str, tcp: Vec<String>) -> io::Result<()> {
+        let mut last = io::Error::new(io::ErrorKind::InvalidInput, "no address was given");
+        for address in tcp {
+            let opened = async {
+                let stream = within(CONNECTING, TcpStream::connect(address.as_str())).await?;
+                let _ = stream.set_nodelay(true);
+                self.carry(edge, Way::Tcp, Box::new(stream)).await
+            };
+            match opened.await {
+                Ok(()) => return Ok(()),
+                Err(why) => last = io::Error::new(why.kind(), format!("{address}: {why}")),
+            }
+        }
+        Err(last)
+    }
+
+    /// The carrier of an up hop, taken for a splice or for the edge riding it.
+    fn take_hop(&self, hop: &str) -> Result<Carrier, Refusal> {
+        let mut edges = self.edges.lock();
+        let held = edges.get_mut(hop).and_then(|known| match known.state {
+            State::Up(_) => known.held.take(),
+            _ => None,
+        });
+        held.ok_or_else(|| refuse(409, format!("The edge {hop} is not up here.")))
+    }
+
+    /// The signals of a p2p attempt on `edge`: what the controller relays goes to `recv`,
+    /// what is sent goes out as `link.signal`.
+    fn signals(&self, edge: &str) -> Signals {
+        let (inbox, recv) = mpsc::unbounded_channel();
+        if let Some(known) = self.edges.lock().get_mut(edge) {
+            known.signals = Some(inbox);
+        }
+        let (send, mut outgoing) = mpsc::unbounded_channel::<Value>();
+        let out = self.out.clone();
+        let name = edge.to_owned();
+        tokio::spawn(async move {
+            while let Some(signal) = outgoing.recv().await {
+                let line = json!({"jsonrpc": "2.0", "method": "link.signal",
+                    "params": {"edge": name, "signal": signal}});
+                if out.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Signals { send, recv }
+    }
+
+    /// `link.signal`: a signal for an attempt under way, or an offer for an edge listening by
+    /// p2p, answered once. Anything else is dropped.
+    fn signalled(self: &Arc<Self>, params: &Map<String, Value>) {
+        let (Some(edge), Some(signal)) = (
+            params.get("edge").and_then(Value::as_str),
+            params.get("signal"),
+        ) else {
+            return;
+        };
+        let answering = {
+            let mut edges = self.edges.lock();
+            let Some(known) = edges.get_mut(edge) else {
+                return;
+            };
+            if let Some(inbox) = &known.signals {
+                let _ = inbox.send(signal.clone());
+                return;
+            }
+            let offer = signal.get("type").and_then(Value::as_str) == Some("offer");
+            std::mem::take(&mut known.answering) && offer
+        };
+        let Some(p2p) = self.wiring.p2p.clone().filter(|_| answering) else {
+            return;
+        };
+        let signals = self.signals(edge);
+        let ice = self.inner().ice_servers.clone();
+        let node = self.clone();
+        let edge = edge.to_owned();
+        let offer = signal.clone();
+        tokio::spawn(async move {
+            let answered = async {
+                let carrier = within(P2P, p2p.answer(offer, signals, ice)).await?;
+                node.carry(&edge, Way::P2p, carrier).await
+            };
+            if let Err(why) = answered.await {
+                tracing::info!("the p2p offer for edge {edge} failed: {why}");
+                node.failed(&edge, Way::P2p);
+                // Still listening by p2p, the edge answers the next offer.
+                if let Some(known) = node.edges.lock().get_mut(&edge)
+                    && known.state == State::Trying
+                {
+                    known.signals = None;
+                    known.answering = true;
+                }
+            }
+        });
+    }
+
+    fn splice(self: &Arc<Self>, params: &Map<String, Value>) -> Answer {
+        const METHOD: &str = "link.splice";
+        takes(METHOD, params, &["edge_a", "edge_b"])?;
+        let a = text(METHOD, params, "edge_a")?;
+        let b = text(METHOD, params, "edge_b")?;
+        if a == b {
+            return Err(refuse(400, "A hop cannot be spliced to itself."));
+        }
+        let first = self.take_hop(&a)?;
+        let second = match self.take_hop(&b) {
+            Ok(second) => second,
+            Err(refusal) => {
+                if let Some(known) = self.edges.lock().get_mut(&a) {
+                    known.held = Some(first);
+                }
+                return Err(refusal);
+            }
+        };
+        // The two hops are one carrier now: closing either closes the other.
+        self.inner().rides.insert(a.clone(), b.clone());
+        let node = self.clone();
+        let (left, right) = (a.clone(), b.clone());
+        let task = tokio::spawn(async move {
+            relay::splice(first, second).await;
+            node.ended(&left);
+            node.ended(&right);
+        });
+        let mut edges = self.edges.lock();
+        for hop in [&a, &b] {
+            if let Some(known) = edges.get_mut(hop) {
+                known.task = Some(task.abort_handle());
+            }
+        }
+        Ok(json!({}))
+    }
+
+    fn close(&self, params: &Map<String, Value>) -> Answer {
+        takes("link.close", params, &["edge"])?;
+        let edge = text("link.close", params, "edge")?;
+        let was_up = self
+            .edges
+            .lock()
+            .get_mut(&edge)
+            .is_some_and(|known| known.close());
+        if was_up {
+            self.closed(&edge, "The controller closed it.");
+        }
+        Ok(json!({}))
+    }
+}
+
+/// A listener of one edge.
+enum Listening {
+    Tcp(TcpListener),
+    Unix(UnixListener),
+}
+
+impl Listening {
+    fn way(&self) -> Way {
+        match self {
+            Listening::Tcp(_) => Way::Tcp,
+            Listening::Unix(_) => Way::Unix,
+        }
+    }
+
+    async fn next(&self) -> io::Result<Carrier> {
+        Ok(match self {
+            Listening::Tcp(listener) => {
+                let (stream, _) = listener.accept().await?;
+                let _ = stream.set_nodelay(true);
+                Box::new(stream)
+            }
+            Listening::Unix(listener) => Box::new(listener.accept().await?.0),
+        })
+    }
+}
+
+/// `value` within `limit`, a timeout being an error of its own.
+async fn within<T>(limit: Duration, value: impl Future<Output = io::Result<T>>) -> io::Result<T> {
+    timeout(limit, value)
+        .await
+        .unwrap_or_else(|_| Err(io::Error::new(io::ErrorKind::TimedOut, "timed out")))
+}
+
+/// `MAJOR.MINOR` of a `MAJOR.MINOR.PATCH[-pre][+build]` version.
+fn version(text: &str) -> Option<(u64, u64)> {
+    let core = text.split(['-', '+']).next()?;
+    let numbers: Vec<u64> = core
+        .split('.')
+        .map(|part| {
+            let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+            (digits && (part == "0" || !part.starts_with('0')))
+                .then(|| part.parse().ok())
+                .flatten()
+        })
+        .collect::<Option<_>>()?;
+    match numbers[..] {
+        [major, minor, _] => Some((major, minor)),
+        _ => None,
+    }
+}
+
+fn takes(method: &str, params: &Map<String, Value>, known: &[&str]) -> Result<(), Refusal> {
+    let unknown: Vec<&str> = params
+        .keys()
+        .map(String::as_str)
+        .filter(|name| !known.contains(name))
+        .collect();
+    if unknown.is_empty() {
+        Ok(())
+    } else {
+        Err(refuse(
+            -32602,
+            format!("{method} takes no {}.", unknown.join(", ")),
+        ))
+    }
+}
+
+fn typed(method: &str, name: &str, kind: &str) -> Refusal {
+    refuse(-32602, format!("{method} takes {name} as {kind}."))
+}
+
+fn text(method: &str, params: &Map<String, Value>, name: &str) -> Result<String, Refusal> {
+    match params.get(name) {
+        None => Err(refuse(-32602, format!("{method} needs {name}."))),
+        Some(Value::String(text)) => Ok(text.clone()),
+        Some(_) => Err(typed(method, name, "text")),
+    }
+}
+
+fn flag(method: &str, params: &Map<String, Value>, name: &str) -> Result<Option<bool>, Refusal> {
+    match params.get(name) {
+        None => Ok(None),
+        Some(Value::Bool(flag)) => Ok(Some(*flag)),
+        Some(_) => Err(typed(method, name, "boolean")),
+    }
+}
+
+/// The export table of `[{virtual, real}]`.
+fn export_table(exports: &[Value]) -> Result<ExportTable, Refusal> {
+    let specs = exports
+        .iter()
+        .map(|export| {
+            let virtual_path = export.get("virtual").and_then(Value::as_str);
+            let real = export.get("real").and_then(Value::as_str);
+            match (virtual_path, real) {
+                (Some(virtual_path), Some(real)) if !virtual_path.contains(':') => {
+                    Ok(format!("{virtual_path}:{real}"))
+                }
+                _ => Err(typed("node.configure", "exports", "[{virtual, real}]")),
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    ExportTable::parse(&specs).map_err(|why| refuse(400, why))
+}
+
+/// The exports as `node.hello` says them: each with its bucket, longest virtual path first.
+fn buckets(table: &ExportTable) -> Value {
+    let Value::Array(mut exports) = table.hello() else {
+        return json!([]);
+    };
+    for (index, export) in exports.iter_mut().enumerate() {
+        export["bucket"] = Value::from(format!("e{index}"));
+    }
+    Value::Array(exports)
+}
+
+/// `<mdir>/edge-<16 hex>.sock`, the digits the first of the SHA-256 of the edge name and this
+/// process's id (coganchor runtime.md §5.10.1).
+fn socket_path(edge: &str) -> io::Result<PathBuf> {
+    let digest = Sha256::digest(format!("{edge}{}", std::process::id()));
+    let digits: String = hex::encode(digest).chars().take(16).collect();
+    Ok(crate::transport::road::machine()?.join(format!("edge-{digits}.sock")))
+}
+
+/// Where a listener on `port` of every IPv4 address is reached: this machine's addresses that
+/// are up, loopback last.
+fn addresses(port: u16) -> Vec<String> {
+    let mut found: Vec<(bool, String)> = Vec::new();
+    if let Ok(interfaces) = nix::ifaddrs::getifaddrs() {
+        for interface in interfaces {
+            if !interface
+                .flags
+                .contains(nix::net::if_::InterfaceFlags::IFF_UP)
+            {
+                continue;
+            }
+            let Some(ip) = interface
+                .address
+                .as_ref()
+                .and_then(|address| address.as_sockaddr_in())
+                .map(|address| address.ip())
+            else {
+                continue;
+            };
+            let said = format!("{ip}:{port}");
+            if !found.iter().any(|(_, known)| *known == said) {
+                found.push((ip.is_loopback(), said));
+            }
+        }
+    }
+    found.sort_by_key(|(loopback, _)| *loopback);
+    let mut addresses: Vec<String> = found.into_iter().map(|(_, said)| said).collect();
+    if addresses.is_empty() {
+        addresses.push(format!("127.0.0.1:{port}"));
+    }
+    addresses
+}
+
+/// What a node says of itself beside its version: its machine, and what it can fence. Asked
+/// before any thread starts (see `anchor::server::fences`).
+pub fn about() -> Value {
+    let able = crate::anchor::server::fences();
+    json!({
+        "hostname": nix::unistd::gethostname()
+            .map(|h| h.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        "platform": crate::proto::this_platform(),
+        "fence": {"fs": able.fs, "net": able.net},
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        assert_eq!(version("1.0.0"), Some((1, 0)));
+        assert_eq!(version("1.2.3-rc.1"), Some((1, 2)));
+        assert_eq!(version("1.0"), None);
+        assert_eq!(version("1.0.0.0"), None);
+        assert_eq!(version("01.0.0"), None);
+        assert_eq!(version("x"), None);
+    }
+
+    #[test]
+    fn listening_addresses_end_with_loopback() {
+        let all = addresses(7);
+        assert!(all.iter().all(|one| one.ends_with(":7")));
+        assert!(all.last().unwrap().starts_with("127."));
+    }
+
+    #[test]
+    fn edge_sockets_are_named_by_edge_and_process() {
+        let one = socket_path("e").unwrap();
+        let name = one.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("edge-") && name.ends_with(".sock") && name.len() == 26);
+        assert_ne!(one, socket_path("f").unwrap());
+    }
+}

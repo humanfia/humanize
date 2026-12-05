@@ -128,6 +128,14 @@ pub struct CogArgs {
     /// Only ask the target what it is.
     #[arg(long)]
     pub check: bool,
+    /// Run as a node the controller drives, over this channel: `stdio`.
+    #[arg(
+        long,
+        value_name = "CHANNEL",
+        value_parser = ["stdio"],
+        conflicts_with = "check"
+    )]
+    pub control: Option<String>,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
@@ -142,11 +150,26 @@ pub struct CogArgs {
 
 /// `coganchor anchor`: the options of `hmz internal anchor serve`.
 #[derive(Clone, Debug, Args)]
-#[command(group(clap::ArgGroup::new("how").required(true).args(["stdio", "listen", "peer"])))]
+#[command(group(
+    clap::ArgGroup::new("how").required(true).args(["stdio", "listen", "peer", "control"])
+))]
 pub struct AnchorArgs {
-    /// A directory to serve, VIRTUAL[:REAL]; repeatable, at least one.
-    #[arg(long = "export", required = true, value_name = "VIRTUAL[:REAL]")]
+    /// A directory to serve, VIRTUAL[:REAL]; repeatable, at least one (with --control, none
+    /// has the control channel name them).
+    #[arg(
+        long = "export",
+        required_unless_present = "control",
+        value_name = "VIRTUAL[:REAL]"
+    )]
     pub exports: Vec<String>,
+    /// Run as a node the controller drives, over this channel: `stdio`, or
+    /// `tcp:[HOST:]PORT` keyed by the secret on the first line of standard input.
+    #[arg(
+        long,
+        value_name = "CHANNEL",
+        conflicts_with_all = ["token", "token_file"]
+    )]
+    pub control: Option<String>,
     /// Serve one session on standard input and output.
     #[arg(long)]
     pub stdio: bool,

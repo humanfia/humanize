@@ -44,6 +44,10 @@ time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
 hmac = "0.13"
+# A node (`cog|anchor --control stdio`) is async: its control lines, its edges and their splices.
+tokio = { version = "1", features = ["fs", "rt", "rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["codec"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 
 [dev-dependencies]

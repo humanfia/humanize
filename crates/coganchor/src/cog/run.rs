@@ -31,6 +31,12 @@ pub const UNSUPERVISABLE: &str = "a mirrored session needs Linux on x86-64 or aa
 /// Runs `coganchor cog`.
 pub fn main(args: CogArgs) -> i32 {
     crate::log::init(args.log_level.as_deref(), "warning");
+    if args.control.is_some() {
+        if args.command.is_empty() {
+            return usage("no agent given; try `coganchor cog --control stdio claude`");
+        }
+        return control();
+    }
     if args.command.is_empty() && !args.check {
         return usage("no agent given; try `hmz internal anchor claude`");
     }
@@ -55,6 +61,31 @@ pub fn main(args: CogArgs) -> i32 {
         Ok(status) => status,
         Err(why) => answered(&why),
     }
+}
+
+/// `coganchor cog --control stdio`: a node the controller drives, each edge it establishes
+/// handed to the cog's client ([`crate::node::edges::established`]). One runtime thread,
+/// the fewest a supervisor forked from it can inherit.
+/// Its turn (`turn.*`) is run by the `Ops` the cog's session gives it.
+fn control() -> i32 {
+    use crate::node::control::Start;
+    use crate::node::edges::{self, Role, Wiring};
+    let channel = match crate::anchor::listen::stdio_fds() {
+        Ok(channel) => channel,
+        Err(error) => return exit::failed(error),
+    };
+    let start = Start {
+        kind: Role::Cog,
+        exports: None,
+        about: crate::node::control::about(),
+        ops: None,
+    };
+    let wiring = Wiring {
+        psk: edges::unbuilt_psk(),
+        p2p: None,
+        deliver: std::sync::Arc::new(edges::hand_over_watched),
+    };
+    crate::node::control::main(start, wiring, channel, false)
 }
 
 /// The status an error ends the session with: 130 for an interruption, else 1 with
