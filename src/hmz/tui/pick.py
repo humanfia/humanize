@@ -9031,24 +9031,8 @@ def _fallback_row() -> Question:
 
 
 def _listed(said: str) -> list[str]:
-    """A list as its row has it written -- a fallback list, EasyTier nodes: apart by commas."""
+    """A list as its row has it written -- a fallback list, routes: apart by commas."""
     return [one.strip() for one in said.split(",") if one.strip()]
-
-
-#: The row of either form a harness's runtime is written on, and what it says.
-_HARNESS = "harness"
-_HARNESS_ABOUT = t(
-    "where an agent's harness runs, and nowhere else: "
-    "env (the CLI on this runtime's machine), local "
-    "(here), or ssh:<name>, docker:<name>, "
-    "swarm:<name>, apple-container:<name>, "
-    "slurm:<name>; blank for env"
-)
-
-
-def _harness(typed: str) -> str:
-    """A runtime's harness setting, as its row has it written: blank for `env`."""
-    return typed.strip() or "env"
 
 
 class Hosting(Form["Runtime"]):
@@ -9087,7 +9071,6 @@ class Hosting(Form["Runtime"]):
             _OPTIONS: ", ".join(f"{key}={value}" for key, value in one.options.items()),
             _WORKDIR: one.workdir,
             _FALLEN_TO: ", ".join(one.fallback),
-            _HARNESS: one.harness,
         }
 
     def _names(self) -> None:
@@ -9169,7 +9152,6 @@ class Hosting(Form["Runtime"]):
                     t("the working directory where -e names none: /abs or ~/path"),
                 ),
                 _fallback_row(),
-                Question(_HARNESS, t("Harness runs on"), t(_HARNESS_ABOUT)),
             ]
         )
         return rows
@@ -9258,7 +9240,6 @@ class Hosting(Form["Runtime"]):
             "options": _options(typed.get(_OPTIONS, "")),
             "workdir": typed.get(_WORKDIR, ""),
             "fallback": _listed(typed.get(_FALLEN_TO, "")),
-            "harness": _harness(typed.get(_HARNESS, "")),
         }
         if self._one is not None:
             fields |= {
@@ -9397,7 +9378,6 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
             _MEMORY: _sized(one.memory, exact=True) if one.memory else "",
             _WORKDIR: one.workdir,
             _FALLEN_TO: ", ".join(one.fallback),
-            _HARNESS: one.harness,
             **self._held(one),
         }
         for kind, (spelled, row) in _REACHED.items():
@@ -9550,7 +9530,6 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
                     needed=not typed.get(_CALLED, "").strip(),
                 )
             )
-        rows.append(Question(_HARNESS, t("Harness runs on"), t(_HARNESS_ABOUT)))
         # What it may hand out last, over the row that asks the daemon what it has: what is
         # written in there is walked through and typed over, and then the form is done.
         rows.extend(self._holds())
@@ -9780,7 +9759,6 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
             "memory": _bytes(typed[_MEMORY]) if typed.get(_MEMORY) else 0,
             "workdir": typed.get(_WORKDIR, ""),
             "fallback": _listed(typed.get(_FALLEN_TO, "")),
-            "harness": _harness(typed.get(_HARNESS, "")),
             # Not on the form: what it was saved with, kept.
             "name_prefix": self._one.name_prefix if self._one is not None else "",
             **self._more(typed),
@@ -10103,7 +10081,6 @@ class Containing(Form["Runtime"]):
             self._fresh.add(_CALLED)
             return
         self._typed_in = {
-            _HARNESS: one.harness,
             _IMAGE: one.image,
             _ARGS: shlex.join(one.run_args),
             _AT_ONCE: str(one.max_containers) if one.max_containers else "",
@@ -10127,7 +10104,6 @@ class Containing(Form["Runtime"]):
             )
         return [
             *rows,
-            Question(_HARNESS, t("Harness runs on"), t(_HARNESS_ABOUT)),
             Question(
                 _IMAGE,
                 t("Image@@container"),
@@ -10274,7 +10250,6 @@ class Containing(Form["Runtime"]):
             "max_containers": _how_many(typed.get(_AT_ONCE, ""), t("Max containers")),
             "workdir": typed.get(_WORKDIR, ""),
             "fallback": _listed(typed.get(_FALLEN_TO, "")),
-            "harness": _harness(typed.get(_HARNESS, "")),
         }
 
     def action_done(self) -> None:
@@ -10363,7 +10338,6 @@ class Slurming(Form["Runtime"]):
             _WAIT: str(one.max_wait) if one.max_wait else "",
             _WORKDIR: one.workdir,
             _FALLEN_TO: ", ".join(one.fallback),
-            _HARNESS: one.harness,
             _CPUS: f"{one.cpus:g}" if one.cpus else "",
             _MEMORY: _sized(one.memory, exact=True) if one.memory else "",
         }
@@ -10402,7 +10376,6 @@ class Slurming(Form["Runtime"]):
             )
         return [
             *rows,
-            Question(_HARNESS, t("Harness runs on"), t(_HARNESS_ABOUT)),
             Question(
                 _CHARGED,
                 t("Account"),
@@ -10562,7 +10535,6 @@ class Slurming(Form["Runtime"]):
             "max_wait": _how_many(typed.get(_WAIT, ""), t("Max wait")),
             "workdir": typed.get(_WORKDIR, ""),
             "fallback": _listed(typed.get(_FALLEN_TO, "")),
-            "harness": _harness(typed.get(_HARNESS, "")),
         }
 
     def action_done(self) -> None:
@@ -11142,22 +11114,26 @@ class Placing(Form[str]):
     have to take it apart to say it here.
     """
 
-    def __init__(self, role: str, spec: str = "") -> None:
+    def __init__(self, role: str, spec: str = "", backend: str = "") -> None:
         """Initializes the form on where the role is now.
 
         Args:
           role: The environment role.
           spec: Where it is now, as `-e` spells it after `<role>=`, or "" for nowhere yet --
             which starts on the first backend anything is saved for.
+          backend: The only backend the role may be filled by, typed as that backend's own,
+            or "" for any.
         """
         from hmz.flows import EnvBackendKind
 
         super().__init__()
         self._role = role
         self._local = EnvBackendKind.LOCAL.value
-        self._kinds = [kind.value for kind in EnvBackendKind]
+        self._kinds = [backend] if backend else [kind.value for kind in EnvBackendKind]
         envs = _hmz().runtimes
         read = _spelled(role, spec) if spec else None
+        if read is not None and read[0] not in self._kinds:
+            read = None
         # One that does not read is kept as it was written, for somebody to correct.
         raw = spec if read is None else ""
         if read is None:
@@ -11941,22 +11917,14 @@ class Machines(Pages):
         self._fill()
 
 
-#: The modes a daemon is added or edited in: its pairing code, claimed at once; a `Host` of the
-#: ssh config; what `ssh` is told, typed in; or its routes, typed in order.
-_PAIRED, _SSH_CONFIG, _STORED, _ROUTED = (
-    "pair",
-    "ssh-config",
-    "custom",
-    "routes",
-)
-_MODES = (_PAIRED, _SSH_CONFIG, _STORED, _ROUTED)
+#: The modes a daemon is added or edited in: a `Host` of the ssh config, or its routes, typed
+#: in order.
+_SSH_CONFIG, _ROUTED = "ssh-config", "routes"
+_MODES = (_SSH_CONFIG, _ROUTED)
 
-#: The rows of the daemon form besides those an ssh host is written on: its mode, a host of the
-#: ssh config its fields are filled from, its pairing code, and its routes.
-_MODE, _BRINGS, _CODE, _ROUTES = "mode", "import", "code", "routes"
-
-#: The `ssh` options a `stdio:ssh` route carries that a row of their own holds.
-_KEYED = {"IdentityFile": _KEY, "ProxyJump": _JUMP}
+#: The rows of the daemon form besides its name and the host of the ssh config: its mode, its
+#: routes, and the secret an untrusted route is reached with.
+_MODE, _ROUTES, _SECRET = "mode", "routes", "secret"
 
 
 def _aliases() -> list[str]:
@@ -11970,7 +11938,7 @@ def _aliases() -> list[str]:
 
 
 def _ssh(one: Mapping[str, Any] | None) -> Route | None:
-    """The `stdio:ssh` route a daemon is reached by alone, or None where it is not one."""
+    """The `ssh` route a daemon is reached by alone, or None where it is not one."""
     from hmz.reach.routes import Route
 
     routes: list[str] = list((one or {}).get("routes") or [])
@@ -11983,14 +11951,46 @@ def _ssh(one: Mapping[str, Any] | None) -> Route | None:
     return route if route.kind == "ssh" else None
 
 
+def _untrusted(said: str) -> Route | None:
+    """The first route of a list typed that is reached only with its daemon's secret.
+
+    Args:
+      said: The routes, apart by commas.
+
+    Returns:
+      It, or None where every route that reads as one is trusted.
+    """
+    from hmz.reach.routes import Route
+
+    def parsed(one: str) -> Route | None:
+        try:
+            return Route.parse(one)
+        except ValueError:
+            return None
+
+    routes = (parsed(one) for one in _listed(said))
+    return next((one for one in routes if one is not None and not one.trusted), None)
+
+
+def _secret(said: str) -> str:
+    """A secret as it was typed, written as a secret is written, or "" where it is none.
+
+    Args:
+      said: The secret, with or without its spaces, `-` and capitals.
+    """
+    plain = re.sub(r"[\s-]", "", said).lower()
+    if not re.fullmatch(r"[a-z2-7]{32}", plain):
+        return ""
+    return "-".join(plain[at : at + 4] for at in range(0, len(plain), 4))
+
+
 class Daemoning(Form["dict[str, Any] | str"]):
     """One daemon of another machine, on one form: what it is called, and what reaches it.
 
-    Added from a pairing code, which is claimed at once and gives its id and routes; or from
-    routes alone -- a `Host` of the ssh config, what `ssh` is told typed in or filled from a
-    host of it, or routes typed in order. Opened on a daemon, it is in the mode its routes are
-    in, and keeps the id it is pinned to. Written as it is answered, as the daemons page
-    writes everything.
+    Added from a `Host` of the ssh config, or from routes typed in order with the secret of
+    the daemon where one of them is untrusted. Opened on a daemon, it is in the mode its routes
+    are in, and keeps the secret it has where none is typed. Written as it is answered, as the
+    daemons page writes everything.
     """
 
     def __init__(
@@ -12005,36 +12005,22 @@ class Daemoning(Form["dict[str, Any] | str"]):
         super().__init__()
         self._one = one
         self._taken = taken
+        #: The secret the daemon has, which a blank Secret row keeps.
+        self._kept = str((one or {}).get("secret") or "")
         #: The hosts of the ssh config, read once they are first asked for.
         self._hosts: list[str] | None = None
-        #: The host of the ssh config being read to fill the fields from, while it is.
-        self._bringing = ""
         route = _ssh(one)
-        options: dict[str, str] = dict(route.options) if route is not None else {}
-        if one is None:
-            mode = _PAIRED
-        elif route is None or len(options) < len(route.options):
-            # One ssh is told an option twice is kept whole, as the route it is.
-            mode = _ROUTED
-        elif not (route.user or route.port or options) and route.host in _aliases():
-            mode = _SSH_CONFIG
-        else:
-            mode = _STORED
+        plain = (
+            route is not None
+            and not (route.user or route.port or route.options)
+            and route.host in _aliases()
+        )
         self._typed_in = {
             _CALLED: str((one or {}).get("name", "")),
-            _MODE: mode,
-            _CODE: "",
-            _ALIAS: route.host if route is not None and mode == _SSH_CONFIG else "",
-            _BRINGS: "",
-            _HOST: route.host if route is not None and mode == _STORED else "",
-            _USER: route.user if route is not None else "",
-            _PORT: str(route.port or "") if route is not None else "",
-            _KEY: options.get("IdentityFile", ""),
-            _JUMP: options.get("ProxyJump", ""),
-            _OPTIONS: ", ".join(
-                f"{key}={value}" for key, value in options.items() if key not in _KEYED
-            ),
+            _MODE: _SSH_CONFIG if one is None or plain else _ROUTED,
+            _ALIAS: route.host if route is not None and plain else "",
             _ROUTES: ", ".join((one or {}).get("routes") or []),
+            _SECRET: "",
         }
 
     def asked(self) -> list[Question]:
@@ -12059,72 +12045,33 @@ class Daemoning(Form["dict[str, Any] | str"]):
             ),
             Question(_MODE, t("Mode"), self.means(_MODE, mode), _STEPS),
         ]
-        if mode == _PAIRED:
-            return [
-                *rows,
-                Question(
-                    _CODE,
-                    t("Pairing code"),
-                    t("Starts with hmz-pair: and is made on the other machine."),
-                    needed=not typed[_CODE].strip(),
-                ),
-            ]
-        if mode == _SSH_CONFIG:
-            return [
-                *rows,
-                Question(
-                    _ALIAS,
-                    t("Host"),
-                    t("A host in your SSH config"),
-                    _STEPS,
-                    needed=not typed[_ALIAS],
-                ),
-            ]
-        if mode == _ROUTED:
-            return [
-                *rows,
-                Question(
-                    _ROUTES,
-                    t("Routes"),
-                    t(
-                        "Tried in this order, each as tcp://host:port, "
-                        "relay:wss://…, webrtc:wss://… or another route."
-                    ),
-                    needed=not typed[_ROUTES].strip(),
-                ),
-            ]
         return [
             *rows,
             Question(
-                _BRINGS,
-                t("Import"),
-                t("Reading {name}…", name=escape(self._bringing))
-                if self._bringing
-                else t("fills the rows below from a host of your ssh config"),
-                _STEPS,
-            ),
-            Question(
-                _HOST,
+                _ALIAS,
                 t("Host"),
-                t("a hostname or an IP address"),
-                needed=not typed[_HOST].strip(),
+                t("A host in your SSH config"),
+                _STEPS,
+                needed=not typed[_ALIAS],
+            )
+            if mode == _SSH_CONFIG
+            else Question(
+                _ROUTES,
+                t("Routes"),
+                t("tcp://host:port, ssh://user@host, wsl, p2p"),
+                needed=not typed[_ROUTES].strip(),
             ),
             Question(
-                _USER,
-                t("User"),
-                t("the user to sign in as; blank for what your ssh config says"),
-            ),
-            Question(
-                _PORT,
-                t("Port"),
-                t("the port; blank for what your ssh config says, or 22"),
-            ),
-            Question(
-                _KEY, t("Identity file"), t("the path of the private key"), path=True
-            ),
-            Question(_JUMP, t("Proxy jump"), t("the host to jump through, if any")),
-            Question(
-                _OPTIONS, t("SSH options"), t("more ssh options, as KEYWORD=VALUE, …")
+                _SECRET,
+                t("Secret"),
+                t("blank keeps the one it has")
+                if self._kept
+                else t("the secret of the daemon, needed by tcp and p2p routes"),
+                secret=True,
+                needed=not self._kept
+                and not typed[_SECRET].strip()
+                and mode == _ROUTED
+                and _untrusted(typed[_ROUTES]) is not None,
             ),
         ]
 
@@ -12132,7 +12079,7 @@ class Daemoning(Form["dict[str, Any] | str"]):
         """The modes, and the hosts of the ssh config."""
         if held == _MODE:
             return _MODES
-        if held in (_ALIAS, _BRINGS):
+        if held == _ALIAS:
             return self._read_hosts()
         return ()
 
@@ -12148,23 +12095,14 @@ class Daemoning(Form["dict[str, Any] | str"]):
         """
         if held != _MODE:
             return value
-        return {
-            _PAIRED: t("Pairing code"),
-            _SSH_CONFIG: t("SSH config"),
-            _STORED: t("Custom"),
-            _ROUTED: t("Routes"),
-        }.get(value, value)
+        return {_SSH_CONFIG: t("SSH Config"), _ROUTED: t("Routes")}.get(value, value)
 
     def means(self, held: str, value: str) -> str:
         """What each mode is, on the list it is picked from."""
         if held != _MODE:
             return ""
         return {
-            _PAIRED: t(
-                "the code hmz devices pair printed on the other machine, claimed now"
-            ),
             _SSH_CONFIG: t("a Host of your ssh config, reached as the config says"),
-            _STORED: t("what ssh is told a part at a time: typed in, or imported"),
             _ROUTED: t("the daemon's routes, in the order they are tried"),
         }[value]
 
@@ -12179,44 +12117,6 @@ class Daemoning(Form["dict[str, Any] | str"]):
             every = _aliases()
             self._hosts = [*((mine,) if mine and mine not in every else ()), *every]
         return self._hosts
-
-    def stepped(self, held: str) -> None:
-        """Fills the fields from the host imported.
-
-        Args:
-          held: The row that moved.
-        """
-        if held == _BRINGS and self._typed_in[_BRINGS]:
-            self._brings(self._typed_in[_BRINGS])
-
-    @work(exclusive=True)
-    async def _brings(self, alias: str) -> None:
-        """Fills the fields from what `ssh -G` resolves a host of the ssh config to, off the loop.
-
-        Args:
-          alias: The host, by its `Host`.
-        """
-        import asyncio
-
-        from hmz.coganchor.machines import sshconfig
-
-        self._bringing = alias
-        self._fill()
-        try:
-            found = await asyncio.to_thread(sshconfig.resolve, alias)
-        except OSError as why:
-            self._wrong = str(why)
-        else:
-            self._typed_in |= {
-                _HOST: found.host,
-                _USER: found.user,
-                _PORT: str(found.port),
-                _KEY: next(iter(found.identity_files), ""),
-                _JUMP: found.proxy_jump,
-                _OPTIONS: "",
-            }
-        self._bringing = ""
-        self._fill()
 
     def beside(self) -> list[Action]:
         """Taking it away, for a daemon already written."""
@@ -12243,9 +12143,9 @@ class Daemoning(Form["dict[str, Any] | str"]):
         )
         self.query_one("#about", Label).update(
             t(
-                "Another machine's hmz, added by the code hmz "
-                "devices pair prints there, or by its routes. Its "
-                "epics are listed with /epics @<name>."
+                "Another machine's hmz, reached by a host of your "
+                "ssh config or by its routes. Its epics are listed "
+                "with /epics @<name>."
             )
         )
         self._fill()
@@ -12261,43 +12161,26 @@ class Daemoning(Form["dict[str, Any] | str"]):
         """
         from hmz.reach.routes import Route
 
-        mode = typed[_MODE]
-        if mode == _SSH_CONFIG:
+        if typed[_MODE] == _SSH_CONFIG:
             if not typed[_ALIAS]:
                 raise ValueError(t("Say the host."))
             return [str(Route("ssh", host=typed[_ALIAS]))]
-        if mode == _ROUTED:
-            said = _listed(typed[_ROUTES])
-            if not said:
-                raise ValueError(t("A daemon needs at least one route."))
-            return [str(Route.parse(one)) for one in said]
-        if not typed[_HOST]:
-            raise ValueError(t("Say the host."))
-        if typed[_PORT] and not typed[_PORT].isdigit():
+        said = _listed(typed[_ROUTES])
+        if not said:
+            raise ValueError(t("A daemon needs at least one route."))
+        routes = [str(Route.parse(one)) for one in said]
+        untrusted = _untrusted(typed[_ROUTES])
+        if untrusted is not None and not (typed[_SECRET] or self._kept):
             raise ValueError(
                 t(
-                    "{what}: {value}",
-                    what=t("Port"),
-                    value=t("This needs a whole number."),
+                    "{route} needs the secret of the daemon it reaches.",
+                    route=str(untrusted),
                 )
             )
-        options = {
-            keyword: typed[held] for keyword, held in _KEYED.items() if typed[held]
-        } | _options(typed[_OPTIONS])
-        return [
-            str(
-                Route(
-                    "ssh",
-                    host=typed[_HOST],
-                    port=int(typed[_PORT] or 0) or None,
-                    user=typed[_USER],
-                    options=tuple(options.items()),
-                )
-            )
-        ]
+        return routes
 
     def action_done(self) -> None:
-        """Answers with the daemon's code, or its routes, once it is named and they are said."""
+        """Answers with the daemon's routes and secret, once it is named and they are said."""
         typed = {key: value.strip() for key, value in self._typed_in.items()}
         name = typed[_CALLED]
         self._wrong = ""
@@ -12306,11 +12189,6 @@ class Daemoning(Form["dict[str, Any] | str"]):
             self._wrong = t("A name is needed.")
         elif self._one is None and name in self._taken:
             self._wrong = t("There is already a daemon {name}.", name=name)
-        elif typed[_MODE] == _PAIRED:
-            if not typed[_CODE]:
-                self._wrong = t(
-                    "{what} still has to be filled in.", what=t("Pairing code")
-                )
         else:
             try:
                 routes = self._routes(typed)
@@ -12319,11 +12197,16 @@ class Daemoning(Form["dict[str, Any] | str"]):
         if self._wrong:
             self._fill()
             return
-        if typed[_MODE] == _PAIRED:
-            self.dismiss({"name": name, "code": typed[_CODE]})
-            return
-        pinned = (self._one or {}).get("id", "")
-        self.dismiss({"name": name, "id": pinned, "routes": routes})
+        secret = ""
+        if typed[_MODE] == _ROUTED and _untrusted(typed[_ROUTES]) is not None:
+            secret = _secret(typed[_SECRET]) if typed[_SECRET] else self._kept
+            if not secret:
+                self._wrong = t("That is not a secret.")
+                self._fill()
+                return
+        self.dismiss(
+            {"name": name, "routes": routes, **({"secret": secret} if secret else {})}
+        )
 
 
 class Bringing(Form[tuple[str, ...]]):
@@ -12449,409 +12332,214 @@ class Batching(Form[tuple[tuple[str, ...], tuple[str, ...]]]):
         self.dismiss((pages, daemons))
 
 
-#: What can be done to one daemon, which is its menu.
-_CONNECTS, _EDITS, _PAIRS, _DEVICES = "connect", "edit", "pair", "devices"
+#: What can be done to one daemon, which is its menu: Local's being its secrets.
+_CONNECTS, _EDITS, _SECRETS = "connect", "edit", "secrets"
+
+#: What the secrets sheet answers with to generate one.
+_NEW_SECRET = f"{_APART_MARK}new-secret"
+
+#: What can be done to one secret, and the answer to the question whether to revoke it.
+_ROTATES, _REVOKES = "rotate", "revoke"
 
 
-class Devices(Picks):
-    """The devices paired with one daemon, picking one to revoke."""
+class Secrets(Picks):
+    """The secrets of this machine's daemon, picking one to rotate or revoke, or making one."""
 
-    asked = t("Devices")
-    SEARCHES: ClassVar = False
-
-    def __init__(self, daemon: str, devices: Sequence[Mapping[str, Any]]) -> None:
-        """Lists the devices a daemon answered `devices.list` with.
-
-        Args:
-          daemon: The daemon, by name.
-          devices: Each device, as it answered.
-        """
-        super().__init__()
-        self._devices = list(devices)
-        self.about = t(
-            "Each device paired with the daemon {daemon}. Enter revokes one.",
-            daemon=escape(daemon),
-        )
-
-    def rows(self) -> list[tuple[str, str, str]]:
-        """Each device: when it was added, last seen, and how many sessions it holds."""
-        return [
-            (
-                str(one["name"]),
-                str(one["name"]),
-                _DOT.join(
-                    [
-                        t("added {when}", when=_when(str(one.get("added") or ""))),
-                        t("seen {when}", when=_when(str(one.get("seen") or "")))
-                        if one.get("seen")
-                        else t("never seen"),
-                        t("{n} live", n=int(one.get("live") or 0)),
-                    ]
-                ),
-            )
-            for one in self._devices
-        ]
-
-    def nothing(self) -> str:
-        """Where there is none."""
-        return "" if self._devices else t("No device paired yet.")
-
-
-class Revokes(Popup):
-    """Whether to revoke a device paired with a daemon, which closes its sessions there."""
-
-    CSS = _popup("Revokes")
-
-    def __init__(self, device: str) -> None:
-        """Initializes the question.
-
-        Args:
-          device: The device.
-        """
-        super().__init__()
-        self.asked = t("Revoke {name}?", name=escape(device))
-        self.about = t(
-            "Revoking a device closes its sessions there; it "
-            "pairs again only with a new code."
-        )
-
-    def rows(self) -> list[tuple[str, str, str]]:
-        """Revoking it, or keeping it."""
-        return [
-            ("yes", t("Revoke"), t("revokes the device now")),
-            ("no", t("Cancel"), t("keeps the device")),
-        ]
-
-
-#: The EasyTier networks of this machine's daemon, from the daemons page: what opens the sheet,
-#: and what the sheet answers with to add one.
-_ACT_EASYTIER = "easytier"
-_NEW_NETWORK = f"{_APART_MARK}new-network"
-
-#: The rows of the EasyTier form: its name, its secret, the nodes typed, and a shared node's.
-_NET_NAME, _NET_SECRET, _NET_TYPED, _NET_NODE = "name", "secret", "nodes", "node:"
-
-#: What an EasyTier entry may be called, as the daemon takes it (Section 5.6.2 of
-#: [DAEMON-SETTINGS]): never `local`, which is this machine's daemon.
-_NET_NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-
-
-class EasyTiers(Picks):
-    """The EasyTier networks this machine's daemon joins, picking one to edit, or adding one."""
-
-    asked = t("EasyTier")
+    asked = t("Secrets")
     about = t(
-        "The EasyTier networks this machine's daemon joins, "
-        "each a secret and the shared nodes it meets on. "
-        "Enter edits one."
+        "Each secret this machine's daemon is reached with over "
+        "tcp or p2p. Enter rotates or revokes one."
     )
-    adds = t("New network")
+    adds = t("New secret")
     SEARCHES: ClassVar = False
 
-    def __init__(self, networks: Sequence[Mapping[str, Any]]) -> None:
-        """Lists the networks `easytier.list` answered with.
+    def __init__(self, secrets: Sequence[Mapping[str, Any]]) -> None:
+        """Lists the secrets `secrets.list` answered with.
 
         Args:
-          networks: Each network, as it answered: never its secret, only whether one is
-            written.
+          secrets: Each secret, as it answered: never the secret itself.
         """
         super().__init__()
-        self._networks = list(networks)
+        self._secrets = list(secrets)
 
     def rows(self) -> list[tuple[str, str, str]]:
-        """Each network: its nodes, and whether a secret is written."""
+        """Each secret: when it was made, and when it was last used."""
         return [
             (
                 str(one["name"]),
                 str(one["name"]),
                 _DOT.join(
                     [
-                        ", ".join(_texts(one.get("nodes"))) or t("{n} nodes", n=0),
-                        t("secret written") if one.get("secret") else t("no secret"),
+                        t("created {when}", when=_when(str(one.get("created") or ""))),
+                        t("used {when}", when=_when(str(one["used"])))
+                        if one.get("used")
+                        else t("never used"),
                     ]
                 ),
             )
-            for one in self._networks
+            for one in self._secrets
         ]
 
     def nothing(self) -> str:
         """Where there is none."""
-        return "" if self._networks else t("No EasyTier network yet.")
+        return "" if self._secrets else t("No secret yet.")
 
     def added(self) -> None:
-        """Answers with a network to add."""
-        self.dismiss(_NEW_NETWORK)
+        """Answers with a secret to generate."""
+        self.dismiss(_NEW_SECRET)
 
 
-def _texts(said: object) -> list[str]:
-    """The texts an answer's list holds, and nothing where it is no list."""
-    if not isinstance(said, list):
-        return []
-    return [str(one) for one in cast("list[object]", said)]
+class Naming(Form[str]):
+    """The name of a secret to generate, which the client that holds it is known by."""
 
-
-def _nodes_typed(said: str) -> list[str]:
-    """The nodes a row has typed: apart by commas, or by spaces or lines."""
-    return [one for one in re.split(r"[,\s]+", said) if one]
-
-
-class EasyTiering(Form["dict[str, Any] | str"]):
-    """One EasyTier network of this machine's daemon: its name, its secret and its nodes.
-
-    The secret is drawn as bullets and never drawn back: opened on a network, it is blank, and
-    left blank it keeps the one written. The shared nodes the daemon offers are read as the
-    form opens, each a switch; nodes of its own are typed, apart by commas.
-    """
-
-    def __init__(
-        self,
-        one: Mapping[str, Any] | None,
-        shared: Callable[[], object],
-        *,
-        taken: frozenset[str] = frozenset(),
-    ) -> None:
-        """Initializes the form on a network, or on nothing for one being added.
+    def __init__(self, taken: frozenset[str]) -> None:
+        """Initializes the form on no name yet.
 
         Args:
-          one: The network as `easytier.list` answered it, or None to add one.
-          shared: Asks the daemon for the shared nodes, as `easytier.nodes` answers: called
-            off the loop, raising OSError, RuntimeError or ValueError saying why it could not.
           taken: What the others are called, which a new one may not be.
         """
         super().__init__()
-        self._one = one
-        self._shared = shared
         self._taken = taken
-        #: The shared nodes, once read: None while they are being read.
-        self._shared_nodes: list[Mapping[str, Any]] | None = None
-        #: Why the shared nodes could not be read, where they could not.
-        self._unread = ""
-        self._typed_in = {
-            _NET_NAME: "",
-            _NET_SECRET: "",
-            _NET_TYPED: ", ".join(_texts((one or {}).get("nodes"))),
-        }
-
-    def _keeps(self) -> bool:
-        """Whether a secret is written already, which a secret left blank keeps."""
-        return self._one is not None and bool(self._one.get("secret"))
+        self._typed_in = {_CALLED: ""}
 
     def asked(self) -> list[Question]:
-        """The name of a new one, the secret, the nodes typed, then a switch per shared node."""
+        """Its name."""
         return [
-            *(
-                (
-                    Question(
-                        _NET_NAME,
-                        t("Name"),
-                        t("what the network is called on both machines"),
-                        needed=True,
-                    ),
-                )
-                if self._one is None
-                else ()
-            ),
             Question(
-                _NET_SECRET,
-                t("Secret"),
-                t("Left empty, kept as it is")
-                if self._keeps()
-                else t("At least 16 bytes"),
-                secret=True,
-                needed=not self._keeps(),
-            ),
-            Question(
-                _NET_TYPED,
-                t("Other nodes"),
-                t("tcp://host:port, or udp, ws, wss, quic or wg; apart by commas"),
-            ),
-            *(
-                Question(
-                    f"{_NET_NODE}{node['url']}",
-                    str(node["url"]),
-                    _standing(node),
-                    _STEPS,
-                )
-                for node in self._shared_nodes or []
-            ),
-        ]
-
-    def choices(self, held: str) -> Sequence[str]:
-        """On and off, for a shared node."""
-        del held
-        return (_YES, _NO)
-
-    def note(self) -> str:
-        """Whether the shared nodes are still being read, or why they could not be."""
-        if self._shared_nodes is None:
-            return t("Reading the shared nodes…")
-        if self._unread:
-            return escape(
-                f"{self._unread}{_DOT}{t('Add the nodes by their URL instead.')}"
-            )
-        return ""
-
-    def beside(self) -> list[Action]:
-        """Removing it, for a network already written."""
-        if self._one is None:
-            return []
-        return [
-            Action(
-                _ACT_REMOVE,
-                t("Remove"),
-                t("removes this network"),
-                partial(self.dismiss, _TAKES_AWAY),
-                variant="error",
+                _CALLED,
+                t("Name"),
+                t("the device that will hold it, as laptop"),
+                needed=not self._typed_in[_CALLED].strip(),
             )
         ]
 
     def done_about(self) -> str:
         """What answering it does."""
-        return t("saves this network")
+        return t("generates the secret")
 
     def _ask(self) -> None:
-        """Says which network this is, and starts reading the shared nodes."""
-        self.query_one("#asked", Label).update(
-            t("New network") if self._one is None else escape(str(self._one["name"]))
-        )
+        """Says what this is for."""
+        self.query_one("#asked", Label).update(t("New secret"))
         self.query_one("#about", Label).update(
             t(
-                "Where the two machines meet: tick at least one "
-                "the other machine uses too, or add your own."
+                "A secret is shown once, to type into the device that reaches this daemon."
             )
         )
         self._fill()
-        self._reads()
-
-    @work(exclusive=True)
-    async def _reads(self) -> None:
-        """Reads the shared nodes off the loop: a switch each, on where the network meets there."""
-        import asyncio
-
-        try:
-            said = await asyncio.to_thread(self._shared)
-        except (LookupError, OSError, RuntimeError, ValueError) as why:
-            self._shared_nodes, self._unread = [], str(why)
-            self._fill()
-            return
-        listed: object = (
-            cast("Mapping[str, object]", said).get("nodes")
-            if isinstance(said, Mapping)
-            else None
-        )
-        # One switch a URL, the first that names it: a row's id is its URL.
-        by_url: dict[str, Mapping[str, Any]] = {}
-        for one in cast("list[object]", listed) if isinstance(listed, list) else []:
-            if isinstance(one, Mapping):
-                node = cast("Mapping[str, Any]", one)
-                if isinstance(node.get("url"), str):
-                    by_url.setdefault(node["url"], node)
-        nodes = list(by_url.values())
-        urls = list(by_url)
-        typed = _nodes_typed(self._typed_in[_NET_TYPED])
-        # A node it meets on that is a shared one is that one's switch, not a line typed.
-        self._typed_in[_NET_TYPED] = ", ".join(one for one in typed if one not in urls)
-        for url in urls:
-            self._typed_in[f"{_NET_NODE}{url}"] = _YES if url in typed else _NO
-        self._shared_nodes = nodes
-        self._fill()
-
-    def _refusal(
-        self, name: str, secret: str, typed: list[str], nodes: list[str]
-    ) -> str:
-        """What is wrong with what the form holds, in the page's words, or "" for nothing."""
-        from hmz.coganchor import easytier
-
-        if not name:
-            return t("A name is needed.")
-        if self._one is None and (
-            not _NET_NAMED.fullmatch(name) or name.lower() == "local"
-        ):
-            return t(
-                "{name} is not a daemon's name: start with a letter or a "
-                "digit, then letters, digits, ., _ and -.",
-                name=name,
-            )
-        if self._one is None and name in self._taken:
-            return t("{name} is there already.", name=name)
-        try:
-            if secret or not self._keeps():
-                easytier.checked(secret)
-        except ValueError:
-            return t("A secret must be at least 16 bytes.")
-        try:
-            for one in typed:
-                easytier.node(one)
-        except ValueError:
-            return t("Say a node as tcp://host:port, or udp, ws, wss, quic or wg.")
-        if not nodes:
-            return t("An EasyTier daemon needs at least one node.")
-        return ""
 
     def action_done(self) -> None:
-        """Answers with the network, once it is named, its secret long enough, a node said."""
-        name = (
-            self._typed_in[_NET_NAME].strip()
-            if self._one is None
-            else str(self._one["name"])
-        )
-        secret = self._typed_in[_NET_SECRET]
-        typed = _nodes_typed(self._typed_in[_NET_TYPED])
-        switched = [
-            held.removeprefix(_NET_NODE)
-            for held, said in self._typed_in.items()
-            if held.startswith(_NET_NODE) and said == _YES
-        ]
-        nodes = list(dict.fromkeys([*switched, *typed]))
-        self._wrong = self._refusal(name, secret, typed, nodes)
-        if self._wrong:
-            self._fill()
+        """Answers with the name, once there is one no other secret has."""
+        name = self._typed_in[_CALLED].strip()
+        if not name:
+            self._wrong = t("A name is needed.")
+        elif name in self._taken:
+            self._wrong = t(
+                "There is already a secret {name}; rotate it instead.", name=name
+            )
+        else:
+            self.dismiss(name)
             return
-        self.dismiss(
-            {"name": name, "nodes": nodes, **({"secret": secret} if secret else {})}
-        )
+        self._fill()
 
 
-def _standing(node: Mapping[str, Any]) -> str:
-    """How a shared node has stood, where that is known, and what it is called."""
-    up, uptime = node.get("up"), node.get("uptime")
-    return _DOT.join(
-        part
-        for part in (
-            (t("up@@node") if up else t("down")) if isinstance(up, bool) else "",
-            t("{uptime} up in 24h", uptime=f"{round(uptime * 1000) / 10}%")
-            if isinstance(uptime, (int, float))
-            else "",
-            str(node.get("name") or ""),
-        )
-        if part
-    )
+class Secreted(Popup):
+    """What to do with one secret of this machine's daemon: rotate it, or revoke it."""
 
+    CSS = _popup("Secreted")
 
-class EasyTierRemoves(Popup):
-    """Whether to remove an EasyTier network of this machine's daemon, its secret with it."""
-
-    CSS = _popup("EasyTierRemoves")
-
-    def __init__(self, network: str) -> None:
+    def __init__(self, name: str) -> None:
         """Initializes the question.
 
         Args:
-          network: The network, by name.
+          name: The secret, by name.
         """
         super().__init__()
-        self.asked = t("Remove {name}?", name=escape(network))
-        self.about = t(
-            "Its secret is forgotten here; a daemon reached over "
-            "it is reached no more until it is written again."
+        self.asked = escape(name)
+
+    def rows(self) -> list[tuple[str, str, str]]:
+        """Rotating it, or revoking it."""
+        return [
+            (_ROTATES, t("Rotate"), t("replaces the secret, after asking")),
+            (_REVOKES, t("Revoke"), t("forgets the secret, after asking")),
+        ]
+
+
+class Confirming(Popup):
+    """Whether to rotate or revoke a secret of this machine's daemon, which closes its sessions."""
+
+    CSS = _popup("Confirming")
+
+    def __init__(self, done: str, name: str) -> None:
+        """Initializes the question.
+
+        Args:
+          done: Rotating it, or revoking it.
+          name: The secret, by name.
+        """
+        super().__init__()
+        self._done = done
+        rotates = done == _ROTATES
+        self.asked = (
+            t("Rotate {name}?", name=escape(name))
+            if rotates
+            else t("Revoke {name}?", name=escape(name))
+        )
+        self.about = (
+            t(
+                "Rotating a secret closes the sessions it opened; the "
+                "device reaches the daemon again with the new one."
+            )
+            if rotates
+            else t(
+                "Revoking a secret closes the sessions it opened; nothing reaches the "
+                "daemon with it again."
+            )
         )
 
     def rows(self) -> list[tuple[str, str, str]]:
-        """Removing it, or keeping it."""
+        """Doing it, or keeping the secret."""
         return [
-            ("yes", t("Remove"), t("removes the network now")),
-            ("no", t("Cancel"), t("keeps the network")),
+            (_ROTATES, t("Rotate"), t("rotates the secret now"))
+            if self._done == _ROTATES
+            else (_REVOKES, t("Revoke"), t("revokes the secret now")),
+            ("no", t("Cancel"), t("keeps the secret")),
         ]
+
+
+class Revealed(Popup):
+    """A secret just generated or rotated, shown this once, with a way to copy it."""
+
+    CSS = _popup("Revealed")
+
+    PRIMARY: ClassVar = "copy"
+
+    def __init__(self, secret: str) -> None:
+        """Initializes the showing.
+
+        Args:
+          secret: The secret itself.
+        """
+        super().__init__()
+        self._secret = secret
+        self.asked = escape(secret)
+        self.about = t("Type this secret into the client now; it is not shown again.")
+
+    def rows(self) -> list[tuple[str, str, str]]:
+        """Copying it, or leaving it."""
+        return [
+            ("copy", t("Copy"), t("copies the secret")),
+            ("no", t("Done"), t("the secret is not shown again")),
+        ]
+
+    def actions(self) -> list[Action]:
+        """The answers, copying it before it goes."""
+        copying, *rest = super().actions()
+        return [copying._replace(does=self._copies), *rest]
+
+    def _copies(self) -> None:
+        """Puts the secret on the clipboard, and goes."""
+        self.copies(self._secret)
+        self.dismiss("copy")
 
 
 def _rpc(
@@ -13086,7 +12774,7 @@ class Daemons(Pages):
             Action(
                 _ACT_ADD,
                 t("New daemon"),
-                t("adds another machine, by its pairing code or its routes"),
+                t("adds another machine, by a host of your ssh config or its routes"),
                 lambda: self._writes_daemon(None),
             ),
             Action(
@@ -13102,91 +12790,8 @@ class Daemons(Pages):
                 self._batches,
                 lambda: bool(self._daemons),
             ),
-            Action(
-                _ACT_EASYTIER,
-                t("EasyTier…"),
-                t("the EasyTier networks this machine's daemon joins"),
-                self._easytiers,
-            ),
             self._searches(),
         ]
-
-    @work
-    async def _easytiers(self) -> None:
-        """Lists this machine's EasyTier networks, and writes or removes the one picked."""
-        import asyncio
-
-        if self.opening():
-            return
-        showing = cast(
-            "App[None]",
-            self.app,  # pyright: ignore[reportUnknownMemberType]
-        )
-        try:
-            said = await asyncio.to_thread(_rpc, LOCAL_DAEMON, "easytier.list")
-            networks: list[dict[str, Any]] = list(said.get("networks") or [])
-            picked = await showing.push_screen_wait(EasyTiers(networks))
-            one = next((each for each in networks if each["name"] == picked), None)
-            chosen = (
-                None
-                if picked is None or (one is None and picked != _NEW_NETWORK)
-                else await showing.push_screen_wait(
-                    EasyTiering(
-                        one,
-                        partial(_rpc, LOCAL_DAEMON, "easytier.nodes"),
-                        taken=frozenset(str(each["name"]) for each in networks),
-                    )
-                )
-            )
-            sure = (
-                await showing.push_screen_wait(EasyTierRemoves(str(picked)))
-                if chosen == _TAKES_AWAY
-                else None
-            )
-        except (LookupError, OSError, RuntimeError, ValueError) as why:
-            self._said = bad(escape(str(why)))
-            self._fill()
-            return
-        finally:
-            self.opened()
-        if chosen is None or (chosen == _TAKES_AWAY and sure != "yes"):
-            return
-        if isinstance(chosen, str):
-            await self._writes_easytier("easytier.remove", {"name": str(picked)})
-        else:
-            await self._writes_easytier("easytier.set", chosen)
-
-    async def _writes_easytier(self, method: str, params: dict[str, Any]) -> None:
-        """Writes one EasyTier network to this machine's daemon, and says how it went.
-
-        Args:
-          method: `easytier.set` or `easytier.remove`.
-          params: What it takes.
-        """
-        import asyncio
-
-        name = escape(str(params["name"]))
-        try:
-            await asyncio.to_thread(_rpc, LOCAL_DAEMON, method, params, writes=True)
-        except (LookupError, OSError, RuntimeError, ValueError) as why:
-            self._said = bad(escape(str(why)))
-        else:
-            removed = method == "easytier.remove"
-            self._said = (
-                iffy(t("{name} removed", name=name))
-                if removed
-                else t("{name} saved", name=name)
-            )
-            self._told.append(
-                "[dim]"
-                + (
-                    t("EasyTier network {name} removed", name=name)
-                    if removed
-                    else t("EasyTier network {name} saved", name=name)
-                )
-                + "[/dim]"
-            )
-        self._fill()
 
     @work
     async def _batches(self) -> None:
@@ -13271,12 +12876,22 @@ class Daemons(Pages):
         self._footed(Key("enter", t("Menu")), Key("esc", t("Close")))
 
     def menu(self) -> tuple[str, list[Action]] | None:
-        """What can be done to the daemon under the cursor: to Local, only its devices."""
+        """What can be done to the daemon under the cursor: to Local, only its secrets."""
         if not self._on_daemons():
             return None
         under = self.under()
         if under == "Local":
-            return (t("Local"), self._pairing(LOCAL_DAEMON))
+            return (
+                t("Local"),
+                [
+                    Action(
+                        _SECRETS,
+                        t("Secrets…"),
+                        t("the secrets this machine's daemon is reached with"),
+                        self._lists_secrets,
+                    )
+                ],
+            )
         one = next((one for one in self._daemons if one["name"] == under), None)
         if one is None:
             return None
@@ -13309,30 +12924,8 @@ class Daemons(Pages):
                     name,
                     lambda: self.copies(name),
                 ),
-                *(
-                    self._pairing(name)
-                    if remotes().state(name).get("state") == "up"
-                    else []
-                ),
             ],
         )
-
-    def _pairing(self, name: str) -> list[Action]:
-        """Pairing another device with a daemon that is up, and the devices paired with it."""
-        return [
-            Action(
-                _PAIRS,
-                t("Pair a device"),
-                t("makes a code another device adds the daemon from, and copies it"),
-                lambda: self._pairs(name),
-            ),
-            Action(
-                _DEVICES,
-                t("Devices"),
-                t("lists the devices paired with the daemon, where one is revoked"),
-                lambda: self._lists_devices(name),
-            ),
-        ]
 
     def _took_daemon(self, named: str) -> None:
         """Opens the menu of the daemon chosen.
@@ -13355,59 +12948,67 @@ class Daemons(Pages):
         self._fill()
 
     @work
-    async def _pairs(self, name: str) -> None:
-        """Asks a daemon for a pairing code, and shows it, copied."""
-        import asyncio
+    async def _lists_secrets(self) -> None:
+        """Lists this machine's secrets, and generates, rotates or revokes the one asked.
 
-        self._said = t("asking {name} for a code…", name=escape(name))
-        self._fill()
-        try:
-            said = await asyncio.to_thread(_rpc, name, "pair.create", {}, writes=True)
-        except (LookupError, OSError, RuntimeError, ValueError) as why:
-            self._said = bad(escape(str(why)))
-        else:
-            code = str(said["code"])
-            self.copies(code)
-            self._said = t("{what}: {value}", what=t("Copied"), value=escape(code))
-        self._fill()
-
-    @work
-    async def _lists_devices(self, name: str) -> None:
-        """Lists the devices paired with a daemon, and revokes the one picked once confirmed."""
-        import asyncio
-
+        Over this machine's own socket, the trusted route secrets are managed over. A secret
+        generated or rotated is shown once, and never again.
+        """
         if self.opening():
             return
+        try:
+            await self._secrets()
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            self._said = bad(escape(str(why)))
+            self._fill()
+        finally:
+            self.opened()
+
+    async def _secrets(self) -> None:
+        """Asks which secret and what of it, does that, and shows a secret made.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached or
+            refused it, saying why.
+        """
+        import asyncio
+
         showing = cast(
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
-        try:
-            said = await asyncio.to_thread(_rpc, name, "devices.list")
-            picked = await showing.push_screen_wait(Devices(name, said["devices"]))
-            sure = picked and await showing.push_screen_wait(Revokes(picked))
-        except (LookupError, OSError, RuntimeError, ValueError) as why:
-            self._said = bad(escape(str(why)))
+        listed = await asyncio.to_thread(_rpc, LOCAL_DAEMON, "secrets.list")
+        secrets = list(cast("list[dict[str, Any]]", listed or []))
+        picked = await showing.push_screen_wait(Secrets(secrets))
+        if picked is None:
+            return
+        if picked == _NEW_SECRET:
+            taken = frozenset(str(one["name"]) for one in secrets)
+            named, done = await showing.push_screen_wait(Naming(taken)), "generate"
+        else:
+            named, done = picked, await showing.push_screen_wait(Secreted(picked))
+            if done not in (_ROTATES, _REVOKES) or (
+                await showing.push_screen_wait(Confirming(done, picked)) != done
+            ):
+                return
+        if not named or done not in ("generate", _ROTATES, _REVOKES):
+            return
+        said = await asyncio.to_thread(
+            _rpc, LOCAL_DAEMON, f"secrets.{done}", {"name": named}, writes=True
+        )
+        if done == _REVOKES:
+            self._said = iffy(t("{name} revoked", name=escape(named)))
+            self._told.append(
+                "[dim]" + t("secret {name} revoked", name=escape(named)) + "[/dim]"
+            )
             self._fill()
             return
-        finally:
-            self.opened()
-        if sure != "yes":
-            return
-        try:
-            await asyncio.to_thread(
-                _rpc, name, "devices.revoke", {"name": picked}, writes=True
-            )
-        except (LookupError, OSError, RuntimeError, ValueError) as why:
-            self._said = bad(escape(str(why)))
-        else:
-            self._said = iffy(t("{name} revoked", name=escape(str(picked))))
-            self._told.append(
-                "[dim]"
-                + t("device {name} revoked", name=escape(str(picked)))
-                + "[/dim]"
-            )
+        self._said = t("{name} saved", name=escape(named))
+        self._told.append(
+            "[dim]" + t("secret {name} saved", name=escape(named)) + "[/dim]"
+        )
         self._fill()
+        await showing.push_screen_wait(Revealed(str(said["secret"])))
 
     def _removes_daemon(self, name: str) -> None:
         """Takes one daemon away, at once."""
@@ -13431,13 +13032,9 @@ class Daemons(Pages):
     async def _writes_daemon(self, one: dict[str, Any] | None) -> None:
         """Asks what one daemon is, on one form, and writes it down at once.
 
-        A pairing code is claimed first, off the loop, and the daemon written as it gives it.
-
         Args:
           one: The daemon as it is written down, or None for one being added.
         """
-        import asyncio
-
         if self.opening():
             return
         showing = cast(
@@ -13457,12 +13054,7 @@ class Daemons(Pages):
             return
         name = chosen.pop("name")
         try:
-            if "code" in chosen:
-                self._said = t("pairing with {name}…", name=escape(name))
-                self._fill()
-                await asyncio.to_thread(remotes().pair, name, chosen["code"])
-            else:
-                _hmz().daemons.write(name, chosen, replace=one is not None)
+            _hmz().daemons.write(name, chosen, replace=one is not None)
         except (OSError, RuntimeError, ValueError) as why:
             self._said = bad(escape(str(why)))
         else:

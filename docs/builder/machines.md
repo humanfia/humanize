@@ -38,11 +38,11 @@ class Agents(AgentCollection):
 class Box(Env, ShellEnvMixin, CPUEnvMixin, MemoryEnvMixin, GPUEnvMixin, ImageEnvMixin):
     """Where the training runs."""
 
-    _cpu_count = 4
-    _memory = 8 << 30  # bytes: 8 GiB
-    _gpu_count = 1
-    _gpu_memory = 24 << 30  # bytes per GPU
-    _image = "pytorch/pytorch:latest"
+    cpu_count = 4
+    memory = 8 << 30  # bytes: 8 GiB
+    gpu_count = 1
+    gpu_memory = 24 << 30  # bytes per GPU
+    image = "pytorch/pytorch:latest"
 
 
 class Envs(EnvCollection):
@@ -62,11 +62,11 @@ async def train(
 
 | Mixin | Attribute | Meaning | Default once the mixin is declared |
 | --- | --- | --- | --- |
-| `CPUEnvMixin` | `_cpu_count` | Fewest logical CPUs | `1` |
-| `MemoryEnvMixin` | `_memory` | Fewest bytes of memory | `0` |
-| `GPUEnvMixin` | `_gpu_count` | Fewest GPUs | `1` |
-| `GPUEnvMixin` | `_gpu_memory` | Fewest bytes of memory per GPU | `0` |
-| `ImageEnvMixin` | `_image` | The image a container for the role starts from, as `docker run` takes it | `""` |
+| `CPUEnvMixin` | `cpu_count` | Fewest logical CPUs | `1` |
+| `MemoryEnvMixin` | `memory` | Fewest bytes of memory | `0` |
+| `GPUEnvMixin` | `gpu_count` | Fewest GPUs | `1` |
+| `GPUEnvMixin` | `gpu_memory` | Fewest bytes of memory per GPU | `0` |
+| `ImageEnvMixin` | `image` | The image a container for the role starts from, as `docker run` takes it | `""` |
 
 A role without a mixin makes no requirement of that kind.
 
@@ -74,7 +74,7 @@ A role without a mixin makes no requirement of that kind.
 
 Pass the environment with `-e`, such as `-e box=local/~/shop` or `-e 'box=ssh@[alex@gpu-box]/srv/shop'`. Each environment type handles these attributes differently:
 
-| Environment | CPUs, memory, GPUs | `_image` |
+| Environment | CPUs, memory, GPUs | `image` |
 | --- | --- | --- |
 | `local`, `ssh` | Minimums. Humanize measures the machine before the run and refuses it if too small. GPUs come from `nvidia-smi`, narrowed by `CUDA_VISIBLE_DEVICES`. | Ignored |
 | `docker` | Exact limits: `--cpus`, `--memory`, and GPUs assigned by ID. A role without `GPUEnvMixin` gets no GPU. | Used |
@@ -82,7 +82,7 @@ Pass the environment with `-e`, such as `-e box=local/~/shop` or `-e 'box=ssh@[a
 | `apple-container` | The container's CPUs and memory. Any GPU request is refused because Apple containers have none. | Used |
 | `slurm` | Submitted as `--cpus-per-task`, `--mem` and `--gpus`. | Ignored |
 
-If `_image` is `""`, the container uses the saved runtime's image, or `python:3.12-slim` if the runtime sets none. The image needs only `/bin/sh` and no Humanize installation.
+If `image` is `""`, the container uses the saved runtime's image, or `python:3.12-slim` if the runtime sets none. The image needs only `/bin/sh` and no Humanize installation.
 
 See [Runtimes](/user/runtimes) for saved runtimes and fallbacks, and [Environments and runtimes](/reference/environments) for the `-e` syntax.
 
@@ -93,6 +93,8 @@ Humanize refuses an undersized environment with `ResourceUnmet` before starting 
 ![The command hmz exec with -e box=local/~/shop is refused in one line: 'box' needs 1 GPUs, and the environment given has 0](/shots/builder-machines-refused.svg)
 
 If your flow calls another flow with an undersized environment, the call raises `ResourceUnmet`, which you can catch.
+
+To get machines while the flow runs, each with the resources one job needs, declare a [pool](/builder/pools) instead of a fixed environment role.
 
 ## Move a session between environments
 
@@ -161,6 +163,8 @@ hmz exec -f @local/plan_then_build -a coder=claude/claude-haiku-4-5 -p budget.ou
 | The same environment | The session continues. |
 | Another workdir on the same machine | `claude`, `codex` and `kimi` move the conversation there. Other harnesses raise `UnsupportedOperation`. |
 | On another machine | Every harness raises `UnsupportedOperation`. |
+
+Where the session's harness runs does not move: a turn whose `harness_runtime` asks for another place than the session's first turn raises `UnsupportedOperation` too. See [Where the harness runs](/builder/turns#where-the-harness-runs).
 
 A refused turn leaves the session in its previous environment. Catch `UnsupportedOperation` to run the turn in the old environment, or call `spawn()` for a new session and run that in the new one. See [Branch a conversation](/builder/branching) to explore multiple paths, and [Worktrees, clones and scratch](/builder/worktrees) for worktrees.
 
@@ -250,7 +254,7 @@ Call `allocations(endpoint="local")` to list running Humanize Docker containers 
 
 - Containers and jobs also start before the flow's first line, so a refusal uses zero tokens.
 - Setting `CUDA_VISIBLE_DEVICES` to an empty string on `local` or `ssh` reports 0 GPUs.
-- A `docker` runtime attached to an already-running container ignores `_image`.
+- A `docker` runtime attached to an already-running container ignores `image`.
 - A `LocalEnv` role always uses the local workspace; passing a remote environment to a callee's `LocalEnv` role raises `CapabilityMissing`.
 - A `litellm` agent ignores the default environment, and raises `UnsupportedOperation` for an environment given to its turn.
 - Running an agent's CLI on a different machine than its workspace raises `UnsupportedOperation` if the project configuration launches programs such as hooks or MCP servers. See [The sandbox](/user/sandbox).

@@ -6245,26 +6245,30 @@ class Humanize(App[None]):
         """Says where an agent's harness went, the first time it goes somewhere this run.
 
         Only for work on another machine, which is the only work whose harness had anywhere
-        else to be: a session that works here says nothing.
+        else to be: a session that works here says nothing. Another environment's machine
+        the harness was carried to is said as the run spelled it, `<backend>[@<provider>]`,
+        and so is whatever else a run of before wrote.
 
         Args:
           agent: The agent, by its name.
-          where: Where its harness runs, as the run said it, or nothing for work here.
+          where: Where its harness runs, as the run said it -- `local`, `env` or another
+            environment's machine -- or nothing for work here.
         """
         if not agent or not isinstance(where, str) or not where:
             return
+        # `self` is what a run of before a flow chose where a harness runs wrote for `env`.
+        where = "env" if where == "self" else where
         if self._harnessed.get(agent) == where:
             return
         self._harnessed[agent] = where
-        # `self` is what a run of before harness settings wrote for `env`.
         named = escape(short(agent))
         if where == "local":
             said = t("{agent}'s harness runs here, on this machine", agent=named)
-        elif where in ("env", "self"):
+        elif where == "env":
             said = t("{agent}'s harness runs on its environment's machine", agent=named)
         else:
             said = t(
-                "{agent}'s harness runs on the runtime {where}",
+                "{agent}'s harness runs on {where}",
                 agent=named,
                 where=escape(where),
             )

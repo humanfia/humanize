@@ -133,5 +133,5 @@ class Private(Router):
         from hmz.reach.pipes import SocketPipe
 
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.admit(SocketPipe(theirs, trusted=True), fingerprint="", trusted=True)
+        self.admit(SocketPipe(theirs, trusted=True), trusted=True)
         return SocketPipe(ours, trusted=True)

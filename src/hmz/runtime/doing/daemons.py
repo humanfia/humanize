@@ -1,14 +1,16 @@
 """The daemons a frontend may switch between: this machine's, and each other one written down.
 
 `Local` is always there and never written down. Every other daemon is kept in Humanize's one
-settings file under `daemons` (Section 5.6 of [DAEMON-SETTINGS]): its name, the daemon id this
-machine pins, `""` until it is first reached over a trusted carrier, and its routes, in the
-order they are tried. An entry 0.2 or 0.3 wrote -- an ssh host -- is read as the `stdio:ssh`
-route it reached, and written so at the next write.
+settings file under `daemons`: its name, its routes, in the order they are tried, and the
+secret of the daemon's that an untrusted one is opened with, where it has one. An entry 0.2
+or 0.3 wrote is read as what it reached is now written -- an ssh host as its `ssh` route, a
+`stdio:` route as the route it now is, without the daemon id it pinned and without the routes
+there are no longer -- and written so at the next write.
 
 A daemon is reached when it is first asked for, or is told to connect, by racing its routes
-(`hmz.reach`), mutual TLS on an untrusted one (`hmz.trust`), and `session.hello` (`hmz.rpc`);
-and reached again, waiting longer each time, whenever it is lost. Over `stdio:ssh` the host is
+(`hmz.reach`, `hmz.p2p`), TLS keyed by its secret on an untrusted one (`hmz.trust`), and
+`session.hello` (`hmz.rpc`); and reached again, waiting longer each time, whenever it is lost.
+The first route whose daemon answers wins. Over `ssh` the host is
 asked first what `hmz` it has, and an `hmz` missing there, or of another version than this
 one, is installed at this version with `uv tool install`, uv itself fetched first where the
 host has none -- but never in place of one the host's daemon may be running epics under, which
@@ -33,7 +35,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from hmz.coganchor.transport import Road
-    from hmz.reach import EasyTier, Route
+    from hmz.reach import Route
     from hmz.rpc import Call, Kind, Pipe
 
 __all__ = [
@@ -52,6 +54,7 @@ __all__ = [
     "Unreached",
     "carried",
     "said",
+    "secured",
 ]
 
 #: The daemon of this machine, which is always there and never written down.
@@ -63,8 +66,17 @@ _KEY = "daemons"
 #: What a daemon's name is spelled with: never starting with a dot, so never `.` or `..`.
 _NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
-#: What an entry holds beside its name (Section 5.6.2 of [DAEMON-SETTINGS]).
-_FIELDS = frozenset({"id", "routes"})
+#: What an entry holds beside its name: its routes, and the secret it is reached with, if any.
+_FIELDS = frozenset({"routes", "secret"})
+
+#: What an entry 0.3 wrote holds beside its name: the daemon id it pinned, and its routes.
+_PINNED = frozenset({"id", "routes"})
+
+#: The route texts 0.3 wrote that are written otherwise now, by what each began with.
+_RENAMED = (("stdio:ssh://", "ssh://"), ("stdio:wsl", "wsl"), ("stdio:local", "unix:"))
+
+#: The kinds of route 0.3 wrote that there are no longer, by what each began with.
+_GONE = ("ws:", "wss:", "easytier:", "relay:", "webrtc:")
 
 #: What an entry 0.2 or 0.3 wrote holds beside its name (Section 5.6.8 of [DAEMON-SETTINGS]).
 _EARLIER = frozenset(
@@ -207,11 +219,11 @@ class Unreached(RuntimeError):  # noqa: N818 -- what it is, as `Refused` is name
 
 
 def _checked(name: str, fields: Mapping[str, Any]) -> dict[str, Any]:
-    """One daemon as it is written down: its name, the id it is pinned to, and its routes.
+    """One daemon as it is written down: its name, its routes, and its secret, if any.
 
     Args:
       name: What it is called.
-      fields: `id`, `""` where absent, and `routes`.
+      fields: `routes`, and `secret` where it has one.
 
     Returns:
       It, as it is written.
@@ -220,7 +232,6 @@ def _checked(name: str, fields: Mapping[str, Any]) -> dict[str, Any]:
       ValueError: If it cannot be one.
     """
     from hmz.reach import Route
-    from hmz.trust.identity import is_fingerprint
 
     if not _NAMED.fullmatch(name) or name.lower() == LOCAL:
         raise ValueError(
@@ -229,9 +240,14 @@ def _checked(name: str, fields: Mapping[str, Any]) -> dict[str, Any]:
         )
     if extra := sorted(set(fields) - _FIELDS):
         raise ValueError(f"A daemon takes no {', '.join(extra)}.")
-    pinned: object = fields.get("id", "")
-    if pinned != "" and not is_fingerprint(pinned):
-        raise ValueError('Say id as a daemon id, 52 base32 characters, or "".')
+    secret: object = fields.get("secret", "")
+    if not isinstance(secret, str):
+        # A ValueError, as every other field written wrong is.
+        raise ValueError("Say secret as the secret the daemon gave.")  # noqa: TRY004
+    if secret:
+        from hmz.trust.secrets import Secret
+
+        Secret.read(secret)
     routes: object = fields.get("routes")
     if (
         not isinstance(routes, list)
@@ -240,10 +256,9 @@ def _checked(name: str, fields: Mapping[str, Any]) -> dict[str, Any]:
     ):
         raise ValueError("Say routes as a list of at least one route.")
     said = cast("list[str]", routes)
-    parsed = [Route.parse(one) for one in said]
-    if pinned == "" and not parsed[0].trusted:
-        raise ValueError(f"{parsed[0]} needs the id of the daemon it reaches.")
-    return {"name": name, "id": pinned, "routes": list(said)}
+    for one in said:
+        Route.parse(one)
+    return {"name": name, "routes": list(said)} | ({"secret": secret} if secret else {})
 
 
 def _migrated(name: str, fields: Mapping[str, Any]) -> dict[str, Any]:
@@ -281,7 +296,19 @@ def _migrated(name: str, fields: Mapping[str, Any]) -> dict[str, Any]:
         )
     except (TypeError, ValueError) as why:
         raise ValueError(f"{name} names no ssh host.") from why
-    return _checked(name, {"id": "", "routes": [str(route)]})
+    return _checked(name, {"routes": [str(route)]})
+
+
+def _renamed(route: object) -> object:
+    """A route as 0.3 wrote it, as it is written now; None for one there is no longer."""
+    if not isinstance(route, str):
+        return route
+    if route.startswith(_GONE):
+        return None
+    for was, now in _RENAMED:
+        if route.startswith(was):
+            return now + route.removeprefix(was)
+    return route
 
 
 def _read(held: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -303,7 +330,13 @@ def _read(held: Mapping[str, Any]) -> list[dict[str, Any]]:
         try:
             if set(fields) <= _EARLIER:
                 entry = _migrated(name, fields)
-            elif frozenset(fields) == _FIELDS:
+            elif frozenset(fields) == _PINNED:
+                routes: object = fields["routes"]
+                if isinstance(routes, list):
+                    renamed = (_renamed(one) for one in cast("list[object]", routes))
+                    routes = [one for one in renamed if one is not None]
+                entry = _checked(name, {"routes": routes})
+            elif "routes" in fields and set(fields) <= _FIELDS:
                 entry = _checked(name, fields)
             else:
                 continue
@@ -316,7 +349,8 @@ def _read(held: Mapping[str, Any]) -> list[dict[str, Any]]:
 def _changes(change: Callable[[list[dict[str, Any]]], None]) -> None:
     """Makes one change to the daemons written down, and to nothing else in the file.
 
-    An entry 0.2 or 0.3 wrote is written as it is read.
+    An entry 0.2 or 0.3 wrote is written as it is read, and one that reaches nothing now is
+    gone.
 
     Raises:
       OSError: If the file cannot be written.
@@ -344,9 +378,7 @@ def _offers(alias: str) -> dict[str, Any]:
     """
     from hmz.reach import Route
 
-    return _checked(
-        _named(alias), {"id": "", "routes": [str(Route("ssh", host=alias))]}
-    )
+    return _checked(_named(alias), {"routes": [str(Route("ssh", host=alias))]})
 
 
 class Daemons:
@@ -356,7 +388,7 @@ class Daemons:
     CARRIED: ClassVar = CARRIED
 
     def all(self) -> list[dict[str, Any]]:
-        """Every daemon written down, `{name, id, routes}`, in order."""
+        """Every daemon written down, `{name, routes, secret?}`, in order."""
         from hmz.coganchor import settings
 
         return _read(settings.read())
@@ -483,7 +515,7 @@ class Daemons:
         """Every daemon written down, each reached as it is first asked for, until closed.
 
         Args:
-          version: The version of `hmz` installed over `stdio:ssh` where another is found;
+          version: The version of `hmz` installed over `ssh` where another is found;
             this one's by default.
           install: What is done where no `hmz` is found there: `False` installs nothing,
             `True` installs unasked, and `None` has the daemon `asking` until
@@ -491,39 +523,6 @@ class Daemons:
           kind: What whoever reaches them is, as each session's `session.hello` says it.
         """
         return Remotes(version, install=install, kind=kind)
-
-
-def _pins(name: str, daemon: str) -> None:
-    """Pins the id a daemon first answered over a trusted carrier, where none is pinned yet.
-
-    Raises:
-      OSError: If the file cannot be written.
-    """
-
-    def change(daemons: list[dict[str, Any]]) -> None:
-        for one in daemons:
-            if one["name"] == name and one["id"] == "":
-                one["id"] = daemon
-
-    _changes(change)
-
-
-def _networks() -> dict[str, EasyTier]:
-    """This machine's EasyTier entries, by name."""
-    from hmz.coganchor import settings
-    from hmz.reach import EasyTier
-
-    written: object = settings.read().get("easytier")
-    entries = cast("dict[str, Any]", written) if isinstance(written, dict) else {}
-    networks: dict[str, EasyTier] = {}
-    for name, one in entries.items():
-        entry = cast("dict[str, Any]", one) if isinstance(one, dict) else {}
-        secret, nodes = entry.get("secret"), entry.get("nodes")
-        if isinstance(secret, str) and isinstance(nodes, list):
-            networks[name] = EasyTier(
-                secret, tuple(str(node) for node in cast("list[object]", nodes))
-            )
-    return networks
 
 
 #: The release of uv fetched onto a host that has none, through astral's installer for it:
@@ -586,7 +585,7 @@ _INSTALL = _PATH + (
     f"then curl -LsSf https://astral.sh/uv/{UV}/install.sh | sh; "
     f"else wget -qO- https://astral.sh/uv/{UV}/install.sh | sh; fi; "
     "command -v uv >/dev/null 2>&1 || exit 1; fi; "
-    "uv tool install --force --python '>=3.12' '{wanted}'{checked}"
+    "uv tool install --force --python '>=3.13' '{wanted}'{checked}"
 )
 
 #: What follows the install of a release this build did not pick: one with no `hmz daemon
@@ -656,7 +655,7 @@ def _last(lines: Sequence[str], otherwise: str) -> str:
 
 
 def _road(route: Route) -> Road:
-    """How a command is run on the host of a `stdio:ssh` route, asking nobody anything.
+    """How a command is run on the host of an `ssh` route, asking nobody anything.
 
     Raises:
       ValueError: For a destination `ssh` would read as an option or as more than one.
@@ -689,19 +688,17 @@ class _Session:
         self,
         pipe: Pipe,
         route: Route,
-        pinned: str,
         name: str,
         *,
         client: str = "",
         kind: Kind = "sdk",
         until: float | None = None,
     ) -> None:
-        """Opens the session over a carrier secured, and holds it to the id pinned.
+        """Opens the session over a carrier secured.
 
         Args:
           pipe: The carrier, secured where it is untrusted.
           route: The route it was reached by.
-          pinned: The daemon id pinned, `""` for none.
           name: What the daemon is called.
           client: What this client is called in `session.hello`; this machine's host name
             where it is `""`.
@@ -710,13 +707,13 @@ class _Session:
             end; 30 seconds from now where it is `None`.
 
         Raises:
-          _Failed: If the daemon refused hello, did not answer it by then, or
-            answered as another daemon than the one pinned, or the carrier ended first:
-            with what the carrier said as it ended, where it said anything.
+          _Failed: If the daemon refused hello or did not answer it by then, or the carrier
+            ended first: with what the carrier said as it ended, where it said anything.
         """
+        import socket
+
         from hmz.reach import OPENING
         from hmz.rpc import Closed, Peer, RpcError, hello
-        from hmz.trust.identity import host
 
         self._lock = threading.Lock()
         self._inboxes: list[_Inbox] = []
@@ -724,7 +721,8 @@ class _Session:
         self.peer.closing(self._ended)
         try:
             left = OPENING if until is None else max(until - time.monotonic(), 0)
-            self.said = hello(self.peer, client or host(), kind, timeout=left)
+            here = client or socket.gethostname().split(".")[0]
+            self.said = hello(self.peer, here, kind, timeout=left)
         except RpcError as why:
             self.peer.close()
             raise _Failed(why.message) from why
@@ -736,9 +734,6 @@ class _Session:
         except TimeoutError as why:
             self.peer.close()
             raise _Failed(f"{route} did not open within {OPENING:g} seconds.") from why
-        if pinned and self.said.get("daemon_id") != pinned:
-            self.peer.close()
-            raise _Failed(f"{name} is not the daemon it was paired with.")
 
     def hears(self, inbox: _Inbox) -> None:
         """Puts every notification from here on in `inbox` too, then None once it ends."""
@@ -818,7 +813,7 @@ class Client:
 
         try:
             session = _Session(
-                pipe, Route.parse("unix:"), "", "this daemon", client=name, kind=kind
+                pipe, Route.parse("unix:"), "this daemon", client=name, kind=kind
             )
         except _Failed as why:
             cause = why.__cause__
@@ -826,11 +821,6 @@ class Client:
                 raise OSError(errno.EADDRINUSE, str(why)) from why
             raise OSError(str(why)) from why
         return cls(session, owned=True)
-
-    @property
-    def daemon_id(self) -> str:
-        """The daemon's id, as `session.hello` answered it."""
-        return str(self._session.said.get("daemon_id", ""))
 
     @property
     def version(self) -> str:
@@ -843,13 +833,8 @@ class Client:
         return str(self._session.said.get("protocol", ""))
 
     @property
-    def capabilities(self) -> tuple[str, ...]:
-        """The optional features the daemon offers."""
-        return tuple(self._session.said.get("capabilities") or ())
-
-    @property
     def device(self) -> str:
-        """The name this device is paired under there, `local` over a trusted carrier."""
+        """The name of the secret this session was let in by, `local` over a trusted carrier."""
         return str(self._session.said.get("device", ""))
 
     def call(
@@ -931,20 +916,26 @@ class Client:
         self.close()
 
 
+def _ice() -> list[dict[str, Any]]:
+    """The STUN and TURN servers the settings file names, which a `p2p` route meets through."""
+    from hmz.coganchor import settings
+
+    servers: object = settings.read().get("ice_servers")
+    listed = cast("list[object]", servers) if isinstance(servers, list) else []
+    return [
+        dict(cast("dict[str, Any]", one)) for one in listed if isinstance(one, dict)
+    ]
+
+
 def _secured(
-    route: Route,
-    pinned: str,
-    name: str,
-    networks: Mapping[str, EasyTier],
-    opened: Callable[[Pipe], None],
+    route: Route, secret: str, name: str, opened: Callable[[Pipe], None]
 ) -> tuple[Pipe, float]:
-    """The carrier a route names, inside mutual TLS pinned to the daemon where it is untrusted.
+    """The carrier a route names, inside TLS keyed by the daemon's secret where it is untrusted.
 
     Args:
       route: It.
-      pinned: The daemon id pinned, `""` for none.
+      secret: The secret of the daemon's it is opened with, `""` for none.
       name: What the daemon is called, for a refusal.
-      networks: This machine's EasyTier entries.
       opened: Told each carrier as it opens, for closing it however reaching it ends.
 
     Returns:
@@ -952,17 +943,30 @@ def _secured(
       `session.hello` over it has left.
 
     Raises:
-      ValueError, OSError: If it cannot be opened or secured, saying why.
+      ValueError, OSError: If it cannot be opened or secured, saying why --
+        `<route> needs the secret of the daemon it reaches.` for an untrusted one without it.
       TimeoutError: `<route> did not open within 30 seconds.`
     """
     from hmz.reach import OPENING, dial
-    from hmz.trust import identity, tls
 
     until = time.monotonic() + OPENING
-    pipe = dial(route, daemon=pinned, easytier=networks)
-    opened(pipe)
     if route.trusted:
+        pipe = dial(route, timeout=OPENING)
+        opened(pipe)
         return pipe, until
+    if not secret:
+        raise ValueError(f"{route} needs the secret of the daemon it reaches.")
+    from hmz.trust import psk
+    from hmz.trust.secrets import Secret
+
+    key = Secret.read(secret)
+    if route.kind == "p2p":
+        from hmz import p2p
+
+        pipe = p2p.dial(key, _ice(), OPENING)
+    else:
+        pipe = dial(route, timeout=OPENING)
+    opened(pipe)
     # Its 30 seconds include the handshake.
     late = threading.Event()
 
@@ -973,7 +977,7 @@ def _secured(
     timer = threading.Timer(max(until - time.monotonic(), 0), gives_up)
     timer.start()
     try:
-        return tls.dial(pipe, identity.device(), pinned, name), until
+        return psk.dial(pipe, key, name), until
     except Exception as why:
         if late.is_set():
             # Closed from this side: the far one refused nothing.
@@ -982,6 +986,28 @@ def _secured(
         raise
     finally:
         timer.cancel()
+
+
+def secured(route: Route | str, secret: str = "", name: str = "") -> Pipe:
+    """The carrier a route names, inside TLS keyed by the daemon's secret where it is untrusted.
+
+    What `hmz daemon connect --stdio --route` splices its standard streams to.
+
+    Args:
+      route: It.
+      secret: The secret of the daemon's it is opened with, `""` for none.
+      name: What the daemon is called, for a refusal; the route by default.
+
+    Raises:
+      ValueError, OSError: If it cannot be opened or secured, saying why.
+      TimeoutError: `<route> did not open within 30 seconds.`
+    """
+    from hmz.reach import Route
+
+    if isinstance(route, str):
+        route = Route.parse(route)
+    pipe, _ = _secured(route, secret, name or str(route), lambda _: None)
+    return pipe
 
 
 class _Remote:
@@ -1115,9 +1141,7 @@ class _Remote:
         self._says(IDLE)
 
     def _reaches(self) -> _Session:
-        """Races its routes, and holds the first whose daemon says hello as the one pinned.
-
-        Pins the id it answered where none was pinned and the route that won is trusted.
+        """Races its routes, and holds the first whose daemon says hello.
 
         Raises:
           _Failed, ValueError, OSError: Saying what went wrong; of the last route to fail,
@@ -1131,28 +1155,20 @@ class _Remote:
         if self.entry["routes"] != self._routes:
             # A yes was to the machine its routes reached then, not to the one these do.
             self._routes, self._install = self.entry["routes"], self._beforehand
-        pinned: str = self.entry["id"]
-        networks = _networks()
+        secret: str = self.entry.get("secret", "")
         routed: dict[int, tuple[Route, float]] = {}
         notes: dict[Route, str] = {}
 
         def opening(route: Route) -> Pipe:
-            if not (pinned or route.trusted):
-                # Refused before anything is fetched for it, as before its carrier opens.
-                raise ValueError(f"{route} needs the id of the daemon it reaches.")
             if route.kind == "ssh":
                 notes[route] = self._installed(route)
-            elif route.kind == "easytier":
-                self._downloads()
-            pipe, until = _secured(route, pinned, self.name, networks, self._opened)
+            pipe, until = _secured(route, secret, self.name, self._opened)
             routed[id(pipe)] = route, until
             return pipe
 
         def handshake(pipe: Pipe) -> _Session:
             route, until = routed[id(pipe)]
-            return _Session(
-                pipe, route, pinned, self.name, kind=self._kind, until=until
-            )
+            return _Session(pipe, route, self.name, kind=self._kind, until=until)
 
         self._racing.set()
         try:
@@ -1171,9 +1187,6 @@ class _Remote:
         if self._closed.is_set():
             won.answer.close()
             raise _Failed("Closed.")
-        if not pinned and won.route.trusted:
-            _pins(self.name, str(won.answer.said.get("daemon_id", "")))
-            self.entry = _entry(self.name)
         self.there = str(won.answer.said.get("version", ""))
         return won.answer
 
@@ -1186,16 +1199,6 @@ class _Remote:
         if closed:
             pipe.close()
             raise _Failed("Closed.")
-
-    def _downloads(self) -> None:
-        """Downloads EasyTier where there is none, `installing` while it does."""
-        from hmz.coganchor import easytier
-
-        try:
-            easytier.binary(lambda said: self._tells(INSTALLING, said))
-        except OSError as why:
-            raise _Failed(str(why)) from why
-        self._tells(CONNECTING)
 
     def _installed(self, route: Route) -> str:
         """Has the `hmz` there be this one's version, where it may be made so.
@@ -1326,14 +1329,13 @@ class _Remote:
 class Dialing(_Remote):
     """One route opened for a client of its own, `hmz web`'s `/dial` (Section 4.8 of web/web.md).
 
-    Opened as a remote daemon's route is -- hmz installed over `stdio:ssh`, EasyTier downloaded
-    for `easytier:`, mutual TLS as this machine's device on an untrusted carrier, pinning the
-    id given -- with each state told as it goes. Closing it closes the carrier and stops every
-    process started for it.
+    Opened as a remote daemon's route is -- hmz installed over `ssh`, TLS keyed by the secret
+    given on an untrusted carrier -- with each state told as it goes. Closing it closes the
+    carrier and stops every process started for it.
 
     Args:
       route: The route.
-      pinned: The daemon id pinned, `""` for none.
+      secret: The secret of the daemon's an untrusted route is opened with, `""` for none.
       told: Told each state, `connecting`, `asking`, `installing` or `failed`, and what was
         said last.
       version: The version of `hmz` installed where another is found; this one's by default.
@@ -1342,7 +1344,7 @@ class Dialing(_Remote):
     def __init__(
         self,
         route: Route,
-        pinned: str,
+        secret: str,
         told: Callable[[str, str], None],
         version: str | None = None,
     ) -> None:
@@ -1351,7 +1353,7 @@ class Dialing(_Remote):
         )
         self._where = route.host
         self._route = route
-        self._pinned = pinned
+        self._secret = secret
         self._told = told
 
     def opens(self) -> tuple[Pipe, str]:
@@ -1369,11 +1371,7 @@ class Dialing(_Remote):
             note = ""
             if self._route.kind == "ssh":
                 note = self._installed(self._route)
-            elif self._route.kind == "easytier":
-                self._downloads()
-            pipe, _ = _secured(
-                self._route, self._pinned, self.name, _networks(), self._opened
-            )
+            pipe, _ = _secured(self._route, self._secret, self.name, self._opened)
         except BaseException:
             self._ends()
             raise
@@ -1399,15 +1397,8 @@ class Dialing(_Remote):
 
 
 def _moved(said: dict[str, Any], entry: dict[str, Any] | None) -> bool:
-    """Whether a daemon's entry says to reach it otherwise than as it was reached.
-
-    Never where it has only had the id it was reached at pinned since.
-    """
-    return (
-        entry is None
-        or said["routes"] != entry["routes"]
-        or said["id"] not in ("", entry["id"])
-    )
+    """Whether a daemon's entry says to reach it otherwise than as it was reached."""
+    return entry is None or said != entry
 
 
 def _lines(child: subprocess.Popen[str], patience: float) -> Iterator[str]:
@@ -1444,7 +1435,7 @@ class Remotes:
 
     Args:
       version: The version of `hmz` installed where another is found; this one's by default.
-      install: What is done where no `hmz` is found over `stdio:ssh`: `False` installs
+      install: What is done where no `hmz` is found over `ssh`: `False` installs
         nothing, as nobody is there to ask; `True` installs unasked; `None` has the daemon
         `asking` until :meth:`answer` answers it.
       kind: What whoever reaches them is: `sdk`, `cli`, `tui`, as `session.hello` says it
@@ -1529,69 +1520,6 @@ class Remotes:
         if session is None or session.peer.closed:
             raise Unreached(f"{name} is not reached yet.", held.seen())
         return made(session)
-
-    def pair(
-        self, name: str, code: str, *, device: str | None = None
-    ) -> dict[str, Any]:
-        """Claims a pairing code over its routes, and writes the daemon down under `name`.
-
-        Args:
-          name: What the daemon is to be called here.
-          code: The pairing code, `hmz-pair:...`.
-          device: What this device is to be called there; this machine's host name by default.
-
-        Returns:
-          The daemon, as it is written.
-
-        Raises:
-          ValueError: For a code that is not one, or a name that cannot be one.
-          Unreached: If the claim is refused, with its error code, or no route opens, 503.
-          OSError: If the daemon cannot be written down.
-        """
-        from hmz.reach import Route, race
-        from hmz.rpc import Closed, RpcError
-        from hmz.trust import identity, pairing
-
-        given = pairing.read(code)
-        entry = _checked(name, {"id": given.id, "routes": list(given.routes)})
-        routes = [Route.parse(one) for one in given.routes]
-        with self._changed:
-            if self._closed:
-                raise Unreached("Reaching daemons is stopping.")
-        networks = _networks()
-        routed: dict[int, tuple[Route, float]] = {}
-
-        def opening(route: Route) -> Pipe:
-            pipe, until = _secured(route, given.id, name, networks, lambda _: None)
-            routed[id(pipe)] = route, until
-            return pipe
-
-        def handshake(pipe: Pipe) -> _Session:
-            route, until = routed[id(pipe)]
-            session = _Session(
-                pipe, route, given.id, name, kind=self._kind, until=until
-            )
-            try:
-                session.peer.call(
-                    "pair.claim",
-                    {"token": given.token, "name": device or identity.host()},
-                    timeout=_ASKING,
-                )
-            except BaseException:
-                session.close()
-                raise
-            return session
-
-        try:
-            won = race(routes, opening, handshake)
-        except RpcError as why:
-            raise Unreached(why.message, status=why.code) from why
-        except (_Failed, Closed, OSError, ValueError) as why:
-            raise Unreached(str(why) or type(why).__name__) from why
-        won.answer.close()
-        return Daemons().write(
-            name, {"id": entry["id"], "routes": entry["routes"]}, replace=True
-        )
 
     def close(self) -> None:
         """Stops reaching every daemon: every session closed, every process stopped and reaped."""

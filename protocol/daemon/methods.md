@@ -56,10 +56,9 @@ normative. It is cited by the tag [METHODS].
   - [10.4. Closing a host](#104-closing-a-host)
   - [10.5. Failures](#105-failures)
   - [10.6. Folding a chat](#106-folding-a-chat)
-- [11. Sessions, pairing and devices](#11-sessions-pairing-and-devices)
+- [11. Sessions and secrets](#11-sessions-and-secrets)
   - [11.1. `session.*` and `rpc.discover`](#111-session-and-rpcdiscover)
-  - [11.2. `pair.*`](#112-pair)
-  - [11.3. `devices.*`](#113-devices)
+  - [11.2. `secrets.*`](#112-secrets)
 - [12. Side questions](#12-side-questions)
   - [12.1. General](#121-general)
   - [12.2. `btw.list`](#122-btwlist)
@@ -89,7 +88,6 @@ normative. It is cited by the tag [METHODS].
   - [15.2. `accounts.*`](#152-accounts)
   - [15.3. `nous.*`](#153-nous)
   - [15.4. `runtimes.*`](#154-runtimes)
-  - [15.5. `easytier.*`](#155-easytier)
 - [16. Notices](#16-notices)
   - [16.1. Notices](#161-notices)
   - [16.2. `notices.*`](#162-notices)
@@ -648,9 +646,11 @@ and counting them in `elided`.
 **7.2.5** A conversation MUST be keyed `<agent>/<n>`, `<agent>` the agent's own name and `n` the
 count of sessions that agent opened in the epic, assigned once as the session opens.
 
-**7.2.6** `opened.env` MUST be `null` where the session has no **placement**, and otherwise `{role,
+**7.2.6** `opened.env` MUST be `null` where the session was opened in no env, and otherwise `{role,
 kind, target, workdir, anchored}` as Section 6 of [DAEMON] defines them; `opened.harness` MUST
-be `""`, `local`, `self` or `<backend>:<name>` as Section 6 of [DAEMON] defines them.
+be `""` where the env machine is this machine, and otherwise `local`, `env` or the harness machine
+spelled `<backend>[@<provider>]`, as Section 6.5.4 of [DAEMON-FILES] states; a client MUST read
+`self` as `env` and MUST show any other value as written.
 
 **7.2.7** `ended.why` MUST be `""` for `done` and `stopped`, the limit reached for `budget`, the
 `Refused` message for `refused`, `<ExceptionType>: <message>` for `failed`, and a traceback for
@@ -852,7 +852,7 @@ by `chat.start` on a new host key with `resume` its name, which continues that s
 **10.6.3** An Ai-chan host MUST fold its conversation as Section 10.6.1 states for a chat; a
 folded conversation is carried on as Section 18.5.2 states.
 
-## 11. Sessions, pairing and devices
+## 11. Sessions and secrets
 
 ### 11.1. `session.*` and `rpc.discover`
 
@@ -861,38 +861,33 @@ of [RPC] state.
 
 **11.1.2** `rpc.discover` MUST answer as Section 5.11.4 of [RPC] states.
 
-### 11.2. `pair.*`
+### 11.2. `secrets.*`
 
-**11.2.1** `pair.create` MUST take `routes` (a list of routes, default the routes of the
-listeners) and `seconds` (60 to 86 400, default 600), MUST make a pairing code as Section 4.5 of
-[RPC] states, and MUST be answered with `code` and `expires`; `seconds` out of bounds MUST be
-refused 400, `A code lives 60 to 86400 seconds.`, and no route at all 409, `There is no route to
-pair over: give one, or listen.`
+**11.2.1** The methods of Section 11.2 MUST be served only on a session over a trusted carrier
+(Section 3.5 of [RPC]) that carries no reach; on any other session each MUST be refused 403,
+`Secrets are managed over a trusted route.`
 
-**11.2.2** `pair.claim` MUST take `token` and `name` (the device's name, of the grammar of Section
-4.2.4 of [DAEMON]), MUST pair the session's device as Section 4.5.8 of [RPC] states, and MUST
-be answered with `daemon_id` and `device`, the name the device was paired under; a `name` not of
-that grammar MUST be refused 400, `A device's name begins with a letter or a digit, holds letters,
-digits, '.', '_' and '-', and is not local.`
+**11.2.2** A secret's name MUST match `^[a-z0-9][a-z0-9-]{0,31}$`; a `name` that does not MUST be
+refused 400, `<name> is not a secret name.`, and a `name` of no secret the daemon holds, where the
+method names one held, 404, `There is no secret <name>.`
 
-**11.2.3** `pair.claim` on a paired session MUST add and rename no device: where the token is one
-the daemon holds and has not expired, the daemon MUST forget it and MUST answer `daemon_id` and, as
-`device`, the name the session is paired under; any other token MUST be refused as Section 4.5.9 of
-[RPC] states.
+**11.2.3** `secrets.list` MUST answer a list holding, for each secret the daemon holds in the order
+made, `name`, `created` (when it was made or last rotated) and `used` (when a session last
+authenticated with it, or `null` for never), as Section 4.13 of [DAEMON-FILES] keeps them; it MUST
+NOT answer a secret's value.
 
-**11.2.4** `pair.create` MUST be a write, and `pair.claim` MUST NOT be one.
+**11.2.4** `secrets.generate` MUST take `name`, MUST make a secret under that name (Section 3.6 of
+[DAEMON]), and MUST be answered with `name` and `secret`, the secret's text (Section 3.6.8 of [DAEMON]); a name the daemon
+holds already MUST be refused 409, `There is already a secret <name>; rotate it instead.`
 
-### 11.3. `devices.*`
+**11.2.5** `secrets.rotate` MUST take `name`, MUST give that secret a new value, and MUST be
+answered with `name` and `secret`, the new value's text; `secrets.revoke` MUST take `name`, MUST
+remove that secret, and MUST be answered `{}`. Each MUST then close every session the secret
+authenticated, without waiting on any of them.
 
-**11.3.1** `devices.list` MUST answer `devices`, each `name`, `fingerprint`, `added`, `seen` and
-`live` (the number of sessions of it open), in the order paired.
-
-**11.3.2** `devices.revoke` MUST take `name`, MUST revoke that device as Section 4.6.3 of [RPC]
-states, and MUST be answered with `dropped`, the number of sessions closed; `local` MUST be refused
-400, `local cannot be revoked.` (Section 4.6.4 of [RPC]), and an unknown name 404, `There is no
-device <name>.`
-
-**11.3.3** `devices.revoke` MUST be a write.
+**11.2.6** `secrets.generate`, `secrets.rotate` and `secrets.revoke` MUST be writes, and
+`secrets.list` MUST NOT be one. The daemon MUST answer a secret's value only to the call that made
+or rotated it, and to that call sent again under its `idem` (Section 5.7 of [RPC]).
 
 ## 12. Side questions
 
@@ -1117,8 +1112,14 @@ Section 14.1.1 states, and MUST answer what the flow declares: `name`, `ref`, `d
 `resumable`, `resumes`, `agents` (each `name`, `required`, `auto`, `harness`, `permission`
 (`{preset, network, granular: [{path, access}]}`), `skills`, and `clis`: the CLIs installed on the
 daemon's machine that can fill it), `envs` (each `name`, `required`, `auto`, `cpu`, `memory`, `gpu`,
-`image`), `params` (its JSON schema) and `remembered` (`agents`, `envs`, `params`, `budget`,
-`profile_flow`, `profile_environment`, `backup`, as the workspace last set the flow up).
+`image`, `backend` (the only backend that can fill it, as `-e` names it, or `""` for any) and
+`pool`: one per environment role, with `pool` `false`, then one per pool role, with `pool`
+`true`, `auto` `false`, `cpu`, `memory`, `gpu` and `image` its environment type's, `backend` the
+one its pool type or environment type is bound to, and
+`max_cpu`, `total_cpu`, `max_memory`, `total_memory`, `max_gpu`, `total_gpu` and `max_gpu_memory`
+its caps, `null` for none), `params` (its JSON schema) and `remembered` (`agents`, `envs`,
+`params`, `budget`, `profile_flow`, `profile_environment`, `backup`, as the workspace last set the
+flow up).
 
 **14.2.2** A name that is not one of `flows.list` MUST be refused 404, `<name> is not a flow on
 offer here.`, and a flow that will not load 404.
@@ -1256,8 +1257,9 @@ where never answered),
 **15.1.2** `settings.set` MUST take `workspace` and any of `chat` (an agent spec), `prefer`
 (`native` or `flow`), `details` (boolean), `harness_sessions` (boolean),
 `reports` (boolean), `backup` (`{targets, defaults}`, every target), `listen` (a list of listener
-specs) and `ice_servers` (a list of `{urls, username, credential}`), MUST be a write, and MUST
-answer as `settings.get` does.
+specs, each `tcp://<addr>:<port>` or `p2p`) and `ice_servers` (a list of `{urls, username,
+credential}`, the ICE servers of the `p2p` listener), MUST be a write, and MUST answer as
+`settings.get` does.
 
 **15.1.3** `settings.set` MUST write `chat` as `chat.agent` of the workspace, `prefer` as
 `chat.prefer`, and `details`, `harness_sessions`, `backup`, `listen` and `ice_servers`
@@ -1379,25 +1381,6 @@ default first), `version`, `short` (what it is written as handing out and has no
 (the nodes that accept a task or a job, by host name), and MUST NOT refuse a runtime that cannot
 be reached: it MUST answer `reached` `false`.
 
-### 15.5. `easytier.*`
-
-**15.5.1** `easytier.list` MUST answer `networks`, each EasyTier entry of the daemon's machine
-(Section 5.10 of [DAEMON-SETTINGS]) as `name`, `nodes` and `secret`, `true` where one is written.
-
-**15.5.2** `easytier.set` MUST take `name`, `secret` and `nodes`, write the entry, keeping the
-secret written where `secret` is absent, be a write, and answer as `easytier.list` does; a secret
-shorter than 16 bytes and an entry without nodes MUST be refused 400 with the sentences of Section
-4.6.1 of [DAEMON] and Section 4.6.7 of [DAEMON].
-
-**15.5.3** `easytier.remove` MUST take `name`, remove the entry, be a write and answer as
-`easytier.list` does; an unknown name MUST be refused 404 and one a listener names 409, `<name> is
-listened on.`
-
-**15.5.4** `easytier.nodes` MUST answer `nodes`, the shared EasyTier nodes to offer (Section 4.6.8 of [DAEMON]), each `url`, `name`, `version`, `up` (boolean, or `null` where unknown) and `uptime`
-(from 0 to 1 over 24 hours, or `null` where unknown).
-
-**15.5.5** An answer of the daemon MUST NOT hold an EasyTier secret.
-
 ## 16. Notices
 
 ### 16.1. Notices
@@ -1480,7 +1463,7 @@ method as its row states:
 | `daemon` | The daemon, its machine, or every workspace | by the scope `daemon` alone |
 | `workspace` | The workspace its parameters name | where the reach reaches that workspace |
 | `epic` | The epic or host its parameters name | where the reach reaches that epic or host |
-| `never` | Pairing, devices, credentials, the network's secrets, or Ai-chan conversations | never |
+| `never` | Secrets, credentials, or Ai-chan conversations | never |
 
 **17.2.4** The daemon MUST work out what a call acts on from the parameters `x-hmz-reach` names:
 the workspace of a `workspace` parameter (Section 3.2); the host of a `workspace` and a `slot`, an
@@ -1857,8 +1840,8 @@ a client still views, each `term`, `env`, `title` (a name for the user), `cols`,
 states; any number of clients MAY view it concurrently, and each MAY type into it.
 
 **20.4.10** `env.term.open` and `env.term.input` on a session over an untrusted carrier (Section
-3.5 of [RPC]) MUST be refused with `Terminals are off for paired devices; turn on
-envs.paired_terminals.` unless the setting `envs.paired_terminals` of the daemon's machine is `true`
+3.5 of [RPC]), a session authenticated by a secret, MUST be refused with `Terminals are off for
+sessions authenticated by a secret; turn on envs.paired_terminals.` unless the setting `envs.paired_terminals` of the daemon's machine is `true`
 (Section 5.12 of [DAEMON-SETTINGS]), read at each call.
 
 ### 20.5. Git
@@ -2178,7 +2161,8 @@ and MUST be answered with `env`, where the chat works from then on, written like
 settled for it. It MUST be refused 400, in the words an env spec that cannot be read is refused with
 ([CONCEPTS]), for an `env` that is not one; 409 with `a turn is open; move the chat once it is done`
 while the chat is not between turns; 409 with `The chat stays where it was: <reason>` for an env
-that cannot be reached or made, or that the assistant's harness cannot be put in; 409 with `<env>
+that cannot be reached or made, or where a harness choice of `None` cannot hold the assistant's
+harness (Section 17.3.4 of [DAEMON-AGENTS]); 409 with `<env>
 did not answer, so the chat stays where it was` where the env has not answered within 120 seconds;
 409 with `an Ai-chan conversation works where it was made` on a host of hers; and as `chat.say` is
 for a host key no host holds or a chat that has folded (Section 21.2.4). A move refused MUST leave
@@ -2192,35 +2176,37 @@ panes of the chat MUST be those of the env it works in.
 This section states no requirement of its own. It names the properties stated elsewhere in this
 document on which the security of a user's machine and work depends.
 
-- **What a client can do.** Every paired session but Ai-chan's is whole: it is able to start, steer,
+- **What a client can do.** Every session but Ai-chan's is whole: it is able to start, steer,
   stop and force epics, to take over a role another client claims, to close a host, to read and
   write the settings, accounts, runtimes and flows of the daemon's machine, to list any directory
-  the daemon's user can read, to import an archive from any path, to make pairing codes and to
-  revoke other devices (Section 6, Section 11, Section 13.6, Section 14.7 and Section 15). Pairing a
-  device is therefore equivalent to giving it the daemon's user's account on that machine. The name
-  a client gives in `session.hello` is taken as given and is not verified (Section 5.1.5); the
-  device name of a paired session is the one it claimed under (Section 11.2).
-- **Environments.** A paired session reads and writes the files of every environment of every epic
-  its daemon holds, and works their git repositories, as the daemon's user (Section 20.3 and
-  Section 20.5). A terminal is a shell on the env machine; a session over an untrusted carrier opens
-  one, or types into one, only where the setting `envs.paired_terminals` of the daemon's machine is
-  on (Section 20.4.10). Every change a client makes to an environment, and every terminal it opens,
-  is written in the epic's history with the client's name; what a terminal is told and prints never
-  is (Section 20.1.8).
+  the daemon's user can read, and to import an archive from any path (Section 6, Section 13.6,
+  Section 14.7 and Section 15). Holding a secret of a daemon is therefore equivalent to holding the
+  daemon's user's account on that machine. Only a session over a trusted carrier makes, rotates,
+  revokes or lists secrets, and no answer but the one that makes or rotates a secret holds its value
+  (Section 11.2). The name a client gives in `session.hello` is taken as given and is not verified
+  (Section 5.1.5); the device name of a session is the name of the secret it authenticated with, or
+  `local` over a trusted carrier.
+- **Environments.** A session reads and writes the files of every environment of every epic its
+  daemon holds, and works their git repositories, as the daemon's user (Section 20.3 and Section
+  20.5). A terminal is a shell on the env machine; a session over an untrusted carrier opens one, or
+  types into one, only where the setting `envs.paired_terminals` of the daemon's machine is on
+  (Section 20.4.10). Every change a client makes to an environment, and every terminal it opens, is
+  written in the epic's history with the client's name; what a terminal is told and prints never is
+  (Section 20.1.8).
 - **Answers and faces.** An answer to a question with a schema is taken only where the host finds
   it fits that schema, whichever client or face gave it (Section 6.4.3). A face is HTML the flow
   made; `epic.face` hands it over as text and the daemon runs none of it (Section 6.10).
-- **Secrets.** The daemon answers no value of an account's variables, no EasyTier secret, no TURN
-  credential and no credential of a URL (Section 15.1.1, Section 15.1.7, Section 15.2.2, Section
-  15.5.5 and Section 13.8.3).
+- **Secrets.** The daemon answers no value of an account's variables, no TURN credential and no
+  credential of a URL (Section 15.1.1, Section 15.1.7, Section 15.2.2 and Section 13.8.3), and the
+  value of a secret only to the call that makes or rotates it (Section 11.2.6).
 - **Limits.** A host does not wait on a client that does not read, and long texts are cut (Section
   9), so that one client cannot hold up an epic or another client.
 - **Ai-chan.** The one session of an Ai-chan conversation is not whole: every call of it is held to
   the conversation's reach before it is carried out -- what lies outside its scope, every write
-  under `read-only`, pairing, devices, the methods that carry credentials or EasyTier secrets, and
-  every Ai-chan conversation are refused, and lists are cut to the scope (Section 17). What Ai-chan
-  does to an epic is seen by every client under her name (Section 18.1.3). A conversation of the
-  scope `daemon` under `danger-full-access` reaches what a paired device reaches. `hosts.env.exec`
+  under `read-only`, secrets, the methods that carry credentials, and every Ai-chan conversation
+  are refused, and lists are cut to the scope (Section 17). What Ai-chan does to an epic is seen by
+  every client under her name (Section 18.1.3). A conversation of the scope `daemon` under
+  `danger-full-access` reaches what a session authenticated by a secret reaches. `hosts.env.exec`
   and `hosts.env.write` run commands and write files in an epic's envs as its flow would, and are
   writes (Section 19).
 

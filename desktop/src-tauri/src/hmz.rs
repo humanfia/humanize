@@ -1,5 +1,6 @@
 //! Finding an `hmz` where nothing installs one: the one `config.json` names, or the first on
-//! `PATH` -- on this Mac for `stdio:local`, and in WSL on Windows for a development build.
+//! `PATH` -- on this Mac for `unix`, `tcp` and `p2p`, and in WSL on Windows for a development
+//! build.
 
 use std::ffi::OsStr;
 #[cfg(unix)]

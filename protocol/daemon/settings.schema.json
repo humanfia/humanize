@@ -83,31 +83,20 @@
       "const": 2
     },
     "listen": {
-      "description": "The listener specs the daemon of this machine opens beside its socket.",
+      "description": "The listener specs, `tcp://<addr>:<port>` or `p2p`, the daemon of this machine opens beside its socket while it holds a secret.",
       "type": "array",
       "default": [],
       "items": {
         "type": "string",
-        "pattern": "^(tcp://|ws://|relay:|webrtc:|easytier:)"
+        "pattern": "^(tcp://[^/?#\\s]+:[0-9]{1,5}|p2p)$"
       }
     },
     "ice_servers": {
-      "description": "The STUN and TURN servers the daemon of this machine answers WebRTC through.",
+      "description": "The STUN and TURN servers both ends of a p2p carrier on this machine use beside the built-in STUN servers.",
       "type": "array",
       "default": [],
       "items": {
         "$ref": "#/$defs/iceServer"
-      }
-    },
-    "easytier": {
-      "description": "The EasyTier entries of this machine by name.",
-      "type": "object",
-      "default": {},
-      "propertyNames": {
-        "$ref": "#/$defs/machineName"
-      },
-      "additionalProperties": {
-        "$ref": "#/$defs/easytier"
       }
     },
     "sandbox": {
@@ -140,7 +129,7 @@
       "additionalProperties": true,
       "properties": {
         "paired_terminals": {
-          "description": "Whether a paired device, or a client over EasyTier, opens a terminal in an environment and types into it.",
+          "description": "Whether a session authenticated by a secret opens a terminal in an environment and types into it.",
           "type": "boolean",
           "default": false
         }
@@ -267,15 +256,6 @@
           "default": 0
         }
       }
-    },
-    "easytier_core": {
-      "description": "The path of an `easytier-core` to run in place of the one downloaded.",
-      "type": "string"
-    },
-    "easytier_nodes": {
-      "description": "The URL of the Uptime Kuma server the shared EasyTier nodes are read from.",
-      "type": "string",
-      "default": "https://easytier.gd.nkbpal.cn"
     },
     "coganchor": {
       "description": "The path of a `coganchor` to run on this machine in place of the build the installation carries.",
@@ -435,15 +415,10 @@
                 "$ref": "#/$defs/fallback"
               },
               "harness": {
-                "$ref": "#/$defs/harness"
+                "$ref": "#/$defs/retired"
               },
               "affinity": {
-                "description": "An earlier release's placement of the harness, read as `harness` is the first entry, `self` read as `env`, and removed at the next write of the runtime.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "deprecated": true
+                "$ref": "#/$defs/retired"
               }
             },
             "additionalProperties": false,
@@ -593,15 +568,10 @@
                 "$ref": "#/$defs/fallback"
               },
               "harness": {
-                "$ref": "#/$defs/harness"
+                "$ref": "#/$defs/retired"
               },
               "affinity": {
-                "description": "An earlier release's placement of the harness, read as `harness` is the first entry, `self` read as `env`, and removed at the next write of the runtime.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "deprecated": true
+                "$ref": "#/$defs/retired"
               }
             },
             "additionalProperties": false,
@@ -769,15 +739,10 @@
                 "$ref": "#/$defs/fallback"
               },
               "harness": {
-                "$ref": "#/$defs/harness"
+                "$ref": "#/$defs/retired"
               },
               "affinity": {
-                "description": "An earlier release's placement of the harness, read as `harness` is the first entry, `self` read as `env`, and removed at the next write of the runtime.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "deprecated": true
+                "$ref": "#/$defs/retired"
               }
             },
             "additionalProperties": false,
@@ -858,15 +823,10 @@
                 "$ref": "#/$defs/fallback"
               },
               "harness": {
-                "$ref": "#/$defs/harness"
+                "$ref": "#/$defs/retired"
               },
               "affinity": {
-                "description": "An earlier release's placement of the harness, read as `harness` is the first entry, `self` read as `env`, and removed at the next write of the runtime.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "deprecated": true
+                "$ref": "#/$defs/retired"
               }
             },
             "additionalProperties": false
@@ -970,15 +930,10 @@
                 "$ref": "#/$defs/fallback"
               },
               "harness": {
-                "$ref": "#/$defs/harness"
+                "$ref": "#/$defs/retired"
               },
               "affinity": {
-                "description": "An earlier release's placement of the harness, read as `harness` is the first entry, `self` read as `env`, and removed at the next write of the runtime.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "deprecated": true
+                "$ref": "#/$defs/retired"
               }
             },
             "additionalProperties": false
@@ -1022,7 +977,7 @@
       "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
     },
     "machineName": {
-      "description": "A name of a daemon or an EasyTier entry: not `local` in any case.",
+      "description": "A name of a daemon: not `local` in any case.",
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
       "not": {
@@ -1039,7 +994,6 @@
       "type": "object",
       "required": [
         "name",
-        "id",
         "routes"
       ],
       "additionalProperties": false,
@@ -1047,37 +1001,19 @@
         "name": {
           "$ref": "#/$defs/machineName"
         },
-        "id": {
-          "description": "The daemon id this machine pins, or empty until the daemon is first reached over a trusted route.",
-          "type": "string",
-          "pattern": "^([a-z2-7]{52})?$"
-        },
         "routes": {
           "description": "The routes to the daemon, in the order they are tried.",
           "type": "array",
           "minItems": 1,
           "items": {
             "type": "string",
-            "pattern": "^(unix:|stdio:(local$|ssh://|wsl)|tcp://|wss?://|easytier:|relay:wss?://|webrtc:wss?://)"
+            "pattern": "^(unix:.*|tcp://[^/?#\\s]+:[0-9]{1,5}|ssh://[^/?#\\s]+(\\?.*)?|wsl(:\\S+)?|p2p)$"
           }
-        }
-      },
-      "if": {
-        "properties": {
-          "id": {
-            "const": ""
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "routes": {
-            "prefixItems": [
-              {
-                "pattern": "^(unix:|stdio:(local$|ssh://|wsl))"
-              }
-            ]
-          }
+        },
+        "secret": {
+          "description": "A secret of the daemon, as the user typed it in; without one, its trusted routes alone reach it.",
+          "type": "string",
+          "pattern": "^[a-z2-7]{4}(-[a-z2-7]{4}){7}$"
         }
       }
     },
@@ -1117,31 +1053,6 @@
       "description": "A `stun:`, `turn:` or `turns:` URL.",
       "type": "string",
       "pattern": "^(stun|turns?):"
-    },
-    "easytier": {
-      "description": "One EasyTier entry: exactly `secret` and `nodes`.",
-      "type": "object",
-      "required": [
-        "secret",
-        "nodes"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "secret": {
-          "description": "The network secret, at least 16 bytes in UTF-8.",
-          "type": "string",
-          "minLength": 4
-        },
-        "nodes": {
-          "description": "The URLs of the shared EasyTier nodes.",
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "string",
-            "pattern": "^(tcp|udp|ws|wss|quic|wg)://"
-          }
-        }
-      }
     },
     "workspace": {
       "description": "One workspace entry, possibly empty; unknown keys are kept.",
@@ -1517,11 +1428,9 @@
         "pattern": "^(ssh|docker|swarm|apple-container|slurm):[A-Za-z0-9][A-Za-z0-9._-]*$"
       }
     },
-    "harness": {
-      "description": "Where the harness of an agent whose env is on the runtime runs.",
-      "type": "string",
-      "default": "env",
-      "pattern": "^(local|env|(ssh|docker|swarm|apple-container|slurm):[A-Za-z0-9][A-Za-z0-9._-]*)$"
+    "retired": {
+      "description": "A key an earlier release wrote for where a harness ran, ignored when read and removed at the next write of the runtime.",
+      "deprecated": true
     },
     "endpoint": {
       "description": "The docker daemon: `local`, `unix://<path>`, `tcp://<host>:<port>`, `ssh://[<user>@]<host>[:<port>]`, `ssh:<name>` or `context:<name>`.",

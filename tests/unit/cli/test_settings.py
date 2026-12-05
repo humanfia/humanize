@@ -115,8 +115,8 @@ def test_a_setting_there_is_none_of_is_a_usage_error(
         ),
         (["prefer", "flow"], {"prefer": "flow"}),
         (
-            ["listen", "tcp://0.0.0.0:7000", "ws://0.0.0.0:7001"],
-            {"listen": ["tcp://0.0.0.0:7000", "ws://0.0.0.0:7001"]},
+            ["listen", "tcp://0.0.0.0:7000", "p2p"],
+            {"listen": ["tcp://0.0.0.0:7000", "p2p"]},
         ),
         (["listen", '["tcp://0.0.0.0:7000"]'], {"listen": ["tcp://0.0.0.0:7000"]}),
         (["listen"], {"listen": []}),

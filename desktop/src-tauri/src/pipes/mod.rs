@@ -1,45 +1,33 @@
 //! Pipes the app opens for the page (Section 3.12 of [DESKTOP]): one carrier to one daemon per
-//! pipe, opened as its route says, inside mutual TLS as the app's own
-//! device where the carrier is untrusted, and its bytes carried both ways unchanged and in
-//! order. The page opens, writes and closes one with `pipe_open`, `pipe_send` and
+//! pipe, opened as its route says -- always the standard input and output of an `hmz daemon
+//! connect --stdio`, here, in WSL or over `ssh`, which for `tcp` and `p2p` is handed the
+//! daemon's secret first and holds the TLS itself -- and its bytes carried both ways unchanged
+//! and in order. The page opens, writes and closes one with `pipe_open`, `pipe_send` and
 //! `pipe_close`, answers what one asks with `pipe_answer`, and is told how it stands and what
 //! it carries by the events `pipe_state`, `pipe_data` and `pipe_closed`.
 
-mod easytier;
-mod identity;
 mod route;
 mod stdio;
-mod tls;
-mod ws;
 
 use std::collections::HashMap;
-use std::future::Future;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio::sync::mpsc;
-use tokio::time::Instant;
 
 use crate::lock;
 use route::Route;
 use stdio::{Kids, Said};
 
-/// A carrier, or the TLS inside one: bytes both ways.
+/// A carrier: bytes both ways.
 pub trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 pub type Stream = Box<dyn Io>;
-
-/// How long a carrier and its TLS may take to open; installing is
-/// not counted, nor is asking.
-const OPENING: Duration = Duration::from_secs(30);
 
 /// What the page is told.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -77,14 +65,14 @@ pub type Tell = Arc<dyn Fn(Event) + Send + Sync>;
 /// What opening a pipe needs of the app.
 #[derive(Clone, Default)]
 pub struct Context {
-    /// The data directory, where the identity and EasyTier are kept.
-    pub data: PathBuf,
     /// The app's version as PyPI has hmz's, None for a development build.
     pub hmz: Option<String>,
-    /// The login shell's environment `stdio:local` is run in, where an `hmz` is found in it.
+    /// The login shell's environment `unix`, `tcp` and `p2p` are run in, where an `hmz` is
+    /// found in it.
     #[cfg(unix)]
     pub local: Option<crate::shell_env::Env>,
-    /// The `hmz` in WSL `stdio:wsl` runs, as the app chose it (Section 3.4 of [DESKTOP]).
+    /// The `hmz` in WSL `wsl`, `tcp` and `p2p` run, as the app chose it (Section 3.4 of
+    /// [DESKTOP]).
     #[cfg(windows)]
     pub wsl: Option<String>,
 }
@@ -112,13 +100,13 @@ fn page() -> u64 {
     PAGE.load(Ordering::SeqCst)
 }
 
-/// Opens the carrier `route` names, to the daemon `id` pins where it is untrusted, for the page
-/// `page` says -- refused where every pipe was closed since; answers the pipe at once, and tells
-/// the page how it stands from then on.
+/// Opens the carrier `route` names, with the `secret` of the daemon it reaches where it is
+/// untrusted, for the page `page` says -- refused where every pipe was closed since; answers
+/// the pipe at once, and tells the page how it stands from then on.
 fn open_for(
     page: u64,
     route: &str,
-    id: Option<&str>,
+    secret: Option<String>,
     context: Context,
     tell: Tell,
 ) -> Result<String, String> {
@@ -126,9 +114,11 @@ fn open_for(
     if !parsed.offered() {
         return Err(format!("{route} cannot be reached from here."));
     }
-    let id = id.filter(|id| !id.is_empty()).map(str::to_owned);
-    if !parsed.trusted() && id.is_none() {
-        return Err(format!("{route} needs the id of the daemon it reaches."));
+    let secret = secret.filter(|secret| !parsed.trusted() && !secret.is_empty());
+    if !parsed.trusted() && secret.is_none() {
+        return Err(format!(
+            "{route} needs the secret of the daemon it reaches."
+        ));
     }
     let pipe = format!("pipe-{}", NEXT.fetch_add(1, Ordering::Relaxed));
     let (closing, closed) = mpsc::unbounded_channel();
@@ -152,7 +142,7 @@ fn open_for(
         route: route.to_owned(),
         tell,
     };
-    tokio::spawn(carried.run(parsed, id, context, closed));
+    tokio::spawn(carried.run(parsed, secret, context, closed));
     Ok(pipe)
 }
 
@@ -256,14 +246,14 @@ impl Carried {
     async fn run(
         self,
         route: Route,
-        id: Option<String>,
+        secret: Option<String>,
         context: Context,
         mut closed: mpsc::UnboundedReceiver<Vec<u8>>,
     ) {
         let kids = Kids::new();
         let said = Said::default();
         self.state("connecting", "");
-        let opening = self.opened(route, id, context, &kids, &said);
+        let opening = self.opened(route, secret, context, &kids, &said);
         let opened = tokio::select! {
             opened = opening => Some(opened),
             _ = closed.recv() => None,
@@ -348,32 +338,41 @@ impl Carried {
         }
     }
 
-    /// Opens the carrier, and mutual TLS inside it where it is untrusted.
+    /// Opens the carrier: `hmz daemon connect --stdio`, told the route where it is `tcp`, `p2p`
+    /// or a socket of its own, and handed `secret` first.
     async fn opened(
         &self,
         route: Route,
-        id: Option<String>,
+        secret: Option<String>,
         context: Context,
         kids: &Arc<Kids>,
         said: &Said,
     ) -> Result<Stream, String> {
-        let deadline = Instant::now() + OPENING;
-        let carrier: Stream = match &route {
+        let secret = secret.as_deref();
+        match &route {
             #[cfg(unix)]
-            Route::Local => {
+            Route::Unix(_) | Route::Tcp(..) | Route::P2p => {
                 let env = context
                     .local
                     .as_ref()
                     .ok_or("hmz is not installed on this machine.")?;
-                let kid = kids.spawn(&mut stdio::local(env, crate::config::hmz().as_deref()))?;
-                stdio::carried(&kid, said, false)?
+                let routed = (route != Route::Unix(None)).then_some(self.route.as_str());
+                let mut command = stdio::local(env, crate::config::hmz().as_deref(), routed);
+                let kid = kids.spawn(&mut command)?;
+                stdio::carried(&kid, said, false, secret)
             }
             #[cfg(windows)]
             Route::Wsl(distro) => {
                 // Local's `hmz`, as the app chose it, in the default distribution alone.
                 let hmz = context.wsl.as_deref().filter(|_| distro.is_none());
-                let kid = kids.spawn(&mut stdio::wsl(distro.as_deref(), hmz))?;
-                stdio::carried(&kid, said, true)?
+                let kid = kids.spawn(&mut stdio::wsl(distro.as_deref(), hmz, None))?;
+                stdio::carried(&kid, said, true, None)
+            }
+            #[cfg(windows)]
+            Route::Tcp(..) | Route::P2p => {
+                let hmz = context.wsl.as_deref();
+                let kid = kids.spawn(&mut stdio::wsl(None, hmz, Some(self.route.as_str())))?;
+                stdio::carried(&kid, said, true, secret)
             }
             Route::Ssh(ssh) => {
                 let (ssh, kids_, tell, pipe, name) = (
@@ -406,131 +405,23 @@ impl Carried {
                 })
                 .await
                 .map_err(|why| why.to_string())??;
-                stdio::carried(&kid, said, false)?
+                stdio::carried(&kid, said, false, None)
             }
-            Route::Tcp(host, port) => {
-                self.within(deadline, async {
-                    let tcp = TcpStream::connect((host.as_str(), *port))
-                        .await
-                        .map_err(|why| format!("{} could not be reached: {why}", self.route))?;
-                    let _ = tcp.set_nodelay(true);
-                    Ok(Box::new(tcp) as Stream)
-                })
-                .await?
-            }
-            Route::Ws(url) => {
-                self.within(deadline, async { Ok(ws::carried(ws::open(url).await?)) })
-                    .await?
-            }
-            Route::Relay(url) => {
-                let id = id.as_deref().unwrap_or_default();
-                self.within(deadline, ws::join(url, id)).await?
-            }
-            Route::Easytier(name) => return self.easytier(name, &id, &context, kids).await,
-            _ => return Err(format!("{} cannot be reached from here.", self.route)),
-        };
-        match id.filter(|_| !route.trusted()) {
-            Some(id) => {
-                let me = self.identity(&context).await?;
-                let tls = tls::connect(carrier, &me, &id, &self.route);
-                let tls = self.within(deadline, tls).await?;
-                Ok(Box::new(tls))
-            }
-            None => Ok(carrier),
+            _ => Err(format!("{} cannot be reached from here.", self.route)),
         }
-    }
-
-    /// The app's device identity, made first where there is none.
-    async fn identity(&self, context: &Context) -> Result<identity::Identity, String> {
-        let dir = context.data.join("identity");
-        tokio::task::spawn_blocking(move || identity::load(&dir))
-            .await
-            .map_err(|why| why.to_string())?
-            .map_err(|why| format!("The device identity could not be made: {why}"))
-    }
-
-    /// Joins the EasyTier network of the entry `name`, downloading EasyTier first where it
-    /// must, and opens mutual TLS over the port it forwards once the daemon answers there.
-    async fn easytier(
-        &self,
-        name: &str,
-        id: &Option<String>,
-        context: &Context,
-        kids: &Arc<Kids>,
-    ) -> Result<Stream, String> {
-        let id = id.as_deref().unwrap_or_default();
-        let file = context.data.join("easytier.json");
-        let entry = easytier::entries(&file)
-            .map_err(|why| why.to_string())?
-            .remove(name)
-            .ok_or_else(|| format!("There is no EasyTier entry {name}."))?;
-        let (data, tell, pipe) = (context.data.clone(), self.tell.clone(), self.pipe.clone());
-        let core = tokio::task::spawn_blocking(move || {
-            easytier::binary(&data, &|detail| {
-                tell(Event::State {
-                    pipe: pipe.clone(),
-                    state: "installing",
-                    detail: detail.to_owned(),
-                });
-            })
-        })
-        .await
-        .map_err(|why| why.to_string())??;
-        self.state("connecting", &format!("EasyTier {name}"));
-        let local = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .and_then(|listener| listener.local_addr())
-            .map_err(|why| why.to_string())?
-            .port();
-        let joining = kids.spawn(&mut easytier::joining(&core, &entry, local))?;
-        let me = self.identity(context).await?;
-        // Afresh once EasyTier is downloaded.
-        self.within(Instant::now() + OPENING, async {
-            // Until the daemon answers through it: EasyTier takes the port before it has
-            // found the daemon.
-            loop {
-                if let Ok(Some(status)) = joining.try_wait() {
-                    return Err(format!("EasyTier stopped: {status}"));
-                }
-                if let Ok(tcp) = TcpStream::connect(("127.0.0.1", local)).await {
-                    match tls::connect(tcp, &me, id, &self.route).await {
-                        Ok(tls) => return Ok(Box::new(tls) as Stream),
-                        Err(why) if why.ends_with(tls::OTHER) => return Err(why),
-                        Err(_) => {}
-                    }
-                }
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            }
-        })
-        .await
-    }
-
-    /// `opening`, given up at `deadline`.
-    async fn within<T>(
-        &self,
-        deadline: Instant,
-        opening: impl Future<Output = Result<T, String>>,
-    ) -> Result<T, String> {
-        tokio::time::timeout_at(deadline, opening)
-            .await
-            .unwrap_or_else(|_| {
-                Err(format!(
-                    "{} did not open within {} seconds.",
-                    self.route,
-                    OPENING.as_secs()
-                ))
-            })
     }
 }
 
-/// What a pipe command needs of the app: its data directory, its version, and, for
-/// `stdio:local`, the login shell's environment where an `hmz` is found in it, or for
-/// `stdio:wsl`, the `hmz` the app chose there.
+/// What a pipe command needs of the app: its version, and, for `unix`, `tcp` and `p2p`, the
+/// login shell's environment where an `hmz` is found in it, or on Windows the `hmz` the app
+/// chose in WSL.
 async fn context(app: &AppHandle, route: &str) -> Context {
-    let data = app.path().app_data_dir().unwrap_or_default();
     let version = app.package_info().version.to_string();
     #[cfg(unix)]
-    let local = if route == "stdio:local" {
+    let local = if matches!(
+        Route::parse(route),
+        Ok(Route::Unix(_) | Route::Tcp(..) | Route::P2p)
+    ) {
         let app = app.clone();
         tokio::task::spawn_blocking(move || {
             let env = app
@@ -551,7 +442,6 @@ async fn context(app: &AppHandle, route: &str) -> Context {
     #[cfg(windows)]
     let wsl = lock(&app.state::<crate::Shell>().hmz).clone();
     Context {
-        data,
         hmz: pep440(&version),
         #[cfg(unix)]
         local,
@@ -569,7 +459,7 @@ pub struct Opened {
 pub async fn pipe_open(
     app: AppHandle,
     route: String,
-    id: Option<String>,
+    secret: Option<String>,
 ) -> Result<Opened, String> {
     let page = page();
     let context = context(&app, &route).await;
@@ -578,7 +468,7 @@ pub async fn pipe_open(
             log::warn!("the page could not be told: {why}");
         }
     });
-    open_for(page, &route, id.as_deref(), context, tell).map(|pipe| Opened { pipe })
+    open_for(page, &route, secret, context, tell).map(|pipe| Opened { pipe })
 }
 
 #[tauri::command]
@@ -596,41 +486,27 @@ pub fn pipe_answer(pipe: String, install: bool) {
     answer(&pipe, install);
 }
 
-fn entries_file(app: &AppHandle) -> PathBuf {
-    app.path()
-        .app_data_dir()
-        .unwrap_or_default()
-        .join("easytier.json")
-}
-
-#[tauri::command]
-pub fn easytier_list(app: AppHandle) -> Result<Vec<easytier::Shown>, String> {
-    easytier::list(&entries_file(&app))
-}
-
-#[tauri::command]
-pub fn easytier_set(
-    app: AppHandle,
-    name: String,
-    secret: Option<String>,
-    nodes: Vec<String>,
-) -> Result<(), String> {
-    easytier::set(&entries_file(&app), &name, secret.as_deref(), nodes)
-}
-
-#[tauri::command]
-pub fn easytier_remove(app: AppHandle, name: String) -> Result<(), String> {
-    easytier::remove(&entries_file(&app), &name)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::mpsc as std_mpsc;
+    #[cfg(unix)]
+    use std::time::Duration;
 
     /// Opens a pipe for the page there is now.
-    fn open(route: &str, id: Option<&str>, context: Context, tell: Tell) -> Result<String, String> {
-        open_for(super::page(), route, id, context, tell)
+    fn open(
+        route: &str,
+        secret: Option<&str>,
+        context: Context,
+        tell: Tell,
+    ) -> Result<String, String> {
+        open_for(
+            super::page(),
+            route,
+            secret.map(str::to_owned),
+            context,
+            tell,
+        )
     }
 
     /// What the page was told, as it was told it.
@@ -643,6 +519,7 @@ mod tests {
         )
     }
 
+    #[cfg(unix)]
     fn next(heard: &std_mpsc::Receiver<Event>) -> Event {
         heard.recv_timeout(Duration::from_secs(20)).unwrap()
     }
@@ -662,27 +539,29 @@ mod tests {
     }
 
     #[test]
-    fn refuses_routes_it_does_not_open_and_untrusted_ones_without_an_id() {
+    fn refuses_routes_it_does_not_open_and_untrusted_ones_without_a_secret() {
         let (tell, _) = page();
-        let open =
-            |route: &str, id: Option<&str>| open(route, id, Context::default(), tell.clone());
+        let open = |route: &str, secret: Option<&str>| {
+            open(route, secret, Context::default(), tell.clone())
+        };
         assert_eq!(open("nope", None).unwrap_err(), "nope is not a route.");
+        assert_eq!(
+            open("stdio:local", None).unwrap_err(),
+            "stdio:local is not a route."
+        );
+        #[cfg(not(windows))]
+        assert_eq!(
+            open("wsl", None).unwrap_err(),
+            "wsl cannot be reached from here."
+        );
+        #[cfg(windows)]
         assert_eq!(
             open("unix:", None).unwrap_err(),
             "unix: cannot be reached from here."
         );
         assert_eq!(
-            open("webrtc:wss://r", Some("x")).unwrap_err(),
-            "webrtc:wss://r cannot be reached from here."
-        );
-        #[cfg(not(windows))]
-        assert_eq!(
-            open("stdio:wsl", None).unwrap_err(),
-            "stdio:wsl cannot be reached from here."
-        );
-        assert_eq!(
-            open("stdio:ssh://-oProxyCommand=x", None).unwrap_err(),
-            "stdio:ssh://-oProxyCommand=x cannot be reached from here."
+            open("ssh://-oProxyCommand=x", None).unwrap_err(),
+            "ssh://-oProxyCommand=x cannot be reached from here."
         );
         assert_eq!(
             open("tcp://h:0", Some("x")).unwrap_err(),
@@ -690,11 +569,11 @@ mod tests {
         );
         assert_eq!(
             open("tcp://h:1", None).unwrap_err(),
-            "tcp://h:1 needs the id of the daemon it reaches."
+            "tcp://h:1 needs the secret of the daemon it reaches."
         );
         assert_eq!(
-            open("relay:ws://h", Some("")).unwrap_err(),
-            "relay:ws://h needs the id of the daemon it reaches."
+            open("p2p", Some("")).unwrap_err(),
+            "p2p needs the secret of the daemon it reaches."
         );
         assert_eq!(
             send("pipe-0", "AA==").unwrap_err(),
@@ -708,23 +587,15 @@ mod tests {
         let (tell, _) = page();
         let gone = super::page().wrapping_sub(1);
         assert_eq!(
-            open_for(gone, "tcp://h:1", Some("x"), Context::default(), tell).unwrap_err(),
+            open_for(
+                gone,
+                "tcp://h:1",
+                Some("x".into()),
+                Context::default(),
+                tell
+            )
+            .unwrap_err(),
             "The page went."
-        );
-    }
-
-    #[tokio::test]
-    async fn gives_up_on_a_carrier_not_open_in_time() {
-        let (tell, _) = page();
-        let carried = Carried {
-            pipe: "p".into(),
-            route: "tcp://h:1".into(),
-            tell,
-        };
-        let opening = std::future::pending::<Result<(), String>>();
-        assert_eq!(
-            carried.within(Instant::now(), opening).await.unwrap_err(),
-            "tcp://h:1 did not open within 30 seconds."
         );
     }
 
@@ -811,83 +682,10 @@ mod tests {
         answer("asks-2", true);
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn carries_a_tcp_pipe_inside_mutual_tls_and_closes_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let daemon = identity::load(&dir.path().join("daemon")).unwrap();
-        let id = identity::fingerprint(&daemon.cert).unwrap();
-        let at = tls::tests::echoing(daemon).await;
-        let context = Context {
-            data: dir.path().join("app"),
-            ..Context::default()
-        };
-        let (tell, heard) = page();
-        let route = format!("tcp://{at}");
-        let pipe = open(&route, Some(&id), context.clone(), tell.clone()).unwrap();
-        let state = |state: &'static str| Event::State {
-            pipe: pipe.clone(),
-            state,
-            detail: "".into(),
-        };
-        // Waited for here, off the runtime's workers, which carry the pipe.
-        assert_eq!(
-            [next(&heard), next(&heard)],
-            [state("connecting"), state("up")]
-        );
-        send(&pipe, &BASE64.encode(b"ping")).unwrap();
-        // The app's own identity, made where the data directory says.
-        let me = identity::load(&dir.path().join("app/identity")).unwrap();
-        let mine = identity::fingerprint(&me.cert).unwrap();
-        let mut data = Vec::new();
-        while data.len() < mine.len() + 4 {
-            match next(&heard) {
-                Event::Data { data: more, .. } => data.extend(BASE64.decode(more).unwrap()),
-                other => panic!("{other:?}"),
-            }
-        }
-        assert_eq!(data, format!("{mine}ping").into_bytes());
-        close(&pipe);
-        let closed = next(&heard);
-        assert_eq!(
-            closed,
-            Event::Closed {
-                pipe: pipe.clone(),
-                why: "closed".into()
-            }
-        );
-        assert_eq!(
-            send(&pipe, "AA==").unwrap_err(),
-            format!("There is no pipe {pipe}.")
-        );
-
-        // Another daemon than the one pinned: failed, then closed, and nothing carried.
-        let other = identity::load(&dir.path().join("other")).unwrap();
-        let wrong = identity::fingerprint(&other.cert).unwrap();
-        let (tell, heard) = page();
-        let pipe = open(&route, Some(&wrong), context, tell).unwrap();
-        let events = [next(&heard), next(&heard), next(&heard)];
-        let why = format!("{route} is not the daemon it was paired with.");
-        assert_eq!(
-            events,
-            [
-                Event::State {
-                    pipe: pipe.clone(),
-                    state: "connecting",
-                    detail: "".into()
-                },
-                Event::State {
-                    pipe: pipe.clone(),
-                    state: "failed",
-                    detail: why.clone()
-                },
-                Event::Closed { pipe, why },
-            ]
-        );
-    }
-
+    /// A home whose `~/.local/bin` holds an `hmz` that runs `body` once it is seen to be asked
+    /// `want`, and a login shell that reads no profile: the context `hmz` is found in.
     #[cfg(unix)]
-    #[tokio::test(flavor = "multi_thread")]
-    async fn carries_a_local_stdio_pipe_until_its_process_ends() {
+    fn local(want: &str, body: &str) -> (tempfile::TempDir, Context) {
         let dir = tempfile::tempdir().unwrap();
         let script = |path: &std::path::Path, text: &str| {
             use std::os::unix::fs::PermissionsExt;
@@ -895,13 +693,10 @@ mod tests {
             std::fs::write(path, text).unwrap();
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
         };
-        // Stands in for hmz, in ~/.local/bin: says the sync line after what a shell printed,
-        // echoes what it is sent, says why it stops, and stops.
         script(
             &dir.path().join(".local/bin/hmz"),
-            "#!/bin/sh\n[ \"$*\" = 'daemon connect --stdio' ] || exit 2\necho Welcome\necho hmz-stdio/1\nhead -c 5\necho bye >&2\n",
+            &format!("#!/bin/sh\n[ \"$*\" = '{want}' ] || exit 2\n{body}"),
         );
-        // A login shell that reads no profile.
         let shell = dir.path().join("shell");
         script(
             &shell,
@@ -919,30 +714,69 @@ mod tests {
             local: Some(env),
             ..Context::default()
         };
-        let (tell, heard) = page();
-        let pipe = open("stdio:local", None, context, tell).unwrap();
-        let _connecting = next(&heard);
-        assert!(matches!(next(&heard), Event::State { state: "up", .. }));
-        send(&pipe, &BASE64.encode(b"hello world")).unwrap();
+        (dir, context)
+    }
+
+    /// What a pipe carried to the page, and why it closed, once it has.
+    #[cfg(unix)]
+    fn carried(heard: &std_mpsc::Receiver<Event>) -> (Vec<u8>, Event) {
         let mut events = Vec::new();
         while !matches!(events.last(), Some(Event::Closed { .. })) {
-            events.push(next(&heard));
+            events.push(next(heard));
         }
-        let (closed, data) = events.split_last().unwrap();
-        let carried: Vec<u8> = data
+        let closed = events.pop().unwrap();
+        let data = events
             .iter()
             .flat_map(|event| match event {
                 Event::Data { data, .. } => BASE64.decode(data).unwrap(),
                 other => panic!("{other:?}"),
             })
             .collect();
-        assert_eq!(carried, b"hello");
+        (data, closed)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn carries_a_unix_pipe_until_its_process_ends() {
+        // Says the sync line after what a shell printed, echoes what it is sent, says why it
+        // stops, and stops.
+        let (_dir, context) = local(
+            "daemon connect --stdio",
+            "echo Welcome\necho '{\"hmz\":\"stdio/1\"}'\nhead -c 5\necho bye >&2\n",
+        );
+        let (tell, heard) = page();
+        let pipe = open("unix:", None, context, tell).unwrap();
+        let _connecting = next(&heard);
+        assert!(matches!(next(&heard), Event::State { state: "up", .. }));
+        send(&pipe, &BASE64.encode(b"hello world")).unwrap();
+        let (data, closed) = carried(&heard);
+        assert_eq!(data, b"hello");
         assert_eq!(
             closed,
-            &Event::Closed {
+            Event::Closed {
                 pipe,
                 why: "bye".into()
             }
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hands_a_tcp_or_p2p_pipe_its_route_and_its_secret_first() {
+        for route in ["tcp://box.lan:4242", "p2p"] {
+            // Reads the secret's line before it says the sync line, then says it back with
+            // what the page sent.
+            let (_dir, context) = local(
+                &format!("daemon connect --stdio --route {route}"),
+                "read -r line\necho '{\"hmz\":\"stdio/1\"}'\necho \"$line\"\nhead -c 4\n",
+            );
+            let (tell, heard) = page();
+            let pipe = open(route, Some("abcd-efgh"), context, tell).unwrap();
+            let _connecting = next(&heard);
+            assert!(matches!(next(&heard), Event::State { state: "up", .. }));
+            send(&pipe, &BASE64.encode(b"page")).unwrap();
+            let (data, _) = carried(&heard);
+            assert_eq!(data, b"{\"secret\":\"abcd-efgh\"}\npage", "{route}");
+        }
     }
 }

@@ -22,32 +22,71 @@ runtime's own object, shaped however is fastest, and answers to these structural
 from __future__ import annotations
 
 from enum import StrEnum, auto
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self, SupportsIndex, overload
+from types import MappingProxyType
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    NamedTuple,
+    Protocol,
+    Self,
+    SupportsIndex,
+    overload,
+)
 
-from typing_extensions import ReadOnly, TypedDict
+from .collecting import RoleCollection
 
 if TYPE_CHECKING:
     import pathlib
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Generator, Iterator, Mapping, Sequence
+    from types import TracebackType
 
 __all__ = [
+    "ENV_BACKENDS",
+    "ENV_POOL_BACKENDS",
+    "AcceleratedEnvMixin",
+    "AcceleratedEnvPoolMixin",
+    "Acquiring",
+    "AppleContainerEnv",
+    "AppleContainerEnvPool",
     "BashEnvMixin",
     "CPUEnvMixin",
+    "CPUEnvPoolMixin",
+    "ComputeEnvMixin",
+    "ComputeEnvPoolMixin",
+    "Deriving",
+    "DockerEnv",
+    "DockerEnvPool",
     "Env",
     "EnvBackendKind",
     "EnvCollection",
+    "EnvPool",
+    "EnvPoolCollection",
+    "ExecResult",
     "FilesEnvMixin",
     "GPUEnvMixin",
+    "GPUEnvPoolMixin",
     "GitEnvMixin",
     "GitWorktreeEnvMixin",
     "ImageEnvMixin",
     "LocalEnv",
+    "Machine",
     "MemoryEnvMixin",
+    "MemoryEnvPoolMixin",
+    "RepoEnvMixin",
     "RewindableEnvMixin",
     "ScratchDirEnvMixin",
     "SequenceNotStr",
     "ShellEnvMixin",
+    "SlurmEnv",
+    "SlurmEnvPool",
+    "SshEnv",
+    "SshEnvPool",
+    "SubdirEnvMixin",
+    "SwarmEnv",
+    "SwarmEnvPool",
     "TemporaryClonedDirEnvMixin",
+    "WorkspaceEnvMixin",
     "current_env",
 ]
 
@@ -94,6 +133,20 @@ class SequenceNotStr[T](Protocol):
     def __reversed__(self) -> Iterator[T]: ...
 
 
+class Machine(Protocol):
+    """A machine an environment is on, without its workdir.
+
+    What a flow names where an agent's harness runs, as `harness_runtime` on
+    :meth:`~hmz.flows.Agent.run`. Two are equal exactly when they are one machine: every
+    environment derived on a machine is on the same one, and each container is a machine of
+    its own. The machine of an environment on the machine hmz runs on is that machine.
+    """
+
+    def __eq__(self, other: object, /) -> bool: ...
+
+    def __hash__(self) -> int: ...
+
+
 class Env(Protocol):
     """A working directory on a machine, as a flow is handed one."""
 
@@ -103,18 +156,8 @@ class Env(Protocol):
         ...
 
     @property
-    def backend(self) -> EnvBackendKind:
-        """Which kind of machine it is on."""
-        ...
-
-    @property
-    def provider(self) -> str:
-        """Which machine of that kind: the ssh host, the container runtime, or "" here."""
-        ...
-
-    @property
-    def role(self) -> str:
-        """The role it fills in the flow's `EnvCollection`."""
+    def machine(self) -> Machine:
+        """The machine this environment is on, without its workdir."""
         ...
 
     @property
@@ -125,22 +168,17 @@ class Env(Protocol):
         """
         ...
 
-    async def derive_subdir(
-        self,
-        *,
-        subdir: pathlib.PurePosixPath | str,
-    ) -> Env:
-        """An environment on the same machine whose workdir is a directory under this one's.
+    async def release(self) -> None:
+        """Lets go of an environment the flow made: one it acquired or derived.
 
-        Args:
-          subdir: Where, relative to this workdir. It is created if missing.
-
-        Returns:
-          The environment, filling this one's role and granted what this one was.
+        An acquired one goes back to its pool, its workdir and its machine with it; a
+        temporary copy or a scratch directory is removed, as `destroy_temp_clone` and
+        `destroy_scratch` would; a subdirectory or a worktree is left where it is. The flow
+        uses it no more after. Releasing one twice does nothing.
 
         Raises:
-          ValueError: If `subdir` is absolute or climbs out of this workdir.
-          EnvError: If the directory could not be made.
+          CapabilityNotGranted: For an environment the flow was handed rather than made,
+            which is not the flow's to let go of.
         """
         ...
 
@@ -178,26 +216,193 @@ def current_env() -> Env:
     return current()
 
 
-class LocalEnv(Env, Protocol):
-    """An environment the runtime fills itself: the workspace the run was started in.
-
-    A role typed as this, or as a subclass of it with mixins, needs no `-e`, and naming one
-    with `-e` is an error. A flow calling another passes its own, or leaves it out and the
-    callee gets the run's.
-    """
-
-
-class EnvCollection(TypedDict, extra_items=ReadOnly[Env]):
-    """The environments a flow declares, one key per role.
+class EnvCollection(RoleCollection[Env]):
+    """The environments a flow declares, one attribute per role.
 
     Subclassed to declare roles, each typed as `Env` or a subclass carrying mixins::
 
         class Envs(EnvCollection):
             repo: Repo
-            scratch: NotRequired[Env]
+            scratch: Env | None = None
 
-    A `NotRequired` role may be left out by whoever runs the flow.
+    A role annotated `X | None = None` may be left out by whoever runs the flow, and reads
+    as `None` then; `NotRequired[X]` says the same, as collections declared it before.
     """
+
+
+# ------------------------------------------------------------------------------- the pools
+
+
+class Acquiring[E: Env](Protocol):
+    """An environment being acquired from a pool: awaited, or entered with `async with`.
+
+    A coroutine, all of `collections.abc.Coroutine`: awaited, it is the environment, the
+    flow's to `release`; driven by `send` and `throw`, likewise; closed before it is done, it
+    acquires nothing. Entered instead, it is the same environment, released when the block is
+    left however it is left. Nothing is acquired until it is first awaited, driven or
+    entered, and it is awaited or entered once.
+    """
+
+    def __await__(self) -> Generator[Any, Any, E]: ...
+
+    def send(self, value: Any, /) -> Any: ...
+
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any: ...
+
+    def close(self) -> None: ...
+
+    async def __aenter__(self) -> E: ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+
+class Deriving[E](Protocol):
+    """An environment being derived: awaited, or entered with `async with`.
+
+    A coroutine, all of `collections.abc.Coroutine`, as :class:`Acquiring` is: awaited or
+    driven, it is the environment derived; closed before it is driven, it derives nothing.
+    Entered instead, it is the same environment, released (:meth:`Env.release`) when the
+    block is left however it is left. It is awaited or entered once.
+    """
+
+    def __await__(self) -> Generator[Any, Any, E]: ...
+
+    def send(self, value: Any, /) -> Any: ...
+
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any: ...
+
+    def close(self) -> None: ...
+
+    async def __aenter__(self) -> E: ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+
+class EnvPool[E: Env](Protocol):
+    """Where a flow acquires environments of one type as it goes, each its own machine.
+
+    Declared as a role of an :class:`EnvPoolCollection`, typed as a subclass of
+    `EnvPool[E]` for an `E` that is an `Env` subclass other than `LocalEnv`. `E`'s mixins say
+    what each environment acquired can do, and its resource attributes the least each has;
+    the pool's own resource mixins cap what one acquire, and every acquire not yet released
+    together, may ask for::
+
+        class Bench(Env, ShellEnvMixin, GPUEnvMixin):
+            gpu_count = 1
+
+        class Benches(EnvPool[Bench], GPUEnvPoolMixin):
+            max_gpu_count = 8
+            total_gpu_count = 32
+
+        class Pools(EnvPoolCollection):
+            benches: Benches
+    """
+
+    def acquire(
+        self,
+        *,
+        cpu_count: int | None = None,
+        memory: int | None = None,
+        gpu_count: int | None = None,
+        gpu_memory: int | None = None,
+    ) -> Acquiring[E]:
+        """A fresh environment of the pool's type, with an empty workdir of its own.
+
+        Each amount left out is what `E` declares; one given is at least that and at most
+        the pool's cap for one acquire. Where what is held already, and this, would go over
+        a total cap, the acquire waits for a release -- for as long as the budget lets it.
+
+        Args:
+          cpu_count: The fewest logical CPUs it is to have.
+          memory: The least memory, in bytes.
+          gpu_count: The fewest GPUs.
+          gpu_memory: The least memory of each GPU, in bytes.
+
+        Returns:
+          The environment being acquired, to await or enter.
+
+        Raises:
+          ValueError: If an amount is under what `E` declares, over the pool's cap for one
+            acquire, or over a total cap on its own.
+          ResourceUnmet: If the machine it is put on has less than was asked for, and no
+            runtime it falls back to has it.
+          EnvError: If no machine could be brought up for it.
+        """
+        ...
+
+
+class EnvPoolCollection(RoleCollection["EnvPool[Any]"]):
+    """The pools a flow declares, one attribute per role.
+
+    Subclassed to declare roles, each typed as an `EnvPool` subclass::
+
+        class Pools(EnvPoolCollection):
+            benches: Benches
+
+    A pool role is filled the way an environment role is, `-e benches=slurm@cluster` naming
+    where its environments are brought up; the two kinds of role share one set of names.
+    """
+
+
+class CPUEnvPoolMixin(Protocol):
+    """Caps how many CPUs a pool's environments may ask for.
+
+    Attributes:
+      max_cpu_count: The most one acquire may ask for; None for no cap.
+      total_cpu_count: The most every environment held at once may ask for together.
+    """
+
+    max_cpu_count: ClassVar[int | None] = None
+    total_cpu_count: ClassVar[int | None] = None
+
+
+class MemoryEnvPoolMixin(Protocol):
+    """Caps how much memory a pool's environments may ask for, in bytes.
+
+    Attributes:
+      max_memory: The most one acquire may ask for; None for no cap.
+      total_memory: The most every environment held at once may ask for together.
+    """
+
+    max_memory: ClassVar[int | None] = None
+    total_memory: ClassVar[int | None] = None
+
+
+class GPUEnvPoolMixin(Protocol):
+    """Caps how many GPUs, and how large, a pool's environments may ask for.
+
+    Attributes:
+      max_gpu_count: The most GPUs one acquire may ask for; None for no cap.
+      total_gpu_count: The most every environment held at once may ask for together.
+      max_gpu_memory: The most memory per GPU one acquire may ask for, in bytes. Memory
+        per GPU adds up to nothing across environments, so has no total.
+    """
+
+    max_gpu_count: ClassVar[int | None] = None
+    total_gpu_count: ClassVar[int | None] = None
+    max_gpu_memory: ClassVar[int | None] = None
 
 
 # ------------------------------------------------------------------------------ the mixins
@@ -207,9 +412,11 @@ class CPUEnvMixin(Protocol):
     """Declares how many CPUs an environment must have for the role.
 
     Attributes:
-      _cpu_count: The fewest logical CPUs the machine may have.
+      cpu_count: The fewest logical CPUs the machine may have.
     """
 
+    cpu_count: ClassVar[int] = 1
+    #: Its name before; still read.
     _cpu_count: ClassVar[int] = 1
 
 
@@ -217,9 +424,11 @@ class MemoryEnvMixin(Protocol):
     """Declares how much memory an environment must have for the role.
 
     Attributes:
-      _memory: The least memory the machine may have, in bytes.
+      memory: The least memory the machine may have, in bytes.
     """
 
+    memory: ClassVar[int] = 0
+    #: Its name before; still read.
     _memory: ClassVar[int] = 0
 
 
@@ -227,11 +436,15 @@ class GPUEnvMixin(Protocol):
     """Declares how many GPUs, and how large, an environment must have for the role.
 
     Attributes:
-      _gpu_count: The fewest GPUs the machine may have.
-      _gpu_memory: The least memory each of them may have, in bytes.
+      gpu_count: The fewest GPUs the machine may have.
+      gpu_memory: The least memory each of them may have, in bytes.
     """
 
+    gpu_count: ClassVar[int] = 1
+    #: Its name before; still read.
     _gpu_count: ClassVar[int] = 1
+    gpu_memory: ClassVar[int] = 0
+    #: Its name before; still read.
     _gpu_memory: ClassVar[int] = 0
 
 
@@ -244,11 +457,47 @@ class ImageEnvMixin(Protocol):
     whose `coganchor` is copied in and is what reaches into it.
 
     Attributes:
-      _image: The image, as `docker run` takes it; "" for the provider's own, or
+      image: The image, as `docker run` takes it; "" for the provider's own, or
         `python:3.12-slim` where that says none either.
     """
 
+    image: ClassVar[str] = ""
+    #: Its name before; still read.
     _image: ClassVar[str] = ""
+
+
+class SubdirEnvMixin(Protocol):
+    """Lets a flow work in a directory under the workdir, on the same machine."""
+
+    def derive_subdir(
+        self,
+        *,
+        subdir: pathlib.PurePosixPath | str,
+    ) -> Deriving[Self]:
+        """An environment on the same machine whose workdir is a directory under this one's.
+
+        Args:
+          subdir: Where, relative to this workdir. It is created if missing.
+
+        Returns:
+          The environment, filling this one's role and granted what this one was.
+
+        Raises:
+          ValueError: If `subdir` is absolute or climbs out of this workdir.
+          EnvError: If the directory could not be made.
+        """
+        ...
+
+
+class ExecResult(NamedTuple):
+    """How a command ended: its exit status, and what it wrote, decoded as UTF-8.
+
+    A tuple, so `code, out, err = await env.exec(...)` reads it as before.
+    """
+
+    returncode: int
+    stdout: str
+    stderr: str
 
 
 class ShellEnvMixin(Protocol):
@@ -259,17 +508,20 @@ class ShellEnvMixin(Protocol):
         argv: SequenceNotStr[str],
         *,
         timeout: float = 0,  # noqa: ASYNC109 -- the spec's, and the environment's to enforce
-    ) -> tuple[int, str, str]:
+        check: bool = False,
+    ) -> ExecResult:
         """Runs one program in the workdir, and waits for it.
 
         Args:
           argv: The program and its arguments, run as they are with no shell between.
           timeout: How many seconds it may take, or 0 for as long as it takes.
+          check: Whether an exit status other than 0 raises.
 
         Returns:
-          Its exit status, then what it wrote on stdout and on stderr, decoded as UTF-8.
+          Its exit status, and what it wrote on stdout and on stderr.
 
         Raises:
+          EnvCommandFailed: If `check` and it exited with a status other than 0.
           EnvCommandTimeout: If it ran past `timeout`. It has been killed.
           EnvError: If it could not be started at all.
         """
@@ -295,7 +547,8 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
         argv: SequenceNotStr[str],
         *,
         timeout: float = 0,  # noqa: ASYNC109 -- the spec's, and the environment's to enforce
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
 
     @overload
     async def exec(
@@ -303,7 +556,24 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
         script: str,
         *,
         timeout: float = 0,  # noqa: ASYNC109 -- the spec's, and the environment's to enforce
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
+
+    async def shell(
+        self,
+        script: str,
+        *,
+        timeout: float = 0,  # noqa: ASYNC109 -- the spec's, and the environment's to enforce
+        check: bool = False,
+    ) -> ExecResult:
+        """Runs a bash script in the workdir, as `exec` with a string does.
+
+        Raises:
+          EnvCommandFailed: If `check` and it exited with a status other than 0.
+          EnvCommandTimeout: If it ran past `timeout`. It has been killed.
+          EnvError: If bash could not be started.
+        """
+        ...
 
 
 class FilesEnvMixin(Protocol):
@@ -333,37 +603,6 @@ class FilesEnvMixin(Protocol):
 
         Raises:
           EnvPermissionDenied: If it may not be written.
-        """
-        ...
-
-
-class GitWorktreeEnvMixin(Protocol):
-    """Lets a flow check out more worktrees of the git repository the workdir is in.
-
-    The machine needs `git` on its PATH: a flow declaring this for an environment on one
-    without is refused, with :class:`~hmz.flows.CapabilityMissing`, before anything
-    runs.
-    """
-
-    async def derive_worktree(
-        self,
-        *,
-        ref: str | None = None,
-        dir: pathlib.PurePosixPath | str | None = None,  # noqa: A002 -- the spec's name
-    ) -> Self:
-        """An environment at a new worktree of this repository.
-
-        Args:
-          ref: What to check out, detached; None for what this workdir has checked out.
-          dir: Where, relative to the workdir or absolute; None for a fresh directory the
-            runtime picks.
-
-        Returns:
-          The environment, granted what this one was.
-
-        Raises:
-          WorktreeError: If the workdir is not in a repository, the ref is not known, or the
-            directory is taken.
         """
         ...
 
@@ -470,7 +709,41 @@ class GitEnvMixin(RewindableEnvMixin, Protocol):
         ...
 
 
-class TemporaryClonedDirEnvMixin(Protocol):
+class GitWorktreeEnvMixin(GitEnvMixin, SubdirEnvMixin, Protocol):
+    """Lets a flow check out more worktrees of the git repository the workdir is in.
+
+    A worktree is a git repository too, and a directory under it one as well: this is
+    :class:`GitEnvMixin` and :class:`SubdirEnvMixin` besides.
+
+    The machine needs `git` on its PATH: a flow declaring this for an environment on one
+    without is refused, with :class:`~hmz.flows.CapabilityMissing`, before anything
+    runs.
+    """
+
+    def derive_worktree(
+        self,
+        *,
+        ref: str | None = None,
+        dir: pathlib.PurePosixPath | str | None = None,  # noqa: A002 -- the spec's name
+    ) -> Deriving[Self]:
+        """An environment at a new worktree of this repository.
+
+        Args:
+          ref: What to check out, detached; None for what this workdir has checked out.
+          dir: Where, relative to the workdir or absolute; None for a fresh directory the
+            runtime picks.
+
+        Returns:
+          The environment, granted what this one was.
+
+        Raises:
+          WorktreeError: If the workdir is not in a repository, the ref is not known, or the
+            directory is taken.
+        """
+        ...
+
+
+class TemporaryClonedDirEnvMixin(SubdirEnvMixin, Protocol):
     """Lets a flow work in a throwaway copy of the workdir.
 
     Served on every machine, with nothing but `sh` and `cp`. The one copy that needs `git`
@@ -479,7 +752,7 @@ class TemporaryClonedDirEnvMixin(Protocol):
     :class:`~hmz.flows.EnvError`, rather than the flow being refused for it.
     """
 
-    async def derive_temp_clone(self, id: str) -> Self:  # noqa: A002 -- the spec's name
+    def derive_temp_clone(self, id: str) -> Deriving[Self]:  # noqa: A002 -- the spec's name
         """An environment at a temporary copy of the workdir.
 
         The copy is removed when the flow that made it ends, unless that flow is resumable
@@ -505,21 +778,47 @@ class TemporaryClonedDirEnvMixin(Protocol):
         ...
 
 
-class ScratchDirEnvMixin(Protocol):
+class ScratchDirEnvMixin(SubdirEnvMixin, Protocol):
     """Lets a flow keep files in an empty directory beside the workdir, on the same machine."""
 
-    async def derive_scratch(self, id: str) -> Self:  # noqa: A002 -- the spec's name
+    @overload
+    def derive_scratch(
+        self,
+        id: str,
+        *,
+        as_: None = None,
+    ) -> Deriving[Self]: ...
+
+    @overload
+    def derive_scratch[T: Env](
+        self,
+        id: str,
+        *,
+        as_: type[T],
+    ) -> Deriving[T]: ...
+
+    def derive_scratch(
+        self,
+        id: str,  # noqa: A002 -- the spec's name
+        *,
+        as_: type[Env] | None = None,
+    ) -> Deriving[Any]:
         """An environment at a scratch directory, empty when first made.
 
-        It is removed when the flow that made it ends, unless that flow is resumable.
+        It is removed when the flow that made it ends, unless that flow is resumable. A
+        scratch directory is no git repository, so `as_` says what it is instead: an `Env`
+        type whose mixins this one was granted, git's aside.
 
         Args:
           id: Which one. The same id is the same directory.
+          as_: Its type, or None for this one's, as before.
 
         Returns:
-          The environment, granted what this one was.
+          The environment, granted what `as_` declares, or what this one was.
 
         Raises:
+          CapabilityMissing: If `as_` declares a mixin this one was not granted, or a git
+            one.
           ScratchError: If it could not be made.
         """
         ...
@@ -534,3 +833,158 @@ class ScratchDirEnvMixin(Protocol):
           ScratchError: If it could not be removed.
         """
         ...
+
+
+# ----------------------------------------------------------------------- the common sets
+
+
+class WorkspaceEnvMixin(ShellEnvMixin, FilesEnvMixin, Protocol):
+    """Runs commands in the workdir and reads and writes its files."""
+
+
+class RepoEnvMixin(WorkspaceEnvMixin, GitEnvMixin, Protocol):
+    """A workspace that is a git repository, snapshotted and rewound by git."""
+
+
+class ComputeEnvMixin(CPUEnvMixin, MemoryEnvMixin, Protocol):
+    """Declares how many CPUs, and how much memory, an environment must have."""
+
+
+class AcceleratedEnvMixin(ComputeEnvMixin, GPUEnvMixin, Protocol):
+    """Declares the CPUs, memory and GPUs an environment must have."""
+
+
+class ComputeEnvPoolMixin(CPUEnvPoolMixin, MemoryEnvPoolMixin, Protocol):
+    """Caps the CPUs and memory a pool's environments may ask for."""
+
+
+class AcceleratedEnvPoolMixin(ComputeEnvPoolMixin, GPUEnvPoolMixin, Protocol):
+    """Caps the CPUs, memory and GPUs a pool's environments may ask for."""
+
+
+# --------------------------------------------------------------------------- the backends
+
+
+class LocalEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+):
+    """An environment the runtime fills itself: the workspace the run was started in.
+
+    A role typed as this, or as a subclass of it with mixins, needs no `-e`, and naming one
+    with `-e` is an error. A flow calling another passes its own, or leaves it out and the
+    callee gets the run's. It is granted everything every machine serves.
+    """
+
+
+class SshEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+):
+    """An environment on a machine reached over ssh, and nowhere else."""
+
+
+class DockerEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+):
+    """An environment in a container of its own on a docker daemon, and nowhere else."""
+
+
+class SwarmEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+):
+    """An environment in a container of its own on a docker swarm, and nowhere else."""
+
+
+class AppleContainerEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+):
+    """An environment in a container of its own that Apple's `container` runs, and nowhere else.
+
+    It has no GPU, so a role typed as it cannot declare :class:`GPUEnvMixin`.
+    """
+
+
+class SlurmEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+):
+    """An environment in a job of its own on a Slurm cluster, and nowhere else."""
+
+
+class SshEnvPool[E: SshEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    """A pool whose environments are each brought up over ssh."""
+
+
+class DockerEnvPool[E: DockerEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    """A pool whose environments are each a container on a docker daemon."""
+
+
+class SwarmEnvPool[E: SwarmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    """A pool whose environments are each a container on a docker swarm."""
+
+
+class AppleContainerEnvPool[E: AppleContainerEnv](
+    EnvPool[E], ComputeEnvPoolMixin, Protocol
+):
+    """A pool whose environments are each a container Apple's `container` runs."""
+
+
+class SlurmEnvPool[E: SlurmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    """A pool whose environments are each a job on a Slurm cluster."""
+
+
+#: Each backend's own environment type, which is what a role typed as it asks for: that
+#: backend, and everything it serves on every machine.
+ENV_BACKENDS: Mapping[EnvBackendKind, type] = MappingProxyType(
+    {
+        EnvBackendKind.LOCAL: LocalEnv,
+        EnvBackendKind.SSH: SshEnv,
+        EnvBackendKind.DOCKER: DockerEnv,
+        EnvBackendKind.SWARM: SwarmEnv,
+        EnvBackendKind.APPLE_CONTAINER: AppleContainerEnv,
+        EnvBackendKind.SLURM: SlurmEnv,
+    }
+)
+
+#: Each backend's own pool type, but `local`'s: a pool's environments are each brought up
+#: for it, and the workspace the run started in is not.
+ENV_POOL_BACKENDS: Mapping[EnvBackendKind, type] = MappingProxyType(
+    {
+        EnvBackendKind.SSH: SshEnvPool,
+        EnvBackendKind.DOCKER: DockerEnvPool,
+        EnvBackendKind.SWARM: SwarmEnvPool,
+        EnvBackendKind.APPLE_CONTAINER: AppleContainerEnvPool,
+        EnvBackendKind.SLURM: SlurmEnvPool,
+    }
+)

@@ -358,8 +358,9 @@ answering here)` and nothing more; otherwise its name, whether it is required, t
 harnesses of `clis` or `No harness installed here can fill it.` where there are none, what its
 `permission` lets it touch, and its skills. For an environment role it MUST write, where the role is
 `auto`, `<role> (the folder the epic runs in)` and nothing more; otherwise its name, whether it is
-required and each of `cpu`, `memory`, `gpu` and `image` it asks for as
-`<name>=<value>`. For a param it MUST write its key as `-p` takes it, its type, its default as JSON
+required and each of `cpu`, `memory`, `gpu` and `image` it asks for, and for a pool each of
+`max_cpu`, `total_cpu`, `max_memory`, `total_memory`, `max_gpu`, `total_gpu` and `max_gpu_memory`
+it caps, as `<name>=<value>`. For a param it MUST write its key as `-p` takes it, its type, its default as JSON
 or that it is required, and its title and description.
 
 **8.2.3** What the workspace last set the flow up with MUST be written as the options of `hmz exec`
@@ -396,6 +397,15 @@ that is not `auto`, `-p <key>=VALUE` for each required param, `-p budget.cost=US
 | `envs[].memory` | string \| null | `how much memory the role asks for, or null` |
 | `envs[].gpu` | number \| null | `how many GPUs the role asks for, or null` |
 | `envs[].image` | string \| null | `the image the role asks for, or null` |
+| `envs[].backend` | string | `the only backend that can fill the role, or empty for any` |
+| `envs[].pool` | boolean | `whether the role is a pool the flow acquires environments from as it goes` |
+| `envs[].max_cpu` | number \| null | `for a pool, the most CPUs one acquire may ask for, or null` |
+| `envs[].total_cpu` | number \| null | `for a pool, the most CPUs its environments may ask for together, or null` |
+| `envs[].max_memory` | number \| null | `for a pool, the most memory one acquire may ask for, or null` |
+| `envs[].total_memory` | number \| null | `for a pool, the most memory its environments may ask for together, or null` |
+| `envs[].max_gpu` | number \| null | `for a pool, the most GPUs one acquire may ask for, or null` |
+| `envs[].total_gpu` | number \| null | `for a pool, the most GPUs its environments may ask for together, or null` |
+| `envs[].max_gpu_memory` | number \| null | `for a pool, the most memory per GPU one acquire may ask for, or null` |
 | `params` | object | `` the flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE` `` |
 | `remembered` | object | `` what the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup` `` |
 

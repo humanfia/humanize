@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import shutil
+import types
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -329,6 +330,18 @@ async def test_a_runtime_that_could_not_open_falls_back_too(
     )
 
     assert spec == onward
+
+
+async def test_a_role_typed_as_a_backends_own_never_falls_back_to_another(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _fallbacks(monkeypatch, [_spec(EnvBackendKind.LOCAL, workdir=str(tmp_path))])
+    role = cast("Any", types.SimpleNamespace(backend=EnvBackendKind.SSH))
+
+    with pytest.raises(EnvUnavailable, match="no such host"):
+        await settle(
+            _spec(EnvBackendKind.SSH, "gpu"), EnvUnavailable("no such host"), role
+        )
 
 
 async def test_nowhere_on_the_list_holding_it_raises_what_the_last_refusal_was(

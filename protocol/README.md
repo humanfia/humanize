@@ -5,14 +5,13 @@ inside a component.
 
 ## 1. Scope
 
-**1.1** hmz consists of the following nine components, each of which works independently of the
+**1.1** hmz consists of the following eight components, each of which works independently of the
 others and has a directory of its own in the protocol:
 
 | Component | Directory | What it is |
 | --- | --- | --- |
 | daemon | [`daemon/`](daemon/) | the process `hmz daemon`, which runs a machine's epics and chats and answers its clients |
 | coganchor | [`coganchor/`](coganchor/) | the program `coganchor`, which serves a target machine and confines a harness |
-| relay | [`relay/`](relay/) | the process `hmz relay serve`, which forwards connections between clients and daemons |
 | cli | [`cli/`](cli/) | the command line: the program `hmz` and its commands |
 | tui | [`tui/`](tui/) | the terminal interface |
 | web | [`web/`](web/) | the web page and the server `hmz web` that serves it |
@@ -25,20 +24,19 @@ The components depend on one another exactly as follows, and on no other compone
 
 | Component | Depends on |
 | --- | --- |
-| cli | daemon, flow, sdk, tui, web, relay |
+| cli | daemon, flow, sdk, tui, web |
 | tui | daemon |
-| web | daemon, relay |
-| desktop | daemon, relay, web |
+| web | daemon |
+| desktop | daemon, web |
 | flow | daemon |
 | sdk | daemon, flow |
-| daemon | coganchor, relay |
+| daemon | coganchor |
 | coganchor | none |
-| relay | none |
 
-> Informative: the desktop application depends on web because it shows the web page; the
-> command line depends on the components it starts or runs (`hmz` with no command starts the
-> terminal interface, `hmz web` the web server, `hmz relay serve` the relay, and `hmz exec` runs a
-> flow through the SDK); the SDK depends on flow because it runs flows and fakes their drivers.
+> Informative: the desktop application depends on web because it shows the web page; the command
+> line depends on the components it starts or runs (`hmz` with no command starts the terminal
+> interface, `hmz web` the web server, and `hmz exec` runs a flow through the SDK); the SDK depends
+> on flow because it runs flows and fakes their drivers.
 
 **1.3** An **external interface** of a component is every interface the component offers outside
 its own processes and code: to the user, to the runtime, and to every other component of hmz. It
@@ -65,9 +63,9 @@ behaviour.
 | --- | --- | --- |
 | README | [`README.md`](README.md) | Scope, documents, conventions and writing rules |
 | [CONCEPTS] | [`concepts.md`](concepts.md) | The definitions every document shares |
-| [DAEMON] | [`daemon/daemon.md`](daemon/daemon.md) | The daemon: epics, workspaces, placements, environments, backups, error reports, updates |
+| [DAEMON] | [`daemon/daemon.md`](daemon/daemon.md) | The daemon: epics, workspaces, where harnesses run, environments, backups, error reports, updates |
 | [DAEMON-AGENTS] | [`daemon/agents.md`](daemon/agents.md) | The daemon: agents, accounts, chats, side questions, monitoring and Ai-chan |
-| [RPC] | [`daemon/rpc.md`](daemon/rpc.md) | The daemon's carriers, mutual TLS, pairing, frames and JSON-RPC |
+| [RPC] | [`daemon/rpc.md`](daemon/rpc.md) | The daemon's carriers, TLS with named secrets, NDJSON and JSON-RPC |
 | [METHODS] | [`daemon/methods.md`](daemon/methods.md) | Every method the daemon answers and every notification it sends |
 | [OPENRPC] | [`daemon/openrpc.json`](daemon/openrpc.json) | The OpenRPC description of the daemon's methods |
 | [DAEMON-SETTINGS] | [`daemon/settings.md`](daemon/settings.md), [`daemon/settings.schema.json`](daemon/settings.schema.json) | The settings file `settings.toml` and its JSON Schema |
@@ -77,8 +75,6 @@ behaviour.
 | [DAEMON-PROCESSES] | [`daemon/processes.md`](daemon/processes.md) | The processes the daemon starts |
 | [COGANCHOR] | [`coganchor/coganchor.md`](coganchor/coganchor.md) | The command lines of `coganchor`, its wire and its broker |
 | [COGANCHOR-RUNTIME] | [`coganchor/runtime.md`](coganchor/runtime.md) | The variables, files, sockets and processes of `coganchor` |
-| [RELAY] | [`relay/relay.md`](relay/relay.md) | The relay's WebSocket messages and behaviour |
-| [RELAY-RUNTIME] | [`relay/runtime.md`](relay/runtime.md) | The variables, files, sockets and processes of the relay |
 | [HMZ], [HMZ-<COMMAND>] | [`cli/hmz.1.md`](cli/hmz.1.md), [`cli/hmz-<command>.1.md`](cli/) | One man page per command, in the section order of man-pages(7) |
 | [CLI-RUNTIME] | [`cli/runtime.md`](cli/runtime.md) | The variables, files, sockets and processes of the command line |
 | [CLI-TEXTS] | [`cli/texts.md`](cli/texts.md), [`cli/texts/<lang>.json`](cli/texts/) | Every text the command line shows, in every language |
@@ -107,7 +103,8 @@ and its signature; [FLOWS] and [SDK] state their behaviour.
 
 **2.5** The underscore-prefixed class attributes that [FLOW-STUBS] declares on the role types of
 `hmz.flows` (`_permission`, `_skills`, `_tools`, `_clis`, `_cpu_count`, `_memory`, `_gpu_count`,
-`_gpu_memory` and `_image`) are public names of the flow API.
+`_gpu_memory` and `_image`) are public names of the flow API: the earlier names of `permission`,
+`skills`, `tools`, `clis`, `cpu_count`, `memory`, `gpu_count`, `gpu_memory` and `image`.
 
 ## 3. Conventions
 

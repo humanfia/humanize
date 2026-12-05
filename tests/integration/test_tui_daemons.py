@@ -1,9 +1,9 @@
 """Other machines' daemons from the terminal: the daemons page, `/epics @<name>`, and `m`.
 
-The other machine is this one under a home of its own: reached over `stdio:ssh` by the
-stand-in `ssh` of `doubles_ssh`, whose `hmz daemon connect --stdio` starts that home's daemon
-as the real one would start the one installed there; or over `tcp`, `hmz daemon serve` under a
-home of its own, paired from the code `hmz devices pair` makes.
+The other machine is this one under a home of its own: reached over `ssh` by the stand-in
+`ssh` of `doubles_ssh`, whose `hmz daemon connect --stdio` starts that home's daemon as the
+real one would start the one installed there. The secrets of this machine's daemon are those
+of a double of its store.
 """
 
 from __future__ import annotations
@@ -14,10 +14,7 @@ import json
 import os
 import shutil
 import signal
-import subprocess
-import sys
 import tarfile
-import tempfile
 import threading
 import tomllib
 from functools import partial
@@ -37,17 +34,20 @@ from hmz.tui import Humanize, pick
 from hmz.tui.pick import (
     Acts,
     Batching,
+    Confirming,
     Daemoning,
-    Devices,
     Epics,
     Exporting,
     Installs,
+    Naming,
     RemoteEpics,
-    Revokes,
+    Revealed,
+    Secreted,
+    Secrets,
     Starting,
 )
 from hmz.tui.settings import Adjusts
-from tests.conftest import homed, places
+from tests.conftest import homed
 from tests.integration.doubles_daemon import ASKS
 from tests.integration.doubles_ssh import Host, faked
 from tests.integration.doubles_tui import (
@@ -135,12 +135,12 @@ async def test_a_daemon_is_added_and_its_epics_listed_and_exported(
         pilot.app.save_screenshot("daemons-empty.svg", str(tmp_path))
 
         await _adds(pilot, "box")
-        await picks(pilot, "mode", "custom")
-        await onto(pilot, "host")
-        await pilot.press(*"box.example", "enter")
+        await picks(pilot, "mode", "routes")
+        await onto(pilot, "routes")
+        await pilot.press(*"ssh://box.example", "enter")
         await pilot.click("#act-done")
         await on(pilot, Adjusts)
-        await shows(pilot, "box saved", "stdio:ssh://box.example · idle")
+        await shows(pilot, "box saved", "ssh://box.example · idle")
 
         # Its menu, on `m`: reaching it now.
         await _menu(pilot, "box")
@@ -190,7 +190,7 @@ async def test_a_machine_with_no_hmz_is_asked_about_before_any_is_installed(
     host: Host,
 ) -> None:
     host.installs(None)
-    Hmz().daemons.write("box", {"routes": ["stdio:ssh://box.example"]})
+    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
     question = "hmz is not installed on box. Install it?"
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
@@ -223,7 +223,7 @@ async def test_a_machine_with_no_hmz_is_asked_about_before_any_is_installed(
 
 async def test_a_question_goes_once_its_daemon_no_longer_asks(host: Host) -> None:
     host.installs(None)
-    Hmz().daemons.write("box", {"routes": ["stdio:ssh://box.example"]})
+    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         pick.remotes().connect("box")
@@ -248,7 +248,7 @@ async def test_epics_of_no_such_daemon_are_refused(host: Host) -> None:
 
 
 async def test_settings_are_batch_applied_to_another_daemon(host: Host) -> None:
-    Hmz().daemons.write("box", {"routes": ["stdio:ssh://box.example"]})
+    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
     Hmz().settings.detailing(on=True)
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
@@ -271,7 +271,7 @@ async def test_settings_are_batch_applied_to_another_daemon(host: Host) -> None:
 async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
     host: Host,
 ) -> None:
-    Hmz().daemons.write("box", {"routes": ["stdio:ssh://box.example"]})
+    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
     from hmz.coganchor.machines import store
 
     with homed(host.humanize):
@@ -320,7 +320,7 @@ async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
 async def test_an_epic_is_started_on_another_daemon_and_steered_here(
     host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    Hmz().daemons.write("box", {"routes": ["stdio:ssh://box.example"]})
+    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
     project = host.home / "project"
     own_flow(project, ASKS)
     # Set up there as that directory last ran it: under that machine's own home.
@@ -373,7 +373,7 @@ async def test_an_epic_is_started_on_another_daemon_and_steered_here(
 async def test_a_chat_followed_on_another_daemon_is_not_this_directorys(
     host: Host,
 ) -> None:
-    Hmz().daemons.write("box", {"routes": ["stdio:ssh://box.example"]})
+    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
     project = host.home / "project"
 
     def starts() -> dict[str, Any]:
@@ -415,7 +415,7 @@ async def test_a_chat_followed_on_another_daemon_is_not_this_directorys(
 async def test_chat_while_another_daemons_epic_is_followed_is_this_machines(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    Hmz().daemons.write("box", {"routes": ["stdio:ssh://box.example"]})
+    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
     project = host.home / "project"
     own_flow(project, ASKS)
     with homed(host.humanize):
@@ -527,7 +527,7 @@ async def test_what_is_asked_of_another_daemon_is_said_while_it_is_under_way(
         raise OSError("box went away")
 
     monkeypatch.setattr(link, "remote", remote)
-    Hmz().daemons.write("box", {"routes": ["stdio:ssh://box.example"]})
+    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
     try:
         async with Humanize().run_test(size=SIZE) as pilot:
             await opened(pilot)
@@ -589,7 +589,7 @@ async def test_another_daemons_epics_left_while_they_are_read_have_nothing_to_sh
 
     held = Slow()
     monkeypatch.setattr(pick, "remotes", lambda: held)
-    Hmz().daemons.write("box", {"routes": ["stdio:ssh://box.example"]})
+    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
 
     def emptied(sheet: RemoteEpics) -> None:
         """Lets the list go once the sheet is taken apart, and not yet taken off."""
@@ -640,6 +640,10 @@ def _written() -> dict[str, dict[str, Any]]:
     return {one.pop("name"): one for one in held["daemons"]}
 
 
+#: A secret of another machine's daemon, as `hmz daemon secrets generate` writes one.
+_SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
+
+
 async def test_a_daemon_is_added_in_each_mode(ssh_config: None, tmp_path: Path) -> None:
     del ssh_config
     async with Humanize().run_test(size=SIZE) as pilot:
@@ -647,167 +651,196 @@ async def test_a_daemon_is_added_in_each_mode(ssh_config: None, tmp_path: Path) 
         await typed(pilot, "/settings daemons")
         await on(pilot, Adjusts)
 
-        # A pairing code that is none is refused, and nothing is written.
-        await _adds(pilot, "lab")
-        await shows(pilot, "Pairing code", "Starts with hmz-pair:")
-        await pilot.press(*"hmz-pair:nope", "enter")
-        await pilot.click("#act-done")
-        await on(pilot, Adjusts)
-        await shows(pilot, "not a pairing code")
-
-        # SSH Config: a Host of the ssh config, and nothing else.
+        # SSH config, the mode a new one opens in: a Host of the ssh config, and nothing else.
         await _adds(pilot, "cfg")
-        await picks(pilot, "mode", "ssh-config")
         await shows(pilot, "a Host of your ssh config")
         await picks(pilot, "alias", "gpu")
         pilot.app.save_screenshot("daemon-ssh-config.svg", str(tmp_path))
         await pilot.click("#act-done")
         await on(pilot, Adjusts)
-        await shows(pilot, "cfg saved", "stdio:ssh://gpu ·")
+        await shows(pilot, "cfg saved", "ssh://gpu ·")
 
-        # Custom, its fields filled from a host of the ssh config.
-        await _adds(pilot, "kept")
-        await picks(pilot, "mode", "custom")
-        await picks(pilot, "import", "gpu")
-        await shows(pilot, "gpu.example", "2222")
-        pilot.app.save_screenshot("daemon-custom.svg", str(tmp_path))
-        await pilot.click("#act-done")
-        await on(pilot, Adjusts)
-        await shows(pilot, "kept saved", "stdio:ssh://me@gpu.example:2222")
-
-        # Routes, in order: an untrusted one first needs the id a pairing code gives.
+        # Routes, in order: a tcp one is refused without the secret of its daemon.
         await _adds(pilot, "far")
         await picks(pilot, "mode", "routes")
+        await shows(pilot, "tcp://host:port, ssh://user@host, wsl, p2p", "Secret")
         await onto(pilot, "routes")
-        await pilot.press(*"tcp://10.0.0.1:41817, stdio:ssh://box", "enter")
+        await pilot.press(*"ssh://box, tcp://10.0.0.1:41817", "enter")
+        await pilot.click("#act-done")
+        await shows(
+            pilot, "tcp://10.0.0.1:41817 needs the secret of the daemon it reaches."
+        )
+        await pilot.press("tab")
+        await onto(pilot, "secret")
+        await pilot.press(*"nope", "enter")
+        await pilot.click("#act-done")
+        await shows(pilot, "That is not a secret.")
+        # Typed with capitals and spaces, written as a secret is written.
+        await pilot.press("tab")
+        await onto(pilot, "secret")
+        await pilot.press("enter", *["backspace"] * 4)
+        await pilot.press(*_SECRET.upper().replace("-", " "), "enter")
+        # Drawn masked, never as it was typed.
+        assert _SECRET not in await shows(pilot, "Secret")
+        pilot.app.save_screenshot("daemon-routes.svg", str(tmp_path))
         await pilot.click("#act-done")
         await on(pilot, Adjusts)
-        await shows(pilot, "needs the id of the daemon it reaches")
-        await _adds(pilot, "far")
-        await picks(pilot, "mode", "routes")
-        await onto(pilot, "routes")
-        await pilot.press(*"stdio:ssh://box, tcp://10.0.0.1:41817", "enter")
-        await pilot.click("#act-done")
-        await on(pilot, Adjusts)
-        await shows(pilot, "far saved")
-        pilot.app.save_screenshot("daemons-modes.svg", str(tmp_path))
+        await shows(pilot, "far saved", "ssh://box, tcp://10.0.0.1:41817")
 
     written = _written()
-    assert "lab" not in written
-    assert written["cfg"] == {"id": "", "routes": ["stdio:ssh://gpu"]}
-    assert written["kept"]["routes"][0].startswith("stdio:ssh://me@gpu.example:2222")
-    assert written["far"]["routes"] == ["stdio:ssh://box", "tcp://10.0.0.1:41817"]
+    assert written["cfg"] == {"routes": ["ssh://gpu"]}
+    assert written["far"]["routes"] == ["ssh://box", "tcp://10.0.0.1:41817"]
+    assert written["far"]["secret"] == _SECRET
 
 
-async def test_a_daemon_edited_opens_in_its_mode(ssh_config: None) -> None:
+async def test_a_daemon_edited_opens_in_its_mode_and_keeps_its_secret(
+    ssh_config: None,
+) -> None:
     del ssh_config
-    Hmz().daemons.write("box", {"routes": ["stdio:ssh://me@box.example:2200"]})
+    Hmz().daemons.write("box", {"routes": ["ssh://me@box.example:2200"]})
+    Hmz().daemons.write("lab", {"routes": ["tcp://10.0.0.1:41817"], "secret": _SECRET})
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, "/settings daemons")
         await on(pilot, Adjusts)
-        await shows(pilot, "stdio:ssh://me@box.example:2200")
+        await shows(pilot, "ssh://me@box.example:2200")
 
         await _menu(pilot, "box")
         await onto(pilot, "edit")
         await pilot.press("enter")
         await on(pilot, Daemoning)
-        await shows(pilot, "Custom", "box.example", "2200")
-        await onto(pilot, "port")
-        await pilot.press(*["backspace"] * 4, *"2222", "enter")
+        await shows(pilot, "Routes", "ssh://me@box.example:2200")
+        await onto(pilot, "routes")
+        await pilot.press("enter", *["backspace"] * 4, *"2222", "enter")
         await pilot.click("#act-done")
         await on(pilot, Adjusts)
-        await shows(pilot, "box saved", "stdio:ssh://me@box.example:2222")
+        await shows(pilot, "box saved", "ssh://me@box.example:2222")
 
-    assert _written()["box"] == {
-        "id": "",
-        "routes": ["stdio:ssh://me@box.example:2222"],
-    }
+        # A secret left blank keeps the one the daemon has.
+        await _menu(pilot, "lab")
+        await onto(pilot, "edit")
+        await pilot.press("enter")
+        await on(pilot, Daemoning)
+        await shows(pilot, "blank keeps the one it has")
+        await pilot.click("#act-done")
+        await on(pilot, Adjusts)
+        await shows(pilot, "lab saved")
+
+    written = _written()
+    assert written["box"] == {"routes": ["ssh://me@box.example:2222"]}
+    assert written["lab"]["secret"] == _SECRET
+
+
+class _Secrets:
+    """`secrets.*` of this machine's daemon, kept here: what the test double answers with."""
+
+    def __init__(self) -> None:
+        """Holds no secret yet."""
+        self.held: dict[str, dict[str, Any]] = {}
+        #: How many secrets it has made, which tells each from the last.
+        self.made = 0
+
+    def __call__(self, method: str, params: dict[str, Any]) -> Any:
+        """Answers one call as the daemon does, refusing as it refuses."""
+        name = str(params.get("name") or "")
+        if method == "secrets.list":
+            return [{"name": key, **one} for key, one in self.held.items()]
+        if method == "secrets.generate" and name in self.held:
+            raise OSError(f"There is already a secret {name}; rotate it instead.")
+        if method in ("secrets.rotate", "secrets.revoke") and name not in self.held:
+            raise OSError(f"There is no secret {name}.")
+        if method == "secrets.revoke":
+            del self.held[name]
+            return {}
+        self.held[name] = {"created": "2026-12-05T10:00:00Z", "used": None}
+        self.made += 1
+        return {"name": name, "secret": _made(self.made)}
+
+
+def _made(n: int) -> str:
+    """The `n`th secret the double makes."""
+    return f"{_SECRET[:-4]}{n:04d}"
 
 
 @pytest.fixture
-def served(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None
-) -> Iterator[str]:
-    """The stand-in `claude` here, and `hmz daemon serve` under a home of its own on loopback.
-
-    Yields:
-      A pairing code it made.
-    """
+def secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> _Secrets:
+    """The stand-in `claude` here, and `secrets.*` answered by a double of the daemon's store."""
     del asking
     stand_in(tmp_path, monkeypatch)
-    there = dict(
-        os.environ,
-        **places(tmp_path / "served"),
-        # Short, as a socket's path under it must be.
-        TMPDIR=tempfile.mkdtemp(prefix="s", dir=os.environ["TMPDIR"]),
-    )
-    serving = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "hmz",
-            "daemon",
-            "serve",
-            "--listen",
-            "tcp://127.0.0.1:0",
-        ],
-        env=there,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        assert serving.stdout is not None
-        assert "listening on tcp://" in serving.stdout.readline()
-        yield subprocess.run(
-            [sys.executable, "-m", "hmz", "devices", "pair"],
-            env=there,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()[0]
-    finally:
-        serving.terminate()
-        serving.wait(10)
+    held = _Secrets()
+    # The one call every page of the interface makes, which a name of the module holds.
+    real = vars(pick)["_rpc"]
+
+    def answers(
+        daemon: str,
+        method: str,
+        params: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        if daemon == pick.LOCAL_DAEMON and method.startswith("secrets."):
+            return held(method, params or {})
+        return real(daemon, method, params, **kwargs)
+
+    monkeypatch.setattr(pick, "_rpc", answers)
+    return held
 
 
-async def test_a_daemon_is_paired_from_its_code_and_a_device_revoked(
-    served: str,
+async def _secrets_of_local(pilot: Pilot[None]) -> None:
+    """Opens the secrets of this machine's daemon, from its menu on the daemons page."""
+    await _menu(pilot, "Local")
+    await onto(pilot, "secrets")
+    await pilot.press("enter")
+    await on(pilot, Secrets)
+
+
+async def test_a_secret_is_generated_shown_once_rotated_and_revoked(
+    secrets: _Secrets, tmp_path: Path
 ) -> None:
-    code = served
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, "/settings daemons")
         await on(pilot, Adjusts)
 
-        await _adds(pilot, "lab")
-        await pilot.press(*code, "enter")
+        await _secrets_of_local(pilot)
+        await shows(pilot, "No secret yet.")
+
+        # Generated under a name, and shown once with a way to copy it.
+        await pilot.click("#act-add")
+        await on(pilot, Naming)
+        await pilot.press(*"laptop", "enter")
         await pilot.click("#act-done")
+        await on(pilot, Revealed)
+        await shows(pilot, _made(1), "it is not shown again", "Copy")
+        pilot.app.save_screenshot("secret-shown.svg", str(tmp_path))
+        await pilot.click("#act-copy")
         await on(pilot, Adjusts)
-        await shows(pilot, "lab saved", "tcp://127.0.0.1:")
+        assert _made(1) not in await shows(pilot, "laptop saved")
 
-        await _menu(pilot, "lab")
-        await onto(pilot, "connect")
+        # Listed with when it was made; rotated, the new one shown once.
+        await _secrets_of_local(pilot)
+        await shows(pilot, "laptop", "created 2026-12-05 10:00", "never used")
+        await onto(pilot, "laptop")
         await pilot.press("enter")
+        await on(pilot, Secreted)
+        await pilot.click("#act-rotate")
+        await on(pilot, Confirming)
+        await shows(pilot, "Rotate laptop?")
+        await pilot.click("#act-rotate")
+        await on(pilot, Revealed)
+        await shows(pilot, _made(2))
+        await pilot.press("escape")
         await on(pilot, Adjusts)
-        await shows(pilot, f"up, hmz {version('hmz')}")
 
-        # Another device paired from a code it makes, then this one's pairing revoked.
-        await _menu(pilot, "lab")
-        await onto(pilot, "pair")
+        # Revoked once confirmed, and not before.
+        await _secrets_of_local(pilot)
+        await onto(pilot, "laptop")
         await pilot.press("enter")
+        await on(pilot, Secreted)
+        await pilot.click("#act-revoke")
+        await on(pilot, Confirming)
+        await shows(pilot, "Revoke laptop?")
+        await pilot.click("#act-revoke")
         await on(pilot, Adjusts)
-        await shows(pilot, "Copied:", "hmz-pair:")
+        await shows(pilot, "laptop revoked")
 
-        await _menu(pilot, "lab")
-        await onto(pilot, "devices")
-        await pilot.press("enter")
-        await on(pilot, Devices)
-        await pilot.press("enter")
-        await on(pilot, Revokes)
-        await pilot.press("enter")
-        await on(pilot, Adjusts)
-        await shows(pilot, " revoked")
-
-    (lab,) = Hmz().daemons.all()
-    assert lab["id"]
+    assert not secrets.held

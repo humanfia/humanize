@@ -136,16 +136,43 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
             for role in flow.agents
         ],
         "envs": [
-            {
-                "name": role.name,
-                "required": role.required,
-                "auto": role.auto,
-                "cpu": role.cpu_count,
-                "memory": role.memory,
-                "gpu": role.gpu_count,
-                "image": role.image,
-            }
-            for role in flow.envs
+            *(
+                {
+                    "name": role.name,
+                    "required": role.required,
+                    "auto": role.auto,
+                    "cpu": role.cpu_count,
+                    "memory": role.memory,
+                    "gpu": role.gpu_count,
+                    "image": role.image,
+                    "backend": str(role.backend or ""),
+                    "pool": False,
+                }
+                for role in flow.envs
+            ),
+            # A pool is given where its environments are brought up, as an environment
+            # role is, and so is drawn among them; what each acquire may ask for besides.
+            *(
+                {
+                    "name": pool.name,
+                    "required": pool.required,
+                    "auto": False,
+                    "cpu": pool.env.cpu_count,
+                    "memory": pool.env.memory,
+                    "gpu": pool.env.gpu_count,
+                    "image": pool.env.image,
+                    "backend": str(pool.env.backend or ""),
+                    "pool": True,
+                    "max_cpu": pool.max_cpu_count,
+                    "total_cpu": pool.total_cpu_count,
+                    "max_memory": pool.max_memory,
+                    "total_memory": pool.total_memory,
+                    "max_gpu": pool.max_gpu_count,
+                    "total_gpu": pool.total_gpu_count,
+                    "max_gpu_memory": pool.max_gpu_memory,
+                }
+                for pool in flow.pools
+            ),
         ],
         "params": flow.params.model_json_schema(schema_generator=_Authored),
         "remembered": {

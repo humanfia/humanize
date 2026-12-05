@@ -96,7 +96,7 @@ Every hook follows these rules:
 
 `tool` is the harness's name for the tool, and `input` holds its arguments (or is empty if the harness provides none). `said` is the agent's final text. `again` counts how many times a stop hook has already extended this turn; use it to cap retries, as `until_tested` does.
 
-On harnesses other than `claude` and `qwen`, `on_pre_tool_use` is observation-only: the harness has already announced the tool, and `block` does not stop it. On `litellm`, which uses no tools, it never fires.
+On harnesses other than `claude` and `qwen`, `on_pre_tool_use` is observation-only: the harness has already announced the tool, and `block` does not stop it. To require a harness where `block` works, declare `BlockingPreToolUseHookAgentMixin` on the role: only `claude` and `qwen` can fill it. On `litellm`, which uses no tools, it never fires.
 
 ## Moments that need a mixin
 
@@ -202,5 +202,5 @@ See [Test a flow](/builder/testing).
 - A permission hook can deny an otherwise allowed request, but cannot grant a request that is denied.
 - Refusing a tool is not a sandbox: a blocked agent may find another way to perform the same action. Use permissions to restrict what a role can touch. See [Skills and permissions](/builder/skills).
 - When `kimi`, `pi`, `qwen` or `mimo` runs locally with a pre-tool-use hook attached, `on_pre_tool_use` also fires for actions by the harness process. For these events, `tool` is `spawn`, `read`, `write` or `connect` (not a tool of the harness), and `input` is `{"about": ...}` with the command, file or address. Because they report after the fact, `block` does nothing. Nothing is watched without an attached hook. On `mimo`, only the launcher and its spawn of the native binary appear. On `kimi`, attach the hook before the first session, or it receives none of these events.
-- Sessions where the harness runs on the environment's machine raise `UnsupportedOperation` if `on_pre_tool_use` or `on_permission_request` is attached. See [Machines and moving sessions](/builder/machines).
+- A turn whose `harness_runtime` is an environment, which runs the CLI installed there, raises `UnsupportedOperation` if `on_pre_tool_use` or `on_permission_request` is attached. With no `harness_runtime`, such a turn runs Humanize's own harness on this machine instead. See [Where the harness runs](/builder/turns#where-the-harness-runs).
 - `HookKind` enumerates all hook moments, and `HOOK_TYPES` maps each moment to its params and result classes. See [Flow API](/reference/flows).

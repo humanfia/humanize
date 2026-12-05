@@ -62,7 +62,8 @@ The following are out of scope of this document and are specified where cited:
   harness configuration layering, and each harness's accepted models and efforts: Section 4 of
   [CONCEPTS].
 - Accounts a turn runs as: Section 16 of [DAEMON-AGENTS].
-- Where a session's harness runs (placements, harness settings, mirrors): Section 6 of [DAEMON].
+- How a harness is started and works on the machine a turn's harness choice (Section 8.2) names,
+  and mirrors: Section 6 of [DAEMON].
 - Environment backends, runtimes, and how resources size a container or job: Section 7 of [DAEMON].
 - Which epic a resume picks up, and what an epic records: Section 5 of [DAEMON].
 - The behaviour of a chat, which is not a flow: Section 17 of [DAEMON-AGENTS].
@@ -77,8 +78,9 @@ Section 3 of the README.
 
 Terms defined in [CONCEPTS] (among them **hmz**, **user**, **machine**, **this machine**, **home**,
 **workspace**, **flow**, **flow author**, **epic**, **role**, **agent**, **harness**, **harness
-machine**, **env**, **env machine**, **placement**, **mirror**, **runtime**, **account**,
-**session**, **side question**) are used with the meaning given there.
+machine**, **env**, **env machine**, **mirror**, **mirrored session**, **native harness**,
+**carried harness**, **harness choice**, **runtime**, **account**, **session**, **side question**)
+are used with the meaning given there.
 
 **2.1** **Flow function**: the `async` function to which the decorator returned by `flow` (Section
 4.1) is applied.
@@ -96,10 +98,11 @@ subclass.
 
 **2.5** **Mixin**: a class exported by `hmz.flows` whose name ends in `AgentMixin` or `EnvMixin`.
 A role type **declares** a mixin when the mixin is among the role type's bases, directly or through
-another mixin.
+another mixin. A **common set** is a mixin whose only bases are other mixins and `Protocol`; declaring
+it declares exactly those mixins.
 
 **2.6** **Harness protocol**: one of the classes that are values of `HARNESS_AGENTS` (Section
-6.4) other than `Agent`.
+6.4).
 
 **2.7** **Runtime-filled role**: an agent role whose role type is `Outworlder` or a subclass of
 it, or an environment role whose role type is `LocalEnv` or a subclass of it.
@@ -173,16 +176,20 @@ document constrains the wording of such a message unless the paragraph quotes th
 
 | Group | Names | Section |
 | --- | --- | --- |
-| Defining | `flow`, `Flow`, `FlowFn`, `FlowParams`, `FlowContext`, `FlowState`, `load` | Section 4, Section 5, Section 13 |
+| Defining | `flow`, `Flow`, `FlowFn`, `PooledFlowFn`, `FlowParams`, `FlowContext`, `FlowState`, `load` | Section 4, Section 5, Section 13 |
 | Agents | `AgentCollection`, `Agent`, `Session`, `Outworlder`, `HarnessKind`, `HARNESS_AGENTS` | Section 6, Section 8, Section 10 |
 | Asking | `Markdown`, `Code`, `Diff`, `Table`, `Image`, `Json`, `Chart`, `Block`, `Face`, `FACE_GUIDE` | Section 10.5, Section 10.7 |
-| Harness protocols | `ClaudeCodeAgent`, `CodexAgent`, `CursorAgent`, `OpenCodeAgent`, `MiMoCodeAgent`, `MiniMaxCodeAgent`, `QwenCodeAgent`, `KimiCodeAgent`, `GrokBuildAgent`, `PiAgent`, `OhMyPiAgent`, `AntigravityAgent`, `DeepSeekHarnessAgent`, `LiteLLMAgent` | Section 6.4 |
-| Agent mixins | `FakeToolAgentMixin`, `GoalCommandAgentMixin`, `LoopCommandAgentMixin`, `SteeringAgentMixin`, `PermissionRequestHookAgentMixin`, `SubagentStartHookAgentMixin`, `SubagentStopHookAgentMixin`, `AskUserHookAgentMixin` | Section 6.5 |
+| Harness protocols | `ClaudeCodeAgent`, `CodexAgent`, `CursorAgent`, `OpenCodeAgent`, `MiMoCodeAgent`, `MiniMaxCodeAgent`, `QwenCodeAgent`, `KimiCodeAgent`, `GrokBuildAgent`, `PiAgent`, `OhMyPiAgent`, `AntigravityAgent`, `DeepSeekHarnessAgent`, `LiteLLMAgent`, `AcpAgent` | Section 6.4 |
+| Agent mixins | `FakeToolAgentMixin`, `GoalCommandAgentMixin`, `LoopCommandAgentMixin`, `SteeringAgentMixin`, `PermissionRequestHookAgentMixin`, `SubagentStartHookAgentMixin`, `SubagentStopHookAgentMixin`, `AskUserHookAgentMixin`, `ForkInPlaceAgentMixin`, `ForkAgentMixin`, `BlockingPreToolUseHookAgentMixin` | Section 6.5 |
+| Common sets of agent mixins | `SubagentHookAgentMixin`, `InteractiveAgentMixin`, `SupervisedAgentMixin` | Section 6.5 |
 | Fake tools and command lines | `FakeTool`, `FakeCli`, `FakeCommand` | Section 6.6 |
 | Permissions | `Permission`, `PRESETS`, `Access`, `Rule`, `allow`, `read_only`, `deny` | Section 7 |
 | Budgets | `Budget`, `Graceful`, `Usage` | Section 12 |
-| Environments | `EnvCollection`, `Env`, `LocalEnv`, `EnvBackendKind`, `SequenceNotStr`, `current_env` | Section 11 |
-| Environment mixins | `ShellEnvMixin`, `BashEnvMixin`, `FilesEnvMixin`, `GitWorktreeEnvMixin`, `TemporaryClonedDirEnvMixin`, `ScratchDirEnvMixin`, `RewindableEnvMixin`, `GitEnvMixin`, `CPUEnvMixin`, `MemoryEnvMixin`, `GPUEnvMixin`, `ImageEnvMixin` | Section 11.5 to Section 11.8 |
+| Environments | `EnvCollection`, `Env`, `Machine`, `EnvBackendKind`, `SequenceNotStr`, `ExecResult`, `Deriving`, `current_env` | Section 11 |
+| Backend types | `LocalEnv`, `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv`, `ENV_BACKENDS`, `SshEnvPool`, `DockerEnvPool`, `SwarmEnvPool`, `AppleContainerEnvPool`, `SlurmEnvPool`, `ENV_POOL_BACKENDS` | Section 11.3, Section 11.10 |
+| Pools | `EnvPoolCollection`, `EnvPool`, `Acquiring`, `CPUEnvPoolMixin`, `MemoryEnvPoolMixin`, `GPUEnvPoolMixin` | Section 11.10 |
+| Common sets of environment and pool mixins | `WorkspaceEnvMixin`, `RepoEnvMixin`, `ComputeEnvMixin`, `AcceleratedEnvMixin`, `ComputeEnvPoolMixin`, `AcceleratedEnvPoolMixin` | Section 11.11 |
+| Environment mixins | `ShellEnvMixin`, `BashEnvMixin`, `FilesEnvMixin`, `SubdirEnvMixin`, `GitWorktreeEnvMixin`, `TemporaryClonedDirEnvMixin`, `ScratchDirEnvMixin`, `RewindableEnvMixin`, `GitEnvMixin`, `CPUEnvMixin`, `MemoryEnvMixin`, `GPUEnvMixin`, `ImageEnvMixin` | Section 11.5 to Section 11.8 |
 | Hooks | `HookKind`, `HookFn`, `HookParams`, `HookResult`, `HOOK_TYPES`, and `<Moment>HookParams`, `<Moment>HookResult` for each of the eleven moments | Section 9 |
 | Exceptions | `FlowException` and every class under it | Section 15 |
 
@@ -193,11 +200,28 @@ protocol states no other import path for them.
 
 ### 4.1. `flow`
 
-**4.1.1** `flow` MUST return a decorator. The decorator, applied to a flow function, MUST return a
-flow object.
+**4.1.1** `flow` applied to a flow function (`@flow`) MUST return a flow object. `flow` called
+with keyword arguments only MUST return a decorator, which applied to a flow function MUST return
+a flow object.
 
-**4.1.2** `agents` declares the flow's agent roles, `envs` its environment roles, and `params` its
-params model. A flow that takes no params MUST pass `FlowParams` itself.
+**4.1.2** The flow's agent roles, environment roles, pool roles and params model are its four
+declarations. Each MUST be read from `flow`'s keyword of its name (`agents`, `envs`, `pools`,
+`params`), from the flow function's parameters, or from both. A parameter other than the first
+declares by its annotation:
+
+1. a subclass of `AgentCollection`, `EnvCollection` or `EnvPoolCollection`: every role of that
+   kind, as that collection;
+2. a subclass of `FlowParams`: the params model;
+3. `FlowContext`: the parameter the flow call's context is passed as;
+4. a subclass of `Agent`, of `Env`, or `EnvPool[E]` or a subclass of it: one role of that kind,
+   named as the parameter, required; and the same type or `None`, with the default `None`: one
+   such role that MAY be left out.
+
+A parameter whose annotation declares none of these, or that has no annotation, and that is named
+`agents`, `envs`, `pools`, `params` or `ctx`, MUST be read as what its name says. Where `flow` is
+given a keyword and a parameter annotation declares the same thing, the two MUST be one class. A
+flow that declares no agent or environment roles has none; one that declares no params model takes
+`FlowParams`; one that declares no pools declares none.
 
 **4.1.3** The flow's name MUST be `name` where `name` is not `None`, and the flow function's
 `__name__` otherwise. The flow's name MUST match the regular expression
@@ -218,20 +242,28 @@ NOT return a flow object:
 
 1. The function is not a coroutine function.
 2. The function's signature cannot be read.
-3. The function has no positional first parameter.
-4. The function accepts any of `agents`, `envs`, `params`, `ctx` neither as a keyword parameter nor
-   through `**kwargs`.
-5. The function has a parameter other than the first positional one and the four of item 4 that has
-   no default.
+3. The function has no positional first parameter, or another positional-only one.
+4. `flow` is given `agents`, `envs`, `params` or `pools`, and the function takes it neither as a
+   parameter (Section 4.1.2) nor through `**kwargs`.
+5. The function has a parameter other than the first that declares nothing (Section 4.1.2) and
+   has no default.
 6. `agents` is not a subclass of `AgentCollection`.
 7. `envs` is not a subclass of `EnvCollection`.
 8. `params` is not a subclass of `FlowParams`.
 9. `params` declares a field or an alias named `budget`.
 10. The flow's name does not match the expression of Section 4.1.3.
+11. `pools` is neither `None` nor a subclass of `EnvPoolCollection`.
+12. `flow`'s keyword and a parameter's annotation declare one thing as two classes.
+13. One kind of role is declared both as a collection and as roles of their own, or two parameters
+    declare one collection, the params model, or the context.
+14. A parameter declares a role that MAY be left out and its default is not `None`.
 
-**4.1.8** hmz MUST resolve the role annotations of `agents` and `envs` no earlier than the first
-time the flow is called or described, against the global and local namespaces in which `flow` was
-called. Annotations written as strings, `from __future__ import annotations`, and collections
+**4.1.8** hmz MUST resolve the flow function's annotations as the decorator runs where they
+resolve then, and the role annotations of the collections no earlier than the first time the flow
+is called or described, against the global and local namespaces in which `flow` was called; a
+function annotation that does not resolve as the decorator runs MUST be resolved then. Item 12 of
+Section 4.1.9 MUST be raised where one still does not resolve, unless its parameter is read by its
+name (Section 4.1.2). Annotations written as strings, `from __future__ import annotations`, and collections
 declared inside a function MUST resolve. `NotRequired`, `Required`, `ReadOnly` and `Annotated`
 wrappers MUST be read through.
 
@@ -246,17 +278,36 @@ following holds:
    mixin.
 6. An agent role type derives from two distinct harness protocols.
 7. An `Outworlder` role type derives from a harness protocol or declares a mixin.
-8. An agent role type's `_permission` is not a `Permission`.
-9. An agent role type's `_skills` is not a tuple or list of non-empty strings.
-10. An agent role type's `_tools` is not a tuple or list of `FakeTool`, names two tools of one name,
+8. An agent role type's `permission` is not a `Permission`.
+9. An agent role type's `skills` is not a tuple or list of non-empty strings.
+10. An agent role type's `tools` is not a tuple or list of `FakeTool`, names two tools of one name,
     or is non-empty on a role type that does not declare `FakeToolAgentMixin`.
-11. An agent role type's `_clis` is not a tuple or list of `FakeCli`, names two command lines of one
+11. An agent role type's `clis` is not a tuple or list of `FakeCli`, names two command lines of one
     name, or is non-empty on a role type that is `LiteLLMAgent`, a subclass of it, or an
     `Outworlder`.
-12. An environment role type's `_cpu_count`, `_memory`, `_gpu_count` or `_gpu_memory`, where its
+12. An environment role type's `cpu_count`, `memory`, `gpu_count` or `gpu_memory`, where its
     mixin is declared, is not an `int` of at least 0, or is a `bool`.
-13. An environment role type's `_image`, where `ImageEnvMixin` is declared, is not a string without
+13. An environment role type's `image`, where `ImageEnvMixin` is declared, is not a string without
     whitespace.
+14. A pool role type is neither `EnvPool[E]` nor a class deriving from it, for an `E` that is a
+    subclass of `Env`.
+15. A pool role's `E` is `LocalEnv` or a subclass of it, or breaks item 5, 12, 13 or 22, or is
+    bound to another backend than its pool role type (Section 11.10.10).
+16. A pool role type's `max_cpu_count`, `total_cpu_count`, `max_memory`, `total_memory`,
+    `max_gpu_count`, `total_gpu_count` or `max_gpu_memory`, where its mixin is declared, is neither
+    `None` nor an `int` of at least 0, or is a `bool`, or is less than the amount `E` declares.
+17. An environment role and a pool role have one name.
+18. A class of a role type sets a field of Section 6.2.1 or Section 11.8.1 both under its name and
+    under its earlier name, to two values that are not equal.
+19. A class of a role type, other than a class of `hmz.flows`, sets a class attribute that is
+    neither a dunder name nor callable, nor a property, static method or class method, and that
+    no class of `hmz.flows` it derives from declares.
+20. A collection declares a role named `get`, `items`, `keys` or `values`, or a role annotated as
+    a type or `None` whose default is not `None`.
+21. A function annotation does not resolve (Section 4.1.8).
+22. An environment role type derives from two distinct backend environment types, or derives from
+    `AppleContainerEnv` and declares `GPUEnvMixin`.
+23. A pool role type derives from two distinct backend pool types.
 
 **4.1.10** Where one module defines two flows of one name, hmz MUST raise `FlowDefinitionError`
 when the module's flows are enumerated. Where two flow functions of one module bind one Python name,
@@ -265,11 +316,16 @@ the later binding MUST replace the earlier.
 ### 4.2. `FlowFn`
 
 **4.2.1** hmz MUST call a flow function with the task as its first positional argument and
-`agents`, `envs`, `params` and `ctx` as keyword arguments.
+everything else as keyword arguments, one per parameter that declares something (Section 4.1.2):
+each collection as an instance of its class, the params, the context, and each role of its own as
+what fills it, `None` for one left out. A function that takes `**kwargs` MUST also be passed,
+under the names `agents`, `envs`, `params`, `ctx`, and `pools` where it declares pools, each of
+these it takes no parameter for.
 
-**4.2.2** `agents` MUST be a mapping from role name to handed agent, holding one entry per agent
-role that was given or that hmz filled. `envs` MUST be the same for environment roles. A
-`NotRequired` role that was neither given nor filled MUST be absent from the mapping.
+**4.2.2** A collection MUST be a mapping from role name to what fills the role, holding one entry
+per role that was given or that hmz filled, and MUST give each of these as an attribute of the
+role's name; a role that MAY be left out and was neither given nor filled MUST be absent from the
+mapping and MUST read as `None` as an attribute. A collection MUST NOT be changed.
 
 **4.2.3** `params` MUST be an instance of the flow's params model. `ctx` MUST be the flow call's
 `FlowContext`.
@@ -279,8 +335,9 @@ role that was given or that hmz filled. `envs` MUST be the same for environment 
 ### 4.3. `Flow`
 
 **4.3.1** `description` MUST be the flow's description (Section 4.1.4). `expected_agents`,
-`expected_envs` and `expected_params` MUST be the classes passed to `flow` as `agents`, `envs` and
-`params`. `resumable` MUST be the value passed to `flow` as `resumable`.
+`expected_envs`, `expected_params` and `expected_pools` MUST be the values passed to `flow` as
+`agents`, `envs`, `params` and `pools`. `resumable` MUST be the value passed to `flow` as
+`resumable`.
 
 **4.3.2** Calling a flow object is specified in Section 13.4.
 
@@ -360,7 +417,7 @@ where any of the following holds:
 5. The session is an outworlder's.
 6. The session's harness does not fork (Section 6.4).
 7. The session's harness does not keep its conversations as files (`opencode`, `mimo`).
-8. The session's last turn ran with harness location env or standalone.
+8. The harness of the session's last turn ran on a machine other than this machine.
 
 **5.3.3** Every read of a key whose value holds a kept session MUST return a new session of the
 reading call's agent of the same role. The first turn of that new session MUST carry the kept
@@ -375,10 +432,10 @@ independently.
 the following holds:
 
 1. The role's agent is of a harness other than the one that kept the conversation.
-2. The turn's harness location is env or standalone.
-3. The turn's harness location is local and its env location standalone, its harness forks only in
-   place (Section 6.4), and the turn's environment backend is `docker`, `swarm`, `slurm` or
-   `apple-container`.
+2. The turn's harness choice puts its harness on a machine other than this machine.
+3. The turn's harness is carried on this machine, its env machine is not this machine, its harness
+   forks only in place (Section 6.4), and the turn's environment backend is `docker`, `swarm`,
+   `slurm` or `apple-container`.
 
 **5.3.6** The first turn of a session read back under Section 5.3.3 MUST raise `SessionError`
 where the kept conversation no longer exists, or where the epic already holds a different copy of
@@ -417,26 +474,31 @@ same id MUST be given the same directory.
 
 ### 6.1. `AgentCollection`
 
-**6.1.1** A flow author MUST declare a flow's agent roles as the keys of a subclass of
-`AgentCollection`, each annotated with its role type.
+**6.1.1** A flow author MUST declare a flow's agent roles as Section 4.1.2 states: as parameters
+of the flow function, or as the annotated attributes of a subclass of `AgentCollection`, each
+annotated with its role type. The annotations of a collection's base classes, other than the
+classes of `hmz.flows`, MUST be read too.
 
-**6.1.2** A role annotated `NotRequired[...]` MAY be left out by whoever runs or calls the flow.
-Every other role that is not runtime-filled MUST be given.
+**6.1.2** A role annotated as its type or `None`, with the default `None`, or annotated
+`NotRequired[...]`, MAY be left out by whoever runs or calls the flow. Every other role that is not
+runtime-filled MUST be given.
 
 **6.1.3** An `Outworlder` role MUST be filled by hmz (Section 10.1) and MUST NOT be given on the
 command line.
 
 ### 6.2. `Agent`
 
-**6.2.1** The class attributes `_permission`, `_skills`, `_tools` and `_clis` are part of the
-public API. A flow author MUST declare a role's permission (Section 7), skills (Section 6.7),
-fake tools and fake command lines (Section 6.6) by setting these attributes on the role type. A
-role type that sets none of them MUST have `_permission` equal to `Permission()`, and `_skills`,
-`_tools` and `_clis` empty.
+**6.2.1** The class attributes `permission`, `skills`, `tools` and `clis` are part of the public
+API. A flow author MUST declare a role's permission (Section 7), skills (Section 6.7), fake tools
+and fake command lines (Section 6.6) by setting these attributes on the role type. Each MAY be set
+under its earlier name, `_permission`, `_skills`, `_tools` and `_clis`, which hmz MUST read as it
+reads the field: the first class of the role type's method resolution order, other than the
+classes of `hmz.flows`, that sets the field under either name gives it. A role type that sets none
+of them MUST have `permission` equal to `Permission()`, and `skills`, `tools` and `clis` empty.
 
-**6.2.2** A handed agent's sessions MUST run under exactly its role type's `_permission`, MUST be
-given exactly its role's skills, MUST offer exactly its role's `_tools`, and MUST put exactly its
-role's `_clis` on the agent's `PATH`.
+**6.2.2** A handed agent's sessions MUST run under exactly its role type's `permission`, MUST be
+given exactly its role's skills, MUST offer exactly its role's `tools`, and MUST put exactly its
+role's `clis` on the agent's `PATH`.
 
 **6.2.3** `role` MUST be the key of the `AgentCollection` the agent fills.
 
@@ -450,7 +512,7 @@ the effort given was `auto`.
 **6.2.7** `provider` MUST be the name of the account the agent's turns run as, and `""` where the
 turns run as the account the harness is already signed into on the harness machine.
 
-**6.2.8** `spawn`, `fork` and `run` are specified in Section 8, `derive` in Section 7.3, and
+**6.2.8** `spawn` and `run` are specified in Section 8, `derive` in Section 7.3, and
 the `on_*` methods in Section 9.
 
 ### 6.3. `HarnessKind`
@@ -467,40 +529,38 @@ Client Protocol.
 ### 6.4. Harness protocols and `HARNESS_AGENTS`
 
 **6.4.1** `HARNESS_AGENTS` MUST be a read-only mapping from every `HarnessKind` to its harness
-protocol, as in the table of Section 6.4.2, and MUST map `ACP` to `Agent`.
+protocol, as in the table of Section 6.4.2.
 
 **6.4.2** Each harness protocol MUST derive from `Agent` and from exactly the mixins marked for it
 below, and every harness MUST serve exactly the mixins marked for it:
 
-| Kind | Protocol | Goal | Loop | Steer | Perm. request | Subagent start/stop | Ask user | Fake tools |
-| --- | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| `claude` | `ClaudeCodeAgent` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `codex` | `CodexAgent` | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `cursor-agent` | `CursorAgent` | | | | | ✓ | | |
-| `opencode` | `OpenCodeAgent` | | | | | | | ✓ |
-| `mimo` | `MiMoCodeAgent` | | | | | | | ✓ |
-| `mcode` | `MiniMaxCodeAgent` | | | | | ✓ | | |
-| `qwen` | `QwenCodeAgent` | | | | | | | ✓ |
-| `kimi` | `KimiCodeAgent` | ✓ | | ✓ | ✓ | | ✓ | |
-| `grok` | `GrokBuildAgent` | | | | | | | ✓ |
-| `pi` | `PiAgent` | | | ✓ | | | ✓ | ✓ |
-| `omp` | `OhMyPiAgent` | | | ✓ | | | ✓ | ✓ |
-| `agy` | `AntigravityAgent` | | | | | | | ✓ |
-| `dsh` | `DeepSeekHarnessAgent` | ✓ | | | | | | ✓ |
-| `litellm` | `LiteLLMAgent` | | | | | | | |
-| `acp` | `Agent` | | | | | | | |
+| Kind | Protocol | Goal | Loop | Steer | Perm. request | Subagent start/stop | Ask user | Fake tools | Fork | Blocking pre-tool |
+| --- | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| `claude` | `ClaudeCodeAgent` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | anywhere | ✓ |
+| `codex` | `CodexAgent` | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ | anywhere | |
+| `cursor-agent` | `CursorAgent` | | | | | ✓ | | | | |
+| `opencode` | `OpenCodeAgent` | | | | | | | ✓ | in place | |
+| `mimo` | `MiMoCodeAgent` | | | | | | | ✓ | in place | |
+| `mcode` | `MiniMaxCodeAgent` | | | | | ✓ | | | | |
+| `qwen` | `QwenCodeAgent` | | | | | | | ✓ | in place | ✓ |
+| `kimi` | `KimiCodeAgent` | ✓ | | ✓ | ✓ | | ✓ | | anywhere | |
+| `grok` | `GrokBuildAgent` | | | | | | | ✓ | in place | |
+| `pi` | `PiAgent` | | | ✓ | | | ✓ | ✓ | in place | |
+| `omp` | `OhMyPiAgent` | | | ✓ | | | ✓ | ✓ | in place | |
+| `agy` | `AntigravityAgent` | | | | | | | ✓ | | |
+| `dsh` | `DeepSeekHarnessAgent` | ✓ | | | | | | ✓ | | |
+| `litellm` | `LiteLLMAgent` | | | | | | | | anywhere | |
+| `acp` | `AcpAgent` | | | | | | | | in place | |
 
 The columns are, in order, `GoalCommandAgentMixin`, `LoopCommandAgentMixin`, `SteeringAgentMixin`,
 `PermissionRequestHookAgentMixin`, `SubagentStartHookAgentMixin` together with
-`SubagentStopHookAgentMixin`, `AskUserHookAgentMixin` and `FakeToolAgentMixin`.
+`SubagentStopHookAgentMixin`, `AskUserHookAgentMixin`, `FakeToolAgentMixin`, then
+`ForkAgentMixin` ("anywhere", which brings `ForkInPlaceAgentMixin` with it) or
+`ForkInPlaceAgentMixin` alone ("in place"), and `BlockingPreToolUseHookAgentMixin`.
 
-**6.4.3** Each harness MUST fork sessions to the extent below:
-
-| Fork extent | Harnesses |
-| --- | --- |
-| into any workdir on the same machine | `claude`, `codex`, `kimi`, `litellm` |
-| only in place: into the same workdir | `pi`, `omp`, `grok`, `opencode`, `mimo`, `qwen`, `acp` |
-| none | `cursor-agent`, `mcode`, `agy`, `dsh` |
+**6.4.3** A harness MUST fork sessions into any workdir on the same machine where it serves
+`ForkAgentMixin`, only into the same workdir where it serves `ForkInPlaceAgentMixin` alone, and not
+at all where it serves neither.
 
 **6.4.4** A role typed as a harness protocol asks for that harness and every mixin marked for it.
 Where such a role is given an agent of another harness, hmz MUST refuse: before an epic starts, as
@@ -533,11 +593,28 @@ prompt to the harness unchanged and MUST NOT interpret any other slash command.
 `on_subagent_start`, `on_subagent_stop` and `on_ask_user` respectively. Calling one of these on an
 agent whose grant lacks its mixin MUST raise `CapabilityNotGranted`.
 
-**6.5.6** `FakeToolAgentMixin` MUST permit a role type to declare a non-empty `_tools`.
+**6.5.6** `FakeToolAgentMixin` MUST permit a role type to declare a non-empty `tools`.
+
+**6.5.7** `ForkInPlaceAgentMixin` MUST grant `fork` (Section 8.5) and the turns of Section 8.5.4
+that cut a fork in the workdir its parent last worked in. `ForkAgentMixin` derives from
+`ForkInPlaceAgentMixin` and MUST further grant a fork's first turn, and a later turn
+(Section 8.2.9), in another workdir on the same machine.
+
+**6.5.8** `BlockingPreToolUseHookAgentMixin` grants no method. A role declaring it MUST be filled
+only by a harness that serves it, on which a `PRE_TOOL_USE` result refuses the tool (Section
+9.2.5).
+
+**6.5.9** The common sets MUST derive from exactly these mixins, and from `Protocol`:
+
+| Common set | Mixins |
+| --- | --- |
+| `SubagentHookAgentMixin` | `SubagentStartHookAgentMixin`, `SubagentStopHookAgentMixin` |
+| `InteractiveAgentMixin` | `SteeringAgentMixin`, `AskUserHookAgentMixin` |
+| `SupervisedAgentMixin` | `InteractiveAgentMixin`, `GoalCommandAgentMixin`, `PermissionRequestHookAgentMixin` |
 
 ### 6.6. Fake tools and fake command lines
 
-**6.6.1** Every session of an agent MUST offer each `FakeTool` of its role's `_tools` to the
+**6.6.1** Every session of an agent MUST offer each `FakeTool` of its role's `tools` to the
 harness as a tool named `name`, described by `about`, taking the JSON Schema of `takes`, or no
 arguments where `takes` is `None`.
 
@@ -552,15 +629,15 @@ it.
 **6.6.4** An exception `call` raises MUST be answered to the agent as the tool failing, and MUST
 NOT fail the turn or the flow.
 
-**6.6.5** Fake tools MUST be served only where the harness serves `FakeToolAgentMixin` and its
-harness location is local. A turn whose harness location is env or standalone on an agent whose role
-offers fake tools MUST raise `UnsupportedOperation`.
+**6.6.5** Fake tools MUST be served only where the harness serves `FakeToolAgentMixin` and runs on
+this machine. A turn whose harness runs on a machine other than this machine, on an agent whose role
+offers fake tools, MUST raise `UnsupportedOperation`.
 
 **6.6.6** `FakeCli(...)` MUST raise `ValueError` where `name` is empty, starts with `.` or `-`, or
 holds a character other than ASCII letters, digits, `.`, `_` and `-`; where `commands` is empty; or
 where two commands share a name.
 
-**6.6.7** Every session of an agent MUST put each `FakeCli` of its role's `_clis` on the `PATH` of
+**6.6.7** Every session of an agent MUST put each `FakeCli` of its role's `clis` on the `PATH` of
 every process of the harness, as a program called `name` taking a first argument naming one of
 `commands`.
 
@@ -578,7 +655,7 @@ it is, nothing for `None`, and any other value as JSON, then exit 0. A `SystemEx
 **6.6.10** `FakeCli.run(argv)` MUST return the exit status, stdout and stderr the program
 specified in Section 6.6.9 produces for `argv`, the words after the program's name.
 
-**6.6.11** Every harness other than `litellm` MUST serve `_clis` without a mixin. A `run` of a
+**6.6.11** Every harness other than `litellm` MUST serve `clis` without a mixin. A `run` of a
 `litellm` agent whose grant includes any fake command line MUST raise `UnsupportedOperation`.
 
 **6.6.12** Where `call` of a `FakeCommand` raises an exception other than `SystemExit`, the program
@@ -591,7 +668,7 @@ returned value that is neither a `str` nor `None` MUST be printed as JSON indent
 
 ### 6.7. Skills
 
-**6.7.1** Each entry of a role type's `_skills` MUST be either the name of a directory under the
+**6.7.1** Each entry of a role type's `skills` MUST be either the name of a directory under the
 flow directory's `skills/`, holding a `SKILL.md`, or a git URL, recognised by containing `#` or
 `://`. A git URL followed by `#<skill>` MUST select the one skill `skills/<skill>` of the
 repository; a git URL without `#` MUST select every skill under its `skills/`.
@@ -600,7 +677,7 @@ repository; a git URL without `#` MUST select every skill under its `skills/`.
 skill named and absent MUST raise `FlowDefinitionError`, as MUST a URL that cannot be fetched or
 names no skill of its repository. A single-file flow MUST have no skills of its own.
 
-**6.7.3** Where a flow's own `skills/` and a repository named in `_skills` hold a skill of one
+**6.7.3** Where a flow's own `skills/` and a repository named in `skills` hold a skill of one
 name, the role MUST be given the flow's own.
 
 **6.7.4** An installed flow's skills that its roles name by a URL written as a string literal MUST
@@ -728,8 +805,9 @@ it, and nothing else of the approval machinery of its harness.
 ### 8.1. `Agent.spawn` and `Session`
 
 **8.1.1** `spawn()` MUST return a new session of the agent that has taken no turn. `spawn` MUST
-NOT start the harness and MUST NOT settle where the session works; the session's first turn MUST do
-both.
+NOT start the harness and MUST NOT settle where the session works or where its harness runs; the
+session's first turn MUST do both, its harness choice (Section 8.2.3) deciding where the harness
+runs.
 
 **8.1.2** `spawn` MUST raise `FlowCancelled` where the flow call's caller or the epic has ended.
 
@@ -747,23 +825,42 @@ closed exactly once. Closing a session MUST fire `SESSION_END` (Section 9).
 
 ### 8.2. `Agent.run`
 
-**8.2.1** `run(prompt, session=..., env=..., output_schema=..., budget=...)` MUST take one turn in
-`session`, working in `env`, and MUST return the text of the agent's last message, or, where
+**8.2.1** `run(prompt, session=..., env=..., harness_runtime=..., output_schema=..., budget=...)`
+MUST take one turn in `session`, working in `env`, with its harness where `harness_runtime` says,
+and MUST return the text of the agent's last message, or, where
 `output_schema` is given, an instance of `output_schema`.
 
 **8.2.2** `env=None` MUST mean the default environment (Section 11.9) at the moment `run` is called.
 A turn of a `litellm` agent MUST be given `env=None`, and MUST NOT depend on the default environment.
 
-**8.2.3** `budget`, where given, MUST limit this turn alone, in addition to every budget above it
+**8.2.3** `harness_runtime` MUST be the turn's harness choice, mapped as follows:
+
+| `harness_runtime` | Harness | Harness machine |
+| --- | --- | --- |
+| an `Env` | native: the harness program installed on that environment's machine | that environment's machine, which MUST be the turn's env machine |
+| a `Machine` | carried: hmz's own harness, working in a mirror on that machine wherever the env machine is not this machine | that machine |
+| `None` | native where Section 8.2.4 holds, carried otherwise | the env machine where native, this machine where carried |
+
+**8.2.4** `harness_runtime=None` MUST mean a native harness where the harness is installed on the
+turn's env machine and the turn can be held there: the role's permission can be fenced there, no
+hook is hung that a native harness cannot serve (Section 9.3.7), the role offers no fake tools or
+fake command lines (Section 6.6), and the session does not carry on a kept conversation (Section
+5.3.3). Elsewhere it MUST mean a harness carried on this machine. `harness_runtime=None` MUST NOT
+make a turn fail for a harness that is not installed on the env machine.
+
+**8.2.5** Where the turn's env machine is this machine, the harness MUST run on this machine, and a
+`harness_runtime` naming another machine MUST raise `UnsupportedOperation`.
+
+**8.2.6** `budget`, where given, MUST limit this turn alone, in addition to every budget above it
 (Section 12.2).
 
-**8.2.4** A turn MUST proceed in this order:
+**8.2.7** A turn MUST proceed in this order:
 
 1. Where the prompt needs a mixin the grant lacks (Section 6.5), raise `CapabilityNotGranted`.
    Where a budget over the turn is spent, raise the `BudgetExceeded` subclass for the spent limit.
    Nothing is sent in either case.
-2. On the session's first turn, start the harness for `env`. On a later turn whose `env` differs
-   from the previous turn's, carry the session to `env` as Section 8.2.6 specifies.
+2. On the session's first turn, start the harness for `env` where the harness choice says. On a later turn whose `env` differs
+   from the previous turn's, carry the session to `env` as Section 8.2.9 specifies.
 3. On the session's first turn only, fire `SESSION_START`. A non-empty `context` in its result MUST
    be prepended to the prompt, separated by a blank line.
 4. Fire `USER_PROMPT_SUBMIT` with the prompt. A result with `block=True` MUST raise `SessionError`
@@ -776,25 +873,43 @@ A turn of a `litellm` agent MUST be given `env=None`, and MUST NOT depend on the
    empty `reason` MUST NOT block.
 7. Where steers arrived during the harness's turn, send them, joined by blank lines, as the next
    prompt of the same turn, and continue at item 6.
-8. Where `output_schema` is given, read the final text as Section 8.2.5 specifies.
+8. Where `output_schema` is given, read the final text as Section 8.2.8 specifies.
 
-**8.2.5** hmz MUST validate `output_schema` with `model_validate_json` against, in order: the
+**8.2.8** hmz MUST validate `output_schema` with `model_validate_json` against, in order: the
 whole final text with surrounding whitespace removed; each fenced code block of it; and the span
 from its first `{` to its last `}`. The first that validates MUST be returned. Where none validates,
 `run` MUST raise `OutputSchemaError`.
 
-**8.2.6** A later turn whose `env` is another workdir on the machine of the previous turn MUST
+**8.2.9** A later turn whose `env` is another workdir on the machine of the previous turn MUST
 carry the conversation there as a fork of the session cut by that turn, on a harness that forks into
-any workdir (Section 6.4.3). Every other harness MUST raise `UnsupportedOperation` for such a
-turn. Every harness MUST raise `UnsupportedOperation` for a later turn whose `env` is on another
-machine than the previous turn's. A refused turn MUST leave the session where it was.
+any workdir (Section 6.4.3). Such a turn MUST raise `CapabilityNotGranted` where the grant lacks
+`ForkAgentMixin`, before the harness is asked. Every other harness MUST raise
+`UnsupportedOperation` for such a turn. Every harness MUST raise `UnsupportedOperation` for a later turn whose `env` is on another
+machine than the previous turn's. Where a session's harness runs, and whether it is native or
+carried, MUST be decided by its first turn; every harness MUST raise `UnsupportedOperation` for a
+later turn whose harness choice resolves to another harness machine, or to a native harness where
+the session's is carried or the reverse. A refused turn MUST leave the session where it was.
 
-**8.2.7** `run` MUST raise:
+**8.2.10** `run` MUST raise:
 
 1. `SessionError` where `session` is not a session of this agent or of an agent derived from it or
    from which it was derived.
 2. `TypeError` where `env` is not an environment handed out in this epic.
 3. `UnsupportedOperation` where `env` is not `None` on a `litellm` agent.
+4. `TypeError` where `harness_runtime` is an environment not handed out in this epic, or a machine
+   of no environment handed out in this epic.
+5. `UnsupportedOperation` where `harness_runtime` is not `None` on a `litellm` agent.
+6. `UnsupportedOperation` where `harness_runtime` is an environment whose machine is not the turn's
+   env machine, or names a machine other than this machine while the turn's env machine is this
+   machine (Section 8.2.5).
+7. `UnsupportedOperation` where a later turn's harness choice resolves elsewhere than the session's
+   first turn's (Section 8.2.9).
+8. Under a native harness: `HarnessNotInstalled` where the harness is not installed on the env
+   machine, `HarnessSandboxed` where the session cannot be held to its permission there, and
+   `UnsupportedOperation` where a hook is hung that a native harness cannot serve (Section 9.3.7).
+9. Under a harness carried on a machine other than this machine: `HarnessSandboxed` where the
+   role's permission fences anything, and the `EnvError` subclass of Section 15.4 where that
+   machine's environment is gone or cannot be reached.
 4. `SessionError` where a turn of `session` is under way.
 5. `SessionError` where `session` is closed.
 6. `FlowCancelled` where the flow call's caller or the epic has ended.
@@ -808,10 +923,10 @@ machine than the previous turn's. A refused turn MUST leave the session where it
 12. `asyncio.CancelledError` where the task awaiting `run` is cancelled; the harness MUST be
     interrupted.
 
-**8.2.8** One session MUST take at most one turn at a time. Two sessions of one agent MAY take
+**8.2.11** One session MUST take at most one turn at a time. Two sessions of one agent MAY take
 turns concurrently.
 
-**8.2.9** Where the harness has no means to do what a turn requires, `run` MUST raise
+**8.2.12** Where the harness has no means to do what a turn requires, `run` MUST raise
 `UnsupportedOperation`.
 
 ### 8.3. Project configuration across machines
@@ -842,7 +957,7 @@ continue from the prompt.
 `SessionError` where `session` is another agent's or closed, and `SessionError` where `session` has
 no turn under way.
 
-### 8.5. `Agent.fork`
+### 8.5. `ForkInPlaceAgentMixin.fork`
 
 **8.5.1** `fork(session)` MUST return a new session that continues `session`'s conversation.
 `session` MUST be unchanged.
@@ -850,11 +965,12 @@ no turn under way.
 **8.5.2** The fork MUST be cut by its first turn, in that turn's `env`. `session` MUST be held
 open until the fork's first turn.
 
-**8.5.3** `fork` MUST raise `SessionError` where `session` is not this agent's, is closed, or has
-taken no turn.
+**8.5.3** `fork` MUST raise `CapabilityNotGranted` where the grant lacks `ForkInPlaceAgentMixin`,
+and `SessionError` where `session` is not this agent's, is closed, or has taken no turn.
 
-**8.5.4** The fork's first `run` MUST raise `UnsupportedOperation` where the harness does not
-fork, where the turn's `env` is on another machine than `session`'s last turn, or where the turn's
+**8.5.4** The fork's first `run` MUST raise `CapabilityNotGranted` where its `env` is another
+workdir on the machine of `session`'s last turn and the grant lacks `ForkAgentMixin`, before the
+harness is asked. It MUST raise `UnsupportedOperation` where the harness does not fork, where the turn's `env` is on another machine than `session`'s last turn, or where the turn's
 `env` is another workdir on a harness that forks only in place. It MUST raise `SessionError` where
 `session` has taken a turn since the fork, or where the harness failed to cut the fork.
 
@@ -895,9 +1011,9 @@ empty mapping where the harness gives none.
 hook has already kept this turn going.
 
 **9.2.5** A `PRE_TOOL_USE` result with `block=True` MUST refuse the tool and tell the agent
-`reason`, on a harness that gates tools through its own hooks (`claude`, `qwen`). On every other
-harness, `PRE_TOOL_USE` MUST be fired for a tool already reached for and its result MUST NOT refuse
-it.
+`reason`, on a harness that serves `BlockingPreToolUseHookAgentMixin` (Section 6.4.2), whether or
+not the role declares it. On every other harness, `PRE_TOOL_USE` MUST be fired for a tool already
+reached for and its result MUST NOT refuse it.
 
 **9.2.6** A `PERMISSION_REQUEST` result with `allow=False` MUST refuse the tool, overriding
 Section 7.4, and the agent MUST be told `reason`.
@@ -953,7 +1069,7 @@ built from the one value they answered (Section 10.4).
 
 **10.1.3** `run` on an outworlder MUST accept an `env` and MUST otherwise ignore it.
 
-**10.1.4** `fork` on an outworlder MUST raise `UnsupportedOperation`. `derive` with non-empty
+**10.1.4** An outworlder MUST NOT have `fork`. `derive` with non-empty
 `skills` on an outworlder MUST raise `CapabilityNotGranted`.
 
 **10.1.5** `Outworlder.new()` MUST return a new outworlder whose every `run` is answered by the
@@ -1087,10 +1203,11 @@ and an SDK outworlder MUST be able to answer it from its schema alone.
 
 ### 11.1. `EnvCollection`
 
-**11.1.1** A flow author MUST declare a flow's environment roles as the keys of a subclass of
-`EnvCollection`, each annotated with its role type.
+**11.1.1** A flow author MUST declare a flow's environment roles as Section 4.1.2 states: as
+parameters of the flow function, or as the annotated attributes of a subclass of `EnvCollection`,
+each annotated with its role type.
 
-**11.1.2** A role annotated `NotRequired[...]` MAY be left out. Every other role that is not
+**11.1.2** A role that MAY be left out (Section 6.1.2) MAY be left out. Every other role that is not
 runtime-filled MUST be given.
 
 ### 11.2. `Env`
@@ -1099,30 +1216,50 @@ runtime-filled MUST be given.
 paths resolve. It MUST be absolute, or start with `~/` for a directory under the home of the user an
 `ssh` login lands as.
 
-**11.2.2** `backend` MUST be the environment's `EnvBackendKind`.
-
-**11.2.3** `provider` MUST be `""` for `local`, and otherwise the name of the runtime, or for
-`ssh` the destination, the environment is on, as specified in Section 7 of [DAEMON].
-
-**11.2.4** `available` MUST be whether the env machine was reachable and the workdir existed when
+**11.2.2** `available` MUST be whether the env machine was reachable and the workdir existed when
 hmz last checked.
 
-**11.2.5** `role` MUST be the key of the `EnvCollection` the environment fills.
+**11.2.3** An environment the flow made is one it acquired (Section 11.10) or derived (Section
+11.6); every other environment a flow holds was handed to it. `release()` on an environment the
+flow made MUST let go of it: an acquired one as Section 11.10.9 specifies, a temporary copy or a
+scratch directory as `destroy_temp_clone` or `destroy_scratch` of the environment it was derived
+from would, and a subdirectory or a worktree by removing nothing. Releasing an environment already
+released MUST do nothing. `release()` on a handed environment MUST raise `CapabilityNotGranted`.
 
-**11.2.6** `derive_subdir(subdir=...)` MUST return an environment on the same machine, filling the
-same role with the same grant, whose workdir is `subdir` under this workdir, creating the directory
-where missing. It MUST raise `ValueError` where `subdir` is absolute or climbs out of this workdir,
-and `EnvError` where the directory cannot be made.
+**11.2.4** Which role an environment fills, and where it is beyond its machine, are not part of the
+flow API: a flow MAY tell two environments' machines apart through `machine` (Section 11.2.5), and
+reads nothing else of where an environment is.
 
-### 11.3. `LocalEnv`
+**11.2.5** `machine` MUST be the env machine without the workspace: a `Machine`, opaque to the flow.
+Two `Machine` values MUST be equal, and MUST hash equal, exactly where they are one machine. Every
+environment derived from another (Section 11.6) MUST have its parent's machine; each container MUST
+be a machine of its own; the machine of the epic's workspace environment MUST be this machine.
 
-**11.3.1** In the top call, hmz MUST fill every `LocalEnv` role with the epic's workspace
+**11.2.6** A `Machine` MUST be usable as the `harness_runtime` of a turn (Section 8.2.3), and MUST
+offer nothing else the flow can read or call.
+
+### 11.3. Backend environment types
+
+**11.3.1** `ENV_BACKENDS` MUST be a read-only mapping from every `EnvBackendKind` to that
+backend's environment type: `LOCAL` to `LocalEnv`, `SSH` to `SshEnv`, `DOCKER` to `DockerEnv`,
+`SWARM` to `SwarmEnv`, `APPLE_CONTAINER` to `AppleContainerEnv` and `SLURM` to `SlurmEnv`.
+
+**11.3.2** Each backend environment type MUST derive from `Env`, `ShellEnvMixin`, `FilesEnvMixin`,
+`TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin`, and, for `docker`, `swarm` and
+`apple-container`, from `ImageEnvMixin`, and from no other mixin.
+
+**11.3.3** A role type deriving from a backend environment type is **bound** to that backend. A
+role bound to a backend MUST be filled only by an environment of that backend: hmz MUST refuse
+another backend's on the command line before the epic starts, MUST NOT move it to another backend
+by a fallback list ([DAEMON] Section 7.12), and MUST raise `CapabilityMissing` where a caller
+passes another backend's.
+
+**11.3.4** In the top call, hmz MUST fill every `LocalEnv` role with the epic's workspace
 environment, granted what the role declares. Such a role MUST NOT be given on the command line.
 
-**11.3.2** A caller MAY pass, for a callee's `LocalEnv` role, nothing or an environment on this
+**11.3.5** A caller MAY pass, for a callee's `LocalEnv` role, nothing or an environment on this
 machine. Where nothing is passed, the callee MUST be given the epic's workspace environment, granted
-what the callee's role declares. Passing an environment on another machine MUST raise
-`CapabilityMissing`.
+what the callee's role declares.
 
 ### 11.4. `EnvBackendKind` and `SequenceNotStr`
 
@@ -1135,7 +1272,9 @@ satisfied by `str`.
 ### 11.5. Running commands and files
 
 **11.5.1** `exec(argv)` MUST run one program, with its arguments as given and no shell between, in
-the workdir, and MUST return its exit status, its stdout and its stderr, decoded as UTF-8.
+the workdir, and MUST return an `ExecResult` of its exit status (`returncode`), its stdout
+(`stdout`) and its stderr (`stderr`), decoded as UTF-8. With `check=True`, an exit status other than
+`0` MUST raise `EnvCommandFailed`, carrying the three.
 
 **11.5.2** `timeout` MUST be in seconds, `0` meaning no limit. A program that runs past its
 timeout MUST be killed and `exec` MUST raise `EnvCommandTimeout`. A program that cannot be started
@@ -1144,6 +1283,7 @@ MUST make `exec` raise `EnvError`.
 **11.5.3** `exec(script)` with a `str` MUST run the script as `bash -c` would, in the workdir,
 with the same timeout, return value and exceptions as Section 11.5.1 and Section 11.5.2. A
 string `exec` on an environment whose grant lacks `BashEnvMixin` MUST raise `CapabilityNotGranted`.
+`shell(script)` MUST be the same as `exec(script)`.
 
 **11.5.4** `exec` MUST raise `TypeError` unless given exactly one command, positionally or as
 `argv=` or `script=`.
@@ -1161,37 +1301,55 @@ directories above it. It MUST raise `EnvPermissionDenied` for a file that cannot
 **11.5.8** `read` or `write` on an environment whose grant lacks `FilesEnvMixin` MUST raise
 `CapabilityNotGranted`.
 
-### 11.6. Worktrees, temporary copies and scratch directories
+### 11.6. Subdirectories, worktrees, temporary copies and scratch directories
 
 **11.6.1** Each environment derived by a method of this section MUST be on the same machine, fill
-the same role and carry the same grant as the environment it was derived from.
+the same role and carry the same grant as the environment it was derived from, but for a scratch
+directory derived with `as_` (Section 11.6.7).
 
-**11.6.2** `derive_worktree` MUST add a git worktree of the repository the workdir is in, with
+**11.6.2** Each `derive_*` method MUST return a `Deriving`: a coroutine with every method of
+`collections.abc.Coroutine`, and an asynchronous context manager. Nothing MUST be derived until it
+is first awaited, sent to, thrown into, or entered, and every exception of the method MUST be
+raised then. Awaiting it or driving it to its end MUST yield the environment derived. Entering it
+MUST yield the same, and leaving the block MUST release it (Section 11.2.3), however the block is
+left.
+
+**11.6.3** `derive_subdir(subdir=...)` MUST derive an environment whose workdir is `subdir` under
+this workdir, creating the directory where missing. It MUST raise `ValueError` where `subdir` is
+absolute or climbs out of this workdir, and `EnvError` where the directory cannot be made.
+`SubdirEnvMixin` grants it. `ScratchDirEnvMixin`, `TemporaryClonedDirEnvMixin` and
+`GitWorktreeEnvMixin` MUST each derive from `SubdirEnvMixin`, and `GitWorktreeEnvMixin` from
+`GitEnvMixin`.
+
+**11.6.4** `derive_worktree` MUST add a git worktree of the repository the workdir is in, with
 `ref` checked out detached, or what the workdir has checked out where `ref` is `None`, at `dir`,
 relative to the workdir or absolute, or at a fresh directory hmz picks where `dir` is `None`. hmz
 MUST NOT remove a worktree it added. `derive_worktree` MUST raise `WorktreeError` where the workdir
 is not in a git repository, `ref` is unknown, or `dir` is taken.
 
-**11.6.3** `derive_temp_clone(id)` MUST return an environment at a copy of the workdir. The same
+**11.6.5** `derive_temp_clone(id)` MUST derive an environment at a copy of the workdir. The same
 `id` from the same environment MUST be the same copy, made once. It MUST raise `TempCloneBusy` where
 another environment holds the copy under `id`, and `EnvError` where the copy fails.
 
-**11.6.4** `derive_temp_clone` MUST need nothing on the env machine but `sh` and `cp`, except that
+**11.6.6** `derive_temp_clone` MUST need nothing on the env machine but `sh` and `cp`, except that
 copying a workdir that is a linked git worktree MUST also need `git`; on a machine without `git`,
 that copy MUST raise `EnvError`.
 
-**11.6.5** `derive_scratch(id)` MUST return an environment at a directory beside the workdir on
+**11.6.7** `derive_scratch(id)` MUST derive an environment at a directory beside the workdir on
 the same machine, empty when first made. The same `id` MUST be the same directory. It MUST raise
-`ScratchError` where the directory cannot be made.
+`ScratchError` where the directory cannot be made. With `as_`, an `Env` subclass, the environment
+MUST be granted exactly the mixins `as_` declares, and `derive_scratch` MUST raise
+`CapabilityMissing` where `as_` declares a mixin this environment was not granted, or
+`GitEnvMixin`, `GitWorktreeEnvMixin` or `RewindableEnvMixin`.
 
-**11.6.6** `destroy_temp_clone(id)` and `destroy_scratch(id)` MUST remove the directory before they
+**11.6.8** `destroy_temp_clone(id)` and `destroy_scratch(id)` MUST remove the directory before they
 return and free `id`. Removing a directory that does not exist MUST do nothing. `destroy_scratch`
 MUST raise `ScratchError` where the directory cannot be removed.
 
-**11.6.7** Temporary copies and scratch directories MUST be removed when the flow call that made
+**11.6.9** Temporary copies and scratch directories MUST be removed when the flow call that made
 them and every flow call it started have ended, except as Section 5.4.6 specifies.
 
-**11.6.8** A method of this section on an environment whose grant lacks its mixin MUST raise
+**11.6.10** A method of this section on an environment whose grant lacks its mixin MUST raise
 `CapabilityNotGranted`.
 
 ### 11.7. Snapshots and rewinding
@@ -1231,19 +1389,20 @@ refuses.
 
 ### 11.8. Machine requirements
 
-**11.8.1** The class attributes `_cpu_count` of `CPUEnvMixin`, `_memory` of `MemoryEnvMixin`,
-`_gpu_count` and `_gpu_memory` of `GPUEnvMixin`, and `_image` of `ImageEnvMixin`, with the defaults
-the stubs give, are part of the public API. A flow author MUST declare what
-the env machine needs by setting them on a role type. hmz MUST read each attribute only where its
-mixin is declared.
+**11.8.1** The class attributes `cpu_count` of `CPUEnvMixin`, `memory` of `MemoryEnvMixin`,
+`gpu_count` and `gpu_memory` of `GPUEnvMixin`, and `image` of `ImageEnvMixin`, with the defaults
+the stubs give, are part of the public API. A flow author MUST declare what the env machine needs
+by setting them on a role type. Each MAY be set under its earlier name, with `_` in front, which
+hmz MUST read as Section 6.2.1 states. hmz MUST read each attribute only where its mixin is
+declared.
 
-**11.8.2** `_cpu_count` MUST be the fewest logical CPUs, `_memory` the fewest bytes of memory,
-`_gpu_count` the fewest GPUs, and `_gpu_memory` the fewest bytes of memory per GPU, that the env
+**11.8.2** `cpu_count` MUST be the fewest logical CPUs, `memory` the fewest bytes of memory,
+`gpu_count` the fewest GPUs, and `gpu_memory` the fewest bytes of memory per GPU, that the env
 machine is to have.
 
-**11.8.3** `_image` MUST be the image a `docker`, `swarm` or `apple-container` environment's
+**11.8.3** `image` MUST be the image a `docker`, `swarm` or `apple-container` environment's
 container is started from, as `docker run` takes it, and `""` for the provider's own image, or
-`python:3.12-slim` where the provider names none. `_image` MUST have no effect on `local`, `ssh` and
+`python:3.12-slim` where the provider names none. `image` MUST have no effect on `local`, `ssh` and
 `slurm` environments.
 
 **11.8.4** An environment given for a role that does not meet the role's declared resources MUST
@@ -1273,15 +1432,93 @@ default environment of another task.
 inherited environment of a callee MUST be its caller's default environment at the moment the callee
 is called. A `with` block of a caller MUST NOT otherwise reach the callee.
 
-**11.9.5** An inherited environment MUST be granted no environment mixin and MUST have `role` `""`,
-whatever the caller was granted on it. An environment entered with
-`with` MUST keep its own grant and role.
+**11.9.5** An inherited environment MUST be granted no environment mixin, whatever the caller was
+granted on it. An environment entered with `with` MUST keep its own grant.
 
 **11.9.6** `current_env()` MUST return the default environment. It MUST raise `FlowRuntimeError`
 outside every flow call.
 
+### 11.10. Pools
+
+**11.10.1** A flow author MUST declare a flow's pool roles as the keys of a subclass of
+`EnvPoolCollection`, passed to `flow` as `pools`, each annotated with its pool role type:
+`EnvPool[E]`, or a class deriving from `EnvPool[E]` and from any of the pool mixins. `E` is the
+pool's environment type. A role annotated `NotRequired[...]` MAY be left out.
+
+**11.10.2** A pool role MUST be filled by naming where its environments are brought up, as an
+environment role other than a `LocalEnv` role is filled, bound as Section 11.10.10 states. Environment roles and pool roles of one
+flow share one set of names.
+
+**11.10.3** A request is the four amounts an acquire asks for: CPUs, memory, GPUs and memory per
+GPU. One request is at most another where each of its four amounts is at most the other's. `E`'s
+amounts are those Section 11.8 reads off it, each `0` where its mixin is not declared, and `E`'s
+`image` is the image every environment of the pool is started from.
+
+**11.10.4** The class attributes `max_cpu_count` and `total_cpu_count` of `CPUEnvPoolMixin`,
+`max_memory` and `total_memory` of `MemoryEnvPoolMixin`, and `max_gpu_count`, `total_gpu_count`
+and `max_gpu_memory` of `GPUEnvPoolMixin` are part of the public API, each `None` by default. hmz
+MUST read each only where its mixin is declared, and MUST read an attribute that is `None` or not
+read as no cap. A `max_` attribute caps one request's amount. A `total_` attribute caps the sum of
+that amount over every request held (Section 11.10.7). Memory per GPU has no total.
+
+**11.10.5** `acquire(...)` MUST make a request whose amounts are the arguments given and, for each
+left out, `E`'s. `acquire` MUST raise `ValueError` where a request's amount is less than `E`'s,
+more than the pool's `max_` cap, or more than the pool's `total_` cap; `TypeError` where an amount
+is not an `int` or is a `bool`. Nothing MUST be held for a request `acquire` refuses.
+
+**11.10.6** The value `acquire` returns MUST be an `Acquiring[E]`: a coroutine with every method of
+`collections.abc.Coroutine`, and an asynchronous context manager. Nothing MUST be acquired until it
+is first awaited, sent to, thrown into, or entered. Awaiting it or driving it to its end MUST yield
+the environment acquired. Entering it MUST yield the environment acquired, and leaving the block
+MUST release it, however the block is left. Closing it before it is driven MUST acquire nothing.
+
+**11.10.7** A request is held from when it is admitted until the environment acquired for it is
+released, or until the acquire fails or is cancelled. A request MUST be admitted only where every
+`total_` cap still holds with it held; until it can be, the acquire MUST wait, and the wait counts
+against every duration budget that holds the flow call. Every pool a callee is handed for a pool
+role MUST share what is held, and the `total_` caps, of the pool the epic's top call was handed.
+
+**11.10.8** An environment acquired MUST be brought up where the pool role was filled, with at
+least the request's amounts and from `E`'s image, falling back as an environment role does (Section
+7.12 of [DAEMON]); MUST have every mixin `E` declares served, raising `CapabilityMissing`
+otherwise; and MUST have a workdir of its own that is empty when it is acquired. `acquire` MUST
+raise `ResourceUnmet` where no runtime tried has the request's amounts, and `EnvError` where every
+runtime tried failed to bring one up. The environment MUST be granted exactly the mixins `E` declares.
+
+**11.10.9** Releasing an acquired environment MUST remove its workdir, stop what was brought up
+for it, and stop holding its request. An acquired environment not yet released MUST be released
+when the flow call that acquired it and every flow call it started have ended, whether a flow
+journals the call or not.
+
+**11.10.10** A flow MUST NOT keep an acquired environment in its flow state. A resumed call holds
+no environment acquired by the run it resumes.
+
+**11.10.11** A nested call MAY be passed, for a callee's pool role, a pool the caller was handed.
+Passing anything else MUST raise `RequirementError`; leaving out a required pool role MUST raise
+`MissingRole`.
+
 ## 12. Budgets and usage
 
+
+**11.10.10** `ENV_POOL_BACKENDS` MUST be a read-only mapping from every `EnvBackendKind` but
+`LOCAL` to that backend's pool type: `SshEnvPool`, `DockerEnvPool`, `SwarmEnvPool`,
+`AppleContainerEnvPool` and `SlurmEnvPool`. Each MUST be generic in an `E` bounded by that
+backend's environment type, MUST derive from `EnvPool[E]` and `ComputeEnvPoolMixin`, and, but
+`AppleContainerEnvPool`, from `AcceleratedEnvPoolMixin`. A pool role is bound to the backend its
+pool role type or its `E` is bound to, and is filled as Section 11.3.3 states.
+
+### 11.11. Common sets of environment and pool mixins
+
+**11.11.1** The common sets MUST derive from exactly these mixins, and from `Protocol`:
+
+| Common set | Mixins |
+| --- | --- |
+| `WorkspaceEnvMixin` | `ShellEnvMixin`, `FilesEnvMixin` |
+| `RepoEnvMixin` | `WorkspaceEnvMixin`, `GitEnvMixin` |
+| `ComputeEnvMixin` | `CPUEnvMixin`, `MemoryEnvMixin` |
+| `AcceleratedEnvMixin` | `ComputeEnvMixin`, `GPUEnvMixin` |
+| `ComputeEnvPoolMixin` | `CPUEnvPoolMixin`, `MemoryEnvPoolMixin` |
+| `AcceleratedEnvPoolMixin` | `ComputeEnvPoolMixin`, `GPUEnvPoolMixin` |
 ### 12.1. `Budget`, `Graceful` and `Usage`
 
 **12.1.1** `Budget.duration` MUST limit wall-clock time from the start of the flow call or turn
@@ -1486,7 +1723,7 @@ nothing of the callee ran and nothing was spent. hmz MUST raise:
 1. `MissingRole` where a required agent or environment role that is not runtime-filled is not given.
 2. `CapabilityMissing` where an agent or environment given lacks a mixin its role declares.
 3. `PermissionTooNarrow` where an agent given holds a permission that does not cover its role's
-   `_permission` (Section 7.2.8).
+   `permission` (Section 7.2.8).
 4. `HarnessMismatch` where a role typed as a harness protocol is given an agent of another harness.
 5. `CapabilityMissing` where a role typed `Outworlder` is given an agent that is not an outworlder.
 6. `ResourceUnmet` where an environment given does not meet its role's declared resources.
@@ -1494,7 +1731,7 @@ nothing of the callee ran and nothing was spent. hmz MUST raise:
    where a role is given that the callee does not declare.
 
 **13.4.8** A callee MUST be given exactly its declaration: each agent re-granted the callee role's
-mixins, `_permission`, `_skills`, `_tools` and `_clis`, and each environment the callee role's
+mixins, `permission`, `skills`, `tools` and `clis`, and each environment the callee role's
 mixins.
 
 **13.4.9** A callee's hooks and sessions MUST be its own. A session the caller opened MUST NOT be
@@ -1660,7 +1897,7 @@ where a budget of the flow call or turn, or of a flow call above it, is spent (S
 spent. `CostExceeded(BudgetExceeded)` MUST be raised where `cost` is spent.
 `OutputTokensExceeded(BudgetExceeded)` MUST be raised where `output_tokens` are spent.
 `BudgetExceeded.own` MUST be `True` where `run` raises it because the turn's own
-`budget` (Section 8.2.3) is spent while no budget above the turn is, and MUST be `False`
+`budget` (Section 8.2.6) is spent while no budget above the turn is, and MUST be `False`
 otherwise. Where a budget above the turn is also spent, `run` MUST raise for that budget.
 
 **15.2.17** `FlowCancelled(FlowRuntimeError)` MUST be raised where an operation of a flow call is
@@ -1679,7 +1916,8 @@ failed to take a turn or to do what it was asked.
 
 **15.3.2** `HarnessNotInstalled(HarnessError)` MUST be raised where the harness, or the SDK it is
 driven through, is not installed on the harness machine, including where the command that starts it
-exits with status 127.
+exits with status 127, and where a native harness is not installed on the env machine (Section
+8.2.10).
 
 **15.3.3** `HarnessContended(HarnessError)` MUST be raised where two turns reached one local store
 of the harness in the same turn and this turn lost.
@@ -1711,16 +1949,16 @@ retry can change and no other subclass of `HarnessError` names, including where 
 be configured as the session requires (Section 6.4.6).
 
 **15.3.12** `OutputSchemaError(HarnessError, ValueError)` MUST be raised where the agent's answer
-cannot be read as the `output_schema` asked for (Section 8.2.5).
+cannot be read as the `output_schema` asked for (Section 8.2.8).
 
 **15.3.13** `SessionError(HarnessError)` MUST be raised where a session cannot take a turn or is
 used in a way it cannot be: closed, another agent's, busy, steered with no turn under way,
 interrupted, a fork whose parent moved on, a prompt a hook refused, and the conditions of Section
-5.3.6, Section 8.2.7 and Section 8.5.3.
+5.3.6, Section 8.2.10 and Section 8.5.3.
 
 **15.3.14** `UnsupportedOperation(HarnessError)` MUST be raised where the harness cannot do what
 was asked at all: the conditions of Section 5.3.5, Section 6.6.5, Section 6.6.11, Section
-8.2.6, Section 8.2.7, Section 8.2.9, Section 8.3.2, Section 8.5.4 and Section 10.1.4.
+8.2.5, Section 8.2.9, Section 8.2.10, Section 8.2.12, Section 8.3.2, Section 8.5.4 and Section 10.1.4.
 
 **15.3.15** hmz MUST classify each failed turn into exactly one subclass of `HarnessError` by the
 conditions of Section 15.3.2 to Section 15.3.14.
@@ -1781,6 +2019,10 @@ removed.
 **15.4.12** The message of an `EnvError` about an environment on a saved runtime MUST name it
 `<backend>@<runtime>`, and one about an environment on a default provider `<backend>` alone.
 
+**15.4.13** `EnvCommandFailed(EnvError)` MUST be raised where a command run with
+`check=True` exited with a status other than `0` (Section 11.5.1); its `returncode`, `stdout` and
+`stderr` MUST be the command's.
+
 ## 16. Security Considerations
 
 This section states no requirement of its own. It names the properties stated elsewhere in this
@@ -1796,14 +2038,16 @@ document on which the security of a user's machine, credentials and work depends
 - `hmz.flows.Agent.derive` narrows and never widens: a permission the agent's own does not cover at
   any path or on the network, or a skill the agent was not granted, raises `CapabilityNotGranted`
   (Section 7.3.2).
-- A nested call given an agent whose permission does not cover the callee role's `_permission` is
+- A nested call given an agent whose permission does not cover the callee role's `permission` is
   refused with `PermissionTooNarrow` before anything of the callee runs (Section 13.4.7).
 - Every harness runs with approvals bypassed and with no model reviewing its actions, so an agent
   is limited only by its permission and by the hooks the flow hangs on it, and a
   `PERMISSION_REQUEST` hook that answers `allow=False` refuses the tool (Section 7.4 and Section
   9.2.6).
-- A `PRE_TOOL_USE` hook refuses a tool only on `claude` and `qwen`, and on every other harness it
-  is fired for a tool already reached for and refuses nothing (Section 9.2.5).
+- A `PRE_TOOL_USE` hook refuses a tool only on `claude` and `qwen`, which serve
+  `BlockingPreToolUseHookAgentMixin`, and on every other harness it is fired for a tool already
+  reached for and refuses nothing; a role declaring the mixin is filled only by those two (Section
+  9.2.5).
 - When an agent calls a fake tool or a fake command line, its `call` runs in the flow's process, on
   the flow's event loop, as the flow (Section 6.6.2 and Section 6.6.9).
 - Loading a flow imports and so executes its module, whether the ref names a local path, an

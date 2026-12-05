@@ -101,12 +101,11 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
       ],
     },
     {
-      text: 'Machines and devices',
+      text: 'Machines',
       collapsed: false,
       items: [
         { text: 'The daemon', link: '/user/daemon' },
         { text: 'Connect to other machines', link: '/user/daemons' },
-        { text: 'Relays and WebRTC', link: '/user/relay' },
       ],
     },
     {
@@ -187,6 +186,7 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'Environment roles', link: '/builder/environments' },
         { text: 'Worktrees, clones and scratch', link: '/builder/worktrees' },
         { text: 'Machines and moving sessions', link: '/builder/machines' },
+        { text: 'Pools', link: '/builder/pools' },
       ],
     },
     {

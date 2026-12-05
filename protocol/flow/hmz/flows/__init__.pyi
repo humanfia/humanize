@@ -3,50 +3,69 @@ import dataclasses
 import datetime
 import os
 import pathlib
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Generator, Iterator, Mapping, Sequence
 from enum import StrEnum
-from typing import Any, ClassVar, Protocol, Self, SupportsIndex, overload
+from types import TracebackType
+from typing import Any, ClassVar, NamedTuple, Protocol, Self, SupportsIndex, overload
 
 import pydantic
-from typing_extensions import ReadOnly, TypedDict
 
 __all__ = [
+    "ENV_BACKENDS",
+    "ENV_POOL_BACKENDS",
     "FACE_GUIDE",
     "HARNESS_AGENTS",
     "HOOK_TYPES",
     "PRESETS",
+    "AcceleratedEnvMixin",
+    "AcceleratedEnvPoolMixin",
     "Access",
+    "AcpAgent",
+    "Acquiring",
     "Agent",
     "AgentCollection",
     "AntigravityAgent",
+    "AppleContainerEnv",
+    "AppleContainerEnvPool",
     "AskUserHookAgentMixin",
     "AskUserHookParams",
     "AskUserHookResult",
     "BashEnvMixin",
     "Block",
+    "BlockingPreToolUseHookAgentMixin",
     "Budget",
     "BudgetExceeded",
     "CPUEnvMixin",
+    "CPUEnvPoolMixin",
     "CapabilityMissing",
     "CapabilityNotGranted",
     "Chart",
     "ClaudeCodeAgent",
     "Code",
     "CodexAgent",
+    "ComputeEnvMixin",
+    "ComputeEnvPoolMixin",
     "CostExceeded",
     "CursorAgent",
     "DeepSeekHarnessAgent",
+    "Deriving",
     "Diff",
+    "DockerEnv",
+    "DockerEnvPool",
     "DurationExceeded",
     "Env",
     "EnvBackendKind",
     "EnvCollection",
+    "EnvCommandFailed",
     "EnvCommandTimeout",
     "EnvConnectionError",
     "EnvError",
     "EnvFileNotFound",
     "EnvPermissionDenied",
+    "EnvPool",
+    "EnvPoolCollection",
     "EnvUnavailable",
+    "ExecResult",
     "Face",
     "FakeCli",
     "FakeCommand",
@@ -66,7 +85,10 @@ __all__ = [
     "FlowRefError",
     "FlowRuntimeError",
     "FlowState",
+    "ForkAgentMixin",
+    "ForkInPlaceAgentMixin",
     "GPUEnvMixin",
+    "GPUEnvPoolMixin",
     "GitEnvMixin",
     "GitWorktreeEnvMixin",
     "GoalCommandAgentMixin",
@@ -90,13 +112,16 @@ __all__ = [
     "HookResult",
     "Image",
     "ImageEnvMixin",
+    "InteractiveAgentMixin",
     "Json",
     "KimiCodeAgent",
     "LiteLLMAgent",
     "LocalEnv",
     "LoopCommandAgentMixin",
+    "Machine",
     "Markdown",
     "MemoryEnvMixin",
+    "MemoryEnvPoolMixin",
     "MiMoCodeAgent",
     "MiniMaxCodeAgent",
     "MissingRole",
@@ -118,9 +143,11 @@ __all__ = [
     "PermissionRequestHookResult",
     "PermissionTooNarrow",
     "PiAgent",
+    "PooledFlowFn",
     "PreToolUseHookParams",
     "PreToolUseHookResult",
     "QwenCodeAgent",
+    "RepoEnvMixin",
     "RequirementError",
     "ResourceUnmet",
     "RewindError",
@@ -136,16 +163,25 @@ __all__ = [
     "SessionStartHookParams",
     "SessionStartHookResult",
     "ShellEnvMixin",
+    "SlurmEnv",
+    "SlurmEnvPool",
+    "SshEnv",
+    "SshEnvPool",
     "StateNotSerializable",
     "SteeringAgentMixin",
     "StopHookParams",
     "StopHookResult",
+    "SubagentHookAgentMixin",
     "SubagentStartHookAgentMixin",
     "SubagentStartHookParams",
     "SubagentStartHookResult",
     "SubagentStopHookAgentMixin",
     "SubagentStopHookParams",
     "SubagentStopHookResult",
+    "SubdirEnvMixin",
+    "SupervisedAgentMixin",
+    "SwarmEnv",
+    "SwarmEnvPool",
     "Table",
     "TempCloneBusy",
     "TemporaryClonedDirEnvMixin",
@@ -153,6 +189,7 @@ __all__ = [
     "Usage",
     "UserPromptSubmitHookParams",
     "UserPromptSubmitHookResult",
+    "WorkspaceEnvMixin",
     "WorktreeError",
     "allow",
     "current_env",
@@ -164,20 +201,36 @@ __all__ = [
 
 # Defining a flow
 
-def flow[A: AgentCollection, E: EnvCollection, P: FlowParams](
+@overload
+def flow(fn: Callable[..., Coroutine[Any, Any, Any]], /) -> Flow: ...
+@overload
+def flow(
+    fn: None = None,
+    /,
     *,
-    agents: type[A],
-    envs: type[E],
-    params: type[P],
+    agents: type[AgentCollection] | None = None,
+    envs: type[EnvCollection] | None = None,
+    params: type[FlowParams] | None = None,
     name: str | None = None,
     description: str | None = None,
     hidden: bool = False,
     resumable: bool = False,
-) -> Callable[[FlowFn[A, E, P]], Flow]: ...
+    pools: type[EnvPoolCollection] | None = None,
+) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Flow]: ...
 
 class FlowFn[A: AgentCollection, E: EnvCollection, P: FlowParams](Protocol):
     async def __call__(
         self, task: str, *, agents: A, envs: E, params: P, ctx: FlowContext
+    ) -> Any: ...
+
+class PooledFlowFn[
+    A: AgentCollection,
+    E: EnvCollection,
+    P: FlowParams,
+    Q: EnvPoolCollection,
+](Protocol):
+    async def __call__(
+        self, task: str, *, agents: A, envs: E, params: P, pools: Q, ctx: FlowContext
     ) -> Any: ...
 
 class Flow(Protocol):
@@ -190,15 +243,18 @@ class Flow(Protocol):
     @property
     def expected_params(self) -> type[FlowParams]: ...
     @property
+    def expected_pools(self) -> type[EnvPoolCollection] | None: ...
+    @property
     def resumable(self) -> bool: ...
     async def __call__(
         self,
         task: str,
         *,
-        agents: AgentCollection,
-        envs: EnvCollection,
+        agents: Mapping[str, Agent],
+        envs: Mapping[str, Env],
         params: FlowParams,
         budget: Budget | None = None,
+        pools: Mapping[str, EnvPool[Any]] | None = None,
     ) -> Any: ...
 
 class FlowParams(pydantic.BaseModel):
@@ -226,9 +282,19 @@ class FlowState(Protocol):
 
 # Agents
 
-class AgentCollection(TypedDict, extra_items=ReadOnly[Agent]): ...  # type: ignore[call-arg]
+class AgentCollection(Mapping[str, Agent]):
+    def __init__(
+        self, roles: Mapping[str, Agent] | None = None, /, **named: Agent
+    ) -> None: ...
+    def __getitem__(self, key: str) -> Any: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __len__(self) -> int: ...
 
 class Agent(Protocol):
+    permission: ClassVar[Permission] = ...
+    skills: ClassVar[tuple[str, ...]] = ()
+    tools: ClassVar[tuple[FakeTool, ...]] = ()
+    clis: ClassVar[tuple[FakeCli, ...]] = ()
     _permission: ClassVar[Permission] = ...
     _skills: ClassVar[tuple[str, ...]] = ()
     _tools: ClassVar[tuple[FakeTool, ...]] = ()
@@ -250,7 +316,6 @@ class Agent(Protocol):
         skills: tuple[str, ...] | None = None,
     ) -> Self: ...
     async def spawn(self) -> Session: ...
-    async def fork(self, session: Session) -> Session: ...
     @overload
     async def run(
         self,
@@ -258,6 +323,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
     ) -> str: ...
     @overload
@@ -267,6 +333,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[T],
         budget: Budget | None = None,
     ) -> T: ...
@@ -308,6 +375,11 @@ HARNESS_AGENTS: Mapping[HarnessKind, type]
 
 # Agent mixins
 
+class ForkInPlaceAgentMixin(Protocol):
+    async def fork(self, session: Session) -> Session: ...
+
+class ForkAgentMixin(ForkInPlaceAgentMixin, Protocol): ...
+class BlockingPreToolUseHookAgentMixin(Protocol): ...
 class FakeToolAgentMixin(Protocol): ...
 class GoalCommandAgentMixin(Protocol): ...
 class LoopCommandAgentMixin(Protocol): ...
@@ -338,10 +410,25 @@ class AskUserHookAgentMixin(Protocol):
         self, fn: HookFn[AskUserHookParams, AskUserHookResult] | None
     ) -> None: ...
 
+# Common sets of agent mixins
+
+class SubagentHookAgentMixin(
+    SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+): ...
+class InteractiveAgentMixin(SteeringAgentMixin, AskUserHookAgentMixin, Protocol): ...
+class SupervisedAgentMixin(
+    InteractiveAgentMixin,
+    GoalCommandAgentMixin,
+    PermissionRequestHookAgentMixin,
+    Protocol,
+): ...
+
 # Harness protocols
 
 class ClaudeCodeAgent(
     Agent,
+    BlockingPreToolUseHookAgentMixin,
+    ForkAgentMixin,
     FakeToolAgentMixin,
     GoalCommandAgentMixin,
     LoopCommandAgentMixin,
@@ -354,6 +441,7 @@ class ClaudeCodeAgent(
 ): ...
 class CodexAgent(
     Agent,
+    ForkAgentMixin,
     FakeToolAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
@@ -366,32 +454,50 @@ class CodexAgent(
 class CursorAgent(
     Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
 ): ...
-class OpenCodeAgent(Agent, FakeToolAgentMixin, Protocol): ...
-class MiMoCodeAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
+class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
 class MiniMaxCodeAgent(
     Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
 ): ...
-class QwenCodeAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class QwenCodeAgent(
+    Agent,
+    BlockingPreToolUseHookAgentMixin,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    Protocol,
+): ...
 class KimiCodeAgent(
     Agent,
+    ForkAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
     AskUserHookAgentMixin,
     Protocol,
 ): ...
-class GrokBuildAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
 class PiAgent(
-    Agent, FakeToolAgentMixin, SteeringAgentMixin, AskUserHookAgentMixin, Protocol
+    Agent,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
 ): ...
 class OhMyPiAgent(
-    Agent, FakeToolAgentMixin, SteeringAgentMixin, AskUserHookAgentMixin, Protocol
+    Agent,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
 ): ...
 class AntigravityAgent(Agent, FakeToolAgentMixin, Protocol): ...
 class DeepSeekHarnessAgent(
     Agent, FakeToolAgentMixin, GoalCommandAgentMixin, Protocol
 ): ...
-class LiteLLMAgent(Agent, Protocol): ...
+class LiteLLMAgent(Agent, ForkAgentMixin, Protocol): ...
+class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
 
 # Fake tools and fake command lines
 
@@ -692,24 +798,84 @@ FACE_GUIDE: str
 
 # Environments
 
-class EnvCollection(TypedDict, extra_items=ReadOnly[Env]): ...  # type: ignore[call-arg]
+class EnvCollection(Mapping[str, Env]):
+    def __init__(
+        self, roles: Mapping[str, Env] | None = None, /, **named: Env
+    ) -> None: ...
+    def __getitem__(self, key: str) -> Any: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __len__(self) -> int: ...
+
+class Machine(Protocol):
+    def __eq__(self, other: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
 
 class Env(Protocol):
     @property
     def available(self) -> bool: ...
     @property
-    def backend(self) -> EnvBackendKind: ...
-    @property
-    def provider(self) -> str: ...
-    @property
-    def role(self) -> str: ...
+    def machine(self) -> Machine: ...
     @property
     def workdir(self) -> pathlib.PurePosixPath: ...
-    async def derive_subdir(self, *, subdir: pathlib.PurePosixPath | str) -> Env: ...
+    async def release(self) -> None: ...
     def __enter__(self) -> Self: ...
     def __exit__(self, *exc: object) -> None: ...
 
-class LocalEnv(Env, Protocol): ...
+class Acquiring[E: Env](Protocol):
+    def __await__(self) -> Generator[Any, Any, E]: ...
+    def send(self, value: Any, /) -> Any: ...
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any: ...
+    def close(self) -> None: ...
+    async def __aenter__(self) -> E: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+class Deriving[E](Protocol):
+    def __await__(self) -> Generator[Any, Any, E]: ...
+    def send(self, value: Any, /) -> Any: ...
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any: ...
+    def close(self) -> None: ...
+    async def __aenter__(self) -> E: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+class EnvPool[E: Env](Protocol):
+    def acquire(
+        self,
+        *,
+        cpu_count: int | None = None,
+        memory: int | None = None,
+        gpu_count: int | None = None,
+        gpu_memory: int | None = None,
+    ) -> Acquiring[E]: ...
+
+class EnvPoolCollection(Mapping[str, EnvPool[Any]]):
+    def __init__(
+        self, roles: Mapping[str, EnvPool[Any]] | None = None, /, **named: EnvPool[Any]
+    ) -> None: ...
+    def __getitem__(self, key: str) -> Any: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __len__(self) -> int: ...
 
 def current_env() -> Env: ...
 
@@ -735,13 +901,24 @@ class SequenceNotStr[T](Protocol):
 
 # Environment mixins
 
+class SubdirEnvMixin(Protocol):
+    def derive_subdir(
+        self, *, subdir: pathlib.PurePosixPath | str
+    ) -> Deriving[Self]: ...
+
+class ExecResult(NamedTuple):
+    returncode: int
+    stdout: str
+    stderr: str
+
 class ShellEnvMixin(Protocol):
     async def exec(
         self,
         argv: SequenceNotStr[str],
         *,
         timeout: float = 0,  # noqa: ASYNC109
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
 
 class BashEnvMixin(ShellEnvMixin, Protocol):
     @overload
@@ -750,34 +927,27 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
         argv: SequenceNotStr[str],
         *,
         timeout: float = 0,  # noqa: ASYNC109
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
     @overload
     async def exec(
         self,
         script: str,
         *,
         timeout: float = 0,  # noqa: ASYNC109
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
+    async def shell(
+        self,
+        script: str,
+        *,
+        timeout: float = 0,  # noqa: ASYNC109
+        check: bool = False,
+    ) -> ExecResult: ...
 
 class FilesEnvMixin(Protocol):
     async def read(self, path: str) -> bytes: ...
     async def write(self, path: str, data: bytes) -> None: ...
-
-class GitWorktreeEnvMixin(Protocol):
-    async def derive_worktree(
-        self,
-        *,
-        ref: str | None = None,
-        dir: pathlib.PurePosixPath | str | None = None,  # noqa: A002
-    ) -> Self: ...
-
-class TemporaryClonedDirEnvMixin(Protocol):
-    async def derive_temp_clone(self, id: str) -> Self: ...  # noqa: A002
-    async def destroy_temp_clone(self, id: str) -> None: ...  # noqa: A002
-
-class ScratchDirEnvMixin(Protocol):
-    async def derive_scratch(self, id: str) -> Self: ...  # noqa: A002
-    async def destroy_scratch(self, id: str) -> None: ...  # noqa: A002
 
 class RewindableEnvMixin(Protocol):
     async def snapshot(self, name: str | None = None) -> str: ...
@@ -786,18 +956,130 @@ class RewindableEnvMixin(Protocol):
 
 class GitEnvMixin(RewindableEnvMixin, Protocol): ...
 
+class GitWorktreeEnvMixin(GitEnvMixin, SubdirEnvMixin, Protocol):
+    def derive_worktree(
+        self,
+        *,
+        ref: str | None = None,
+        dir: pathlib.PurePosixPath | str | None = None,  # noqa: A002
+    ) -> Deriving[Self]: ...
+
+class TemporaryClonedDirEnvMixin(SubdirEnvMixin, Protocol):
+    def derive_temp_clone(self, id: str) -> Deriving[Self]: ...  # noqa: A002
+    async def destroy_temp_clone(self, id: str) -> None: ...  # noqa: A002
+
+class ScratchDirEnvMixin(SubdirEnvMixin, Protocol):
+    @overload
+    def derive_scratch(self, id: str, *, as_: None = None) -> Deriving[Self]: ...
+    @overload
+    def derive_scratch[T: Env](self, id: str, *, as_: type[T]) -> Deriving[T]: ...
+    async def destroy_scratch(self, id: str) -> None: ...  # noqa: A002
+
 class CPUEnvMixin(Protocol):
+    cpu_count: ClassVar[int] = 1
     _cpu_count: ClassVar[int] = 1
 
 class MemoryEnvMixin(Protocol):
+    memory: ClassVar[int] = 0
     _memory: ClassVar[int] = 0
 
 class GPUEnvMixin(Protocol):
+    gpu_count: ClassVar[int] = 1
     _gpu_count: ClassVar[int] = 1
+    gpu_memory: ClassVar[int] = 0
     _gpu_memory: ClassVar[int] = 0
 
 class ImageEnvMixin(Protocol):
+    image: ClassVar[str] = ""
     _image: ClassVar[str] = ""
+
+# Pool mixins
+
+class CPUEnvPoolMixin(Protocol):
+    max_cpu_count: ClassVar[int | None] = None
+    total_cpu_count: ClassVar[int | None] = None
+
+class MemoryEnvPoolMixin(Protocol):
+    max_memory: ClassVar[int | None] = None
+    total_memory: ClassVar[int | None] = None
+
+class GPUEnvPoolMixin(Protocol):
+    max_gpu_count: ClassVar[int | None] = None
+    total_gpu_count: ClassVar[int | None] = None
+    max_gpu_memory: ClassVar[int | None] = None
+
+# Common sets of environment and pool mixins
+
+class WorkspaceEnvMixin(ShellEnvMixin, FilesEnvMixin, Protocol): ...
+class RepoEnvMixin(WorkspaceEnvMixin, GitEnvMixin, Protocol): ...
+class ComputeEnvMixin(CPUEnvMixin, MemoryEnvMixin, Protocol): ...
+class AcceleratedEnvMixin(ComputeEnvMixin, GPUEnvMixin, Protocol): ...
+class ComputeEnvPoolMixin(CPUEnvPoolMixin, MemoryEnvPoolMixin, Protocol): ...
+class AcceleratedEnvPoolMixin(ComputeEnvPoolMixin, GPUEnvPoolMixin, Protocol): ...
+
+# Backend environment and pool types
+
+class LocalEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+): ...
+class SshEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+): ...
+class DockerEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+): ...
+class SwarmEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+): ...
+class AppleContainerEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+): ...
+class SlurmEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+): ...
+class SshEnvPool[E: SshEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+class DockerEnvPool[E: DockerEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+class SwarmEnvPool[E: SwarmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+class AppleContainerEnvPool[E: AppleContainerEnv](
+    EnvPool[E], ComputeEnvPoolMixin, Protocol
+): ...
+class SlurmEnvPool[E: SlurmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+
+ENV_BACKENDS: Mapping[EnvBackendKind, type]
+ENV_POOL_BACKENDS: Mapping[EnvBackendKind, type]
 
 # Budgets and usage
 
@@ -868,6 +1150,12 @@ class OutputSchemaError(HarnessError, ValueError): ...
 class SessionError(HarnessError): ...
 class UnsupportedOperation(HarnessError): ...
 class EnvError(FlowException): ...
+
+class EnvCommandFailed(EnvError):
+    returncode: int
+    stdout: str
+    stderr: str
+
 class EnvUnavailable(EnvError): ...
 class EnvConnectionError(EnvError, ConnectionError): ...
 class EnvCommandTimeout(EnvError, TimeoutError): ...

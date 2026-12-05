@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 __all__ = ["PROTOCOL", "admit", "hello"]
 
 #: The protocol version this implementation speaks (Section 5.5.1 of [RPC]).
-PROTOCOL = "3.0.0"
+PROTOCOL = "4.0.0"
 
 #: What a client is, among those Section 5.5.3 of [RPC] names.
 type Kind = Literal["tui", "web", "desktop", "cli", "sdk", "bridge", "ai-chan"]

@@ -26,7 +26,7 @@ lists. It is normative. It is cited by the tag [DESKTOP-RUNTIME].
   - [7.1. The destinations](#71-the-destinations)
   - [7.2. Releases of the app](#72-releases-of-the-app)
   - [7.3. uv in WSL](#73-uv-in-wsl)
-  - [7.4. EasyTier](#74-easytier)
+  - [7.4. Routes through hmz](#74-routes-through-hmz)
   - [7.5. Daemons](#75-daemons)
 - [8. Programs](#8-programs)
   - [8.1. The programs](#81-the-programs)
@@ -35,7 +35,7 @@ lists. It is normative. It is cited by the tag [DESKTOP-RUNTIME].
   - [8.4. Local](#84-local)
   - [8.5. `wsl.exe`](#85-wslexe)
   - [8.6. `ssh`](#86-ssh)
-  - [8.7. `easytier-core`](#87-easytier-core)
+  - [8.7. `tcp` and `p2p` pipes](#87-tcp-and-p2p-pipes)
   - [8.8. Installing hmz in WSL](#88-installing-hmz-in-wsl)
 - [9. Security Considerations](#9-security-considerations)
 - [10. References](#10-references)
@@ -54,8 +54,8 @@ Out of scope:
 - The files of the app, item by item: Section 4 of [DESKTOP]; Section 5 lists them and adds what
   Section 4 of [DESKTOP] does not state.
 - The bytes the page and a daemon exchange over a pipe: [RPC]. The app carries them unchanged.
-- What the page keeps and reaches with its own powers, WebRTC among them: [WEB] and
-  [WEB-RUNTIME].
+- What the page keeps with its own powers, the remote daemons and their secrets among them: [WEB]
+  and [WEB-RUNTIME].
 - What `hmz daemon connect --stdio` and the daemon do once started: [RPC] and [DAEMON].
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
@@ -111,8 +111,7 @@ last column names states:
 | `HOME` | the login environment | a path | the user's home of the password database on macOS; `/` | the user's home; in WSL, the user's home there | 3.3.3 |
 | `PATH` | the login environment | a list of directories | the directories of Section 3.5.3 of [DESKTOP] alone | where `hmz`, `uv` and `ssh` are found | 3.3.4 |
 | `UV_TOOL_BIN_DIR` | the login environment | a directory | not added | one of the directories added to `PATH` | 3.3.4 |
-| `COMPUTERNAME` | the app's own environment, on Windows | text | the empty string | this computer's host name | 3.3.5 |
-| `ProgramData` | the app's own environment, on Windows | a path | no picture | where the picture a notification shows is kept | 3.3.6 |
+| `ProgramData` | the app's own environment, on Windows | a path | no picture | where the picture a notification shows is kept | 3.3.5 |
 
 **3.3.2** The login shell MUST be the program of Section 2.4. Local on macOS MUST be reached with
 `$SHELL` of the login environment, `/bin/sh` where it is unset (Section 8.4).
@@ -126,11 +125,7 @@ and for `uv` as Section 3.4.6 of [DESKTOP] states, only its absolute directories
 app MUST append to it each directory of Section 3.5.3 of [DESKTOP], `$UV_TOOL_BIN_DIR` among them
 where that is set, that it lacks.
 
-**3.3.5** On Windows, `COMPUTERNAME` MUST be this computer's host name in the common name of the
-app's device certificate (Section 4.3 of [RPC]); on macOS that name MUST be the host name the
-system gives.
-
-**3.3.6** On Windows, `ProgramData` MUST name the directory under which the app keeps the picture
+**3.3.5** On Windows, `ProgramData` MUST name the directory under which the app keeps the picture
 its notifications show (Section 5.1.1); where it is unset, a notification MUST show no picture.
 
 ## 4. Environments the App Gives the Programs It Starts
@@ -142,10 +137,10 @@ table states:
 | --- | --- | --- |
 | Local's process on macOS (Section 8.4) | the login environment alone, every other variable removed | 8.4.1 |
 | every program the app runs in WSL with an environment: `hmz`, `uv`, `/bin/sh` asking WSL something | the login environment alone, given whole through `/usr/bin/env -i` | 8.5.2 |
-| Local's process on Windows (`stdio:wsl` without a distribution) | WSL's own | 8.5.3 |
+| Local's process on Windows (`wsl` without a distribution) | WSL's own | 8.5.3 |
+| the `hmz` of a `tcp` or a `p2p` pipe | as Local's process on the same system | 8.7.1 |
 | `wsl.exe` run to learn whether WSL is there | the app's own, with `WSL_UTF8=1` | 8.5.4 |
-| `easytier-core` | the app's own, every variable whose name begins with `ET_` removed, and `ET_NETWORK_SECRET` set to the derived secret | 8.7.2 |
-| the script that installs hmz on the host of a `stdio:ssh` route | that host's, with `UV_NO_MODIFY_PATH=1` and `$HOME/.local/bin` and `$HOME/.cargo/bin` put in front of `PATH` | 8.6.4 |
+| the script that installs hmz on the host of an `ssh` route | that host's, with `UV_NO_MODIFY_PATH=1` and `$HOME/.local/bin` and `$HOME/.cargo/bin` put in front of `PATH` | 8.6.4 |
 
 **4.2** The login environment MUST NOT keep `PWD`, `OLDPWD`, `SHLVL` or `_` of the login shell.
 
@@ -158,9 +153,6 @@ the clause the last column names states:
 | --- | --- | --- | --- | --- | --- |
 | the data directory | the app | the user's umask | the first file in it | by the user | Section 4.3.1 of [DESKTOP] |
 | `.window-state.json` in the data directory | the app | the user's umask | the window moved or resized | by the user | Section 4.3.2 of [DESKTOP] |
-| `identity/key.pem`, `identity/cert.pem` in the data directory | the first pipe on an untrusted route | `0700` directory, `0600` files; the user alone on Windows | once | by the user | Section 4.3.3 of [DESKTOP] |
-| `easytier/<version>/` in the data directory | the first `easytier` route | executable by the user | once, after its check | by the user | Section 4.3.4 of [DESKTOP]; 7.4 |
-| `easytier.json` in the data directory | the page setting an EasyTier entry | `0600`; the user alone on Windows | each entry set or removed, by atomic replacement | by the user | Section 4.3.7 of [DESKTOP] |
 | `config.json` in the data directory | the user | the user's | never by the app | by the user | Section 4.3.6 of [DESKTOP] |
 | each former directory (Section 4.8.1 of [DESKTOP]), `ai.humanfia.humanize` of release 0.3 | the app of release 0.3 | as it was | never by the app | renamed to `ai.humanfia.hmz` before any other file is touched | Section 4.8 of [DESKTOP] |
 | `Humanize Desktop.log` in the log directory | the app | the user's umask | appended | over 40,000 bytes, replaced by an empty file | Section 4.4 of [DESKTOP] |
@@ -174,7 +166,7 @@ the clause the last column names states:
 | `~/.local/bin/uv` in WSL | the app | `0755` | an install where WSL has no `uv` | never by the app | Section 4.6.6 of [DESKTOP] |
 | `uv-receipt.toml` of the installed `hmz` in WSL | read only | — | — | — | Section 4.6.1 of [DESKTOP] |
 | `daemon.json` in `$XDG_RUNTIME_DIR/hmz`, or in `hmz-<uid>` or `humanize-<uid>` under `${TMPDIR:-/tmp}`, in WSL | read only | — | — | — | Section 4.7.1 of [DESKTOP] |
-| `daemon.json` in `$XDG_RUNTIME_DIR/hmz`, and in `hmz-<uid>` and `humanize-<uid>` under each temporary directory, of the host of a `stdio:ssh` route | read only | — | — | — | 8.6.3 |
+| `daemon.json` in `$XDG_RUNTIME_DIR/hmz`, and in `hmz-<uid>` and `humanize-<uid>` under each temporary directory, of the host of an `ssh` route | read only | — | — | — | 8.6.3 |
 | a `.hmzepic` file opened with the app | read only | — | — | — | Section 4.7 of [DESKTOP] |
 
 **5.1.1** On Windows, `logo.png` in `ai.humanfia.hmz` under the directory `ProgramData`
@@ -201,9 +193,6 @@ which a second copy of the app hands over to the first (Section 3.7.13 and Secti
 **6.2** The app MUST open no other listener: it MUST serve the page to its own web view without a
 socket, and MUST NOT start `hmz web` or any other server (Section 3.5.4 of [DESKTOP]).
 
-**6.3** The `easytier-core` the app starts for an `easytier` route MUST listen as Section 8.7
-states.
-
 ## 7. Outbound Connections
 
 ### 7.1. The destinations
@@ -217,13 +206,9 @@ conditions of the clause the last column names; the web view's own connections f
 | D1 | `https://api.github.com/repos/humanfia/humanize/releases?per_page=30`, the `latest.json` of the newest release Section 3.11.2 of [DESKTOP] lets it take and the update that file names | 443 | HTTPS GET | 5 seconds after start, every 6 hours, `Check for Updates…` | the request alone | a development build | 7.2 |
 | D2 | `https://github.com/astral-sh/uv/releases/download/0.12.24/uv-{arch}-unknown-linux-gnu.tar.gz` | 443 | HTTPS GET | installing hmz in a WSL with no `uv`, on Windows | the request alone | an `hmz` `config.json` names; a development build | 7.3 |
 | D3 | the index PyPI serves to `uv`, and the Python `uv` fetches, from WSL | 443 | HTTPS | installing hmz in WSL, on Windows | what `uv` sends | an `hmz` `config.json` names; a development build | 7.3 |
-| D4 | `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier` route where the binary is not kept | the request alone | not opening an `easytier` route | 7.4 |
-| D5 | each node of the EasyTier entry of an `easytier` route, and the other end of its network | the node's; any | EasyTier's | an `easytier` route opened | EasyTier's protocol, the derived network name, pinned mutual TLS inside | closing the pipe | 7.4 |
-| D6 | `tcp://{host}:{port}` of a route | the route's | TCP | a `tcp` route opened | pinned mutual TLS | closing the pipe | 7.5 |
-| D7 | `ws://…` and `wss://…` of a route | the URL's | WebSocket [RFC6455] | a `ws` or `wss` route opened | pinned mutual TLS in binary messages | closing the pipe | 7.5 |
-| D8 | the `{ws-url}` of a `relay:` route | the URL's | WebSocket | a `relay` route opened | the join, then pinned mutual TLS | closing the pipe | 7.5 |
-| D9 | the host of a `stdio:ssh` route | 22, or the port given | ssh | a `stdio:ssh` route opened | ssh's | closing the pipe | 8.6 |
-| D10 | `https://astral.sh/uv/0.12.24/install.sh`, and what it and `uv` download, from the host of a `stdio:ssh` route | 443 | HTTPS | installing hmz on that host after the user said yes | the requests alone | answering no | 8.6.4 |
+| D6 | `tcp://{host}:{port}` of a route, and for a `p2p` route the signalling providers, STUN servers and ICE candidates of [RPC], each opened by the `hmz` the app runs for that pipe | the route's | TCP; the p2p signalling of [RPC] and a WebRTC data channel | a `tcp` or a `p2p` route opened | TLS 1.3 with the daemon's secret as external PSK | closing the pipe | 7.4 |
+| D9 | the host of an `ssh` route | 22, or the port given | ssh | an `ssh` route opened | ssh's | closing the pipe | 8.6 |
+| D10 | `https://astral.sh/uv/0.12.24/install.sh`, and what it and `uv` download, from the host of an `ssh` route | 443 | HTTPS | installing hmz on that host after the user said yes | the requests alone | answering no | 8.6.4 |
 
 **7.1.2** The app MUST send no error report, no usage data and nothing to a server of hmz's own:
 hmz runs none.
@@ -245,46 +230,27 @@ update that file names only where it is newer than its own version and can be in
 does not connect within 30 seconds or does not end within 1800 seconds, and MUST refuse it unless
 its SHA-256 is the one it pins for that architecture (Section 4.6.6 of [DESKTOP]).
 
-**7.3.2** The `uv tool install` of Section 8.8 MUST fetch hmz from PyPI, and a Python of 3.12 or
+**7.3.2** The `uv tool install` of Section 8.8 MUST fetch hmz from PyPI, and a Python of 3.13 or
 later where WSL has none.
 
-### 7.4. EasyTier
+### 7.4. Routes through hmz
 
-**7.4.1** The app MUST download EasyTier 2.6.4 from
-`https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip`,
-`{asset}` one of `macos-aarch64`, `macos-x86_64` and `windows-x86_64` as the computer is, at most
-134 217 728 bytes, given up where it does not connect within 30 seconds or does not end within
-1800 seconds; it MUST refuse it unless its SHA-256 is the one it pins for that asset, which is the
-one hmz pins, and MUST keep only `easytier-core` and, on Windows, the libraries beside it in the
-zip, in `easytier/2.6.4/` of the data directory (Section 4.3.4 of [DESKTOP]).
-
-**7.4.2** The app MUST NOT download a binary it keeps, and MUST refuse an `easytier` route, with
-`EasyTier has no release for <os> <arch>`, on a computer of no asset of Section 7.4.1.
-
-**7.4.3** The `easytier-core` of an `easytier` route MUST connect to each node the EasyTier entry
-names, and to the other end of the network directly where it can; the app names no node of its
-own.
+**7.4.1** The connections of a `tcp` or a `p2p` pipe MUST be those the `hmz daemon connect --stdio
+--route <route>` the app runs for it opens (Section 8.7): for `tcp` a TCP connection, and for `p2p`
+the signalling, STUN and WebRTC connections of [RPC], each carrying TLS 1.3 with the daemon's
+secret as external PSK ([RPC]). The app MUST open none of them itself.
 
 ### 7.5. Daemons
 
 **7.5.1** The app MUST open a pipe only when the page asks for it (Section 3.12 of [DESKTOP]), over
-the carrier its route names as Section 3.4 of [RPC] states, and MUST give up on it unless it opens
-within 30 seconds, the time the user takes to answer whether to install hmz, the time hmz takes
-to install and the time EasyTier takes to download not counted.
+the carrier its route names as Section 3 of [RPC] states, and MUST give up on it unless it opens
+within 30 seconds, the time the user takes to answer whether to install hmz and the time hmz takes
+to install not counted.
 
-**7.5.2** Over an untrusted route, the app MUST carry the page's bytes only inside pinned mutual
-TLS as its own device, offering the ALPN protocol `hmz`, as Section 4.4 of [RPC] states, pinning
-the daemon id the page gives.
+**7.5.2** The app MUST speak no TLS: over an untrusted route it MUST carry the page's lines in the
+plain to the `hmz` of Section 8.7, which speaks TLS 1.3 with the daemon's secret ([RPC]).
 
-**7.5.3** Over a `relay:` route, the app MUST join the daemon it pins as a native client of the
-relay, as Section 5.2 of [RELAY] states, and MUST carry the pinned mutual TLS of Section 7.5.2 on
-the splice; over `ws`, `wss` and `relay` routes it MUST send at most 16 384 bytes in one binary
-message.
-
-**7.5.4** Over `wss://`, the app MUST check the server's certificate against the system's
-certificate authorities; that TLS MUST NOT be taken for the daemon's.
-
-**7.5.5** The app MUST NOT open a `webrtc:` route: the web view opens it with its own WebRTC
+**7.5.3** The app MUST NOT open a WebRTC connection of its own, and the web view MUST open none
 (Section 3.5.7 of [DESKTOP]).
 
 **7.5.6** The app MUST NOT race the routes of one daemon, nor reconnect a pipe that drops: the page
@@ -300,12 +266,11 @@ of the clause the last column names:
 | # | Program | Machine | Trigger | Clause |
 | --- | --- | --- | --- | --- |
 | A1 | the login shell, `-ilc` | this Mac; WSL | once per launch | 8.3 |
-| A2 | the login shell of the login environment, `-lc`, running `hmz daemon connect --stdio` | this Mac | a `stdio:local` pipe | 8.4 |
+| A2 | the login shell of the login environment, `-lc`, running `hmz daemon connect --stdio [--route <route>]` | this Mac | Local's pipe, or a `tcp` or `p2p` pipe | 8.4, 8.7 |
 | A3 | `wsl.exe` | Windows | everything the app runs in WSL | 8.5 |
 | A4 | `hmz --version`, and `/bin/sh` reading a receipt or `daemon.json`, in WSL | WSL | finding and installing the app's hmz | 8.8 |
 | A5 | `uv tool install`, in WSL | WSL | installing the app's hmz | 8.8 |
-| A6 | `ssh` | this Mac; WSL on Windows | a `stdio:ssh` pipe | 8.6 |
-| A7 | `easytier-core` | this computer | an `easytier` pipe | 8.7 |
+| A6 | `ssh` | this Mac; WSL on Windows | an `ssh` pipe | 8.6 |
 | A8 | the installer of an update | Windows | installing an update | Section 3.11.12 of [DESKTOP] |
 | A9 | `/usr/bin/open` | macOS | opening an address in the default browser | Section 3.7.2 of [DESKTOP] |
 
@@ -323,8 +288,8 @@ their defaults (Section 3.5.8 of [DESKTOP]).
 3.12.8 of [DESKTOP]), and every program it started MUST be stopped as the app quits (Section 3.10
 of [DESKTOP]); the epics on the daemon a pipe reached MUST keep going.
 
-**8.2.5** A secret MUST NOT appear in any argument vector the app builds: the EasyTier secret
-reaches `easytier-core` in its environment alone (Section 8.7.2).
+**8.2.5** A secret MUST NOT appear in any argument vector the app builds: the secret of a `tcp` or
+a `p2p` pipe reaches `hmz` on its standard input alone (Section 8.7.2).
 
 ### 8.3. The login shell
 
@@ -340,10 +305,11 @@ fallback of Section 2.3 where the shell does not answer within 5 seconds.
 
 **8.4.1** On macOS, the app MUST reach Local by running `$SHELL -lc 'exec /bin/sh -c <q> sh
 [<hmz>]'`, `$SHELL` of the login environment, `/bin/sh` where it is unset, from `HOME`, with the
-login environment alone, `<hmz>` the `hmz` `config.json` names (Section 4.3.6 of [DESKTOP]),
-quoted, where it names one, and `<q>` adding `$HOME/.local/bin` behind `PATH` where `PATH` lacks it
-and running `exec "${1:-hmz}" daemon connect --stdio`; the carrier MUST be its standard input and output
-as Section 3.4.11 of [RPC] states, and what it writes on standard error MUST go to the app's log.
+login environment alone, `<hmz>` the `hmz` `config.json` names (Section 4.3.6 of [DESKTOP]), quoted,
+where it names one, and `<q>` adding `$HOME/.local/bin` behind `PATH` where `PATH` lacks it and
+running `exec "${1:-hmz}" daemon connect --stdio`; the carrier MUST be its standard input and output
+after the line `{"hmz":"stdio/1"}` ([RPC]), and what it writes on standard error MUST go to the
+app's log.
 
 **8.4.2** The app MUST NOT run Local's process where it finds no `hmz` (Section 3.5.5 of
 [DESKTOP]).
@@ -351,14 +317,14 @@ as Section 3.4.11 of [RPC] states, and what it writes on standard error MUST go 
 ### 8.5. `wsl.exe`
 
 **8.5.1** On Windows, the app MUST run every program in WSL as `wsl.exe [-d <distro>] --cd ~ --exec
-[/usr/bin/env -i <NAME>=<value>…] <program> <args>…`, `-d <distro>` only for a `stdio:wsl:<distro>`
+[/usr/bin/env -i <NAME>=<value>…] <program> <args>…`, `-d <distro>` only for a `wsl:<distro>`
 route.
 
 **8.5.2** Where the app gives the program an environment, it MUST give it whole through
 `/usr/bin/env -i`: `hmz`, `uv`, and `/bin/sh` asking WSL something, each MUST run in the login
 environment alone.
 
-**8.5.3** For `stdio:wsl[:<distro>]`, the app MUST run, through `wsl.exe` as Section 8.5.1 states,
+**8.5.3** For `wsl[:<distro>]`, the app MUST run, through `wsl.exe` as Section 8.5.1 states,
 `/bin/sh -c <s> sh [<hmz>]`, `<hmz>` the app's hmz for the default distribution alone, `<s>`
 printing its process id on standard error and then running, through WSL's login shell, `"${1:-hmz}"
 daemon connect --stdio`, `$1` being `<hmz>`, with `$HOME/.local/bin` put in front of `PATH`.
@@ -369,7 +335,7 @@ states.
 
 ### 8.6. `ssh`
 
-**8.6.1** For a `stdio:ssh` route, the app MUST run the system's `ssh`, WSL's through `wsl.exe` on
+**8.6.1** For an `ssh` route, the app MUST run the system's `ssh`, WSL's through `wsl.exe` on
 Windows, as `ssh -T -o BatchMode=yes [-p <port>] [-i <identity>] [-J <jump>] [-o <option>]… -o
 ConnectTimeout=20 -- [<user>@]<host> 'sh -c <script>'`, the options the route names in its order;
 `ssh` keeping the first value of each option, batch mode holds.
@@ -398,7 +364,7 @@ following table maps what the probe found, `<wanted>` being the app's version as
 
 The install script MUST set `UV_NO_MODIFY_PATH=1`, MUST fetch
 `https://astral.sh/uv/0.12.24/install.sh` with `curl`, else `wget`, only where the host has no
-`uv`, and MUST run `uv tool install --force --python '>=3.12' '<requirement>'`, `<requirement>`
+`uv`, and MUST run `uv tool install --force --python '>=3.13' '<requirement>'`, `<requirement>`
 being `hmz==<wanted>`, or `hmz` for a development build, which then runs `uv tool uninstall hmz`
 again where that `hmz` has no `hmz daemon connect`.
 
@@ -409,32 +375,22 @@ was installed, and hmz <there> answers.` where the version differs.
 <host> is too old to be reached: it has no daemon command.`
 
 **8.6.7** The carrier MUST be the standard input and output of `ssh` running `exec hmz daemon
-connect --stdio` there, as Section 3.4.11 of [RPC] states.
+connect --stdio` there, after the line `{"hmz":"stdio/1"}` ([RPC]).
 
 **8.6.8** The app MUST change no shell profile on the host, MUST NOT read or print an identity
 file, and MUST answer no prompt of `ssh`.
 
-### 8.7. `easytier-core`
+### 8.7. `tcp` and `p2p` pipes
 
-**8.7.1** For an `easytier:<name>` route, the app MUST run the `easytier-core` it keeps (Section
-7.4) as:
+**8.7.1** For a `tcp` or a `p2p` route, the app MUST run `hmz daemon connect --stdio --route
+<route>`: on macOS as Local's process is run (Section 8.4.1), `--route <route>` added; on Windows in
+WSL through `wsl.exe` as Section 8.5.3 states for the default distribution, `--route <route>`
+added.
 
-```text
-easytier-core --network-name <name> --no-tun true --private-mode true --listeners tcp://0.0.0.0:0 udp://0.0.0.0:0 --dhcp true --tcp-whitelist 0 --udp-whitelist 0 --port-forward tcp://127.0.0.1:<local>/10.144.144.1:41817 --peers <node>…
-```
-
-`<name>` being the lowercase hexadecimal SHA-256 of `hmz-easytier-name`, a NUL and the entry's
-secret, `<local>` a free TCP port of `127.0.0.1`, and `<node>` each node of the entry; its pipe
-MUST be a TCP connection to `127.0.0.1:<local>` inside the TLS of Section 7.5.2, tried every 500
-milliseconds until that TLS opens, `easytier-core` exits or the 30 seconds of Section 7.5.1 pass.
-
-**8.7.2** Its environment MUST be the app's own with every variable whose name begins with `ET_`
-removed and `ET_NETWORK_SECRET` set to the lowercase hexadecimal SHA-256 of `hmz-easytier-secret`, a
-NUL and the entry's secret; the entry's secret MUST NOT reach it, and neither secret MUST be on its
-command line.
-
-**8.7.3** Its standard input, output and error MUST be the null device; it MUST run without
-administrator or root rights and without a TUN device.
+**8.7.2** The app MUST write `{"secret": "<secret>"}` and a line feed, the secret the page gives
+with the pipe, as the first line of that process's standard input, and nothing of the page's before
+it; the carrier MUST then be its standard input and output after the line `{"hmz":"stdio/1"}`
+([RPC]).
 
 ### 8.8. Installing hmz in WSL
 
@@ -448,7 +404,7 @@ it as `hmz --version` in WSL, and the extras it was installed with by reading th
 [DESKTOP]).
 
 **8.8.3** The app MUST install by running in WSL, from `$HOME`, `uv tool install --force --python
-'>=3.12' --refresh-package hmz <requirement>` as Section 4.6.1 of [DESKTOP] states, through a
+'>=3.13' --refresh-package hmz <requirement>` as Section 4.6.1 of [DESKTOP] states, through a
 `/bin/sh` that runs `uv` as a job of its own and, on a hangup, interrupts it and kills it where it
 has not stopped within 3 seconds, so that killing `wsl.exe` stops it as an interrupt would.
 
@@ -462,15 +418,14 @@ This section states no requirement of its own.
 - **Programs named by the environment.** Whoever sets `SHELL`, `PATH` or `UV_TOOL_BIN_DIR` in the
   app's environment or the login shell's profile, or writes `config.json` in the data directory,
   chooses the `hmz` and `uv` the app runs (Section 3.3 and Section 4.3.6 of [DESKTOP]).
-- **Downloads.** `uv` and EasyTier are checked against SHA-256 digests the app pins (Section 7.3 and
-  Section 7.4); the `uv` installer run on an ssh host and what `uv` fetches are fetched over HTTPS
-  at a pinned version and not checked further (Section 7.3.2 and Section 8.6.4). An update of the
-  app is taken only signed with the updater's key (Section 3.11.4 of [DESKTOP]).
-- **Secrets.** The device key stays in the data directory (Section 5.1). The EasyTier secret stays in
-  `easytier.json`; `easytier-core` gets only the derived secret, in its environment (Section 8.7.2).
-- **Listeners.** The single-instance socket is the app's only listener; the `easytier-core` of an
-  `easytier` route opens a TCP and a UDP port on every interface and lets no connection through
-  from the network (Section 6 and Section 8.7).
+- **Downloads.** `uv` is checked against SHA-256 digests the app pins (Section 7.3); the `uv`
+  installer run on an ssh host and what `uv` fetches are fetched over HTTPS at a pinned version and
+  not checked further (Section 7.3.2 and Section 8.6.4). An update of the app is taken only signed
+  with the updater's key (Section 3.11.4 of [DESKTOP]).
+- **Secrets.** The app keeps no secret in a file; the secret of a pipe reaches `hmz` on its standard
+  input alone, never on a command line (Section 8.2.5 and Section 8.7.2), and that `hmz`, not the
+  app, speaks the TLS it keys (Section 7.5.2).
+- **Listeners.** The single-instance socket is the app's only listener (Section 6).
 - **Fixed paths.** `/tmp/ai_humanfia_hmz_si.sock` on macOS, and `daemon.json` under WSL's
   runtime or temporary directory on Windows, are fixed, predictable paths the app relies on (Section 5.1).
 
@@ -480,8 +435,6 @@ This section states no requirement of its own.
 
 - **[RFC2119]** Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
-- **[RFC6455]** Fette, I. and A. Melnikov, "The WebSocket Protocol", RFC 6455, December 2011,
-  <https://www.rfc-editor.org/info/rfc6455>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[DESKTOP]** "The Humanize Protocol: Desktop Application", [`desktop.md`](desktop.md).
@@ -490,4 +443,3 @@ This section states no requirement of its own.
 - **[RPC]** "The Humanize Protocol: Daemon RPC", [`daemon/rpc.md`](../daemon/rpc.md).
 - **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon/daemon.md`](../daemon/daemon.md).
 - **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`daemon/files.md`](../daemon/files.md).
-- **[RELAY]** "The Humanize Protocol: Relay", [`relay/relay.md`](../relay/relay.md).

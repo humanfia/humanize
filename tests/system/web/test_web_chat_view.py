@@ -22,7 +22,7 @@ from playwright.sync_api import expect
 
 from tests.integration.doubles_core import install
 from tests.integration.doubles_web import served
-from tests.system.web.doubles_browser import ENGINES, Wire, frame, go, opened
+from tests.system.web.doubles_browser import ENGINES, Wire, go, line, opened
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -167,7 +167,7 @@ class _ChatWire(Wire):
         """Tells the page one message of the host attached by `sub`."""
         assert self._page is not None
         self._page.send(
-            frame(
+            line(
                 {
                     "jsonrpc": "2.0",
                     "method": "epic.event",

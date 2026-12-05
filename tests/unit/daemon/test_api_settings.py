@@ -27,7 +27,6 @@ def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     from hmz.coganchor import settings as kept
 
     file: dict[str, Any] = {
-        "easytier": {"lab": {"secret": "x" * 16, "nodes": ["tcp://n:1"]}},
         "ice_servers": [
             {"urls": "turn:t:3478", "username": "u", "credential": _SECRET}
         ],
@@ -102,12 +101,7 @@ def test_the_chat_agent_and_the_preference_are_written_as_settings_keeps_them(
 def test_listeners_and_a_credential_sent_back_as_true_are_written(
     held: dict[str, Any],
 ) -> None:
-    listen = [
-        "tcp://0.0.0.0:0",
-        "ws://127.0.0.1:0",
-        "ws://127.0.0.1:8080",
-        "easytier:lab",
-    ]
+    listen = ["tcp://0.0.0.0:0", "tcp://[::1]:8080", "p2p"]
     servers = [{"urls": "turn:t:3478", "username": "u", "credential": True}]
 
     said = settings.write(_hmz(), {"listen": listen, "ice_servers": servers})
@@ -122,9 +116,10 @@ def test_listeners_and_a_credential_sent_back_as_true_are_written(
     [
         ({"listen": ["unix:/x"]}, "unix:/x is not a listener."),
         ({"listen": ["tcp://h"]}, "tcp://h is not a listener."),
-        ({"listen": ["ws://h/x"]}, "ws://h/x is not a listener."),
+        ({"listen": ["ws://h:1"]}, "ws://h:1 is not a listener."),
+        ({"listen": ["easytier:lab"]}, "easytier:lab is not a listener."),
+        ({"listen": [3]}, "3 is not a listener."),
         ({"listen": ["tcp://h:65536"]}, "tcp://h:65536 is not a listener."),
-        ({"listen": ["easytier:gone"]}, "There is no EasyTier entry gone."),
         ({"ice_servers": [{"urls": "http://x"}]}, "ice_servers is a list of"),
         ({"ice_servers": [{"urls": "turn:new", "credential": True}]}, "Type the"),
         ({"details": "yes"}, "details is true or false."),

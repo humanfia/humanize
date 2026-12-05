@@ -27,12 +27,11 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from playwright.sync_api import expect
 
-from hmz.reach import WebSocketPipe
 from hmz.rpc import Peer, hello
 from hmz.tui.flows import Flows
 from hmz.tui.pick import Configures, Confirms
 from tests.integration.doubles_tui import on, onto, screen, shows, until
-from tests.integration.doubles_web import PATIENCE, Browser
+from tests.integration.doubles_web import PATIENCE, Browser, PagePipe
 from tests.system.docs import shots
 from tests.system.docs.conftest import MODEL
 from tests.system.web.doubles_browser import go
@@ -109,7 +108,7 @@ def _frontend(
     browser = Browser(world.site)
     browser.signs_in()
     socket = browser.opens("/rpc")
-    peer = Peer(WebSocketPipe(socket, trusted=True), lambda call: None, name="page")
+    peer = Peer(PagePipe(socket), lambda call: None, name="page")
     try:
         hello(peer, name, kind, timeout=PATIENCE)
         sub = peer.call(

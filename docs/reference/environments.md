@@ -52,7 +52,22 @@ hmz chat start -e ssh@build-box/~/shop "what does checkout do?"
 
 Invalid specs stop `hmz exec` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
 
-A `LocalEnv` role uses the directory where the run started and takes no `-e`. A role declared `NotRequired` may be left without one.
+A `LocalEnv` role uses the directory where the run started and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
+
+### Backend-typed roles
+
+A role typed as one backend's own environment type takes only that backend: another backend on `-e` is refused before the run starts, a saved runtime's `fallback` list skips runtimes of other backends, and a calling flow passing another backend's environment raises `CapabilityMissing`. Each type already includes what every machine provides: `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin` (with `SubdirEnvMixin`). The container types also include `ImageEnvMixin`.
+
+| Type | Backend | Pool type |
+| --- | --- | --- |
+| `LocalEnv` | `local` | — |
+| `SshEnv` | `ssh` | `SshEnvPool[E]` |
+| `DockerEnv` | `docker` | `DockerEnvPool[E]` |
+| `SwarmEnv` | `swarm` | `SwarmEnvPool[E]` |
+| `AppleContainerEnv` | `apple-container` | `AppleContainerEnvPool[E]` |
+| `SlurmEnv` | `slurm` | `SlurmEnvPool[E]` |
+
+`AppleContainerEnv` cannot declare `GPUEnvMixin`. A pool type binds its pool, and its `E`, to its backend; each includes the CPU, memory and (except `AppleContainerEnvPool`) GPU pool caps. `ENV_BACKENDS` and `ENV_POOL_BACKENDS` map each `EnvBackendKind` to its type.
 
 ## Backends
 
@@ -82,7 +97,6 @@ fallback = ["docker:box"]
 image = "python:3.12"
 cpus = 8
 memory = 17179869184
-harness = "local"
 
 [runtimes.slurm.hpc]
 partition = "gpu"
@@ -95,7 +109,6 @@ max_wait = 600
 | --- | --- | --- | --- |
 | `workdir` | string | `""` | Default working directory when the spec omits one. Absolute, or under `~/`. |
 | `fallback` | list | `[]` | Runtimes to try in order when this one cannot hold a role, each `<backend>:<name>`. Cannot contain itself or duplicates. A fallback runtime does not follow its own fallback list. `docker:local`, `swarm:local`, `apple-container:local` and `slurm:local` name the default on this machine, unless a runtime is saved as `local`. |
-| `harness` | string | `env` | Where the agent's CLI runs: `env` (on the runtime's machine), `local` (on this machine), or `<backend>:<name>` (on another saved runtime). Cannot name itself. |
 | `made` | string | `typed` | Origin: `typed`, or `imported` for an ssh host read from an ssh config. |
 
 ### `ssh`
@@ -231,24 +244,26 @@ Base `Env` members:
 | Member | Meaning |
 | --- | --- |
 | `available` | Whether the machine was reached and the workdir existed on last check. |
-| `backend` | The backend (`EnvBackendKind`). |
-| `provider` | Provider name, or `""` for this machine. |
-| `role` | Role name. |
 | `workdir` | Working directory for commands. |
-| `await env.derive_subdir(subdir=...)` | Returns an environment in a subdirectory on the same machine, creating it if needed. |
+| `await env.release()` | Lets go of an environment the flow derived or acquired. |
 
 ### Capability mixins
 
 | Mixin | Adds | The machine needs |
 | --- | --- | --- |
-| `ShellEnvMixin` | `await env.exec(argv, timeout=0)` returns `(status, stdout, stderr)`. Runs directly without a shell. `timeout=0` disables the timeout. | — |
-| `BashEnvMixin` | `exec` also accepts a string to run via `bash -c`. | `bash` |
+| `ShellEnvMixin` | `await env.exec(argv, timeout=0, check=False)` returns an `ExecResult` (`returncode`, `stdout`, `stderr`; it unpacks as a tuple). Runs directly without a shell. `timeout=0` disables the timeout; `check=True` raises `EnvCommandFailed` on a non-zero status. | — |
+| `BashEnvMixin` | `await env.shell(script)`, and `exec` also accepts a string, to run via `bash -c`. | `bash` |
+| `SubdirEnvMixin` | `env.derive_subdir(subdir=...)`: an environment in a subdirectory, created if needed. | — |
 | `FilesEnvMixin` | `await env.read(path)` returns bytes. `await env.write(path, data)` writes a full file. | — |
-| `GitWorktreeEnvMixin` | `await env.derive_worktree(ref=None, dir=None)` returns an environment in a new detached worktree. | `git` |
+| `GitWorktreeEnvMixin` | `env.derive_worktree(ref=None, dir=None)`: an environment in a new detached worktree. Includes `GitEnvMixin` and `SubdirEnvMixin`. | `git` |
 | `GitEnvMixin` | `await env.snapshot(name=None)`, `await env.rewind(ref)`, `await env.snapshots()`. | `git` |
 | `RewindableEnvMixin` | Interface implemented by `GitEnvMixin`. Declare `GitEnvMixin` instead. | — |
-| `TemporaryClonedDirEnvMixin` | `await env.derive_temp_clone(id)`, `await env.destroy_temp_clone(id)`: creates and removes a throwaway copy of the workdir. | — |
-| `ScratchDirEnvMixin` | `await env.derive_scratch(id)`, `await env.destroy_scratch(id)`: creates and removes an empty directory on the same machine. | — |
+| `TemporaryClonedDirEnvMixin` | `env.derive_temp_clone(id)`, `await env.destroy_temp_clone(id)`: creates and removes a throwaway copy of the workdir. Includes `SubdirEnvMixin`. | — |
+| `ScratchDirEnvMixin` | `env.derive_scratch(id, as_=None)`, `await env.destroy_scratch(id)`: creates and removes an empty directory on the same machine; `as_` types it as an `Env` subclass without git. Includes `SubdirEnvMixin`. | — |
+
+Two mixins bundle common sets: `WorkspaceEnvMixin` is `ShellEnvMixin` and `FilesEnvMixin`; `RepoEnvMixin` adds `GitEnvMixin` to it.
+
+Each `derive_*` returns a `Deriving`: `await` it for the environment, or use `async with env.derive_scratch("s") as scratch:` to release it when the block ends.
 
 If a machine lacks a required tool for a mixin, the run fails before starting with `CapabilityMissing`.
 
@@ -258,11 +273,13 @@ Set these class attributes on the role class to request hardware or images.
 
 | Mixin | Attribute | Default | Meaning |
 | --- | --- | --- | --- |
-| `CPUEnvMixin` | `_cpu_count` | `1` | CPUs. |
-| `MemoryEnvMixin` | `_memory` | `0` | Bytes of memory. |
-| `GPUEnvMixin` | `_gpu_count` | `1` | GPUs. |
-| `GPUEnvMixin` | `_gpu_memory` | `0` | Bytes of memory per GPU. |
-| `ImageEnvMixin` | `_image` | `""` | Container image for `docker`, `swarm`, and `apple-container`. Empty uses the runtime's `image`, then `python:3.12-slim`. |
+| `CPUEnvMixin` | `cpu_count` | `1` | CPUs. |
+| `MemoryEnvMixin` | `memory` | `0` | Bytes of memory. |
+| `GPUEnvMixin` | `gpu_count` | `1` | GPUs. |
+| `GPUEnvMixin` | `gpu_memory` | `0` | Bytes of memory per GPU. |
+| `ImageEnvMixin` | `image` | `""` | Container image for `docker`, `swarm`, and `apple-container`. Empty uses the runtime's `image`, then `python:3.12-slim`. |
+
+`ComputeEnvMixin` is `CPUEnvMixin` and `MemoryEnvMixin`; `AcceleratedEnvMixin` adds `GPUEnvMixin`. For pools, `ComputeEnvPoolMixin` and `AcceleratedEnvPoolMixin` bundle the pool caps the same way.
 
 | Backend | How resources apply |
 | --- | --- |

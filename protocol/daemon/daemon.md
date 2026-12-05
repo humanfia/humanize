@@ -26,7 +26,7 @@ normative. It is cited by the tag [DAEMON].
   - [3.3. Lifetime](#33-lifetime)
   - [3.4. Attached clients](#34-attached-clients)
   - [3.5. Versions](#35-versions)
-  - [3.6. Listeners, pairing and services](#36-listeners-pairing-and-services)
+  - [3.6. Listeners, secrets and services](#36-listeners-secrets-and-services)
   - [3.7. What the daemon fetches by itself](#37-what-the-daemon-fetches-by-itself)
 - [4. Requirements on Clients](#4-requirements-on-clients)
   - [4.1. Reaching the daemon of this machine](#41-reaching-the-daemon-of-this-machine)
@@ -34,7 +34,6 @@ normative. It is cited by the tag [DAEMON].
   - [4.3. States of a remote daemon](#43-states-of-a-remote-daemon)
   - [4.4. The hmz on a remote machine](#44-the-hmz-on-a-remote-machine)
   - [4.5. Using a remote daemon](#45-using-a-remote-daemon)
-  - [4.6. EasyTier](#46-easytier)
 - [5. Epics](#5-epics)
   - [5.1. States of an epic](#51-states-of-an-epic)
   - [5.2. Starting](#52-starting)
@@ -46,14 +45,14 @@ normative. It is cited by the tag [DAEMON].
   - [5.8. Remembered setup](#58-remembered-setup)
   - [5.9. Identity and listing](#59-identity-and-listing)
   - [5.10. Concurrency](#510-concurrency)
-- [6. Placements](#6-placements)
+- [6. Harness machines](#6-harness-machines)
   - [6.1. Platform requirements](#61-platform-requirements)
-  - [6.2. Settling the harness location](#62-settling-the-harness-location)
+  - [6.2. Where a turn's harness runs](#62-where-a-turns-harness-runs)
   - [6.3. Refusals](#63-refusals)
-  - [6.4. Harness runtimes](#64-harness-runtimes)
-  - [6.5. Settling before the flow runs](#65-settling-before-the-flow-runs)
+  - [6.4. Containers](#64-containers)
+  - [6.5. A session's harness across turns](#65-a-sessions-harness-across-turns)
   - [6.6. Recording](#66-recording)
-  - [6.7. What each location is given](#67-what-each-location-is-given)
+  - [6.7. What each harness is given](#67-what-each-harness-is-given)
   - [6.8. Where a mirror is](#68-where-a-mirror-is)
   - [6.9. Workspace configuration across machines](#69-workspace-configuration-across-machines)
   - [6.10. Moving, forking, keeping and carrying on](#610-moving-forking-keeping-and-carrying-on)
@@ -131,7 +130,6 @@ Out of scope, and specified where cited:
 - The files the daemon keeps ([DAEMON-FILES]), the sockets it opens and the destinations it
   reaches ([DAEMON-NETWORK]), and the programs it starts ([DAEMON-PROCESSES]).
 - The program `coganchor`, which serves a target and holds a fence ([COGANCHOR]).
-- The relay through which a daemon is reached ([RELAY]).
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
@@ -141,8 +139,9 @@ The conventions for numbering and citation are those of README.
 ## 2. Terminology
 
 **2.1** Every term of [CONCEPTS] carries the meaning given there: among them **daemon**, **client**,
-**epic**, **flow**, **workspace**, **session**, **turn**, **env**, **runtime**, **placement**,
-**mirror**, **budget** and **backup target**.
+**epic**, **flow**, **workspace**, **session**, **turn**, **env**, **runtime**, **harness
+machine**, **native harness**, **carried harness**, **harness choice**, **mirror**, **budget** and
+**backup target**.
 
 **2.2** A **host** is the part of the daemon that holds the epics of one workspace, the one chat of
 a workspace, the one Ai-chan conversation, or the one epic of one `hmz exec`, for every client
@@ -164,14 +163,14 @@ stopping, and it keeps no ended epic for the next client under Section 3.3.9.
 client, and **newer** when it speaks a protocol of a later one (Section 5.5 of [RPC]).
 
 **2.6** A **remote daemon** is the daemon of another machine, reached from this machine over a
-route. A remote daemon whose first route is `stdio:ssh` is an **SSH daemon**, one whose first route
-is `easytier:` an **EasyTier daemon**, and any other a **paired daemon**. The kind of a remote
-daemon, by its first route, is named `SSH`, `EasyTier`, `TCP`, `WebSocket`, `Relay` or `WebRTC`.
+route. A remote daemon whose first route is `ssh://` is an **SSH daemon**. The kind of a remote
+daemon, by its first route, is named `Unix`, `SSH`, `WSL`, `TCP` or `P2P`.
 
 **2.7** **Local** is the daemon of this machine, as a client that switches between daemons names
 it.
 
-**2.8** **EasyTier** is the peer-to-peer virtual network of that name.
+**2.8** A **secret** is one of the named secrets a daemon admits sessions over an untrusted
+carrier with (Section 3.6.8).
 
 **2.9** A **listener** is a carrier end the daemon offers beside its socket (Section 3.6).
 
@@ -213,8 +212,8 @@ epic of a program's tests on fakes, which MUST run in a private daemon of that p
 ### 3.2. Starting
 
 **3.2.1** The daemon of this machine MUST be started by the first client on this machine that needs
-it and finds none, over `unix:` or `stdio:local`, or by `hmz daemon connect --stdio` run over `ssh`
-or WSL (Section 4.1.7 of [DAEMON-PROCESSES] and Section 3.4.12 of [RPC]); the user MUST NOT
+it and finds none, over `unix:`, or by `hmz daemon connect --stdio` run on this machine, over `ssh`
+or in WSL (Section 4.1.7 of [DAEMON-PROCESSES] and Section 3.4.9 of [RPC]); the user MUST NOT
 need to start it.
 
 **3.2.2** `hmz daemon serve` and the service `hmz daemon install` writes (Section 3.6.7) MUST run
@@ -401,37 +400,34 @@ beside one.
 installed, it holds no Ai-chan host, and no session has been open for 2 seconds, leaving its hosts
 to the next daemon (Section 3.3.14 and Section 3.3.15).
 
-### 3.6. Listeners, pairing and services
+### 3.6. Listeners, secrets and services
 
 **3.6.1** The daemon MUST always accept sessions on its socket (Section 3.3 of [DAEMON-NETWORK]), and
-MUST also listen on each listener the setting `listen` names (Section 3.4 of [DAEMON-FILES]) and each
-`--listen` of `hmz daemon serve`.
+MUST also listen on each listener the setting `listen` names (Section 5.8 of [DAEMON-SETTINGS]) and
+each `--listen` of `hmz daemon serve`, while it holds a secret (Section 3.6.10).
 
 **3.6.2** A listener spec MUST map to a listener as the following table states, a port `0` meaning
-any free port (Section 3.4 of [DAEMON-NETWORK]):
+any free port ([DAEMON-NETWORK]):
 
 | Spec | Listener |
 | --- | --- |
-| `tcp://<address>:<port>` | a TCP listener carrying pinned mutual TLS |
-| `ws://<address>:<port>` | a WebSocket listener carrying pinned mutual TLS in its binary messages, answering every other request 404 |
-| `relay:<ws-url>` | a registration with that relay accepting native joins ([RELAY]) |
-| `webrtc:<ws-url>` | a registration with that relay answering WebRTC joins ([RELAY]) |
-| `easytier:<name>` | the listener of Section 4.6.3 |
+| `tcp://<address>:<port>` | a TCP listener carrying TLS 1.3 keyed by a secret of the daemon ([RPC]) |
+| `p2p` | the WebRTC data channels of every secret of the daemon, signalled through the public media of [DAEMON-NETWORK], each carrying TLS 1.3 keyed by that secret ([RPC]) |
 
-**3.6.3** The route of a listener, as a pairing code carries it, MUST be the listener spec, with an
-unspecified address (`0.0.0.0` or `::`) replaced by this machine's host name and a port `0` by the
+**3.6.3** The route of a listener, as the daemon names it to a user, MUST be the listener spec, with
+an unspecified address (`0.0.0.0` or `::`) replaced by this machine's host name and a port `0` by the
 port taken.
 
-**3.6.4** A listener that cannot be opened, or a relay that cannot be reached, MUST be written to
-`daemon.log` and tried again as Section 3.6.5 of [RPC] states, and MUST NOT keep the daemon
-from serving its socket and its other listeners.
+**3.6.4** A listener that cannot be opened, or a `p2p` listener none of whose media can be reached,
+MUST be written to `daemon.log` and tried again as Section 3.6.5 of [RPC] states, and MUST NOT keep
+the daemon from serving its socket and its other listeners.
 
-**3.6.5** A daemon MUST pair devices and revoke them through the methods `pair.create`,
-`pair.claim`, `devices.list` and `devices.revoke` ([METHODS]), as Section 4.5 of [RPC] and
-Section 4.6 of [RPC] state.
+**3.6.5** A daemon MUST keep its secrets in `<data>/secrets.json` (Section 4.13 of [DAEMON-FILES]),
+and MUST make, rotate, revoke and list them only through the methods `secrets.*` (Section 11.2 of
+[METHODS]), which a session over a trusted carrier alone is served.
 
 **3.6.6** Every session of any carrier MUST be as whole as a session over the daemon's socket, with
-the one exception of Section 7.14.10.
+the exceptions of Section 7.14.10 and of the methods `secrets.*` (Section 3.6.5).
 
 **3.6.7** `hmz daemon install` MUST write, enable and start a service that runs `<hmz> daemon serve`
 for the user at login and keeps it running, and `hmz daemon uninstall` MUST stop, disable and remove
@@ -440,8 +436,19 @@ it. Where the systemd configuration directory is not
 `hmz daemon install` or `hmz daemon uninstall` succeeds, and `hmz daemon uninstall` MUST take that
 unit, where it is the only one, as the service it removes.
 
-**3.6.8** Removing a daemon's `easytier:` listener MUST stop its EasyTier, and MUST NOT stop any
-epic it holds.
+**3.6.8** A secret MUST be a name, matching `^[a-z0-9][a-z0-9-]{0,31}$`, and 20 random bytes, made
+afresh each time it is made or rotated. Its **text** MUST be the base32 [RFC4648] of the 20 bytes
+in lowercase, 32 letters and digits, in 8 groups of 4 joined by `-`; a text a user types MUST be
+read with every space and `-` dropped and every letter lowercased.
+
+**3.6.9** A session over an untrusted carrier MUST be admitted only where it authenticates with a
+secret the daemon holds ([RPC]), and its device MUST then be that secret's name; the device of a
+session over a trusted carrier MUST be `local`. Rotating or revoking a secret MUST close every
+session that authenticated with it.
+
+**3.6.10** A listener of Section 3.6.2 MUST be open exactly while the daemon holds at least one
+secret; while it holds none, the listener MUST be written to `daemon.log` as closed for want of a
+secret. Removing a listener from `listen` MUST stop no epic the daemon holds.
 
 ### 3.7. What the daemon fetches by itself
 
@@ -477,12 +484,12 @@ of more than one machine MUST state it of the daemon that refused it, and MUST s
 ### 4.2. Keeping remote daemons
 
 **4.2.1** Each client MUST keep the remote daemons for itself: the terminal interface, `hmz exec`
-and the software development kit in the setting `daemons` of this machine (Section 3.4 of
-[DAEMON-FILES]), and the web page and the desktop application in the page's own storage. The daemon
+and the software development kit in the setting `daemons` of this machine (Section 5.6 of
+[DAEMON-SETTINGS]), and the web page and the desktop application in the page's own storage. The daemon
 MUST NOT read the setting `daemons`.
 
-**4.2.2** Each remote daemon MUST be kept as its name; the daemon id the client pins (Section 4.4.7 of [RPC]), `""` until it is first reached over a trusted carrier; and its routes, in the order
-they are tried.
+**4.2.2** Each remote daemon MUST be kept as its name; its routes, in the order they are tried;
+and, where the user typed one in, a secret of it (Section 3.6.8).
 
 **4.2.3** Local MUST always be present, and MUST NOT be removed, renamed or written among the remote
 daemons.
@@ -490,11 +497,12 @@ daemons.
 **4.2.4** The name of a remote daemon MUST start with a letter or a digit, MUST consist of letters,
 digits, `.`, `_` and `-`, and MUST NOT be `local`.
 
-**4.2.5** A remote daemon MUST be added from a pairing code (Section 4.5 of [RPC]), taking its
-id and routes, or from routes alone where its first route is trusted.
+**4.2.5** A remote daemon MUST be added from its name, its routes and, where a route of it is
+untrusted, a secret of it the user types in; a client MUST NOT take a secret as an argument of its
+command line.
 
 **4.2.6** Removing a remote daemon MUST forget only how to reach it; the epics and the hmz on its
-machine, and its pairing of this device, MUST stay as they are.
+machine, and its secrets, MUST stay as they are.
 
 ### 4.3. States of a remote daemon
 
@@ -507,9 +515,9 @@ the last line of an install included:
 | State | Meaning |
 | --- | --- |
 | `idle` | Not reached yet |
-| `connecting` | A route is being opened: ssh reaching the host, EasyTier joining, a relay joining |
+| `connecting` | A route is being opened: ssh reaching the host, WSL starting, TCP connecting, p2p signalling |
 | `asking` | The user is asked whether to install hmz on the host, where none is |
-| `installing` | hmz is being installed on the host, or EasyTier on this machine |
+| `installing` | hmz is being installed on the host |
 | `up` | A session is up |
 | `failed` | Not reached, with the reason |
 
@@ -519,18 +527,19 @@ the last line of an install included:
 | --- | --- | --- |
 | `idle`, `failed` | a client asks for it, or the user asks to connect | `connecting` |
 | `connecting` | a route finds no hmz on its host and a user can be asked (Section 4.4.7) | `asking` |
-| `connecting`, `asking` | an install of hmz or a download of EasyTier begins | `installing` |
+| `connecting`, `asking` | an install of hmz begins | `installing` |
 | `asking` | the user answers no | `failed`, `hmz is not installed on <name>.` |
 | `connecting`, `installing` | a session is up over a route | `up` |
 | `asking` | a session is up over another route | `up` |
 | `connecting`, `installing` | every route has failed | `failed`, with the reason |
 | `up` | the session drops or fails | `connecting`, retried as Section 3.6.5 of [RPC] states, save under Section 4.4.9 |
-| `connecting`, `up` | the daemon answers with an id other than the one pinned | `failed`, `<name> is not the daemon it was paired with.` |
 
-**4.3.4** A remote daemon first reached over a trusted carrier MUST have the id it answered pinned.
+**4.3.4** A client MUST NOT open an untrusted route of a remote daemon for which it keeps no
+secret; that route MUST fail with `<route> needs the secret of the daemon it reaches.`, and a route
+over which the daemon does not accept the secret with `<name> did not accept this secret.`
 
 **4.3.5** A client that lets go of a remote daemon, or exits, MUST close its sessions to it and stop
-the `ssh`, `wsl.exe` and EasyTier processes it started for it; the epics on that machine MUST keep
+the `ssh`, `wsl.exe` and `hmz daemon connect --stdio` processes it started for it; the epics on that machine MUST keep
 going, held by its daemon.
 
 **4.3.6** Reaching a remote daemon MUST NOT ask the user for a password or to accept a host key; a
@@ -538,11 +547,11 @@ host that needs either MUST be `failed` with what ssh said.
 
 ### 4.4. The hmz on a remote machine
 
-**4.4.1** Before a client runs `hmz daemon connect --stdio` over a `stdio:ssh` route, it MUST know
+**4.4.1** Before a client runs `hmz daemon connect --stdio` over an `ssh://` route, it MUST know
 the hmz there as a login shell finds it, with `~/.local/bin` included, its version and whether it
 has `hmz daemon connect`.
 
-**4.4.2** What a client does with the hmz on the machine of a `stdio:ssh` route MUST be the
+**4.4.2** What a client does with the hmz on the machine of an `ssh://` route MUST be the
 following mapping, where "release" is the client's release and "said yes" is Section 4.4.7:
 
 | The hmz there | Its daemon | Client's release | Result |
@@ -562,7 +571,7 @@ an install after which another version answers MUST leave it `failed` with `hmz 
 installed, and hmz <there> answers.`; an install by a development build after which no hmz answers
 MUST leave it `failed` with `hmz could not be installed.`
 
-**4.4.4** A client MUST install nothing on the machine of a route other than `stdio:ssh`, and MUST
+**4.4.4** A client MUST install nothing on the machine of a route other than `ssh://`, and MUST
 change no shell profile there.
 
 **4.4.5** An hmz of another release than the client's MUST NOT be asked about.
@@ -597,7 +606,7 @@ which it MUST take for a yes.
 failed by itself, the client lets go of the remote daemon, or a session to that daemon is up over
 another route, which MUST go on being tried meanwhile. A client that lets go of a remote daemon MUST
 close every carrier it was opening to it, the one that asked included. The time the question stands
-MUST NOT count toward the time a route has to open (Section 3.4.9 of [RPC]).
+MUST NOT count toward the time a route has to open (Section 3.4.6 of [RPC]).
 
 ### 4.5. Using a remote daemon
 
@@ -607,51 +616,6 @@ steering epics there, its flows, and its daemon settings.
 
 **4.5.2** A client MUST state that a remote daemon that is not `up` is unavailable, with its state,
 wherever it asks that daemon something.
-
-### 4.6. EasyTier
-
-**4.6.1** An EasyTier network MUST be kept, on each side, as an EasyTier entry of a name, a secret
-of at least 16 bytes in UTF-8, and the shared EasyTier nodes it meets through (Section 4.13 of
-[DAEMON-FILES]); the daemon MUST keep its entries through the methods `easytier.list`, `easytier.set`
-and `easytier.remove` ([METHODS]), and MUST refuse a shorter secret with `A secret must be at least
-16 bytes.`
-
-**4.6.2** The name and the secret of the EasyTier network MUST be derived from the entry's secret
-by SHA-256, each under a label of its own: the name the SHA-256 of the UTF-8 of
-`hmz-easytier-name`, a NUL and the secret, and the network's secret that of `hmz-easytier-secret`, a
-NUL and the secret, each in lowercase hexadecimal. The entry's secret MUST NOT leave the machine it
-is set on, and MUST NOT be passed on any command line.
-
-**4.6.3** A daemon whose `listen` names `easytier:<name>` MUST join the network of that entry and
-make a TCP listener of its own, on its machine's loopback alone and at the port 41817, reachable
-over that network at the virtual address `10.144.144.1`, which it MUST take, and at that port alone,
-carrying pinned mutual TLS as a `tcp` listener does.
-
-**4.6.4** A client opening `easytier:<name>` MUST join the network of its own entry of that name,
-expose the daemon's port, `10.144.144.1:41817`, on a port of this machine's loopback, and open
-pinned mutual TLS over it once it answers (Section 4.4 of [RPC]).
-
-**4.6.5** EasyTier MUST run without root and without a virtual network device, on either side.
-
-**4.6.6** hmz MUST use the official release of EasyTier of the version it pins, for this machine's
-system and architecture, downloaded into its home, checked against the SHA-256 it pins, and reused
-once there; an EasyTier daemon MUST be `installing` while it downloads, saying `Downloading EasyTier
-<version>`, and `failed` with the reason where the download or the check fails. The binary the setting
-`easytier_core` names, where it is an existing file, MUST be used in its place (Section 5.24 of
-[DAEMON-SETTINGS]).
-
-**4.6.7** An EasyTier entry MUST name at least one shared EasyTier node, as a URL
-`<protocol>://<host>:<port>` with protocol `tcp`, `udp`, `ws`, `wss`, `quic` or `wg`; an entry that
-names no node MUST be refused with `An EasyTier daemon needs at least one node.` The two sides MUST
-meet only through the nodes they name; hmz MUST NOT name a node of its own, and a client MUST reach
-a daemon only where both name a node in common.
-
-**4.6.8** The method `easytier.nodes` ([METHODS]) MUST offer the shared nodes of EasyTier's
-community, as the status page EasyTier's own apps read lists them, each with its URL, its name, its
-version, whether it is up and its uptime over the last 24 hours, and after them the public nodes
-EasyTier's documentation names that the page does not list, how each stands unknown; where the
-page cannot be read, it MUST offer those public nodes alone. A node the user types MUST be taken
-whether or not it is offered.
 
 ## 5. Epics
 
@@ -675,8 +639,8 @@ conversation among them, is no epic, and is started, limited and ended as Sectio
 | From | Event | To | Ending recorded |
 | --- | --- | --- | --- |
 | (none) | a start passes every check of Section 5.2.2 | `starting` | -- |
-| `starting` | an env or a harness location is refused (Section 5.2.4, Section 6.5.2) | `ended` | none: the epic is refused, as Section 5.2.3 states |
-| `starting` | every env is probed and every harness location settled | `going` | -- |
+| `starting` | an env is refused (Section 5.2.4) | `ended` | none: the epic is refused, as Section 5.2.3 states |
+| `starting` | every env is probed | `going` | -- |
 | `going` | the flow returns | `ended` | `done` |
 | `going` | the flow, or hmz on its behalf, raises an error other than a stop or a budget exhaustion | `ended` | `failed` |
 | `going` | a stop is asked for (Section 5.5) | `stopping` | -- |
@@ -964,25 +928,25 @@ and MUST NOT be refused because another epic executes in the same workspace.
 
 **5.10.4** Epics of different workspaces MUST execute independently of one another.
 
-## 6. Placements
+## 6. Harness machines
 
-Section 6 states how the daemon settles the placement of each session (Section 6.1 of
-[CONCEPTS]) and what it gives each placement. What the serving half and the fence do on a
-target is [COGANCHOR]'s.
+Section 6 states where the daemon runs the harness of each session (Section 6.1 of [CONCEPTS]), as
+the harness choice of its turns asks, and what it gives each harness. What the serving half and the
+fence do on a target is [COGANCHOR]'s.
 
 ### 6.1. Platform requirements
 
-**6.1.1** A mirrored session (Section 6.1.10 of [CONCEPTS]) MUST be refused at the start of its
+**6.1.1** A mirrored session (Section 6.1.9 of [CONCEPTS]) MUST be refused at the start of its
 first turn, with an error that names the platforms on which it can run, where its harness machine is
 not Linux on x86-64 or aarch64.
 
-**6.1.2** An env machine of a session with env location standalone MUST provide a POSIX `/bin/sh`
-and MUST be Linux or macOS on x86-64 or aarch64. The daemon MUST NOT require root, a compiler, a
-kernel module, a Python or an installed package on that machine.
+**6.1.2** An env machine other than this machine MUST provide a POSIX `/bin/sh` and MUST be Linux
+or macOS on x86-64 or aarch64. The daemon MUST NOT require root, a compiler, a kernel module, a
+Python or an installed package on that machine.
 
-**6.1.3** A session with harness location env MUST require the harness program to be installed on
-the env machine and found on the `PATH` of the login the daemon reaches it as, without looking in
-any other directory.
+**6.1.3** A native harness (Section 6.1.5 of [CONCEPTS]) MUST require the harness program to be
+installed on the env machine and found on the `PATH` of the login the daemon reaches it as, without
+looking in any other directory.
 
 **6.1.4** hmz MUST carry the program `coganchor` ([COGANCHOR]) within its own installation, built
 for each platform Section 6.1.2 names, and the daemon MUST copy to an env machine or a harness
@@ -990,139 +954,144 @@ machine other than this machine the build for the platform that machine's `uname
 (Section 6.3 of [DAEMON-PROCESSES]). A session whose env machine is a platform with no build MUST fail
 at the start of its first turn with an error that names that platform.
 
-### 6.2. Settling the harness location
+### 6.2. Where a turn's harness runs
 
-**6.2.1** The daemon MUST settle the harness location of a session when the session is opened,
-before its harness is started.
+**6.2.1** The harness of a session MUST run where the following mapping of the harness choice
+(Section 6.1.7 of [CONCEPTS]) of its first turn and of its env machine puts it:
 
-**6.2.2** The harness location of a session MUST be the following mapping of its env location and
-the harness setting that applies to it (Section 6.1.11 of [CONCEPTS]):
-
-| Env location | Harness setting | Harness location |
+| Harness choice | Env machine this machine | Env machine another machine |
 | --- | --- | --- |
-| local | any | local |
-| standalone | `local` | local |
-| standalone | `env` | env |
-| standalone | `<backend>:<name>` | standalone, on the harness runtime `<backend>:<name>` names |
+| an env | a carried harness on this machine, with no mirror | the native harness of the env machine |
+| this machine | a carried harness on this machine, with no mirror | a carried harness on this machine, in a mirror on this machine |
+| a machine other than this machine | refused under Section 6.3.2 | a carried harness on that machine, in a mirror on that machine |
+| none | a carried harness on this machine, with no mirror | the native harness of the env machine where Section 6.2.2 holds; otherwise a carried harness on this machine, in a mirror on this machine |
 
-**6.2.3** The harness setting that applies to a session MUST be that of the runtime its env was
-actually opened on, which is the runtime the env fell back to where the env fell back (Section
-7.12). A runtime saved without a harness setting, and an env on no saved runtime, MUST have the
-harness setting `env`.
+**6.2.2** Under the harness choice none, the harness of a session whose env machine is not this
+machine MUST be the native harness of that machine exactly when every one of the following holds:
 
-**6.2.4** The harness setting and the fallback list saved with a runtime MUST have no effect where
-that runtime is opened as a harness runtime.
+| Condition | Asked as |
+| --- | --- |
+| the env machine has the harness program | Section 6.3.4; a machine that cannot be asked has not got it |
+| the env machine can hold the session's fence | Section 6.3.5 |
+| no gating hook (Section 4.4.4 of [CONCEPTS]) is hung on the session | -- |
+| the turn is not one that Section 6.7.3 refuses | -- |
+| the turn carries on no kept conversation | -- |
 
-**6.2.5** A session of a harness that starts no program of its own MUST have env location local.
+**6.2.3** The daemon MUST NOT refuse a turn whose harness choice is none because a harness program is
+missing.
+
+**6.2.4** A session of a harness that starts no program of its own MUST have this machine as its
+env machine and a carried harness on this machine, and a turn of it whose harness choice is not none
+MUST be refused with `UnsupportedOperation`.
+
+**6.2.5** Where a harness runs MUST be the mapping of Section 6.2.1 alone: no setting of a runtime,
+a workspace or the daemon MUST change it.
 
 ### 6.3. Refusals
 
-**6.3.1** Where the harness location that Section 6.2.2 gives cannot hold the harness, the daemon
-MUST refuse the session, and MUST NOT put the harness anywhere else.
+**6.3.1** Where the harness that Section 6.2.1 gives cannot hold the turn, the daemon MUST refuse the
+turn, and MUST NOT put the harness anywhere else.
 
-**6.3.2** The daemon MUST refuse a harness setting by the following mapping:
+**6.3.2** The daemon MUST refuse a turn by the following mapping of its harness choice:
 
-| Harness setting | Condition | Refusal |
+| Harness choice | Condition | Refusal |
 | --- | --- | --- |
-| `env` | the env machine has not got the harness program | `HarnessNotInstalled` |
-| `env` | the env machine cannot hold the session's fence | `HarnessSandboxed` |
-| `env` | the env machine cannot be asked either of the two questions above | `HarnessUnrecoverable` |
-| `env` | a gating hook (Section 4.4.4 of [CONCEPTS]) is hung on the session | `UnsupportedOperation` |
-| `<backend>:<name>` | that runtime is not saved, cannot be opened, or cannot be reached | `EnvUnavailable`, `EnvConnectionError` |
-| `<backend>:<name>` | that runtime has no share left to give | `ResourceUnmet` |
-| `<backend>:<name>` | the role's permission fences anything at all | `HarnessSandboxed` |
+| an env | the env was not handed to the flow in this epic | `TypeError` |
+| an env | the env's machine is not the env machine | `UnsupportedOperation` |
+| an env, the env machine not this machine | the env machine has not got the harness program | `HarnessNotInstalled` |
+| an env, the env machine not this machine | the env machine cannot hold the session's fence | `HarnessSandboxed` |
+| an env, the env machine not this machine | the env machine cannot be asked either of the two questions above | `HarnessUnrecoverable` |
+| an env, the env machine not this machine | a gating hook is hung on the session | `UnsupportedOperation` |
+| a machine other than this machine | the env machine is this machine | `UnsupportedOperation` |
+| a machine other than this machine | the env whose machine it is has been closed, or that machine cannot be reached | `EnvUnavailable`, `EnvConnectionError` |
+| a machine other than this machine | the role's permission fences anything at all | `HarnessSandboxed` |
 
-**6.3.3** The message of a refusal under Section 6.3.2 MUST begin `<where>: <cli>'s harness cannot
-run where its harness setting (<setting>) says: `, where `<where>` spells the env as
-`<backend>[@<provider>]`.
+**6.3.3** The message of a refusal under Section 6.3.2 other than `TypeError` MUST begin `<where>:
+<cli>'s harness cannot run where harness_runtime (<choice>) says: `, where `<where>` spells the env
+as `<backend>[@<provider>]` and `<choice>` is `env` for an env, `local` for this machine, and the
+machine's `<backend>[@<provider>]` for another machine.
 
 **6.3.4** The daemon MUST ask an env machine whether it has the harness program over the same
-connection, `PATH` and login that a turn with harness location env there uses, and MUST treat a
-machine that does not answer within 300 seconds as one that cannot be asked.
+connection, `PATH` and login that a native harness there uses, and MUST treat a machine that does
+not answer within 300 seconds as one that cannot be asked.
 
-**6.3.5** The daemon MUST ask each machine each question of Section 6.3.2 at most once per role and
-epic, and MUST ask whether a fence can be held only for a session held to a fence that is not open.
+**6.3.5** The daemon MUST ask each machine each question of Section 6.2.2 and Section 6.3.2 at most
+once per role, machine and epic, and MUST ask whether a fence can be held only for a session held to
+a fence that is not open.
 
-### 6.4. Harness runtimes
+### 6.4. Containers
 
-**6.4.1** The daemon MUST open a harness runtime at most once per epic and MUST share it among every
-role whose harness setting names it.
+**6.4.1** The daemon MUST start every container and swarm task it brings up for an env -- of the
+kinds `docker`, `swarm` and `apple-container` -- with the `SYS_PTRACE` capability added, so that any
+of them can hold a carried harness.
 
-**6.4.2** The daemon MUST open a harness runtime as an env with no role and no resources asked, in
-the directory of the following mapping:
+### 6.5. A session's harness across turns
 
-| Runtime | Saved workdir | Directory |
-| --- | --- | --- |
-| any | set | the saved workdir |
-| `ssh` | not set | the login's home |
-| `docker` whose daemon is on this machine | not set | an empty directory of this machine |
-| `apple-container` | not set | an empty directory of this machine |
-| any other | not set | none: refused under Section 6.3.2 as unable to be opened |
+**6.5.1** The daemon MUST decide where the harness of a session runs at the session's first turn,
+before its harness is started, and MUST keep it there for the life of the session.
 
-**6.4.3** The daemon MUST start a container or swarm task opened as a harness runtime with the
-`SYS_PTRACE` capability added.
+**6.5.2** A later turn of a session whose harness choice, under Section 6.2.1, gives another harness
+machine, or a native harness where the session's is carried or a carried harness where it is native,
+MUST be refused with `UnsupportedOperation`, and the session MUST stay where it was.
 
-**6.4.4** The daemon MUST close every harness runtime it opened when the epic's envs are closed.
+**6.5.3** Every turn of a chat's assistant MUST have the harness choice none.
 
-### 6.5. Settling before the flow runs
-
-**6.5.1** Before calling the flow, the daemon MUST settle the harness location of every env of the
-epic for every agent role, the workspace included, under the role's declared permission, opening and
-probing every harness runtime that a harness setting so applied names.
-
-**6.5.2** Where that settling refuses one or more roles, the daemon MUST refuse the epic before the
-flow is called, with the message of Section 6.3.3.
-
-**6.5.3** A session opened later MUST be given the harness location settled under Section 6.5.1,
-and MUST still be refused when it opens where Section 6.3 refuses it.
+**6.5.4** The daemon MUST NOT decide where a harness runs before the flow is called, and MUST NOT
+refuse an epic for where a harness would run.
 
 ### 6.6. Recording
 
 **6.6.1** The daemon MUST record with each session where its harness went, by the following
 mapping (Section 6 of [DAEMON-FILES]):
 
-| Env location | Recorded |
+| Harness | Recorded |
 | --- | --- |
-| local | the empty string |
-| standalone | `local`, `env`, or the `<backend>:<name>` of the harness runtime |
+| any, the env machine this machine | the empty string |
+| a carried harness on this machine, the env machine not this machine | `local` |
+| a native harness | `env` |
+| a carried harness on another machine | that machine as `<backend>[@<provider>]` |
 
-### 6.7. What each location is given
+**6.6.2** A reader of a session's record MUST read the recorded value `self` as `env`, and MUST show
+any other value that Section 6.6.1 does not give as the text it is.
 
-**6.7.1** The account of a session MUST be used by the following mapping of its harness location
+### 6.7. What each harness is given
+
+**6.7.1** The account of a session MUST be used by the following mapping of where its harness runs
 (Section 16.7 of [DAEMON-AGENTS]):
 
-| Harness location | The account's variables | The account's credential files |
+| Harness | The account's variables | The account's credential files |
 | --- | --- | --- |
-| local | used on this machine; not passed to the commands the agent runs on the env machine | used on this machine |
-| env | given to the harness program as the turn's environment, never on a command line | put, for the turn alone, in a directory on the env machine that only the target's own user can enter |
-| standalone | not sent to the harness machine; the harness runs as that machine's own sign-in | not sent to the harness machine |
+| carried on this machine | used on this machine; not passed to the commands the agent runs on the env machine | used on this machine |
+| native | given to the harness program as the turn's environment, never on a command line | put, for the turn alone, in a directory on the env machine that only the target's own user can enter |
+| carried on another machine | not sent to the harness machine; the harness runs as that machine's own sign-in | not sent to the harness machine |
 
-**6.7.2** Under env location standalone and harness location local or env, the daemon MUST set
-`HUMANIZE` to hmz's version, `HUMANIZE_TARGET` to the target, and `HUMANIZE_WORKSPACE` to the
-absolute workspace path as the env machine names it, in the harness's environment.
+**6.7.2** For a session whose env machine is not this machine and whose harness is native or
+carried on this machine, the daemon MUST set `HUMANIZE` to hmz's version, `HUMANIZE_TARGET` to the
+target, and `HUMANIZE_WORKSPACE` to the absolute workspace path as the env machine names it, in the
+harness's environment.
 
-**6.7.3** A turn with harness location env MUST be refused where it is offered the flow's own tool
+**6.7.3** A turn of a native harness MUST be refused where it is offered the flow's own tool
 callbacks or command lines, unless its harness receives each callback over the channel the daemon
 drives it through.
 
-**6.7.4** The daemon MUST ask [COGANCHOR] for a fence by the following mapping of the session's
-placement:
+**6.7.4** The daemon MUST ask [COGANCHOR] for a fence by the following mapping of where the
+session's harness runs:
 
-| Harness location / env location | Fence |
+| Harness | Fence |
 | --- | --- |
-| local / standalone | around the agent on the harness machine, and around every command the agent runs on the env machine |
-| env / standalone | around the harness program on the env machine |
-| standalone / either | none: a session held to any fence that is not open is refused with `HarnessSandboxed` |
+| carried on this machine, env machine not this machine | around the agent on the harness machine, and around every command the agent runs on the env machine |
+| native | around the harness program on the env machine |
+| carried on another machine | none: a session held to any fence that is not open is refused with `HarnessSandboxed` |
 
 ### 6.8. Where a mirror is
 
 **6.8.1** The mirror of a mirrored session MUST be where the following mapping says:
 
-| Env kind | Harness location | Mirror | Lifetime |
+| Env kind | Harness | Mirror | Lifetime |
 | --- | --- | --- | --- |
-| `ssh` | local | the path of the env's workdir on this machine | -- |
-| `docker`, `swarm`, `apple-container`, `slurm` | local | under the home, in a directory of that container, service or job (Section 4 of [DAEMON-FILES]) | removed when the env is closed |
-| any | standalone | under the harness machine's own cache directory, under a name derived from the workspace and the target (Section 9 of [DAEMON-FILES]) | kept between turns |
+| `ssh` | carried on this machine | the path of the env's workdir on this machine | -- |
+| `docker`, `swarm`, `apple-container`, `slurm` | carried on this machine | under the home, in a directory of that container, service or job (Section 4 of [DAEMON-FILES]) | removed when the env is closed |
+| any | carried on a machine other than this machine | under the harness machine's own cache directory, under a name derived from the workspace and the target (Section 9 of [DAEMON-FILES]) | kept between turns |
 
 **6.8.2** The agent of a mirrored session MUST start in the session directory, named as the env
 machine names it, and MUST see in the mirror the same names, contents, sizes, modes and modification
@@ -1139,8 +1108,8 @@ of the work at <path>`, a mirror path that is not a directory or cannot be creat
 ### 6.9. Workspace configuration across machines
 
 **6.9.1** A harness MUST read project-level configuration from the env's workspace, as found from
-the session directory, and system-level and user-level configuration from the harness machine, in
-every harness location.
+the session directory, and system-level and user-level configuration from the harness machine,
+wherever the harness runs.
 
 **6.9.2** What the daemon does with program-running configuration (Section 4.8.3 of
 [CONCEPTS]) that the harness would read as project-level from the env's workspace MUST be the
@@ -1148,7 +1117,7 @@ following mapping:
 
 | Session | When | Result where such configuration is found |
 | --- | --- | --- |
-| not mirrored, or harness location standalone with the harness machine the env machine | any | honoured by the harness |
+| not mirrored, or mirrored with the harness machine the env machine | any | honoured by the harness |
 | mirrored | opening a session, forking a session into a session directory, carrying on a kept conversation in a session directory | `UnsupportedOperation`, before the harness is started |
 | mirrored | before every turn | the turn refused with `UnsupportedOperation` |
 
@@ -1170,17 +1139,17 @@ mapping, `<cli>` being the harness:
 | --- | --- | --- |
 | a turn | on another machine than the session's previous turn | `UnsupportedOperation`; the session stays where it was |
 | a turn | in another workdir on the same machine, on a harness that cannot fork into another directory | `UnsupportedOperation` |
-| a turn | in another workdir on the same machine, on a harness that forks into another directory | the conversation continues as a fork of itself, with a harness location settled for the new place under Section 6.2 |
+| a turn | in another workdir on the same machine, on a harness that forks into another directory | the conversation continues as a fork of itself, with its harness put for the new place under Section 6.2 |
 | a fork | onto another machine | `UnsupportedOperation: <cli> cannot fork a session onto another machine` |
-| keeping | harness location local | kept, its conversation kept on this machine |
-| keeping | harness location env or standalone | `StateNotSerializable`, before anything is written |
-| carrying on | the turn's harness location env or standalone | `UnsupportedOperation`, before the harness is started |
-| carrying on | a fork-in-place harness, harness location local, env location standalone, in a mirror at a path other than the workdir's own | `UnsupportedOperation` |
+| keeping | a harness carried on this machine | kept, its conversation kept on this machine |
+| keeping | a native harness, or a harness carried on another machine | `StateNotSerializable`, before anything is written |
+| carrying on | the turn's harness native or carried on another machine | `UnsupportedOperation`, before the harness is started |
+| carrying on | a fork-in-place harness carried on this machine, the env machine not this machine, in a mirror at a path other than the workdir's own | `UnsupportedOperation` |
 | carrying on | a conversation kept by another harness | `UnsupportedOperation` |
 
-**6.10.2** The conversation of a session with harness location env or standalone MUST stay where
-that session's harness keeps it, on its harness machine; the daemon MUST copy what the session logs
-into the epic as it goes and whole as it closes.
+**6.10.2** The conversation of a session whose harness is native or carried on another machine MUST
+stay where that session's harness keeps it, on its harness machine; the daemon MUST copy what the
+session logs into the epic as it goes and whole as it closes.
 
 ### 6.11. Targets
 
@@ -1216,8 +1185,11 @@ from when the env object exists until its first probe, and the daemon MUST NOT c
 machine, start a container or service, or submit a job while the env is `made`; it MUST do so when
 it first probes the env.
 
-**7.1.2** The daemon MUST probe every env of an epic, and every harness runtime its harness settings
-name (Section 6.5), before any agent starts.
+**7.1.2** The daemon MUST probe every env of an epic before any agent starts. An env of a pool role
+(Section 11.10 of [FLOW]) is not one of these: for a pool role the daemon MUST open no env before
+the flow starts, and MUST open, probe and hold to the request one env per acquire, at the spec the
+pool role was given, made for the pool's environment type with the request's amounts, falling back
+as Section 7.12 specifies. Such an env MUST be closed when it is released.
 
 **7.1.3** The daemon MUST bring up every env of an epic concurrently; the first refusal MUST stop
 the rest, and where two or more are refused the daemon MUST raise the refusal of the role that comes
@@ -1295,31 +1267,26 @@ save replaces it.
 the daemon MUST refuse an env naming one with `EnvUnavailable: the <kind label> '<name>' cannot be
 read; fix or remove it: runtimes.<kind>.<name> in <settings file>`.
 
-**7.5.6** A harness setting or fallback entry naming a runtime nobody saved MUST be accepted when
-saved, and MUST be refused, or count as unable to hold the env, when used.
+**7.5.6** A fallback entry naming a runtime nobody saved MUST be accepted when saved, and MUST be
+refused, or count as unable to hold the env, when used.
 
-**7.5.7** A runtime of every kind MUST accept a harness setting, whose meaning is Section 6.2; the
-daemon MUST refuse a harness setting that is none of `local`, `env` and `<backend>:<name>`, and one
-naming the runtime itself.
-
-**7.5.8** A runtime of every kind MUST accept a fallback list of `<backend>:<name>` entries, whose
+**7.5.7** A runtime of every kind MUST accept a fallback list of `<backend>:<name>` entries, whose
 meaning is Section 7.12; the daemon MUST refuse an entry of another shape, one given twice, and one
 naming the runtime itself.
 
-**7.5.9** The method `runtimes.check` ([METHODS]) MUST NOT raise: it MUST answer whether the runtime
+**7.5.8** The method `runtimes.check` ([METHODS]) MUST NOT raise: it MUST answer whether the runtime
 was reached, why not, and what it has -- CPUs, memory, GPUs, the GPUs that answer, OCI runtimes and
 version where the kind has them -- and every way in which the runtime cannot hand out what it is
 saved to hand out.
 
-**7.5.10** Checking an ssh runtime MUST fail rather than wait where the host asks for a password.
+**7.5.9** Checking an ssh runtime MUST fail rather than wait where the host asks for a password.
 
 ### 7.6. `local`
 
 **7.6.1** A `local` env MUST be a directory on this machine, which MUST exist when the env is made;
 otherwise the daemon MUST raise `EnvUnavailable: there is no directory <path> on this machine`.
 
-**7.6.2** A `local` env MUST take no provider and no harness setting, and its sessions MUST have env
-location local.
+**7.6.2** A `local` env MUST take no provider.
 
 **7.6.3** A `LocalEnv` role MUST be filled with the workspace the epic was started in; a `LocalEnv`
 role given an env on another machine MUST be refused with `CapabilityMissing`.
@@ -1339,8 +1306,8 @@ host, configuration file and every other option MUST be passed as `ssh` options.
 
 **7.7.5** An ssh runtime imported from an ssh configuration through `runtimes.import` MUST name the
 configuration's `Host` alias and MUST NOT name what the alias resolved to; importing it again MUST
-keep its workdir, harness setting and fallback list, and MUST NOT overwrite a runtime that was typed
-rather than imported.
+keep its workdir and fallback list, and MUST NOT overwrite a runtime that was typed rather than
+imported.
 
 **7.7.6** An ssh runtime with neither a host nor an alias, with an option that has a field of its
 own, or with a value holding a newline or `"` MUST be refused when saved.
@@ -1529,7 +1496,8 @@ running container of the runtime; a shortage MUST raise `ResourceUnmet`, and Sec
 hold.
 
 > Informative: a mirrored session cannot run on macOS (Section 6.1.1), so a session in an Apple
-> container needs the harness setting `env` with an image holding the CLI, or a harness runtime.
+> container needs a native harness, with an image holding the CLI, or a harness carried on the
+> container's own machine.
 
 ### 7.11. `slurm`
 
@@ -1584,7 +1552,9 @@ fallback list, in order, that holds it.
 
 **7.12.3** The daemon MUST NOT walk the fallback list of a runtime it fell back to.
 
-**7.12.4** An env that names no saved runtime MUST have no fallback.
+**7.12.4** An env that names no saved runtime MUST have no fallback. A runtime of another backend
+than the one the env's role is bound to ([FLOW] Section 11.3.3) MUST be passed over on the
+fallback list.
 
 **7.12.5** An env moved to a fallback runtime MUST use that runtime's saved workdir, else the
 workdir the env named.
@@ -1657,9 +1627,9 @@ the epic's history, naming the client, what it did and the path it named where i
 typed into a terminal and what it prints MUST NOT be recorded.
 
 **7.14.10** The daemon MUST refuse `env.term.open` and `env.term.input` on a session over an
-untrusted carrier with `Terminals are off for paired devices; turn on envs.paired_terminals.`
-unless the setting `envs.paired_terminals` of the daemon's machine is `true` (Section 5.12 of
-[DAEMON-SETTINGS]), read at each call.
+untrusted carrier, a session authenticated by a secret, with `Terminals are off for paired
+devices; turn on envs.paired_terminals.` unless the setting `envs.paired_terminals` of the daemon's
+machine is `true` (Section 5.12 of [DAEMON-SETTINGS]), read at each call.
 
 **7.14.11** Rewinding an env through `env.git.rewind` MUST be refused while a session working in
 that env has a turn open.
@@ -2053,16 +2023,17 @@ after it was installed.
 This section states no requirement of its own. It names the properties stated elsewhere in this
 document on which the security of a user's machine, credentials and work depends.
 
-- Who can reach the daemon is the business of its socket, its listeners and pinned mutual TLS
-  (Section 3.3 of [DAEMON-NETWORK] and Section 3.4 of [DAEMON-NETWORK]); a daemon listens beyond its
-  socket only where `listen` or `hmz daemon serve` asks it to (Section 3.6.1).
-- Every paired session is whole (Section 3.6.6): it can start, steer, stop and force epics, take
-  over a role another client claims, close a host, read and write the settings, accounts, runtimes
-  and flows of the daemon's machine, import a bundle from any path, make pairing codes and revoke
-  other devices. Pairing a device is therefore equivalent to giving it the daemon's user's account
-  on that machine. The name a client gives in `session.hello` is taken as given and is not verified
-  (Section 3.4.4).
-- A paired session reads and writes the files of every env of every epic its daemon holds, and works
+- Who can reach the daemon is the business of its socket, its listeners and the TLS keyed by its
+  secrets ([DAEMON-NETWORK], [RPC]); a daemon listens beyond its socket only where `listen` or `hmz
+  daemon serve` asks it to, and only while it holds a secret (Section 3.6.1 and Section 3.6.10).
+- Every session is whole but for the methods `secrets.*` (Section 3.6.6): it can start, steer, stop
+  and force epics, take over a role another client claims, close a host, read and write the
+  settings, accounts, runtimes and flows of the daemon's machine, and import a bundle from any path.
+  Handing someone a secret is therefore equivalent to giving them the daemon's user's account on
+  that machine, until that secret is rotated or revoked, which closes its sessions (Section 3.6.9).
+  Secrets are made, rotated, revoked and listed over a trusted carrier alone (Section 3.6.5). The
+  name a client gives in `session.hello` is taken as given and is not verified (Section 3.4.4).
+- A session reads and writes the files of every env of every epic its daemon holds, and works
   their git repositories, as the daemon's user (Section 7.14). A terminal is a shell on the env
   machine; a session over an untrusted carrier opens one, or types into one, only where
   `envs.paired_terminals` is on (Section 7.14.10). Every change a client makes to an env is written
@@ -2070,28 +2041,23 @@ document on which the security of a user's machine, credentials and work depends
   7.14.9).
 - A client finding a daemon of another protocol starts no daemon beside it (Section 3.5.5), and
   installing another release stops no daemon and no epic (Section 3.5.2).
-- A `stdio:ssh` route never asks for a password or the acceptance of a host key (Section 4.3.6).
+- An `ssh://` route never asks for a password or the acceptance of a host key (Section 4.3.6).
   Reaching an SSH daemon can install hmz, and uv, on the remote machine, installs none where none is
   there before the user says to, and does not replace an hmz there whose daemon holds running epics
-  (Section 4.4.2 and Section 4.4.7). A client pins a remote daemon's id and fails a daemon that
-  answers with another (Section 4.3.3).
-- An EasyTier network is derived from a secret of at least 16 bytes that does not leave the machine
-  it is set on and is not passed on any command line; EasyTier runs without root and without a
-  virtual network device, and the binary is checked against a pinned SHA-256 unless the setting
-  `easytier_core` names another (Section 4.6). Whoever holds the secret reaches the daemon's
-  port over the network, but is still held to mutual TLS and pairing there (Section 4.6.3).
+  (Section 4.4.2 and Section 4.4.7). A client opens no untrusted route without a secret, and
+  takes none from its command line (Section 4.2.5 and Section 4.3.4).
 - `hmz daemon install` makes the daemon run at login and keeps it running, with every listener
   `listen` names, until `hmz daemon uninstall` (Section 3.6.7).
-- An account's credentials cross to another machine only under harness location env, where its
+- An account's credentials cross to another machine only for a native harness, where its
   variables travel as the turn's environment and its credential files sit in a directory only that
-  machine's user can enter for the turn alone; under harness location standalone nothing of the
-  account is sent, and commands an agent runs on an env machine never receive the account's
+  machine's user can enter for the turn alone; for a harness carried on another machine nothing of
+  the account is sent, and commands an agent runs on an env machine never receive the account's
   variables (Section 6.7.1).
 - A session that cannot be fenced where its harness runs is refused with `HarnessSandboxed` rather
   than run without a fence (Section 6.3.2 and Section 6.7.4).
 - What the daemon starts on other machines carries labels naming the user, host and owning process,
-  and the daemon removes as leftovers only what names this user and this host; mirrors under harness
-  location standalone remain in the harness machine's cache between turns (Section 6.8.1, Section
+  and the daemon removes as leftovers only what names this user and this host; mirrors of a harness
+  carried on another machine remain in that machine's cache between turns (Section 6.8.1, Section
   7.8.1.9 and Section 7.13).
 - The daemon never reads or prints what an ssh identity file holds (Section 7.7.4).
 - A backup and a bundle hold the epic's records, profiles, traces and every session log, with the
@@ -2117,6 +2083,8 @@ document on which the security of a user's machine, credentials and work depends
 
 - **[RFC2119]** Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
+- **[RFC4648]** Josefsson, S., "The Base16, Base32, and Base64 Data Encodings", RFC 4648, October
+  2006, <https://www.rfc-editor.org/info/rfc4648>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 - **[CONCEPTS]** "The Humanize Protocol: Concepts", [`../concepts.md`](../concepts.md).
@@ -2132,4 +2100,4 @@ document on which the security of a user's machine, credentials and work depends
 - **[DAEMON-PROCESSES]** "The Humanize Protocol: Daemon Processes", [`processes.md`](processes.md).
 - **[COGANCHOR]** "The Humanize Protocol: coganchor",
   [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
-- **[RELAY]** "The Humanize Protocol: Relay", [`../relay/relay.md`](../relay/relay.md).
+- **[FLOW]** "The Humanize Protocol: The Flow API", [`../flow/flows.md`](../flow/flows.md).

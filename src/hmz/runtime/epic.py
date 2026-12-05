@@ -113,6 +113,7 @@ __all__ = [
     "Uncarried",
     "adopted",
     "called",
+    "carried",
     "chats",
     "chatted",
     "ending",
@@ -121,7 +122,6 @@ __all__ = [
     "forked",
     "found",
     "going",
-    "harbor",
     "harnessed",
     "journal",
     "logs",
@@ -265,9 +265,9 @@ class Session(NamedTuple):
         wherever its CLI keeps them. "" for a line that never said, which :func:`where` reads
         as the directory of links an epic written before sessions were kept holds.
       harness: Where its harness ran, for a session whose work was on another machine:
-        `local` here, `env` natively on that machine, and `<backend>:<name>` on the runtime
-        of that name -- one a harness setting named. "" for a session that worked here, where
-        there was nowhere else for it to be.
+        `local` here, `env` natively on that machine, and `<backend>[@<provider>]` on the
+        machine it was carried to. "" for a session that worked here, where there was nowhere
+        else for it to be.
     """
 
     agent: str
@@ -510,42 +510,42 @@ def _provider(agent: AgentBase) -> str:
     return at.name if at is not None else ""
 
 
-#: The runtime each machine a harness was put on in this process is, by the target reaching
-#: it: what a session's harness is written down as, rather than the road to it.
-_HARBORS: dict[str, str] = {}
+#: What each machine a harness was carried to in this process is called, by the target
+#: reaching it: what a session's harness is written down as, rather than the road to it.
+_CARRIED: dict[str, str] = {}
 
 
-def harbor(target: str, runtime: str) -> None:
-    """Says which runtime a machine opened to hold harnesses is, for its sessions to say.
+def carried(target: str, spelled: str) -> None:
+    """Says what a machine a harness was carried to is called, for its sessions to say.
 
     Args:
       target: The target reaching it, as a session's anchor names where its harness is.
-      runtime: The runtime, as a harness setting names one: `<backend>:<name>`.
+      spelled: The machine, as `<backend>[@<provider>]`.
     """
-    _HARBORS[target] = runtime
+    _CARRIED[target] = spelled
 
 
 def harnessed(machine: MachineConfig | None) -> str:
-    """Where a session's harness runs, as it was settled, in a harness setting's words.
+    """Where a session's harness runs, as it was settled.
 
     Args:
       machine: The machine its agent's turns land on, or None for this one.
 
     Returns:
       `local` for a harness on this machine, `env` for the CLI the environment's machine
-      has, and `<backend>:<name>` for a harness on a runtime of its own -- or the target
-      reaching it, for one :func:`harbor` was told nothing of.
+      has, and `<backend>[@<provider>]` for a harness carried to another machine -- or the
+      target reaching it, for one :func:`carried` was told nothing of.
     """
     from hmz.coganchor.elsewhere import HERE
-    from hmz.coganchor.machines import AnchoredConfig, store
+    from hmz.coganchor.machines import AnchoredConfig
 
     if not isinstance(machine, AnchoredConfig):
-        return store.HERE
+        return "local"
     if machine.anchor.native:
-        return store.ENV
+        return "env"
     if machine.anchor.harness != HERE:
-        return _HARBORS.get(machine.anchor.harness, machine.anchor.harness)
-    return store.HERE
+        return _CARRIED.get(machine.anchor.harness, machine.anchor.harness)
+    return "local"
 
 
 def _journal(epic: Path) -> Iterator[dict[str, Any]]:

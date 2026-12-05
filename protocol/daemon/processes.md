@@ -37,7 +37,6 @@ lists. It is normative. It is cited by the tag [DAEMON-PROCESSES].
   - [9.3. Apple's `container`](#93-apples-container)
   - [9.4. Slurm](#94-slurm)
 - [10. `git`](#10-git)
-- [11. `easytier-core`](#11-easytier-core)
 - [15. Security Considerations](#15-security-considerations)
 - [16. References](#16-references)
   - [16.1. Normative References](#161-normative-references)
@@ -80,8 +79,8 @@ the clause lists.
 
 **2.4** The **login shell** of a user is `$SHELL`, `/bin/sh` where `SHELL` is unset or empty.
 
-**2.5** The **harness machine**, the **env machine**, **mirrored session**, **target** and
-**harness runtime** carry the meanings of Section 6.1 of [CONCEPTS].
+**2.5** The **harness machine**, the **env machine**, **mirrored session**, **target**, **native
+harness** and **carried harness** carry the meanings of Section 6.1 of [CONCEPTS].
 
 ## 3. The Programs
 
@@ -98,11 +97,10 @@ turn:
 | P8 | a harness program | the harness machine | a turn or a session | 5 |
 | P9 | a harness's listing command | this machine | the scan of Section 5.3 | 5.3 |
 | P11 | `<python> -m litellm.proxy.proxy_cli` | this machine | a turn under a routed account | 5.5 |
-| P12 | `coganchor` | this machine, a target | a confined or anchored turn; a harness runtime | 6 |
+| P12 | `coganchor` | this machine, a target | a confined or anchored turn; a carried harness on a machine that is neither this machine nor the env machine | 6 |
 | P14 | `ssh` | this machine | an `ssh` env or target; a docker `ssh` endpoint | 7 |
 | P16 | `docker`, `container`, `sbatch`, `srun`, `squeue`, `scancel` | this machine | an env of those kinds | 9 |
 | P17 | `git` | this machine; the env machine | flowverses, flows, backups, envs | 10 |
-| P18 | `easytier-core` | this machine | an `easytier:` listener | 11 |
 
 ### 3.3. Rules common to every program
 
@@ -158,8 +156,8 @@ while that program holds no epic and no chat, MUST be appended to `<mdir>/daemon
 
 **5.1.1** The daemon MUST find a harness's program on the `PATH` of the harness machine, else in
 `~/.local/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin` and `/bin`, in that order (Section
-3.2 of [DAEMON-AGENTS]); under harness location env, on the `PATH` of the login the daemon reaches
-that machine as.
+3.2 of [DAEMON-AGENTS]); for a native harness, on the `PATH` of the login the daemon reaches that
+machine as.
 
 **5.1.2** The argument vector of a harness MUST be that of Section 5.2, followed by the account's
 arguments (Section 16.4.1 of [DAEMON-AGENTS]) and, under a routed account, the gateway's, and
@@ -170,8 +168,8 @@ wrapped, outermost first, in each of the following that applies, each a command 
    on this machine outside `coganchor anchor` (Section 6.2.2);
 2. `coganchor internal cred --map=<from>=<to>… --keep=<from>=<to>… --`, where a credential or
    session path is answered from another (Section 6.2.3);
-3. `coganchor cog …`, where the session is mirrored or the harness location is not local (Section
-   6.2.4).
+3. `coganchor cog …`, where the session is mirrored or its native harness runs on a machine other
+   than this machine (Section 6.2.4).
 
 **5.1.3** A harness MUST run with the daemon's environment, from which the daemon MUST remove every
 account variable of its harness kind that the account does not set (Section 16.4.1 of
@@ -183,8 +181,8 @@ account variable of its harness kind that the account does not set (Section 16.4
   `CODEX_HOME` for `codex`, `CURSOR_CONFIG_DIR` for `cursor-agent`, `DSH_HOME` for `dsh`,
   `GROK_HOME` for `grok`, `KIMI_CODE_HOME` for `kimi`, `PI_CODING_AGENT_DIR` for `pi`,
   `QWEN_HOME` for `qwen` and `XDG_DATA_HOME` for the others;
-- under env location standalone and harness location local or env, `HUMANIZE`, `HUMANIZE_TARGET`
-  and `HUMANIZE_WORKSPACE` (Section 6.7.2 of [DAEMON]);
+- where the env machine is not this machine and the harness is native or carried on this machine,
+  `HUMANIZE`, `HUMANIZE_TARGET` and `HUMANIZE_WORKSPACE` (Section 6 of [DAEMON]);
 - under a routed account, the harness's own base-URL variable naming the gateway, the gateway's
   key, and `127.0.0.1,localhost` appended to `NO_PROXY` and `no_proxy`.
 
@@ -237,7 +235,7 @@ MCODE_PROVIDER_API_KEY`, the key in that variable alone.
 [DAEMON-SETTINGS]), and the commands it asks the daemon to run in a terminal MUST be started by the
 daemon with the environment of Section 5.1.3 and the variables that request names.
 
-**5.2.5** A turn under harness location env MUST run the same argument vector on the env machine,
+**5.2.5** A turn with a native harness MUST run the same argument vector on the env machine,
 carried there as Section 6.3 states, the account's variables in its environment.
 
 ### 5.3. Listing what a harness runs
@@ -276,7 +274,7 @@ directory MUST exist exactly as long (Section 13.2 of [DAEMON-AGENTS]).
 **6.1.1** The `coganchor` the daemon runs on this machine MUST be the build its installed package
 carries at `bin/<os>-<arch>/coganchor` beside the package `hmz.coganchor`, `<os>-<arch>` one of
 `linux-x86_64`, `linux-aarch64`, `darwin-x86_64` and `darwin-aarch64`, or the existing file the
-setting `coganchor` names (Section 5.26 of [DAEMON-SETTINGS] and Section 7.5 of [DAEMON-FILES]).
+setting `coganchor` names (Section 5.10 of [DAEMON-SETTINGS] and Section 7.5 of [DAEMON-FILES]).
 
 ### 6.2. On this machine
 
@@ -287,9 +285,9 @@ command line of [COGANCHOR]:
 | --- | --- |
 | `coganchor internal fence --policy=<json> --sandbox=<backend> -- <program> <args>…` | a confined harness (Section 6.2.2) |
 | `coganchor internal cred --map=<from>=<to>… --keep=<from>=<to>… -- <program> <args>…` | credential or session paths answered elsewhere (Section 6.2.3) |
-| `coganchor [--no-ssh-reuse] cog <options>… <program> <args>…` | a mirrored session, or a harness location not local (Section 6.2.4) |
+| `coganchor [--no-ssh-reuse] cog <options>… <program> <args>…` | a mirrored session, or a native harness on a machine other than this machine (Section 6.2.4) |
 | `coganchor anchor --stdio --export <path>… [--token-file /dev/fd/<n>]` | a target on this machine (Section 6.2.5) |
-| `coganchor broker --listen 0.0.0.0:<port>` | a harness runtime (Section 3.10.2 of [DAEMON-NETWORK]) |
+| `coganchor broker --listen 0.0.0.0:<port>` | a carried harness on a machine that is neither this machine nor the env machine (Section 3.10.2 of [DAEMON-NETWORK]) |
 | `coganchor host --socket <mdir>/hosts/<key>.sock --record <mdir>/hosts/<key>.json -- <python> -Pm hmz.daemon.detached worker <workspace> <slot>` | a host (Section 6.4) |
 
 **6.2.2** `--policy` MUST hold the grant's paths and hosts, and `--sandbox` the `sandbox.backend` of
@@ -372,7 +370,7 @@ leftover (Section 7.1.10 of [CONCEPTS]).
 
 ## 7. `ssh`
 
-**7.3** For an `ssh` env, target or harness runtime, the daemon MUST run:
+**7.3** For an `ssh` env or target, the daemon MUST run:
 
 ```text
 ssh <target options>… -T -o BatchMode=no -o ServerAliveInterval=30 [<sharing>] [-p <port>] <destination> '<command>'
@@ -460,34 +458,17 @@ up after 120 seconds; where `git` has no author identity the daemon MUST set `us
 commits it makes of an env, `GIT_AUTHOR_NAME=humanize`, `GIT_AUTHOR_EMAIL=humanize@localhost`,
 `GIT_COMMITTER_NAME=humanize` and `GIT_COMMITTER_EMAIL=humanize@localhost`.
 
-## 11. `easytier-core`
-
-**11.1** The daemon MUST run the `easytier-core` of the release it downloads (Section 4.7.1 of
-[DAEMON-NETWORK]), or the existing binary the setting `easytier_core` names (Section 5.24 of
-[DAEMON-SETTINGS]), as:
-
-```text
-easytier-core --network-name <name> --no-tun true --private-mode true --listeners tcp://0.0.0.0:0 udp://0.0.0.0:0 --ipv4 10.144.144.1 --tcp-whitelist 41817 --udp-whitelist 0 --peers <node>…
-```
-
-**11.2** Its environment MUST be the daemon's with every variable whose name begins with `ET_`
-removed and `ET_NETWORK_SECRET` set to the derived secret of Section 3.5.5 of [DAEMON-NETWORK]; the
-user's secret MUST NOT reach it, and its command line MUST NOT hold either secret.
-
-**11.3** Its standard input MUST be `/dev/null`; it MUST run without root.
-
 ## 15. Security Considerations
 
 This section states no requirement of its own. It names the properties stated elsewhere in this
 document on which the security of a user's machine and work depends.
 
 - **Command lines.** Any user of a machine can read the command lines of its processes; no secret
-  is placed on one: tokens go by file or environment, account variables by environment, the
-  EasyTier secret by environment in a derived form, a Slurm token by the job's standard input
-  (Section 3.3.2, Section 6.2.4, Section 9.4.1 and Section 11.2). A confinement policy and a
+  is placed on one: tokens go by file or environment, account variables by environment, a Slurm
+  token by the job's standard input (Section 3.3.2, Section 6.2.4 and Section 9.4.1). A confinement policy and a
   harness's settings are on command lines, and hold no secret.
 - **Who runs what.** Every program runs as the user who runs the daemon; the daemon needs no root on
-  this machine, on an ssh host or for EasyTier (Section 11.3).
+  this machine or on an ssh host.
 - **Unattended remote programs.** `ssh` runs in batch mode and answers no prompt (Section 7).
 - **Confinement.** A confined harness and every program it starts run inside `coganchor internal
   fence` (Section 5.1.2 and Section 6.2); a harness's own sandbox is not relied on but where Section

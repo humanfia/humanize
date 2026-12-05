@@ -341,8 +341,9 @@ class Placed(NamedTuple):
       image: What a container for it is started from, or "" for the provider's own.
       sessions: The sessions working in it, by key, in the order they opened.
       harnesses: Where each of those sessions' harness went, in the same order, as the run
-        said it as the session opened: `local`, `env`, the `<backend>:<name>` of a runtime
-        its harness setting named, or "" for one working here with nothing between.
+        said it as the session opened: `local` for this machine, `env` for the one installed
+        on the environment's machine, the `<backend>[@<provider>]` of another environment's
+        machine hmz carried it to, or "" for one working here with nothing between.
     """
 
     key: str
@@ -364,23 +365,24 @@ def _where(place: Placed) -> str:
     return _DOT.join(part for part in (place.kind, place.target, place.workdir) if part)
 
 
-#: What a runtime's harness setting calls a harness on this machine, which is where a session
-#: working here has one; and a harness natively on the environment's own machine.
+#: A harness on this machine, which is where a session working here has one; and the harness
+#: installed on the environment's own machine.
 _LOCAL = "local"
 _NATIVE = "env"
 
-#: What a run written while runtimes had an ordered affinity called a harness native on the
+#: What a run written before a flow chose where a harness runs called one native on the
 #: environment's machine.
 _WAS_NATIVE = "self"
 
 
-def _harnessed(place: Placed) -> str:
+def harnessed(place: Placed) -> str:
     """Where the harnesses of an environment's sessions went, said as its page says it.
 
-    As the run found it rather than as the environment's kind suggests: its runtime's
-    harness setting puts a harness here, on the environment's machine or on another runtime, and two
+    As the run found it rather than as the environment's kind suggests: the flow puts a
+    harness here, on the environment's machine or on another environment's machine, and two
     roles' harnesses may go to two places. Said once where every session went the same way,
-    and session by session where not.
+    and session by session where not. What a run of before said of a runtime it named,
+    `ssh:box`, is said as it was written and nothing more.
 
     Args:
       place: The environment.
@@ -403,12 +405,20 @@ def _harnessed(place: Placed) -> str:
             for where, keys in went.items()
         )
     where = next(iter(went), _LOCAL)
-    said = {
-        _LOCAL: t("on this machine, running in this environment")
-        if place.anchored
-        else t("on this machine, in this folder"),
-        _NATIVE: t("on the environment's machine"),
-    }.get(where, t("on its own runtime, through the anchor"))
+    if where == _LOCAL:
+        said = (
+            t("on this machine, running in this environment")
+            if place.anchored
+            else t("on this machine, in this folder")
+        )
+    elif where == _NATIVE:
+        said = t("on the environment's machine")
+    elif ":" in where.partition("@")[0]:
+        # A runtime a run of before named, `<backend>:<name>`, which is no machine this can
+        # say more of; a backend is never spelled with a colon, though a provider may be.
+        return where
+    else:
+        said = t("on another environment's machine, through the anchor")
     return f"{where}: {said}"
 
 
@@ -1197,7 +1207,7 @@ class Place(Sheet[str]):
                 ", ".join(place.grants) or t("none beyond running here"),
             ),
             (t("machine"), _DOT.join(place.needs)),
-            (t("Harness").lower(), _harnessed(place)),
+            (t("Harness").lower(), harnessed(place)),
             (
                 t("status"),
                 t("{working} of {n} sessions working", working=working, n=len(using)),

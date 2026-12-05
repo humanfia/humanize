@@ -41,9 +41,11 @@ from __future__ import annotations
 # underscore keeps from flows rather than from them.
 # pyright: reportPrivateUsage=false
 import asyncio
+import collections.abc
 import contextlib
 import contextvars
 import dataclasses
+import functools
 import inspect
 import json
 import logging
@@ -60,13 +62,18 @@ from hmz.flows import (
     AskUserHookParams,
     BashEnvMixin,
     BudgetExceeded,
+    CapabilityMissing,
     CapabilityNotGranted,
     DurationExceeded,
     EnvBackendKind,
+    EnvCommandFailed,
+    ExecResult,
     FakeCli,
     FakeTool,
     FilesEnvMixin,
     FlowCancelled,
+    ForkAgentMixin,
+    ForkInPlaceAgentMixin,
     GitEnvMixin,
     GitWorktreeEnvMixin,
     GoalCommandAgentMixin,
@@ -81,6 +88,8 @@ from hmz.flows import (
     PermissionRequestHookAgentMixin,
     PermissionRequestHookParams,
     PreToolUseHookParams,
+    PreToolUseHookResult,
+    RewindableEnvMixin,
     ScratchDirEnvMixin,
     SessionEndHookParams,
     SessionError,
@@ -93,6 +102,7 @@ from hmz.flows import (
     SubagentStartHookParams,
     SubagentStopHookAgentMixin,
     SubagentStopHookParams,
+    SubdirEnvMixin,
     TemporaryClonedDirEnvMixin,
     UnsupportedOperation,
     Usage,
@@ -103,6 +113,7 @@ from .declaring import Grant
 from .journaling import SESSION
 from .spi import (
     Ask,
+    Harnessing,
     HookTable,
     Kept,
     Limits,
@@ -112,9 +123,17 @@ from .spi import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+    from collections.abc import (
+        Awaitable,
+        Callable,
+        Coroutine,
+        Generator,
+        Hashable,
+        Mapping,
+        Sequence,
+    )
     from pathlib import PurePosixPath
-    from types import FrameType
+    from types import FrameType, TracebackType
 
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.flows import (
@@ -124,10 +143,10 @@ if TYPE_CHECKING:
         HookFn,
         HookParams,
         HookResult,
+        Machine,
         NotificationHookResult,
         OutworlderRunHookResult,
         PermissionRequestHookResult,
-        PreToolUseHookResult,
         SequenceNotStr,
         Session,
         SessionEndHookResult,
@@ -139,6 +158,7 @@ if TYPE_CHECKING:
     )
 
     from .engine import Call, Run
+    from .pooling import Lease
     from .spi import (
         AgentDriver,
         EnvDriver,
@@ -154,6 +174,7 @@ __all__ = [
     "Conversations",
     "EnvView",
     "HeldEnv",
+    "MachineView",
     "OutworlderView",
     "SessionView",
     "away_answer",
@@ -308,6 +329,10 @@ class AgentView:
     """
 
     #: What the flow API's protocol declares; a view's own is its `grant`.
+    permission: ClassVar[Permission] = Permission()
+    skills: ClassVar[tuple[str, ...]] = ()
+    tools: ClassVar[tuple[FakeTool, ...]] = ()
+    clis: ClassVar[tuple[FakeCli, ...]] = ()
     _permission: ClassVar[Permission] = Permission()
     _skills: ClassVar[tuple[str, ...]] = ()
     _tools: ClassVar[tuple[FakeTool, ...]] = ()
@@ -410,6 +435,10 @@ class AgentView:
         return SessionView(self)
 
     async def fork(self, session: Session) -> SessionView:
+        if ForkInPlaceAgentMixin not in self._grant.capabilities:
+            raise CapabilityNotGranted(
+                f"{self._role}: fork needs ForkInPlaceAgentMixin or ForkAgentMixin on the role"
+            )
         forked = self._own(session)
         self._node.check()
         if forked._closed:
@@ -423,6 +452,8 @@ class AgentView:
         # forked from, which is kept open until then however soon the flow lets go of it.
         view._parent = forked
         view._forked_at = forked._turns
+        # A fork carries on the conversation of the harness its parent settled on.
+        view._harness = forked._harness
         return view
 
     def _whose(self, error: BudgetExceeded, budget: Budget | None) -> BudgetExceeded:
@@ -453,6 +484,53 @@ class AgentView:
         # flow's environments a session works in and not only which machine.
         return dataclasses.replace(env._driver.placement(), env=env._role)
 
+    def _harnessed(
+        self,
+        session: SessionView,
+        placement: Placement,
+        harness_runtime: Env | Machine | None,
+    ) -> Placement:
+        """`placement`, carrying where `harness_runtime` asks the session's harness to run.
+
+        Raises:
+          TypeError: If `harness_runtime` is an environment or machine no run handed out.
+          UnsupportedOperation: If it is the harness installed on a machine the turn does
+            not work on, another machine than this one for a turn working on this one, or
+            not where the session's first turn asked for its harness.
+        """
+        if harness_runtime is None:
+            return placement
+        turn = _machine_of(placement)
+        if type(harness_runtime) is EnvView:
+            if _machine_of(harness_runtime._driver.placement()) != turn:
+                raise UnsupportedOperation(
+                    f"{self._role}: the harness installed in {harness_runtime._role} is on "
+                    "another machine than the turn works on"
+                )
+            harnessing = Harnessing("env")
+        elif type(harness_runtime) is MachineView:
+            there = harness_runtime._key
+            if there is not None and placement.machine is None:
+                raise UnsupportedOperation(
+                    f"{self._role}: a turn working on this machine runs its harness here, "
+                    f"not on {harness_runtime!r}"
+                )
+            harnessing = Harnessing(
+                "machine", None if there is None else harness_runtime._placement
+            )
+        else:
+            raise TypeError(
+                f"{harness_runtime!r} is not an environment or machine this run handed out"
+            )
+        placement = dataclasses.replace(placement, harness=harnessing)
+        settled = session._harness
+        if settled is not None and settled != _harness_of(placement):
+            raise UnsupportedOperation(
+                f"{self._role}: the session's harness was settled by its first turn, and "
+                "this turn asks for it elsewhere"
+            )
+        return placement
+
     async def _placed(
         self, session: SessionView, placement: Placement
     ) -> SessionHandle:
@@ -467,13 +545,16 @@ class AgentView:
         run = node.run
         handle = session._handle
         if handle is not None:
+            self._elsewhere(session, placement)
             if await handle.move(placement):
                 waiting = run.spawned(node, self._role, handle, self._driver)
                 session._naming = waiting or session._naming
                 session._noted_as = handle.id
+            session._where = placement
             return handle
         parent = session._parent
         if parent is not None:
+            self._elsewhere(parent, placement)
             if parent._closed:
                 raise SessionError(
                     f"{self._role}: the session it was forked from is over"
@@ -514,12 +595,32 @@ class AgentView:
                 await handle.close()
                 raise
         session._handle = handle
+        session._where = placement
+        if session._harness is None:
+            session._harness = _harness_of(placement)
         opened = Opened(session, self, handle)
         line.sessions[id(handle)] = opened
         node.hold(opened)
         session._naming = run.spawned(node, self._role, handle, self._driver)
         session._noted_as = handle.id
         return handle
+
+    def _elsewhere(self, session: SessionView, placement: Placement) -> None:
+        """Refuses carrying `session` into another workdir of its machine without the grant.
+
+        Another machine is the harness's to refuse, as is a workdir it cannot fork into.
+        """
+        was = session._where
+        if (
+            was is not None
+            and (was.backend, was.provider) == (placement.backend, placement.provider)
+            and was.workdir != placement.workdir
+            and ForkAgentMixin not in self._grant.capabilities
+        ):
+            raise CapabilityNotGranted(
+                f"{self._role}: carrying a session into another workdir needs "
+                "ForkAgentMixin on the role"
+            )
 
     def _fresh(self, session: SessionView, parent: SessionView) -> None:
         """Refuses a fork whose parent has taken a turn since it was forked."""
@@ -536,6 +637,7 @@ class AgentView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
     ) -> str: ...
 
@@ -546,6 +648,7 @@ class AgentView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
     ) -> TOutput: ...
@@ -556,11 +659,17 @@ class AgentView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[pydantic.BaseModel] | None = None,
         budget: Budget | None = None,
     ) -> str | pydantic.BaseModel:
         taken = self._own(session)
         if self._driver.harness is HarnessKind.LITELLM:
+            if harness_runtime is not None:
+                raise UnsupportedOperation(
+                    f"{self._role}: litellm is a model called directly, with no harness "
+                    "to run anywhere; run it with harness_runtime=None"
+                )
             if env is not None:
                 raise UnsupportedOperation(
                     f"{self._role}: litellm is a model called directly, with no tools and "
@@ -572,7 +681,7 @@ class AgentView:
                     f"{self._role}: litellm is a model called directly, with no shell, so "
                     "it cannot run the role's _clis"
                 )
-        placement = self._placement(env)
+        placement = self._harnessed(taken, self._placement(env), harness_runtime)
         command = prompt.lstrip()
         if command.startswith("/"):
             capabilities = self._grant.capabilities
@@ -864,11 +973,13 @@ class SessionView:
         "_error",
         "_forked_at",
         "_handle",
+        "_harness",
         "_line",
         "_naming",
         "_noted_as",
         "_parent",
         "_turns",
+        "_where",
     )
 
     def __init__(
@@ -895,6 +1006,11 @@ class SessionView:
         #: was opened without, and the one written down last.
         self._naming = False
         self._noted_as: str | None = None
+        #: Where its last turn worked, or None before its first.
+        self._where: Placement | None = None
+        #: Where its first turn -- or the one of the session it was forked from -- asked its
+        #: harness to run, by :func:`_harness_of`; None where that turn asked nothing.
+        self._harness: tuple[bool, Hashable] | None = None
 
     def __repr__(self) -> str:
         return f"<session of {self._agent.role}>"
@@ -1185,6 +1301,180 @@ class HeldEnv:
     made: tuple[int, str, str] | None = None
 
 
+def _let_go(run: Run, driver: EnvDriver) -> Callable[[], Awaitable[None]]:
+    """What releasing a derived environment hmz removes nothing of does: takes it off."""
+
+    async def let_go() -> None:
+        run.dropped_env(driver)
+
+    return let_go
+
+
+class Pending(collections.abc.Coroutine[Any, Any, "EnvView"]):
+    """An environment on its way: a coroutine to await, or entered and released as it is left.
+
+    The whole of `collections.abc.Coroutine`, so whatever drives coroutines by hand --
+    `send`, `throw`, `close` -- drives it too. Nothing happens until it is first driven.
+    What a derive answers, and what an acquire from a pool does.
+    """
+
+    __slots__ = ("_coro", "_env", "_make")
+
+    def __init__(self, make: Callable[[], Coroutine[Any, Any, EnvView]]) -> None:
+        self._make = make
+        self._coro: Coroutine[Any, Any, EnvView] | None = None
+        self._env: EnvView | None = None
+
+    def _inner(self) -> Coroutine[Any, Any, EnvView]:
+        coro = self._coro
+        if coro is None:
+            coro = self._coro = self._make()
+        return coro
+
+    def __await__(self) -> Generator[Any, None, EnvView]:
+        return self._inner().__await__()
+
+    def send(self, value: Any, /) -> Any:
+        return self._inner().send(value)
+
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any:
+        coro = self._inner()
+        if val is None and tb is None:
+            return coro.throw(typ)
+        return coro.throw(typ, val, tb)  # pyright: ignore[reportCallIssue, reportArgumentType, reportUnknownVariableType]
+
+    def close(self) -> None:
+        if self._coro is not None:
+            self._coro.close()
+
+    async def __aenter__(self) -> EnvView:
+        if self._env is not None or self._coro is not None:
+            raise RuntimeError("an environment on its way is awaited or entered once")
+        self._env = await self._inner()
+        return self._env
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        env = self._env
+        if env is not None:
+            await asyncio.shield(env.release())
+
+
+def _succeeded(
+    result: ExecResult, *, check: bool, command: Sequence[str] | str
+) -> ExecResult:
+    """A command's result, or the refusal of one that failed where it was to succeed.
+
+    Raises:
+      EnvCommandFailed: If `check` and it exited with a status other than 0.
+    """
+    if check and result.returncode != 0:
+        said = command if isinstance(command, str) else " ".join(command)
+        failed = EnvCommandFailed(f"{said!r} exited with status {result.returncode}")
+        failed.returncode, failed.stdout, failed.stderr = result
+        raise failed
+    return result
+
+
+#: What a scratch directory is not, whatever the environment it was made beside is: a git
+#: repository, and so neither rewound nor given worktrees.
+_NOT_SCRATCH = frozenset((GitEnvMixin, GitWorktreeEnvMixin, RewindableEnvMixin))
+
+
+def _scratch_grant(role: str, grant: Grant, as_: type[Env]) -> Grant:
+    """The grant of a scratch directory typed as `as_`, made beside an env granted `grant`.
+
+    Raises:
+      CapabilityMissing: If `as_` declares a mixin the env was not granted, or a git one.
+    """
+    from .spi import capabilities_of
+
+    asked = capabilities_of(as_)
+    lacking = asked - (grant.capabilities - _NOT_SCRATCH)
+    if lacking:
+        raise CapabilityMissing(
+            f"{role}: a scratch directory typed {as_.__name__} cannot be "
+            + ", ".join(sorted(one.__name__ for one in lacking))
+            + ": it is no git repository, and has only what its environment was granted"
+        )
+    return Grant.of(asked)
+
+
+def _machine_of(placement: Placement) -> tuple[EnvBackendKind, str, Hashable] | None:
+    """Which machine `placement` is on: None for this one, else what tells it from others.
+
+    An anchored machine is its anchor's target -- the host, the container, the job -- which
+    every workdir derived on it shares and no other machine does. A machine reached some
+    other way is its settings.
+    """
+    machine = placement.machine
+    if machine is None:
+        return None
+    target = getattr(getattr(machine, "anchor", None), "target", None)
+    return (
+        placement.backend,
+        placement.provider,
+        machine if target is None else target,
+    )
+
+
+def _harness_of(placement: Placement) -> tuple[bool, Hashable] | None:
+    """Where `placement` asks its harness to run, or None where it asks nothing.
+
+    Whether it is the harness installed there, and the machine it runs on by
+    :func:`_machine_of`: what two turns of one session must agree on.
+    """
+    harness = placement.harness
+    if harness.kind == "auto":
+        return None
+    if harness.kind == "env":
+        return (True, _machine_of(placement))
+    return (False, None if harness.on is None else _machine_of(harness.on))
+
+
+class MachineView:
+    """The machine an environment is on, as a flow is handed it.
+
+    Answers to :class:`hmz.flows.Machine`: equal to another exactly when the two are one
+    machine, by :func:`_machine_of`. Holds the placement of the environment it was read
+    from, which is how a harness carried there is told to reach it.
+    """
+
+    __slots__ = ("_key", "_placement")
+
+    def __init__(self, placement: Placement) -> None:
+        """The machine `placement` is on."""
+        self._placement = placement
+        self._key = _machine_of(placement)
+
+    def __repr__(self) -> str:
+        key = self._key
+        if key is None:
+            return "<machine here>"
+        backend, provider, where = key
+        if isinstance(where, str):
+            return f"<machine {where}>"
+        return f"<machine {backend}:{provider}>"
+
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not MachineView:
+            return NotImplemented
+        return self._key == other._key
+
+    def __hash__(self) -> int:
+        return hash(self._key)
+
+
 class EnvView:
     """An environment, as one flow is handed it: a driver, and what the role was granted.
 
@@ -1269,6 +1559,10 @@ class EnvView:
         """How it was derived from what a command line named, as a journal knows it."""
         return self._chain
 
+    @property
+    def machine(self) -> MachineView:
+        return MachineView(self._driver.placement())
+
     def _need(self, mixin: type, what: str) -> None:
         if mixin not in self._grant.capabilities:
             raise CapabilityNotGranted(
@@ -1297,9 +1591,39 @@ class EnvView:
                 None if made is None else (id(self._driver), *made),
             )
         )
+        if made is None:
+            # A subdirectory or a worktree: nothing hmz made that it would remove, so
+            # releasing one only takes it off what the run holds.
+            run.releases[id(driver)] = _let_go(run, driver)
+        else:
+            kind, name = made
+            destroy = (
+                self.destroy_temp_clone
+                if kind == "temp_clone"
+                else self.destroy_scratch
+            )
+            run.releases[id(driver)] = functools.partial(destroy, name)
         return view
 
-    async def derive_subdir(self, *, subdir: PurePosixPath | str) -> EnvView:
+    async def release(self) -> None:
+        run = self._node.run
+        driver = self._driver
+        releasing = run.releases.pop(id(driver), None)
+        if releasing is None:
+            if id(driver) in run.released:
+                return
+            raise CapabilityNotGranted(
+                f"{self._role}: the environment was handed to the flow, which may let go "
+                "of only what it acquired or derived"
+            )
+        run.released.add(id(driver))
+        await releasing()
+
+    def derive_subdir(self, *, subdir: PurePosixPath | str) -> Pending:
+        return Pending(lambda: self._subdir(subdir))
+
+    async def _subdir(self, subdir: PurePosixPath | str) -> EnvView:
+        self._need(SubdirEnvMixin, "derive_subdir")
         self._node.check()
         return self._derived(
             await self._driver.derive_subdir(subdir), f"subdir({subdir})"
@@ -1311,7 +1635,8 @@ class EnvView:
         argv: SequenceNotStr[str],
         *,
         timeout: float = 0,  # noqa: ASYNC109 -- the flow API's
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
 
     @overload
     async def exec(
@@ -1319,14 +1644,16 @@ class EnvView:
         script: str,
         *,
         timeout: float = 0,  # noqa: ASYNC109 -- the flow API's
-    ) -> tuple[int, str, str]: ...
+        check: bool = False,
+    ) -> ExecResult: ...
 
     async def exec(
         self,
         *args: SequenceNotStr[str] | str,
         timeout: float = 0,  # noqa: ASYNC109 -- the flow API's
+        check: bool = False,
         **named: SequenceNotStr[str] | str,
-    ) -> tuple[int, str, str]:
+    ) -> ExecResult:
         if len(args) + len(named) != 1 or not set(named) <= {"argv", "script"}:
             raise TypeError("exec takes one command: an argv, or a script")
         command = args[0] if args else next(iter(named.values()))
@@ -1336,7 +1663,22 @@ class EnvView:
             self._need(ShellEnvMixin, "exec")
             command = list(command)
         self._node.check()
-        return await self._driver.exec(command, timeout=timeout)
+        return _succeeded(
+            ExecResult(*await self._driver.exec(command, timeout=timeout)),
+            check=check,
+            command=command,
+        )
+
+    async def shell(
+        self,
+        script: str,
+        *,
+        timeout: float = 0,  # noqa: ASYNC109 -- the flow API's
+        check: bool = False,
+    ) -> ExecResult:
+        if not isinstance(script, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise TypeError("shell takes one script, as a string")
+        return await self.exec(script, timeout=timeout, check=check)
 
     async def read(self, path: str) -> bytes:
         self._need(FilesEnvMixin, "read")
@@ -1348,12 +1690,19 @@ class EnvView:
         self._node.check()
         await self._driver.write(path, data)
 
-    async def derive_worktree(
+    def derive_worktree(
         self,
         *,
         ref: str | None = None,
         dir: PurePosixPath | str | None = None,  # noqa: A002 -- the flow API's
-    ) -> Self:
+    ) -> Pending:
+        return Pending(lambda: self._worktree(ref, dir))
+
+    async def _worktree(
+        self,
+        ref: str | None,
+        dir: PurePosixPath | str | None,  # noqa: A002
+    ) -> EnvView:
         self._need(GitWorktreeEnvMixin, "derive_worktree")
         self._node.check()
         derived = await self._driver.derive_worktree(ref=ref, dir=dir)
@@ -1374,7 +1723,10 @@ class EnvView:
         self._node.check()
         return await self._driver.snapshots()
 
-    async def derive_temp_clone(self, id: str) -> Self:  # noqa: A002 -- the flow API's
+    def derive_temp_clone(self, id: str) -> Pending:  # noqa: A002 -- the flow API's
+        return Pending(lambda: self._temp_clone(id))
+
+    async def _temp_clone(self, id: str) -> EnvView:  # noqa: A002 -- the flow API's
         self._need(TemporaryClonedDirEnvMixin, "derive_temp_clone")
         node = self._node
         node.check()
@@ -1390,12 +1742,24 @@ class EnvView:
         self._node.unmade(self._driver, "temp_clone", id)
         self._node.run.forget(self._driver, "temp_clone", id)
 
-    async def derive_scratch(self, id: str) -> Self:  # noqa: A002 -- the flow API's
+    def derive_scratch(
+        self,
+        id: str,  # noqa: A002 -- the flow API's
+        *,
+        as_: type[Env] | None = None,
+    ) -> Pending:
+        return Pending(lambda: self._scratch(id, as_))
+
+    async def _scratch(self, id: str, as_: type[Env] | None) -> EnvView:  # noqa: A002
         self._need(ScratchDirEnvMixin, "derive_scratch")
+        grant = self._grant
+        if as_ is not None:
+            grant = _scratch_grant(self._role, grant, as_)
         node = self._node
         node.check()
         derived = await self._driver.derive_scratch(id)
         view = self._derived(derived, f"scratch({id})", ("scratch", id))
+        view._grant = grant
         node.made(self, "scratch", id, view)
         return view
 
@@ -1633,6 +1997,10 @@ class OutworlderView:
     on to under other names: that is the one person the driver is away or here as.
     """
 
+    permission: ClassVar[Permission] = Permission()
+    skills: ClassVar[tuple[str, ...]] = ()
+    tools: ClassVar[tuple[FakeTool, ...]] = ()
+    clis: ClassVar[tuple[FakeCli, ...]] = ()
     _permission: ClassVar[Permission] = Permission()
     _skills: ClassVar[tuple[str, ...]] = ()
     _tools: ClassVar[tuple[FakeTool, ...]] = ()
@@ -1759,10 +2127,6 @@ class OutworlderView:
         node = self._node
         return node if node is not None else CALLING.get()
 
-    async def fork(self, session: Session) -> SessionView:
-        del session
-        raise UnsupportedOperation("an outworlder's session cannot be forked")
-
     @overload
     async def run(
         self,
@@ -1770,6 +2134,7 @@ class OutworlderView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
         context: Sequence[Any] = (),
     ) -> str: ...
@@ -1781,6 +2146,7 @@ class OutworlderView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
         context: Sequence[Any] = (),
@@ -1792,10 +2158,17 @@ class OutworlderView:
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[pydantic.BaseModel] | None = None,
         budget: Budget | None = None,
         context: Sequence[Any] = (),
     ) -> str | pydantic.BaseModel:
+        if harness_runtime is not None:
+            # Taken only so that this answers to `Agent`; `Outworlder.run` names none.
+            raise UnsupportedOperation(
+                f"{self._role or 'outworlder'}: whoever is outside the run has no harness "
+                "to run anywhere"
+            )
         if env is not None and type(env) is not EnvView:
             raise TypeError(f"{env!r} is not an environment this run handed out")
         blocks = _checked(context)
@@ -1904,8 +2277,9 @@ class OutworlderView:
 
 
 #: Every resource a flow call made that goes when it does, by what makes one: a session
-#: closes, a temporary copy or scratch directory is removed.
-type Releasable = Opened | Made
+#: closes, a temporary copy or scratch directory is removed, an environment acquired from a
+#: pool is let go of.
+type Releasable = Opened | Made | Lease
 
 
 class Made:

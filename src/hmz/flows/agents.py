@@ -35,7 +35,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Protocol, Self, cast, overload
 
 import pydantic
-from typing_extensions import ReadOnly, TypedDict
+
+from .collecting import RoleCollection
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -43,7 +44,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.faking import FakeCli, FakeTool
 
     from .asking import Block
-    from .envs import Env
+    from .envs import Env, Machine
     from .faces import Face
     from .hooks import (
         AskUserHookParams,
@@ -75,20 +76,25 @@ __all__ = [
     "HARNESS_AGENTS",
     "PRESETS",
     "Access",
+    "AcpAgent",
     "Agent",
     "AgentCollection",
     "AntigravityAgent",
     "AskUserHookAgentMixin",
+    "BlockingPreToolUseHookAgentMixin",
     "Budget",
     "ClaudeCodeAgent",
     "CodexAgent",
     "CursorAgent",
     "DeepSeekHarnessAgent",
     "FakeToolAgentMixin",
+    "ForkAgentMixin",
+    "ForkInPlaceAgentMixin",
     "GoalCommandAgentMixin",
     "Graceful",
     "GrokBuildAgent",
     "HarnessKind",
+    "InteractiveAgentMixin",
     "KimiCodeAgent",
     "LiteLLMAgent",
     "LoopCommandAgentMixin",
@@ -104,8 +110,10 @@ __all__ = [
     "Rule",
     "Session",
     "SteeringAgentMixin",
+    "SubagentHookAgentMixin",
     "SubagentStartHookAgentMixin",
     "SubagentStopHookAgentMixin",
+    "SupervisedAgentMixin",
     "Usage",
     "allow",
     "deny",
@@ -579,23 +587,42 @@ class Agent(Protocol):
     :class:`~hmz.flows.SessionError` for a session of another agent or one that is
     over, and the :class:`~hmz.flows.HarnessError` a failed turn came to.
 
+    `harness_runtime` is where the session's harness runs. An environment is the harness
+    installed on its machine, which must be the machine the turn works on; a
+    :class:`~hmz.flows.Machine` is hmz's own harness carried there, working in a mirror of
+    the turn's workdir where that is another machine -- and `envs.x.machine` of an
+    environment on the machine hmz runs on is the harness here. None is the harness
+    installed where the turn works, where it is there and can hold the turn, and else hmz's
+    own here. It is settled by a session's first turn: a later turn whose choice comes to
+    another machine, or to an installed harness where it was carried or the other way
+    round, raises :class:`~hmz.flows.UnsupportedOperation`, as does a machine other than
+    this one for a turn working on this one, an installed harness of another machine, and
+    any choice for litellm. An environment or machine this run did not hand out raises
+    `TypeError`.
+
     The `on_*` methods hang a hook on one moment of every session of this agent, replacing
     the one hung there before; `None` takes it down. The moments here are the ones every
     harness reaches; the mixins add the rest.
 
     Attributes:
-      _permission: What the role may touch. An agent given for it must hold at least this,
+      permission: What the role may touch. An agent given for it must hold at least this,
         and the flow's sessions run under exactly this.
-      _skills: The skills the role's sessions are given: a skill in the flow's own `skills/`
+      skills: The skills the role's sessions are given: a skill in the flow's own `skills/`
         by name, or one elsewhere as a git URL with `#<skill>`.
-      _tools: The flow's own functions the role's sessions offer the agent as tools, each
+      tools: The flow's own functions the role's sessions offer the agent as tools, each
         :class:`~hmz.flows.FakeTool` of a name of its own. Declaring any takes
         :class:`FakeToolAgentMixin`.
-      _clis: The flow's own command lines the role's sessions put on the agent's PATH, each
+      clis: The flow's own command lines the role's sessions put on the agent's PATH, each
         :class:`~hmz.flows.FakeCli` of a name of its own. Every harness with a shell runs
         them, so declaring any takes no mixin; a role declaring any is not litellm's.
     """
 
+    permission: ClassVar[Permission] = Permission()
+    skills: ClassVar[tuple[str, ...]] = ()
+    tools: ClassVar[tuple[FakeTool, ...]] = ()
+    clis: ClassVar[tuple[FakeCli, ...]] = ()
+    #: The names the four above had before; still read, and refused where both are set to
+    #: different things.
     _permission: ClassVar[Permission] = Permission()
     _skills: ClassVar[tuple[str, ...]] = ()
     _tools: ClassVar[tuple[FakeTool, ...]] = ()
@@ -646,23 +673,6 @@ class Agent(Protocol):
         """
         ...
 
-    async def fork(self, session: Session) -> Session:
-        """A new session that carries on from where one of this agent's sessions is.
-
-        The fork is cut as its first turn goes, in the environment that turn works in.
-
-        Args:
-          session: The conversation to branch. It carries on unchanged.
-
-        Returns:
-          The new session.
-
-        Raises:
-          SessionError: If `session` is not one of this agent's, is over, or has taken no
-            turn to carry on from.
-        """
-        ...
-
     def on_session_start(
         self, fn: HookFn[SessionStartHookParams, SessionStartHookResult] | None
     ) -> None:
@@ -678,7 +688,12 @@ class Agent(Protocol):
     def on_pre_tool_use(
         self, fn: HookFn[PreToolUseHookParams, PreToolUseHookResult] | None
     ) -> None:
-        """Hangs a hook on the agent having reached for a tool."""
+        """Hangs a hook on the agent having reached for a tool.
+
+        Its `block` refuses the tool on a harness that gates tools through its hooks, and is
+        heard and refuses nothing on any other; a role declaring
+        :class:`BlockingPreToolUseHookAgentMixin` is filled only by one that gates.
+        """
         ...
 
     def on_notification(
@@ -704,6 +719,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
     ) -> str: ...
 
@@ -714,6 +730,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
     ) -> TOutput: ...
@@ -805,7 +822,7 @@ class Outworlder(Agent, Protocol):
     ) -> str: ...
 
     @overload
-    async def run[TOutput: pydantic.BaseModel](
+    async def run[TOutput: pydantic.BaseModel](  # pyright: ignore[reportIncompatibleMethodOverride] -- it has no harness to place
         self,
         prompt: str,
         *,
@@ -834,20 +851,53 @@ class Outworlder(Agent, Protocol):
         ...
 
 
-class AgentCollection(TypedDict, extra_items=ReadOnly[Agent]):
-    """The agents a flow declares, one key per role.
+class AgentCollection(RoleCollection[Agent]):
+    """The agents a flow declares, one attribute per role.
 
     Subclassed to declare roles, each typed as `Agent` or a subclass carrying mixins::
 
         class Agents(AgentCollection):
             coder: Coder
-            reviewer: NotRequired[Agent]
+            reviewer: Agent | None = None
 
-    A `NotRequired` role may be left out by whoever runs the flow.
+    A role annotated `X | None = None` may be left out by whoever runs the flow, and reads
+    as `None` then; `NotRequired[X]` says the same, as collections declared it before.
+    A flow reads its agents as attributes (`agents.coder`) or by key (`agents["coder"]`).
     """
 
 
 # ------------------------------------------------------------------------------ the mixins
+
+
+class ForkInPlaceAgentMixin(Protocol):
+    """Lets a flow branch a session, the branch working in the workdir the session was in."""
+
+    async def fork(self, session: Session) -> Session:
+        """A new session that carries on from where one of this agent's sessions is.
+
+        The fork is cut as its first turn goes, in the environment that turn works in: the
+        same workdir as `session`'s last turn, or, granted :class:`ForkAgentMixin`, any
+        workdir on the same machine.
+
+        Args:
+          session: The conversation to branch. It carries on unchanged.
+
+        Returns:
+          The new session.
+
+        Raises:
+          SessionError: If `session` is not one of this agent's, is over, or has taken no
+            turn to carry on from.
+        """
+        ...
+
+
+class ForkAgentMixin(ForkInPlaceAgentMixin, Protocol):
+    """Lets a flow branch a session, or carry its next turn, into any workdir of its machine."""
+
+
+class BlockingPreToolUseHookAgentMixin(Protocol):
+    """Asks for a harness on which a `PRE_TOOL_USE` hook refuses a tool before it runs."""
 
 
 class FakeToolAgentMixin(Protocol):
@@ -927,11 +977,32 @@ class AskUserHookAgentMixin(Protocol):
         ...
 
 
+class SubagentHookAgentMixin(
+    SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+):
+    """Hears of the agent's subagents both starting and finishing."""
+
+
+class InteractiveAgentMixin(SteeringAgentMixin, AskUserHookAgentMixin, Protocol):
+    """Talks with the agent mid-turn: steering it, and answering what it asks."""
+
+
+class SupervisedAgentMixin(
+    InteractiveAgentMixin,
+    GoalCommandAgentMixin,
+    PermissionRequestHookAgentMixin,
+    Protocol,
+):
+    """Hands the agent an objective, talks with it mid-turn, and says whether each tool runs."""
+
+
 # ---------------------------------------------------------------------- the harnesses
 
 
 class ClaudeCodeAgent(
     Agent,
+    BlockingPreToolUseHookAgentMixin,
+    ForkAgentMixin,
     FakeToolAgentMixin,
     GoalCommandAgentMixin,
     LoopCommandAgentMixin,
@@ -947,6 +1018,7 @@ class ClaudeCodeAgent(
 
 class CodexAgent(
     Agent,
+    ForkAgentMixin,
     FakeToolAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
@@ -965,11 +1037,11 @@ class CursorAgent(
     """Cursor Agent, with everything it can do."""
 
 
-class OpenCodeAgent(Agent, FakeToolAgentMixin, Protocol):
+class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
     """opencode, with everything it can do."""
 
 
-class MiMoCodeAgent(Agent, FakeToolAgentMixin, Protocol):
+class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
     """MiMo Code, with everything it can do."""
 
 
@@ -979,12 +1051,19 @@ class MiniMaxCodeAgent(
     """MiniMax Code, with everything it can do."""
 
 
-class QwenCodeAgent(Agent, FakeToolAgentMixin, Protocol):
+class QwenCodeAgent(
+    Agent,
+    BlockingPreToolUseHookAgentMixin,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    Protocol,
+):
     """Qwen Code, with everything it can do."""
 
 
 class KimiCodeAgent(
     Agent,
+    ForkAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
@@ -994,7 +1073,7 @@ class KimiCodeAgent(
     """Kimi Code, with everything it can do."""
 
 
-class GrokBuildAgent(Agent, FakeToolAgentMixin, Protocol):
+class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
     """Grok Build, with everything it can do.
 
     Its `_tools` reach it over ACP, the one way grok is given a tool of the flow's, and a turn
@@ -1005,13 +1084,23 @@ class GrokBuildAgent(Agent, FakeToolAgentMixin, Protocol):
 
 
 class PiAgent(
-    Agent, FakeToolAgentMixin, SteeringAgentMixin, AskUserHookAgentMixin, Protocol
+    Agent,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
 ):
     """pi, with everything it can do."""
 
 
 class OhMyPiAgent(
-    Agent, FakeToolAgentMixin, SteeringAgentMixin, AskUserHookAgentMixin, Protocol
+    Agent,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
 ):
     """Oh My Pi, with everything it can do."""
 
@@ -1024,13 +1113,17 @@ class DeepSeekHarnessAgent(Agent, FakeToolAgentMixin, GoalCommandAgentMixin, Pro
     """DeepSeek Harness, with everything it can do."""
 
 
-class LiteLLMAgent(Agent, Protocol):
+class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
     """A model called through litellm, with everything it can do: its turns take no `env`."""
+
+
+class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+    """A CLI added by hand, known by the protocol it speaks, with everything that serves."""
 
 
 #: Each harness's own protocol, which is what a role typed as it asks for: that harness, and
 #: every mixin it serves. A CLI added by hand is known by the protocol it speaks and nothing
-#: else, so it is a plain `Agent`.
+#: else, so it is an `AcpAgent`.
 HARNESS_AGENTS: Mapping[HarnessKind, type] = MappingProxyType(
     {
         HarnessKind.CLAUDE: ClaudeCodeAgent,
@@ -1047,6 +1140,6 @@ HARNESS_AGENTS: Mapping[HarnessKind, type] = MappingProxyType(
         HarnessKind.AGY: AntigravityAgent,
         HarnessKind.DSH: DeepSeekHarnessAgent,
         HarnessKind.LITELLM: LiteLLMAgent,
-        HarnessKind.ACP: Agent,
+        HarnessKind.ACP: AcpAgent,
     }
 )

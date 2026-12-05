@@ -240,7 +240,6 @@ function labelOf(key) {
     cpus: t('CPUs'),
     config: t('SSH config'),
     workdir: t('Workdir'),
-    harness: t('Harness runs on'),
     fallback: t('Falls back to'),
     options: t('SSH options'),
     alias: t('Alias'),
@@ -272,11 +271,9 @@ function sshHosts(from) {
  * One field of a runtime: what it is picked or written in, and what reads it back as JSON holds
  * it. Each as the terminal interface's form asks it rather than as a string to spell: a file or
  * a directory browsed for, the runtimes to fall back to picked from what is saved and put in
- * order, where a harness runs picked from those, `env` and `local`, options as names and
- * values, and a list a row at a time.
+ * order, options as names and values, and a list a row at a time.
  */
 function field(key, empty, value, { backend, named, runtimes, from }) {
-  const name = named()
   const id = `runtime-${key}`
   if (key === 'identity_file' || key === 'config' || key === 'tls_dir') {
     const picked = pathPicker({ value: value || '', files: key !== 'tls_dir', label: labelOf(key), id, from, placeholder: key === 'config' ? '~/.ssh/config' : key === 'tls_dir' ? '~/.docker' : '~/.ssh/id_ed25519' })
@@ -286,11 +283,6 @@ function field(key, empty, value, { backend, named, runtimes, from }) {
     // Asked again at every row: a new runtime has no name until one is written.
     const listed = listing(value || [], { id, options: () => fallbacks(runtimes, backend, named()), none: t('No other runtime') })
     return [listed.node, listed.read]
-  }
-  if (key === 'harness') {
-    const places = ['env', 'local', ...runtimes.filter((one) => one.name !== name || one.backend !== backend).map((one) => `${one.backend}:${one.name}`)]
-    const picked = h('select', { id }, places.map((one) => h('option', { value: one, selected: one === (value || 'env') }, one === 'env' ? t('Inside the environment') : one === 'local' ? t('This machine') : one)))
-    return [picked, () => picked.value]
   }
   if (Array.isArray(empty)) {
     const listed = listing(value || [], { id, placeholder: key === 'gpus' ? '0' : key === 'run_args' ? '--shm-size=8g' : '' })

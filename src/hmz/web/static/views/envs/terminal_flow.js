@@ -401,7 +401,7 @@ export function tabTitle({ named = '', titled = '', shell = null }) {
 
 /** Whether a refusal is the one a paired device gets opening a terminal. */
 export function pairedRefusal(text) {
-  return /Terminals are off for paired devices/.test(String(text || ''))
+  return /Terminals are off for sessions authenticated by a secret/.test(String(text || ''))
 }
 
 /** Whether a refusal says the environment has closed. */

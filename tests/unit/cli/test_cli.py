@@ -41,7 +41,6 @@ def test_the_commands_are_these_and_the_internal_door() -> None:
         "exec",
         "web",
         "daemon",
-        "relay",
         "update",
         "internal",
     ]
@@ -103,12 +102,12 @@ def test_the_summaries_are_of_every_command_those_that_read_their_own_line_first
     found = summaries()
     assert list(found)[: len(COMMANDS)] == list(COMMANDS)
     assert found["exec"] == "run an agent flow in this directory"
-    assert found["devices"] == "list and revoke the devices paired with this daemon"
+    assert found["daemons"] == "list, add and remove the daemons of other machines"
     assert found["help"] == "show the help of hmz or of one command"
 
     # A name in both is routed to the first, and is listed as it.
-    monkeypatch.setitem(COMMANDS, "devices", (main, "an older devices"))
-    assert summaries()["devices"] == "an older devices"
+    monkeypatch.setitem(COMMANDS, "daemons", (main, "an older daemons"))
+    assert summaries()["daemons"] == "an older daemons"
 
 
 @pytest.mark.parametrize("argv", [["bogus"], ["--version", "extra"], ["-x"], ["Exec"]])

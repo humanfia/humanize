@@ -1,5 +1,5 @@
 // The pipe provider of the desktop application (Section 3.12 of protocol/desktop/desktop.md): the commands
-// `pipe_open` `{route, id}`, `pipe_send` `{pipe, data}`, `pipe_answer` `{pipe, install}` and
+// `pipe_open` `{route, secret}`, `pipe_send` `{pipe, data}`, `pipe_answer` `{pipe, install}` and
 // `pipe_close` `{pipe}`, and the events `pipe_state`, `pipe_data` and `pipe_closed`, `data` the
 // base64 of the bytes carried.
 
@@ -8,7 +8,7 @@ import { Pipe, fromBase64, onAbort, toBase64 } from './pipe.js'
 import { routeKind } from './routes.js'
 
 /** The kinds of route the app opens (Section 3.12.2 of protocol/desktop/desktop.md). */
-const OPENED = new Set(['stdio:local', 'stdio:wsl', 'stdio:ssh', 'tcp', 'ws', 'easytier', 'relay'])
+const OPENED = new Set(['unix', 'wsl', 'ssh', 'tcp', 'p2p'])
 
 /**
  * @typedef {object} Internals What Tauri gives the page as `window.__TAURI_INTERNALS__`.
@@ -58,10 +58,10 @@ export function tauri(internals = /** @type {any} */ (globalThis).__TAURI_INTERN
 
   return {
     opens: (route) => OPENED.has(routeKind(route) ?? ''),
-    async open(route, id, { state, signal, asked }) {
+    async open(route, secret, { state, signal, asked }) {
       // A command the app refuses rejects with the sentence itself, a string and not an Error.
       const { pipe: name } = await listen()
-        .then(() => invoke('pipe_open', { route, id }))
+        .then(() => invoke('pipe_open', { route, secret }))
         .catch((error) => {
           throw new Error(error?.message ?? error)
         })

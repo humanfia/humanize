@@ -16,18 +16,23 @@ from hmz.flows import (
     HARNESS_AGENTS,
     PRESETS,
     Access,
+    AcpAgent,
     Agent,
     AntigravityAgent,
     AskUserHookAgentMixin,
+    BlockingPreToolUseHookAgentMixin,
     Budget,
     ClaudeCodeAgent,
     CodexAgent,
     CursorAgent,
     DeepSeekHarnessAgent,
+    ForkAgentMixin,
+    ForkInPlaceAgentMixin,
     GoalCommandAgentMixin,
     Graceful,
     GrokBuildAgent,
     HarnessKind,
+    InteractiveAgentMixin,
     KimiCodeAgent,
     LiteLLMAgent,
     LoopCommandAgentMixin,
@@ -42,8 +47,10 @@ from hmz.flows import (
     QwenCodeAgent,
     Rule,
     SteeringAgentMixin,
+    SubagentHookAgentMixin,
     SubagentStartHookAgentMixin,
     SubagentStopHookAgentMixin,
+    SupervisedAgentMixin,
     Usage,
     allow,
     deny,
@@ -483,9 +490,14 @@ EVERY_MIXIN = (
     SubagentStartHookAgentMixin,
     SubagentStopHookAgentMixin,
     AskUserHookAgentMixin,
+    ForkInPlaceAgentMixin,
+    ForkAgentMixin,
+    BlockingPreToolUseHookAgentMixin,
 )
 
 NOTHING: set[type] = set()
+IN_PLACE: set[type] = {ForkInPlaceAgentMixin}
+FORKS: set[type] = {ForkInPlaceAgentMixin, ForkAgentMixin}
 SUBAGENTS: set[type] = {SubagentStartHookAgentMixin, SubagentStopHookAgentMixin}
 
 
@@ -496,13 +508,18 @@ SUBAGENTS: set[type] = {SubagentStartHookAgentMixin, SubagentStopHookAgentMixin}
         (
             HarnessKind.CODEX,
             CodexAgent,
-            set(EVERY_MIXIN) - {LoopCommandAgentMixin},
+            set(EVERY_MIXIN)
+            - {LoopCommandAgentMixin, BlockingPreToolUseHookAgentMixin},
         ),
         (HarnessKind.CURSOR_AGENT, CursorAgent, SUBAGENTS),
-        (HarnessKind.OPENCODE, OpenCodeAgent, NOTHING),
-        (HarnessKind.MIMO, MiMoCodeAgent, NOTHING),
+        (HarnessKind.OPENCODE, OpenCodeAgent, IN_PLACE),
+        (HarnessKind.MIMO, MiMoCodeAgent, IN_PLACE),
         (HarnessKind.MCODE, MiniMaxCodeAgent, SUBAGENTS),
-        (HarnessKind.QWEN, QwenCodeAgent, NOTHING),
+        (
+            HarnessKind.QWEN,
+            QwenCodeAgent,
+            IN_PLACE | {BlockingPreToolUseHookAgentMixin},
+        ),
         (
             HarnessKind.KIMI,
             KimiCodeAgent,
@@ -511,15 +528,24 @@ SUBAGENTS: set[type] = {SubagentStartHookAgentMixin, SubagentStopHookAgentMixin}
                 SteeringAgentMixin,
                 PermissionRequestHookAgentMixin,
                 AskUserHookAgentMixin,
-            },
+            }
+            | FORKS,
         ),
-        (HarnessKind.GROK, GrokBuildAgent, NOTHING),
-        (HarnessKind.PI, PiAgent, {SteeringAgentMixin, AskUserHookAgentMixin}),
-        (HarnessKind.OMP, OhMyPiAgent, {SteeringAgentMixin, AskUserHookAgentMixin}),
+        (HarnessKind.GROK, GrokBuildAgent, IN_PLACE),
+        (
+            HarnessKind.PI,
+            PiAgent,
+            IN_PLACE | {SteeringAgentMixin, AskUserHookAgentMixin},
+        ),
+        (
+            HarnessKind.OMP,
+            OhMyPiAgent,
+            IN_PLACE | {SteeringAgentMixin, AskUserHookAgentMixin},
+        ),
         (HarnessKind.AGY, AntigravityAgent, NOTHING),
         (HarnessKind.DSH, DeepSeekHarnessAgent, {GoalCommandAgentMixin}),
-        (HarnessKind.LITELLM, LiteLLMAgent, NOTHING),
-        (HarnessKind.ACP, Agent, NOTHING),
+        (HarnessKind.LITELLM, LiteLLMAgent, FORKS),
+        (HarnessKind.ACP, AcpAgent, IN_PLACE),
     ],
 )
 def test_each_harness_asks_for_what_it_can_do(
@@ -541,3 +567,50 @@ def test_the_harness_protocols_cannot_be_changed() -> None:
 
 def test_an_outworlder_is_an_agent() -> None:
     assert Agent in inspect.getmro(Outworlder)
+
+
+@pytest.mark.parametrize(
+    ("common", "parts"),
+    [
+        (
+            SubagentHookAgentMixin,
+            {SubagentStartHookAgentMixin, SubagentStopHookAgentMixin},
+        ),
+        (InteractiveAgentMixin, {SteeringAgentMixin, AskUserHookAgentMixin}),
+        (
+            SupervisedAgentMixin,
+            {
+                SteeringAgentMixin,
+                AskUserHookAgentMixin,
+                GoalCommandAgentMixin,
+                PermissionRequestHookAgentMixin,
+            },
+        ),
+        (ForkAgentMixin, {ForkInPlaceAgentMixin}),
+    ],
+)
+def test_a_common_set_is_its_parts(common: type, parts: set[type]) -> None:
+    assert {one for one in EVERY_MIXIN if one in common.__mro__} - {common} == parts
+
+
+def test_a_common_set_is_served_where_each_part_is() -> None:
+    def serving(common: type) -> set[HarnessKind]:
+        parts = {one for one in EVERY_MIXIN if one in common.__mro__}
+        return {
+            kind
+            for kind, protocol in HARNESS_AGENTS.items()
+            if parts <= set(protocol.__mro__)
+        }
+
+    assert serving(InteractiveAgentMixin) == {
+        HarnessKind.CLAUDE,
+        HarnessKind.CODEX,
+        HarnessKind.KIMI,
+        HarnessKind.PI,
+        HarnessKind.OMP,
+    }
+    assert serving(SupervisedAgentMixin) == {
+        HarnessKind.CLAUDE,
+        HarnessKind.CODEX,
+        HarnessKind.KIMI,
+    }

@@ -23,8 +23,6 @@ if TYPE_CHECKING:
     from .families.backups import Backups
     from .families.btw import SideQuestions
     from .families.chats import Chats
-    from .families.devices import Devices
-    from .families.easytier import EasyTier
     from .families.envs import Envs
     from .families.epics import Epics
     from .families.files import Files
@@ -36,6 +34,7 @@ if TYPE_CHECKING:
     from .families.paths import Paths
     from .families.runs import Runs
     from .families.runtimes import Runtimes
+    from .families.secrets import Secrets
     from .families.settings import Settings
     from .families.workspaces import Workspaces
 
@@ -133,13 +132,6 @@ class Client(Session):
         remotes, self._remotes = self._remotes, None
         if remotes is not None:
             remotes.close()
-
-    @functools.cached_property
-    def devices(self) -> Devices:
-        """The devices paired with the daemon, and pairing one (`pair.*`, `devices.*`)."""
-        from .families.devices import Devices
-
-        return Devices(self)
 
     @functools.cached_property
     def chats(self) -> Chats:
@@ -247,11 +239,11 @@ class Client(Session):
         return Runtimes(self)
 
     @functools.cached_property
-    def easytier(self) -> EasyTier:
-        """EasyTier networks (`easytier.*`)."""
-        from .families.easytier import EasyTier
+    def secrets(self) -> Secrets:
+        """The named secrets the daemon lets clients in by (`secrets.*`)."""
+        from .families.secrets import Secrets
 
-        return EasyTier(self)
+        return Secrets(self)
 
     @functools.cached_property
     def btw(self) -> SideQuestions:

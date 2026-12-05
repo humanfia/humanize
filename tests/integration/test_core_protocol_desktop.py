@@ -283,30 +283,6 @@ def _files() -> list[tuple[str, list[str], str, list[str]]]:
             "src/lib.rs",
             ["StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED"],
         ),
-        (
-            "4.3.3",
-            ["`identity/`"],
-            "src/pipes/mod.rs",
-            ['context.data.join("identity")'],
-        ),
-        (
-            "4.3.3",
-            ["`key.pem`", "`cert.pem`"],
-            "src/pipes/identity.rs",
-            ['dir.join("key.pem")', 'dir.join("cert.pem")'],
-        ),
-        (
-            "4.3.4",
-            ["`easytier/<version>/`"],
-            "src/pipes/easytier.rs",
-            ['data.join("easytier").join(VERSION)'],
-        ),
-        (
-            "4.3.7",
-            ["`easytier.json`"],
-            "src/pipes/mod.rs",
-            ['context.data.join("easytier.json")'],
-        ),
         # tauri-plugin-single-instance names its socket on macOS by the identifier.
         (
             "4.5.1",
@@ -326,20 +302,20 @@ def _files() -> list[tuple[str, list[str], str, list[str]]]:
             "4.6.1",
             [
                 (
-                    "`uv tool install --force --python '>=3.12' --refresh-package hmz "
+                    "`uv tool install --force --python '>=3.13' --refresh-package hmz "
                     "hmz[<extras>]==<version>`"
                 ),
                 "`uv-receipt.toml`",
-                "`hmz==<version>`",
+                "`p2p` added where they lack it",
             ],
             "src/install.rs",
             [
                 '.args(["tool", "install", "--force"])',
-                'const PYTHON: &str = ">=3.12";',
+                'const PYTHON: &str = ">=3.13";',
                 '.args(["--python", PYTHON])',
                 '.args(["--refresh-package", "hmz"])',
                 'format!("hmz[{}]=={pinned}", extras.join(","))',
-                'format!("hmz=={pinned}")',
+                'const P2P: &str = "p2p";',
                 "/uv-receipt.toml",
             ],
         ),

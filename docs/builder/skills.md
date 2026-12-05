@@ -5,7 +5,7 @@ description: Give a role's agents skills that travel with your flow, and set wha
 
 # Skills and permissions
 
-Set `_skills` and `_permission` on a role class to give its sessions skills and control what they may touch. Every session of the role gets those skills and runs inside that permission fence.
+Set `skills` and `permission` on a role class to give its sessions skills and control what they may touch. Every session of the role gets those skills and runs inside that permission fence.
 
 ![A role class declares a permission and skills; every session runs its coding agent inside a fence for that permission, with the role's skills in a temporary home; derive gives the same agent a narrower grant](/diagrams/builder-skills-1.svg)
 
@@ -32,7 +32,7 @@ from hmz.flows import (
 class Coder(Agent):
     """Changes the project, but not what is vendored in it."""
 
-    _permission = Permission(
+    permission = Permission(
         preset="workspace-write",
         network=False,
         granular=(read_only("./vendor"), deny("~/.ssh")),
@@ -42,8 +42,8 @@ class Coder(Agent):
 class Reviewer(Agent):
     """Reads the change by the house style and changes nothing."""
 
-    _permission = Permission(preset="read-only")
-    _skills = ("house-style",)
+    permission = Permission(preset="read-only")
+    skills = ("house-style",)
 
 
 class Agents(AgentCollection):
@@ -105,7 +105,7 @@ The person who runs the flow picks the agent for each role, but cannot change th
 
 ## Bundle skills with a flow
 
-Write each skill as a directory containing `SKILL.md`. Set `_skills` on the role to a tuple of skill names or git URLs:
+Write each skill as a directory containing `SKILL.md`. Set `skills` on the role to a tuple of skill names or git URLs:
 
 | Entry | What the role gets |
 | --- | --- |
@@ -113,7 +113,7 @@ Write each skill as a directory containing `SKILL.md`. Set `_skills` on the role
 | `"https://github.com/humanfia/flowverse#deep-research"` | The single skill `skills/deep-research` in that git repository |
 | `"https://github.com/humanfia/flowverse"` | Every skill under that repository's `skills/` |
 
-An entry with `#` or `://` is read as a git URL. A role without `_skills` gets none of the flow's skills.
+An entry with `#` or `://` is read as a git URL. A role without `skills` gets none of the flow's skills.
 
 hmz resolves a role's skills once per epic, before the role's first turn. If a skill is missing from the flow's `skills/`, a repository cannot be fetched, or a `#<skill>` is not in the repository, hmz raises `FlowDefinitionError` and nothing runs.
 
@@ -133,7 +133,7 @@ Pass `preset`, `network` and `granular` to `Permission`:
 | `network` | `True` or `False` | `True` |
 | `granular` | a tuple of rules laid over the preset | `()` |
 
-A role without `_permission` gets `Permission()`: the agent can write to its workdir, read the rest of the machine, and use the network.
+A role without `permission` gets `Permission()`: the agent can write to its workdir, read the rest of the machine, and use the network.
 
 Each preset expands to base rules:
 
@@ -198,7 +198,7 @@ await scout.run("List what checkout imports.", session=await scout.spawn())
 | Argument | Meaning | Left out |
 | --- | --- | --- |
 | `permission` | What the derived agent may touch | The agent's own |
-| `skills` | Which of the agent's `_skills` entries it keeps, written as the role wrote them | All of them |
+| `skills` | Which of the agent's `skills` entries it keeps, written as the role wrote them | All of them |
 
 `derive` only narrows. Passing a permission that the agent's own permission does not cover, or a skill it was not granted, raises `CapabilityNotGranted`.
 
@@ -239,11 +239,11 @@ Fakes record the permission without enforcing it. See [Test a flow](/builder/tes
 ## Good to know
 
 - Agents run with approvals bypassed and never ask before acting. Permissions and [hooks](/builder/hooks) are the only limits. Add `PermissionRequestHookAgentMixin` to a role to let your flow decide each tool request.
-- hmz never runs a session wider than its permission. If neither the coding agent nor the machine can enforce the permission, opening the session raises `HarnessSandboxed`.
+- hmz never runs a session wider than its permission. If neither the coding agent nor the machine it runs on can enforce the permission, the turn raises `HarnessSandboxed`.
 - A role with workdir write access can also write `/tmp`, `/var/tmp` and `$TMPDIR`. `deny("/tmp")` does not remove this access, though `deny("/tmp/x")` blocks `/tmp/x`.
 - Coding agents always keep access to their own state, sign-in and temporary files, regardless of rules.
 - `cursor-agent` and `mcode` cannot fill a role with `network=False` because their web search runs on vendor servers: opening the session raises `HarnessSandboxed`. So does a custom CLI that declares no `hosts` (see [Gateways, LiteLLM and custom CLIs](/user/gateways)).
-- `litellm` and custom CLIs ignore skills. Roles filled by them run without the flow's skills. `dsh` gets them, except when its harness runs on another machine.
+- `litellm` and custom CLIs ignore skills. Roles filled by them run without the flow's skills. `dsh` gets them, except when its harness is on another machine (see [Where the harness runs](/builder/turns#where-the-harness-runs)).
 - A single-file flow (`.hmz/flows/name.py`) has no `skills/` folder. Convert it to a directory to bundle skills.
 - A human (`Outworlder`) has no skills. Calling `derive` with a non-empty `skills` on an `Outworlder` raises `CapabilityNotGranted`.
 - When calling a subflow, the agent you pass must hold at least the permission the callee's role declares, or the call raises `PermissionTooNarrow`. See [Call another flow](/builder/calling-flows).

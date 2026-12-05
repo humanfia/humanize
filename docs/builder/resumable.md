@@ -112,7 +112,7 @@ Writing a session raises `StateNotSerializable` if the session:
 - has taken no turn, is in the middle of a turn, or is closed;
 - belongs to another flow call, or to an outworlder;
 - runs on a harness that cannot fork a conversation, or that stores conversations in a database (`opencode`, `mimo`);
-- took its last turn with the harness running on another machine: on a [runtime](/user/runtimes) whose **Harness runs on** is **Inside the environment** or another runtime.
+- took its last turn with its harness on another machine: the CLI installed in the turn's environment, or Humanize's own carried to another machine. See [Where the harness runs](/builder/turns#where-the-harness-runs).
 
 Keep the same harness for the role when you resume. Running the first turn of a saved session on a different harness raises `UnsupportedOperation`.
 
