@@ -1607,6 +1607,9 @@ conversation, MUST be given one generated title, unless the setting `chat.titles
 (Section 5.13.2 of [DAEMON-SETTINGS]): the answer of a side conversation of its assistant, held as
 Section 18.1.3 and Section 18.1.4 hold one, asked once, as the chat's first conversation opens, to
 title the first message in at most 6 words, the message told as data and not as instructions. The
+side conversation MUST run at the lowest effort the assistant's model takes, as its account last
+listed the model, else as the lowest of its harness, and at the assistant's own effort where the
+model takes none. The
 generated title MUST be the first line of the answer that says something, its runs of white space
 single spaces, a leading `Title:` and the quotes around it removed, cut to 6 words and 80
 characters, with no punctuation at its end. An answer that says nothing, a side conversation that

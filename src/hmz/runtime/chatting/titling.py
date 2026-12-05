@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.coganchor.agents.base import SessionBase
+    from hmz.coganchor.agents.base import AgentBase, SessionBase
 
-__all__ = ["PATIENCE", "TITLES", "asked", "gives", "titled", "wanted"]
+__all__ = ["PATIENCE", "TITLES", "asked", "gives", "lowest", "titled", "wanted"]
 
 #: The setting that turns generating titles off: `titles` in the table `chat`.
 TITLES = ("chat", "titles")
@@ -49,6 +49,34 @@ def wanted() -> bool:
     from hmz.coganchor import settings
 
     return settings.switch(*TITLES, otherwise=True)
+
+
+def lowest(agent: AgentBase) -> str:
+    """The effort a chat's title is asked at: the lowest its agent's model takes.
+
+    Read off what the agent's account last said the model runs at, else off its backend's
+    whole ladder, which is written hardest first. The agent's own effort where neither names
+    a rung: a model that takes none, or one whose name carries its own.
+
+    Args:
+      agent: The chat's agent.
+    """
+    from hmz.coganchor import models
+    from hmz.coganchor.backends import named
+
+    effort = agent.config.effort
+    profile = named(agent.backend)
+    if profile is None or (not effort and agent.config.model):
+        return effort
+    try:
+        listed = models.offered(agent.backend, agent.node().name)
+    except (OSError, ValueError):
+        listed = ()
+    ladder = next(
+        (one.efforts for one in listed if one.name == agent.config.model),
+        profile.efforts,
+    )
+    return ladder[-1] if ladder else effort
 
 
 def asked(task: str) -> str:

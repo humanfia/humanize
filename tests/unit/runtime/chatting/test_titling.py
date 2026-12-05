@@ -5,10 +5,13 @@ from __future__ import annotations
 import os
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from hmz.coganchor import models
+from hmz.coganchor.backends import Model
 from hmz.runtime import epic
 from hmz.runtime.chatting import titling
 from hmz.runtime.epic import Epic
@@ -103,6 +106,36 @@ def test_the_first_message_is_told_as_data() -> None:
 def test_titles_are_generated_unless_turned_off(said: str, wanted: bool) -> None:
     (Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml").write_text(said)
     assert titling.wanted() is wanted
+
+
+def _agent(model: str, effort: str, backend: str = "claude") -> Any:
+    node = SimpleNamespace(name="")
+    config = SimpleNamespace(model=model, effort=effort)
+    return SimpleNamespace(backend=backend, config=config, node=lambda: node)
+
+
+@pytest.mark.parametrize(
+    ("listed", "agent", "effort"),
+    [
+        # The lowest rung the account said the model takes.
+        ((Model("m", ("high", "medium"), False),), _agent("m", "high"), "medium"),
+        # A model never listed: the lowest of the harness's ladder.
+        ((), _agent("m", "max"), "low"),
+        # A model that takes no rung, or whose name carries its own: left as it is.
+        ((Model("m", (), False),), _agent("m", "max"), "max"),
+        ((), _agent("m-high", ""), ""),
+        # A backend nothing here knows.
+        ((), _agent("m", "max", "nothing-known"), "max"),
+    ],
+)
+def test_a_title_is_asked_at_the_lowest_effort_its_model_takes(
+    listed: tuple[Model, ...], agent: Any, effort: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def offered(*_: object) -> tuple[Model, ...]:
+        return listed
+
+    monkeypatch.setattr(models, "offered", offered)
+    assert titling.lowest(agent) == effort
 
 
 def test_a_title_answered_is_recorded_and_the_conversation_closed(chat: Path) -> None:
