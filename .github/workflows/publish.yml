@@ -85,14 +85,16 @@ jobs:
           enable-cache: false
 
       # Zig and cargo-zigbuild from PyPI, at versions of their own: `python3 -m ziglang` is
-      # where cargo-zigbuild finds a zig that is not on PATH. The vendored OpenSSL TLS-PSK
-      # rides on is compiled with that same zig, and needs only the runner's perl and make.
+      # where cargo-zigbuild finds a zig that is not on PATH. OpenSSL, vendored for TLS-PSK, is
+      # configured by perl and built by make, through zig's cc for the target.
       - name: Install the toolchain
         env:
           TARGET: ${{ matrix.target }}
         run: |
           rustup target add "$TARGET"
           if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends perl make
             uv venv "$RUNNER_TEMP/zig"
             uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.24.1 ziglang==0.16.0
             echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"

@@ -157,6 +157,8 @@ jobs:
               - *shared
               - src/hmz/**
               - crates/coganchor/**
+              # The controller's methods, as test_anchor_controller.py calls them.
+              - protocol/coganchor/controller.json
               - tests/integration/*_anchor*.py
               - tests/integration/doubles_core.py
             integration-web:
@@ -189,6 +191,8 @@ jobs:
               - src/hmz/web/static/vendor/**
             coganchor:
               - crates/coganchor/**
+              # What two nodes say to each other: the crate's copy is held to it.
+              - protocol/coganchor/node.proto
               - release-please-config.json
             # The app, and the page it carries.
             desktop:
@@ -438,8 +442,10 @@ jobs:
             || { echo "::error::src/hmz/web/static/vendor is not what src/hmz/web/vendor builds: run pnpm install --frozen-lockfile && pnpm build there, and commit what it wrote."; exit 1; }
 
   # The anchor's own program in crates/coganchor: held to rustfmt and clippy, and tested, on
-  # Linux, where its ptrace, seccomp and Landlock halves build, and on macOS, where the anchor
-  # and the broker do. On Linux also built static, as the wheel carries it.
+  # Linux, where its ptrace, seccomp and Landlock halves build, and on macOS, where the
+  # controller and the anchor do. On Linux also built static, as the wheel carries it, OpenSSL
+  # (for TLS-PSK) vendored into it. Its gRPC definitions compile through protox: no runner
+  # needs protoc.
   coganchor:
     name: coganchor (${{ matrix.os }})
     needs: changes

@@ -5472,6 +5472,8 @@ An agent turn, a fence and a turn run as an account are the bundled `coganchor` 
 | `internal cred` | Runs a program with credentials from an account. | The program's own. `1` off Linux, where nothing can supervise it. |
 | `internal fence` | Runs a program restricted by its flow's policy. | The program's own. `126` if the fence fails. `127` if the program cannot be started. |
 
+Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them.
+
 `coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out.
 
 ### cog options

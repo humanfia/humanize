@@ -3,14 +3,14 @@
 Every target here is this machine, through the fakes of `doubles_anchor`, so this machine's
 `uname -sm` is what the far side answers and this machine's build is what lands there. The
 program shipped is a stand-in that writes down how it was started, so the road is exercised for
-real; the last test ships the real build and runs it.
+real; the last test ships the real build and runs it. A node the controller ships and
+starts as the anchor is test_anchor_controller.py's.
 """
 
 from __future__ import annotations
 
 import hashlib
 import os
-import stat
 import subprocess
 import time
 from typing import TYPE_CHECKING

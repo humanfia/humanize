@@ -226,9 +226,11 @@ A target identifies a destination machine for `coganchor cog --target` and `--ha
 | `docker://CONTAINER[?user=UID[:GID]&env=NAME=VALUE&exec=WORD][@ENDPOINT]` | Running container. `ENDPOINT` is `local`, `unix:///PATH`, `tcp://HOST:PORT[?tls=DIR]`, `ssh://[USER@]HOST[:PORT][?KEYWORD=VALUE&...]`, or `context:NAME`. |
 | `apple-container://CONTAINER` | Running Apple container on this Mac. |
 | `slurm://JOBID[?python=PATH]` | Node of a running Slurm job. `python` is accepted and ignored. |
-| `tcp://HOST:PORT` | Running server listening at this address. |
+| `tcp://HOST:PORT` | Running anchor listening at this address. |
 
-The coganchor controller starts the anchor on `local`, `ssh`, `docker`, `apple-container`, and `slurm` targets. A `tcp` target must already be running; the controller dials it over TLS 1.3 with a pre-shared key derived from the shared secret (`--token` or `--token-file`), which neither side sends. Sessions to other targets run over the pipe that started the anchor.
+Every target is reached through `coganchor controller`, a program Humanize starts on this machine and talks to over a Unix-domain socket only. The controller copies `coganchor` to a `local`, `ssh`, `docker`, `apple-container` or `slurm` target and starts it there as the anchor, on that road's own standard input and output. A `tcp` target must already be running.
+
+Two parts of `coganchor` on different machines (the cog beside an agent and the anchor where its work lands, or two anchors) talk HTTP/2 to each other: gRPC for file metadata, commands and tunnels, S3 for file content. The controller links them by the first way that works: a direct TCP connection under TLS 1.3 with a pre-shared key the controller handed both ends; a WebRTC data channel, its offer and answer relayed by the controller, with ICE over the built-in public STUN servers and those of the `ice_servers` setting; or a third part of `coganchor` splicing the two, the TLS still end to end. A `tcp://` target is reached under TLS 1.3 with a pre-shared key derived from its secret (`--token` or `--token-file`); no certificate is made or checked, and the secret itself is never sent.
 
 ::: warning
 An `env` option on a `docker://` target appears in command lines and logs. Do not pass secrets in it.
