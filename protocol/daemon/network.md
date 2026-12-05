@@ -20,7 +20,6 @@ lists. It is normative. It is cited by the tag [DAEMON-NETWORK].
   - [3.2. The listeners](#32-the-listeners)
   - [3.3. The daemon's socket](#33-the-daemons-socket)
   - [3.4. The daemon's listeners](#34-the-daemons-listeners)
-  - [3.5. EasyTier](#35-easytier)
   - [3.9. Sockets held for a conversation or a harness](#39-sockets-held-for-a-conversation-or-a-harness)
   - [3.10. The broker](#310-the-broker)
   - [3.11. ssh connection sharing](#311-ssh-connection-sharing)
@@ -30,9 +29,8 @@ lists. It is normative. It is cited by the tag [DAEMON-NETWORK].
   - [4.4. Flowverses and flows](#44-flowverses-and-flows)
   - [4.5. The price list](#45-the-price-list)
   - [4.6. Error reports](#46-error-reports)
-  - [4.7. EasyTier](#47-easytier)
-  - [4.8. WebRTC, STUN and TURN](#48-webrtc-stun-and-turn)
-  - [4.9. Relays](#49-relays)
+  - [4.8. STUN and TURN](#48-stun-and-turn)
+  - [4.10. Signalling media](#410-signalling-media)
   - [4.11. ssh](#411-ssh)
   - [4.12. Backups](#412-backups)
   - [4.13. Harnesses, models and LiteLLM](#413-harnesses-models-and-litellm)
@@ -50,7 +48,8 @@ which transport, under which security and whom it admits; and for each outbound 
 destination, its port, its protocol, what triggers it, what it carries and how it is turned off.
 A listener is named `L<n>` and a destination `O<n>`, each one name across the documents of the
 protocol; a listener, a destination, a section or a clause number this document skips is one of
-another component, so that one number names one thing.
+another component or is retired, so that one number names one thing, and a retired listener or
+destination number names nothing again.
 
 The following are out of scope of this document and are specified where cited:
 
@@ -58,9 +57,8 @@ The following are out of scope of this document and are specified where cited:
   [RPC], and the methods it carries: [METHODS].
 - The programs that open these sockets, their arguments and environment ([DAEMON-PROCESSES]).
 - The files these sockets and their keys are kept in (Section 4 and Section 7 of [DAEMON-FILES]).
-- The settings `listen`, `ice_servers`, `easytier` and `backup` that configure them
-  ([DAEMON-SETTINGS]).
-- The sockets and connections of `coganchor` processes ([COGANCHOR]) and of a relay ([RELAY]).
+- The settings `listen`, `ice_servers` and `backup` that configure them ([DAEMON-SETTINGS]).
+- The sockets and connections of `coganchor` processes ([COGANCHOR]).
 - The sockets and connections of a client of the daemon, which each client's own documents state.
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
@@ -80,10 +78,9 @@ Section 7.2 of [DAEMON-FILES].
 connections on. A **destination** is a host, URL or socket the daemon, or a program the daemon
 starts, connects to.
 
-**2.4** **Route**, **listener spec**, **trusted route**, **device certificate**, **daemon id**,
-**pinned mutual TLS**, **pairing code** and **EasyTier node** carry the meanings Section 2.4 to
-Section 2.7 and Section 16 of [CONCEPTS] give them. **Loopback** is `127.0.0.1` and, where named,
-`::1`.
+**2.4** **Route**, **listener spec**, **trusted route**, **named secret**, **room** and
+**TLS-PSK** carry the meanings Section 16 of [CONCEPTS] gives them. **Loopback** is `127.0.0.1` and,
+where named, `::1`.
 
 ## 3. Listening Sockets
 
@@ -96,11 +93,8 @@ MUST open none of its own on the daemon's behalf but those the table names:
 | # | Opened by | Address | Port or path | Transport | Security | Admitted | Unix mode | Default; how to change | Clause |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | L1 | the daemon | Unix domain | `<mdir>/daemon.sock` | stream | none | the user (file mode) | socket `0600`, directory `0700` | always; `XDG_RUNTIME_DIR` or `TMPDIR` moves `<mdir>` | 3.3 |
-| L2 | the daemon | the address of the spec | the port of the spec, `0` any free port | TCP | pinned mutual TLS | any client; a paired device to act | — | none; `listen`, a `tcp://…` spec the daemon is started with | 3.4.2 |
-| L3 | the daemon | the address of the spec | the port of the spec, `0` any free port | TCP, HTTP/1.1 WebSocket [RFC6455] | pinned mutual TLS in binary messages | any client; a paired device to act | — | none; `listen`, a `ws://…` spec | 3.4.3 |
-| L4 | the daemon | `127.0.0.1` | `41817` | TCP | pinned mutual TLS | members of the EasyTier network | — | none; `listen`, an `easytier:<name>` spec | 3.4.4 |
-| L5 | the daemon | every interface | any free UDP port per interface | UDP (ICE, DTLS, SCTP) | DTLS of WebRTC | a browser that pins the daemon id | — | none; `listen`, a `webrtc:<url>` spec | 3.4.5 |
-| L6 | `easytier-core` beside the daemon | `0.0.0.0` | one free TCP port and one free UDP port | TCP, UDP | EasyTier's | peers proving the network | — | none; an `easytier:` listener | 3.5 |
+| L2 | the daemon | the address of the spec | the port of the spec, `0` any free port | TCP | TLS-PSK | a client holding one of the daemon's named secrets | — | none; `listen`, a `tcp://…` spec the daemon is started with, open only while a named secret exists | 3.4.2 |
+| L24 | the daemon | every interface | any free UDP port per interface, per connection | UDP (ICE, DTLS, SCTP) | DTLS of WebRTC, TLS-PSK inside | a client holding one of the daemon's named secrets | — | none; `listen`, a `p2p` spec, open only while a named secret exists | 3.4.3 |
 | L11 | the daemon | Unix domain | `<mdir>/ai-<hex>.sock` | stream | none | the user (file mode); the programs of one Ai-chan conversation | `0600` | while an Ai-chan conversation's agent runs | 3.9.2 |
 | L17 | the LiteLLM gateway | `127.0.0.1` | any free port | TCP, HTTP/1.1 | none; a key of its own | holders of the gateway's key | — | while a routed account's agent runs | 3.9.6 |
 | L18 | `kimi web` | loopback | any free port, or the port configured | TCP, HTTP/1.1, WebSocket | Kimi Code's bearer token | holders of the token | — | while a `kimi` agent runs | 3.9.7 |
@@ -133,69 +127,47 @@ the current directory it had before once it has bound it.
 the daemon MUST listen on its socket alone.
 
 **3.4.2** `tcp://<address>:<port>` MUST bind a TCP listener at that address and port, `0` meaning
-any free port, and MUST speak pinned mutual TLS on every connection accepted there before any other
-byte.
+any free port, and MUST speak TLS-PSK on every connection accepted there before any other byte
+(Section 4.3 of [RPC]).
 
-**3.4.3** `ws://<address>:<port>` MUST bind a TCP listener at that address and port, MUST accept
-WebSocket upgrades on it, MUST carry pinned mutual TLS inside the binary messages of each
-WebSocket, and MUST answer every request that is not a WebSocket upgrade with status 404. The daemon
-MUST NOT serve TLS on the HTTP of this listener; a user who wants `wss:` MUST put a TLS terminator of
-their own in front of it.
+**3.4.3** `p2p` MUST bind no UDP socket while no offer has been answered; it MUST watch the rooms of
+every named secret on every signalling medium (Section 4.10), and for each offer it answers MUST
+gather ICE candidates [RFC8445] by binding UDP sockets at any free port on its interfaces, held for
+as long as that connection is open and closed with it, speaking TLS-PSK inside its data channel. It
+MUST answer only where the optional dependency `p2p` of hmz is installed.
 
-**3.4.4** `easytier:<name>` MUST bind a TCP listener at `127.0.0.1:41817`, speaking pinned mutual
-TLS as `tcp` does, and MUST start the `easytier-core` of Section 3.5 that makes this port, and this
-port alone, reachable from the EasyTier network at the virtual address `10.144.144.1`.
+**3.4.4** The route of a listener, as the daemon reports it to a client, MUST be its spec with an
+unspecified address (`0.0.0.0` or `::`) replaced by the machine's host name and a port `0` by the
+port taken.
 
-**3.4.5** `webrtc:<url>` MUST open no listener of its own while no browser has joined through the
-relay at `<url>` (Section 4.9); for each join it MUST gather ICE candidates [RFC8445] by binding UDP
-sockets at any free port on its interfaces, held for as long as that connection is open and closed
-with it. It MUST answer WebRTC only where the optional dependency `webrtc` of hmz is installed.
+**3.4.5** A `tcp` or `p2p` listener MUST be open only while the daemon holds at least one named
+secret (Section 4.4 of [RPC]), and its state MUST say why it is not open while the daemon holds
+none.
 
-**3.4.6** `relay:<url>` MUST open no listener; it is an outbound connection (Section 4.9).
-
-**3.4.7** The route of a listener, as the daemon reports it to a client and a pairing code carries
-it, MUST be its spec with an unspecified address (`0.0.0.0` or `::`) replaced by the machine's host
-name and a port `0` by the port taken.
-
-**3.4.8** A listener that cannot be opened MUST be written to `<mdir>/daemon.log`, and MUST NOT keep
+**3.4.6** A listener that cannot be opened MUST be written to `<mdir>/daemon.log`, and MUST NOT keep
 the daemon from serving its socket and its other listeners. Its state MUST follow the following
 table, `<wait>` being 1 second after its first failure and doubling after each further failure up
 to 60 seconds:
 
 | State | Event | Next state |
 | --- | --- | --- |
+| waiting | a named secret is made | opening |
+| opening, open, failed | the last named secret is revoked | waiting |
 | failed | `<wait>` has passed since the last failure | opening |
-| opening | the listener is bound | open |
-| opening | binding fails | failed |
-| open, failed | its spec is removed from `listen` | closed |
+| opening | the listener is bound, or for `p2p` it watches its rooms | open |
+| opening | binding fails, or for `p2p` the optional dependency `p2p` is not installed | failed |
+| waiting, opening, open, failed | its spec is removed from `listen` | closed |
 
-**3.4.9** A daemon with any listener, or started by `hmz daemon serve` or its service, MUST keep its
-listeners open until it receives `SIGTERM`.
+A listener whose spec is in `listen` MUST be `waiting` while the daemon holds no named secret, and
+`opening` otherwise, from the moment the daemon reads it.
 
-**3.4.10** On every listener of Section 3.4.2 to Section 3.4.5, a connection whose client is not a
-paired device MUST be able to do nothing but claim a pairing code (the method `pair.claim` of
-[METHODS]); a pairing code MUST be made only at the request of a paired device or of a client over
-the daemon's socket (the method `pair.create` of [METHODS]).
+**3.4.7** A daemon with any listener, or started by `hmz daemon serve` or its service, MUST keep
+running, each listener in the states of Section 3.4.6, until it receives `SIGTERM`.
 
-### 3.5. EasyTier
-
-**3.5.1** The `easytier-core` the daemon starts MUST listen on `tcp://0.0.0.0:0` and
-`udp://0.0.0.0:0`, a free TCP port and a free UDP port on every interface, so that two ends that
-can reach each other connect directly.
-
-**3.5.2** It MUST run without a TUN device and without root, and MUST create no network interface.
-
-**3.5.3** It MUST take the virtual address `10.144.144.1` and MUST let through, from the network to
-the machine's loopback, TCP to port 41817 alone and no UDP.
-
-**3.5.5** It MUST join the network whose name is the lowercase hexadecimal SHA-256 of
-`hmz-easytier-name`, a NUL and the user's secret, and whose network secret is that of
-`hmz-easytier-secret`, a NUL and the secret, as Section 5.10 of [DAEMON-SETTINGS] keeps it; the
-user's secret MUST NOT leave the machine, and the derived secret MUST reach `easytier-core` in its
-environment alone (Section 11.2 of [DAEMON-PROCESSES]).
-
-**3.5.6** An `easytier:` listener's `easytier-core` MUST run exactly while that listener is in
-`listen`.
+**3.4.8** On every listener of Section 3.4.2 and Section 3.4.3, a connection MUST be able to do
+nothing before its TLS-PSK handshake completes under one of the daemon's named secrets (Section 4.3
+of [RPC]); a named secret MUST be made, rotated and revoked only over the daemon's socket or another
+trusted carrier (Section 4.4.3 of [RPC]).
 
 ### 3.9. Sockets held for a conversation or a harness
 
@@ -258,15 +230,16 @@ to on its own account is the harness's, and is stated in Section 4.13. A URI tem
 | O4 | the repository of a flow, `https://github.com/{owner}/{repo}` or the URL its index names | 443, or 22 | git over HTTPS or ssh | installing or updating a flow | git's requests | not installing flows | 4.4.4 |
 | O5 | `https://openllmprices.com/data/prices.json`, or the URL the setting `prices` names | 443 | HTTPS GET | the first turn of an epic or a chat where the cached list is older than 24 hours | the request alone, `User-Agent: humanize` | the setting `prices = false` | 4.5 |
 | O6 | `https://o4511914126344192.ingest.us.sentry.io` | 443 | HTTPS POST | a crash report or a halt report | Section 9.4 of [DAEMON] | `enable_sentry` not true; off until the user says yes | 4.6 |
-| O7 | `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | 443 | HTTPS GET | the first `easytier:` listener where the binary is not kept | the request alone | the setting `easytier_core` naming a binary | 4.7.1 |
-| O8 | `https://easytier.gd.nkbpal.cn/api/status-page/easytier` and `…/api/status-page/heartbeat/easytier`, or those of the server the setting `easytier_nodes` names | 443 | HTTPS GET | a client calling the method `easytier.nodes` | the request alone, `User-Agent: humanize` | cannot be turned off; the setting `easytier_nodes` moves it | 4.7.2 |
-| O9 | each node URL of the EasyTier entry, and the other end of the network | the node's; any | `tcp`, `udp`, `ws`, `wss`, `quic` or `wg` of EasyTier | an `easytier:` listener | EasyTier's protocol, the derived network name, pinned mutual TLS inside | removing the listener | 4.7.3 |
-| O10 | each STUN or TURN server of `ice_servers` | the server's | STUN, TURN [RFC8445] | a WebRTC join | ICE's requests | an empty list, the default | 4.8 |
-| O11 | the `{ws-url}` of a `relay:` or `webrtc:` listener | the URL's | WebSocket, `ws` or `wss` | the listener open | registration, joins, the carrier's bytes | removing the listener | 4.9 |
+| O10 | each STUN server of Section 3.9.11 of [RPC], and each STUN or TURN server of `ice_servers` | the server's | STUN, TURN [RFC8445] | a `p2p` connection being answered | ICE's requests | removing the `p2p` listener | 4.8 |
 | O13 | the host of an `ssh` runtime or target, a docker `ssh` endpoint, a swarm node | 22, or the port given | ssh | an env opened | ssh's | not naming the host | 4.11 |
 | O15 | the URL of each backup target | the URL's | git over HTTPS or ssh | a backup by policy or by request; listing; downloading | the epic's backup | no backup target | 4.12 |
 | O16 | a model provider, from the LiteLLM process or the `litellm` harness | 443 | HTTPS | a `litellm` turn; a turn under a routed account | the turn | not using `litellm` or a routed account | 4.13 |
 | O17 | the docker endpoint of a runtime: `tcp://{host}:{port}`, `ssh://…`, a context, a Unix socket | the endpoint's | docker's | a `docker` or `swarm` env opened | docker's | not using those runtimes | 4.14 |
+| O18 | the MQTT brokers of Section 3.10.1 of [RPC] | 8883, or 8886 for `test.mosquitto.org` | MQTT 3.1.1 over TLS | a `p2p` listener open | subscriptions to the rooms; sealed answers | removing the `p2p` listener | 4.10 |
+| O19 | the BitTorrent Mainline DHT, entered through the bootstrap nodes of Section 3.10.1 of [RPC], and the DHT nodes they lead to | 6881, or 25401 for `dht.libtorrent.org`; the node's | KRPC over UDP | a `p2p` listener open | reads of the rooms' items every 10 seconds; sealed answers | removing the `p2p` listener | 4.10 |
+| O20 | `https://delegated-ipfs.dev/routing/v1` | 443 | HTTPS GET and PUT of IPNS records | a `p2p` listener open | reads of the rooms' records every 10 seconds; sealed answers | removing the `p2p` listener | 4.10 |
+| O21 | the WebTorrent trackers of Section 3.10.1 of [RPC] | 443, or 7073 for `tracker.files.fm` | WebSocket over TLS | a `p2p` listener open | announces of the rooms; sealed answers | removing the `p2p` listener | 4.10 |
+| O22 | the Nostr relays of Section 3.10.1 of [RPC] | 443 | WebSocket over TLS | a `p2p` listener open | subscriptions to the rooms; signed events holding sealed answers | removing the `p2p` listener | 4.10 |
 
 ### 4.3. Releases of hmz
 
@@ -321,52 +294,23 @@ Section 9.1 of [DAEMON] is yes.
 **4.6.3** A report MUST hold what Section 9.4 of [DAEMON] lists and nothing that section
 forbids; the address it is sent from MUST NOT be attached to it by the daemon.
 
-### 4.7. EasyTier
+### 4.8. STUN and TURN
 
-**4.7.1** The daemon MUST download EasyTier 2.6.4 from
-`https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip`,
-`{asset}` one of `macos-aarch64`, `macos-x86_64`, `linux-x86_64`, `linux-aarch64` and
-`windows-x86_64`, MUST check the zip against the SHA-256 it pins for that asset, and MUST keep it
-as Section 4.13 of [DAEMON-FILES] states; it MUST NOT download a binary it keeps, and MUST download
-none where the setting `easytier_core` (Section 5.24 of [DAEMON-SETTINGS]) names an existing
-binary.
+**4.8.1** For each `p2p` connection it answers, the daemon MUST use as STUN servers those of Section
+3.9.11 of [RPC], and beside them the STUN and TURN servers of the setting `ice_servers` (Section 5.9
+of [DAEMON-SETTINGS]); it MUST serve none.
 
-**4.7.2** To answer the method `easytier.nodes` of [METHODS] with the shared nodes of EasyTier's
-community, the daemon MUST read `{base}/api/status-page/easytier` and
-`{base}/api/status-page/heartbeat/easytier`, `{base}` being `https://easytier.gd.nkbpal.cn` or the
-server the setting `easytier_nodes` (Section 5.25 of [DAEMON-SETTINGS]) names, each with `User-Agent: humanize`, given up after 10 seconds
-and at most 4 194 304 bytes read; it MUST offer `tcp://public.easytier.top:11010` and
-`tcp://easytier.public.kkrainbow.top:11010` besides, without connecting to them.
+**4.8.2** With no `p2p` listener the daemon MUST connect to no STUN or TURN server.
 
-**4.7.3** `easytier-core` MUST connect to each node the EasyTier entry names, and to the other end
-of the network directly where it can, and MUST NOT connect to a node of hmz's own: hmz names none.
+### 4.10. Signalling media
 
-### 4.8. WebRTC, STUN and TURN
+**4.10.1** While a `p2p` listener is open, the daemon MUST stay connected to every provider of every
+signalling medium of Section 3.10 of [RPC], and to no other, watching the rooms of every named secret
+it holds as Section 3.9.7 and Section 3.10.6 of [RPC] state; a provider it cannot reach MUST be tried
+again after 1 second, the wait doubling after each further failure up to 60 seconds.
 
-**4.8.1** The daemon MUST use as STUN and TURN servers exactly those of the setting `ice_servers`
-(Section 5.9 of [DAEMON-SETTINGS]); it MUST name no STUN or TURN server of its own, and MUST serve
-none.
-
-**4.8.2** With no server named, which is the default, a WebRTC connection MUST gather host
-candidates alone and MUST connect to no STUN or TURN server.
-
-### 4.9. Relays
-
-**4.9.1** A daemon with a `relay:` or `webrtc:` listener MUST hold one WebSocket open to the relay at
-its URL, and one more WebSocket to it for each native join it accepts, speaking to the relay as
-[RELAY] states. Its WebSocket to the relay MUST follow the following table, `<wait>` being 1 second
-after the first failure and doubling after each further failure up to 60 seconds:
-
-| State | Event | Next state |
-| --- | --- | --- |
-| dropped | `<wait>` has passed since it dropped | opening |
-| opening | the WebSocket opens | open |
-| opening | opening fails | dropped |
-| open | the WebSocket closes | dropped |
-| open, dropped | its spec is removed from `listen` | closed |
-
-**4.9.3** Over the relay, the bytes of a native join MUST be pinned mutual TLS end to end, and those
-of a WebRTC join DTLS end to end between the browser and the daemon (Section 5).
+**4.10.2** It MUST send a provider nothing but what Section 3.10 of [RPC] places there: rooms, offer
+ids, keys of seeds, and sealed blobs, and no text of a secret.
 
 ### 4.11. ssh
 
@@ -426,21 +370,17 @@ that node, else through the manager, else over ssh to the node's address (Sectio
 
 ## 5. What the Wire Shows
 
-**5.1** On the listeners of Section 3.4.2 to Section 3.4.4, and over the relay for a native join,
-the bytes between a client and the daemon MUST be pinned mutual TLS 1.3 with self-signed ECDSA
-P-256 certificates; the byte stream inside is that of [RPC].
+**5.1** On the `tcp` listeners of Section 3.4.2, the bytes between a client and the daemon MUST be
+TLS-PSK; a third party sees the identity of the named secret, the ALPN protocol `hmz`, and the
+length and timing of what is sent. The byte stream inside is that of [RPC].
 
-**5.2** On a `ws://` listener this TLS MUST be carried in the binary messages of one WebSocket; a
-text message MUST close it.
-
-**5.3** For a `webrtc:` listener, the bytes between a browser and the daemon MUST be one WebRTC data
-channel [RFC8831] over DTLS, the daemon proving its device certificate to the browser through the
-relay; the byte stream inside is that of [RPC].
+**5.2** For a `p2p` listener, each provider of a signalling medium sees the rooms, which change each
+hour, the offer ids, the keys of the seeds, the length and timing of each sealed blob and the
+daemon's address, and nothing of the descriptions the blobs seal; each STUN or TURN server sees the
+daemon's addresses. The bytes between a client and the daemon MUST be one WebRTC data channel
+[RFC8831] over DTLS, carrying TLS-PSK; the byte stream inside that is that of [RPC].
 
 **5.8** Over its socket the bytes MUST NOT leave the machine.
-
-**5.9** A node of an EasyTier network MUST see the derived network name of Section 3.5.5, a proof
-of the derived secret and the addresses of the ends, and nothing of the TLS it carries.
 
 ## 7. Security Considerations
 
@@ -448,25 +388,22 @@ This section states no requirement of its own. It names the properties stated el
 document on which the security of a user's machine and work depends.
 
 - **Who reaches the daemon.** Over its socket only the user of the machine (Section 3.3). Over a
-  listener, only a client that completes pinned mutual TLS, and only a paired device can act
-  (Section 3.4.10); pairing a device is equivalent to giving it the daemon's user's account on that
-  machine. A daemon listens beyond its socket only where `listen` or the specs it is started with
-  say so (Section 3.4.1). The scoped socket of an Ai-chan conversation admits what that
-  conversation reaches alone (Section 3.9.2).
-- **What is exposed.** EasyTier opens a TCP and a UDP port on every interface, and exposes to the
-  network the daemon's port 41817 and nothing else (Section 3.5). `coganchor broker` listens on
-  every interface (Section 3.10).
-- **Plain text.** The HTTP of the daemon's `ws://` listener and the listener of `coganchor broker`
-  are not encrypted; what they carry is TLS that is. A user who exposes a `ws://` listener beyond a
-  trusted network puts TLS in front of it (Section 3.4.3).
-- **Egress.** With no backup target, no EasyTier entry, no STUN or TURN server, the settings
-  `releases = false`, `prices = false` and `scan_harnesses = false`, and reporting off, the daemon
-  itself still fetches flowverse indexes as it starts (Section 4.4.1); every other connection is
-  the harnesses' own (Section 4.13.1).
-- **Secrets on the network.** The EasyTier secret never leaves the machine; a node learns a derived
-  name and proof alone (Section 3.5.5 and Section 5.9). An error report holds nothing Section
-  9.5 of [DAEMON] forbids (Section 4.6.3).
-- **Downloads.** EasyTier is checked against pinned SHA-256 digests (Section 4.7.1).
+  listener, only a client that completes TLS-PSK under one of the daemon's named secrets (Section
+  3.4.8); giving a secret is equivalent to giving the daemon's user's account on that machine. A
+  daemon listens beyond its socket only where `listen` or the specs it is started with say so
+  (Section 3.4.1), and only while it holds a named secret (Section 3.4.5). The scoped socket of an
+  Ai-chan conversation admits what that conversation reaches alone (Section 3.9.2).
+- **What is exposed.** A `p2p` listener binds UDP ports for the connections it answers alone
+  (Section 3.4.3). `coganchor broker` listens on every interface (Section 3.10).
+- **Plain text.** The listener of `coganchor broker` is not encrypted.
+- **Egress.** With no backup target, no `p2p` listener, the settings `releases = false`, `prices =
+  false` and `scan_harnesses = false`, and reporting off, the daemon itself still fetches flowverse
+  indexes as it starts (Section 4.4.1); every other connection is the harnesses' own (Section
+  4.13.1). A `p2p` listener stays connected to every provider of every signalling medium (Section
+  4.10.1).
+- **Secrets on the network.** The text of a named secret never leaves the machine; a provider of a
+  signalling medium learns rooms, offer ids, keys of seeds and sealed blobs alone (Section 4.10.2 and
+  Section 5.2). An error report holds nothing Section 9.5 of [DAEMON] forbids (Section 4.6.3).
 
 ## 8. References
 
@@ -476,8 +413,6 @@ document on which the security of a user's machine and work depends.
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
   8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-- **[RFC6455]** Fette, I. and A. Melnikov, "The WebSocket Protocol", RFC 6455, December 2011,
-  <https://www.rfc-editor.org/info/rfc6455>.
 - **[RFC6570]** Gregorio, J., et al., "URI Template", RFC 6570, March 2012,
   <https://www.rfc-editor.org/info/rfc6570>.
 - **[RFC8445]** Keranen, A., Holmberg, C., and J. Rosenberg, "Interactive Connectivity
@@ -494,5 +429,4 @@ document on which the security of a user's machine and work depends.
 - **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`files.md`](files.md).
 - **[DAEMON-PROCESSES]** "The Humanize Protocol: Daemon Processes", [`processes.md`](processes.md).
 - **[COGANCHOR]** "The Humanize Protocol: `coganchor`", [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
-- **[RELAY]** "The Humanize Protocol: Relay", [`../relay/relay.md`](../relay/relay.md).
 - **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
