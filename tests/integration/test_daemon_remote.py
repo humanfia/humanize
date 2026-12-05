@@ -1,18 +1,15 @@
 """The daemon of another machine, reached over its routes as `Remotes` reaches it.
 
-Over `stdio:ssh`, the other machine is this one under a home of its own, reached by the
+Over `ssh`, the other machine is this one under a home of its own, reached by the
 stand-in `ssh` of `doubles_ssh`, whose `hmz daemon connect --stdio` starts that home's daemon
 as the real one would start the one installed there. Over `tcp`, it is `hmz daemon serve`
-under a home of its own, listening on loopback, paired from the code `hmz devices pair` makes.
-Over `easytier`, it is that same daemon behind the stand-in EasyTier network of
-`doubles_easytier`, whose serving end lets its TCP port through, never EasyTier's fixed one.
+under a home of its own, listening on loopback, reached with a secret made in that home.
 """
 
 from __future__ import annotations
 
 import contextlib
 import dataclasses
-import json
 import os
 import signal
 import socket
@@ -28,14 +25,13 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz import config
-from hmz.coganchor import easytier, settings
 from hmz.daemon import link, where
-from hmz.reach import SocketPipe
+from hmz.reach import SYNC, SocketPipe
 from hmz.runtime.doing.daemons import Daemons, Remotes, Unreached
-from hmz.trust import identity, tls
+from hmz.trust import psk
+from hmz.trust.secrets import Secret
 from tests.conftest import places
 
-from . import doubles_easytier
 from .doubles_ssh import Host, faked, written
 
 if TYPE_CHECKING:
@@ -49,6 +45,9 @@ pytestmark = [
 #: How long a test waits for something another process is doing.
 PATIENCE = 60.0
 
+#: A secret no daemon of these tests made.
+_OTHER = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
+
 
 @pytest.fixture
 def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
@@ -57,8 +56,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
     written(
         {
             "name": "box",
-            "id": "",
-            "routes": ["stdio:ssh://me@box.example?option=Compression=yes"],
+            "routes": ["ssh://me@box.example?option=Compression=yes"],
         }
     )
     yield found
@@ -90,7 +88,7 @@ def _daemons() -> list[dict[str, object]]:
     return tomllib.loads((config() / "settings.toml").read_text())["daemons"]
 
 
-def test_a_daemon_over_ssh_is_reached_pinned_and_attached(host: Host) -> None:
+def test_a_daemon_over_ssh_is_reached_and_attached(host: Host) -> None:
     project = host.home / "project"
     project.mkdir()
     remotes = Remotes()
@@ -102,8 +100,6 @@ def test_a_daemon_over_ssh_is_reached_pinned_and_attached(host: Host) -> None:
             "version": version("hmz"),
         }
         assert client.device == "local"
-        assert _daemons()[0]["id"] == client.daemon_id
-        assert len(client.daemon_id) == 52
 
         with link.remote(remotes, "box", str(project)) as attached:
             assert attached.client
@@ -121,7 +117,7 @@ def test_a_daemon_over_ssh_is_reached_pinned_and_attached(host: Host) -> None:
 
 def test_a_daemon_that_cannot_be_reached_says_why(host: Host) -> None:
     del host
-    written({"name": "gone", "id": "", "routes": ["stdio:ssh://unreachable.example"]})
+    written({"name": "gone", "routes": ["ssh://unreachable.example"]})
     remotes = Remotes()
     try:
         remotes.connect("gone")
@@ -298,7 +294,7 @@ def test_a_yes_is_not_kept_once_the_routes_it_was_said_of_change(host: Host) -> 
         # Removed, and its name written again for another machine, which has none either.
         Daemons().remove("box")
         host.installs(None)
-        written({"name": "box", "id": "", "routes": ["stdio:ssh://other@box.example"]})
+        written({"name": "box", "routes": ["ssh://other@box.example"]})
         remotes.connect("box")
         assert _stands(remotes, "box", "asking", "failed")["state"] == "asking"
         assert len(host.installed().splitlines()) == 1
@@ -447,7 +443,7 @@ def test_a_daemon_no_longer_written_down_is_let_go(host: Host) -> None:
         remotes.connect("box")
         _stands(remotes, "box", "up")
         pids = host.pids()
-        written({"name": "other", "id": "", "routes": ["stdio:ssh://other.example"]})
+        written({"name": "other", "routes": ["ssh://other.example"]})
         with pytest.raises(LookupError):
             remotes.client("box")
         ending = time.monotonic() + PATIENCE
@@ -460,32 +456,33 @@ def test_a_daemon_no_longer_written_down_is_let_go(host: Host) -> None:
 
 @dataclasses.dataclass(frozen=True)
 class _Served:
-    """`hmz daemon serve` under a home of its own: its environment and the TCP port it took."""
+    """`hmz daemon serve` under a home of its own: its environment, its TCP port, its secret."""
 
     env: dict[str, str]
     port: int
-
-    def code(self, *routes: str) -> str:
-        """A pairing code it makes, over `routes` or its listener's."""
-        said = [one for route in routes for one in ("--route", route)]
-        return subprocess.run(
-            [sys.executable, "-m", "hmz", "devices", "pair", *said],
-            env=self.env,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()[0]
+    secret: str
 
 
 @pytest.fixture
 def served(tmp_path: Path) -> Iterator[_Served]:
-    """`hmz daemon serve` under a home of its own, listening on a TCP port of loopback."""
+    """`hmz daemon serve` under a home of its own, its secret `laptop` made, on loopback TCP."""
     there = dict(
         os.environ,
         **places(tmp_path / "served"),
         # Short, as a socket's path under it must be.
         TMPDIR=tempfile.mkdtemp(prefix="s", dir=os.environ["TMPDIR"]),
     )
+    secret = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from hmz.trust.secrets import Secrets; print(Secrets().generate('laptop'))",
+        ],
+        env=there,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
     serving = subprocess.Popen(
         [
             sys.executable,
@@ -504,51 +501,33 @@ def served(tmp_path: Path) -> Iterator[_Served]:
         assert serving.stdout is not None
         said = serving.stdout.readline()
         assert "listening on tcp://" in said
-        yield _Served(there, int(said.strip().rsplit(":", 1)[1]))
+        yield _Served(there, int(said.strip().rsplit(":", 1)[1]), secret)
     finally:
         serving.terminate()
         serving.wait(10)
 
 
-def test_a_daemon_over_tcp_is_paired_by_its_code_and_reached(served: _Served) -> None:
-    code = served.code()
+def test_a_daemon_over_tcp_is_reached_with_its_secret(served: _Served) -> None:
+    route = f"tcp://127.0.0.1:{served.port}"
+    written({"name": "lab", "routes": [route], "secret": served.secret})
     remotes = Remotes()
     try:
-        with pytest.raises(ValueError, match="not a pairing code"):
-            remotes.pair("lab", "hmz-pair:nope")
-        written_ = remotes.pair("lab", code, device="laptop")
-        assert written_["routes"] == [f"tcp://127.0.0.1:{served.port}"]
-        assert _daemons() == [written_]
-        with pytest.raises(Unreached) as claimed:
-            remotes.pair("again", code)
-        assert (claimed.value.status, str(claimed.value)) == (
-            403,
-            "That pairing code is not valid: ask for a new one.",
-        )
-
         client = remotes.client("lab")
         assert remotes.state("lab")["state"] == "up"
-        assert (client.daemon_id, client.device) == (written_["id"], "laptop")
+        assert client.device == "laptop"
         assert client.call("hosts.list") == {"held": []}
     finally:
         remotes.close()
 
 
-def test_a_daemon_removed_here_is_added_again_from_a_new_code(served: _Served) -> None:
+def test_a_daemon_over_tcp_refuses_another_secret(served: _Served) -> None:
+    route = f"tcp://127.0.0.1:{served.port}"
+    written({"name": "lab", "routes": [route], "secret": _OTHER})
     remotes = Remotes()
     try:
-        first = remotes.pair("lab", served.code(), device="laptop")
-        Daemons().remove("lab")
-        assert _daemons() == []
-
-        again = remotes.pair("lab", served.code(), device="renamed")
-        assert again == first
-        assert _daemons() == [again]
-        client = remotes.client("lab")
-        assert client.device == "laptop"
-        assert [one["name"] for one in client.call("devices.list")["devices"]] == [
-            "laptop"
-        ]
+        remotes.connect("lab")
+        said = _stands(remotes, "lab", "failed")
+        assert "lab did not accept this secret." in said["detail"]
     finally:
         remotes.close()
 
@@ -575,7 +554,7 @@ def _slow(
 
     threading.Thread(target=accepts, daemon=True).start()
     route = f"tcp://127.0.0.1:{listening.getsockname()[1]}"
-    written({"name": "slow", "id": identity.device().fingerprint, "routes": [route]})
+    written({"name": "slow", "routes": [route], "secret": _OTHER})
     remotes = Remotes()
     try:
         started = time.monotonic()
@@ -602,73 +581,13 @@ def test_tls_and_hello_share_the_time_a_route_has_to_open(
     def serves(carrier: socket.socket) -> None:
         # Secured only once most of the time is gone, and hello never answered.
         time.sleep(3.0)
-        tls.answer(SocketPipe(carrier, trusted=False), identity.device())
+        psk.answer(
+            SocketPipe(carrier, trusted=False), lambda _: ("slow", Secret.read(_OTHER))
+        )
 
     route, took, detail = _slow(monkeypatch, 4.0, serves)
     assert detail == f"{route} did not open within 4 seconds."
     assert took < 6.0
-
-
-#: The secret the EasyTier network is joined with, and the node it is written down with; the
-#: stand-in reaches no node.
-_SECRET, _NODES = "correct horse battery staple", ["tcp://127.0.0.1:11010"]
-
-
-@pytest.fixture
-def network(
-    served: _Served, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[doubles_easytier.Core]:
-    """The stand-in EasyTier network `far`, whose serving end lets through the daemon's port.
-
-    The serving end is started here rather than by that daemon, at the port its TCP listener
-    took: a daemon listening on `easytier:far` itself takes EasyTier's one fixed port, which
-    another test may hold.
-    """
-    core = doubles_easytier.faked(tmp_path, monkeypatch)
-    monkeypatch.setattr(easytier, "PORT", served.port)
-    settings.changes(
-        lambda held: held.__setitem__(
-            "easytier", {"far": {"secret": _SECRET, "nodes": _NODES}}
-        )
-    )
-    serving = easytier.serving(_SECRET, served.port, peers=_NODES)
-    try:
-        # Joined once it has written its network down, as a real one has once it says so.
-        ending = time.monotonic() + PATIENCE
-        while not any(core.networks.iterdir()):
-            assert time.monotonic() < ending, "the network was never joined"
-            time.sleep(0.05)
-        yield core
-    finally:
-        serving.terminate()
-        serving.wait(10)
-
-
-def _runs(core: doubles_easytier.Core, *, of: str) -> list[int]:
-    """Every run of the stand-in so far told `of`, by pid."""
-    runs = [json.loads(line) for line in core.log.read_text().splitlines()]
-    return [run["pid"] for run in runs if of in run["argv"]]
-
-
-def test_a_daemon_over_easytier_is_paired_reached_again_and_its_easytier_reaped(
-    served: _Served, network: doubles_easytier.Core
-) -> None:
-    remotes = Remotes()
-    try:
-        paired = remotes.pair("far", served.code("easytier:far"))
-        assert paired["routes"] == ["easytier:far"]
-        assert remotes.client("far").call("hosts.list") == {"held": []}
-        # Its end of the network stopped, as this machine's network going would stop it.
-        os.kill(_runs(network, of="--port-forward")[-1], signal.SIGTERM)
-        _stands(remotes, "far", "connecting", "failed")
-        assert _stands(remotes, "far", "up")["version"] == version("hmz")
-    finally:
-        remotes.close()
-    joined = _runs(network, of="--port-forward")
-    assert len(joined) >= 3
-    assert all(_gone(pid) for pid in joined)
-    assert remotes.state("far")["state"] == "idle"
-    assert all(_SECRET not in " ".join(argv) for argv, _ in network.told())
 
 
 def test_a_connect_over_stdio_that_is_interrupted_exits_without_a_traceback(
@@ -683,7 +602,7 @@ def test_a_connect_over_stdio_that_is_interrupted_exits_without_a_traceback(
     )
     try:
         assert connected.stdout is not None
-        assert connected.stdout.readline() == b"hmz-stdio/1\n"
+        assert connected.stdout.readline() == SYNC
         # As the desktop app stops the process of every pipe it closes.
         connected.send_signal(signal.SIGINT)
         _, said = connected.communicate(timeout=PATIENCE)
