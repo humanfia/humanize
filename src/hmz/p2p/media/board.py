@@ -6,14 +6,13 @@ answer to the slot of the offer id's 16 bytes, so an answer is only read by the 
 for. The daemon answers each distinct offer once.
 
 A slot's key comes from a seed of the secret (Section 16 of concepts.md): `seed(purpose)` gives
-the 32 bytes of the seed of that purpose. Where the caller has no secret at hand, a seed is
-derived from the room alone, HMAC-SHA256(room, "hmz <purpose>"), which both ends can do too.
+the 32 bytes of the seed of that purpose. A slot holds whatever was last written to it, by anyone,
+so the asking side keeps reading until what it reads opens as its answer.
 """
 
 from __future__ import annotations
 
 import asyncio
-import hmac
 import logging
 import time
 from typing import TYPE_CHECKING, Protocol
@@ -23,7 +22,7 @@ from hmz.p2p.signals import offer_id
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-__all__ = ["Board", "Seed", "ask", "seeded", "serve"]
+__all__ = ["Board", "Seed", "ask", "serve"]
 
 log = logging.getLogger(__name__)
 
@@ -46,13 +45,6 @@ class Board(Protocol):
     async def write(self, seed: Seed, slot: bytes, blob: bytes) -> None: ...
 
     async def read(self, seed: Seed, slot: bytes) -> bytes | None: ...
-
-
-def seeded(room: bytes, seed: Seed | None) -> Seed:
-    """`seed`, or where there is none, seeds derived from `room` alone."""
-    return seed or (
-        lambda purpose: hmac.new(room, f"hmz {purpose}".encode(), "sha256").digest()
-    )
 
 
 async def serve(
@@ -101,9 +93,14 @@ async def serve(
 
 
 async def ask(
-    board: Board, room: bytes, offer: bytes, seed: Seed, interval: float = POLL
+    board: Board,
+    room: bytes,
+    offer: bytes,
+    seed: Seed,
+    opens: Callable[[bytes], bool],
+    interval: float = POLL,
 ) -> bytes:
-    """Write `offer` to `room` and return the first answer written for it.
+    """Write `offer` to `room` and return the first blob written for it that `opens`.
 
     The offer is written again every :data:`WATCH` seconds, in case another overwrote it.
     """
@@ -122,6 +119,6 @@ async def ask(
         except Exception:
             log.exception("%s: reading the answer failed", board.name)
             reply = None
-        if reply is not None:
+        if reply is not None and opens(reply):
             return reply
         await asyncio.sleep(interval)

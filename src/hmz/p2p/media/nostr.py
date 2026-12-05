@@ -26,11 +26,12 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 import nostr_sdk  # pyright: ignore[reportMissingTypeStubs]
 import websockets
 
-from hmz.p2p.media import board
 from hmz.p2p.signals import offer_id
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+
+    from hmz.p2p.media import board
 
 __all__ = ["KIND", "RELAYS", "Connection", "Nostr"]
 
@@ -40,9 +41,13 @@ log = logging.getLogger(__name__)
 RELAYS: tuple[str, ...] = (
     "wss://relay.damus.io",
     "wss://nos.lol",
-    "wss://relay.nostr.band",
     "wss://relay.primal.net",
     "wss://nostr.mom",
+    "wss://relay.snort.social",
+    "wss://offchain.pub",
+    "wss://relay.nostr.net",
+    "wss://relay.nos.social",
+    "wss://relay.coinos.io",
 )
 
 #: The kind of a signal: ephemeral (NIP-01: 20000 to 29999).
@@ -95,9 +100,9 @@ class Nostr:
         self,
         room: bytes,
         answer: Callable[[bytes], Awaitable[bytes | None]],
-        seed: board.Seed | None = None,
+        seed: board.Seed,
     ) -> None:
-        keys = _keys(board.seeded(room, seed))
+        keys = _keys(seed)
         pool = _Pool(self._relays, self._connect, keys, {"#t": [room.hex()]})
         answered: set[bytes] = set()
 
@@ -123,9 +128,13 @@ class Nostr:
                 tasks.create_task(reply(offer, blob))
 
     async def ask(
-        self, room: bytes, offer: bytes, seed: board.Seed | None = None
+        self,
+        room: bytes,
+        offer: bytes,
+        seed: board.Seed,
+        opens: Callable[[bytes], bool],
     ) -> bytes:
-        keys = _keys(board.seeded(room, seed))
+        keys = _keys(seed)
         event = _event(keys, [["t", room.hex()]], offer)
         pool = _Pool(self._relays, self._connect, keys, {"#e": [event.id().to_hex()]})
         pool.standing = [event]
@@ -137,7 +146,7 @@ class Nostr:
                     async with asyncio.timeout(_RESEND):
                         while True:
                             answer, blob = await pool.taken.get()
-                            if [room.hex()] == _tagged(answer, "t"):
+                            if [room.hex()] == _tagged(answer, "t") and opens(blob):
                                 return blob
         finally:
             running.cancel()

@@ -27,6 +27,14 @@ async def _reverse(blob: bytes) -> bytes | None:
     return blob[::-1]
 
 
+def _seed(purpose: str) -> bytes:
+    return purpose.encode().ljust(32, b"\0")
+
+
+def _any(blob: bytes) -> bool:
+    return bool(blob)
+
+
 def test_every_medium_has_a_name_of_its_own() -> None:
     names = [medium.name for medium in MEDIA]
     assert {"mqtt", "webtorrent"} <= set(names)
@@ -105,7 +113,7 @@ def broker(monkeypatch: pytest.MonkeyPatch) -> _Broker:
 
 
 async def _served(medium: Mqtt | WebTorrent) -> AsyncIterator[asyncio.Task[None]]:
-    task = asyncio.ensure_future(medium.serve(_ROOM, _reverse))
+    task = asyncio.ensure_future(medium.serve(_ROOM, _reverse, _seed))
     await asyncio.sleep(0.05)
     yield task
     task.cancel()
@@ -115,7 +123,7 @@ async def _served(medium: Mqtt | WebTorrent) -> AsyncIterator[asyncio.Task[None]
 async def test_mqtt_answers_an_offer_on_its_own_reply_topic(broker: _Broker) -> None:
     medium = Mqtt([("one", 1)])
     async for _ in _served(medium):
-        assert await medium.ask(_ROOM, b"offer") == b"reffo"
+        assert await medium.ask(_ROOM, b"offer", _seed, _any) == b"reffo"
     base = f"hmz/{_ROOM.hex()}"
     assert [topic for _, topic in broker.published] == [
         base,
@@ -127,13 +135,31 @@ async def test_mqtt_takes_any_broker_that_is_up(broker: _Broker) -> None:
     broker.down.add("one")
     medium = Mqtt([("one", 1), ("two", 2)])
     async for _ in _served(medium):
-        assert await medium.ask(_ROOM, b"ab") == b"ba"
+        assert await medium.ask(_ROOM, b"ab", _seed, _any) == b"ba"
+
+
+async def test_mqtt_passes_over_an_answer_that_does_not_open(broker: _Broker) -> None:
+    async def spoofed(blob: bytes) -> bytes | None:
+        # Somebody else on the broker answers first, with what is not the daemon's.
+        base = f"hmz/{_ROOM.hex()}/{offer_id(blob).hex()}"
+        broker.clients[0].publish(base, b"garbage", 1)
+        return blob[::-1]
+
+    medium = Mqtt([("one", 1)])
+    task = asyncio.ensure_future(medium.serve(_ROOM, spoofed, _seed))
+    await asyncio.sleep(0.05)
+    try:
+        got = await medium.ask(_ROOM, b"offer", _seed, lambda blob: blob == b"reffo")
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert got == b"reffo"
 
 
 async def test_mqtt_names_every_broker_that_failed(broker: _Broker) -> None:
     broker.down.update({"one", "two"})
     with pytest.raises(ConnectionError) as caught:
-        await Mqtt([("one", 1), ("two", 2)]).ask(_ROOM, b"offer")
+        await Mqtt([("one", 1), ("two", 2)]).ask(_ROOM, b"offer", _seed, _any)
     assert "one: unreachable" in str(caught.value)
     assert "two: unreachable" in str(caught.value)
 
@@ -230,13 +256,13 @@ def tracker(monkeypatch: pytest.MonkeyPatch) -> _Tracker:
 async def test_webtorrent_relays_an_offer_and_its_answer(tracker: _Tracker) -> None:
     medium = WebTorrent(["wss://one"])
     async for _ in _served(medium):
-        assert await medium.ask(_ROOM, b"offer") == b"reffo"
+        assert await medium.ask(_ROOM, b"offer", _seed, _any) == b"reffo"
     assert list(tracker.swarms) == [_ROOM.decode("latin-1")]
 
 
 async def test_webtorrent_names_every_tracker_that_failed(tracker: _Tracker) -> None:
     tracker.down.update({"wss://one", "wss://two"})
     with pytest.raises(ConnectionError) as caught:
-        await WebTorrent(["wss://one", "wss://two"]).ask(_ROOM, b"offer")
+        await WebTorrent(["wss://one", "wss://two"]).ask(_ROOM, b"offer", _seed, _any)
     assert "wss://one: refused" in str(caught.value)
     assert "wss://two: refused" in str(caught.value)

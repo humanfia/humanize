@@ -89,6 +89,14 @@ def _answer(offer: bytes) -> bytes:
     return b"answer to " + hashlib.sha256(offer).digest()
 
 
+def _seed(purpose: str) -> bytes:
+    return hashlib.sha256(b"test " + purpose.encode()).digest()
+
+
+def _any(blob: bytes) -> bool:
+    return bool(blob)
+
+
 async def test_an_offer_is_answered_through_relays_one_of_them_down() -> None:
     relays = _Relays()
     room = os.urandom(20)
@@ -98,11 +106,13 @@ async def test_an_offer_is_answered_through_relays_one_of_them_down() -> None:
         offers.append(blob)
         return _answer(blob)
 
-    serving = asyncio.create_task(Nostr(connect=relays.connect).serve(room, answer))
+    serving = asyncio.create_task(
+        Nostr(connect=relays.connect).serve(room, answer, _seed)
+    )
     await asyncio.sleep(0.05)
     offer = os.urandom(2048)
     async with asyncio.timeout(_WAIT):
-        got = await Nostr(connect=relays.connect).ask(room, offer)
+        got = await Nostr(connect=relays.connect).ask(room, offer, _seed, _any)
     await asyncio.sleep(0.05)
     serving.cancel()
     with contextlib.suppress(asyncio.CancelledError):
@@ -123,13 +133,15 @@ async def test_an_answer_to_another_offer_is_not_taken() -> None:
     async def answer(blob: bytes) -> bytes:
         return _answer(blob)
 
-    serving = asyncio.create_task(Nostr(connect=relays.connect).serve(room, answer))
+    serving = asyncio.create_task(
+        Nostr(connect=relays.connect).serve(room, answer, _seed)
+    )
     await asyncio.sleep(0.05)
     first, second = os.urandom(64), os.urandom(64)
     async with asyncio.timeout(_WAIT):
         got = await asyncio.gather(
-            Nostr(connect=relays.connect).ask(room, first),
-            Nostr(connect=relays.connect).ask(room, second),
+            Nostr(connect=relays.connect).ask(room, first, _seed, _any),
+            Nostr(connect=relays.connect).ask(room, second, _seed, _any),
         )
     serving.cancel()
     with contextlib.suppress(asyncio.CancelledError):
@@ -153,7 +165,7 @@ async def test_a_daemon_with_another_seed_does_not_answer() -> None:
     await asyncio.sleep(0.05)
     with pytest.raises(TimeoutError):
         async with asyncio.timeout(0.5):
-            await Nostr(connect=relays.connect).ask(room, b"offer")
+            await Nostr(connect=relays.connect).ask(room, b"offer", _seed, _any)
     serving.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await serving

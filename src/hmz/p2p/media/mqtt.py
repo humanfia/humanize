@@ -21,6 +21,8 @@ if TYPE_CHECKING:
     from paho.mqtt.client import Client, MQTTMessage
     from paho.mqtt.reasoncodes import ReasonCode
 
+    from hmz.p2p.media.board import Seed
+
 __all__ = ["BROKERS", "Mqtt"]
 
 #: The public brokers, each as host and the port of its MQTT over TLS.
@@ -28,7 +30,7 @@ BROKERS: tuple[tuple[str, int], ...] = (
     ("broker.emqx.io", 8883),
     ("broker.hivemq.com", 8883),
     ("test.mosquitto.org", 8886),
-    ("mqtt.eclipseprojects.io", 8883),
+    ("broker-cn.emqx.io", 8883),
 )
 
 #: How long a broker may take to accept a connection before an ask gives up on it.
@@ -53,23 +55,34 @@ class Mqtt:
         self.tls = tls
 
     async def serve(
-        self, room: bytes, answer: Callable[[bytes], Awaitable[bytes | None]]
+        self,
+        room: bytes,
+        answer: Callable[[bytes], Awaitable[bytes | None]],
+        seed: Seed,
     ) -> None:
         """Answers every offer published to a room on any broker, until cancelled."""
+        del seed  # a topic is named by the room alone
         await asyncio.gather(
             *(self._serve(host, port, room, answer) for host, port in self.brokers)
         )
 
-    async def ask(self, room: bytes, offer: bytes) -> bytes:
-        """Publishes an offer to a room on every broker, and waits for the first answer.
+    async def ask(
+        self,
+        room: bytes,
+        offer: bytes,
+        seed: Seed,
+        opens: Callable[[bytes], bool],
+    ) -> bytes:
+        """Publishes an offer to a room on every broker; the first answer that opens.
 
         Raises:
           ConnectionError: If no broker could be reached, naming each and why.
         """
         asks = {
-            asyncio.ensure_future(self._ask(host, port, room, offer)): host
+            asyncio.ensure_future(self._ask(host, port, room, offer, opens)): host
             for host, port in self.brokers
         }
+        del seed  # a topic is named by the room alone
         failed: list[str] = []
         try:
             while asks:
@@ -109,15 +122,25 @@ class Mqtt:
                 replies.add(task)
                 task.add_done_callback(replies.discard)
 
-    async def _ask(self, host: str, port: int, room: bytes, offer: bytes) -> bytes:
+    async def _ask(
+        self,
+        host: str,
+        port: int,
+        room: bytes,
+        offer: bytes,
+        opens: Callable[[bytes], bool],
+    ) -> bytes:
         base = f"hmz/{room.hex()}"
         async with _Client(host, port, self.tls) as client:
             async with asyncio.timeout(_CONNECTING):
                 await client.ready()
                 await client.subscribe(f"{base}/{offer_id(offer).hex()}")
             client.publish(base, offer)
-            _, payload = await client.messages.get()
-            return payload
+            # Anybody may publish to the answer's topic: what does not open is passed over.
+            while True:
+                _, payload = await client.messages.get()
+                if opens(payload):
+                    return payload
 
 
 class _Client:

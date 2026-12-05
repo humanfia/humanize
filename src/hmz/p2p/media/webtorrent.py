@@ -22,14 +22,16 @@ if TYPE_CHECKING:
 
     from websockets.asyncio.client import ClientConnection
 
+    from hmz.p2p.media.board import Seed
+
 __all__ = ["TRACKERS", "WebTorrent"]
 
 #: The public WebTorrent trackers.
 TRACKERS: tuple[str, ...] = (
     "wss://tracker.openwebtorrent.com",
     "wss://tracker.webtorrent.dev",
-    "wss://tracker.btorrent.xyz",
-    "wss://tracker.files.fm:7073/announce",
+    "wss://tracker.novage.com.ua",
+    "wss://tracker.peerweb.site",
 )
 
 #: How many offers of the one blob a client announces, to as many peers of the swarm.
@@ -84,21 +86,32 @@ class WebTorrent:
         self.trackers = tuple(trackers)
 
     async def serve(
-        self, room: bytes, answer: Callable[[bytes], Awaitable[bytes | None]]
+        self,
+        room: bytes,
+        answer: Callable[[bytes], Awaitable[bytes | None]],
+        seed: Seed,
     ) -> None:
         """Stays in a room's swarm on every tracker, answering each offer, until cancelled."""
+        del seed  # a swarm is named by the room alone
         await asyncio.gather(*(self._serve(url, room, answer) for url in self.trackers))
 
-    async def ask(self, room: bytes, offer: bytes) -> bytes:
-        """Announces an offer in a room's swarm on every tracker, and waits for the first answer.
+    async def ask(
+        self,
+        room: bytes,
+        offer: bytes,
+        seed: Seed,
+        opens: Callable[[bytes], bool],
+    ) -> bytes:
+        """Announces an offer in a room's swarm on every tracker; the first answer that opens.
 
         Raises:
           ConnectionError: If no tracker could be reached, naming each and why.
         """
         asks = {
-            asyncio.ensure_future(self._ask(url, room, offer)): url
+            asyncio.ensure_future(self._ask(url, room, offer, opens)): url
             for url in self.trackers
         }
+        del seed  # a swarm is named by the room alone
         failed: list[str] = []
         try:
             while asks:
@@ -189,7 +202,9 @@ class WebTorrent:
             with contextlib.suppress(asyncio.CancelledError):
                 await keeping
 
-    async def _ask(self, url: str, room: bytes, offer: bytes) -> bytes:
+    async def _ask(
+        self, url: str, room: bytes, offer: bytes, opens: Callable[[bytes], bool]
+    ) -> bytes:
         from websockets.asyncio.client import connect
 
         # Several offers of the one blob, so that another client in the swarm, which a tracker
@@ -222,8 +237,10 @@ class WebTorrent:
                 message = _object(json.loads(text))
                 if isinstance(why := message.get("failure reason"), str):
                     raise ConnectionError(why)
-                if message.get("offer_id") in ids and (
-                    blob := _blob(message.get("answer"))
+                if (
+                    message.get("offer_id") in ids
+                    and (blob := _blob(message.get("answer")))
+                    and opens(blob)
                 ):
                     return blob
         msg = "the tracker closed the connection"
