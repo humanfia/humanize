@@ -70,9 +70,9 @@ text `anchors.open` answers, naming one anchor for the session that opened it; a
 **3.1.1** `coganchor controller --socket <path> --record <path>` (Section 3.5 of [COGANCHOR]) MUST
 run in a session of its own, with no controlling terminal, and MUST NOT be a child of its starter.
 
-**3.1.2** It MUST read, before anything else, the first line of its standard input as Section 3.5.3
-of [COGANCHOR] states, and MUST then hold `/dev/null` as its descriptor 0 and, as its descriptor 1,
-what its descriptor 2 refers to.
+**3.1.2** The controller MUST NOT bind its socket before it has read the first line of its standard
+input, as Section 3.5.3 of [COGANCHOR] states. Once it has written `listening <pid>` it MUST hold
+`/dev/null` as its descriptor 0 and, as its descriptor 1, what its descriptor 2 refers to.
 
 **3.1.3** Once its socket is bound, `coganchor controller` MUST write `listening <pid>` and a line
 feed to standard output, `<pid>` the controller's process id, and its starter's process MUST exit
@@ -93,7 +93,7 @@ started, and exit with status 0. It MUST ignore `SIGHUP`.
 
 **3.2.3** A line on its standard input that is not the object of Section 3.5.3 of [COGANCHOR] MUST
 write `hmz: the first line of standard input is not {"ice_servers": [...]}` and end the controller
-with status 2.
+with status 1, as every failure before `listening <pid>` does (Section 3.1.3).
 
 **3.2.4** On exit the controller MUST remove its socket, and MUST NOT remove its record or
 `<record>.lock`.
@@ -114,7 +114,7 @@ the record, and MUST NOT touch the socket.
 `<record>.lock` cannot be granted.
 
 **3.3.4** The record MUST be a JSON object of mode `0600`, written by atomic replacement once the
-socket is bound, holding exactly the keys `pid` (integer, the controller's process id), `started`
+lock of Section 3.3.1 is held and before the socket is bound, holding exactly the keys `pid` (integer, the controller's process id), `started`
 (number, the Unix time it started), `socket` (string, the absolute path of its socket), `version`
 (string, `coganchor <version>`) and `protocol` (string, the controller protocol).
 
@@ -215,8 +215,9 @@ and MUST answer `{turn, sub}` once it runs:
 
 **5.3.2** The program, or the cog, MUST run in `cwd`, with `env` as its whole environment where
 given and the controller's otherwise, beneath `coganchor internal cred` and `coganchor internal
-fence` as Section 5.2.3 states for `cred` and `fence`, and, with `tty` true, on a terminal of the
-window `winsize` `[rows, cols]` gives.
+fence` as Section 5.2.3 states for `cred` and `fence`. With `tty` true the program MUST run on a
+terminal of the window `winsize` `[rows, cols]` gives, a cog being asked so by `turn.start` `{tty,
+winsize}` (Section 5.5.1 of [COGANCHOR]) and itself staying on its pipes.
 
 **5.3.3** The controller MUST send what the program writes as `turns.output` `{sub, stream, data}`,
 `stream` 1 or 2, in the order written, and, last, `turns.exited` `{sub, exit_code}` or `{sub,

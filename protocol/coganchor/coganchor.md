@@ -293,7 +293,7 @@ MUST serve one control channel per accepted TCP connection, inside TLS-PSK under
 server, `<host>` defaulting to `127.0.0.1`, `0` meaning any free port; once listening it MUST write
 `hmz internal anchor serve listening <host> <port>` and a line feed to standard error, `<port>` the
 port bound. A first line that is not such an object MUST write `hmz: the first line of standard
-input is not {"secret": <text>}` and exit with status 2.
+input is not {"secret": <text>}` and exit with status 1.
 
 **3.4.5** A malformed `--control` MUST be a usage error; an address it cannot bind MUST end it with
 status 1.
@@ -316,8 +316,8 @@ node, 600 where it is not given; one that is not a positive number MUST be a usa
 **3.5.3** The controller MUST read from its standard input, before it writes `listening <pid>`, one
 line holding the JSON object `{"ice_servers": [<url>, …]}`, each `<url>` a STUN or TURN server URL
 [RFC7064] [RFC7065] it gives every node for its p2p carriers (Section 5.8.5), and MUST then close
-its standard input; a line that is not such an object MUST end it as Section 3.2 of
-[COGANCHOR-CONTROLLER] states.
+its standard input; a line that is not such an object MUST end it with status 1, as Section 3.2.3
+of [COGANCHOR-CONTROLLER] states.
 
 ### 3.6. `coganchor internal fence`
 
@@ -511,7 +511,8 @@ otherwise MUST replace `dst`.
 
 **4.4.2** The bucket `e<index>` MUST name the export at `<index>` in the order the exports were
 given, from 0, and a key MUST name the path, below that export's virtual path, whose bytes are the
-key's percent-decoded bytes; any other bucket MUST be answered with `NoSuchBucket`, and a key
+key's percent-decoded bytes, whether or not they are UTF-8: a client MUST percent-encode every
+byte of a key that is not an unreserved character of [RFC3986]; any other bucket MUST be answered with `NoSuchBucket`, and a key
 naming a path outside the export (Section 4.8.3) with `AccessDenied`.
 
 **4.4.3** A node MUST NOT check a signature and MUST ignore the headers `authorization`,
@@ -543,12 +544,10 @@ the mode the path already had; MUST set its modification time to the request's
 `x-amz-meta-mtime-ns` where given; and MUST remove the sibling, and every part of an upload, where
 the write fails, the upload is aborted, or the edge ends first.
 
-**4.4.7** `GetObject` and `HeadObject` of a directory MUST be answered with `NoSuchKey`, of a path
-that does not exist with `NoSuchKey`, and an operating-system failure with the S3 error
-`InternalError` whose `Message` is `[Errno <errno>] <strerror>`.
-
-**4.4.8** A path whose bytes are not UTF-8 MUST be answered with `InvalidArgument` by S3, and MUST
-be reached through `Fs` alone.
+**4.4.7** `GetObject` and `HeadObject` of a directory, and of a path that does not exist, MUST be
+answered with `NoSuchKey`, and an operating-system failure with the S3 error `InternalError`; every
+S3 error MUST carry the header `x-errno`, the decimal errno of the anchor machine: `EISDIR` for a
+directory, `ENOENT` for a path that does not exist, and the failure's own otherwise.
 
 ### 4.5. Errors
 
@@ -625,7 +624,9 @@ message; a name that resolves to no address with `EHOSTUNREACH`; a connection th
 
 ### 4.8. Paths
 
-**4.8.1** A path MUST cross the node wire as its bytes. Both sides MUST compare paths after
+**4.8.1** A path MUST cross the node wire as its bytes, and a control channel and the controller's
+socket as a JSON text in which each byte `0xXX` of the path that cannot be decoded as UTF-8 is
+written as the lone surrogate `\udcXX`, turned back into that byte at the operating system. Both sides MUST compare paths after
 removing a leading `/private` where it names `/private/etc`, `/private/tmp` or `/private/var` as
 whole segments, and after full Unicode case folding where the target's platform is `darwin`.
 
@@ -716,16 +717,17 @@ MUST replace the exports, and `edge_secrets` MUST be merged into those held.
 `server`: with `tcp` true, the default, by listening on every address of the machine at a free
 port, answering in `tcp` every `<address>:<port>` it listens at; with `p2p` true by answering an
 offer of that edge (Section 5.8); with `unix` true by listening on a Unix-domain socket of its own
-(Section 5.10 of [COGANCHOR-RUNTIME]), answering its path in `unix`, `null` otherwise. A node MUST
+(Section 5.10 of [COGANCHOR-RUNTIME]), answering its path in `unix`, `null` otherwise, and refused
+with 409 `The edge socket path is longer than 103 bytes.` where that path is longer. A node MUST
 close every listener of an edge once a carrier of that edge is up or the edge is closed, and MUST
 admit on each only the edge it was opened for (Section 5.6).
 
-**5.3.5** `link.dial` MUST open the edge named, as its `side`: with `tcp`, an array of
-`<address>:<port>`, by connecting to each in order, each for 10 seconds; with `p2p` true by
-offering it (Section 5.8); with `unix`, a path, by connecting to it; with `via`, the name of a hop
-that is up, by carrying the edge inside that hop (Section 5.9). It MUST be answered once the edge
-is up (Section 5.6.4), and with 503 `The edge <edge> cannot be opened: <why>` once each way it was
-given has failed.
+**5.3.5** `link.dial` MUST take exactly one of `tcp`, `p2p`, `unix` and `via`, and MUST open the
+edge named, as its `side`: with `tcp`, an array of `<address>:<port>`, by connecting to each in
+order, each for 10 seconds; with `p2p` true by offering it (Section 5.8); with `unix`, a path, by
+connecting to it; with `via`, the name of a hop that is up, by carrying the edge inside that hop
+(Section 5.9). It MUST be answered once the edge is up (Section 5.6.4), and with 503 `The edge
+<edge> cannot be opened: <why>` once the carrier it was given has failed.
 
 **5.3.6** An edge named in `link.listen` or `link.dial` whose edge secret the node does not hold
 MUST be refused with 404 `There is no edge <edge>.`
@@ -751,7 +753,10 @@ with `exec` and `tunnel` naming the node's own command and tunnel.
 
 **5.4.2** The effect of each MUST be that of the operation of Section 4 it names: `fs.read` and
 `fs.write` those of `GetObject` and `PutObject` (Section 4.4), the others those of `Fs` (Section
-4.3), `Exec.Run` (Section 4.6) and `Tunnel.Open` (Section 4.7), paths given as texts.
+4.3), `Exec.Run` (Section 4.6) and `Tunnel.Open` (Section 4.7), paths given as texts (Section
+4.8.1). Every failure MUST be answered with the errno the operation of Section 4 carries, as
+Section 5.4.4 states: `fs.read` of a directory with `EISDIR`, of a path that does not exist with
+`ENOENT`.
 
 **5.4.3** An anchor MUST send the output of a command `exec.start` started as `exec.output`
 `{exec, stream, data}`, `data` the base64 [RFC4648] of the bytes, and its end as `exec.exited`
@@ -764,13 +769,14 @@ concerned or `null`.
 
 ### 5.5. The turn of a cog
 
-**5.5.1** A cog MUST run its program exactly once, when `turn.start` `{}` is called, answering it
-once the program has started; a second `turn.start` MUST be answered with 409 `This cog has
+**5.5.1** A cog MUST run its program exactly once, when `turn.start` `{tty?, winsize?}` is called,
+answering it once the program has started, on a terminal of the window `winsize` `[rows, cols]`
+gives where `tty` is true and on pipes otherwise; a second `turn.start` MUST be answered with 409 `This cog has
 already started its turn.`, and one before the target edge is up with 503 `The target edge is not
 up.`
 
 **5.5.2** The cog MUST give its program standard input, output and error of its own, never its
-control channel, and MUST send what the program writes as `turn.output` `{stream, data}`, `stream`
+control channel, the cog itself staying on its pipes, and MUST send what the program writes as `turn.output` `{stream, data}`, `stream`
 1 or 2 and `data` the base64 of the bytes, in the order written.
 
 **5.5.3** `turn.stdin` `{data, eof?}` MUST write the base64-decoded `data` to the program's standard
@@ -794,16 +800,15 @@ order its options give them.
 connection (Section 5.8); a Unix-domain stream connection between two nodes of one user on one
 machine; or a hop through a relay (Section 5.9).
 
-**5.6.2** An edge over TCP, over WebRTC or through a relay MUST carry its HTTP/2 connection inside
-TLS-PSK under its edge secret, whose TLS client is the edge's client side, and the TLS server its
-server side, whichever opened the carrier; an edge over a Unix-domain connection MUST carry it
-directly, with no TLS.
+**5.6.2** Every edge MUST carry its HTTP/2 connection inside TLS-PSK under its edge secret, whose
+TLS client is the edge's client side, and the TLS server its server side, whichever opened the
+carrier.
 
 **5.6.3** A hop MUST carry, inside its own TLS-PSK under the hop's edge secret, the bytes of the
 edge spliced through it, unread, and nothing else.
 
-**5.6.4** An edge MUST be **up** once its TLS-PSK handshake, where it has one, has completed, and
-a direct edge once its HTTP/2 connection is also established.
+**5.6.4** A hop MUST be **up** once its TLS-PSK handshake has completed, and a direct edge once its
+HTTP/2 connection is also established.
 
 **5.6.5** A TLS-PSK handshake that does not complete within 30 seconds of the carrier opening, and
 a connection that holds a PSK identity other than that of the edge's secret, MUST be closed.
@@ -811,23 +816,25 @@ a connection that holds a PSK identity other than that of the edge's secret, MUS
 ### 5.7. Edge states
 
 **5.7.1** For each direct edge it needs, the controller MUST pass through the states of the
-following table, the first that the two nodes' machines allow first, and MUST NOT move back:
+following table, entering first the first state whose condition holds, and MUST NOT move back:
 
 | State | Applies where | Controller's calls | Next on success | Next on failure |
 | --- | --- | --- | --- | --- |
 | `unix` | both nodes run on the controller's machine | `link.listen` `{unix: true, tcp: false}` on the server side; `link.dial` `{unix}` on the client side | up | `tcp` |
-| `tcp` | always | `link.listen` on the server side and `link.dial` `{tcp}` on the client side; then, where that fails, `link.listen` on the client side and `link.dial` `{tcp}` on the server side | up | `p2p` |
+| `tcp` | always | `link.listen` on the server side; `link.dial` `{tcp}` on the client side | up | `tcp-back` |
+| `tcp-back` | always | `link.listen` on the client side; `link.dial` `{tcp}` on the server side | up | `p2p` |
 | `p2p` | always | `link.listen` `{p2p: true, tcp: false}` on the server side; `link.dial` `{p2p: true}` on the client side | up | `relay` |
-| `relay` | a relay that both nodes reach by a hop is up | each hop through `tcp` then `p2p`, as in the rows above; `link.splice`; then `link.dial` `{via}` on both nodes | up | failed |
+| `relay` | a relay holds up both hops, each joining it to one node of the edge, each hop opened through the states `tcp`, `tcp-back` and `p2p` | `link.splice` on the relay; `link.dial` `{via}` on both nodes, each naming its own hop | up | failed |
 | up | — | none | — | the state after the one it was up in, on `node.status` `closed` |
 | failed | — | none | — | — |
 
 **5.7.2** A failed edge MUST fail every method of [COGANCHOR-CONTROLLER] that needs it with 503
 `<target> cannot be reached from here.`
 
-**5.7.3** The controller MUST make a fresh edge secret, and give it to both nodes of the edge by
-`node.configure`, for each edge and each hop, and MUST forget it, and have both nodes forget it,
-once the edge is closed.
+**5.7.3** The controller MUST make a fresh edge secret for each state an edge or a hop enters, and
+give it to both nodes of that edge or hop by `node.configure` before it calls them for that state;
+it MUST forget the secret of a state, and have both nodes forget it, once the edge leaves that
+state.
 
 ### 5.8. The p2p carrier
 
@@ -1241,8 +1248,8 @@ request asks for, and MAY follow a symbolic link that leads out of the exported 
 edge or control channel ends (Section 9.3).
 
 **9.4** An anchor MUST admit a control channel over TCP only inside TLS-PSK under the secret it was
-given (Section 3.4.4), and an edge over TCP, WebRTC or a relay only inside TLS-PSK under that
-edge's secret (Section 5.6; Section 9.4).
+given (Section 3.4.4), and an edge, whatever its carrier, only inside TLS-PSK under that edge's
+secret (Section 5.6; Section 9.4).
 
 **9.5** An anchor MUST serve an edge only where its control channel gave it that edge's secret, and
 MUST forget the secret once the edge closes (Section 5.3.3; Section 9.5).
@@ -1258,14 +1265,14 @@ document on which the security of a user's machine and work depends.
 - **What a serving half admits.** An anchor answers only paths under its exports, but runs any
   command it is asked to (Section 9.2); anyone who opens its control channel or one of its edges
   acts as its user on its machine. Over a pipe the starter already trusts the stream; over TCP,
-  WebRTC or a relay the anchor admits only a peer holding the secret, inside TLS 1.3 under a PSK
-  with an (EC)DHE exchange (Section 5.6 and Section 9.4).
+  WebRTC, a relay or an edge socket the anchor admits only a peer holding the secret, inside TLS 1.3
+  under a PSK with an (EC)DHE exchange (Section 5.6 and Section 9.4).
 - **Edges.** Each edge has a secret of its own, made by the controller, given to its two nodes over
   their control channels and forgotten once it closes, so that an edge's secret opens no other edge
   (Section 5.7.3). A relay carries the TLS of the edge it splices, which it cannot read (Section
   5.6.3).
-- **S3 without signatures.** The S3 requests of an edge carry no signature: the TLS-PSK or the
-  Unix-domain connection beneath them has already admitted the client (Section 4.4.3).
+- **S3 without signatures.** The S3 requests of an edge carry no signature: the TLS-PSK beneath
+  them has already admitted the client (Section 4.4.3).
 - **Signals.** The controller carries WebRTC signals between nodes over their control channels;
   they cross no medium of anybody else, and the data channel they set up carries TLS-PSK (Section
   5.8).
@@ -1287,6 +1294,8 @@ document on which the security of a user's machine and work depends.
 
 - **[RFC2119]** Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
+- **[RFC3986]** Berners-Lee, T., Fielding, R., and L. Masinter, "Uniform Resource Identifier (URI):
+  Generic Syntax", STD 66, RFC 3986, January 2005, <https://www.rfc-editor.org/info/rfc3986>.
 - **[RFC4648]** Josefsson, S., "The Base16, Base32, and Base64 Data Encodings", RFC 4648, October
   2006, <https://www.rfc-editor.org/info/rfc4648>.
 - **[RFC7064]** Nandakumar, S., Salgueiro, G., Jones, P., and M. Petit-Huguenin, "URI Scheme for the

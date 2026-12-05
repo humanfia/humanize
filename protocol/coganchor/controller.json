@@ -162,7 +162,7 @@
             "exports": {
               "type": "array",
               "items": {
-                "$ref": "#/components/schemas/Export"
+                "$ref": "#/components/schemas/Served"
               }
             },
             "fence": {
@@ -2539,6 +2539,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "Served": {
+        "type": "object",
+        "required": [
+          "virtual",
+          "real",
+          "bucket"
+        ],
+        "properties": {
+          "virtual": {
+            "type": "string"
+          },
+          "real": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
       },
       "Able": {
         "type": "object",

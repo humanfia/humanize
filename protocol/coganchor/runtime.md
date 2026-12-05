@@ -328,7 +328,7 @@ and MUST NOT make the directories that hold them.
 | Path | Created by | Mode | Format | Written when | Removed when |
 | --- | --- | --- | --- | --- | --- |
 | `--socket` | `coganchor controller` | `0600` | Unix-domain socket | the controller starts | the controller exits |
-| `--record` | `coganchor controller` | `0600` | JSON, Section 3.3.4 of [COGANCHOR-CONTROLLER] | once the socket is bound, by atomic replacement | never by `coganchor` |
+| `--record` | `coganchor controller` | `0600` | JSON, Section 3.3.4 of [COGANCHOR-CONTROLLER] | once its lock is held, by atomic replacement | never by `coganchor` |
 | `<record>.lock` | `coganchor controller` | `0600` | empty; a lock | never written | never by `coganchor` |
 
 **5.9.1** `coganchor controller` MUST write the files of Section 5.9 as Section 3 of
@@ -353,7 +353,7 @@ process id, `<mdir>` made as Section 5.4.2 states.
 | `coganchor controller` | Unix domain | `--socket` | stream | none | the user (file mode and peer's user id) | it runs |
 | `coganchor anchor --control tcp:…` | `--control`'s host, `127.0.0.1` by default | `--control`'s port, `0` any free port | TCP | TLS-PSK under the secret of its first line | holders of that secret | it runs |
 | a node asked `link.listen` | every address of the machine | one free port per edge | TCP | TLS-PSK under the edge secret | the other side of that edge | until the edge is up or closed |
-| a node asked `link.listen` with `unix` true | Unix domain | `<mdir>/edge-<16 hex>.sock` | stream | none | the user (file mode) | until the edge is up or closed |
+| a node asked `link.listen` with `unix` true | Unix domain | `<mdir>/edge-<16 hex>.sock` | stream | TLS-PSK under the edge secret | the other side of that edge | until the edge is up or closed |
 | a node with a p2p carrier | every address of the machine | ICE host candidates, any free port | UDP, WebRTC | DTLS of WebRTC, then TLS-PSK under the edge secret | the other side of that edge | the carrier lives |
 | `coganchor internal fence` | `127.0.0.1` | any free port | TCP, HTTP proxy | none | the fenced program | a fence with `online` false holds |
 | `coganchor internal fence` under bubblewrap | the network namespace's loopback; Unix domain | the proxy's port and each `listen` port; `<dir>/out-<port>.sock`, `<dir>/in-<port>.sock` | TCP; stream | none | the fenced program; the user | a fence that cuts the network holds under bubblewrap |
