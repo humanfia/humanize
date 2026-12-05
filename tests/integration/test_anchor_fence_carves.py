@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -22,23 +22,24 @@ from hmz.coganchor.fence import BWRAP, NONE, READ, WRITE, Fence, able, enforceab
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.skipif(
-    not enforceable(net=False), reason="this machine has nothing to fence with"
-)
+#: Each backend a fence may be put up with: the one this machine chooses for itself, and
+#: bubblewrap, where it starts here.
+BACKENDS = ["auto", "bwrap"]
 
 
-#: Each backend this machine can put a fence up with: the one it chooses for itself, and
-#: bubblewrap where it starts here.
-BACKENDS = [
-    "auto",
-    pytest.param(
-        "bwrap",
-        marks=pytest.mark.skipif(
-            sys.platform != "linux" or not able(BWRAP)[0],
-            reason="this machine has no bwrap that starts",
-        ),
-    ),
-]
+@pytest.fixture(autouse=True)
+def _fenceable(request: pytest.FixtureRequest) -> None:
+    """Skips a test this machine cannot hold its fence for.
+
+    Asked as each test starts rather than as the module is read: what can fence is the
+    controller's to say, and the one a test reaches is the one under its own directories.
+    """
+    if not enforceable(net=False):
+        pytest.skip("this machine has nothing to fence with")
+    callspec: Any = getattr(cast("Any", request).node, "callspec", None)
+    backend = callspec.params.get("backend") if callspec is not None else None
+    if backend == "bwrap" and (sys.platform != "linux" or not able(BWRAP)[0]):
+        pytest.skip("this machine has no bwrap that starts")
 
 
 _TRIES = """
