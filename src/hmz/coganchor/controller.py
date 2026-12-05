@@ -925,7 +925,7 @@ class Controller:
         return turn
 
     def sessions_migrate(self, turn: str, to_harness: str) -> dict[str, Any]:
-        """`sessions.migrate`: copies the state an exited turn kept to another harness; `{files}`."""
+        """`sessions.migrate`: an exited turn's state copied to another harness; `{files}`."""
         return self.call("sessions.migrate", {"turn": turn, "to_harness": to_harness})
 
 
