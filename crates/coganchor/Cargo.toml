@@ -44,10 +44,18 @@ time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
 hmac = "0.13"
+# A `p2p` edge is one WebRTC data channel (webrtc-rs: pure Rust, ring, so the static musl
+# builds need nothing more), its signals carried by the controller.
+webrtc = "0.21"
+async-trait = "0.1"
+bytes = "1"
+futures-util = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net"] }
 
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
 
 [[test]]
 name = "landlock_kernel"

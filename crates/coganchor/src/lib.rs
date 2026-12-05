@@ -22,6 +22,7 @@ pub mod exit;
 pub mod fence;
 pub mod host;
 pub mod log;
+pub mod net;
 pub mod proto;
 #[cfg(target_os = "linux")]
 pub mod sys;
