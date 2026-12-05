@@ -238,7 +238,7 @@ to on its own account is the harness's, and is stated in Section 4.13. A URI tem
 | O18 | the MQTT brokers of Section 3.10.1 of [RPC] | 8883, or 8886 for `test.mosquitto.org` | MQTT 3.1.1 over TLS | a `p2p` listener open | subscriptions to the rooms; sealed answers | removing the `p2p` listener | 4.10 |
 | O19 | the BitTorrent Mainline DHT, entered through the bootstrap nodes of Section 3.10.1 of [RPC], and the DHT nodes they lead to | 6881, or 25401 for `dht.libtorrent.org`; the node's | KRPC over UDP | a `p2p` listener open | reads of the rooms' items every 10 seconds; sealed answers | removing the `p2p` listener | 4.10 |
 | O20 | `https://delegated-ipfs.dev/routing/v1` | 443 | HTTPS GET and PUT of IPNS records | a `p2p` listener open | reads of the rooms' records every 10 seconds; sealed answers | removing the `p2p` listener | 4.10 |
-| O21 | the WebTorrent trackers of Section 3.10.1 of [RPC] | 443, or 7073 for `tracker.files.fm` | WebSocket over TLS | a `p2p` listener open | announces of the rooms; sealed answers | removing the `p2p` listener | 4.10 |
+| O21 | the WebTorrent trackers of Section 3.10.1 of [RPC] | 443 | WebSocket over TLS | a `p2p` listener open | announces of the rooms; sealed answers | removing the `p2p` listener | 4.10 |
 | O22 | the Nostr relays of Section 3.10.1 of [RPC] | 443 | WebSocket over TLS | a `p2p` listener open | subscriptions to the rooms; signed events holding sealed answers | removing the `p2p` listener | 4.10 |
 
 ### 4.3. Releases of hmz

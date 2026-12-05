@@ -260,7 +260,7 @@ def test_a_paired_device_opens_no_terminal_unless_the_setting_lets_it(
         served[one](_call(one, env="1:w", term="t1", cols=80, rows=24, data=""))
     assert (refused.value.code, refused.value.message) == (
         409,
-        "Terminals are off for paired devices; turn on envs.paired_terminals.",
+        "Terminals are off for sessions authenticated by a secret; turn on envs.paired_terminals.",
     )
     assert hosted.asked == []
 

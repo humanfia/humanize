@@ -707,7 +707,7 @@ def test_typing_that_is_refused_ends_the_terminal_and_says_why(
     env: mock.Mock, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     shell = Shell(b"$ ")
-    refusal = hmz.sdk.Refused("Terminals are off for paired devices.", code=409)
+    refusal = hmz.sdk.Refused("Terminals are off for sessions authenticated by a secret.", code=409)
     monkeypatch.setattr(shell, "write", mock.Mock(side_effect=refusal))
     env.terminals.open.return_value = shell
     reads, writes = os.pipe()
@@ -719,5 +719,5 @@ def test_typing_that_is_refused_ends_the_terminal_and_says_why(
 
     said = capfd.readouterr()
     assert said.out == "$ "
-    assert said.err == "hmz env term open: Terminals are off for paired devices.\n"
+    assert said.err == "hmz env term open: Terminals are off for sessions authenticated by a secret.\n"
     assert shell.left.is_set()

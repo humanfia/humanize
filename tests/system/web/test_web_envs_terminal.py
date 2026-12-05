@@ -186,7 +186,7 @@ _TEXT = """(at) => {
 }"""
 
 #: What a paired device is refused a terminal with.
-_PAIRED = "Terminals are off for paired devices; turn on envs.paired_terminals."
+_PAIRED = "Terminals are off for sessions authenticated by a secret; turn on envs.paired_terminals."
 
 #: Where a screenshot of the panel is kept, if anywhere.
 _SHOTS = os.environ.get("HMZ_WEB_SHOTS", "")
@@ -444,7 +444,7 @@ def test_a_paired_device_is_told_what_to_turn_on_and_a_closed_env_is_read_only(
         page.evaluate(_MOUNT, [900, 420])
         panel = page.locator("[data-hmz=terminal]")
         notice = panel.locator("[data-hmz=term-notice]")
-        expect(notice).to_contain_text("Terminals are off for paired devices.")
+        expect(notice).to_contain_text("Terminals are off for sessions authenticated by a secret.")
         expect(notice.locator("code")).to_have_text("envs.paired_terminals")
         expect(panel.locator("[data-hmz=term-tab]")).to_have_count(0)
 

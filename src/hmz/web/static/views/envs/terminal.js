@@ -712,8 +712,8 @@ export async function mount(el, ctx) {
       retry.addEventListener('click', () => create())
       return tell(
         'paired',
-        h('strong', {}, t('Terminals are off for paired devices.')),
-        pieces(' This page reaches its daemon as a paired device, which may not open a shell unless the daemon allows it. On the machine the daemon runs on, turn on {setting} in its settings, then try again.', { setting: h('code', {}, 'envs.paired_terminals') }),
+        h('strong', {}, t('Terminals are off for sessions authenticated by a secret.')),
+        pieces(' This page reaches its daemon with a secret, and so may not open a shell unless the daemon allows it. On the machine the daemon runs on, turn on {setting} in its settings, then try again.', { setting: h('code', {}, 'envs.paired_terminals') }),
         ' ',
         retry,
       )

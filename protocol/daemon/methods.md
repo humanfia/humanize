@@ -1839,7 +1839,7 @@ states; any number of clients MAY view it concurrently, and each MAY type into i
 
 **20.4.10** `env.term.open` and `env.term.input` on a session over an untrusted carrier (Section
 3.5 of [RPC]), a session authenticated by a secret, MUST be refused with `Terminals are off for
-paired devices; turn on envs.paired_terminals.` unless the setting `envs.paired_terminals` of the daemon's machine is `true`
+sessions authenticated by a secret; turn on envs.paired_terminals.` unless the setting `envs.paired_terminals` of the daemon's machine is `true`
 (Section 5.12 of [DAEMON-SETTINGS]), read at each call.
 
 ### 20.5. Git

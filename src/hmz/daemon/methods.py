@@ -87,7 +87,7 @@ ENV = (
 #: The calls a session over an untrusted carrier makes only where `envs.paired_terminals` is on,
 #: and what they are refused with otherwise (Section 7.14.10 of [DAEMON]).
 _TERMINAL = ("env.term.open", "env.term.input")
-_NO_TERMINALS = "Terminals are off for paired devices; turn on envs.paired_terminals."
+_NO_TERMINALS = "Terminals are off for sessions authenticated by a secret; turn on envs.paired_terminals."
 
 #: Why a session over a listener manages no secret.
 _SECRETS_TRUSTED = "Secrets are managed over a trusted route."

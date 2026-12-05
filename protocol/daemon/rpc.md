@@ -390,11 +390,11 @@ of hmz is installed.
 
 | Medium | Providers | Transport |
 | --- | --- | --- |
-| `mqtt` | `broker.emqx.io:8883`, `broker.hivemq.com:8883`, `test.mosquitto.org:8886`, `mqtt.eclipseprojects.io:8883` | MQTT 3.1.1 [MQTT] over TLS |
+| `mqtt` | `broker.emqx.io:8883`, `broker.hivemq.com:8883`, `test.mosquitto.org:8886`, `broker-cn.emqx.io:8883` | MQTT 3.1.1 [MQTT] over TLS |
 | `mainline` | the BitTorrent Mainline DHT, entered through `router.bittorrent.com:6881`, `dht.transmissionbt.com:6881`, `router.utorrent.com:6881` and `dht.libtorrent.org:25401` | KRPC over UDP [BEP5], mutable items [BEP44] |
 | `ipfs` | `https://delegated-ipfs.dev/routing/v1` | IPNS records [IPNS] over delegated routing [ROUTING-V1], HTTPS |
-| `webtorrent` | `wss://tracker.openwebtorrent.com`, `wss://tracker.webtorrent.dev`, `wss://tracker.btorrent.xyz`, `wss://tracker.files.fm:7073/announce` | the WebTorrent tracker protocol [WEBTORRENT] over WebSocket [RFC6455] |
-| `nostr` | `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.nostr.band`, `wss://relay.primal.net`, `wss://nostr.mom` | Nostr [NIP-01] over WebSocket [RFC6455] |
+| `webtorrent` | `wss://tracker.openwebtorrent.com`, `wss://tracker.webtorrent.dev`, `wss://tracker.novage.com.ua`, `wss://tracker.peerweb.site` | the WebTorrent tracker protocol [WEBTORRENT] over WebSocket [RFC6455] |
+| `nostr` | `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://nostr.mom`, `wss://relay.snort.social`, `wss://offchain.pub`, `wss://relay.nostr.net`, `wss://relay.nos.social`, `wss://relay.coinos.io` | Nostr [NIP-01] over WebSocket [RFC6455] |
 
 **3.10.2** Each medium MUST place an offer and its answer as the following table states, `<room>`
 being the room text, `<id>` the offer id's text, and every value carried being the sealed blob as
