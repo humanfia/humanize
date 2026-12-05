@@ -29,7 +29,7 @@ Look up any Humanize command, key, Python name, setting or file. To learn how to
 
 | Page | Contents |
 | --- | --- |
-| [Daemon and wire](/reference/daemon) | Routes, carriers, listeners, pairing rules and frames. |
+| [Daemon and wire](/reference/daemon) | Routes, carriers, listeners, named secrets and NDJSON lines. |
 | [Events and records](/reference/events) | The `hmz exec --json` event stream, epic record events and notices. |
 | [Trace formats](/reference/tracing) | Timeline document, Chrome trace output and harness trace readers. |
 | [settings.toml](/reference/settings) | Every `settings.toml` key, with its type, default and meaning. |

@@ -112,7 +112,7 @@ there is no marker to write.
 | Directory | Holds | Rules |
 | --- | --- | --- |
 | `tests/unit/<package>/` | one top-level package of `src/hmz` alone, in the directory named for it | only the package's public names, never a `_private` name or module; every other `hmz` package mocked; no subprocess, no socket. Its tests finish in 3 minutes |
-| `tests/integration/test_<topic>_*.py` | packages wired together against fakes this repository writes | flat; the topic is one of `core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`, `relay`, and CI runs each alone. A topic finishes in 10 minutes. No browser |
+| `tests/integration/test_<topic>_*.py` | packages wired together against fakes this repository writes | flat; the topic is one of `core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`, and CI runs each alone. A topic finishes in 10 minutes. No browser |
 | `tests/system/` | real agents on real tasks; in `tests/system/web/`, the web page driven in real browsers through Playwright; in `tests/system/docs/`, the scenes that make the docs' pictures | never in CI. 5 to 30 minutes and real tokens a test outside `web/` and `docs/`. Run only the file that covers a path you changed |
 
 - `uv run pytest` runs unit and integration and leaves `tests/system` out. Name a file to run

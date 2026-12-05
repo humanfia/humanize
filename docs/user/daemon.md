@@ -51,7 +51,7 @@ Use `hmz daemon` to manage the daemon process directly.
 
 ![The output of hmz daemon --help: serve, connect, install, uninstall](/shots/user-daemon-help.svg)
 
-This page covers `serve`, `install`, and `uninstall`. To pair devices with `hmz devices`, and to reach other machines' daemons with `hmz daemons` and `--daemon`, see [Connect to other machines](/user/daemons). You do not run `connect` yourself: Humanize Desktop and SSH routes run `hmz daemon connect --stdio` to reach the daemon.
+This page covers `serve`, `install`, and `uninstall`. To make the secrets other machines reach this daemon with, `hmz daemon secrets`, and to reach other machines' daemons with `hmz daemons` and `--daemon`, see [Connect to other machines](/user/daemons). You do not run `connect` yourself: Humanize Desktop and SSH routes run `hmz daemon connect --stdio` to reach the daemon.
 
 ### Run it in the foreground
 
@@ -77,7 +77,7 @@ If a daemon is already running, `serve` refuses and exits with status 1.
 hmz daemon install
 ```
 
-Run `hmz daemon install` to write and start a user service. The service runs `hmz daemon serve` at login and restarts it if it exits. Use this on a machine that other devices need to reach before anyone opens Humanize on it.
+Run `hmz daemon install` to write and start a user service. The service runs `hmz daemon serve` at login and restarts it if it exits. Use this on a machine that other machines need to reach before anyone opens Humanize on it.
 
 ```sh
 hmz daemon uninstall
