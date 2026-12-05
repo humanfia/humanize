@@ -150,7 +150,7 @@ async def test_what_dollar_prefers_in_a_chat_is_saved_for_this_machine(
         await shows(pilot, "● Unsaved")
         await leaves(pilot)
 
-    assert kept(tmp_path)["chat"]["prefer"] == "flow"
+    assert kept(tmp_path)["chat"] == {"prefer": "flow", "titles": False}
 
 
 async def test_listing_harness_sessions_is_saved_for_this_machine(
