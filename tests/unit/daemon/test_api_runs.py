@@ -442,3 +442,55 @@ def test_a_chat_is_named_as_one_where_there_is_none_of_a_name() -> None:
                 f"There is no {what} {name}.",
             )
         assert kept.all() == []
+
+
+def test_an_epics_sessions_say_where_each_harness_ran(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    import hmz.runtime.epic
+
+    def ends(ran: Any, *, going: bool) -> str:
+        del ran, going
+        return "done"
+
+    monkeypatch.setattr(hmz.runtime.epic, "ending", ends)
+    sessions = tuple(
+        SimpleNamespace(
+            agent="a",
+            backend="claude",
+            provider="",
+            ident=f"s{at}",
+            name="",
+            at="",
+            flow="",
+            parent="",
+            harness=harness,
+        )
+        for at, harness in enumerate(("", "local", "env", "self", "ssh@box", "ssh:box"))
+    )
+    ran = _ran(
+        "ralph",
+        ref="",
+        envs=(),
+        used=(),
+        params={},
+        budget=None,
+        picked_up=False,
+        profile_flow="",
+        profile_environment="",
+    )
+    ran.sessions = sessions
+
+    said = runs.detail(ran, held=True, picks_up=False)
+
+    # `self` is what an epic of before wrote for `env`; any other old spelling is kept.
+    assert [one["harness"] for one in said["sessions"]] == [
+        "",
+        "local",
+        "env",
+        "env",
+        "ssh@box",
+        "ssh:box",
+    ]
