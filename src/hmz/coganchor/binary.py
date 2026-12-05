@@ -1,8 +1,9 @@
 """Where `coganchor` is: the anchor, as one program built from `crates/coganchor`.
 
-Every layer that launches the anchor -- the `hmz internal anchor` line a turn is spawned as,
-the serving half shipped to a target, the `cred` and `fence` wrappers -- starts this program,
-and nothing of the anchor runs as Python: a target needs no interpreter at all.
+Every layer that launches the anchor -- the `coganchor controller` the daemon side reaches, the
+`coganchor cog` a turn is, the anchor shipped to a target, the `cred` and `fence` wrappers --
+starts this program, and nothing of the anchor runs as Python: a target needs no interpreter
+at all.
 
 The wheel carries a build for every platform a target can be, under `bin/<os>-<arch>/coganchor`
 beside this module, and :func:`found` is what reaches it: that build, else one in this
@@ -19,6 +20,7 @@ from pathlib import Path
 __all__ = [
     "VARIABLE",
     "chosen",
+    "controller",
     "digest",
     "found",
     "here",
@@ -209,12 +211,43 @@ def chosen() -> Path | None:
     return path if path.is_file() else None
 
 
-def translated(command: str, argv: list[str]) -> list[str]:
-    """The `coganchor` line that does what `hmz internal <command> <argv>` does.
+def controller(
+    socket: Path, record: Path, *, idle: float | None = None, ssh_reuse: bool = True
+) -> list[str]:
+    """The line that starts this machine's `coganchor controller`, its program first.
+
+    The controller detaches itself, holds `record` locked for as long as it runs, serves the
+    daemon side on `socket` alone, and says `listening <pid>` on its standard output once it
+    does (:mod:`hmz.coganchor.controller`).
 
     Args:
-      command: `anchor`, `fence` or `cred`.
-      argv: What followed the command's name.
+      socket: The Unix socket it is to listen on.
+      record: The record it keeps, beside its lock `<record>.lock`.
+      idle: How many seconds it goes on with no client and no node before it exits, or None
+        for its own default.
+      ssh_reuse: Whether the ssh connections it opens are shared; `--no-ssh-reuse` where not.
+
+    Returns:
+      The whole line.
+
+    Raises:
+      FileNotFoundError: Where there is no build for this machine.
+    """
+    line = [str(here())]
+    if not ssh_reuse:
+        line.append("--no-ssh-reuse")
+    line += ["controller", "--socket", str(socket), "--record", str(record)]
+    if idle is not None:
+        line += ["--idle", f"{idle:g}"]
+    return line
+
+
+def translated(command: str, argv: list[str]) -> list[str]:
+    """The `coganchor` line that runs one of its internal commands.
+
+    Args:
+      command: `fence` or `cred`.
+      argv: What follows the command's name.
 
     Returns:
       The arguments to give `coganchor`, without its own name.
@@ -222,12 +255,6 @@ def translated(command: str, argv: list[str]) -> list[str]:
     Raises:
       ValueError: For a command `coganchor` does not carry out.
     """
-    if command == "anchor":
-        if argv[:1] == ["serve"]:
-            return ["anchor", *argv[1:]]
-        if argv[:1] == ["rendezvous"]:
-            return ["broker", *argv[1:]]
-        return ["cog", *argv]
     if command in ("fence", "cred"):
         return ["internal", command, *argv]
-    raise ValueError(f"coganchor does not run `hmz internal {command}`")
+    raise ValueError(f"coganchor does not run `internal {command}`")

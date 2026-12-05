@@ -2197,7 +2197,7 @@ class ClaudeCodeSession(StreamSessionBase):
         import filecmp
 
         from hmz.coganchor import atomic
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
 
         anchor = self._agent.anchor
         if anchor is not None and (anchor.native or elsewhere(anchor)):

@@ -175,12 +175,12 @@ def test_what_the_agent_may_do_is_said_in_the_cli_s_own_variable(
         del net
         return True
 
-    def wrapper(fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence) -> list[str]:
         del fence
-        return []
+        return argv
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.wrapper", wrapper)
+    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
 
     OpencodeAgent(
         OpencodeAgentConfig(model="opencode/m", effort="high", fence=Fence(read=("/",)))

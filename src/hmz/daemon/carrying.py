@@ -317,8 +317,8 @@ def serves(
     """
     import socket
 
-    from hmz.reach.pipes import SocketPipe
     from hmz.rpc import PROTOCOL, Peer
+    from hmz.rpc.pipe import SocketPipe
 
     if isinstance(link, socket.socket):
         one: queue.Queue[socket.socket | None] = queue.Queue()

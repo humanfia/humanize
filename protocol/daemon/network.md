@@ -21,8 +21,9 @@ lists. It is normative. It is cited by the tag [DAEMON-NETWORK].
   - [3.3. The daemon's socket](#33-the-daemons-socket)
   - [3.4. The daemon's listeners](#34-the-daemons-listeners)
   - [3.9. Sockets held for a conversation or a harness](#39-sockets-held-for-a-conversation-or-a-harness)
-  - [3.10. The broker](#310-the-broker)
   - [3.11. ssh connection sharing](#311-ssh-connection-sharing)
+  - [3.12. Hosts](#312-hosts)
+  - [3.13. The controller](#313-the-controller)
 - [4. Outbound Connections](#4-outbound-connections)
   - [4.2. The destinations](#42-the-destinations)
   - [4.3. Releases of hmz](#43-releases-of-hmz)
@@ -58,7 +59,8 @@ The following are out of scope of this document and are specified where cited:
 - The programs that open these sockets, their arguments and environment ([DAEMON-PROCESSES]).
 - The files these sockets and their keys are kept in (Section 4 and Section 7 of [DAEMON-FILES]).
 - The settings `listen`, `ice_servers` and `backup` that configure them ([DAEMON-SETTINGS]).
-- The sockets and connections of `coganchor` processes ([COGANCHOR]).
+- The sockets and connections of `coganchor` processes, but for the socket of the controller
+  ([COGANCHOR-CONTROLLER] and [COGANCHOR-RUNTIME]).
 - The sockets and connections of a client of the daemon, which each client's own documents state.
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
@@ -82,6 +84,8 @@ starts, connects to.
 **TLS-PSK** carry the meanings Section 16 of [CONCEPTS] gives them. **Loopback** is `127.0.0.1` and,
 where named, `::1`.
 
+**2.5** The **controller** carries the meaning of Section 6.2.2 of [DAEMON-PROCESSES].
+
 ## 3. Listening Sockets
 
 ### 3.2. The listeners
@@ -98,9 +102,9 @@ MUST open none of its own on the daemon's behalf but those the table names:
 | L11 | the daemon | Unix domain | `<mdir>/ai-<hex>.sock` | stream | none | the user (file mode); the programs of one Ai-chan conversation | `0600` | while an Ai-chan conversation's agent runs | 3.9.2 |
 | L17 | the LiteLLM gateway | `127.0.0.1` | any free port | TCP, HTTP/1.1 | none; a key of its own | holders of the gateway's key | — | while a routed account's agent runs | 3.9.6 |
 | L18 | `kimi web` | loopback | any free port, or the port configured | TCP, HTTP/1.1, WebSocket | Kimi Code's bearer token | holders of the token | — | while a `kimi` agent runs | 3.9.7 |
-| L21 | `coganchor broker` | `0.0.0.0` | the setting `rendezvous.port`, else any free port | TCP | none | any TCP client | — | while a carried harness on a machine that is neither this machine nor the env machine runs | 3.10.2 |
 | L22 | `ssh` | Unix domain | `<dir>/hmz-ssh-<uid>/<hash>` | stream | none | the user (file mode) | directory `0700` | on; the setting `ssh_reuse = false` | 3.11 |
 | L23 | `coganchor host` | Unix domain | `<mdir>/hosts/<key>.sock` | stream | none | the user (file mode and peer's user id) | socket `0600`, directory `0700` | while a host's worker runs | 3.12 |
+| L25 | `coganchor controller` | Unix domain | `<mdir>/coganchor.sock` | stream | none | the user (file mode and peer's user id) | socket `0600`, directory `0700` | while the controller runs | 3.13 |
 
 ### 3.3. The daemon's socket
 
@@ -188,19 +192,10 @@ holds (Section 13.2 of [DAEMON-AGENTS]).
 where the confinement cuts the network, a port the daemon finds free by binding `127.0.0.1:0` and
 releasing it, which the confinement then lets the harness listen on.
 
-### 3.10. The broker
-
-**3.10.2** Where a carried harness on a machine that is neither this machine nor the env machine runs, the daemon MUST hold one `coganchor broker
---listen 0.0.0.0:<port>`, listening on every interface at the port the setting `rendezvous.port`
-names, any free port where it names none, for as long as the daemon runs; the `coganchor anchor`
-on the harness machine MUST be told to connect to it at the address the setting `rendezvous.host`
-names, else at this machine's address that faces outward (Section 5.23 of [DAEMON-SETTINGS] and
-[COGANCHOR]).
-
 ### 3.11. ssh connection sharing
 
 **3.11.1** Unless the setting `ssh_reuse` is `false` (Section 5.22 of [DAEMON-SETTINGS]), every `ssh`
-the daemon runs to an env machine or a harness machine MUST share one master connection per
+the daemon or the controller runs to an env machine, a target or a harness machine MUST share one master connection per
 destination and options, kept for 120 seconds after its last use, whose control socket is in a
 directory `hmz-ssh-<uid>` of mode `0700` owned by the user, under `XDG_RUNTIME_DIR` where set,
 else under `<tmp>`, else under `/tmp` where the path would exceed 103 bytes.
@@ -213,6 +208,22 @@ or others, `ssh` MUST be run without sharing.
 **3.12.1** The `coganchor host` of each host (Section 6.4 of [DAEMON-PROCESSES]) MUST listen on
 `<mdir>/hosts/<key>.sock` while its worker runs, and every daemon that holds the host MUST reach it
 through that socket alone, by a connection of its own.
+
+### 3.13. The controller
+
+**3.13.1** The controller (Section 6.2.2 of [DAEMON-PROCESSES]) MUST listen on the Unix-domain
+stream socket `<mdir>/coganchor.sock`, of mode `0600`, while it runs, and MUST close every
+connection whose peer's user id is not its own ([COGANCHOR-CONTROLLER]).
+
+**3.13.2** The daemon and every worker MUST reach the controller through that socket alone, each by
+connections of its own carrying the NDJSON and JSON-RPC 2.0 of [COGANCHOR-CONTROLLER]; the controller
+MUST NOT be reached by the daemon or a worker over a route to another machine, a TCP port or any
+other carrier.
+
+**3.13.3** Over that socket the bytes MUST NOT leave the machine; what the controller and the
+`coganchor` processes it starts send between machines is [COGANCHOR-CONTROLLER]'s and
+[COGANCHOR-RUNTIME]'s, the setting `ice_servers` naming the STUN and TURN servers of their `p2p`
+carriers beside those built into hmz (Section 5.9 of [DAEMON-SETTINGS]).
 
 ## 4. Outbound Connections
 
@@ -335,7 +346,7 @@ scrubbed as a bundle's are.
 
 **4.13.1** A harness program (Section 3 of [DAEMON-AGENTS]) MUST contact its own model provider and
 sign-in service itself, from the harness machine (Section 8.2.6 of [COGANCHOR]); the daemon MUST
-NOT carry that traffic, but where the network is cut and `coganchor internal fence` carries it
+NOT carry that traffic, but where the network is cut and the fence the controller puts up carries it
 ([COGANCHOR]), and MUST NOT add a destination to it.
 
 **4.13.2** The scan the daemon makes of its installed harnesses as it starts (Section 5.3 of
@@ -355,7 +366,7 @@ contacts the provider at `DEEPSEEK_BASE_URL`, else DeepSeek's own.
 
 **4.13.6** The commands an agent runs MUST connect from the machine they run on (Section 8.2.6 of
 [COGANCHOR]); in a mirrored session the harness's own connections MUST leave from the harness
-machine but where `coganchor cog` carries them to the env machine ([COGANCHOR]).
+machine but where the cog the controller starts carries them to the env machine ([COGANCHOR]).
 
 ### 4.14. Environments
 
@@ -394,8 +405,8 @@ document on which the security of a user's machine and work depends.
   (Section 3.4.1), and only while it holds a named secret (Section 3.4.5). The scoped socket of an
   Ai-chan conversation admits what that conversation reaches alone (Section 3.9.2).
 - **What is exposed.** A `p2p` listener binds UDP ports for the connections it answers alone
-  (Section 3.4.3). `coganchor broker` listens on every interface (Section 3.10).
-- **Plain text.** The listener of `coganchor broker` is not encrypted.
+  (Section 3.4.3). The controller listens on a Unix-domain socket alone, which admits the user
+  alone (Section 3.13).
 - **Egress.** With no backup target, no `p2p` listener, the settings `releases = false`, `prices =
   false` and `scan_harnesses = false`, and reporting off, the daemon itself still fetches flowverse
   indexes as it starts (Section 4.4.1); every other connection is the harnesses' own (Section
@@ -429,4 +440,8 @@ document on which the security of a user's machine and work depends.
 - **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`files.md`](files.md).
 - **[DAEMON-PROCESSES]** "The Humanize Protocol: Daemon Processes", [`processes.md`](processes.md).
 - **[COGANCHOR]** "The Humanize Protocol: `coganchor`", [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
+- **[COGANCHOR-CONTROLLER]** "The Humanize Protocol: the `coganchor` controller",
+  [`../coganchor/controller.md`](../coganchor/controller.md).
+- **[COGANCHOR-RUNTIME]** "The Humanize Protocol: coganchor Runtime",
+  [`../coganchor/runtime.md`](../coganchor/runtime.md).
 - **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).

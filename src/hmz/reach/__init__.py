@@ -18,9 +18,10 @@ from __future__ import annotations
 
 from hmz.reach.dialing import OPENING, command, dial
 from hmz.reach.listening import TcpListener
-from hmz.reach.pipes import SYNC, ProcessPipe, SocketPipe, StreamPipe, splice, stdio
+from hmz.reach.pipes import SYNC, ProcessPipe, StreamPipe, splice, stdio
 from hmz.reach.racing import FIRST, LONGEST, STAGGER, Backoff, Won, race
 from hmz.reach.routes import KINDS, TRUSTED, Route
+from hmz.rpc.pipe import SocketPipe
 
 __all__ = [
     "FIRST",

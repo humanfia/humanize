@@ -525,7 +525,7 @@ def test_a_harness_on_another_machine_has_the_run_s_settings_merged_there(
 
     _turn(agent.new(tmp_path))
 
-    told = carried(spawned[0].args)
+    told = carried(spawned[0])
     assert told.variable == "QWEN_HOME"
     far = tmp_path / "far"
     (far / ".qwen").mkdir(parents=True)

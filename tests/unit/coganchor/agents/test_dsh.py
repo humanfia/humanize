@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import types
@@ -149,6 +150,9 @@ class _Harness:
 
 
 def _option(argv: tuple[str, ...], flag: str) -> str:
+    if argv[1:3] == ("-m", "hmz.coganchor.launch"):
+        # A runtime the controller holds, carried by a process the SDK spawns.
+        argv = tuple(json.loads(argv[3])["argv"])
     return argv[argv.index(flag) + 1]
 
 

@@ -73,7 +73,8 @@ behaviour.
 | [DAEMON-FILES] | [`daemon/files.md`](daemon/files.md) | Every file and directory the daemon reads and writes |
 | [DAEMON-NETWORK] | [`daemon/network.md`](daemon/network.md) | The daemon's listeners and connections |
 | [DAEMON-PROCESSES] | [`daemon/processes.md`](daemon/processes.md) | The processes the daemon starts |
-| [COGANCHOR] | [`coganchor/coganchor.md`](coganchor/coganchor.md) | The command lines of `coganchor`, its wire and its broker |
+| [COGANCHOR] | [`coganchor/coganchor.md`](coganchor/coganchor.md), [`coganchor/node.proto`](coganchor/node.proto) | The command lines of `coganchor`, the control channel of its nodes, the gRPC and S3 wire between nodes and the edges that carry it |
+| [COGANCHOR-CONTROLLER] | [`coganchor/controller.md`](coganchor/controller.md), [`coganchor/controller.json`](coganchor/controller.json) | The controller of `coganchor`: its socket, record and lifetime, and every method it answers, with their OpenRPC description |
 | [COGANCHOR-RUNTIME] | [`coganchor/runtime.md`](coganchor/runtime.md) | The variables, files, sockets and processes of `coganchor` |
 | [HMZ], [HMZ-<COMMAND>] | [`cli/hmz.1.md`](cli/hmz.1.md), [`cli/hmz-<command>.1.md`](cli/) | One man page per command, in the section order of man-pages(7) |
 | [CLI-RUNTIME] | [`cli/runtime.md`](cli/runtime.md) | The variables, files, sockets and processes of the command line |

@@ -42,10 +42,9 @@ Humanize reads no other variable of its own. What earlier releases read from a `
 | `HUMANIZE_WATCHDOG` | `watchdog` |
 | `HUMANIZE_NAME` | `name` |
 | `HUMANIZE_SSH_REUSE` | `ssh_reuse` |
-| `HUMANIZE_RENDEZVOUS`, `HUMANIZE_RENDEZVOUS_PORT` | `rendezvous.host`, `rendezvous.port` |
 | `HUMANIZE_COGANCHOR` | `coganchor` |
 
-`HUMANIZE_SHADOWS`, `HUMANIZE_LOG`, `HUMANIZE_EASYTIER`, `HUMANIZE_EASYTIER_NODES` and the variables that gave `hmz internal anchor` its defaults are gone too: mirror records are always in `$XDG_STATE_HOME/hmz/shadows`, else `~/.local/state/hmz/shadows`, and the flags of `hmz internal anchor` take their defaults from nothing but the command line. Humanize no longer runs EasyTier. See [Settings](/reference/settings).
+`HUMANIZE_SHADOWS`, `HUMANIZE_LOG`, `HUMANIZE_EASYTIER`, `HUMANIZE_EASYTIER_NODES` and the variables that gave `hmz internal anchor` its defaults are gone too: mirror records are always in `$XDG_STATE_HOME/hmz/shadows`, else `~/.local/state/hmz/shadows`, and the options of `coganchor cog` take their defaults from nothing but its command line. Humanize no longer runs EasyTier. `HUMANIZE_RENDEZVOUS` and `HUMANIZE_RENDEZVOUS_PORT`, and the settings `rendezvous.host` and `rendezvous.port` after them, are gone with the meeting point they named: two parts of `coganchor` that cannot dial each other are joined by the controller, over WebRTC or through a third part. See [Settings](/reference/settings).
 
 ## Desktop
 
@@ -297,7 +296,7 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 
 | Variable | Set for | Value |
 | --- | --- | --- |
-| `HUMANIZE` | a harness started through `hmz internal anchor` | Humanize's version |
+| `HUMANIZE` | a harness started through `coganchor cog` | Humanize's version |
 | `HUMANIZE_TARGET` | the same | the target |
 | `HUMANIZE_WORKSPACE` | the same | the workspace as the target names it |
 | `HUMANIZE_AICHAN_LINK` | [Ai-chan](/user/ai-chan)'s conversation, which refuses to start without it | the path of her scoped link to the daemon |

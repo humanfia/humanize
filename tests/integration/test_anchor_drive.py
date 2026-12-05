@@ -1,7 +1,8 @@
-"""A native turn: the CLI already on the target, driven there through `hmz internal anchor`.
+"""A native turn: the CLI already on the target, driven there by a native cog.
 
-Nothing is traced, so this runs on any machine. Each turn is spawned as the line
-`AnchorConfig.command` renders, exactly as a backend spawns one, and runs on a `local:`
+Nothing is traced, so this runs on any machine. Each turn is started as the launch
+`AnchorConfig.command` says, a turn of the coganchor controller's exactly as a backend starts
+one, and runs on a `local:`
 target or on a container reached through the fake `docker` -- both this machine, while the
 workspace the CLI is given is the target's own copy.
 """
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from hmz.coganchor import AnchorConfig, binary
+from hmz.coganchor import AnchorConfig, launch
 from hmz.coganchor.homes import Virtual
 from tests.conftest import setting
 from tests.integration.doubles_anchor import Fakes, fakes
@@ -42,7 +43,7 @@ class Driven:
     ) -> subprocess.CompletedProcess[str]:
         """Runs `argv` as a native turn on the target and waits for it."""
         line = replace(self.settings, **settings).command(argv)
-        done = subprocess.run(
+        done = launch.run(
             line, input=stdin, capture_output=True, timeout=PATIENCE, check=False
         )
         return subprocess.CompletedProcess(
@@ -169,8 +170,10 @@ def test_a_credential_crosses_by_path_and_never_by_value(tmp_path: Path) -> None
         native=True, projects=(("CLAUDE_CONFIG_DIR", str(creds)),)
     ).command(["claude"])
 
-    assert any(str(creds) in word for word in line)
-    assert not any("sk-the-actual-secret" in word for word in line)
+    assert line.cog is not None
+    said = repr(line.cog)
+    assert str(creds) in said
+    assert "sk-the-actual-secret" not in said
 
 
 #: A sign-in as Codex keeps one, before and after the CLI refreshed it.
@@ -255,16 +258,14 @@ def test_a_turn_on_a_remote_target_is_driven_through_its_road(
     assert far.calls(tool)
 
 
-def test_a_native_turn_is_rendered_as_the_anchor_line() -> None:
+def test_a_native_turn_is_the_program_under_a_native_cog() -> None:
     line = AnchorConfig(target="docker://box", native=True, workspace="/w").command(
         ["claude", "--print"], chdir="/w/sub"
     )
 
-    assert line[0] == str(binary.here())
-    assert line[1] == "cog"
-    assert "--native" in line
-    assert "--chdir=/w/sub" in line
-    assert line[-2:] == ["claude", "--print"]
+    assert line == ["claude", "--print"]
+    assert line.cog is not None
+    assert (line.cog["native"], line.cog["chdir"]) == (True, "/w/sub")
 
 
 def test_a_turn_told_not_to_share_ssh_connections_opens_its_own(

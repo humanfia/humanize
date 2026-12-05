@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from hmz.coganchor import AnchorConfig
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE
-from hmz.coganchor.transport import Endpoint, Road, Target, idling
+from hmz.coganchor.transport import Endpoint, Target, idling
 
 from .base import MachineBase, MachineConfig
 
@@ -648,9 +648,6 @@ class Docker(MachineBase):
                     f"could not start a container of {config.image} on {endpoint}: "
                     f"{started.stderr.strip()}"
                 )
-            # A container made just now holds no `coganchor`, whatever one of the same name was
-            # given before it on this daemon.
-            Road.to(target).forget()
             anchor = AnchorConfig(
                 target=target.describe(),
                 workspace=workspace,

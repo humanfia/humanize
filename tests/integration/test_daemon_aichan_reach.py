@@ -17,8 +17,8 @@ import pytest
 
 from hmz import daemon, data
 from hmz.daemon import where
-from hmz.reach.pipes import SocketPipe
 from hmz.rpc import PROTOCOL, Peer, RpcError
+from hmz.rpc.pipe import SocketPipe
 from hmz.runtime.epic import every
 from tests.integration.doubles_core import AGENT, install
 from tests.integration.doubles_daemon import WAITS, hosting, until, written

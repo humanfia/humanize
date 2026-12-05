@@ -1844,7 +1844,12 @@ mod tests {
         let written = memory.bytes.borrow()[&0x800].clone();
         let back = decode_sockaddr(&written).unwrap();
         assert_eq!(back.family, libc::AF_INET6);
-        assert_eq!(back.addr, "[::ffff:127.0.0.1]:4000".parse().unwrap());
+        assert_eq!(
+            back.addr,
+            "[::ffff:127.0.0.1]:4000"
+                .parse::<std::net::SocketAddr>()
+                .unwrap()
+        );
         assert_eq!(call.args[2], 28);
     }
 

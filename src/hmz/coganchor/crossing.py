@@ -17,7 +17,6 @@ any such thing, before a turn has started it. What counts is written down per CL
 from __future__ import annotations
 
 import errno
-import io
 import os
 import tomllib
 from typing import TYPE_CHECKING, Any
@@ -47,7 +46,7 @@ def apart(config: AnchorConfig) -> bool:
     Returns:
       Whether the two are two machines.
     """
-    from hmz.coganchor.elsewhere import elsewhere, harnessed
+    from hmz.coganchor.anchor import elsewhere, harnessed
     from hmz.coganchor.transport import Target
 
     if config.native:
@@ -120,36 +119,25 @@ def found(
     """
     if not launchers:
         return []
-    from hmz.coganchor import transport
-    from hmz.coganchor.proto import ProtocolError, RemoteOSError
-    from hmz.coganchor.remote import RemoteClient
+    from hmz.coganchor.opened import Opened, TargetError
 
-    target, workspace, export = config.mount()
-    where = os.path.abspath(cwd) if cwd is not None else workspace  # noqa: PTH100
     said: list[str] = []
-    link = transport.connect(target, [export], config.token)
-    client = RemoteClient(link.channel)
-    try:
-        try:
-            client.start(config.token)
-        except ProtocolError as why:
-            raise ConnectionError(f"{config.target}: {why}") from why
+    opened, workspace = Opened.at(config)
+    where = os.path.abspath(cwd) if cwd is not None else workspace  # noqa: PTH100
+    with opened:
 
         def read(path: str) -> bytes | None:
-            sink = io.BytesIO()
             try:
                 if path.endswith("/"):
                     # A directory of programs, which is there when anything is in it.
-                    listed = client.listdir(path.rstrip("/"))["entries"]
-                    return b"" if listed else None
-                client.read_file(path, sink)
-            except RemoteOSError as why:
+                    return b"" if opened.listdir(path.rstrip("/")) else None
+                return opened.read(path)
+            except TargetError as why:
                 # The target answered, and said why: nothing there, or something there
                 # nobody here may read -- which may say anything, and is taken to.
                 if why.errno in _ABSENT:
                     return None
                 raise ValueError(why.strerror) from why
-            return sink.getvalue()
 
         for directory in _upward(where, workspace):
             named = os.path.relpath(directory, workspace)
@@ -160,9 +148,6 @@ def found(
                     lambda path, at=directory: read(os.path.join(at, path)),  # noqa: PTH118
                 )
             )
-    finally:
-        client.close()
-        link.close()
     return said
 
 

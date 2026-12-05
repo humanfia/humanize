@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import io
+import subprocess
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import binary, fence
+from hmz.coganchor import binary, controller, fence
 from tests.conftest import setting
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
@@ -50,3 +53,143 @@ def _fences_hold(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(fence, "unheld", held)
+
+
+@pytest.fixture(autouse=True)
+def _turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A coganchor controller that is never reached, its turns started as `subprocess.Popen`.
+
+    A unit test reaches no controller: `controller.shared()` is one stand-in for the test, a
+    session every call on which but `session.hello` fails, whose methods a test replaces for
+    itself. A turn it was asked for is spawned through whatever is where `subprocess.Popen` was
+    by then -- with `launch` naming what the controller was to hold it under -- and read back
+    in bytes, as the controller hands a turn back.
+    """
+    standing = controller.Controller(lambda _told: _Nowhere(), kind="cli")
+
+    def turn(cog: dict[str, Any] | None, argv: list[str], **asked: Any) -> _Turned:
+        launch = {
+            "cog": cog or None,
+            "cred": asked.get("cred"),
+            "fence": asked.get("fence"),
+        }
+        popen: Any = subprocess.Popen
+        return _Turned(
+            popen(
+                argv,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=asked.get("env"),
+                cwd=asked.get("cwd"),
+                launch=launch,
+            )
+        )
+
+    monkeypatch.setattr(standing, "start_turn", turn)
+    monkeypatch.setattr(controller, "shared", lambda: standing)
+
+
+class _Nowhere:
+    """A session to a controller that says hello and answers nothing else."""
+
+    closed = False
+
+    def call(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> Any:
+        del params, timeout
+        if method == "session.hello":
+            return {"version": "coganchor 0", "protocol": controller.PROTOCOL, "pid": 0}
+        raise ConnectionRefusedError(f"a unit test reaches no controller ({method})")
+
+    def closing(self, told: Any) -> None:
+        del told
+
+    def close(self) -> None:
+        return
+
+
+class _Out(io.RawIOBase):
+    """A stand-in's stream of text lines, read as bytes."""
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+        self._lines: Iterator[str] | None = None
+        self._held = b""
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        if not self._held and self._stream is not None:
+            if self._lines is None:
+                self._lines = iter(self._stream)
+            self._held = next(self._lines, "").encode()
+        taken, self._held = self._held[: len(buffer)], self._held[len(buffer) :]
+        buffer[: len(taken)] = taken
+        return len(taken)
+
+    def close(self) -> None:
+        if not self.closed and self._stream is not None:
+            self._stream.close()
+        super().close()
+
+
+class _In(io.RawIOBase):
+    """A stand-in's stdin of text, written as bytes."""
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Any) -> int:
+        self._stream.write(bytes(data).decode())
+        return len(data)
+
+    def close(self) -> None:
+        if not self.closed:
+            self._stream.close()
+        super().close()
+
+
+class _Turned:
+    """A stand-in process, as the controller hands a turn back: in bytes, as `Popen` is."""
+
+    def __init__(self, proc: Any) -> None:
+        self.proc = proc
+        self.pid: int | None = getattr(proc, "pid", None)
+        self.stdout: Any = io.BufferedReader(_Out(proc.stdout))
+        self.stderr: Any = io.BufferedReader(_Out(getattr(proc, "stderr", None)))
+        self.stdin: Any = (
+            io.BufferedWriter(_In(proc.stdin)) if proc.stdin is not None else None
+        )
+
+    @property
+    def returncode(self) -> int | None:
+        return self.proc.returncode
+
+    def poll(self) -> int | None:
+        return self.proc.poll()
+
+    def wait(self, timeout: float | None = None) -> int:
+        return self.proc.wait(timeout)
+
+    def send_signal(self, sig: int) -> None:
+        sending = getattr(self.proc, "send_signal", None)
+        if sending is not None:
+            sending(sig)
+        else:
+            self.proc.kill()
+
+    def terminate(self) -> None:
+        self.proc.terminate()
+
+    def kill(self) -> None:
+        self.proc.kill()

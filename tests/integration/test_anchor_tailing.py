@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hmz.coganchor import launch
 from hmz.coganchor.agents import ClaudeCodeAgent, ClaudeCodeAgentConfig
 from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.backends import named
@@ -133,7 +134,7 @@ def test_a_session_under_a_projected_home_is_brought_back_before_the_home_goes(
         brings=(("CLAUDE_CONFIG_DIR/projects", str(copied)),),
     )
 
-    done = subprocess.run(
+    done = launch.run(
         settings.command(["/bin/sh", "-c", _KEEPS_UNDER_ITS_HOME]),
         capture_output=True,
         timeout=60,
@@ -183,7 +184,7 @@ def test_a_session_under_a_projected_home_is_copied_as_it_goes(
     tail = Tail(way, profile, copied, told=told)
     copy = copied / "projects" / "-w" / "s1.jsonl"
 
-    turn = subprocess.Popen(
+    turn = launch.popen(
         settings.command(["/bin/sh", "-c", _KEEPS_AS_IT_GOES, "turn", str(go)]),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,

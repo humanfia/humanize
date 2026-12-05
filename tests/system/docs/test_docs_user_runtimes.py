@@ -25,7 +25,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from hmz.coganchor.transport import Road, Target
 from tests.integration.doubles_anchor import fakes
 from tests.integration.doubles_tui import shows
 from tests.system.docs import shots
@@ -179,9 +178,6 @@ def far(world: World, monkeypatch: pytest.MonkeyPatch) -> Fakes:
     )
     (world.home / ".ssh").mkdir()
     (world.home / ".ssh" / "config").write_text(_CONFIG)
-    # A machine is given `coganchor` once a process: these are new machines each scene.
-    for host in (_HOST, _SPARE):
-        Road.to(Target.parse(f"ssh://{host}")).forget()
     return made
 
 

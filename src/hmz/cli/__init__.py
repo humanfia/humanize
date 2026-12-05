@@ -10,7 +10,7 @@ asked of the daemon by a declared command (`hmz.cli.commands`): a listing with a
 every store would be a second interface to learn, and the one with the sheets in it is the
 interface.
 
-The other command in the listing is `hmz internal`, which is the six lines Humanize spawns
+The other command in the listing is `hmz internal`, which is the three lines Humanize spawns
 for itself gathered under one name. They are listed rather than hidden because a command
 nobody can discover is a command nobody can debug, and a listing that leaves out half of what
 a program runs says something untrue about it. What they are is said instead of concealed:
@@ -22,10 +22,9 @@ not pay for the terminal interface it is not opening.
 
 A command whose line takes a parser of its own has a module of its own here, so that reaching
 one of them costs nothing for the others -- which is what `web.py`, `update.py`, and
-`cli.py`, `hook.py` and `tools.py`, three of the six under `hmz internal`, are.
-The other three -- `anchor`, `cred` and `fence` -- are `coganchor`'s, which this process
-becomes. `exec` has none: the line it takes is read by :func:`hmz.runtime.runner.read_line`,
-since the terminal interface starts a flow from the same parts.
+`cli.py`, `hook.py` and `tools.py`, the three under `hmz internal`, are. `exec` has none:
+the line it takes is read by :func:`hmz.runtime.runner.read_line`, since the terminal
+interface starts a flow from the same parts.
 
 :mod:`hmz.cli.output` is the one module every command may reach: who is reading -- somebody at
 a terminal, or a program -- is one question rather than one per command, and it costs nothing
@@ -336,70 +335,6 @@ def _ending(running: Run, ended: list[int]) -> Generator[None]:
         told.set()
 
 
-def _coganchor(command: str, argv: list[str]) -> int:
-    """Hands an internal command to `coganchor`, which carries out the anchor's three.
-
-    This process becomes that program, so nothing after this call runs where there is one.
-
-    Args:
-      command: `anchor`, `fence` or `cred`.
-      argv: What followed the command's name.
-
-    Returns:
-      127, having said so, where no `coganchor` is built for this machine.
-    """
-    import os
-    import platform
-
-    from hmz.coganchor import binary
-
-    program = binary.found()
-    if program is not None:
-        os.execv(program, [str(program), *binary.translated(command, argv)])  # noqa: S606
-    print(
-        "hmz: no coganchor is built for this machine "
-        f"({platform.system()} {platform.machine()})",
-        file=sys.stderr,
-    )
-    return 127
-
-
-def _anchor(argv: list[str]) -> int:
-    """Runs the agent named on the command line, with its work landing on another machine.
-
-    Args:
-      argv: What followed the command name.
-
-    Returns:
-      127 where there is no `coganchor` to run it; otherwise this process becomes it.
-    """
-    return _coganchor("anchor", argv)
-
-
-def _cred(argv: list[str]) -> int:
-    """Runs a program whose credentials are kept somewhere other than where it looks.
-
-    Args:
-      argv: What followed the command name.
-
-    Returns:
-      127 where there is no `coganchor` to run it; otherwise this process becomes it.
-    """
-    return _coganchor("cred", argv)
-
-
-def _fence(argv: list[str]) -> int:
-    """Runs a program walled in to what its flow's permission lets it reach.
-
-    Args:
-      argv: What followed the command name.
-
-    Returns:
-      127 where there is no `coganchor` to run it; otherwise this process becomes it.
-    """
-    return _coganchor("fence", argv)
-
-
 def _tools(argv: list[str]) -> int:
     """Carries the tool protocol between a coding agent and the flow whose callbacks it is.
 
@@ -488,10 +423,10 @@ def _internal(argv: list[str]) -> int:
     """Routes to whichever of the lines Humanize spawns for itself was named.
 
     The same routing as the top of the line, one level down, and for the same reason: a name
-    it knows is handed the rest of the line untouched, so that `hmz internal anchor --help` is
-    answered by the anchor's own parser rather than eaten by this one, and reaching one of
+    it knows is handed the rest of the line untouched, so that `hmz internal tools --help` is
+    answered by that command's own parser rather than eaten by this one, and reaching one of
     them loads no module of any other. Anything else -- a name nobody has, or nothing at all
-    -- is answered by a parser built here, which lists the six and exits.
+    -- is answered by a parser built here, which lists them and exits.
 
     Args:
       argv: What followed `internal`, beginning with the name of one of them.
@@ -503,7 +438,7 @@ def _internal(argv: list[str]) -> int:
         import argparse
 
         # Its own parser rather than a subparser of the one at the top: the top-level help
-        # names the commands and not what they take, so this is where the six are written
+        # names the commands and not what they take, so this is where they are written
         # out, and it is reached only when somebody asks about them.
         parser = argparse.ArgumentParser(
             prog="hmz internal",
@@ -656,32 +591,21 @@ def _closes(app: Humanize) -> int:
 
 
 #: What Humanize spawns for itself, each as what carries it out and the line `hmz internal`
-#: shows it as. A turn taken as an account runs the CLI with the paths it keeps its
-#: credentials at pointed into that account's directory, and the supervisor doing the pointing
-#: has to be a process of its own -- it forks the program and takes the signal handling with
-#: it, which a flow pumping turns from threads of its own has none to lend. A flow's own
-#: callbacks are the same shape the other way round: a CLI takes a tool by starting a program,
-#: so there is a program, and it does nothing but carry the protocol back to the process the
-#: callbacks are in. A moment of a flow's is that same shape once more: a CLI takes a hook by
-#: starting a program and waiting for what it says, which is the one place a `PreToolUse` can
-#: be refused rather than watched. An anchored turn is the fourth: `AnchorConfig.command()`
-#: renders one for every turn whose work lands on another machine, and the `coganchor`
-#: shipped to a target answers it by running `coganchor anchor`. A fenced turn
-#: is the fifth, and the same shape as the first: the wall around a CLI is put up by the
-#: process it walls in, and the one serving its proxy has to stay outside it. A flow's own
-#: command line is the sixth: a shell runs a program by finding a file on its PATH, so the
-#: file is a script that starts a program carrying the run back to the flow. All six are
-#: a command line because there is no other way to start a process, and none of them is a line
-#: anybody types -- which is a reason to keep them together under one name and behind one
-#: sentence saying so, and not a reason to keep them out of the listing. A command that is not
-#: in the listing is one nobody can look up when it is the thing that failed, and every one of
-#: these fails where a person is reading: a relay that could not reach a flow, a supervisor
-#: whose program was not there, a target that answered nothing.
+#: shows it as. A flow's own callbacks are each a program a CLI starts: a CLI takes a tool by
+#: starting a program, so there is a program, and it does nothing but carry the protocol back
+#: to the process the callbacks are in. A moment of a flow's is that same shape once more: a
+#: CLI takes a hook by starting a program and waiting for what it says, which is the one place
+#: a `PreToolUse` can be refused rather than watched. A flow's own command line is the third:
+#: a shell runs a program by finding a file on its PATH, so the file is a script that starts a
+#: program carrying the run back to the flow. All three are a command line because there is no
+#: other way to start a process, and none of them is a line anybody types -- which is a reason
+#: to keep them together under one name and behind one sentence saying so, and not a reason to
+#: keep them out of the listing. A command that is not in the listing is one nobody can look
+#: up when it is the thing that failed, and every one of these fails where a person is
+#: reading: a relay that could not reach a flow. What runs a turn, a fence or an account's
+#: credentials is the coganchor controller's, and no line of `hmz`.
 INTERNAL = {
-    "anchor": (_anchor, "run an agent turn on another machine"),
     "cli": (_cli, "relay agent runs of a flow's command line to the flow"),
-    "cred": (_cred, "run a program with credentials from an account"),
-    "fence": (_fence, "run a program held to what its flow permits"),
     "hook": (_hook, "relay agent hooks to a flow"),
     "tools": (_tools, "relay agent tool calls to a flow"),
 }
@@ -693,7 +617,7 @@ INTERNAL = {
 #: else Humanize keeps is walked at the prompt rather than typed, or asked of the daemon by a
 #: declared command (`hmz.cli.commands`), a run already held here included, which `hmz` with
 #: no command opens.
-#: The last is the door onto :data:`INTERNAL` -- one entry rather than six, so that what a
+#: The last is the door onto :data:`INTERNAL` -- one entry rather than three, so that what a
 #: person may type stays short while what Humanize runs stays something they can read. There
 #: is no command for the terminal interface either: naming nothing at all is how it opens.
 COMMANDS = {

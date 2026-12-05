@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import dataclasses
+import io
 import threading
 import time
 from dataclasses import dataclass, field
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pydantic
 import pytest
 
-from hmz.coganchor import AnchorConfig, backends, crossing, prices
+from hmz.coganchor import AnchorConfig, backends, controller, crossing, prices
 from hmz.coganchor import agents as coganchor_agents
 from hmz.coganchor.agents import Question
 from hmz.coganchor.agents import base as coganchor_base
@@ -522,13 +523,25 @@ ON_GPU = Harnessing(
 
 
 class Asked:
-    """A machine asked whether it has the CLI, which says it has."""
+    """A machine asked whether it has the CLI, as a turn of the controller's: it has."""
 
-    pid = 0
-    returncode = 0
+    def __init__(self, *asked: Any, **said: Any) -> None:
+        del asked, said
+        self.pid = None
+        self.returncode = 0
+        self.stdin = io.BytesIO()
+        self.stdout = io.BytesIO()
+        self.stderr = io.BytesIO()
 
-    async def communicate(self) -> tuple[bytes, bytes]:
-        return b"", b""
+    def poll(self) -> int:
+        return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        del timeout
+        return self.returncode
+
+    def send_signal(self, sig: int) -> None:
+        del sig
 
 
 async def test_a_harness_runtime_for_work_on_a_tcp_target_is_refused_as_it_is_settled(
@@ -555,12 +568,7 @@ async def test_a_harness_runtime_for_work_on_a_tcp_target_is_refused_as_it_is_se
 @pytest.fixture
 def answering(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every machine asked whether it has the CLI says it has, and is not started."""
-
-    async def ask(*argv: Any, **_: Any) -> Asked:
-        del argv
-        return Asked()
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", ask)
+    monkeypatch.setattr(controller.shared(), "start_turn", Asked)
 
 
 def _gate(hooks: HookTable, kind: HookKind) -> None:
@@ -670,12 +678,12 @@ async def test_an_env_machine_that_cannot_fence_names_what_it_needs(
     needs: str,
 ) -> None:
     from hmz import coganchor as package
-    from hmz.coganchor import proto
+    from hmz.coganchor import paths
 
     fence = SimpleNamespace(open=False, online=online)
     monkeypatch.setattr(harnessing, "fenced", returning(fence))
     monkeypatch.setattr(package, "check", returning({}))
-    monkeypatch.setattr(proto, "hello_fences", returning(False))
+    monkeypatch.setattr(paths, "hello_fences", returning(False))
 
     with pytest.raises(HarnessSandboxed) as refused:
         await open_agent(_spec()).open(
@@ -695,7 +703,7 @@ class Asking:
     returncode: int = 0
     asked: list[tuple[Any, ...]] = field(default_factory=list[tuple[Any, ...]])
 
-    async def __call__(self, *argv: Any, **_: Any) -> Asked:
+    def __call__(self, *argv: Any, **_: Any) -> Asked:
         self.asked.append(argv)
         answer = Asked()
         answer.returncode = self.returncode
@@ -704,9 +712,12 @@ class Asking:
 
 @pytest.fixture
 def asking(monkeypatch: pytest.MonkeyPatch) -> Asking:
-    """Machines asked whether they have the CLI, which say they have, unless told not to."""
+    """Machines asked whether they have the CLI, which say they have, unless told not to.
+
+    Each asked as a turn of the controller's, as a native turn there would be.
+    """
     ask = Asking()
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", ask)
+    monkeypatch.setattr(controller.shared(), "start_turn", ask)
     return ask
 
 

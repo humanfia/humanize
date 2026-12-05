@@ -536,7 +536,7 @@ def harnessed(machine: MachineConfig | None) -> str:
       has, and `<backend>[@<provider>]` for a harness carried to another machine -- or the
       target reaching it, for one :func:`carried` was told nothing of.
     """
-    from hmz.coganchor.elsewhere import HERE
+    from hmz.coganchor.anchor import HERE
     from hmz.coganchor.machines import AnchoredConfig
 
     if not isinstance(machine, AnchoredConfig):

@@ -771,10 +771,8 @@ class SlurmRuntime:
       constraint: The node features a job needs, as `--constraint` takes them, or "".
       python: A Python of at least 3.12 on its nodes, absolute or under `~/`, for a cluster
         whose nodes have none; "" for whatever they have.
-      via: How a job's node is reached once it runs: `srun`, a step of the job per
-        connection, which every cluster allows; or `tcp`, a connection apiece to the serving
-        half the job itself runs, which needs this machine to reach its nodes' ports and
-        holds none of the ports `srun` may have here, which a cluster may give it few of.
+      via: `srun` or `tcp`, accepted and not used: the coganchor controller picks the edge
+        to a job's node itself.
       run_args: What else `sbatch` is told.
       cpus: How many CPUs its jobs may hold all told, or 0 for as many as the cluster gives.
       memory: How many bytes of memory, likewise.

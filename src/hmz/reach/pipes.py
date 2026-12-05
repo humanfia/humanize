@@ -2,9 +2,9 @@
 
 Every carrier comes to the same thing once it is open -- a socket, or the standard streams of
 a child -- and what is put over it next, TLS or the messages themselves, should not have to
-know which it was. :class:`hmz.rpc.Pipe` is that
-one shape, of a socket's `recv`, `sendall` and `close`, and this module is a pipe of each kind
-there is. Whether a carrier is trusted is its route's to say
+know which it was. :class:`hmz.rpc.Pipe` is that one shape, of a socket's `recv`, `sendall`
+and `close`, and this module is a pipe of each kind there is but a socket's, which is
+:class:`hmz.rpc.pipe.SocketPipe`. Whether a carrier is trusted is its route's to say
 (:attr:`hmz.reach.Route.trusted`), and each pipe here also says it as `trusted`.
 """
 
@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import socket
 import subprocess
 import threading
 from typing import IO, TYPE_CHECKING
@@ -23,7 +22,6 @@ if TYPE_CHECKING:
 __all__ = [
     "SYNC",
     "ProcessPipe",
-    "SocketPipe",
     "StreamPipe",
     "splice",
     "stdio",
@@ -41,47 +39,6 @@ _CHUNK = 1 << 16
 
 #: How long a child is given to stop before it is killed.
 _STOPPING = 5.0
-
-
-class SocketPipe:
-    """A connected stream socket: a Unix socket, or TCP however it was reached."""
-
-    def __init__(self, sock: socket.socket, *, trusted: bool) -> None:
-        """Holds a socket.
-
-        Args:
-          sock: It, connected and blocking.
-          trusted: Whether its carrier is trusted.
-        """
-        self._sock = sock
-        self._trusted = trusted
-        self._closing = threading.Lock()
-        self._closed = False
-
-    @property
-    def trusted(self) -> bool:
-        return self._trusted
-
-    def recv(self, size: int) -> bytes:
-        try:
-            return self._sock.recv(size)
-        except OSError:
-            if self._closed:
-                return b""
-            raise
-
-    def sendall(self, data: bytes) -> None:
-        self._sock.sendall(data)
-
-    def close(self) -> None:
-        with self._closing:
-            if self._closed:
-                return
-            self._closed = True
-        # Shut down before it is closed, which is what wakes a read waiting on it.
-        with contextlib.suppress(OSError):
-            self._sock.shutdown(socket.SHUT_RDWR)
-        self._sock.close()
 
 
 class StreamPipe:

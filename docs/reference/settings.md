@@ -95,7 +95,7 @@ my-agent = ["my-agent", "--acp"]
 gpu-box = { host = "10.0.0.2", user = "alex" }
 
 [runtimes.slurm]
-hpc = { partition = "batch", time = "04:00:00", via = "tcp", max_jobs = 8 }
+hpc = { partition = "batch", time = "04:00:00", max_jobs = 8 }
 
 [backup]
 defaults = ["lab"]
@@ -139,8 +139,6 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `watchdog` | number of seconds | absent: `900`; `360` for `dsh` | How long a turn may stay silent before the watchdog acts, for every harness. `0` or less turns the watchdog off. A value that is not a number is ignored. Edited by hand only. |
 | `name` | string | your login name, else `somebody` | The name an interface attaches to a daemon under, as `<name>@<kind>`. Edited by hand only. |
 | `ssh_reuse` | boolean | `true` | `true`: every `ssh` Humanize runs to one host shares one connection (`ControlMaster=auto`, `ControlPersist=120`). `false` turns sharing off, also for the `coganchor` a session starts. Edited by hand only. |
-| `rendezvous.host` | string | this machine's outward-facing address | The address the two halves of a remote turn dial to meet. Edited by hand only. |
-| `rendezvous.port` | integer | `0`, any free port | The port of that meeting point, which listens on every interface. A number that is not whole fails the session. Edited by hand only. |
 | `coganchor` | string | the build shipped in the package | Path of a `coganchor` binary to run on this machine. Other machines still get the packaged builds. Ignored when it names no file. Edited by hand only. |
 | `spelling` | integer | absent | Format version for environment specs in this file. Every write sets it to `2`. Do not edit. |
 
@@ -370,7 +368,7 @@ Requires `host` or `alias`.
 | --- | --- | --- |
 | `partition`, `account`, `qos`, `constraint` | string | `""` |
 | `time` | string | `""`. Minutes, `MM:SS`, `HH:MM:SS`, `D-HH[:MM[:SS]]`, `UNLIMITED`, or `INFINITE`. |
-| `via` | `srun` or `tcp` | `srun` |
+| `via` | `srun` or `tcp` | `srun`. Accepted and ignored. |
 | `python` | string | `""`. Accepted and ignored. |
 | `run_args` | list of strings | `[]` |
 | `cpus` | number | `0` |

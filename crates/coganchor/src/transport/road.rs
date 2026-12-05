@@ -78,7 +78,7 @@ impl Road {
     ///
     /// # Panics
     ///
-    /// For a `tcp://` or `peer://` target, on whose far side nothing is started, and where a
+    /// For a `tcp://` target, on whose far side nothing is started, and where a
     /// docker endpoint's `ssh` shim cannot be written. [`Road::try_line`] says so instead.
     pub fn line(&self, argv: &[OsString]) -> Vec<OsString> {
         self.try_line(argv)
@@ -416,6 +416,11 @@ static SHARED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// Turns ssh connection sharing off for this process, before anything is run over ssh.
 pub fn unshared() {
     SHARED.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether ssh connections are shared: false once [`unshared`] has been called.
+pub fn shared() -> bool {
+    SHARED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The ssh options that let every command to a host ride one connection, worked out once per

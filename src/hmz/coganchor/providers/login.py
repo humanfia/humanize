@@ -14,8 +14,9 @@ under. Both kinds end up as one provider, and a turn run under it cannot tell wh
 from __future__ import annotations
 
 import os
-import subprocess
 from typing import TYPE_CHECKING
+
+from hmz.coganchor import launch
 
 from . import redirect
 from .store import ENV, add, filled, find, ready, ways
@@ -126,14 +127,12 @@ def sign_in(
     argv = [filled(one, said) for one in way.argv]
     spawned = redirect.command(provider.swaps(), argv)
     fed = said.get(way.stdin, "") if way.stdin else ""
-    landed = subprocess.run(
+    # On this process's own terminal: a login opens a browser, prints a code, waits.
+    return launch.carried(
         spawned,
-        input=f"{fed}\n" if way.stdin else None,
-        text=True,
+        input=f"{fed}\n".encode() if way.stdin else None,
         env={**os.environ, **provider.env},
-        check=False,
     )
-    return landed.returncode
 
 
 def again(cli: str, name: str) -> Provider | None:

@@ -1,0 +1,246 @@
+// The Humanize Protocol: the gRPC services of a coganchor node.
+//
+// This file is part of [COGANCHOR] (protocol/coganchor/coganchor.md), which states how these
+// services are carried, together with the S3 requests that carry file contents, on the HTTP/2
+// connection of an edge (Section 4 of [COGANCHOR]). It is normative: a node serves exactly these
+// services and methods, and a client calls no other.
+//
+// Every path is a virtual path (Section 2.4 of [COGANCHOR]), carried as its bytes, so that a
+// path that is not UTF-8 crosses the edge unchanged. A failure of the operating system is
+// answered as a gRPC status with the trailer `x-errno` (Section 4.5 of [COGANCHOR]).
+
+syntax = "proto3";
+
+package coganchor.v1;
+
+// What a node is and what it serves.
+service Node {
+  // Answered by every node, before and after any other call on the edge.
+  rpc Hello(HelloRequest) returns (HelloReply);
+}
+
+// The metadata operations of an anchor on the paths of its exports. File contents are not
+// carried here but by S3 (Section 4.4 of [COGANCHOR]).
+service Fs {
+  rpc Stat(PathRequest) returns (StatReply);
+  rpc ListDir(PathRequest) returns (ListDirReply);
+  rpc Mkdir(MkdirRequest) returns (Empty);
+  rpc Rmdir(PathRequest) returns (Empty);
+  rpc Unlink(PathRequest) returns (Empty);
+  rpc Rename(RenameRequest) returns (Empty);
+  rpc Symlink(SymlinkRequest) returns (Empty);
+  rpc Link(LinkRequest) returns (Empty);
+  rpc Readlink(PathRequest) returns (ReadlinkReply);
+  rpc Chmod(ChmodRequest) returns (Empty);
+  rpc Truncate(TruncateRequest) returns (Empty);
+  rpc Utime(UtimeRequest) returns (Empty);
+}
+
+// A command run on the anchor's machine.
+service Exec {
+  // The client's first message is `start`; every later one is `stdin`, `signal`, `resize` or
+  // `hold`. The server sends `output` messages and, last, one `exited`.
+  rpc Run(stream ExecIn) returns (stream ExecOut);
+}
+
+// A TCP connection opened from the anchor's machine.
+service Tunnel {
+  // The client's first message is `open`; every later one is `data`. The server sends `data`.
+  rpc Open(stream TunnelIn) returns (stream TunnelOut);
+}
+
+message Empty {}
+
+message HelloRequest {
+  // The protocol version of the client, a version of semantic versioning 2.0.0.
+  string protocol = 1;
+}
+
+message Export {
+  bytes virtual = 1;
+  bytes real = 2;
+  // The S3 bucket of the export: `e<index>`, `<index>` its place in the order the exports were
+  // given, from 0.
+  string bucket = 3;
+}
+
+message FenceAbility {
+  bool fs = 1;
+  bool net = 2;
+}
+
+message HelloReply {
+  // `coganchor <version>`.
+  string version = 1;
+  // The node protocol version of the server.
+  string protocol = 2;
+  string hostname = 3;
+  // `darwin` or `linux`.
+  string platform = 4;
+  int64 pid = 5;
+  // `cog`, `anchor` or `relay`.
+  string role = 6;
+  // Longest virtual path first.
+  repeated Export exports = 7;
+  FenceAbility fence = 8;
+}
+
+message PathRequest {
+  bytes path = 1;
+}
+
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_FILE = 1;
+  KIND_DIR = 2;
+  KIND_LINK = 3;
+  KIND_OTHER = 4;
+}
+
+message StatReply {
+  Kind kind = 1;
+  // `st_mode`, the type bits included.
+  uint32 mode = 2;
+  uint64 size = 3;
+  int64 mtime_ns = 4;
+  // What a symbolic link names; empty for any other kind.
+  bytes target = 5;
+}
+
+message Entry {
+  bytes name = 1;
+  StatReply stat = 2;
+}
+
+message ListDirReply {
+  // In the directory's own order.
+  repeated Entry entries = 1;
+  // The mode and modification time of the directory itself.
+  uint32 mode = 2;
+  int64 mtime_ns = 3;
+}
+
+message MkdirRequest {
+  bytes path = 1;
+  // Absent: 0o777.
+  optional uint32 mode = 2;
+  bool parents = 3;
+}
+
+message RenameRequest {
+  bytes src = 1;
+  bytes dst = 2;
+  // Absent or true: replace `dst`; false: fail with EEXIST where `dst` exists.
+  optional bool replace = 3;
+}
+
+message SymlinkRequest {
+  bytes path = 1;
+  bytes target = 2;
+}
+
+message LinkRequest {
+  bytes src = 1;
+  bytes dst = 2;
+}
+
+message ReadlinkReply {
+  bytes target = 1;
+}
+
+message ChmodRequest {
+  bytes path = 1;
+  uint32 mode = 2;
+}
+
+message TruncateRequest {
+  bytes path = 1;
+  uint64 size = 2;
+}
+
+message UtimeRequest {
+  bytes path = 1;
+  // An absent time is kept; both absent set both to now.
+  optional int64 atime_ns = 2;
+  optional int64 mtime_ns = 3;
+}
+
+message Winsize {
+  uint32 rows = 1;
+  uint32 cols = 2;
+}
+
+message ExecStart {
+  // Not empty.
+  repeated bytes argv = 1;
+  // Run in place of argv[0]; empty for none.
+  bytes program = 2;
+  bytes cwd = 3;
+  map<string, bytes> env = 4;
+  bool tty = 5;
+  Winsize winsize = 6;
+  // The fence drawn on the target (Section 6.7.1 of [COGANCHOR]) as UTF-8 JSON; empty for none.
+  string fence = 7;
+  // The backend that fence is held with (Section 6.3 of [COGANCHOR]); empty for `auto`.
+  string sandbox = 8;
+}
+
+message ExecStdin {
+  bytes data = 1;
+  // Close the command's standard input after `data`.
+  bool eof = 2;
+}
+
+message ExecSignal {
+  int32 sig = 1;
+}
+
+message ExecHold {
+  bool held = 1;
+}
+
+message ExecIn {
+  oneof msg {
+    ExecStart start = 1;
+    ExecStdin stdin = 2;
+    ExecSignal signal = 3;
+    Winsize resize = 4;
+    ExecHold hold = 5;
+  }
+}
+
+message ExecOutput {
+  // 1 standard output, 2 standard error.
+  uint32 stream = 1;
+  bytes data = 2;
+}
+
+message ExecExited {
+  oneof how {
+    int32 exit_code = 1;
+    int32 signal = 2;
+  }
+}
+
+message ExecOut {
+  oneof msg {
+    ExecOutput output = 1;
+    ExecExited exited = 2;
+  }
+}
+
+message TunnelOpen {
+  string host = 1;
+  uint32 port = 2;
+}
+
+message TunnelIn {
+  oneof msg {
+    TunnelOpen open = 1;
+    bytes data = 2;
+  }
+}
+
+message TunnelOut {
+  bytes data = 1;
+}

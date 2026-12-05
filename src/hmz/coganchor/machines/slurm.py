@@ -3,24 +3,19 @@
 What :mod:`.swarm` is for a docker swarm, this is for Slurm: the machine is not named but asked
 of the scheduler, as a job of one task submitted with `sbatch` from this machine, and the
 cluster puts it on whichever node has the CPUs, memory and GPUs it asks for. Where it landed is
-only known once it runs, and from then on it is reached one of two ways.
+only known once it runs, and from then on it is the target `slurm://<job>`.
 
-`srun`, the way the cluster itself reaches a running job: `srun --jobid=<job> --overlap`, a step
-of that job on its node, sharing what the job was given rather than asking for more. Every
-command is a step of its own, and every step holds listening ports on this machine while it
-runs -- which a cluster may give `srun` only a few dozen of, shared by everybody here.
-
-Or `tcp`: the job's own batch step is coganchor's serving half, left listening on the node for
-as many connections as there are, each presenting a secret only this machine was told. Nothing
-holds a port here, and every command still runs inside the job -- its CPUs, its memory, its
-end. `srun` is then only what puts `coganchor` on the node and reads which port the serving half
-was given, each once.
+The job itself does nothing but hold the allocation. The coganchor controller of this machine
+reaches it the way the cluster itself reaches a running job -- `srun --jobid=<job> --overlap`,
+a step of that job on its node, sharing what the job was given rather than asking for more --
+and opens an anchor there, over whichever edge to the node it could make; every command still
+runs inside the job, its CPUs, its memory, its end.
 
 Nothing is a container here. The workspace is the directory as the node names it, which is
 whatever the node's filesystems say: a cluster's shared filesystem, in practice, at the same
 path on every node a job may land on and on this one. What a turn runs runs as the user who
-submitted the job, with the node's own tools; the serving half is `coganchor`, which needs no
-Python there, so a Python the runtime names is kept for its spelling and not used.
+submitted the job, with the node's own tools; the anchor is `coganchor`, which needs no Python
+there, so a Python the runtime names is kept for its spelling and not used.
 
 What a job asks for is what it is limited to: the cluster confines a job to its allocation.
 The labels a container of :mod:`.docker` carries go in the job's comment, so that what a
@@ -34,9 +29,6 @@ import errno
 import logging
 import math
 import os
-import re
-import secrets
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -48,14 +40,7 @@ from urllib.parse import parse_qsl, quote, urlencode
 
 from hmz.coganchor import AnchorConfig
 from hmz.coganchor.places import MANAGED, REMOTE
-from hmz.coganchor.transport import (
-    REMOTE_CACHE,
-    REMOTE_STATE,
-    SLURM,
-    Road,
-    Target,
-    awaiting,
-)
+from hmz.coganchor.transport import SLURM, Target
 
 from .base import MachineBase, MachineConfig
 from .docker import CPUS, GPUS, MEMORY, Allocation
@@ -67,8 +52,8 @@ __all__ = ["SRUN", "TCP", "VIA", "Slurm", "SlurmConfig", "Unplaced", "jobs"]
 
 log = logging.getLogger(__name__)
 
-#: The two ways a job's node is reached: a step of the job's own per command, by `srun`; or a
-#: connection to the serving half the job itself runs, over TCP.
+#: The ways a job's node was once said to be reached, which a runtime may still say and nothing
+#: reads: the controller picks the edge to the node itself.
 SRUN = "srun"
 TCP = "tcp"
 VIA = (SRUN, TCP)
@@ -76,16 +61,8 @@ VIA = (SRUN, TCP)
 #: Marks a job as one of ours, and whose: the label :mod:`.docker` marks a container with.
 _LABEL = "humanize"
 
-#: What the job does while the turns come and go, reached by `srun`: nothing, for as long as
-#: it is let.
+#: What the job does while the turns come and go: nothing, for as long as it is let.
 _IDLE = "exec sleep 2147483647"
-
-#: What a `tcp` job's serving half exports beside the workspace, in the words of the job's own
-#: shell once :data:`~hmz.coganchor.transport.REMOTE_STATE` has run: where everything derived
-#: from a workdir lives on the node, under Humanize's state directory there as the node itself
-#: says it, so that a scratch directory, a temporary copy and a worktree with no directory of
-#: its own can be made and worked in over the one listener.
-_DERIVED = '"$s/envs"'
 
 #: The states a job has left for good, as Slurm names them -- or will have once it is out.
 _OVER = frozenset(
@@ -105,8 +82,7 @@ _OVER = frozenset(
     }
 )
 
-#: How often a job that has not yet started, or a serving half not yet listening, is asked
-#: after.
+#: How often a job that has not yet started is asked after.
 _POLL = 1.0
 
 #: And how long it may go between two questions at the most, once it has been waiting a while.
@@ -118,16 +94,9 @@ _GONE = "Invalid job id"
 #: How long each question asked of the cluster may take.
 _ASKING = 60.0
 
-#: How long a job's serving half is given to be listening once the job runs and `coganchor`
-#: is on the node.
-_LISTENING = 60.0
-
 #: What `squeue` is asked to say of each job, one field apiece, and what separates them --
 #: which neither a job id, a state, a reason, a comment written here nor a node can hold.
 _FIELDS = "%i|%T|%r|%k|%N"
-
-#: What the serving half says on its way up, once it is listening: the address and the port.
-_LISTENING_ON = re.compile(r"hmz internal anchor serve listening \S+ (\d+)")
 
 
 class Unplaced(RuntimeError):  # noqa: N818 -- named for what happened, as the rest are
@@ -153,8 +122,8 @@ class SlurmConfig(MachineConfig):
       constraint: The node features it needs, as `--constraint` takes them, or "".
       python: A Python of at least 3.12 on the job's node, for nodes whose own are older:
         absolute, or under `~/`; "" for whatever the node has.
-      via: How the job's node is reached once it runs: :data:`SRUN`, a step of the job per
-        command, or :data:`TCP`, a connection apiece to the serving half the job runs.
+      via: Accepted and not used, one of :data:`VIA`: the controller picks how the job's
+        node is reached.
       sbatch_args: What else `sbatch` is told, ahead of what the job asks for.
       labels: Labels to write in the job's comment beside Humanize's own.
       placing: How long, in seconds, the job may wait for a node before it is given up on,
@@ -302,8 +271,6 @@ class Slurm(MachineBase):
 
     Attributes:
       job: The job's id once it is submitted, or "" before.
-      token: The secret its serving half asks of every connection, where the node is reached
-        over :data:`TCP`; None otherwise.
     """
 
     _config: SlurmConfig
@@ -317,7 +284,6 @@ class Slurm(MachineBase):
         super().__init__(config)
         self._mirror: tempfile.TemporaryDirectory[str] | None = None
         self.job = ""
-        self.token = secrets.token_urlsafe(32) if config.via == TCP else None
 
     def submit(self) -> str:
         """Submits the job, where it is not submitted yet, without waiting for it to run.
@@ -340,17 +306,14 @@ class Slurm(MachineBase):
                 prefix="hmz.", ignore_cleanup_errors=True
             )
         name = config.name or Path(self._mirror.name).name
-        # A script holding the secret is read by `sbatch` from its stdin: `--wrap` would put
-        # it on a command line, which anybody on this machine could read.
-        script = self._script()
-        secret = config.via == TCP
         made = _asked(
             [
                 "sbatch",
                 "--parsable",
                 "--job-name",
                 name,
-                *self._output(),
+                "--output",
+                os.devnull,
                 "--export",
                 "HOME,USER",
                 "--chdir",
@@ -359,10 +322,10 @@ class Slurm(MachineBase):
                 self._labelled(),
                 *config.sbatch_args,
                 *self._asks(),
-                *(() if secret else ("--wrap", script)),
+                "--wrap",
+                _IDLE,
             ],
             _ASKING,
-            f"#!/bin/sh\n{script}\n" if secret else None,
         )
         job = (
             made.stdout.strip().splitlines()[-1].partition(";")[0]
@@ -381,20 +344,20 @@ class Slurm(MachineBase):
 
         Returns:
           The anchor that reaches it: the workspace by its path on the node, and the job by
-          a target `srun` reaches it through, or its serving half's address and secret.
+          the `slurm://` target the controller opens an anchor on.
 
         Raises:
           FileNotFoundError: If there is no `sbatch` here.
           Unplaced: If no node took the job in time.
-          RuntimeError: If it could not be submitted, or ended before it ran, or its serving
-            half did not listen, or what came up is not the machine these settings promised.
+          RuntimeError: If it could not be submitted, or ended before it ran, or what came up
+            is not the machine these settings promised.
           OSError: If the cluster could not be asked, or the node cannot serve the workspace.
         """
         config = self._config
         try:
             self.submit()
-            node = self._running()
-            stepped = Target.parse(
+            self._running()
+            target = Target.parse(
                 f"{SLURM}://{self.job}"
                 + (
                     f"?python={quote(config.python, safe='/~')}"
@@ -402,18 +365,11 @@ class Slurm(MachineBase):
                     else ""
                 )
             )
-            road = Road.to(stepped)
-            road.forget()
-            target = stepped
-            if config.via == TCP:
-                road.shipped()
-                target = Target.parse(f"tcp://{node}:{self._listening(road)}")
             assert self._mirror is not None  # noqa: S101 -- made as the job was submitted
             anchor = AnchorConfig(
                 target=target.describe(),
                 workspace=config.workspace,
                 shadow=str(Path(self._mirror.name) / "shadow"),
-                token=self.token,
             )
             self.observe(anchor)
         except BaseException:
@@ -429,10 +385,6 @@ class Slurm(MachineBase):
             with contextlib.suppress(OSError):
                 _asked(["scancel", self.job], _ASKING)
             self.job = ""
-        if self.token is not None:
-            from hmz.coganchor.argv import forget
-
-            forget(self.token)
         self._mirror.cleanup()
         self._mirror = None
 
@@ -478,67 +430,6 @@ class Slurm(MachineBase):
                 )
             time.sleep(pause)
             pause = min(pause * 2, _POLL_MOST)
-
-    def _listening(self, road: Road) -> int:
-        """The port the job's serving half listens on, once it says it is listening.
-
-        Raises:
-          RuntimeError: If it did not say within :data:`_LISTENING`.
-        """
-        began = time.monotonic()
-        said = ""
-        while time.monotonic() - began < _LISTENING:
-            ran = road.run(["/bin/cat", self._said()])
-            said = ran.stdout.decode(errors="replace")
-            found = _LISTENING_ON.search(said)
-            if found:
-                return int(found[1])
-            time.sleep(_POLL)
-        raise RuntimeError(
-            f"job {self.job} did not say it was listening within {_LISTENING:g}s"
-            + (f": {said.strip()[-400:]}" if said.strip() else "")
-        )
-
-    def _said(self) -> str:
-        """Where on its node the job's batch step writes what its serving half says."""
-        return f"/tmp/hmz-slurm-{self.job}.out"  # noqa: S108 -- the node's, and its own
-
-    def _output(self) -> list[str]:
-        """Where the job's batch step writes: nowhere, unless its serving half is to say."""
-        if self._config.via == TCP:
-            return ["--output", "/tmp/hmz-slurm-%j.out"]  # noqa: S108
-        return ["--output", os.devnull]
-
-    def _script(self) -> str:
-        """What the job runs: nothing, or its serving half once `coganchor` is on the node.
-
-        `coganchor` is put there by `srun` once the job runs, named by the build for the node's
-        platform -- which nobody has asked it yet, so the script asks and waits for that one --
-        and run with no Python, whatever `python` says. The secret is in the script, handed to
-        the anchor on a descriptor rather than on a command line, which anybody on the node
-        could read; :meth:`submit` keeps the script off `sbatch`'s own.
-
-        It exports the workspace and :data:`_DERIVED`, which every connection to it shares: a
-        fence drawn again on the node is drawn around what is exported, so not `/`. The `envs/`
-        an earlier Humanize kept on the node is moved there first, as the probe of a host does.
-        """
-        config = self._config
-        if config.via != TCP:
-            return _IDLE
-        # Handed to the anchor on a descriptor: written by the shell's own `printf` to a file
-        # `mktemp` makes `0600`, opened as descriptor 3, and removed before anything else runs.
-        secret = (
-            't=$(mktemp "${TMPDIR:-/tmp}/hmz.XXXXXXXX") || exit 1; '
-            f'printf %s {shlex.quote(self.token or "")} > "$t"; exec 3< "$t"; rm -f "$t"; '
-        )
-        if config.python:
-            log.debug("job %s names a Python, which coganchor has no use for", self.job)
-        serving = ["anchor", "--listen", "0.0.0.0:0", "--export", config.workspace]
-        return (
-            f"{secret}{REMOTE_STATE}{awaiting(REMOTE_CACHE)}; "
-            f'touch -c -h "$p"; exec "$p" {shlex.join(serving)} --export {_DERIVED} '
-            "--token-file /dev/fd/3"
-        )
 
     def _labelled(self) -> str:
         """The job's comment: the caller's labels, then whose it is and what it holds."""

@@ -250,6 +250,8 @@ When the daemon starts, it moves every chat that an earlier release recorded und
 | `ai-<hex>.sock` | The socket of one Ai-chan conversation. Mode `0600`. | When that conversation's host goes |
 | `hosts/<key>.sock` | The socket of one host's `coganchor host`, which every daemon reaches that host through. Mode `0600`, in a directory of mode `0700`. | When the host's worker ends |
 | `hosts/<key>.json`, `hosts/<key>.json.lock` | The record of one `coganchor host`: `pid`, `worker`, `started`, `socket`, `state` (`running`, `settling`, `ended`), `status`; and its lock, held while it runs. Mode `0600`. | The record, once a daemon has read it as ended; the lock, never |
+| `coganchor.sock` | The socket of this machine's `coganchor controller`, the one way the daemon and its hosts reach cogs and anchors. Mode `0600`. | When the controller exits, after it has served no client and no node for a while |
+| `coganchor.json`, `coganchor.json.lock` | The record of the `coganchor controller` and its lock, held while it runs. Whichever `hmz` process first needs the controller starts it; it outlives the daemon. Mode `0600`. | The record, when the controller exits; the lock, never |
 | `prices.json` | The price list, fetched from the source the setting [`prices`](/reference/settings) names when older than 24 hours. | Never |
 | `releases.json` | `{"latest": "<version>"}`, the newest release of `hmz`. | Never |
 | `models/<cli>/<account>.json`, `models/<cli>/_local.json` | The model catalogue of one account, and of the CLI's own sign-in. | An account's, with the account |
@@ -263,7 +265,7 @@ When the daemon starts, it moves every chat that an earlier release recorded und
 | `.<kind>.<runtime>.lock` | A lock for one runtime. `<kind>` is `docker`, `swarm`, `slurm` or `apple-container`. | Never |
 | `web-<port>.html` | A page that redirects to `hmz web`, with its key. Mode `0600`. | When `hmz web` stops |
 
-Never delete `daemon.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
+Never delete `daemon.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs, nor `coganchor.*` while the controller runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
 
 `hmz` processes with different machine directories connect to different daemons: with a different `XDG_RUNTIME_DIR`, or, where that names none, a different temporary directory. See [Daemon and wire](/reference/daemon) and [Environment variables](/reference/environment).
 

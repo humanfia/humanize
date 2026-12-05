@@ -56,12 +56,12 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> 
         del net
         return True
 
-    def wrapper(fence: object) -> list[str]:
+    def inside(argv: list[str], fence: object) -> list[str]:
         del fence
-        return []
+        return argv
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.wrapper", wrapper)
+    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     workspace = stand_in(tmp_path, monkeypatch)
     talks_set_up(workspace)
     return workspace

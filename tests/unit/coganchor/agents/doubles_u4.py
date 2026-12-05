@@ -1,8 +1,10 @@
 """A coding agent's process that is never started, for the drivers' unit tests.
 
-Every driver starts its CLI through `subprocess.Popen` and reads it as text, a line at a time.
-:class:`Spawner` stands in for that one call: it records what was asked for -- the command,
-the environment, the directory -- and hands back a :class:`Process` whose stdout is whatever
+Every driver starts its CLI through `subprocess.Popen` -- or, for one coganchor holds, as a turn
+of the controller's, which `tests/unit/conftest.py` hands to `subprocess.Popen` too -- and reads
+it as text, a line at a time. :class:`Spawner` stands in for that call: it records what was
+asked for -- the command, what the controller was to hold it under, the environment, the
+directory -- and hands back a :class:`Process` whose stdout is whatever
 the test scripts it to say, at start or in answer to each line the driver writes to its stdin.
 Nothing is spawned, nothing is slept on, and no file outside the test's own is touched.
 """
@@ -150,6 +152,9 @@ class Process:
         heard: Callable[[Process, str], None] | None,
     ) -> None:
         self.args = list(argv)
+        #: What the controller was asked to hold it under -- `cog`, `cred`, `fence` --
+        #: or None for a process started as a plain one.
+        self.launch: dict[str, Any] | None = kwargs.get("launch")
         self.env: dict[str, str] | None = kwargs.get("env")
         self.cwd: str | None = kwargs.get("cwd")
         self.pid = next(_PIDS)

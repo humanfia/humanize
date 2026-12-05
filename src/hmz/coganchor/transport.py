@@ -1,32 +1,22 @@
-"""Getting a :class:`~hmz.coganchor.proto.Channel` to the serving half on the target.
+"""Running a command on the machine a target names.
 
-Seven ways in, and they are two kinds of thing.
+Six spellings, and they are two kinds of thing. ``local[:REAL]`` is this machine, where
+``REAL`` is the directory standing in for the target's copy of the workspace;
+``ssh://[user@]host[:port]``, ``docker://container[?options][@endpoint]``,
+``apple-container://container`` and ``slurm://JOBID`` are machines a command is run on through
+something this machine starts -- they differ in one thing only, how a command is run over
+there, so they are one road with five prefixes, and :class:`Road` is that road. A docker
+container's prefix names the daemon holding it, which :class:`Endpoint` is, and whatever its
+options say of the user, the variables and the wrapper each command there is run as, with and
+under; an Apple container's names none, Apple's `container` reaching the containers of this Mac
+and no other; and a Slurm job's is an `srun` sharing that job's allocation, on the node it was
+given. ``tcp://host:port`` is an anchor somebody else left listening, which the coganchor
+controller dials; nothing is run on the far side of it.
 
-Five of them *start* the serving half and take the pipe they started it down. ``local[:REAL]``
-runs it as a child of this process, where ``REAL`` is the directory standing in for the
-target's copy of the workspace; ``ssh://[user@]host[:port]``,
-``docker://container[?options][@endpoint]``, ``apple-container://container`` and
-``slurm://JOBID`` ship `coganchor`, built for the far side's OS and architecture, and run it
-there, needing nothing installed but a `/bin/sh`. Those five differ in one thing only -- how a
-command is run over there -- so they are one road with five prefixes, and :class:`Road` is that
-road. A docker container's prefix names the daemon holding it, which :class:`Endpoint` is, and
-whatever its options say of the user, the variables and the wrapper each command there is run
-as, with and under; an Apple container's names none, Apple's `container` reaching the
-containers of this Mac and no other; and a Slurm job's is an `srun` sharing that job's
-allocation, on the node it was given.
-
-Two of them *find* a serving half somebody else started. ``tcp://host:port`` dials one left
-listening, and carries the session inside TLS (:mod:`hmz.coganchor.tls`), proving the token
-rather than sending it. ``peer://TICKET@BROKER:PORT`` is met through a broker
-(:mod:`hmz.coganchor.rendezvous`), which is the answer where the two halves are on two machines
-that cannot dial each other and only Humanize can reach both -- and which `coganchor cog` dials
-itself, a meeting being for one session.
-
-What makes the far side cheap is that none of this is paid twice. The far side is asked its
-`uname -sm` once, and the build for it lands in its cache as `coganchor-<digest>`, once per
-machine per build; an `ssh` reaches a host once and every later command rides the connection
-the first one opened; and a road already walked is not walked again to be told what it already
-said.
+Putting `coganchor` on a target is the coganchor controller's, which reaches every target
+itself; what is here is for what runs a command of its own there -- a probe, a log tail, a
+container's own tools. An `ssh` reaches a host once and every later command rides the
+connection the first one opened.
 """
 
 from __future__ import annotations
@@ -37,46 +27,28 @@ import logging
 import os
 import re
 import shlex
-import socket
 import stat
 import subprocess
 import tempfile
-import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hmz.coganchor import binary, tls
-from hmz.coganchor.proto import Channel
 from hmz.coganchor.unix import sockets
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from hmz.coganchor.rendezvous import Meeting
-
 __all__ = [
     "Endpoint",
     "Road",
     "Target",
-    "Transport",
-    "awaiting",
-    "coganchor_command",
-    "connect",
     "idling",
     "reused",
-    "serve_line",
     "ssh_flags",
 ]
 
 log = logging.getLogger(__name__)
-
-#: Where the shipped `coganchor` is cached on a target reached over ssh: Humanize's directory
-#: in that user's XDG cache directory. Written with `$HOME` rather than `~`, because the shell
-#: that expands it is the one *inside* the line -- the whole line is quoted on its way across,
-#: so a `~` would arrive as a directory of that name -- and with `XDG_CACHE_HOME` as that
-#: machine's own environment has it, which is the only one that means anything there.
-REMOTE_CACHE = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz"
 
 #: A far-side script leaving `$s` naming Humanize's state directory on a target reached over
 #: ssh or Slurm: `hmz` in that user's XDG state directory, an `XDG_STATE_HOME` that is not
@@ -100,9 +72,6 @@ on() { df -P "$1" | awk 'NR == 2 { $2 = $3 = $4 = $5 = ""; print }'; }
 } 2>/dev/null
 """
 
-#: And in a container, which may have no home directory to speak of and is one user's anyway.
-CONTAINER_CACHE = "/tmp/hmz"  # noqa: S108
-
 #: What an Apple container's target is spelled with: `apple-container://NAME`, a container of
 #: this Mac's, which Apple's `container` reaches and no daemon stands between.
 APPLE = "apple-container"
@@ -111,28 +80,10 @@ APPLE = "apple-container"
 #: machine submits to, whose node `srun` reaches by sharing the job's allocation.
 SLURM = "slurm"
 
-#: Where a harness put on another machine keeps its mirror of the workspace. *Beside* the
-#: program's cache rather than inside it, and that is not a matter of taste: the cache
-#: is one of the directories a supervised turn deliberately answers from the machine the agent
-#: runs on -- it is Humanize's own state, and the whole point of naming it is that it does not
-#: cross. A mirror underneath it would be a mirror no path was ever translated through, so the
-#: agent would find the workspace empty and every command it ran there would run in the wrong
-#: directory. `path_within` is what keeps the two apart, a sibling name not being a prefix.
-REMOTE_MIRRORS = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors"
-
-#: And the same, in a container.
-CONTAINER_MIRRORS = "/tmp/hmz-mirrors"  # noqa: S108
-
 #: What a docker target may say after a `?` ahead of its endpoint, each `KEY=VALUE`: `user`
 #: once, the `UID[:GID]` every command there is run as; `env`, a `NAME=VALUE` each is run
 #: with; and `exec`, a word of the wrapper each is run under, in the order they are written.
 _DOCKER_OPTIONS = ("user", "env", "exec")
-
-#: How long a build nothing has run is kept on a target before the next one shipped beside it
-#: sweeps it away. By age rather than by count, because the only build it is unsafe to remove
-#: is one a run is still using, and every run touches the one it runs each time it runs it: a
-#: build left alone this long belongs to a version nobody is running.
-_KEPT_FOR = 14 * 24 * 3600
 
 #: What every `ssh` this reaches for carries. `-T` because the far side is a pipe rather than a
 #: terminal, and the keepalive so that a session held open across a long turn is not dropped by
@@ -152,148 +103,6 @@ _SSH_REUSE = ("-o", "ControlMaster=auto", "-o", "ControlPersist=120")
 #: `-<8 digits>` of a target's own options, and the `.<16 digits>` ssh binds it under first
 #: and then renames it from.
 _CONTROL = 40 + 9 + 17
-
-
-def coganchor_command(
-    args: list[str],
-    program: str,
-    setting: Sequence[tuple[str, str]] = (),
-    owned: Sequence[str] = (),
-) -> list[str]:
-    """The command that runs `coganchor` on the target, where :meth:`Road.shipped` put it.
-
-    Argv, so that a path holding a space or a quote reaches the target as it is. The program
-    is the whole of what that machine needs. Touched as it is run, so the sweep a ship of
-    another build makes on that machine never counts one a run is still starting from as one
-    nobody uses -- a process ships it once, and may go on running it for weeks.
-
-    Args:
-      args: What follows the program's name, its mode first.
-      program: Where it is, as the *target's* shell will read it.
-      setting: Options and their values to give it after its mode, each value read by the
-        shell on the far side -- which is the only way to name that machine's home directory,
-        since everything in `args` crosses as the word it already is -- and made a directory
-        there first.
-      owned: Directories that have to be the far side's user's alone before anything else
-        runs, as that machine's shell spells them: each is made, refused where it is a link
-        or another user's, and made `0700`.
-
-    Returns:
-      The argv to run over there.
-    """
-    given = "".join(
-        f' {option} "$v{index}"' for index, (option, _) in enumerate(setting)
-    )
-    mode = 'm="$1"; shift; ' if setting else ""
-    run = f'"$m"{given} "$@"' if setting else '"$@"'
-    script = f'touch -c -h "{program}" 2>/dev/null; {mode}exec "{program}" {run}'
-    return ["/bin/sh", "-c", _prefaced(script, setting, owned), "coganchor", *args]
-
-
-def _prefaced(
-    script: str, setting: Sequence[tuple[str, str]], owned: Sequence[str]
-) -> str:
-    """A far-side script, with the directories it needs checked and its variables set first.
-
-    Args:
-      script: What runs once they are.
-      setting: As :func:`coganchor_command` takes them.
-      owned: As :func:`coganchor_command` takes them.
-
-    Returns:
-      The whole script.
-    """
-    # In front of what runs rather than inside it -- and `mkdir` with it, since a directory
-    # named by one of these is one the far side has to have and nothing over there is going to
-    # make it first.
-    for index, (_, value) in reversed(list(enumerate(setting))):
-        script = f'v{index}="{value}"; mkdir -p "$v{index}" || exit 1; ' + script
-    # Before the settings, whose directories may be inside these. Once one is checked nobody
-    # else can move or remove it from under this user, a shared `/tmp` being sticky.
-    for path in reversed(owned):
-        script = (
-            f'mkdir -p "{path}" && [ -d "{path}" ] && [ ! -L "{path}" ] && '
-            f'[ -O "{path}" ] && chmod 700 "{path}" || '
-            f'{{ echo "Humanize: {path} is not a directory this user owns" >&2; '
-            "exit 1; }; " + script
-        )
-    return script
-
-
-#: Putting `coganchor` on a target, in its `/bin/sh`, which is all a machine with nothing of
-#: Humanize on it is sure to have. A build already there under its name is touched and left:
-#: it is named by its digest, and rewriting it would be rewriting a program a live session may
-#: be running. Touched with `-c -h`, which sets its time by its name: a plain `touch` opens
-#: it for writing to do that, and so does a `-c` alone in uutils' (Ubuntu's since 25.10), and
-#: for as long as it is open Linux refuses to run it (`Text file busy`) -- to a session which
-#: found it there a moment earlier. `-h` is the times of the name itself, which every `touch`
-#: from GNU's to BusyBox's and a Mac's sets without opening anything. One that is not is read off
-#: the input into `<path>.<pid>` -- two sessions shipping to one machine at once being the
-#: ordinary case -- checked to be as long as what
-#: was sent, so that a link cut half-way leaves nothing under the name, made `0700` and moved
-#: into place. Then every other build and half-written copy nobody has touched in `{days}`
-#: whole days and more goes. `{cache}`, `{name}` and `{size}` are the far side's directory,
-#: the build's name there and its length in bytes.
-_SHIPPING = (
-    'c="{cache}"; mkdir -p "$c" || exit 1; p="$c/{name}"; '
-    'if [ -f "$p" ]; then touch -c -h "$p"; else '
-    't="$p.$$"; '
-    'if cat > "$t" && n=$(wc -c < "$t") && [ $n -eq {size} ] && chmod 700 "$t" '
-    '&& mv -f "$t" "$p"; then :; else rm -f "$t"; '
-    'echo "Humanize: coganchor did not arrive whole at $p" >&2; exit 1; fi; fi; '
-    'find "$c" -maxdepth 1 -type f -name "coganchor-*" '
-    '! -name "{name}" -mtime +{days} '
-    "-exec rm -f {{}} + 2>/dev/null; exit 0"
-)
-
-
-def _shipping(cache: str, name: str, size: int, *, owned: bool = False) -> list[str]:
-    """The command that puts a build arriving on its input on the far side.
-
-    Args:
-      cache: The directory it goes in, as that machine's own shell spells it.
-      name: What it is called there.
-      size: How many bytes it is.
-      owned: Whether `cache` has to be the far side's user's alone first, as
-        :func:`coganchor_command` says.
-
-    Returns:
-      The argv to run over there.
-    """
-    # Whole days, as `find` counts them: `+13` is fourteen days or more.
-    days = _KEPT_FOR // (24 * 3600) - 1
-    script = _SHIPPING.format(cache=cache, name=name, size=size, days=days)
-    return ["/bin/sh", "-c", _prefaced(script, (), (cache,) if owned else ())]
-
-
-def awaiting(cache: str) -> str:
-    """A far-side script that waits for the right `coganchor` to land in `cache`.
-
-    For a machine that starts the anchor itself -- a Slurm job's batch step -- before anybody
-    has asked it what it is: every build there is to ship is named, by the `uname -sm` it is
-    for, and the one for the machine the script runs on is waited for, as `$p`.
-
-    Args:
-      cache: Where :meth:`Road.shipped` puts it, as that machine's shell spells it.
-
-    Returns:
-      The script, which leaves `$p` naming the program, or fails saying no build fits.
-    """
-    builds: dict[Path, list[str]] = {}
-    for system in ("Linux", "Darwin"):
-        for machine in ("x86_64", "amd64", "aarch64", "arm64"):
-            build = binary.shipped(system, machine)
-            if build is not None:
-                builds.setdefault(build, []).append(f'"{system} {machine}"')
-    cases = "".join(
-        f'{"|".join(spellings)}) p="{cache}/coganchor-{binary.digest(build)}";; '
-        for build, spellings in builds.items()
-    )
-    return (
-        f'case "$(uname -sm)" in {cases}'
-        '*) echo "Humanize: no coganchor is built for $(uname -sm)" >&2; exit 1;; esac; '
-        'while [ ! -f "$p" ]; do sleep 1; done'
-    )
 
 
 def idling() -> list[str]:
@@ -550,7 +359,7 @@ class Target:
         """Reads a target spelling.
 
         Args:
-          spec: One of the seven, as the command line and the settings both write them.
+          spec: One of the six, as the command line and the settings both write them.
 
         Returns:
           The target it names.
@@ -594,16 +403,10 @@ class Target:
             if not host or not port.isdigit():
                 raise ValueError(f"malformed target {spec!r}; expected tcp://HOST:PORT")
             return cls("tcp", host=host, port=int(port))
-        if spec.startswith("peer://"):
-            from hmz.coganchor.rendezvous import Meeting
-
-            met = Meeting.parse(spec[len("peer://") :])
-            return cls("peer", host=met.host, port=met.port, path=met.ticket)
         raise ValueError(
             f"unsupported target {spec!r}; expected ssh://HOST, "
             f"docker://CONTAINER[@ENDPOINT], {APPLE}://CONTAINER, "
-            f"{SLURM}://JOBID[?python=PATH], tcp://HOST:PORT, peer://TICKET@HOST:PORT or "
-            "local[:PATH]"
+            f"{SLURM}://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
         )
 
     def describe(self) -> str:
@@ -632,22 +435,7 @@ class Target:
             return f"{SLURM}://{self.host}{python}"
         if self.scheme == "tcp":
             return f"tcp://{self.host}:{self.port}"
-        if self.scheme == "peer":
-            return f"peer://{self.path}@{self.host}:{self.port}"
         return f"local{':' + self.path if self.path else ''}"
-
-    @property
-    def meeting(self) -> Meeting:
-        """The meeting a `peer://` target names.
-
-        Raises:
-          ValueError: If this is not one, there being no meeting to answer with.
-        """
-        if self.scheme != "peer":
-            raise ValueError(f"{self.describe()} is not a meeting")
-        from hmz.coganchor.rendezvous import Meeting
-
-        return Meeting(self.path, self.host, self.port)
 
     @property
     def endpoint(self) -> Endpoint:
@@ -795,21 +583,11 @@ class Road:
       prefix: What goes in front of a command to send it there.
       quotes: Whether the far side reads the line through a shell before running it, and so
         whether every word has to survive that reading.
-      cache: Where `coganchor` is kept over there, as that machine's own shell reads it.
-      mirrors: And where a harness running there keeps its mirrors, which is somewhere else
-        again -- see :data:`REMOTE_MIRRORS` for why it may not be under `cache`.
-      owned: Whether `cache` and `mirrors` are the far side's user's own, and so are checked
-        to be before anything goes in them or runs out of them: a container's commands run as
-        a user its target names, among others of that container's that could have made a
-        directory of that name first.
     """
 
     target: Target
     prefix: tuple[str, ...]
     quotes: bool
-    cache: str
-    mirrors: str
-    owned: bool = False
 
     @classmethod
     def to(cls, target: Target) -> Road:
@@ -822,11 +600,11 @@ class Road:
           The road, for a target that is reached by starting something on it.
 
         Raises:
-          ValueError: For a target that is not -- `tcp://` and `peer://` name a serving half
-            somebody else started, and there is no command to run on the far side of either.
+          ValueError: For a target that is not -- `tcp://` names an anchor somebody else
+            started, and there is no command to run on the far side of it.
         """
         if target.scheme == "local":
-            return cls(target, (), quotes=False, cache="", mirrors="")
+            return cls(target, (), quotes=False)
         if target.scheme == "ssh":
             port = ("-p", str(target.port)) if target.port else ()
             # The target's own options first: ssh keeps the first value it is given for a
@@ -842,41 +620,29 @@ class Road:
                     target.host,
                 ),
                 quotes=True,
-                cache=REMOTE_CACHE,
-                mirrors=REMOTE_MIRRORS,
             )
         if target.scheme == "docker":
             # As the user the target names, with its variables, under its wrapper: every
-            # command over there, the serving half and a native CLI among them. Its own
-            # directories there then, named for that user, a container's `/tmp` being every
-            # one of its users'.
+            # command over there.
             flags: list[str] = []
             wrapper: list[str] = []
-            user = ""
             for key, value in target.options:
                 if key == "user":
                     flags += ["-u", value]
-                    user = value.partition(":")[0]
                 elif key == "env":
                     flags += ["-e", value]
                 else:
                     wrapper.append(value)
-            own = f"-{user}" if user else ""
             return cls(
                 target,
                 (*target.endpoint.docker("exec", "-i", *flags, target.host), *wrapper),
                 quotes=False,
-                cache=CONTAINER_CACHE + own,
-                mirrors=CONTAINER_MIRRORS + own,
-                owned=bool(user),
             )
         if target.scheme == APPLE:
             return cls(
                 target,
                 ("container", "exec", "-i", target.host),
                 quotes=False,
-                cache=CONTAINER_CACHE,
-                mirrors=CONTAINER_MIRRORS,
             )
         if target.scheme == SLURM:
             # A step of the job's own, sharing its allocation rather than waiting for a share
@@ -897,8 +663,6 @@ class Road:
                     "--chdir=/",
                 ),
                 quotes=False,
-                cache=REMOTE_CACHE,
-                mirrors=REMOTE_MIRRORS,
             )
         raise ValueError(f"nothing is started on the far side of {target.describe()}")
 
@@ -943,217 +707,6 @@ class Road:
             check=False,
             timeout=timeout,
         )
-
-    def mirror(self, named: str) -> str:
-        """Where a harness on this machine keeps its mirror of the workspace.
-
-        Named for what it mirrors rather than for the turn using it: a mirror kept between
-        turns is a workspace whose files are already there the second time, which is the one
-        saving worth more than every other here put together. And beside the program's cache
-        rather than inside it -- :data:`REMOTE_MIRRORS` is where that is argued.
-
-        Args:
-          named: What tells this mirror from the others, being a digest of what it mirrors.
-
-        Returns:
-          The path, as that machine's own shell reads it.
-        """
-        return f"{self.mirrors}/{named}"
-
-    def hmz(
-        self, argv: Sequence[str], *, setting: Sequence[tuple[str, str]] = ()
-    ) -> list[str]:
-        """The argv this machine runs to have `hmz internal ...` run over there, as `coganchor`.
-
-        The line is `coganchor`'s own spelling of the same command: `internal anchor serve
-        ...` is `coganchor anchor ...`, `internal anchor ...` is `coganchor cog ...`. The program
-        is shipped on the way, and shipped once: it is named by its digest, so a machine that
-        already has this build is left with it and this process does not ask a second time.
-
-        Args:
-          argv: What follows `hmz`, e.g. `["internal", "anchor", "serve", "--stdio"]`.
-          setting: Options the far side gives it after its mode, each with a value its shell
-            reads and makes a directory of -- which is how a mirror lands under that machine's
-            own home rather than under a path this machine guessed for it.
-
-        Returns:
-          The local command to spawn.
-
-        Raises:
-          ValueError: For a line `coganchor` does not carry out.
-          ConnectionError: If there is no `coganchor` for this machine, or it cannot be put
-            on the target.
-        """
-        if list(argv[:1]) != ["internal"] or len(argv) < 2:  # noqa: PLR2004 -- `internal` and a command
-            raise ValueError(f"coganchor does not run `hmz {shlex.join(argv)}`")
-        translated = binary.translated(argv[1], list(argv[2:]))
-        if self.target.scheme == "local":
-            try:
-                return [str(binary.here()), *translated]
-            except FileNotFoundError as missing:
-                raise ConnectionError(str(missing)) from missing
-        return self.line(
-            coganchor_command(
-                translated, self.shipped(), setting=setting, owned=self._owning(setting)
-            )
-        )
-
-    def _owning(self, setting: Sequence[tuple[str, str]]) -> list[str]:
-        """The directories a line has to find the far side's user's own, as `owned` says.
-
-        The program's directory, and the mirrors' where a setting puts something in it.
-        """
-        owned = [self.cache] if self.owned else []
-        if self.owned and any(
-            value.startswith(f"{self.mirrors}/") for _, value in setting
-        ):
-            owned.append(self.mirrors)
-        return owned
-
-    def shipped(self) -> str:
-        """Puts `coganchor` on the target if it is not already there, and says where.
-
-        The build for the target's own OS and architecture, which it is asked once, named
-        `coganchor-<digest>` in :attr:`cache` and installed by :data:`_SHIPPING`. Once per
-        machine per build for the life of this process: it is named by what is in it, so a
-        second push would write the same bytes over the same path.
-
-        Returns:
-          The program's path over there, as that machine's shell reads it.
-
-        Raises:
-          ConnectionError: If the target cannot say what it is, there is no build for it, or
-            the build cannot be written there.
-        """
-        system, machine = self._platform()
-        program = binary.shipped(system, machine)
-        if program is None:
-            raise ConnectionError(
-                f"could not install Humanize on {self.target.describe()}: no coganchor "
-                f"is built for {system} {machine}; a target must be Linux or macOS on "
-                "x86-64 or aarch64"
-            )
-        try:
-            digest = binary.digest(program)
-        except OSError as failed:
-            raise ConnectionError(
-                f"could not install Humanize on {self.target.describe()}: {failed}"
-            ) from failed
-        name = f"coganchor-{digest}"
-        where = f"{self.cache}/{name}"
-        already = (self.target.describe(), digest)
-        with _PUSHED_LOCK:
-            if already in _PUSHED:
-                return where
-        try:
-            carried = program.read_bytes()
-        except OSError as failed:
-            raise ConnectionError(
-                f"could not install Humanize on {self.target.describe()}: {failed}"
-            ) from failed
-        result = self.run(
-            _shipping(self.cache, name, len(carried), owned=self.owned), carried
-        )
-        if result.returncode != 0:
-            raise ConnectionError(
-                f"could not install Humanize on {self.target.describe()}: "
-                f"{result.stderr.decode(errors='replace').strip()}"
-                f"{self._said()}"
-            )
-        with _PUSHED_LOCK:
-            _PUSHED.add(already)
-        return where
-
-    def _platform(self) -> tuple[str, str]:
-        """The target's `uname -sm`, asked once per machine for the life of this process.
-
-        Raises:
-          ConnectionError: If it could not be asked, or did not answer as `uname` does.
-        """
-        described = self.target.describe()
-        with _PUSHED_LOCK:
-            known = _UNAMES.get(described)
-        if known is not None:
-            return known
-        # Through the shell, which finds `uname` on its PATH: a road such as `srun` may run
-        # the program it is handed without looking it up.
-        said = self.run(["/bin/sh", "-c", "exec uname -sm"])
-        words = said.stdout.decode(errors="replace").split()
-        if said.returncode != 0 or len(words) != 2:  # noqa: PLR2004 -- the OS, and the machine
-            raise ConnectionError(
-                f"could not ask {described} what it is: "
-                f"{said.stderr.decode(errors='replace').strip() or ' '.join(words)}"
-                f"{self._said()}"
-            )
-        known = (words[0], words[1])
-        with _PUSHED_LOCK:
-            _UNAMES[described] = known
-        return known
-
-    def forget(self) -> None:
-        """Forgets that this machine was given `coganchor`, for one that has been replaced.
-
-        A container made again under a name one had before is a new machine holding nothing,
-        and the memo would otherwise answer for it with what the old one was given -- as
-        every user a target of it named, each of whom was given one of their own. What it said
-        it was goes too, a machine made again being free to be another kind.
-        """
-        named = _machine(self.target.describe())
-        with _PUSHED_LOCK:
-            _PUSHED.difference_update(
-                [one for one in _PUSHED if _machine(one[0]) == named]
-            )
-            for one in [one for one in _UNAMES if _machine(one) == named]:
-                del _UNAMES[one]
-
-    def _said(self) -> str:
-        """The tail of what a container printed, for an error that does not say enough.
-
-        A container whose own process could not start is one docker then reports as merely
-        not running; why it could not was said on the way out and is in the log and nowhere
-        else.
-        """
-        if self.target.scheme == "docker":
-            asking = self.target.endpoint.docker(
-                "logs", "--tail", "3", self.target.host
-            )
-        elif self.target.scheme == APPLE:
-            asking = ["container", "logs", "-n", "3", self.target.host]
-        else:
-            return ""
-        said = subprocess.run(asking, capture_output=True, check=False)
-        if said.returncode != 0:
-            # There is no container to have said anything, or no daemon to ask -- which is
-            # what the error being written already says, and saying it twice says less.
-            return ""
-        # Both streams: what a container printed on its way out is on the one it chose.
-        tail = (said.stdout + said.stderr).decode(errors="replace").strip()
-        return f"; the container said: {tail}" if tail else ""
-
-
-#: Which machines already hold which build, so that a road walked twice is not paid for
-#: twice. The target *whole* rather than its host, because two machines can answer to one
-#: name -- `ssh://box:2201` and `ssh://box:2202` are two of them, and so are two containers
-#: of one name on two daemons, which is why a container's spelling carries its endpoint -- and
-#: a memo that could not tell them apart is a second machine left without the program it is
-#: about to be asked to run. And the digest, because a rebuilt program is a different file.
-_PUSHED: set[tuple[str, str]] = set()
-_PUSHED_LOCK = threading.Lock()
-
-#: What each machine said its `uname -sm` was, as `(OS, machine)`, by its target's spelling.
-_UNAMES: dict[str, tuple[str, str]] = {}
-
-
-def _machine(spelled: str) -> str:
-    """The machine a target spelling names, whoever it names as using it.
-
-    A docker target's options say who uses a container and how, not which container it is:
-    every spelling of one container is forgotten with it when it is replaced.
-    """
-    target = Target.parse(spelled)
-    if target.scheme == "docker":
-        return replace(target, options=()).describe()
-    return spelled
 
 
 #: The ssh options that make one connection serve every command, worked out once. Making the
@@ -1211,122 +764,3 @@ def _reuse(options: Sequence[tuple[str, str]] = ()) -> tuple[str, ...]:
         return _reusing_held
     told = hashlib.sha256(repr(tuple(options)).encode()).hexdigest()[:8]
     return (*_reusing_held[:-1], f"{_reusing_held[-1]}-{told}")
-
-
-@dataclass(slots=True)
-class Transport:
-    """An open channel plus whatever process is keeping it alive."""
-
-    channel: Channel
-    process: subprocess.Popen[bytes] | None = None
-
-    def close(self) -> None:
-        self.channel.close()
-        if self.process is not None and self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                # Reaped rather than left: a run that opens an anchor per agent would
-                # otherwise gather a zombie for each one that would not go quietly.
-                self.process.wait()
-
-
-def serve_line(
-    target: Target, exports: list[str], *, meeting: Meeting | None = None
-) -> list[str]:
-    """The command that leaves a serving half answering on the target.
-
-    Args:
-      target: The machine it runs on.
-      exports: The directories it may name, as `VIRTUAL[:REAL]`.
-      meeting: Where to go and be met, for a serving half whose other half is on a third
-        machine. None serves the one session over its own stdin and stdout, which is what a
-        half this process started down a pipe answers on.
-
-    Returns:
-      The local argv to spawn.
-
-    Raises:
-      ValueError: If nothing is started on the far side of this target.
-      ConnectionError: If `coganchor` cannot be put there.
-    """
-    how = ["--peer", str(meeting)] if meeting is not None else ["--stdio"]
-    asked: list[str] = []
-    for export in exports:
-        asked += ["--export", export]
-    return Road.to(target).hmz(["internal", "anchor", "serve", *how, *asked])
-
-
-def connect(target: Target, exports: list[str], token: str | None = None) -> Transport:
-    """Open a channel to the ``serve`` side described by ``target``.
-
-    Args:
-      target: Where it is, or how to be introduced to it.
-      exports: The directories a session may name, for a serving half this starts.
-      token: The secret a listening target asks for.
-
-    Returns:
-      The channel, and the process holding it open where this started one.
-
-    Raises:
-      OSError: If the target cannot be reached, or is a meeting: a `peer://` target is met
-        by `coganchor cog` itself, a ticket being good for one session.
-      ValueError: If the target cannot be read.
-    """
-    if target.scheme == "tcp":
-        # An IPv6 literal is spelled in brackets and dialled without them, as the cog does.
-        sock = socket.create_connection(
-            (target.host.strip("[]"), target.port), timeout=30.0
-        )
-        # Nagle off, the way a punched socket has it off: this protocol is a small request
-        # and a small reply, over and over, and a delay waiting for a second frame that is
-        # not coming is a delay per syscall the agent makes.
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        # The handshake within the same 30 seconds a step; the session as long as it lasts.
-        # An empty token is none, as an empty token file is to the serving half.
-        sealed = tls.dial(sock, token.encode() if token else None, target.describe())
-        sock.settimeout(None)
-        return Transport(Channel.from_pipe(sealed, sealed.bound))
-    if target.scheme == "peer":
-        raise ConnectionError(
-            f"{target.describe()} is a meeting for one session, which coganchor keeps"
-        )
-    return _spawn(
-        serve_line(target, exports), token if target.scheme == "local" else None
-    )
-
-
-def _spawn(command: list[str], token: str | None) -> Transport:
-    """Start a child that serves over its own stdin and stdout.
-
-    The token, for a ``local`` serving half, is read by it off a pipe this process hands it
-    as `--token-file /dev/fd/<n>`: never on its command line, nor in an environment another
-    process of the user's can read. For ``ssh`` and ``docker`` the child is the client rather
-    than the target, so those sessions are authenticated by ssh and by the docker socket
-    themselves and no token is handed over.
-    """
-    log.debug("starting the target: %s", " ".join(command))
-    handed: tuple[int, ...] = ()
-    if token:
-        reading, writing = os.pipe()
-        os.write(writing, token.encode())
-        os.close(writing)
-        handed = (reading,)
-        command = [*command, "--token-file", f"/dev/fd/{reading}"]
-    try:
-        process = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=None,
-            close_fds=True,
-            pass_fds=handed,
-        )
-    finally:
-        for one in handed:
-            os.close(one)
-    assert process.stdin is not None  # noqa: S101
-    assert process.stdout is not None  # noqa: S101
-    return Transport(Channel(process.stdout, process.stdin), process)

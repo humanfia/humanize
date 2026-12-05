@@ -635,7 +635,7 @@ class GrokBuildSession(StreamSessionBase):
             under a harness on another machine -- neither is started in a virtual home this
             machine builds -- or on any target for one speaking Anthropic's API.
         """
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
 
         environ = self._environ() or os.environ
         speaks = environ.get(_SPEAKS, "").strip()
@@ -1377,7 +1377,7 @@ def _called(said: dict[str, Any]) -> str:
 
 
 def _fenced(agent: AgentBase, config: AgentConfig) -> bool:
-    """Whether an agent at this config is put inside ``hmz internal fence`` as it is spawned.
+    """Whether an agent at this config is put inside ``coganchor internal fence`` as it is spawned.
 
     Args:
       agent: The agent, which says what of a fence its CLI holds itself.

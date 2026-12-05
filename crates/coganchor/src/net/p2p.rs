@@ -1,0 +1,701 @@
+//! A `p2p` carrier: one WebRTC data channel between two nodes, as a byte stream.
+//!
+//! The offerer opens exactly one data channel, labelled `hmz`, ordered and reliable. Its binary
+//! messages carry consecutive bytes of the carrier, each at most [`CHUNK`] bytes; a text message
+//! closes it, both ways. Each description carries every ICE candidate its side gathered: ICE
+//! does not trickle, so one [`Signal`] each way is the whole of the signalling, and the
+//! controller carries both over its control channel.
+//!
+//! [`offer`] and [`answer`] give up unless the channel opens within [`OPEN_TIMEOUT`].
+
+use std::io;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use anyhow::{Context as _, anyhow, bail};
+use bytes::BytesMut;
+use futures_util::{Stream, StreamExt};
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
+use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
+use webrtc::data_channel::{
+    DataChannel, DataChannelEvent, RTCDataChannelInit, RTCDataChannelState,
+};
+use webrtc::peer_connection::{
+    PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
+    RTCIceGatheringState, RTCIceServer, RTCPeerConnectionState, RTCSessionDescription,
+};
+
+/// The STUN servers both ends use, on top of the setting `ice_servers`.
+pub const STUN: [&str; 4] = [
+    "stun:stun.l.google.com:19302",
+    "stun:stun1.l.google.com:19302",
+    "stun:stun.cloudflare.com:3478",
+    "stun:global.stun.twilio.com:3478",
+];
+
+/// The label of the one data channel an offer opens.
+pub const LABEL: &str = "hmz";
+
+/// The most bytes one message of the data channel carries.
+pub const CHUNK: usize = 16384;
+
+/// How long a carrier may take to open, from the call that starts it.
+pub const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long closing may wait for the other side before the connection is closed anyway.
+const CLOSING: Duration = Duration::from_secs(5);
+
+/// The bytes that may wait to leave on the channel before a write waits for them.
+const SEND_LIMIT: usize = 1024 * 1024;
+
+/// The bytes buffered between the stream and the channel, each way.
+const BUFFER: usize = 256 * 1024;
+
+/// The addresses a connection binds: every interface, either family.
+const ANY: [&str; 2] = ["0.0.0.0:0", "[::]:0"];
+
+/// What a text message closing the channel says; its content is not read.
+const CLOSE: &str = "close";
+
+/// One STUN or TURN server, as WebRTC names its fields and the setting `ice_servers` holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IceServer {
+    /// One URL or several.
+    #[serde(with = "one_or_many")]
+    pub urls: Vec<String>,
+    /// The user name of a TURN server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    /// The credential of a TURN server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<String>,
+}
+
+mod one_or_many {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Urls {
+        One(String),
+        Many(Vec<String>),
+    }
+
+    pub fn serialize<S: Serializer>(urls: &[String], serializer: S) -> Result<S::Ok, S::Error> {
+        urls.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<String>, D::Error> {
+        let urls = match Urls::deserialize(deserializer)? {
+            Urls::One(url) => vec![url],
+            Urls::Many(urls) => urls,
+        };
+        if urls.is_empty() {
+            return Err(serde::de::Error::custom("an ICE server names no URL"));
+        }
+        Ok(urls)
+    }
+}
+
+/// The STUN and TURN servers one end of a carrier uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IceServers(pub Vec<IceServer>);
+
+impl IceServers {
+    /// The built-in [`STUN`] servers followed by those of the setting `ice_servers`.
+    pub fn with_setting(setting: impl IntoIterator<Item = IceServer>) -> Self {
+        let mut servers = Self::default();
+        servers.0.extend(setting);
+        servers
+    }
+
+    /// No server at all: only host candidates are gathered.
+    pub fn none() -> Self {
+        Self(Vec::new())
+    }
+
+    fn rtc(&self) -> Vec<RTCIceServer> {
+        self.0
+            .iter()
+            .map(|server| RTCIceServer {
+                urls: server.urls.clone(),
+                username: server.username.clone().unwrap_or_default(),
+                credential: server.credential.clone().unwrap_or_default(),
+            })
+            .collect()
+    }
+}
+
+impl Default for IceServers {
+    /// The built-in [`STUN`] servers alone.
+    fn default() -> Self {
+        Self(
+            STUN.iter()
+                .map(|url| IceServer {
+                    urls: vec![(*url).to_owned()],
+                    username: None,
+                    credential: None,
+                })
+                .collect(),
+        )
+    }
+}
+
+/// Whether a signal offers a connection or answers an offer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SignalType {
+    Offer,
+    Answer,
+}
+
+/// One description, `{"v": 1, "type": <type>, "sdp": <sdp>}`, with exactly those keys.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Signal {
+    /// Always 1; a signal of another version is dropped.
+    pub v: u32,
+    /// Offer or answer.
+    #[serde(rename = "type")]
+    pub kind: SignalType,
+    /// The session description, every gathered candidate in it.
+    pub sdp: String,
+}
+
+impl Signal {
+    /// The version of [`Signal`] this module speaks.
+    pub const VERSION: u32 = 1;
+
+    /// An offer of `sdp`.
+    pub fn offer(sdp: String) -> Self {
+        Self {
+            v: Self::VERSION,
+            kind: SignalType::Offer,
+            sdp,
+        }
+    }
+
+    /// An answer of `sdp`.
+    pub fn answer(sdp: String) -> Self {
+        Self {
+            v: Self::VERSION,
+            kind: SignalType::Answer,
+            sdp,
+        }
+    }
+}
+
+/// Opens a carrier as the offerer: sends one offer through `send_signal` and keeps the first
+/// answer `recv_signal` yields, dropping every other signal.
+///
+/// A signal carries no offer id: `recv_signal` yields the signals of this one edge alone.
+///
+/// # Errors
+///
+/// If the connection cannot be made, `recv_signal` ends before an answer, the answer does not
+/// fit the offer, or the channel has not opened within [`OPEN_TIMEOUT`].
+pub async fn offer<F, S>(
+    servers: &IceServers,
+    send_signal: F,
+    recv_signal: S,
+) -> anyhow::Result<P2pStream>
+where
+    F: FnMut(Signal) + Send,
+    S: Stream<Item = Signal> + Unpin + Send,
+{
+    open(Side::Offer, servers, &ANY, send_signal, recv_signal).await
+}
+
+/// Opens a carrier as the answerer: keeps the first offer `recv_signal` yields, dropping every
+/// other signal, and sends one answer through `send_signal`.
+///
+/// # Errors
+///
+/// If the connection cannot be made, `recv_signal` ends before an offer, the offer is not one
+/// this side can answer or opens a channel other than `hmz`, or the channel has not opened
+/// within [`OPEN_TIMEOUT`].
+pub async fn answer<F, S>(
+    servers: &IceServers,
+    send_signal: F,
+    recv_signal: S,
+) -> anyhow::Result<P2pStream>
+where
+    F: FnMut(Signal) + Send,
+    S: Stream<Item = Signal> + Unpin + Send,
+{
+    open(Side::Answer, servers, &ANY, send_signal, recv_signal).await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Offer,
+    Answer,
+}
+
+/// What the connection's driver tells the side waiting on it.
+struct Events {
+    gathered: watch::Sender<bool>,
+    failed: watch::Sender<bool>,
+    channels: mpsc::UnboundedSender<Arc<dyn DataChannel>>,
+}
+
+#[async_trait::async_trait]
+impl PeerConnectionEventHandler for Events {
+    async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+        if state == RTCIceGatheringState::Complete {
+            self.gathered.send_replace(true);
+        }
+    }
+
+    async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        if matches!(
+            state,
+            RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed
+        ) {
+            self.failed.send_replace(true);
+        }
+    }
+
+    async fn on_data_channel(&self, channel: Arc<dyn DataChannel>) {
+        // Handed over, never awaited on here: this runs on the connection's driver.
+        let _ = self.channels.send(channel);
+    }
+}
+
+struct Waits {
+    gathered: watch::Receiver<bool>,
+    failed: watch::Receiver<bool>,
+    channels: mpsc::UnboundedReceiver<Arc<dyn DataChannel>>,
+}
+
+async fn open<F, S>(
+    side: Side,
+    servers: &IceServers,
+    udp: &[&str],
+    send_signal: F,
+    recv_signal: S,
+) -> anyhow::Result<P2pStream>
+where
+    F: FnMut(Signal) + Send,
+    S: Stream<Item = Signal> + Unpin + Send,
+{
+    let deadline = Instant::now() + OPEN_TIMEOUT;
+    let (gathered, gathered_rx) = watch::channel(false);
+    let (failed, failed_rx) = watch::channel(false);
+    let (channels, channels_rx) = mpsc::unbounded_channel();
+    let peer: Arc<dyn PeerConnection> = Arc::new(
+        PeerConnectionBuilder::new()
+            .with_configuration(
+                RTCConfigurationBuilder::new()
+                    .with_ice_servers(servers.rtc())
+                    .build(),
+            )
+            .with_handler(Arc::new(Events {
+                gathered,
+                failed,
+                channels,
+            }))
+            .with_udp_addrs(udp.iter().map(|addr| (*addr).to_owned()).collect())
+            .with_data_channel_send_buffer_limit(SEND_LIMIT)
+            .build()
+            .await
+            .context("cannot make a WebRTC connection")?,
+    );
+    let mut waits = Waits {
+        gathered: gathered_rx,
+        failed: failed_rx,
+        channels: channels_rx,
+    };
+    let negotiated = tokio::time::timeout_at(deadline, async {
+        match side {
+            Side::Offer => offering(&peer, &mut waits, send_signal, recv_signal).await,
+            Side::Answer => answering(&peer, &mut waits, send_signal, recv_signal).await,
+        }
+    })
+    .await;
+    match negotiated {
+        Ok(Ok(channel)) => {
+            // The offer opens exactly one channel: any other is closed as it comes.
+            let mut extra = waits.channels;
+            tokio::spawn(async move {
+                while let Some(channel) = extra.recv().await {
+                    let _ = channel.close().await;
+                }
+            });
+            Ok(P2pStream::new(peer, channel))
+        }
+        Ok(Err(error)) => {
+            let _ = peer.close().await;
+            Err(error)
+        }
+        Err(_) => {
+            let _ = peer.close().await;
+            bail!(
+                "the p2p carrier did not open within {} seconds",
+                OPEN_TIMEOUT.as_secs()
+            )
+        }
+    }
+}
+
+async fn offering<F, S>(
+    peer: &Arc<dyn PeerConnection>,
+    waits: &mut Waits,
+    mut send_signal: F,
+    mut recv_signal: S,
+) -> anyhow::Result<Arc<dyn DataChannel>>
+where
+    F: FnMut(Signal) + Send,
+    S: Stream<Item = Signal> + Unpin + Send,
+{
+    let channel = peer
+        .create_data_channel(LABEL, Some(RTCDataChannelInit::default()))
+        .await
+        .context("cannot open the data channel")?;
+    let offer = peer
+        .create_offer(None)
+        .await
+        .context("cannot make an offer")?;
+    send_signal(Signal::offer(describe(peer, offer, waits).await?));
+    let sdp = next(&mut recv_signal, SignalType::Answer).await?;
+    let answer = RTCSessionDescription::answer(sdp).context("the answer is not a description")?;
+    peer.set_remote_description(answer)
+        .await
+        .context("the answer does not fit the offer")?;
+    opened(&channel, waits).await?;
+    Ok(channel)
+}
+
+async fn answering<F, S>(
+    peer: &Arc<dyn PeerConnection>,
+    waits: &mut Waits,
+    mut send_signal: F,
+    mut recv_signal: S,
+) -> anyhow::Result<Arc<dyn DataChannel>>
+where
+    F: FnMut(Signal) + Send,
+    S: Stream<Item = Signal> + Unpin + Send,
+{
+    let sdp = next(&mut recv_signal, SignalType::Offer).await?;
+    let offer = RTCSessionDescription::offer(sdp).context("the offer is not a description")?;
+    peer.set_remote_description(offer)
+        .await
+        .context("the offer cannot be answered")?;
+    let answer = peer
+        .create_answer(None)
+        .await
+        .context("cannot make an answer")?;
+    send_signal(Signal::answer(describe(peer, answer, waits).await?));
+    let channel = tokio::select! {
+        channel = waits.channels.recv() => channel.ok_or_else(|| anyhow!("the connection ended"))?,
+        _ = waits.failed.wait_for(|failed| *failed) => bail!("the WebRTC connection failed"),
+    };
+    let label = channel.label().await.unwrap_or_default();
+    if label != LABEL {
+        bail!("the offer opened the data channel {label:?}, not {LABEL:?}");
+    }
+    let ordered = channel.ordered().await.unwrap_or(false);
+    let retransmits = channel.max_retransmits().await.ok().flatten();
+    let lifetime = channel.max_packet_life_time().await.ok().flatten();
+    if !ordered || retransmits.is_some() || lifetime.is_some() {
+        bail!("the offer opened the data channel {LABEL:?} unordered or unreliable");
+    }
+    opened(&channel, waits).await?;
+    Ok(channel)
+}
+
+/// The first signal of `kind` and version 1 the stream yields.
+async fn next<S: Stream<Item = Signal> + Unpin>(
+    signals: &mut S,
+    kind: SignalType,
+) -> anyhow::Result<String> {
+    while let Some(signal) = signals.next().await {
+        if signal.v == Signal::VERSION && signal.kind == kind {
+            return Ok(signal.sdp);
+        }
+    }
+    bail!("the signals ended before an {kind:?} came")
+}
+
+/// Sets the local description and gives it back once every candidate is gathered into it.
+async fn describe(
+    peer: &Arc<dyn PeerConnection>,
+    description: RTCSessionDescription,
+    waits: &mut Waits,
+) -> anyhow::Result<String> {
+    peer.set_local_description(description)
+        .await
+        .context("cannot set the local description")?;
+    waits
+        .gathered
+        .wait_for(|gathered| *gathered)
+        .await
+        .map_err(|_| anyhow!("the connection ended while gathering candidates"))?;
+    let local = peer
+        .local_description()
+        .await
+        .ok_or_else(|| anyhow!("the connection has no local description"))?;
+    Ok(local.sdp)
+}
+
+/// Waits for the channel to open.
+async fn opened(channel: &Arc<dyn DataChannel>, waits: &mut Waits) -> anyhow::Result<()> {
+    loop {
+        if channel.ready_state().await.ok() == Some(RTCDataChannelState::Open) {
+            return Ok(());
+        }
+        tokio::select! {
+            event = channel.poll() => match event {
+                Some(DataChannelEvent::OnOpen) => return Ok(()),
+                Some(DataChannelEvent::OnClose) | None => bail!("the data channel closed before it opened"),
+                Some(_) => {}
+            },
+            _ = waits.failed.wait_for(|failed| *failed) => bail!("the WebRTC connection failed"),
+        }
+    }
+}
+
+/// An open `p2p` carrier: bytes each way until either side closes it.
+///
+/// Shutting the stream down or dropping it closes the carrier both ways, as a text message on
+/// the channel; one from the other side ends what is read here after the bytes before it, and
+/// makes further writes fail.
+pub struct P2pStream {
+    inner: DuplexStream,
+}
+
+impl P2pStream {
+    fn new(peer: Arc<dyn PeerConnection>, channel: Arc<dyn DataChannel>) -> Self {
+        let (inner, pump) = tokio::io::duplex(BUFFER);
+        tokio::spawn(carry(peer, channel, pump));
+        Self { inner }
+    }
+}
+
+/// Carries bytes between the stream and the channel until either ends, then closes both.
+async fn carry(peer: Arc<dyn PeerConnection>, channel: Arc<dyn DataChannel>, pump: DuplexStream) {
+    let (mut from_stream, mut to_stream) = tokio::io::split(pump);
+    let inbound = async {
+        loop {
+            match channel.poll().await {
+                Some(DataChannelEvent::OnMessage(message)) if !message.is_string => {
+                    if to_stream.write_all(&message.data).await.is_err() {
+                        return false;
+                    }
+                }
+                Some(DataChannelEvent::OnMessage(_) | DataChannelEvent::OnClose) | None => {
+                    return true;
+                }
+                Some(_) => {}
+            }
+        }
+    };
+    let outbound = async {
+        let mut buffer = vec![0; CHUNK];
+        loop {
+            match from_stream.read(&mut buffer).await {
+                Ok(0) | Err(_) => return,
+                Ok(n) => {
+                    if channel.send(BytesMut::from(&buffer[..n])).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    };
+    let closed_there = tokio::select! {
+        closed_there = inbound => closed_there,
+        () = outbound => false,
+    };
+    // Both halves go: what is read ends after the bytes already buffered, and writing fails.
+    drop((from_stream, to_stream));
+    if !closed_there && channel.send_text(CLOSE).await.is_ok() {
+        // The other side closes its channel once it reads the text, after every byte before it.
+        let _ = tokio::time::timeout(CLOSING, async {
+            while !matches!(channel.poll().await, Some(DataChannelEvent::OnClose) | None) {}
+        })
+        .await;
+    }
+    let _ = channel.close().await;
+    let _ = peer.close().await;
+}
+
+impl AsyncRead for P2pStream {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for P2pStream {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::stream;
+    use sha2::{Digest, Sha256};
+    use tokio::sync::mpsc::UnboundedReceiver;
+
+    const LOOPBACK: [&str; 1] = ["127.0.0.1:0"];
+
+    fn signals(rx: UnboundedReceiver<Signal>) -> impl Stream<Item = Signal> + Unpin + Send {
+        Box::pin(stream::unfold(rx, |mut rx| async move {
+            rx.recv().await.map(|s| (s, rx))
+        }))
+    }
+
+    async fn pair() -> (P2pStream, P2pStream) {
+        let (to_answerer, from_offerer) = mpsc::unbounded_channel();
+        let (to_offerer, from_answerer) = mpsc::unbounded_channel();
+        let none = IceServers::none();
+        let offerer = open(
+            Side::Offer,
+            &none,
+            &LOOPBACK,
+            move |signal| {
+                let _ = to_answerer.send(signal);
+            },
+            signals(from_answerer),
+        );
+        let answerer = open(
+            Side::Answer,
+            &none,
+            &LOOPBACK,
+            move |signal| {
+                let _ = to_offerer.send(signal);
+            },
+            signals(from_offerer),
+        );
+        let (a, b) = tokio::join!(offerer, answerer);
+        (a.expect("offer"), b.expect("answer"))
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn bulk_both_ways_then_close() {
+        let (a, mut b) = pair().await;
+        let size = 4 * 1024 * 1024 + 123;
+        let data: Vec<u8> = (0..size).map(|i| (i * 31 % 251) as u8).collect();
+        let want = Sha256::digest(&data);
+
+        let sent = data.clone();
+        let (mut a_read, mut a_write) = tokio::io::split(a);
+        let writer = tokio::spawn(async move {
+            a_write.write_all(&sent).await.unwrap();
+            a_write
+        });
+        let mut got = vec![0; size];
+        b.read_exact(&mut got).await.unwrap();
+        assert_eq!(Sha256::digest(&got), want);
+
+        b.write_all(&data[..CHUNK * 3 + 7]).await.unwrap();
+        let mut back = vec![0; CHUNK * 3 + 7];
+        a_read.read_exact(&mut back).await.unwrap();
+        assert_eq!(back, data[..CHUNK * 3 + 7]);
+
+        // Closing one side ends the other's reads and fails its writes.
+        b.shutdown().await.unwrap();
+        drop(b);
+        let mut rest = Vec::new();
+        tokio::time::timeout(Duration::from_secs(10), a_read.read_to_end(&mut rest))
+            .await
+            .expect("EOF in time")
+            .unwrap();
+        assert!(rest.is_empty());
+        a_write = writer.await.unwrap();
+        let failed = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if a_write.write_all(b"x").await.is_err() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(
+            failed.is_ok(),
+            "writes keep succeeding after the other side closed"
+        );
+        drop(a_read.unsplit(a_write));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn bytes_written_before_close_arrive() {
+        let (mut a, mut b) = pair().await;
+        let data = vec![7u8; CHUNK * 10];
+        a.write_all(&data).await.unwrap();
+        a.shutdown().await.unwrap();
+        drop(a);
+        let mut got = Vec::new();
+        tokio::time::timeout(Duration::from_secs(10), b.read_to_end(&mut got))
+            .await
+            .expect("EOF in time")
+            .unwrap();
+        assert_eq!(got, data);
+    }
+
+    #[tokio::test]
+    async fn gives_up_without_an_answer() {
+        tokio::time::pause();
+        let none = IceServers::none();
+        let started = open(
+            Side::Offer,
+            &none,
+            &LOOPBACK,
+            |_| {},
+            Box::pin(stream::pending()),
+        );
+        let error = started.await.err().expect("no answer, no carrier");
+        assert!(
+            error.to_string().contains("did not open within 30 seconds"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn signal_and_servers_wire_forms() {
+        let signal: Signal = serde_json::from_str(r#"{"v":1,"type":"offer","sdp":"x"}"#).unwrap();
+        assert_eq!(signal, Signal::offer("x".into()));
+        assert_eq!(
+            serde_json::to_string(&Signal::answer("y".into())).unwrap(),
+            r#"{"v":1,"type":"answer","sdp":"y"}"#
+        );
+        assert!(
+            serde_json::from_str::<Signal>(r#"{"v":1,"type":"offer","sdp":"x","z":0}"#).is_err()
+        );
+
+        let one: IceServer =
+            serde_json::from_str(r#"{"urls":"turn:t:3478","username":"u","credential":"c"}"#)
+                .unwrap();
+        assert_eq!(one.urls, ["turn:t:3478"]);
+        assert!(serde_json::from_str::<IceServer>(r#"{"urls":[]}"#).is_err());
+        let servers = IceServers::with_setting([one]);
+        assert_eq!(servers.0.len(), STUN.len() + 1);
+        assert_eq!(servers.rtc()[STUN.len()].username, "u");
+    }
+}

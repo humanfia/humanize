@@ -1,13 +1,15 @@
 //! The anchor: on the machine the work lands on, carrying out what a cog asks for.
 //!
-//! Port of `hmz.coganchor.serve` and `hmz internal anchor serve`. One [`server::Server`] per
-//! connection reads frames, runs short filesystem operations inline, and hands long-lived work
-//! (commands, tunnels) to [`Sink`]s that stream their output back through an [`Outbox`] from
-//! threads of their own, so the reader never stalls.
+//! Port of `hmz.coganchor.serve` and `hmz internal anchor serve`. A connection carries the
+//! `coganchor.v1` gRPC services of [`grpc`]: short filesystem operations run off the async
+//! threads, and long-lived work (commands, tunnels) is handed to [`Sink`]s that stream their
+//! output back through an [`Outbox`] from threads of their own.
 
 pub mod exports;
 pub mod fsops;
+pub mod grpc;
 pub mod listen;
+pub mod s3;
 pub mod server;
 pub mod sessions;
 pub mod tunnel;
@@ -15,18 +17,12 @@ pub mod tunnel;
 pub use exports::{Export, ExportTable};
 
 use crate::cli::AnchorArgs;
-use crate::proto::{Channel, Frame, ProtocolError, RemoteError, Stream};
+use crate::proto::{Frame, ProtocolError, RemoteError, Stream};
 
 /// Where a long-lived exchange sends its frames: the connection's writing half.
 pub trait Outbox: Send + Sync {
     /// Sends one frame; fails once the connection has gone.
     fn send(&self, frame: Frame) -> Result<(), ProtocolError>;
-}
-
-impl Outbox for Channel {
-    fn send(&self, frame: Frame) -> Result<(), ProtocolError> {
-        Channel::send(self, &frame)
-    }
 }
 
 /// A long-lived exchange the client feeds: a file being written, a command, a tunnel.
@@ -51,7 +47,7 @@ pub trait Sink: Send {
     fn shutdown(&mut self);
 }
 
-/// `coganchor anchor`: serve sessions on stdio, a port, or through a broker.
+/// `coganchor anchor`: serve sessions on stdio or a port.
 pub fn main(args: AnchorArgs) -> i32 {
     listen::main(args)
 }

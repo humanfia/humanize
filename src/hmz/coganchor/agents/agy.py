@@ -1284,7 +1284,7 @@ class AntigravityCLIAgent(AgentBase):
         """
         anchor: AnchorConfig | None = getattr(config.machine, "anchor", None)
         if anchor is not None:
-            from hmz.coganchor.elsewhere import elsewhere
+            from hmz.coganchor.anchor import elsewhere
 
             if anchor.native or elsewhere(anchor):
                 return None

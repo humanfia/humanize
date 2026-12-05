@@ -436,12 +436,12 @@ def fenced(monkeypatch: pytest.MonkeyPatch) -> ClaudeCodeAgentConfig:
         del net
         return True
 
-    def wrapper(fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence) -> list[str]:
         del fence
-        return []
+        return argv
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.wrapper", wrapper)
+    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     return dataclasses.replace(CONFIG, fence=Fence(write=("/w",), online=True))
 
 

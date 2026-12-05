@@ -600,8 +600,8 @@ class Hosts:
         import socket
 
         from hmz.coganchor import unix
-        from hmz.reach.pipes import SocketPipe
         from hmz.rpc import PROTOCOL, Code, Peer, RpcError
+        from hmz.rpc.pipe import SocketPipe
 
         one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:

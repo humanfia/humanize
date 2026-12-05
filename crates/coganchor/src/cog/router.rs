@@ -88,7 +88,7 @@ impl Layout {
 #[derive(Clone, Debug, Default)]
 pub struct RouterConfig {
     pub layouts: Vec<Layout>,
-    /// Other names the mirror is reached by (a peer target's, a symlinked mirror's), as
+    /// Other names the mirror is reached by (a symlinked mirror's), as
     /// `(the name, the root it names)`.
     pub aliases: Vec<(String, String)>,
     /// Paths that stay on this machine: the agent's state, its home, `--local-path`s.

@@ -116,9 +116,12 @@ class Process:
         stdin: object = None,
         env: dict[str, str] | None = None,
         cwd: str | None = None,
+        launch: dict[str, Any] | None = None,
         **_: object,
     ) -> None:
         self.args = list(argv)
+        #: What the controller was to hold it under, or None for a plain process.
+        self.launch = launch
         self.env = env
         self.cwd = cwd
         self.pid = UNREAL_PID
@@ -320,31 +323,24 @@ def gatewayed(monkeypatch: pytest.MonkeyPatch, account: Provider) -> list[Preten
 def afar(monkeypatch: pytest.MonkeyPatch, workspace: Path) -> AnchoredConfig:
     """A machine the work lands on whose harness is put there too, reached by nothing.
 
-    `coganchor` is taken to be there already, and the flow's skills land at `/far/skills/ab`.
+    The controller puts the harness there and carries the flow's skills with it, so the line
+    the turn is started with names them as this machine has them.
     """
-    from hmz.coganchor import transport
+    del monkeypatch
     from hmz.coganchor.anchor import AnchorConfig
     from hmz.coganchor.machines import AnchoredConfig
 
-    def run(
-        road: transport.Road, argv: list[str], feeding: bytes = b"", timeout: Any = None
-    ) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.CompletedProcess(argv, 0, b"/far/skills/ab\n", b"")
-
-    def shipped(road: transport.Road) -> str:
-        return "/far/coganchor-0123456789abcdef"
-
-    monkeypatch.setattr(transport.Road, "shipped", shipped)
-    monkeypatch.setattr(transport.Road, "run", run)
     anchor = AnchorConfig(target="ssh://box", harness="same", workspace=str(workspace))
     return AnchoredConfig(anchor=anchor)
 
 
-def carried(argv: list[str]) -> Virtual:
-    """The virtual home a harness's machine is told to build, read out of the ssh line to it."""
-    import shlex
+def carried(said: Any) -> Virtual:
+    """The virtual home a harness's machine is told to build, read out of the cog it runs under.
 
+    Args:
+      said: What `spawned` answered, or a process the controller was asked to start.
+    """
     from hmz.coganchor.homes import Virtual
 
-    (said,) = [one for one in shlex.split(argv[-1]) if one.startswith("--home=")]
-    return Virtual.loads(said.removeprefix("--home="))
+    held: Any = said.launch if isinstance(said, Process) else {"cog": said.cog}
+    return Virtual.loads(str(held["cog"]["home"]))

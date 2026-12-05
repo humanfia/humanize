@@ -8,7 +8,7 @@ worktree, a temporary copy, a scratch directory -- is inside the same container;
 under the workdir is the container's own, and goes with it.
 
 It is reached the way an ssh host is (:mod:`.environing_ssh`), over coganchor's road: the
-serving half is put in the container and started with `docker exec`, which is all an image
+controller puts an anchor in the container and starts it with `docker exec`, which is all an image
 needs besides `/bin/sh` -- no sshd, and no Python -- and an agent working here is anchored to the
 same container, supervised on this machine with every command it runs landing in there.
 
@@ -84,7 +84,7 @@ __all__ = [
 ]
 
 #: What a container is started from where neither the role nor the runtime says: small, and
-#: holding the `/bin/sh` the serving half needs.
+#: holding the `/bin/sh` the anchor needs.
 IMAGE = "python:3.12-slim"
 
 #: The runtime docker's default here is named by, where no runtime is written down under it.
@@ -576,7 +576,7 @@ def _unmade(endpoint: Endpoint, name: str, *, service: bool) -> None:
 class DockerMachine(SSHMachine):
     """A container of its own, started the first time something is asked of it.
 
-    Reached as an ssh host is, over coganchor's serving half, with `docker exec` for the road
+    Reached as an ssh host is, over an anchor the controller opens, with `docker exec` for the road
     there: :class:`~.environing_ssh.SSHMachine` is all of that, and this adds bringing the
     container up first, what it was given, where an agent working in it is put, and taking it
     down again. Or the running container its runtime names, which it only finds running.

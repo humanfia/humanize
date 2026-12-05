@@ -34,6 +34,7 @@ from typing import (
 )
 
 from hmz.coganchor.backends import AUTO
+from hmz.coganchor.launch import popen
 
 from .clis import Shelf
 from .codenames import codename
@@ -64,6 +65,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.gateway import Gateway
     from hmz.coganchor.homes import Home, Virtual
+    from hmz.coganchor.launch import Launch
     from hmz.coganchor.machines import MachineConfig
     from hmz.coganchor.nous import Answer
     from hmz.coganchor.providers import Provider
@@ -212,9 +214,10 @@ def _ended(proc: subprocess.Popen[str]) -> None:
         # stranger's work.
         return
     kin: list[psutil.Process] = []
-    with contextlib.suppress(psutil.Error):
+    with contextlib.suppress(psutil.Error, ValueError):
         # Read before anything is signalled: the children of a process that has already gone
-        # are children nothing can name any more.
+        # are children nothing can name any more. A turn of the controller's has its tree
+        # taken down by the controller, and a pid this machine hands nobody.
         kin = psutil.Process(proc.pid).children(recursive=True)
     with contextlib.suppress(OSError):
         proc.terminate()
@@ -2721,7 +2724,7 @@ class SessionBase(ABC):
 
     def _spawning(
         self, argv: list[str]
-    ) -> tuple[list[str], dict[str, str] | None, Home | None]:
+    ) -> tuple[Launch, dict[str, str] | None, Home | None]:
         """One process of this session, as what to spawn, what with, and the home it is in.
 
         The virtual home (:meth:`AgentBase.homed`) is built here for the skills this session
@@ -3345,7 +3348,7 @@ class CommandSessionBase(SessionBase):
             with _dropped(home):
                 # Not held as a `with`: what `Popen` closes on its way out is the pipes, under
                 # the pumps sitting in them, and what lets go of this one is :func:`_let_go`.
-                proc = subprocess.Popen(
+                proc = popen(
                     argv,
                     # No prompt on stdin means no stdin at all: inheriting ours would let the agent
                     # read the terminal a flow is being watched from.
@@ -3808,7 +3811,7 @@ class StreamSessionBase(SessionBase):
         pathed = self._agent.shelf.where()
         argv, environ, home = self._spawning(argv)
         try:
-            started = subprocess.Popen(
+            started = popen(
                 argv,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -4649,7 +4652,7 @@ class AgentBase(ABC):
         if anchor is None or not config.provider:
             return
         from hmz.coganchor import providers
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
 
         if not (anchor.native or elsewhere(anchor)):
             return
@@ -4735,7 +4738,7 @@ class AgentBase(ABC):
             sent to the target past a cut network, or this machine cannot wall in an agent
             supervised here.
         """
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
         from hmz.coganchor.fence import landlocked
 
         fence = config.fence
@@ -4787,7 +4790,7 @@ class AgentBase(ABC):
           OSError: If it cannot be reached at all.
         """
         from hmz.coganchor import check
-        from hmz.coganchor.proto import hello_fences
+        from hmz.coganchor.paths import hello_fences
 
         net = not fence.online
         key = (anchor.target, net)
@@ -4817,7 +4820,7 @@ class AgentBase(ABC):
         driver enforces that part where it builds its command line and settings -- reading
         :meth:`fenced`, which is the fence with everything the agent itself needs added, or
         ``self.config.fence`` where those additions do not matter to it -- and returns here
-        what it did not enforce. :meth:`spawned` puts ``hmz internal fence`` around the CLI to
+        what it did not enforce. :meth:`spawned` puts ``coganchor internal fence`` around the CLI to
         hold that rest, and nothing at all where the rest is
         :attr:`~hmz.coganchor.fence.Fence.open`. The default enforces nothing and returns
         `fence` as given, so every CLI is fenced from outside until its driver says otherwise.
@@ -5527,7 +5530,7 @@ class AgentBase(ABC):
         # has nothing kept anywhere to be read back.
         if self._anchor is None:
             return True
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
 
         # A CLI that runs on the target, or under a harness on another machine, keeps its
         # sessions on that machine: nothing of this one's is there to keep them in.
@@ -5696,7 +5699,7 @@ class AgentBase(ABC):
           OSError: If it could not be built.
         """
         from hmz.coganchor import homes
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
         from hmz.coganchor.providers.redirect import Swaps
 
         # Brought up if it is not yet, as the process this is for is about to bring it up.
@@ -5894,8 +5897,8 @@ class AgentBase(ABC):
         cwd: str = "",
         home: Home | None = None,
         virtual: Virtual | None = None,
-    ) -> list[str]:
-        """One turn of this agent, as the command to actually spawn.
+    ) -> Launch:
+        """One turn of this agent, as what to actually start (:mod:`hmz.coganchor.launch`).
 
         Every backend renders its own call and then comes here, so that what a turn is wrapped
         in is decided once: the provider's own arguments are added to the CLI's command line,
@@ -5917,7 +5920,7 @@ class AgentBase(ABC):
         to answer anything.
 
         Outermost of all is the fence, for an agent held to one its CLI does not enforce in
-        full by itself: ``hmz internal fence`` around everything else, so that the supervisor
+        full by itself: the controller's fence around everything else, so that the supervisor
         answering a provider's paths is inside the wall with the CLI it supervises, and the
         wall is put up before anything of the turn has run. What it is told is
         :meth:`natively`'s rest of :meth:`fenced`, with the programs the CLI is made of
@@ -5937,8 +5940,10 @@ class AgentBase(ABC):
             every skill this agent was given and nothing merged.
 
         Returns:
-          The command to spawn, which is `argv` itself for an agent that is neither anchored,
-          fenced, nor run under a provider, and whose sessions stay where its CLI keeps them.
+          The launch: `argv` under what the controller holds it under -- the anchor's cog,
+          the provider's paths, the fence -- and under nothing for an agent that is neither
+          anchored, fenced, nor run under a provider, and whose sessions stay where its CLI
+          keeps them.
 
         Raises:
           Unfenced: If the agent is fenced, its turns land on another machine, and that
@@ -5955,15 +5960,16 @@ class AgentBase(ABC):
         if rest.open:
             return wrapped
         from hmz.coganchor import binary
-        from hmz.coganchor.fence import wrapper
+        from hmz.coganchor.fence import inside
 
         _ready(rest)
         read = _programs(argv[0])
-        if wrapped[0] == str(binary.found()):
+        supervisor = binary.found()
+        if (wrapped.cred is not None or wrapped.cog is not None) and supervisor:
             # The supervisor, which is `coganchor` again and is started inside the wall: a
             # fence that reads less than `/` has to let it be read as the CLI's programs are.
-            read.append(wrapped[0])
-        return [*wrapper(rest.granting(read=read)), *wrapped]
+            read.append(str(supervisor))
+        return inside(wrapped, rest.granting(read=read))
 
     def _wrapped(
         self,
@@ -5972,7 +5978,7 @@ class AgentBase(ABC):
         fence: Fence | None = None,
         home: Home | None = None,
         virtual: Virtual | None = None,
-    ) -> list[str]:
+    ) -> Launch:
         """:meth:`spawned`, short of the fence: the CLI under its account and its anchor.
 
         Args:
@@ -5984,7 +5990,7 @@ class AgentBase(ABC):
           virtual: What one built by its anchor is made of, as :meth:`spawned` takes it.
 
         Returns:
-          The command to spawn, before a fence is put around it.
+          The launch, before a fence is put around it.
 
         Raises:
           Unfenced: If the anchor cannot hold `fence`.
@@ -6117,7 +6123,7 @@ class AgentBase(ABC):
 
         Under a harness on another machine it is also the CLI's virtual home, which the anchor
         supervising the CLI there builds around it, with the flow's skills carried there
-        (:func:`~hmz.coganchor.elsewhere.afar`) and what the driver manages merged into it.
+        by the coganchor controller, and what the driver manages merged into it.
 
         Args:
           anchor: Where this agent's turns land.
@@ -6183,7 +6189,7 @@ class AgentBase(ABC):
             )
         import sys
 
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
 
         execs, paths = list(anchor.local_execs), list(anchor.local_paths)
         if not (self._toolbox.empty() or self.pipes_tools):
