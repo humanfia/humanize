@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.coganchor import binary
 from hmz.coganchor.fence import BWRAP, NONE, READ, WRITE, Fence, able
 
 if TYPE_CHECKING:
@@ -118,9 +119,7 @@ def test_a_program_under_bwrap_is_held_to_its_fence(tmp_path: Path) -> None:
 
     done = subprocess.run(
         [
-            sys.executable,
-            "-Pm",
-            "hmz",
+            str(binary.here()),
             "internal",
             "fence",
             f"--policy={fence.dumps()}",
@@ -174,9 +173,7 @@ def test_a_written_root_keeps_its_devices_under_bwrap(tmp_path: Path) -> None:
 
     done = subprocess.run(
         [
-            sys.executable,
-            "-Pm",
-            "hmz",
+            str(binary.here()),
             "internal",
             "fence",
             f"--policy={fence.dumps()}",
@@ -212,9 +209,7 @@ def test_a_carve_out_that_is_not_there_is_refused_under_bwrap(tmp_path: Path) ->
 
     done = subprocess.run(
         [
-            sys.executable,
-            "-Pm",
-            "hmz",
+            str(binary.here()),
             "internal",
             "fence",
             f"--policy={fence.dumps()}",
@@ -254,9 +249,7 @@ def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
     )
     held = subprocess.Popen(
         [
-            sys.executable,
-            "-Pm",
-            "hmz",
+            str(binary.here()),
             "internal",
             "fence",
             f"--policy={fence.dumps()}",
@@ -304,9 +297,7 @@ def test_a_program_past_a_cut_network_goes_when_its_wrapper_is_killed(
     stays = "import os, time\nprint(os.getpid(), flush=True)\ntime.sleep(120)\n"
     held = subprocess.Popen(
         [
-            sys.executable,
-            "-Pm",
-            "hmz",
+            str(binary.here()),
             "internal",
             "fence",
             f"--policy={fence.dumps()}",

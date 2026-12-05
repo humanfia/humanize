@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import binary
+from hmz.coganchor import binary, controller
 from hmz.coganchor.fence import (
     BWRAP,
     NONE,
@@ -56,6 +56,7 @@ def _turn(
     put_up: str, fence: Fence, work: Path, script: str, sandbox: str = "auto"
 ) -> subprocess.CompletedProcess[str]:
     """One turn of an agent that is this Python running `script`, inside the fence."""
+    argv = [sys.executable, "-I", "-c", script]
     if put_up == "wrapper":
         around = [
             "internal",
@@ -64,22 +65,26 @@ def _turn(
             f"--sandbox={sandbox}",
             "--",
         ]
-    else:
-        around = [
-            "cog",
-            "--target",
-            "local",
-            "--workspace",
-            str(work),
-            f"--fence={fence.dumps()}",
-        ]
-    return subprocess.run(
-        [str(binary.here()), *around, sys.executable, "-I", "-c", script],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-        cwd=work,
+        return subprocess.run(
+            [str(binary.here()), *around, *argv],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+            cwd=work,
+        )
+    # Under the supervisor: a cog's turn, which only the controller starts.
+    turn = controller.shared().start_turn(
+        {"target": "local", "workspace": str(work), "fence": fence.dumps()},
+        argv,
+        cwd=str(work),
+    )
+    out, err = turn.communicate(timeout=120)
+    return subprocess.CompletedProcess(
+        argv,
+        turn.wait(),
+        out.decode(errors="replace"),
+        err.decode(errors="replace"),
     )
 
 
