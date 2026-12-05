@@ -52,7 +52,9 @@ skips is one of another component, so that one number names one thing.
 The following are out of scope of this document and are specified where cited:
 
 - What the programs say to the daemon over their standard streams or sockets, which this protocol
-  does not specify, but for `coganchor` ([COGANCHOR]).
+  does not specify, but for `coganchor` ([COGANCHOR] and [COGANCHOR-CONTROLLER]).
+- The programs the controller starts, on this machine and on targets ([COGANCHOR-CONTROLLER] and
+  [COGANCHOR-RUNTIME]).
 - The sockets these processes listen on and the hosts they connect to ([DAEMON-NETWORK]).
 - The files and directories they read and write (Section 4 to Section 9 of [DAEMON-FILES]).
 - What each harness does with a turn, its effort ladder and its accounts ([DAEMON-AGENTS]).
@@ -88,16 +90,16 @@ the clause lists.
 
 **3.2.1** The daemon MUST start exactly the programs of the following table, each under the
 conditions of the clause the last column names; a program this document does not name MUST NOT be
-started by the daemon, except a program a harness, a flow, an agent or a user's command starts in
-turn:
+started by the daemon, except a program a harness, a flow, an agent, a user's command or the
+controller (Section 6.2.2) starts in turn:
 
 | # | Program | Machine | Trigger | Clause |
 | --- | --- | --- | --- | --- |
 | P2 | `$SHELL -ilc` | this machine | the daemon of `hmz daemon serve` starting | 4.1.5 |
-| P8 | a harness program | the harness machine | a turn or a session | 5 |
+| P8 | a harness program | this machine | a turn or a session the controller does not start (Section 5.1.2) | 5 |
 | P9 | a harness's listing command | this machine | the scan of Section 5.3 | 5.3 |
 | P11 | `<python> -m litellm.proxy.proxy_cli` | this machine | a turn under a routed account | 5.5 |
-| P12 | `coganchor` | this machine, a target | a confined or anchored turn; a harness runtime | 6 |
+| P12 | `coganchor` | this machine | the first need of the controller; a host | 6 |
 | P14 | `ssh` | this machine | an `ssh` env or target; a docker `ssh` endpoint | 7 |
 | P16 | `docker`, `container`, `sbatch`, `srun`, `squeue`, `scancel` | this machine | an env of those kinds | 9 |
 | P17 | `git` | this machine; the env machine | flowverses, flows, backups, envs | 10 |
@@ -108,13 +110,12 @@ turn:
 except where this document names `/bin/sh`, a login shell or `$SHELL` as the program.
 
 **3.3.2** A secret MUST NOT appear in any argument vector the daemon builds: a token MUST be passed
-as the name of a file only the user can read or in the environment, an account's variables in the
-environment, and a secret a program reads on standard input (Section 5.5.1.4 and Section 9.6 of
-[COGANCHOR]).
+over the controller's socket (Section 6.2.9), an account's variables in the environment, and the
+servers of `ice_servers` on the controller's standard input (Section 6.2.2).
 
-**3.3.3** Every program the daemon starts for a session MUST end with that session, except one whose
-parent below the harness program exited before the harness did (Section 8.2.5 of
-[COGANCHOR]).
+**3.3.3** Every program the daemon starts for a session MUST end with that session; the turns and
+commands the controller runs for a session MUST be ended through the controller as the session
+ends ([COGANCHOR-CONTROLLER]).
 
 ## 4. The Daemon Process
 
@@ -160,18 +161,14 @@ while that program holds no epic and no chat, MUST be appended to `<mdir>/daemon
 that machine as.
 
 **5.1.2** The argument vector of a harness MUST be that of Section 5.2, followed by the account's
-arguments (Section 16.4.1 of [DAEMON-AGENTS]) and, under a routed account, the gateway's, and
-wrapped, outermost first, in each of the following that applies, each a command line of
-[COGANCHOR]:
+arguments (Section 16.4.1 of [DAEMON-AGENTS]) and, under a routed account, the gateway's. A harness
+that is confined on this machine outside an anchor, whose credential or session paths are answered
+from others, whose session is mirrored, or whose harness location is not local MUST be started by
+the controller, as the `argv` of a `turns.start` with the `fence`, the `cred` and the `cog` that
+apply (Section 6.2.5); the daemon MUST start every other harness itself.
 
-1. `coganchor internal fence --policy=<json> --sandbox=<backend> --`, where the agent is confined
-   on this machine outside `coganchor anchor` (Section 6.2.2);
-2. `coganchor internal cred --map=<from>=<to>… --keep=<from>=<to>… --`, where a credential or
-   session path is answered from another (Section 6.2.3);
-3. `coganchor cog …`, where the session is mirrored or the harness location is not local (Section
-   6.2.4).
-
-**5.1.3** A harness MUST run with the daemon's environment, from which the daemon MUST remove every
+**5.1.3** A harness, whether the daemon or the controller starts it, MUST run with the daemon's
+environment, from which the daemon MUST remove every
 account variable of its harness kind that the account does not set (Section 16.4.1 of
 [DAEMON-AGENTS]), and to which the daemon MUST add:
 
@@ -236,14 +233,15 @@ MCODE_PROVIDER_API_KEY`, the key in that variable alone.
 daemon with the environment of Section 5.1.3 and the variables that request names.
 
 **5.2.5** A turn under harness location env MUST run the same argument vector on the env machine,
-carried there as Section 6.3 states, the account's variables in its environment.
+started there by the controller (Section 6.2.5), the account's variables in its environment.
 
 ### 5.3. Listing what a harness runs
 
 **5.3.1** The daemon MUST hold, for each installed harness and each account it runs as, an answer to
 what it runs that is at most 7 days old, asked by the scan that starts as the daemon starts, one
 harness at a time, beside serving; the setting `scan_harnesses` set to `false` (Section 5.18 of
-[DAEMON-SETTINGS]) MUST stop the scan.
+[DAEMON-SETTINGS]) MUST stop the scan. A listing command whose credential paths are answered from
+others MUST be run by the controller (Section 6.2.5), and every other by the daemon.
 
 **5.3.2** The listing command of each harness MUST be: `claude` an initializing `claude -p
 --input-format stream-json --output-format stream-json --verbose …`; `codex debug models`; `kimi
@@ -278,72 +276,70 @@ setting `coganchor` names (Section 5.10 of [DAEMON-SETTINGS] and Section 7.5 of 
 
 ### 6.2. On this machine
 
-**6.2.1** The daemon MUST start `coganchor` on this machine in exactly the following forms, each a
-command line of [COGANCHOR]:
+**6.2.1** The daemon and the worker of each host MUST start `coganchor` on this machine in exactly
+the following forms, each a command line of [COGANCHOR], and in no other:
 
 | Form | When |
 | --- | --- |
-| `coganchor internal fence --policy=<json> --sandbox=<backend> -- <program> <args>…` | a confined harness (Section 6.2.2) |
-| `coganchor internal cred --map=<from>=<to>… --keep=<from>=<to>… -- <program> <args>…` | credential or session paths answered elsewhere (Section 6.2.3) |
-| `coganchor [--no-ssh-reuse] cog <options>… <program> <args>…` | a mirrored session, or a harness location not local (Section 6.2.4) |
-| `coganchor anchor --stdio --export <path>… [--token-file /dev/fd/<n>]` | a target on this machine (Section 6.2.5) |
-| `coganchor broker --listen 0.0.0.0:<port>` | a harness runtime (Section 3.10.2 of [DAEMON-NETWORK]) |
+| `coganchor [--no-ssh-reuse] controller --socket <mdir>/coganchor.sock --record <mdir>/coganchor.json` | the daemon or a worker needs `coganchor` while no controller runs (Section 6.2.2) |
 | `coganchor host --socket <mdir>/hosts/<key>.sock --record <mdir>/hosts/<key>.json -- <python> -Pm hmz.daemon.detached worker <workspace> <slot>` | a host (Section 6.4) |
 
-**6.2.2** `--policy` MUST hold the grant's paths and hosts, and `--sandbox` the `sandbox.backend` of
-this machine (Section 5.11 of [DAEMON-SETTINGS]).
+**6.2.2** The **controller** is the `coganchor controller` of this machine, user and machine
+directory. A controller MUST be taken as running exactly while the lock of its record is held
+([COGANCHOR-CONTROLLER]); the daemon and a worker MUST start one only where none runs, and of two
+started with one machine directory one MUST run and the other MUST exit. The starter MUST hand
+the controller, as its standard input, a pipe on which the starter writes one line, the JSON
+object `{"ice_servers": <servers>}`, `<servers>` the setting `ice_servers` (Section 5.9 of
+[DAEMON-SETTINGS]), and then closes; its standard output MUST be a pipe from which the starter
+reads `listening <pid>`, its standard error MUST be appended to `<mdir>/daemon.log`, and its
+environment MUST be the starter's.
 
-**6.2.3** `coganchor internal cred` MUST be given, as `--map` and `--keep`, each credential or
-session path of the harness and the path the daemon answers it from (Section 8.4 and Section 8.5 of
-[DAEMON-FILES]).
+**6.2.3** A controller MUST NOT end because the daemon or the worker that started it ended, whatever
+ended it, `SIGKILL` included; the daemon and a worker MUST NOT signal a controller.
 
-**6.2.4** `coganchor cog` MUST be given its token, where it has one, as `--token-file <file>`, a
-file only the user can read, and never as `--token`; it MUST be given `--no-ssh-reuse` exactly where
-the setting `ssh_reuse` is `false` (Section 5.22 of [DAEMON-SETTINGS]).
+**6.2.4** The daemon and every worker MUST reach `coganchor` only as clients of the controller,
+over connections of their own to `<mdir>/coganchor.sock` (Section 3.13 of [DAEMON-NETWORK]),
+each a session whose `session.hello` names its client kind `daemon` or `worker`
+([COGANCHOR-CONTROLLER]). They MUST NOT reach the controller over any other carrier, MUST NOT
+connect to any other socket or listener of `coganchor`, and MUST NOT start `coganchor cog`,
+`coganchor anchor` or `coganchor internal` themselves.
 
-**6.2.5** A `coganchor anchor` the daemon starts on this machine with a token MUST be handed the
-token on a pipe it inherits as descriptor `<n>`, named to it as `--token-file /dev/fd/<n>`; the
-token MUST NOT be on its command line or in its environment.
+**6.2.5** What the daemon or a worker asks of `coganchor` MUST be asked by the following mapping,
+each method one of [COGANCHOR-CONTROLLER]:
+
+| What is asked | Method | With |
+| --- | --- | --- |
+| a harness confined on this machine outside an anchor | `turns.start` | `fence`: the grant's fence object (Section 6.2.6) |
+| a harness whose credential or session paths are answered from others | `turns.start` | `cred`: the paths of Section 6.2.7 |
+| a harness of a mirrored session, or of a harness location not local | `turns.start` | `cog`: the options of Section 6.2.8 |
+| a harness's listing command whose credential paths are answered from others | `procs.run` | `cred`: the paths of Section 6.2.7 |
+| whether this machine can hold a fence | `fence.able` | `sandbox`: the `sandbox.backend` of this machine; `policy` where one fence is asked about |
+| what a target is: its host name, platform, exports and whether it can hold a fence | `targets.check` | `target`: the target |
+| the files, commands and connections of an env or a session on a target | `anchors.open`, then `fs.*`, `exec.start` and `tunnel.open` | `target`, `exports`; the anchor it returns |
+
+**6.2.6** The fence of `turns.start` and `exec.start` MUST hold the grant's paths and hosts, and the
+sandbox the `sandbox.backend` of this machine (Section 5.11 of [DAEMON-SETTINGS]).
+
+**6.2.7** The `cred` of `turns.start` and `procs.run` MUST hold, as `map` and `keep`, each credential
+or session path of the harness and the path the daemon answers it from (Section 8.4 and Section 8.5
+of [DAEMON-FILES]).
+
+**6.2.8** The `cog` of `turns.start` MUST name the mirror directory of a mirrored session as
+`shadow`, the directory as the harness machine's shell expands it, and MUST NOT name a broker.
+
+**6.2.9** A token for a target MUST be handed to the controller as the `token` of the method that
+opens it, over the controller's socket, and MUST NOT be on any command line or in any variable.
+
+**6.2.10** The controller MUST be started with `--no-ssh-reuse` exactly where the setting
+`ssh_reuse` is `false` (Section 5.22 of [DAEMON-SETTINGS]).
 
 ### 6.3. On another machine
 
-**6.3.1** The `coganchor` the daemon runs on a target other than this machine MUST be the build of
-Section 6.1.1 for the platform `uname -sm` reports there, at
-`${XDG_CACHE_HOME:-$HOME/.cache}/hmz/coganchor-<digest16>` with mode `0700`, or, in a
-container, at `/tmp/hmz/coganchor-<digest16>` (`/tmp/hmz-<user>/` where the target names a
-user), as Section 9.5 of [DAEMON-FILES] states, written there through the standard input of a
-`/bin/sh` script; a target for whose platform no build exists MUST fail the session.
+**6.3.1** The daemon MUST NOT start `coganchor` on a machine other than this machine, nor copy a
+build of it there; every `coganchor` on a target, and its build there, is the controller's
+([COGANCHOR-CONTROLLER] and [COGANCHOR-RUNTIME]).
 
-**6.3.2** The daemon MUST run it there as:
-
-```text
-/bin/sh -c '<checks>; touch -c -h "<program>"; exec "<program>" "$@"' coganchor anchor (--stdio | --peer <ticket>@<host>:<port>) --export <path>…
-```
-
-`<checks>` making each directory the session needs, refusing one that is a link or owned by
-another user, and setting its mode to `0700`; over `ssh`
-this argument vector MUST be quoted into one remote command beginning `exec`, and over `docker
-exec`, `container exec` and `srun` passed word for word (Section 7 and Section 9).
-
-**6.3.3** A Slurm job reached over `tcp` MUST run `<program> anchor --listen 0.0.0.0:0 --export
-<workspace> --export <derived> --token-file /dev/fd/3`, its token held by the job's script alone
-and on no command line, as:
-
-```text
-t=$(mktemp "${TMPDIR:-/tmp}/hmz.XXXXXXXX") || exit 1; printf %s '<token>' > "$t"; exec 3< "$t"; rm -f "$t"; … exec "$p" anchor --listen 0.0.0.0:0 --export <workspace> --export <derived> --token-file /dev/fd/3
-```
-
-the file `mktemp` makes being of mode `0600` and removed before `coganchor` starts.
-
-**6.3.4** A `coganchor cog` the daemon runs on a harness machine other than this machine, for a
-session mirrored there, MUST be given its mirror directory as `--shadow`, the directory named as
-that machine's shell expands it and made there first:
-
-```text
-/bin/sh -c '<checks>; v0="<dir>"; mkdir -p "$v0" || exit 1; touch -c -h "<program>"; m="$1"; shift; exec "<program>" "$m" --shadow "$v0" "$@"' coganchor cog <options>… <program> <args>…
-```
-
-and MUST NOT be handed the mirror directory in a variable.
+**6.3.2** A job of a `slurm` env MUST NOT run `coganchor` in its own script.
 
 ### 6.4. Hosts
 
@@ -370,7 +366,7 @@ leftover (Section 7.1.10 of [CONCEPTS]).
 
 ## 7. `ssh`
 
-**7.3** For an `ssh` env, target or harness runtime, the daemon MUST run:
+**7.3** For an `ssh` env or harness runtime, the daemon MUST run:
 
 ```text
 ssh <target options>… -T -o BatchMode=no -o ServerAliveInterval=30 [<sharing>] [-p <port>] <destination> '<command>'
@@ -387,6 +383,9 @@ options, unless the setting `ssh_reuse` turns it off (Section 3.11 of [DAEMON-NE
 or a NUL, MUST NOT be passed to `ssh`.
 
 **7.6** The daemon MUST NOT read or print an identity file, and MUST answer no prompt of `ssh`.
+
+**7.7** The `ssh` that carries a `coganchor` to a target MUST be run by the controller, not by the
+daemon ([COGANCHOR-RUNTIME]).
 
 ## 9. Environment Back-ends
 
@@ -426,8 +425,8 @@ when the env closes (Section 7.10 of [DAEMON]).
 
 **9.4.1** A `slurm` env MUST submit its job with `sbatch --parsable --job-name <name> <output>…
 --export HOME,USER --chdir <workdir> --comment <labels> <sbatch args>… --nodes 1 --ntasks 1 <asks>…`,
-followed by `--wrap <script>` for way in `srun`, or with the script on standard input for way in
-`tcp`, so that the token is on no command line.
+followed by `--wrap <script>`, the script holding no token and running no `coganchor` (Section
+6.3.2).
 
 **9.4.2** It MUST read the job's state with `squeue --me --noheader --format <fields>` and `squeue
 --noheader --jobs <job> --format <fields>`, and MUST cancel the job with `scancel <job>` when the env
@@ -464,19 +463,22 @@ This section states no requirement of its own. It names the properties stated el
 document on which the security of a user's machine and work depends.
 
 - **Command lines.** Any user of a machine can read the command lines of its processes; no secret
-  is placed on one: tokens go by file or environment, account variables by environment, a Slurm
-  token by the job's standard input (Section 3.3.2, Section 6.2.4 and Section 9.4.1). A confinement policy and a
-  harness's settings are on command lines, and hold no secret.
+  is placed on one: tokens go over the controller's socket, account variables by environment, and
+  TURN credentials on the controller's standard input (Section 3.3.2, Section 6.2.2 and Section
+  6.2.9). A harness's settings are on command lines, and hold no secret.
 - **Who runs what.** Every program runs as the user who runs the daemon; the daemon needs no root on
   this machine or on an ssh host.
 - **Unattended remote programs.** `ssh` runs in batch mode and answers no prompt (Section 7).
-- **Confinement.** A confined harness and every program it starts run inside `coganchor internal
-  fence` (Section 5.1.2 and Section 6.2); a harness's own sandbox is not relied on but where Section
+- **Confinement.** A confined harness and every program it starts run inside a fence the controller
+  puts up (Section 5.1.2 and Section 6.2); a harness's own sandbox is not relied on but where Section
   6.6.1 of [DAEMON-AGENTS] says so.
 - **Lifetimes.** The daemon outlives the client that started it, and the service of `hmz daemon
   install` starts the daemon at every login (Section 4.1). A host outlives the daemon, and only
-  the user reaches it again (Section 6.4 and Section 3.9.4 of [COGANCHOR]). Programs started for a
+  the user reaches it again (Section 6.4 and Section 3.9.4 of [COGANCHOR]). The controller outlives
+  the daemon and admits the user alone, over its socket (Section 6.2). Programs started for a
   session end with it (Section 3.3.3).
+- **One way to `coganchor`.** The daemon and its workers reach `coganchor` through the controller's
+  Unix socket alone, never over a network (Section 6.2.4).
 - **Environment.** A harness inherits the daemon's environment, less the account variables of its
   harness kind that its account does not set (Section 5.1.3); a daemon started by its service takes
   the login shell's environment once as it starts (Section 4.1.5).
@@ -496,5 +498,9 @@ document on which the security of a user's machine and work depends.
 - **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`files.md`](files.md).
 - **[DAEMON-NETWORK]** "The Humanize Protocol: Daemon Network", [`network.md`](network.md).
 - **[COGANCHOR]** "The Humanize Protocol: `coganchor`", [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
+- **[COGANCHOR-CONTROLLER]** "The Humanize Protocol: the `coganchor` controller",
+  [`../coganchor/controller.md`](../coganchor/controller.md).
+- **[COGANCHOR-RUNTIME]** "The Humanize Protocol: coganchor Runtime",
+  [`../coganchor/runtime.md`](../coganchor/runtime.md).
 - **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
 - **[METHODS]** "The Humanize Protocol: Daemon Methods", [`methods.md`](methods.md).

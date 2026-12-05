@@ -767,7 +767,6 @@ is exactly one of the following spellings:
 | `apple-container://CONTAINER` | a running container of Apple's `container` on this machine |
 | `slurm://JOBID[?python=PATH]` | the one node of a running Slurm job of this user's |
 | `tcp://HOST:PORT` | a serving half listening at that address |
-| `peer://TICKET@HOST:PORT` | a serving half reached through the process `coganchor broker` listening at `HOST:PORT`, to which `TICKET` names it |
 
 **6.2.3** In an `ssh://` target, each `KEYWORD=VALUE` is one ssh option, `F` naming the ssh
 configuration file; `KEYWORD` MUST match `[A-Za-z][A-Za-z0-9]*`, and `VALUE` MUST be non-empty and
@@ -782,9 +781,6 @@ following it with the same streams and exits with its status, the words in the o
 
 **6.2.5** The option `python=PATH` of a `slurm://` target is accepted and has no meaning. A command on
 a `slurm://` target is a step of that job sharing its allocation on its one node.
-
-**6.2.6** `TICKET` in a `peer://` target is a secret; a `peer://` target names a serving half for a
-harness on this machine only.
 
 ### 6.3. Docker endpoints
 
@@ -1346,9 +1342,8 @@ exchange.
 ## 17. Security Considerations
 
 **17.1** A secret named by a definition of this document -- an account's credentials, a credential
-file, a refreshing sign-in, the `TICKET` of a `peer://` target, a named secret and its text, every
-value Section 16.4.5 derives from it -- is a secret wherever a document of the protocol uses the
-concept.
+file, a refreshing sign-in, a named secret and its text, every value Section 16.4.5 derives from it
+-- is a secret wherever a document of the protocol uses the concept.
 
 **17.2** A trusted route (Section 16.1.4) admits its client as the daemon's user without further
 proof; every other route depends on TLS-PSK (Section 16.5) for each side to know that the other

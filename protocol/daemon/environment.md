@@ -43,7 +43,8 @@ The following are out of scope of this document and are specified where cited:
 - The settings file, which holds what a user configures ([DAEMON-SETTINGS]).
 - The files and directories a variable locates ([DAEMON-FILES]).
 - The connections a variable turns on, off or elsewhere ([DAEMON-NETWORK]).
-- The variables `coganchor` reads on its own account ([COGANCHOR]), and those a client of the
+- The variables `coganchor` and its controller read on their own account ([COGANCHOR] and
+  [COGANCHOR-CONTROLLER]), and those a client of the
   daemon reads, which each client's own documents state.
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
@@ -223,12 +224,13 @@ for, and MUST do nothing in a process where `HMZ_PRELOAD_AT` is unset.
 `<mdir>/ai-<hex>.sock` of one Ai-chan conversation (Section 3.9.2 of [DAEMON-NETWORK]) on every
 program it starts for that conversation, and on no other program.
 
-**4.3.2** The daemon MUST name the mirror directory of a `coganchor cog` on its command line, as
-`--shadow` (Section 6.3.4 of [DAEMON-PROCESSES]), and in no variable.
+**4.3.2** The daemon MUST name the mirror directory of a mirrored session to the controller as the
+`shadow` of the `cog` of `turns.start` (Section 6.2.8 of [DAEMON-PROCESSES]), and in no variable.
 
-**4.3.3** The daemon MUST hand a `coganchor` process its token in a file or on a descriptor it
-inherits, named by `--token-file`, never on a command line and never in a variable (Section 6.2.4,
-Section 6.2.5 and Section 6.3.3 of [DAEMON-PROCESSES]).
+**4.3.3** The daemon MUST hand the controller a target's token over its socket, as the `token` of the
+method that opens the target, never on a command line and never in a variable (Section 6.2.9 of
+[DAEMON-PROCESSES]); the controller MUST be started with the environment of the daemon or the worker
+that starts it, and with no variable added (Section 6.2.2 of [DAEMON-PROCESSES]).
 
 **4.3.4** The daemon MUST hand a `pi` harness the flow's tool callbacks in an extension file it
 writes in a directory `<tmp>/hmz.<random>` of the session's own, named by `--extension` (Section
@@ -267,5 +269,7 @@ document on which the security of a user's machine and work depends.
 - **[DAEMON-NETWORK]** "The Humanize Protocol: Daemon Network", [`network.md`](network.md).
 - **[DAEMON-PROCESSES]** "The Humanize Protocol: Daemon Processes", [`processes.md`](processes.md).
 - **[COGANCHOR]** "The Humanize Protocol: `coganchor`", [`../coganchor/coganchor.md`](../coganchor/coganchor.md).
+- **[COGANCHOR-CONTROLLER]** "The Humanize Protocol: the `coganchor` controller",
+  [`../coganchor/controller.md`](../coganchor/controller.md).
 - **[DAEMON]** "The Humanize Protocol: Daemon", [`daemon.md`](daemon.md).
 - **[DAEMON-AGENTS]** "The Humanize Protocol: Agents, Accounts, Chats and Ai-chan in the Daemon", [`agents.md`](agents.md).
