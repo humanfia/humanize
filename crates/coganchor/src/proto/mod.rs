@@ -17,8 +17,8 @@
 //! direction finished with `END`, and `RSP` or `ERR` closes it. Errors carry the remote errno
 //! verbatim, never translated between platforms.
 //!
-//! A pipe carries the frames as they are. A `tcp://` or `peer://` connection carries them
-//! inside TLS ([`crate::tls`]), where the `HELLO` proves a key instead of presenting a token.
+//! A pipe carries the frames as they are. A network link has no carrier for them any more:
+//! node to node moves onto gRPC and S3 inside TLS-PSK ([`crate::net::psk`]).
 //!
 //! Strings in the metadata are JSON strings, and a path that is not UTF-8 crosses the wire the
 //! way Python's `surrogateescape` spells it: each undecodable byte `0xXX` as the lone surrogate

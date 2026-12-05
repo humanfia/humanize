@@ -38,7 +38,7 @@ pub fn dial(meeting: &Meeting, role: Role, timeout: Duration) -> io::Result<TcpS
     // The broker, and anyone between, is told a name for the meeting and never its ticket,
     // which is the key the two halves then prove to each other inside TLS.
     let meeting = &Meeting {
-        ticket: crate::tls::meeting_name(&meeting.ticket),
+        ticket: super::meeting_name(&meeting.ticket),
         ..meeting.clone()
     };
     // One port for both, taken before either is used: the broker has to see this half at the

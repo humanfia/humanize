@@ -6,8 +6,6 @@ use std::os::unix::net::UnixStream;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::tls::Bound;
-
 use super::{Frame, HEADER_BYTES, ProtocolError, parse_header};
 
 /// Reads the next frame, or `None` at a clean end of stream (at a frame boundary).
@@ -78,7 +76,6 @@ pub struct Channel {
     writer: Mutex<Option<Box<dyn Write + Send>>>,
     waker: Option<Box<dyn Waker>>,
     closed: AtomicBool,
-    bound: Option<Bound>,
 }
 
 impl Channel {
@@ -89,7 +86,6 @@ impl Channel {
             writer: Mutex::new(Some(writer)),
             waker: None,
             closed: AtomicBool::new(false),
-            bound: None,
         }
     }
 
@@ -102,19 +98,7 @@ impl Channel {
             writer: Mutex::new(Some(Box::new(writer))),
             waker: Some(Box::new(stream)),
             closed: AtomicBool::new(false),
-            bound: None,
         })
-    }
-
-    /// The same channel, carried inside TLS whose `HELLO` proves the other end by `bound`.
-    pub fn with_bound(mut self, bound: Bound) -> Channel {
-        self.bound = Some(bound);
-        self
-    }
-
-    /// What the `HELLO` proves the other end by, where the channel is carried inside TLS.
-    pub fn bound(&self) -> Option<&Bound> {
-        self.bound.as_ref()
     }
 
     /// Sends one frame. Fails once the channel is closed or the peer has gone.
