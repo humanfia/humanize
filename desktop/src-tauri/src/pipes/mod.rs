@@ -490,6 +490,7 @@ pub fn pipe_answer(pipe: String, install: bool) {
 mod tests {
     use super::*;
     use std::sync::mpsc as std_mpsc;
+    #[cfg(unix)]
     use std::time::Duration;
 
     /// Opens a pipe for the page there is now.
