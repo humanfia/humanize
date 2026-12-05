@@ -1,11 +1,10 @@
 """The text that names one carrier to one daemon: a route, read and written.
 
 A client keeps, for each daemon, the routes it may be reached by, in the order they are tried,
-and a pairing code carries a daemon's routes to a client that has never reached it. Both keep
-them as text, so the text is the contract: it is written in a
-grammar, and a route that does not match it is refused whole rather than read as far as it
-goes. What is read is a :class:`Route`, its parts percent-decoded; written back, it is the same
-route, spelled the one way this module spells it.
+as text, so the text is the contract: it is written in a grammar, and a route that does not
+match it is refused whole rather than read as far as it goes. What is read is a
+:class:`Route`, its parts percent-decoded; written back, it is the same route, spelled the one
+way this module spells it.
 """
 
 from __future__ import annotations
@@ -19,13 +18,12 @@ from urllib.parse import quote, unquote
 __all__ = ["KINDS", "TRUSTED", "Route"]
 
 #: Every kind of route there is, as :attr:`Route.kind` names it.
-KINDS = frozenset(
-    {"unix", "local", "ssh", "wsl", "tcp", "ws", "easytier", "relay", "webrtc"}
-)
+KINDS = frozenset({"unix", "tcp", "ssh", "wsl", "p2p"})
 
 #: The kinds whose carrier is trusted: reaching the far end of one already took the operating
-#: system, `ssh` or WSL admitting the client as the daemon's user (Section 3.5.1 of [RPC]).
-TRUSTED = frozenset({"unix", "local", "ssh", "wsl"})
+#: system, `ssh` or WSL admitting the client as the daemon's user. Every other carrier takes
+#: TLS keyed by a secret of the daemon's before anything else goes over it.
+TRUSTED = frozenset({"unix", "ssh", "wsl"})
 
 # The pieces of RFC 3986 the grammar is made of.
 _UNRESERVED = r"[A-Za-z0-9\-._~]"
@@ -34,20 +32,15 @@ _SUB = r"[!$&'()*+,;=]"
 _USERINFO = rf"(?:{_UNRESERVED}|{_PCT}|{_SUB}|:)*"
 _HOST = rf"(?:\[[^\[\]/?#@]*\]|(?:{_UNRESERVED}|{_PCT}|{_SUB})*)"
 _PORT = r"[0-9]*"
-_PCHAR = rf"(?:{_UNRESERVED}|{_PCT}|{_SUB}|[:@])"
-_WS = rf"(?P<scheme>wss?)://(?P<host>{_HOST})(?::(?P<port>{_PORT}))?(?:/{_PCHAR}*)*"
 _PARAM = rf"(?:identity|jump|option)=(?:{_UNRESERVED}|{_PCT}|=)+"
 
 _UNIX = re.compile(rf"unix:(?P<path>/(?:{_UNRESERVED}|{_PCT}|/)*)?")
 _SSH = re.compile(
-    rf"stdio:ssh://(?:(?P<user>{_USERINFO})@)?(?P<host>{_HOST})(?::(?P<port>{_PORT}))?"
+    rf"ssh://(?:(?P<user>{_USERINFO})@)?(?P<host>{_HOST})(?::(?P<port>{_PORT}))?"
     rf"(?:\?(?P<params>{_PARAM}(?:&{_PARAM})*))?"
 )
-_WSL = re.compile(rf"stdio:wsl(?::(?P<distro>(?:{_UNRESERVED}|{_PCT})+))?")
+_WSL = re.compile(rf"wsl(?::(?P<distro>(?:{_UNRESERVED}|{_PCT})+))?")
 _TCP = re.compile(rf"tcp://(?P<host>{_HOST}):(?P<port>{_PORT})")
-_WS_URL = re.compile(_WS)
-_EASYTIER = re.compile(r"easytier:(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)")
-_THROUGH = re.compile(rf"(?P<kind>relay|webrtc):(?P<url>{_WS})")
 
 #: An IPvFuture literal, the one thing between brackets that is not an IPv6 address.
 _FUTURE = re.compile(rf"v[0-9A-Fa-f]+\.(?:{_UNRESERVED}|{_SUB}|:)+")
@@ -75,16 +68,14 @@ class Route:
 
     Attributes:
       kind: Which carrier it names: one of :data:`KINDS`.
-      host: The host of a `tcp` or `stdio:ssh` route, percent-decoded and without the brackets
-        of an IP literal.
+      host: The host of a `tcp` or `ssh` route, percent-decoded and without the brackets of an
+        IP literal.
       port: Its port, or None where it names none.
-      user: The user of a `stdio:ssh` route, or "" for the one `ssh` picks.
+      user: The user of an `ssh` route, or "" for the one `ssh` picks.
       path: The socket of a `unix:<path>` route, or "" for this machine's daemon's.
-      name: The distribution of a `stdio:wsl` route, "" for the default one, or the EasyTier
-        entry of an `easytier` route.
-      url: The WebSocket URL of a `ws`, `relay` or `webrtc` route, as written.
-      options: The parameters of a `stdio:ssh` route, in the order given, each as the ssh
-        option it stands for: `(KEYWORD, VALUE)`, `identity` being `IdentityFile` and `jump`
+      name: The distribution of a `wsl` route, or "" for the default one.
+      options: The parameters of an `ssh` route, in the order given, each as the ssh option it
+        stands for: `(KEYWORD, VALUE)`, `identity` being `IdentityFile` and `jump`
         `ProxyJump`.
     """
 
@@ -94,7 +85,6 @@ class Route:
     user: str = ""
     path: str = ""
     name: str = ""
-    url: str = ""
     options: tuple[tuple[str, str], ...] = ()
 
     @classmethod
@@ -102,15 +92,15 @@ class Route:
         """Reads one route.
 
         Args:
-          text: The route, as a client keeps it or a pairing code carries it.
+          text: The route, as a client keeps it.
 
         Returns:
           It.
 
         Raises:
-          ValueError: `<route> is not a route.`, for text the grammar of Section 3.3 of [RPC] does
-            not match, a port not from 1 to 65535 or an empty host (Section 3.3.4 of [RPC]), or a
-            `stdio:ssh` parameter that is no ssh option once decoded.
+          ValueError: `<route> is not a route.`, for text the grammar of routes does not
+            match, a port not from 1 to 65535 or an empty host, or an `ssh` parameter that is
+            no ssh option once decoded.
         """
         try:
             route = _parsed(text)
@@ -122,41 +112,31 @@ class Route:
 
     @property
     def trusted(self) -> bool:
-        """Whether its carrier is trusted, and so carries frames with no TLS inside it."""
+        """Whether its carrier is trusted, and so carries messages with no TLS inside it."""
         return self.kind in TRUSTED
 
     def __str__(self) -> str:
         """The route, written: what :meth:`parse` reads back as this one."""
         if self.kind == "unix":
             return f"unix:{quote(self.path, safe=_KEPT + '/')}"
-        if self.kind == "local":
-            return "stdio:local"
         if self.kind == "ssh":
             user = f"{quote(self.user, safe=_KEPT)}@" if self.user else ""
             port = f":{self.port}" if self.port is not None else ""
             params = "&".join(_param(keyword, value) for keyword, value in self.options)
-            return f"stdio:ssh://{user}{_host(self.host)}{port}" + (
+            return f"ssh://{user}{_host(self.host)}{port}" + (
                 f"?{params}" if params else ""
             )
         if self.kind == "wsl":
-            return (
-                f"stdio:wsl:{quote(self.name, safe=_KEPT)}"
-                if self.name
-                else "stdio:wsl"
-            )
+            return f"wsl:{quote(self.name, safe=_KEPT)}" if self.name else "wsl"
         if self.kind == "tcp":
             return f"tcp://{_host(self.host)}:{'' if self.port is None else self.port}"
-        if self.kind == "easytier":
-            return f"easytier:{self.name}"
-        if self.kind in ("relay", "webrtc"):
-            return f"{self.kind}:{self.url}"
-        return self.url
+        return self.kind
 
 
 def _parsed(text: str) -> Route | None:
     """The route `text` is, or None where it is none."""
-    if text == "stdio:local":
-        return Route("local")
+    if text == "p2p":
+        return Route("p2p")
     if found := _UNIX.fullmatch(text):
         return Route("unix", path=unquote(found["path"] or "", errors="strict"))
     if found := _SSH.fullmatch(text):
@@ -178,14 +158,6 @@ def _parsed(text: str) -> Route | None:
         return (
             None if host is None else Route("tcp", host=host, port=_port(found["port"]))
         )
-    if found := _EASYTIER.fullmatch(text):
-        return Route("easytier", name=found["name"])
-    if (found := _WS_URL.fullmatch(text)) and _bare(found["host"]) is not None:
-        _port(found["port"])
-        return Route("ws", url=text)
-    if (found := _THROUGH.fullmatch(text)) and _bare(found["host"]) is not None:
-        _port(found["port"])
-        return Route(found["kind"], url=found["url"])
     return None
 
 
@@ -234,7 +206,7 @@ def _port(said: str | None) -> int | None:
 
 
 def _options(params: str) -> tuple[tuple[str, str], ...] | None:
-    """The ssh options the parameters of a `stdio:ssh` route stand for, or None for a bad one."""
+    """The ssh options the parameters of an `ssh` route stand for, or None for a bad one."""
     options: list[tuple[str, str]] = []
     for param in params.split("&") if params else ():
         name, _, value = param.partition("=")
@@ -252,7 +224,7 @@ def _options(params: str) -> tuple[tuple[str, str], ...] | None:
 
 
 def _param(keyword: str, value: str) -> str:
-    """One ssh option, written as the parameter of a `stdio:ssh` route that stands for it."""
+    """One ssh option, written as the parameter of an `ssh` route that stands for it."""
     said = quote(value, safe=_KEPT)
     for name, named in _SSH_KEYWORDS.items():
         if keyword == named:
