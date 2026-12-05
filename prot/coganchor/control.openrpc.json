@@ -1683,7 +1683,7 @@
           "$ref": "#/components/errors/Conflict"
         }
       ],
-      "description": "Opens a TCP connection from the anchor's machine to `host`:`port`,, and answers once it is open. Its bytes come as `tunnel.data`, its end as `tunnel.data` with empty `data` and `eof` true."
+      "description": "Opens a TCP connection from the anchor's machine to `host`:`port`, and answers once it is open. Its bytes come as `tunnel.data`, its end as `tunnel.data` with empty `data` and `eof` true."
     },
     {
       "name": "tunnel.send",

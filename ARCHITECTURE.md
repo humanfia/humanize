@@ -65,7 +65,8 @@ its digest under `~/.cache/hmz`, or a container's `/tmp/hmz`) and started by the
 which tells it its role, its exports and the secret of every edge it is to open. The controller
 schedules them: a cog beside each agent, an anchor beside each environment. The fence and the
 credential helper run inside a cog's turn, as options of `turns.start`, or as `procs.run` on
-the controller's own machine.
+the controller's own machine. An edge that closes while its turn runs is brought up again by the next
+way in that order, never an earlier one, and the turn ends once none is left.
 
 ## The layers of `src/hmz`
 

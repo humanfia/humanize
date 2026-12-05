@@ -314,7 +314,9 @@ impl AnchorOps {
         Ok(json!({"exec": name}))
     }
 
-    fn tunnel(self: &Arc<Self>, params: &Map<String, Value>, notify: Notify) -> Answer {
+    /// `tunnel.open {host, port}` -> `{tunnel}`, answered once the connection is made
+    /// or with the errno it failed with.
+    async fn tunnel(self: &Arc<Self>, params: &Map<String, Value>, notify: Notify) -> Answer {
         let name = self.next("tunnel");
         let id = self.ids.fetch_add(1, Ordering::Relaxed);
         let ops = Arc::downgrade(self);
@@ -329,7 +331,22 @@ impl AnchorOps {
                 }
             }),
         });
-        let sink = tunnel::connect(id, params, outbox).map_err(|e| failed(&e))?;
+        let (tell, told) = tokio::sync::oneshot::channel();
+        let opened: tunnel::Opened = Box::new(move |outcome| {
+            let _ = tell.send(outcome);
+        });
+        let sink =
+            tunnel::connect_telling(id, params, outbox, Some(opened)).map_err(|e| failed(&e))?;
+        match told.await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => return Err(failed(&error)),
+            Err(_) => {
+                return Err(failed(&RemoteError::new(
+                    libc::ECONNABORTED,
+                    "the tunnel ended before it connected",
+                )));
+            }
+        }
         locked(&self.tunnels).insert(name.clone(), Exchange::start(name.clone(), sink));
         Ok(json!({"tunnel": name}))
     }
@@ -487,7 +504,7 @@ impl Ops for Arc<AnchorOps> {
         let method = method.to_owned();
         Box::pin(async move {
             if method == "tunnel.open" {
-                return ops.tunnel(&params, notify);
+                return ops.tunnel(&params, notify).await;
             }
             let exports = context.exports.ok_or_else(|| {
                 failed(&RemoteError::new(

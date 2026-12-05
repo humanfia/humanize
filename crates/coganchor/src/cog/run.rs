@@ -51,6 +51,10 @@ fn control(args: CogArgs) -> i32 {
         Ok(channel) => channel,
         Err(error) => return exit::failed(error),
     };
+    let state = match crate::cog::turn::state_dirs(&args) {
+        Ok(state) => state,
+        Err(said) => return usage(&said),
+    };
     let ops: Arc<dyn Ops> = Arc::new(crate::cog::turn::CogOps::new(args));
     let start = Start {
         kind: Role::Cog,
@@ -61,7 +65,7 @@ fn control(args: CogArgs) -> i32 {
     let wiring = Wiring {
         psk: wiring::psk(),
         p2p: Some(wiring::p2p()),
-        deliver: Arc::new(crate::cog::turn::deliver),
+        deliver: Arc::new(move |edge| crate::cog::turn::deliver(edge, state.clone())),
     };
     crate::node::control::main(start, wiring, channel, false)
 }

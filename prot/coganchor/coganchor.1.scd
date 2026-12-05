@@ -198,6 +198,8 @@ controller's *turns.start*.
 	Run the program found on the target's login PATH instead of the harness
 	machine's; requires *--harness local*. Credential files carried to the
 	target live in a mode 0700 directory of the turn removed when it exits.
+	On an edge whose server side the cog is, S3 serves each *--project*
+	directory in the order given, then *--tell*, as bucket *e*_index_.
 
 *--hush* _name_
 	Repeatable, under *--native*; no *=*. A file of the program's home not

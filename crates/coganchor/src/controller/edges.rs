@@ -2,22 +2,31 @@
 //! `tcp-back`, `p2p` and `relay`, entered in that order and never gone back to, each under a
 //! fresh edge secret both nodes are given first and made to forget once the state is left.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value, json};
 
 use super::link::{Node, Reach};
-use super::server::Fault;
+use super::server::{Fault, locked};
 use crate::net::Secret;
 use crate::transport::Target;
 
 /// The carrier an edge came up on, as `node.status` names it.
 pub type Carrier = &'static str;
 
-/// What an edge brought up through a relay keeps running: the relay itself.
+/// The states a direct edge passes through, in order.
+pub const STATES: [&str; 5] = ["unix", "tcp", "tcp-back", "p2p", "relay"];
+
+/// The index of `relay` in [`STATES`].
+const RELAY: usize = 4;
+
+/// What an edge brought up through a relay keeps running: the relay itself; and the state it
+/// came up in, the index of [`STATES`].
 pub struct Joined {
     pub carrier: Carrier,
     pub relay: Option<Arc<Node>>,
+    pub state: usize,
 }
 
 /// Gives both nodes a fresh secret for `edge`.
@@ -105,26 +114,26 @@ async fn signalled(
     done
 }
 
-/// Brings `edge` up directly between `client` and `server`, as a hop where `hop`: `unix` where
-/// both run on this machine, then `tcp`, `tcp-back` and `p2p`.
+/// Brings `edge` up directly between `client` and `server`, as a hop where `hop`, entering the
+/// states of [`STATES`] from the index `from` on: `unix` where both run on this machine, then
+/// `tcp`, `tcp-back` and `p2p`. Answers the carrier and the index of the state it came up in.
 pub async fn direct(
     client: &Arc<Node>,
     server: &Arc<Node>,
     edge: &str,
     hop: bool,
-) -> Result<Carrier, Vec<String>> {
+    from: usize,
+) -> Result<(Carrier, usize), Vec<String>> {
     let mut failures = Vec::new();
-    let states: &[(&str, &str)] = if client.local && server.local {
-        &[
-            ("unix", "unix"),
-            ("tcp", "tcp"),
-            ("tcp-back", "tcp"),
-            ("p2p", "p2p"),
-        ]
-    } else {
-        &[("tcp", "tcp"), ("tcp-back", "tcp"), ("p2p", "p2p")]
-    };
-    for (state, how) in states {
+    let both_here = client.local && server.local;
+    for (index, state) in STATES.iter().enumerate().take(RELAY).skip(from) {
+        if *state == "unix" && !both_here {
+            continue;
+        }
+        let how = match *state {
+            "tcp-back" => "tcp",
+            other => other,
+        };
         if let Err(fault) = keyed([client, server], edge).await {
             failures.push(format!("{state}: {}", fault.message));
             break;
@@ -143,7 +152,14 @@ pub async fn direct(
             _ => attempt(server, client, edge, "server", how, hop).await,
         };
         match tried {
-            Ok(()) => return Ok(if *state == "tcp-back" { "tcp" } else { how }),
+            Ok(()) => {
+                let carrier = match how {
+                    "unix" => "unix",
+                    "p2p" => "p2p",
+                    _ => "tcp",
+                };
+                return Ok((carrier, index));
+            }
             Err(fault) => {
                 tracing::info!("edge {edge} not up by {state}: {}", fault.message);
                 failures.push(format!("{state}: {}", fault.message));
@@ -154,26 +170,32 @@ pub async fn direct(
     Err(failures)
 }
 
-/// Brings `edge` up between `client` and `server`, through a relay of this machine
-/// where no direct carrier serves; fails with 503 naming `target` where none does.
+/// Brings `edge` up between `client` and `server`, entering the states from the index
+/// `from` on, through a relay of this machine where no direct carrier serves; fails with 503
+/// naming `target` where none does.
 pub async fn join(
     client: &Arc<Node>,
     server: &Arc<Node>,
     edge: &str,
     target: &str,
     ice_servers: &[serde_json::Value],
+    from: usize,
 ) -> Result<Joined, Fault> {
-    let failures = match direct(client, server, edge, false).await {
-        Ok(carrier) => {
+    let unreachable =
+        |why: String| Fault::unreachable(format!("{target} cannot be reached from here: {why}"));
+    if from > RELAY {
+        return Err(unreachable("every way to it has failed".into()));
+    }
+    let failures = match direct(client, server, edge, false, from).await {
+        Ok((carrier, state)) => {
             return Ok(Joined {
                 carrier,
                 relay: None,
+                state,
             });
         }
         Err(failures) => failures,
     };
-    let unreachable =
-        |why: String| Fault::unreachable(format!("{target} cannot be reached from here: {why}"));
     let relayed = async {
         let argv = super::nodes::line(
             &Target::parse("local").expect("local"),
@@ -194,10 +216,10 @@ pub async fn join(
         said.insert("ice_servers".into(), json!(ice_servers));
         relay.configure(Some("relay"), said).await?;
         let (a, b) = (format!("{edge}-a"), format!("{edge}-b"));
-        direct(client, &relay, &a, true)
+        direct(client, &relay, &a, true, 0)
             .await
             .map_err(|why| unreachable(why.join("; ")))?;
-        direct(&relay, server, &b, true)
+        direct(&relay, server, &b, true, 0)
             .await
             .map_err(|why| unreachable(why.join("; ")))?;
         relay
@@ -222,11 +244,101 @@ pub async fn join(
         Ok(relay) => Ok(Joined {
             carrier: "via",
             relay: Some(relay),
+            state: RELAY,
         }),
         Err(fault) => {
             let mut all = failures;
             all.push(format!("relay: {}", fault.message));
             Err(unreachable(all.join("; ")))
         }
+    }
+}
+
+/// An edge kept up while its turn runs: the relay it is carried through, if any, and the task
+/// that brings it up again once it closes.
+pub struct Kept {
+    relay: Arc<Mutex<Option<Arc<Node>>>>,
+    state: Arc<AtomicUsize>,
+    keeping: tokio::task::AbortHandle,
+}
+
+impl Kept {
+    /// The state the edge is up in, an index of [`STATES`]; past them once it has failed.
+    pub fn state(&self) -> usize {
+        self.state.load(Ordering::SeqCst)
+    }
+
+    /// Stops keeping the edge, and ends the relay it was carried through.
+    pub fn end(&self) {
+        self.keeping.abort();
+        if let Some(relay) = locked(&self.relay).take() {
+            relay.end();
+        }
+    }
+}
+
+/// Keeps `edge`, up as `joined` says, up between `client` and `server`: once either says it
+/// closed (`node.status`), the edge enters the state after the one it was up in, never going
+/// back. `failed` is called once no state is left that brings it up again.
+pub fn keep(
+    client: Arc<Node>,
+    server: Arc<Node>,
+    edge: String,
+    target: String,
+    ice_servers: Vec<Value>,
+    joined: Joined,
+    failed: impl FnOnce(Fault) + Send + 'static,
+) -> Kept {
+    let relay = Arc::new(Mutex::new(joined.relay));
+    let held = Arc::clone(&relay);
+    let state_now = Arc::new(AtomicUsize::new(joined.state));
+    let telling = Arc::clone(&state_now);
+    let key = format!("status:{edge}");
+    let keeping = tokio::spawn(async move {
+        let mut state = joined.state;
+        loop {
+            let (mut from_client, mut from_server) = (client.listen(&key), server.listen(&key));
+            let why = loop {
+                let heard = tokio::select! {
+                    heard = from_client.recv() => heard,
+                    heard = from_server.recv() => heard,
+                };
+                match heard {
+                    // A node that ended ends the turn by itself.
+                    None => return,
+                    Some((method, _)) if method == "closed" => return,
+                    Some((_, said)) if said["state"] == "closed" => {
+                        break said["why"].as_str().unwrap_or("it closed").to_owned();
+                    }
+                    Some(_) => {}
+                }
+            };
+            client.forget(&key);
+            server.forget(&key);
+            tracing::info!("edge {edge} closed ({why}); bringing it up again");
+            if let Some(gone) = locked(&held).take() {
+                gone.end();
+            }
+            forgotten([&client, &server], &edge).await;
+            match join(&client, &server, &edge, &target, &ice_servers, state + 1).await {
+                Ok(again) => {
+                    tracing::info!("edge {edge} up again by {}", STATES[again.state]);
+                    state = again.state;
+                    *locked(&held) = again.relay;
+                    telling.store(state, Ordering::SeqCst);
+                }
+                Err(fault) => {
+                    telling.store(STATES.len(), Ordering::SeqCst);
+                    failed(fault);
+                    return;
+                }
+            }
+        }
+    })
+    .abort_handle();
+    Kept {
+        relay,
+        state: state_now,
+        keeping,
     }
 }

@@ -16,7 +16,7 @@ pub mod s3;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Mutex, MutexGuard, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -57,14 +57,42 @@ type Opener = Box<dyn FnOnce() -> io::Result<Box<dyn Carrier>> + Send>;
 /// or an edge already up on a runtime that is not its.
 enum Source {
     Carrier(Opener),
-    Edge(Handle, Edge),
+    Edge(Handle, Edge, Option<Follow>),
+}
+
+/// The newest connection of an edge that is brought up again once it closes, if there is one.
+pub type Follow = Box<dyn Fn() -> Option<Edge> + Send + Sync>;
+
+/// How often a client whose edge closed looks for the edge brought up again.
+const FOLLOWING: Duration = Duration::from_millis(50);
+
+/// The connection a started client calls over, and the buckets on it.
+#[derive(Clone)]
+struct Linked {
+    edge: Edge,
+    objects: Arc<s3::Objects>,
 }
 
 /// What a started client runs on.
 struct Live {
     handle: Handle,
+    linked: RwLock<Linked>,
+    /// Where a newer connection of the edge is found once this one closes.
+    follow: Option<Follow>,
+    /// The exports' roots and buckets, and whether the anchor folds case: what the buckets of
+    /// a newer connection are made from.
+    roots: Vec<(String, String)>,
+    fold_case: bool,
+}
+
+/// What a handshake over an edge learnt: the edge, the buckets on it and what they are made
+/// from, and the `Node.Hello` reply.
+struct Shaken {
     edge: Edge,
     objects: s3::Objects,
+    roots: Vec<(String, String)>,
+    fold_case: bool,
+    info: Meta,
 }
 
 /// A connection to an anchor.
@@ -115,7 +143,13 @@ impl RemoteClient {
 
     /// A client of the edge `edge`, already up, driven by the runtime `handle` names.
     pub fn over(handle: Handle, edge: Edge) -> RemoteClient {
-        RemoteClient::of(Source::Edge(handle, edge), DEFAULT_TIMEOUT)
+        RemoteClient::of(Source::Edge(handle, edge, None), DEFAULT_TIMEOUT)
+    }
+
+    /// A client of the edge `edge`, as [`RemoteClient::over`], that calls over the connection
+    /// `follow` finds once `edge`'s has closed: the edge brought up again.
+    pub fn following(handle: Handle, edge: Edge, follow: Follow) -> RemoteClient {
+        RemoteClient::of(Source::Edge(handle, edge, Some(follow)), DEFAULT_TIMEOUT)
     }
 
     fn of(source: Source, timeout: Duration) -> RemoteClient {
@@ -148,8 +182,8 @@ impl RemoteClient {
             RemoteError::new(libc::ENOTCONN, "the connection to the target did not start")
         })?;
         let timeout = self.timeout;
-        let (handle, edge) = match source {
-            Source::Edge(handle, edge) => (handle, Ok(edge)),
+        let (handle, edge, follow) = match source {
+            Source::Edge(handle, edge, follow) => (handle, Ok(edge), follow),
             Source::Carrier(open) => {
                 let runtime = tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(2)
@@ -166,16 +200,27 @@ impl RemoteClient {
                         .map_err(|_| unanswered(timeout))?
                         .map_err(|error| RemoteError::new(libc::EPROTO, error.to_string()))
                 });
-                (handle, edge)
+                (handle, edge, None)
             }
         };
         match edge.and_then(|edge| self.handshake(&handle, edge)) {
-            Ok((edge, objects, info)) => {
+            Ok(Shaken {
+                edge,
+                objects,
+                roots,
+                fold_case,
+                info,
+            }) => {
                 *locked(&self.info) = info.clone();
                 let _ = self.live.set(Live {
                     handle,
-                    edge,
-                    objects,
+                    linked: RwLock::new(Linked {
+                        edge,
+                        objects: Arc::new(objects),
+                    }),
+                    follow,
+                    roots,
+                    fold_case,
                 });
                 Ok(info)
             }
@@ -190,11 +235,7 @@ impl RemoteClient {
     }
 
     /// The edge, its buckets, and the `Node.Hello` reply.
-    fn handshake(
-        &self,
-        handle: &Handle,
-        edge: Edge,
-    ) -> Result<(Edge, s3::Objects, Meta), RemoteError> {
+    fn handshake(&self, handle: &Handle, edge: Edge) -> Result<Shaken, RemoteError> {
         let timeout = self.timeout;
         let (edge, hello) = handle.block_on(async move {
             let request = pb::HelloRequest {
@@ -214,7 +255,13 @@ impl RemoteClient {
             .collect();
         let fold_case = CASE_INSENSITIVE.contains(&hello.platform.as_str());
         let objects = s3::Objects::new(edge.h2().clone(), &roots, fold_case)?;
-        Ok((edge, objects, hello_meta(hello)))
+        Ok(Shaken {
+            edge,
+            objects,
+            roots,
+            fold_case,
+            info: hello_meta(hello),
+        })
     }
 
     /// The `HELLO` reply, once started.
@@ -233,6 +280,37 @@ impl RemoteClient {
                 "the connection to the target is not started",
             )
         })
+    }
+
+    /// The connection to call over: the one the client started on, or, once that has closed,
+    /// the newer one its edge was brought up again on, waited for up to the timeout.
+    fn linked(&self) -> Result<Linked, RemoteError> {
+        let live = self.live()?;
+        let now = live
+            .linked
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let Some(follow) = &live.follow else {
+            return Ok(now);
+        };
+        if !now.edge.is_closed() {
+            return Ok(now);
+        }
+        let until = std::time::Instant::now() + self.timeout;
+        while std::time::Instant::now() < until && !self.closed.load(Ordering::SeqCst) {
+            if let Some(newer) = follow().filter(|newer| !newer.is_closed()) {
+                let objects = s3::Objects::new(newer.h2().clone(), &live.roots, live.fold_case)?;
+                let linked = Linked {
+                    edge: newer,
+                    objects: Arc::new(objects),
+                };
+                *live.linked.write().unwrap_or_else(|p| p.into_inner()) = linked.clone();
+                return Ok(linked);
+            }
+            std::thread::sleep(FOLLOWING);
+        }
+        Ok(now)
     }
 
     /// Runs `work` on the edge's runtime, for at most the timeout.
@@ -257,13 +335,13 @@ impl RemoteClient {
     /// One short filesystem request, waiting for its reply: `request` and the reply are the
     /// metadata the session wire spelled them with.
     pub fn call(&self, op: Op, request: Meta) -> Result<Meta, RemoteError> {
-        let fs = self.live()?.edge.fs();
+        let fs = self.linked()?.edge.fs();
         self.wait(fs_call(fs, op, request))
     }
 
     /// A whole file's content and its `{size, mode, mtime_ns}`.
     pub fn read_file(&self, path: &str) -> Result<(Vec<u8>, Meta), RemoteError> {
-        let objects = &self.live()?.objects;
+        let objects = self.linked()?.objects;
         self.wait(objects.get(path))
     }
 
@@ -274,7 +352,7 @@ impl RemoteClient {
         data: &[u8],
         mode: Option<u32>,
     ) -> Result<Meta, RemoteError> {
-        let objects = &self.live()?.objects;
+        let objects = self.linked()?.objects;
         let data = Bytes::copy_from_slice(data);
         self.wait(async move {
             objects.put(path, data, mode).await?;
@@ -286,6 +364,7 @@ impl RemoteClient {
     /// `{argv, program, cwd, env, tty, winsize, fence}`.
     pub fn start_exec(&self, request: Meta) -> Result<Exchange, RemoteError> {
         let start = exec_start(&request)?;
+        let linked = self.linked()?;
         let live = self.live()?;
         let (input, queued) = tokio::sync::mpsc::channel(QUEUED);
         input
@@ -294,7 +373,7 @@ impl RemoteClient {
             })
             .map_err(|_| closed())?;
         let (events, received) = mpsc::channel();
-        let mut client = live.edge.exec();
+        let mut client = linked.edge.exec();
         let mut events = Ending(Some(events));
         live.handle.spawn(async move {
             let outcome = match client.run(ReceiverStream::new(queued)).await {
@@ -308,6 +387,7 @@ impl RemoteClient {
 
     /// Opens a TCP tunnel out of the anchor's machine.
     pub fn open_tunnel(&self, host: &str, port: u16) -> Result<Exchange, RemoteError> {
+        let linked = self.linked()?;
         let live = self.live()?;
         let (input, queued) = tokio::sync::mpsc::channel(QUEUED);
         input
@@ -319,7 +399,7 @@ impl RemoteClient {
             })
             .map_err(|_| closed())?;
         let (events, received) = mpsc::channel();
-        let mut client = live.edge.tunnel();
+        let mut client = linked.edge.tunnel();
         let mut events = Ending(Some(events));
         live.handle.spawn(async move {
             let outcome = match client.open(ReceiverStream::new(queued)).await {
