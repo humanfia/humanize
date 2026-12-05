@@ -212,7 +212,7 @@ epic of a program's tests on fakes, which MUST run in a private daemon of that p
 
 **3.2.1** The daemon of this machine MUST be started by the first client on this machine that needs
 it and finds none, over `unix:`, or by `hmz daemon connect --stdio` run on this machine, over `ssh`
-or in WSL (Section 4.1.7 of [DAEMON-PROCESSES] and Section 3.4.12 of [RPC]); the user MUST NOT
+or in WSL (Section 4.1.7 of [DAEMON-PROCESSES] and Section 3.4.9 of [RPC]); the user MUST NOT
 need to start it.
 
 **3.2.2** `hmz daemon serve` and the service `hmz daemon install` writes (Section 3.6.7) MUST run
@@ -605,7 +605,7 @@ which it MUST take for a yes.
 failed by itself, the client lets go of the remote daemon, or a session to that daemon is up over
 another route, which MUST go on being tried meanwhile. A client that lets go of a remote daemon MUST
 close every carrier it was opening to it, the one that asked included. The time the question stands
-MUST NOT count toward the time a route has to open (Section 3.4.9 of [RPC]).
+MUST NOT count toward the time a route has to open (Section 3.4.6 of [RPC]).
 
 ### 4.5. Using a remote daemon
 

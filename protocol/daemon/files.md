@@ -132,7 +132,7 @@ Section 4 places in the four directories of the home: the directory `HUMANIZE_HO
 set and not empty, a relative value taken from the directory hmz is run in, and `$HOME/.hmz`.
 
 **2.3** **Workspace key** (`<ws>`), **atomic replacement** and **UTC timestamp** carry the meanings
-of Section 2.3, Section 2.4 and Section 14.7 of [CONCEPTS].
+of Section 2.3, Section 14.5 and Section 14.7 of [CONCEPTS].
 
 **2.6** **Umask mode**: the mode that the umask of the writing process leaves of `0666` for a
 file, or of `0777` for a directory.

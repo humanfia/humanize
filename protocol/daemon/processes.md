@@ -274,7 +274,7 @@ directory MUST exist exactly as long (Section 13.2 of [DAEMON-AGENTS]).
 **6.1.1** The `coganchor` the daemon runs on this machine MUST be the build its installed package
 carries at `bin/<os>-<arch>/coganchor` beside the package `hmz.coganchor`, `<os>-<arch>` one of
 `linux-x86_64`, `linux-aarch64`, `darwin-x86_64` and `darwin-aarch64`, or the existing file the
-setting `coganchor` names (Section 5.26 of [DAEMON-SETTINGS] and Section 7.5 of [DAEMON-FILES]).
+setting `coganchor` names (Section 5.10 of [DAEMON-SETTINGS] and Section 7.5 of [DAEMON-FILES]).
 
 ### 6.2. On this machine
 
