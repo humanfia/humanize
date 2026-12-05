@@ -9,6 +9,7 @@ pub mod exports;
 pub mod fsops;
 pub mod grpc;
 pub mod listen;
+pub mod s3;
 pub mod server;
 pub mod sessions;
 pub mod tunnel;

@@ -458,20 +458,11 @@ impl FileWriter {
         id: u64,
         outbox: Arc<dyn Outbox>,
     ) -> Result<FileWriter, Fail> {
-        let mut real = m.real("path", t)?;
+        let real = landing(m.real("path", t)?);
         let mode = m.maybe_int("mode")?;
-        if fs::symlink_metadata(&real).is_ok_and(|i| i.file_type().is_symlink()) {
-            real = realpath(&real);
-        }
-        let parent = match real.parent() {
-            Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
-            _ => PathBuf::from("/"),
-        };
+        let parent = parent_of(&real);
         fs::create_dir_all(&parent).map_err(|e| os(e, &parent))?;
-        let seq = WRITERS.fetch_add(1, Ordering::Relaxed);
-        let mut temp = OsString::from(real.as_os_str());
-        temp.push(format!(".hmz-{}-{seq}.tmp", std::process::id()));
-        let temp = PathBuf::from(temp);
+        let temp = sibling_temp(&real);
         let file = File::create(&temp).map_err(|e| os(e, &temp))?;
         Ok(FileWriter {
             id,
@@ -545,6 +536,32 @@ impl Drop for FileWriter {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+/// Where a write to `real` lands: the file a symbolic link there names, else `real` itself.
+pub(crate) fn landing(real: PathBuf) -> PathBuf {
+    if fs::symlink_metadata(&real).is_ok_and(|i| i.file_type().is_symlink()) {
+        realpath(&real)
+    } else {
+        real
+    }
+}
+
+/// The directory `real` is in, `/` for a path with none.
+pub(crate) fn parent_of(real: &Path) -> PathBuf {
+    match real.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("/"),
+    }
+}
+
+/// A fresh temporary sibling of `real`, `<real>.hmz-<pid>-<n>.tmp`, that content lands on
+/// before it is renamed over `real`; `n` is unique within this process.
+pub(crate) fn sibling_temp(real: &Path) -> PathBuf {
+    let seq = WRITERS.fetch_add(1, Ordering::Relaxed);
+    let mut temp = OsString::from(real.as_os_str());
+    temp.push(format!(".hmz-{}-{seq}.tmp", std::process::id()));
+    PathBuf::from(temp)
 }
 
 /// `os.path.realpath`, not strict: every symbolic link on the way followed, and what does not
