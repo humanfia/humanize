@@ -6,8 +6,8 @@
   route reaches, inside TLS keyed by the secret said on the first line of standard input where
   the route is untrusted.
 - `install` and `uninstall`: the launchd agent or systemd user unit that keeps it running.
-
-Pairing a device and listing the paired ones are `hmz devices` ([HMZ-DEVICES]).
+- `secrets ...`: the named secrets clients reach it with, a declared command
+  (:mod:`hmz.cli.commands.secrets`) handed the rest of the line.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hmz daemon",
         allow_abbrev=False,
-        description="Run, reach and install this machine's daemon.",
+        description="Run, reach and install this machine's daemon, and keep its secrets.",
     )
     doing = parser.add_subparsers(dest="doing", metavar="COMMAND", required=True)
     serve = doing.add_parser(
@@ -91,6 +91,12 @@ def _parser() -> argparse.ArgumentParser:
         "install", help="run the daemon as a service at login", allow_abbrev=False
     )
     doing.add_parser("uninstall", help="remove that service", allow_abbrev=False)
+    # Read by `hmz daemon secrets` itself: here to be listed.
+    doing.add_parser(
+        "secrets",
+        help="list, generate, rotate and revoke the secrets that admit clients",
+        add_help=False,
+    )
     return parser
 
 
@@ -103,6 +109,10 @@ def daemon(argv: list[str]) -> int:
     Returns:
       Its exit status.
     """
+    if argv[:1] == ["secrets"]:
+        from .commands.secrets import secrets
+
+        return secrets(argv[1:])
     parser = _parser()
     line = parser.parse_args(argv)
     if line.doing == "serve":

@@ -3,8 +3,11 @@
 The one group of commands that asks no daemon anything to do its work: what it lists and
 writes is the registry of Section 14 of protocol/sdk/sdk.md, kept on this machine by whoever reaches
 other daemons from it -- this command line, the terminal interface, the SDK -- and not by any
-daemon. `show --connect` and `pair` reach the daemon they name
-over its routes, as `--daemon` does.
+daemon. `show --connect` reaches the daemon it names over its routes, as `--daemon` does.
+
+The secret a TCP or p2p route needs is never taken from the line, which a shell writes down:
+`add` asks for it at a terminal, and reads one line of standard input otherwise. Nothing here
+ever prints it.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ if TYPE_CHECKING:
 __all__ = ["COMMANDS"]
 
 #: This machine's daemon, as the registry names it: always there, never written down.
-_LOCAL: Mapping[str, Any] = {"name": "local", "id": "", "routes": ["unix:"]}
+_LOCAL: Mapping[str, Any] = {"name": "local", "routes": ["unix:"]}
 
 
 def _registry() -> Daemons:
@@ -33,8 +36,21 @@ def _registry() -> Daemons:
     return Daemons()
 
 
+def _said(one: Mapping[str, Any]) -> dict[str, Any]:
+    """A daemon as it is told: its name, its routes, and whether a secret is kept, never which."""
+    return {
+        "name": one["name"],
+        "routes": list(one["routes"]),
+        "secret": bool(one.get("secret")),
+    }
+
+
 def _row(one: Mapping[str, Any]) -> list[str]:
-    return [str(one["name"]), str(one["id"]), " ".join(one["routes"])]
+    return [
+        str(one["name"]),
+        "secret" if one["secret"] else "-",
+        " ".join(one["routes"]),
+    ]
 
 
 def _kept(name: str) -> dict[str, Any]:
@@ -45,14 +61,14 @@ def _kept(name: str) -> dict[str, Any]:
     """
     from hmz.sdk import Refused
 
-    found = dict(_LOCAL) if name == _LOCAL["name"] else _registry().find(name)
+    found = _LOCAL if name == _LOCAL["name"] else _registry().find(name)
     if found is None:
         raise Refused(t("There is no daemon {name}.", name=name), code=404)
-    return found
+    return _said(found)
 
 
 def _free(name: str) -> None:
-    """Refuses a name a daemon is kept under already."""
+    """Refuses a name a daemon is kept under already, before its secret is asked for."""
     from hmz.sdk import Refused
 
     if name == _LOCAL["name"] or _registry().find(name) is not None:
@@ -60,8 +76,49 @@ def _free(name: str) -> None:
 
 
 def _list(call: Call) -> None:
-    daemons = [dict(_LOCAL), *_registry().all()]
+    daemons = [_said(_LOCAL), *(_said(one) for one in _registry().all())]
     call.answers({"daemons": daemons}, table([_row(one) for one in daemons]))
+
+
+def _secret(name: str, routes: list[str]) -> str:
+    """The secret a daemon's routes need, as somebody gives it; "" where every one is trusted.
+
+    Asked for without echo at a terminal, and read as the first line of standard input
+    otherwise.
+
+    Raises:
+      hmz.sdk.Refused: If a route is not one, or an untrusted one is given no secret, or
+        what is given is not one.
+    """
+    from hmz.reach import Route
+    from hmz.sdk import Refused
+
+    try:
+        untrusted = [one for one in routes if not Route.parse(one).trusted]
+    except ValueError as why:
+        raise Refused(str(why), code=400) from why
+    if not untrusted:
+        return ""
+    if sys.stdin.isatty():
+        import getpass
+
+        said = getpass.getpass(t("Secret of {name}", name=name) + ": ")
+    else:
+        said = sys.stdin.readline()
+    if not said.strip():
+        raise Refused(
+            t(
+                "{route} needs the secret of the daemon it reaches.",
+                route=untrusted[0],
+            ),
+            code=400,
+        )
+    from hmz.trust.secrets import Secret
+
+    try:
+        return Secret.read(said.strip()).text
+    except ValueError as why:
+        raise Refused(t("That is not a secret."), code=400) from why
 
 
 def _add(call: Call) -> None:
@@ -69,12 +126,14 @@ def _add(call: Call) -> None:
 
     if not call.route:
         raise Refused(t("A daemon needs at least one route."), code=400)
+    if not call.replace:
+        _free(call.name)
+    routes = list(call.route)
+    fields: dict[str, Any] = {"routes": routes}
+    if secret := _secret(call.name, routes):
+        fields["secret"] = secret
     try:
-        written = _registry().write(
-            call.name,
-            {"id": call.id, "routes": list(call.route)},
-            replace=call.replace,
-        )
+        written = _registry().write(call.name, fields, replace=call.replace)
     except FileExistsError as why:
         # Refused where it is written, under the lock: two adding one name keep the first.
         raise Refused(
@@ -84,7 +143,7 @@ def _add(call: Call) -> None:
         raise Refused(str(why), code=400) from why
     except OSError as why:
         raise Refused(str(why), code=500) from why
-    call.answers(written, [t("Saved") if call.replace else t("Added")])
+    call.answers(_said(written), [t("Saved") if call.replace else t("Added")])
 
 
 def _remove(call: Call) -> None:
@@ -104,6 +163,13 @@ def _remove(call: Call) -> None:
     call.answers({"name": call.name}, [t("Removed")])
 
 
+def _shown(value: str | bool | list[str]) -> str:  # noqa: FBT001 -- a member of any type
+    """A member of a daemon as `show` prints it: its routes separated by spaces."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return value if isinstance(value, str) else " ".join(value)
+
+
 def _show(call: Call) -> None:
     said: dict[str, Any] = _kept(call.name) | {"state": None, "version": None}
     if call.connect:
@@ -112,46 +178,13 @@ def _show(call: Call) -> None:
         # Reached as `--daemon` reaches it: a daemon that cannot be is this command's failure.
         with reach(call.name) as client:
             said["state"], said["version"] = "up", client.version
-            # The id it answered is pinned now, where none was.
-            said["id"] = _kept(call.name)["id"] or client.daemon_id
     call.answers(
         said,
         table(
-            [
-                [name, value if isinstance(value, str) else " ".join(value)]
-                for name, value in said.items()
-                if value is not None
-            ]
+            [[name, _shown(value)] for name, value in said.items() if value is not None]
         ),
     )
 
-
-def _pair(call: Call) -> None:
-    from hmz.runtime.doing.daemons import Unreached
-    from hmz.sdk import Refused
-
-    if not call.replace:
-        _free(call.name)
-    code = sys.stdin.read().strip() if call.code == "-" else call.code
-    remotes = _registry().remotes(kind="cli")
-    try:
-        written = remotes.pair(call.name, code, device=call.device)
-    except ValueError as why:
-        raise Refused(str(why), code=400) from why
-    except Unreached as why:
-        if why.status == _UNREACHED:
-            raise ConnectionError(str(why)) from why
-        raise Refused(str(why), code=why.status) from why
-    except OSError as why:
-        # Claimed, and then not written down: not a daemon that could not be reached.
-        raise Refused(str(why), code=500) from why
-    finally:
-        remotes.close()
-    call.answers(written, [t("Added")])
-
-
-#: The status of a daemon no route opened to, as `Unreached` says it.
-_UNREACHED = 503
 
 _NAME = Arg(
     ("name",),
@@ -162,19 +195,14 @@ _NAME = Arg(
 #: The fields of one daemon as it is kept.
 _DAEMON = (
     Field("name", "string", "the name the daemon is kept under"),
-    Field(
-        "id",
-        "string",
-        "the daemon id pinned for it, or empty until it is first "
-        "reached over a trusted route",
-    ),
     Field("routes", "list", "its routes, in the order they are tried"),
+    Field("secret", "boolean", "whether a secret is kept for it"),
 )
 
 COMMANDS = (
     Command(
         "daemons",
-        "list, add, pair and remove the daemons of other machines",
+        "list, add and remove the daemons of other machines",
         says="The daemons of other machines this machine can reach, "
         "each kept under a name with its routes. Give a name to "
         "`--daemon` on any command to ask that daemon.",
@@ -189,8 +217,8 @@ COMMANDS = (
                         "print the names `--daemon` takes",
                     ),
                 ),
-                prints="One line per daemon: its name, its daemon id where one "
-                "is pinned, and its routes.",
+                prints="One line per daemon: its name, `secret` where a secret is "
+                "kept for it and `-` where none is, and its routes.",
                 output=(
                     Field(
                         "daemons",
@@ -202,43 +230,33 @@ COMMANDS = (
                         "daemons[].name", "string", "the name the daemon is kept under"
                     ),
                     Field(
-                        "daemons[].id",
-                        "string",
-                        "the daemon id pinned for it, or empty until it is first "
-                        "reached over a trusted route",
-                    ),
-                    Field(
                         "daemons[].routes",
                         "list",
                         "its routes, in the order they are tried",
                     ),
+                    Field(
+                        "daemons[].secret",
+                        "boolean",
+                        "whether a secret is kept for it",
+                    ),
                 ),
-                see=("daemons add", "daemons pair", "daemons show"),
+                see=("daemons add", "daemons show"),
                 run=_list,
             ),
             Command(
                 "add",
                 "add a daemon by its routes",
-                says="Keeps a daemon under a name with its routes. A first "
-                "route that is not ssh needs `--id`; a pairing code "
-                "carries both, see `hmz daemons pair`.",
+                says="Keeps a daemon under a name with its routes. A TCP or p2p "
+                "route needs its secret, asked for at a terminal or read from "
+                "standard input.",
                 args=(
                     _NAME,
                     Arg(
                         ("route",),
                         "a route, tried in the order given: "
-                        "`stdio:ssh://[user@]host[:port]`, `tcp://host:port`, "
-                        "`ws://…`, `wss://…`, `relay:wss://…`, `webrtc:wss://…` "
-                        "or `easytier:<entry>`",
+                        "`ssh://[user@]host[:port]`, `wsl[:distro]`, "
+                        "`tcp://host:port`, `p2p` or `unix:[path]`",
                         many=True,
-                    ),
-                    Arg(
-                        ("--id",),
-                        "the daemon id to pin, 52 characters, as the other "
-                        "machine's daemon reports it; needed unless the first "
-                        "route is ssh",
-                        metavar="ID",
-                        default="",
                     ),
                     Arg(
                         ("--replace",),
@@ -247,31 +265,29 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz daemons add gpu stdio:ssh://gpu-box",
+                        "hmz daemons add gpu ssh://gpu-box",
                         "add the host `gpu-box` of your SSH config as the daemon `gpu`",
                     ),
                     Example(
-                        "hmz daemons add gpu stdio:ssh://me@10.0.0.7:2222 "
+                        "hmz daemons add gpu ssh://me@10.0.0.7:2222 "
                         "tcp://10.0.0.7:41817",
-                        "add a daemon reached over ssh first, then over a TCP port",
+                        "add a daemon reached over ssh first, then over a TCP port, "
+                        "typing its secret at the prompt",
                     ),
                     Example(
-                        "hmz daemons add lab easytier:lab --id "
-                        "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst",
-                        "add a daemon reached over the EasyTier entry `lab`, "
-                        "pinning its daemon id",
+                        "ssh gpu-box hmz daemon secrets generate laptop | "
+                        "hmz daemons add far p2p",
+                        "add a daemon reached peer to peer, its secret made on its "
+                        "machine over ssh",
                     ),
                     Example(
-                        "hmz daemons add far relay:wss://relay.example/hmz "
-                        "ws://far.example:8443 --id "
-                        "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst",
-                        "add a daemon reached through a relay, then over a "
-                        "WebSocket, pinning its daemon id",
+                        "hmz daemons add wsl wsl",
+                        "add the default WSL distribution as the daemon `wsl`",
                     ),
                 ),
                 prints="The one word `Added`, or `Saved` with `--replace`.",
                 output=_DAEMON,
-                see=("daemons pair", "daemons show", "easytier set"),
+                see=("daemons show",),
                 run=_add,
             ),
             Command(
@@ -294,7 +310,7 @@ COMMANDS = (
             ),
             Command(
                 "show",
-                "print one daemon's id and routes, and with `--connect` reach it",
+                "print one daemon's routes, and with `--connect` reach it",
                 args=(
                     _NAME,
                     Arg(
@@ -331,50 +347,8 @@ COMMANDS = (
                         "with `--connect`; null otherwise",
                     ),
                 ),
-                see=("daemons list", "devices list"),
+                see=("daemons list",),
                 run=_show,
-            ),
-            Command(
-                "pair",
-                "add a daemon from a pairing code made on its machine",
-                says="Claims a pairing code `hmz devices pair` printed on the "
-                "other machine: pairs this machine as a device of that "
-                "daemon, and keeps the daemon under NAME.",
-                args=(
-                    _NAME,
-                    Arg(
-                        ("code",),
-                        "the pairing code, which starts with `hmz-pair:`; or `-` "
-                        "to read it from standard input",
-                    ),
-                    Arg(
-                        ("--device",),
-                        "the name this machine is paired as on that daemon; this "
-                        "machine's host name where not given",
-                        metavar="NAME",
-                    ),
-                    Arg(
-                        ("--replace",),
-                        "write over the daemon already kept under this name",
-                    ),
-                ),
-                examples=(
-                    Example(
-                        "hmz daemons pair gpu hmz-pair:eyJ2IjoxLC…",
-                        "claim a pairing code and keep its daemon as `gpu`",
-                    ),
-                    Example(
-                        "ssh gpu-box hmz devices pair | hmz daemons pair gpu - "
-                        "--device laptop",
-                        "make a pairing code on `gpu-box` over ssh and claim it "
-                        "here, pairing this machine as `laptop`",
-                    ),
-                ),
-                prints="The one word `Added`.",
-                output=_DAEMON,
-                methods=("pair.claim",),
-                see=("devices pair", "daemons list", "daemons show"),
-                run=_pair,
             ),
         ),
     ),
