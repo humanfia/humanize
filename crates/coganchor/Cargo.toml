@@ -51,10 +51,24 @@ semver = "1"
 hmac = "0.13"
 hkdf = "0.13"
 data-encoding = "2"
+# Node to node is gRPC over one HTTP/2 connection per edge (package `coganchor.v1`,
+# proto/node.proto), served on tokio.
+tokio-stream = "0.1"
+hyper = { version = "1", features = ["http2", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
+tonic = "0.14"
+tonic-prost = "0.14"
+prost = "0.14"
 
+[build-dependencies]
+# protox compiles the proto in Rust, so no system `protoc` is needed.
+protox = "0.10"
+tonic-prost-build = "0.14"
 
 [dev-dependencies]
 tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+tokio = { version = "1", features = ["process"] }
 
 [[test]]
 name = "landlock_kernel"
