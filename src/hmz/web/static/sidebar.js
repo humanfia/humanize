@@ -462,7 +462,8 @@ export function mountSidebar(root, context, where) {
         // The group of no folder starts one in none; any other group names no folder to start in.
         const where = folder ? `?workspace=${encodeURIComponent(group.path)}` : group.kind === 'folder' ? '?scratch=1' : ''
         const fresh = `/new/chat${where}`
-        // `+` asks which to start there: a chat, or an epic of a flow.
+        // `+` asks which to start there, a chat or an epic of a flow, in a menu that opens at its
+        // right, from its left edge, out over the page.
         const add = lost ? null : iconButton('plus', folder ? t('New chat or epic in {name}', { name: called }) : t('New chat or epic'), { class: 'side-add', 'data-hmz': 'group-add' })
         if (add)
           menu(
@@ -471,7 +472,7 @@ export function mountSidebar(root, context, where) {
               choice({ label: t('New chat'), glyph: 'compose', href: hash(fresh), close }),
               choice({ label: t('New epic'), glyph: 'epic', href: hash(`/new${where}`), close }),
             ],
-            { label: t('New'), align: 'end' },
+            { label: t('New'), align: 'start' },
           )
         const head = h(
           'div',

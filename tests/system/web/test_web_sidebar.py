@@ -1132,6 +1132,12 @@ def test_a_folders_plus_asks_whether_to_start_a_chat_or_an_epic_there(
         add.click()
         menu = page.get_by_role("menu", name="New")
         expect(menu.get_by_role("menuitem")).to_have_text(["New chat", "New epic"])
+        # It opens at the button's right, from its left edge.
+        button, opened_ = add.bounding_box(), menu.bounding_box()
+        assert button
+        assert opened_
+        assert abs(opened_["x"] - button["x"]) <= 1
+        assert opened_["x"] + opened_["width"] > button["x"] + button["width"]
         expect(menu.get_by_role("menuitem", name="New chat")).to_have_attribute(
             "href", re.compile(r"#/new/chat\?workspace=")
         )
