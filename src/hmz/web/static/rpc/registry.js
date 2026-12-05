@@ -35,15 +35,15 @@ function entered({ secret, ...rest }) {
 }
 
 /**
- * A route as 0.3.0 kept it, as it is now: a `stdio:ssh` or `stdio:wsl` one without its prefix,
- * `stdio:local` as `unix:`; null for one of a kind there is no more, `ws`, `wss`, `easytier`,
- * `relay` or `webrtc`.
+ * A route as an earlier version of the page kept it, as it is now (Section 3.13.1 of
+ * protocol/web/web.md): a `stdio:ssh` or `stdio:wsl` one without its prefix; null for one of a
+ * kind there is no more, `stdio:local`, `ws`, `wss`, `easytier`, `relay` or `webrtc`.
  *
  * @param {string} route
  * @returns {string | null}
  */
 export function migrated(route) {
-  const now = route === 'stdio:local' ? 'unix:' : route.replace(/^stdio:(?=ssh:|wsl)/, '')
+  const now = route.replace(/^stdio:(?=ssh:|wsl)/, '')
   return routeKind(now) ? now : null
 }
 

@@ -44,7 +44,7 @@
 // The daemons the page keeps: `local()`, Local's entry -- `unix:` in `hmz web` and on macOS, and
 // `wsl` on Windows in the desktop application -- and `registry()` -- `list()`, `add(entry)`,
 // `update(name, changes)` and `remove(name)`, an entry its `name`, `routes` and, where it has one,
-// `secret`; `migrated(route)` writes a route 0.3.0 kept as it is now.
+// `secret`; `migrated(route)` writes a route an earlier version kept as it is now.
 
 export { bridge } from './bridge.js'
 export { Client, connect, idem, PROTOCOL, reach } from './client.js'

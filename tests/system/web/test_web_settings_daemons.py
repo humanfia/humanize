@@ -250,17 +250,20 @@ def test_a_daemon_is_reached_over_tcp_and_p2p_with_its_secret(
             "Under Local are its secrets"
         )
         form.get_by_label("Name").fill("gpu")
-        form.locator("#daemon-address").fill(f"tcp://127.0.0.1:{gpu.port}")
+        form.locator("#daemon-address").fill(f"127.0.0.1:{gpu.port}")
         add = form.get_by_role("button", name="Add", exact=True)
         add.click()
         expect(form.locator(".error")).to_have_text(
-            "Paste the secret the other daemon made."
+            f"tcp://127.0.0.1:{gpu.port} needs the secret of the daemon it reaches."
         )
-        assert _kept(page) == []
-        # A secret is typed as a password is, never shown.
+        # A secret is typed as a password is, never shown, and read as one is read.
         secret = form.locator("#daemon-secret")
         expect(secret).to_have_attribute("type", "password")
-        secret.fill(gpu.secret)
+        secret.fill("not-a-secret")
+        add.click()
+        expect(form.locator(".error")).to_have_text("That is not a secret.")
+        assert _kept(page) == []
+        secret.fill(gpu.secret.upper().replace("-", " "))
         add.click()
         row = page.locator("[data-hmz=daemon][data-name=gpu]")
         expect(row.locator("[data-hmz=daemon-via]")).to_have_text("TCP")
@@ -293,14 +296,14 @@ def test_a_daemon_is_reached_over_tcp_and_p2p_with_its_secret(
         # A P2P daemon is its secret alone.
         kinds.get_by_role("button", name="P2P", exact=True).click()
         form.get_by_label("Name").fill("far")
-        form.locator("#daemon-secret").fill("abcd-efgh")
+        form.locator("#daemon-secret").fill(gpu.secret)
         form.get_by_role("button", name="Add", exact=True).last.click()
         far = page.locator("[data-hmz=daemon][data-name=far]")
         expect(far.locator("[data-hmz=daemon-via]")).to_have_text("P2P")
         assert _kept(page)[1] == {
             "name": "far",
             "routes": ["p2p"],
-            "secret": "abcd-efgh",
+            "secret": gpu.secret,
         }
 
 
@@ -320,7 +323,12 @@ class _Secrets:
         self.made += 1
         name = params["name"]
         self.kept[name] = {"name": name, "created": 1.8e9, "used": None}
-        return {"result": {"name": name, "secret": f"made-{self.made}"}}
+        return {
+            "result": {
+                "name": name,
+                "secret": f"{self.made}aaa-" + "-".join(["bbbb"] * 7),
+            }
+        }
 
     def _revoke(self, params: dict[str, Any]) -> dict[str, Any]:
         del self.kept[params["name"]]
@@ -353,26 +361,33 @@ def test_local_secrets_are_generated_rotated_and_revoked(
         expect(listed.first).to_contain_text("laptop")
         expect(listed.first).to_contain_text("never used")
 
-        # Generated under a name, it is shown this once, to be copied.
+        # Made under a name, it is shown this once, in a dialog, to be copied.
         panel.locator("#secret-name").fill("phone")
-        panel.get_by_role("button", name="Generate").click()
-        shown = panel.locator("[data-hmz=secret-shown]")
-        expect(shown.locator("[data-hmz=secret-value]")).to_have_text("made-1")
-        expect(shown).to_contain_text("Shown only now")
+        panel.get_by_role("button", name="New secret").click()
+        shown = page.locator("[data-hmz=secret-shown]")
+        expect(shown.locator("[data-hmz=secret-value]")).to_have_text(
+            "1aaa-" + "-".join(["bbbb"] * 7)
+        )
+        expect(shown).to_contain_text("it is not shown again")
         expect(shown.get_by_role("button", name="Copy")).to_be_visible()
+        shown.get_by_role("button", name="Done").click()
+        expect(shown).to_have_count(0)
         expect(listed).to_have_count(2)
         expect(panel.locator("#secret-name")).to_have_value("")
 
-        # Rotated, the new one is shown in its place.
+        # Rotated once confirmed, the new one is shown in its place.
         phone = panel.locator("[data-hmz=secret][data-name=phone]")
         phone.get_by_role("button", name="Rotate").click()
-        expect(shown.locator("[data-hmz=secret-value]")).to_have_text("made-2")
+        page.get_by_role("button", name="Rotate").last.click()
+        expect(shown.locator("[data-hmz=secret-value]")).to_have_text(
+            "2aaa-" + "-".join(["bbbb"] * 7)
+        )
+        shown.get_by_role("button", name="Done").click()
 
-        # Revoked once confirmed; nothing is shown of it any more.
+        # Revoked once confirmed.
         phone.get_by_role("button", name="Revoke").click()
         page.get_by_role("button", name="Revoke").last.click()
         expect(listed).to_have_count(1)
-        expect(shown).to_be_empty()
         assert sorted(secrets.kept) == ["laptop"]
 
 

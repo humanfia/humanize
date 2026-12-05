@@ -326,5 +326,6 @@ def test_a_daemon_over_tcp_is_dialed_with_its_secret(tmp_path: Path) -> None:
         socket_ = browser.opens(_dial(route))
         socket_.send(json.dumps({"secret": _secret()}))
         said = states(socket_)
-        assert said[-1]["state"] == "failed"
-        assert "did not accept this secret" in said[-1]["detail"]
+        refused = f"{route} did not accept this secret."
+        assert said[-1] == {"state": "failed", "detail": refused}
+        assert _closed(socket_) == (1008, refused)

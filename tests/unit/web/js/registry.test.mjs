@@ -53,7 +53,7 @@ test('a route 0.3.0 kept is written as now, and one of a kind there is no more i
     'stdio:ssh://me@box:22?jump=gate': 'ssh://me@box:22?jump=gate',
     'stdio:wsl': 'wsl',
     'stdio:wsl:Ubuntu': 'wsl:Ubuntu',
-    'stdio:local': 'unix:',
+    'stdio:local': null,
     'unix:': 'unix:',
     'tcp://box:7700': 'tcp://box:7700',
     'ws://box:7700': null,

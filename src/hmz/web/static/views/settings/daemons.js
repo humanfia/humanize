@@ -1,21 +1,21 @@
 // The daemons the page can show, as this browser keeps them: Local, this machine's own, which is
 // always there, and every remote daemon kept beside it -- each with how it is reached and how far
 // reaching it has got. A new one is reached over one of the carriers beneath it, all side by side:
-// SSH, a Host of the ssh config or one written a part at a time; WSL, a distribution of this
-// Windows machine; or TCP and P2P, each with the secret the other daemon made. Beside the form,
-// what the one chosen is and what the other machine needs for it. One is reached again, changed,
-// or taken away, asked first. Under Local's line are its secrets: those another machine reaches it
-// with over TCP and P2P, each made, rotated and revoked here (Section 3.13.20 of
-// protocol/web/web.md).
+// SSH, a Host of the ssh config or one written a part at a time; or TCP and P2P, each with the
+// secret the other daemon made. Beside the form, what the one chosen is and what the other machine
+// needs for it. One is reached again, changed, or taken away, asked first. Under Local's line are
+// its secrets: those another machine reaches it with over TCP and P2P, each made, rotated and
+// revoked here (Section 3.13.20 of protocol/web/web.md).
 
 import { call, daemon, daemons, forget, hello, kindOf, known, onState, providers, reconnect, stateOf } from '../../api.js'
 import { onto } from '../../app.js'
 import { confirming } from '../../confirm.js'
 import { acting, ago, copier, fill, h, icon, iconButton, problem, when } from '../../dom.js'
 import { pieces, t } from '../../i18n.js'
+import { modal } from '../../layers.js'
 import { logs } from '../../logged.js'
 import { pathPicker } from '../../paths.js'
-import { routeKind } from '../../rpc/routes.js'
+import { routeKind, trusted } from '../../rpc/routes.js'
 
 /** How far reaching each state has got, by a glyph, so nothing is said by colour alone. */
 const STATES = {
@@ -30,9 +30,6 @@ const STATES = {
 /** How far reaching has got, as the page says it. */
 const SAID = { up: t('up'), connecting: t('connecting'), asking: t('asking@@link'), installing: t('installing'), failed: t('failed'), idle: t('idle@@link') }
 
-/** Whether the page is shown on Windows, where WSL distributions are reached. */
-const WINDOWS = /^Win/.test(globalThis.navigator?.platform ?? '')
-
 /**
  * The carriers a daemon is reached over, side by side as the form offers them: what each is
  * called, the kind of route it writes, and a route of that kind, as the page's pipe providers are
@@ -40,7 +37,6 @@ const WINDOWS = /^Win/.test(globalThis.navigator?.platform ?? '')
  */
 const CARRIERS = {
   ssh: ['SSH', 'ssh', 'ssh://host'],
-  ...(WINDOWS ? { wsl: ['WSL', 'wsl', 'wsl'] } : {}),
   tcp: ['TCP', 'tcp', 'tcp://host:1'],
   p2p: ['P2P', 'p2p', 'p2p'],
 }
@@ -61,7 +57,6 @@ const ABOUT = {
     t('Reaches a machine the way ssh does, with your own keys and SSH config. Nothing has to run there first: hmz is started over the connection, and installed where it is missing. You are never asked for a password.'),
     t('Pick a Host of ~/.ssh/config, resolved through your config every time; or Custom, to write the host a part at a time.'),
   ],
-  wsl: () => [t('Reach over WSL'), t('A WSL distribution of this machine, its daemon started there where none runs. Left empty, the default distribution.')],
   tcp: () => [t('Reach over TCP'), t('A port the other daemon listens on, reached straight and encrypted with its secret.'), SECRET_NEEDS()],
   p2p: () => [t('Reach over P2P'), t('A direct path found through public signalling, for a machine with no open port; encrypted with its secret.'), SECRET_NEEDS()],
 }
@@ -196,7 +191,7 @@ export function draw(holder) {
           .filter(([key]) => opens(key) && (!editing || key === chosen))
           .map(([key, [label]]) => pressed(label, key === chosen, () => key !== chosen && pick(key))),
       )
-      made = { ssh: drawSsh, wsl: drawWsl, tcp: drawTcp, p2p: drawP2p }[chosen]()
+      made = { ssh: drawSsh, tcp: drawTcp, p2p: drawP2p }[chosen]()
       fill(routes, editing ? part(t('More routes'), 'daemon-routes', more.node, true, t('Tried in this order, each as tcp://host:port, p2p or another route.')) : null)
       const [title, ...said] = ABOUT[chosen]()
       fill(about, h('h3', {}, title), said.map((one) => h('p', {}, one)))
@@ -209,21 +204,25 @@ export function draw(holder) {
       return {
         node: part(t('Secret'), 'daemon-secret', input, true, t('A secret the other daemon made, which this browser keeps.')),
         read() {
-          const secret = input.value.trim()
-          if (!secret && !keeps) throw new Error(t('Paste the secret the other daemon made.'))
-          return secret ? { secret } : {}
+          const typed = input.value.trim()
+          if (!typed) return {}
+          // Read as a secret is read (Section 16.4.3 of protocol/concepts.md), and kept as one is written.
+          const read = typed.replace(/[\s-]/g, '').toLowerCase()
+          if (!/^[a-z2-7]{32}$/.test(read)) throw new Error(t('That is not a secret.'))
+          return { secret: read.match(/.{4}/g).join('-') }
         },
       }
     }
 
     /** TCP: the address the other daemon listens on, and its secret. */
     function drawTcp() {
-      const address = text('daemon-address', routeKind(was.routes[0] || '') === 'tcp' ? was.routes[0] : '', 'tcp://host:port')
+      const first = was.routes[0] || ''
+      const address = text('daemon-address', routeKind(first) === 'tcp' ? first.slice('tcp://'.length) : '', 'host:port')
       const secret = secretField()
-      fill(body, part(t('Address'), 'daemon-address', address, true, t('Where the other daemon listens, as tcp://host:port.')), secret.node)
+      fill(body, part(t('Address'), 'daemon-address', address, true, t('Where the other daemon listens, as host:port.')), secret.node)
       return () => {
-        const route = address.value.trim()
-        if (routeKind(route) !== 'tcp') throw new Error(t('Say the address as {example}.', { example: 'tcp://host:port' }))
+        const route = `tcp://${address.value.trim()}`
+        if (routeKind(route) !== 'tcp') throw new Error(t('Say the address as {example}.', { example: 'host:port' }))
         return { route, ...secret.read() }
       }
     }
@@ -233,17 +232,6 @@ export function draw(holder) {
       const secret = secretField()
       fill(body, secret.node)
       return () => ({ route: 'p2p', ...secret.read() })
-    }
-
-    /** WSL: a distribution of this machine, the default one where none is said. */
-    function drawWsl() {
-      const first = was.routes[0] || ''
-      const distro = text('daemon-distro', first.startsWith('wsl:') ? decodeURIComponent(first.slice('wsl:'.length)) : '', 'Ubuntu')
-      fill(body, part(t('Distribution'), 'daemon-distro', distro, true, t('Left empty, the default distribution.')))
-      return () => {
-        const said = distro.value.trim()
-        return { route: said ? `wsl:${encodeURIComponent(said)}` : 'wsl' }
-      }
     }
 
     /** SSH: a Host of the ssh config, reached as ssh resolves it; or Custom, written a part at a time. */
@@ -308,6 +296,9 @@ export function draw(holder) {
       const { route, secret } = made()
       const called = name.value.trim()
       const routes = [route, ...more.read().filter((one) => one !== route)]
+      // An untrusted route is opened with a secret alone: one typed, or the one kept.
+      const bare = !secret && !editing?.secret && routes.find((one) => routeKind(one) && !trusted(one))
+      if (bare) throw new Error(t('{route} needs the secret of the daemon it reaches.', { route: bare }))
       const changes = { name: called, routes, ...(secret ? { secret } : {}) }
       if (editing) {
         await daemons.update(editing.name, changes)
@@ -349,28 +340,28 @@ export function draw(holder) {
 
   /**
    * Local's secrets, once it is up: each its name, when it was made and last used, rotated or
-   * revoked, the last asked first; one more generated under a name. A secret generated or rotated
-   * is shown this once, to be copied to the other machine.
+   * revoked, each asked first; one more made under a name. A secret made or rotated is shown
+   * once, in a dialog, to be typed into the other machine.
    */
   function drawSecrets() {
     const node = h('div', { class: 'form', 'data-hmz': 'daemon-secrets' })
     const listed = h('div', { 'data-hmz': 'secrets' })
-    const shown = h('div', { 'data-hmz': 'secret-shown' })
     let up = null
     const on = { on: 'local' }
     /** Shows a secret just made, this once. */
-    const show = ({ name, secret }) =>
-      fill(
-        shown,
-        h(
-          'div',
-          { class: 'row', role: 'status' },
-          h('b', {}, name),
-          h('code', { class: 'mono', 'data-hmz': 'secret-value' }, secret),
-          copier(t('Copy'), secret),
-          h('span', { class: 'dim' }, t('Shown only now: copy it to the other machine.')),
-        ),
+    const show = ({ name, secret }) => {
+      const dialog = h(
+        'dialog',
+        { class: 'secret-dialog', 'data-hmz': 'secret-shown', 'aria-label': name },
+        h('h3', {}, name),
+        h('p', {}, h('code', { class: 'mono', 'data-hmz': 'secret-value' }, secret)),
+        h('p', { class: 'dim' }, t('Type this secret into the client now; it is not shown again.')),
+        h('div', { class: 'row' }, copier(t('Copy'), secret), h('button', { class: 'btn primary', type: 'button', autofocus: true, onclick: () => dialog.close() }, t('Done@@close'))),
       )
+      dialog.addEventListener('close', () => dialog.remove())
+      document.body.append(dialog)
+      modal(dialog)
+    }
     const row = (one) =>
       h(
         'li',
@@ -378,23 +369,30 @@ export function draw(holder) {
         h('b', {}, one.name),
         h('span', { class: 'dim' }, t('made {when}', { when: when(one.created) })),
         h('span', { class: 'dim' }, one.used ? t('used {when}', { when: ago(one.used) }) : t('never used')),
-        acting(t('Rotate'), async () => (show(await call('secrets.rotate', { name: one.name }, on)), list()), { kind: 'btn small quiet', busy: t('Rotating…') }),
+        confirming({
+          label: t('Rotate'),
+          ask: t('Rotate {name}? Whoever reaches this daemon with it is cut off until given the new one.', { name: one.name }),
+          yes: t('Rotate'),
+          small: true,
+          danger: false,
+          act: async () => (show(await call('secrets.rotate', { name: one.name }, on)), list()),
+        }),
         confirming({
           label: t('Revoke'),
           ask: t('Revoke {name}? Whoever reaches this daemon with it is cut off.', { name: one.name }),
           yes: t('Revoke'),
           small: true,
-          act: async () => (await call('secrets.revoke', { name: one.name }, on), fill(shown), list()),
+          act: async () => (await call('secrets.revoke', { name: one.name }, on), list()),
         }),
       )
     const list = () =>
       call('secrets.list', {}, on).then(
-        (answer) => fill(listed, answer.length ? h('ul', { class: 'list-rows' }, answer.map(row)) : h('p', { class: 'dim' }, t('No secret yet: generate one for each machine that reaches this one over TCP or P2P.'))),
+        (answer) => fill(listed, answer.length ? h('ul', { class: 'list-rows' }, answer.map(row)) : h('p', { class: 'dim' }, t('No secret yet.'))),
         (error) => fill(listed, problem(error)),
       )
     const naming = text('secret-name', '', 'laptop')
-    const generate = acting(
-      t('Generate'),
+    const make = acting(
+      t('New secret'),
       async () => {
         const name = naming.value.trim()
         if (!name) throw new Error(t('Say a name for the secret.'))
@@ -402,7 +400,7 @@ export function draw(holder) {
         naming.value = ''
         await list()
       },
-      { kind: 'btn small', busy: t('Generating…') },
+      { kind: 'btn small', busy: t('Making the secret…') },
     )
     return {
       node,
@@ -411,11 +409,12 @@ export function draw(holder) {
         if (up === now) return
         up = now
         const heading = h('h3', {}, t('Secrets'))
-        if (!now) return fill(node, heading, h('p', { class: 'dim', 'data-hmz': 'secrets-none' }, t('Not reached. Connect to it to see its secrets.')))
+        const about = h('p', { class: 'dim', 'data-hmz': 'secrets-about' }, t('A secret is what another machine types to reach Local over TCP or P2P: make one for each.'))
+        if (!now) return fill(node, heading, about, h('p', { class: 'dim', 'data-hmz': 'secrets-none' }, t('Not reached. Connect to it to see its secrets.')))
         // A line is held for them while they are read, so that what is under it moves the least.
         fill(listed, h('p', { class: 'loading', role: 'status' }, t('Reading the secrets…')))
         list()
-        fill(node, heading, listed, h('div', { class: 'row' }, part(t('Name'), 'secret-name', naming, false, t('Lowercase letters, digits and -.')), generate), shown)
+        fill(node, heading, about, listed, h('div', { class: 'row' }, part(t('Name'), 'secret-name', naming, false, t('Lowercase letters, digits and -.')), make))
       },
     }
   }

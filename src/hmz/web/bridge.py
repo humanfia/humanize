@@ -309,7 +309,9 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
         except Exception as why:  # noqa: BLE001 -- whatever it was is what the page is told
             said = str(why) or type(why).__name__
             told("failed", said)
-            socket_.close(_FAILED, said)
+            # A secret the daemon refused is the page's to change (Section 4.8.3 of web/web.md).
+            refused = said == f"{route} did not accept this secret."
+            socket_.close(_POLICY if refused else _FAILED, said)
             return
         opened.append(pipe)
         told("up", note)
