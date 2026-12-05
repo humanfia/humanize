@@ -33,6 +33,7 @@ from hmz.flows import (
     HarnessKind,
     HookKind,
     LiteLLMAgent,
+    Machine,
     OutputSchemaError,
     OutworlderAway,
     OutworlderRunHookResult,
@@ -56,12 +57,19 @@ from hmz.runtime.flowing.fakes import (
     FakeOutworlder,
     run_fake,
 )
-from hmz.runtime.flowing.spi import ENV_CAPABILITIES, Limits, default_result
+from hmz.runtime.flowing.spi import (
+    ENV_CAPABILITIES,
+    Harnessing,
+    Limits,
+    Placement,
+    default_result,
+)
 from hmz.runtime.flowing.viewing import (
     CALLING,
     AgentView,
     EnvView,
     HeldEnv,
+    MachineView,
     Made,
     OutworlderView,
     SessionView,
@@ -1102,3 +1110,195 @@ def test_a_turn_is_told_its_limits_with_infinity_as_none(
         True,
         True,
     )
+
+
+# ------------------------------------------------------------------ where a harness runs
+
+
+@dataclass(frozen=True)
+class Anchor:
+    target: str
+
+
+@dataclass(frozen=True)
+class Anchored:
+    """Stands in for coganchor's anchored machine settings: what reaches a machine."""
+
+    anchor: Anchor
+
+
+class Remote(FakeEnvDriver):
+    """A fake environment on a machine of its own, reached through an anchor at `target`."""
+
+    def __init__(self, target: str, workdir: str = "/box") -> None:
+        super().__init__(workdir=workdir, backend=EnvBackendKind.DOCKER, provider="d")
+        self.target = target
+
+    def placement(self) -> Placement:
+        machine: Any = Anchored(Anchor(self.target))
+        return Placement(self.backend, self.provider, self.workdir, machine)
+
+
+def _on(driver: FakeEnvDriver) -> EnvView:
+    return EnvView(driver, Grant.of(ENV_CAPABILITIES), _node(), "box", "box=fake")
+
+
+def test_a_machine_is_equal_to_another_exactly_when_they_are_one_machine() -> None:
+    here, there = _env()[0].machine, _on(FakeEnvDriver(workdir="/else")).machine
+    one = _on(Remote("docker://a")).machine
+    same = _on(Remote("docker://a", workdir="/box/sub")).machine
+    other = _on(Remote("docker://b")).machine
+
+    assert type(here) is MachineView
+    assert here == there
+    assert hash(here) == hash(there)
+    assert one == same
+    assert hash(one) == hash(same)
+    assert one != other
+    assert one != here
+    assert here != "here"
+    assert len({here, there, one, same, other}) == 3
+    assert (repr(here), repr(one)) == ("<machine here>", "<machine docker://a>")
+    machine: Machine = one
+    assert machine == same
+
+
+class Boxes(EnvCollection):
+    repo: Env
+    box: Env
+
+
+class Forking(AgentCollection):
+    coder: Mover
+
+
+class Case(FlowParams):
+    case: str = ""
+
+
+@flow(agents=Forking, envs=Boxes, params=Case)
+async def harnessed(
+    task: str, *, agents: Forking, envs: Boxes, params: Case, ctx: FlowContext
+) -> None:
+    coder = agents["coder"]
+    session = await coder.spawn()
+    repo, box = envs["repo"], envs["box"]
+    match params.case:
+        case "auto":
+            await coder.run("x", session=session, env=repo)
+        case "native":
+            await coder.run("x", session=session, env=box, harness_runtime=box)
+        case "here":
+            await coder.run("x", session=session, env=box, harness_runtime=repo.machine)
+        case "there":
+            await coder.run("x", session=session, env=box, harness_runtime=box.machine)
+        case "kept":
+            await coder.run("x", session=session, env=box, harness_runtime=box.machine)
+            await coder.run("y", session=session, env=box, harness_runtime=box.machine)
+            await coder.run("z", session=session, env=box)
+        case "native elsewhere":
+            await coder.run("x", session=session, env=repo, harness_runtime=box)
+        case "here to there":
+            await coder.run("x", session=session, env=repo, harness_runtime=box.machine)
+        case "switched":
+            await coder.run("x", session=session, env=box, harness_runtime=box)
+            await coder.run("y", session=session, env=box, harness_runtime=box.machine)
+        case "forked":
+            await coder.run("x", session=session, env=box, harness_runtime=box)
+            fork = await coder.fork(session)
+            await coder.run("y", session=fork, env=box, harness_runtime=box.machine)
+        case "foreign":
+            await coder.run("x", session=session, harness_runtime=cast("Any", "box"))
+        case _:
+            pass
+
+
+async def _placements(case: str) -> list[Placement]:
+    coder = FakeAgentDriver()
+    box = Remote("docker://a")
+    await run_fake(
+        harnessed,
+        agents={"coder": coder},
+        envs={"repo": FakeEnvDriver(workdir="/repo"), "box": box},
+        params={"case": case},
+    )
+    return [placement for session in coder.sessions for placement in session.placements]
+
+
+@pytest.mark.parametrize(
+    ("case", "harness"),
+    [
+        ("auto", Harnessing()),
+        ("native", Harnessing("env")),
+        ("here", Harnessing("machine")),
+        (
+            "there",
+            Harnessing(
+                "machine",
+                Placement(
+                    EnvBackendKind.DOCKER,
+                    "d",
+                    PurePosixPath("/box"),
+                    cast("Any", Anchored(Anchor("docker://a"))),
+                ),
+            ),
+        ),
+    ],
+)
+async def test_a_turn_carries_where_the_flow_asks_its_harness_to_run(
+    case: str, harness: Harnessing
+) -> None:
+    (placement,) = await _placements(case)
+
+    assert placement.harness == harness
+
+
+async def test_later_turns_asking_where_the_first_did_or_nothing_go_on() -> None:
+    placements = await _placements("kept")
+
+    # The second turn asks where the first did, which is no move at all.
+    assert [placement.harness.kind for placement in placements] == ["machine", "auto"]
+
+
+@pytest.mark.parametrize(
+    ("case", "match"),
+    [
+        ("native elsewhere", "another machine than the turn works on"),
+        ("here to there", "a turn working on this machine"),
+        ("switched", "settled by its first turn"),
+        ("forked", "settled by its first turn"),
+    ],
+)
+async def test_a_harness_where_the_turn_cannot_have_it_is_refused(
+    case: str, match: str
+) -> None:
+    with pytest.raises(UnsupportedOperation, match=match):
+        await _placements(case)
+
+
+async def test_a_harness_runtime_no_run_handed_out_is_a_type_error() -> None:
+    with pytest.raises(TypeError, match="not an environment or machine"):
+        await _placements("foreign")
+
+
+@flow(agents=Model, envs=Repo, params=Prompt)
+async def model_harnessed(
+    task: str, *, agents: Model, envs: Repo, params: Prompt, ctx: FlowContext
+) -> str:
+    model = agents["model"]
+    return await model.run(
+        "x", session=await model.spawn(), harness_runtime=envs["repo"].machine
+    )
+
+
+async def test_a_model_called_directly_runs_no_harness_anywhere() -> None:
+    with pytest.raises(UnsupportedOperation, match="harness_runtime=None"):
+        await run_fake(model_harnessed)
+
+
+async def test_whoever_is_outside_the_run_runs_no_harness_anywhere() -> None:
+    view = OutworlderView(Source(FakeOutworlder(), made=False, node=None), None, "r")
+    session = await view.spawn()
+
+    with pytest.raises(UnsupportedOperation, match="no harness"):
+        await view.run("x", session=session, harness_runtime=_env()[0].machine)

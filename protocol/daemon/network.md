@@ -98,7 +98,7 @@ MUST open none of its own on the daemon's behalf but those the table names:
 | L11 | the daemon | Unix domain | `<mdir>/ai-<hex>.sock` | stream | none | the user (file mode); the programs of one Ai-chan conversation | `0600` | while an Ai-chan conversation's agent runs | 3.9.2 |
 | L17 | the LiteLLM gateway | `127.0.0.1` | any free port | TCP, HTTP/1.1 | none; a key of its own | holders of the gateway's key | — | while a routed account's agent runs | 3.9.6 |
 | L18 | `kimi web` | loopback | any free port, or the port configured | TCP, HTTP/1.1, WebSocket | Kimi Code's bearer token | holders of the token | — | while a `kimi` agent runs | 3.9.7 |
-| L21 | `coganchor broker` | `0.0.0.0` | the setting `rendezvous.port`, else any free port | TCP | none | any TCP client | — | while a harness runtime is used | 3.10.2 |
+| L21 | `coganchor broker` | `0.0.0.0` | the setting `rendezvous.port`, else any free port | TCP | none | any TCP client | — | while a carried harness on a machine that is neither this machine nor the env machine runs | 3.10.2 |
 | L22 | `ssh` | Unix domain | `<dir>/hmz-ssh-<uid>/<hash>` | stream | none | the user (file mode) | directory `0700` | on; the setting `ssh_reuse = false` | 3.11 |
 | L23 | `coganchor host` | Unix domain | `<mdir>/hosts/<key>.sock` | stream | none | the user (file mode and peer's user id) | socket `0600`, directory `0700` | while a host's worker runs | 3.12 |
 
@@ -190,17 +190,17 @@ releasing it, which the confinement then lets the harness listen on.
 
 ### 3.10. The broker
 
-**3.10.2** Where a harness runs on a harness runtime, the daemon MUST hold one `coganchor broker
+**3.10.2** Where a carried harness on a machine that is neither this machine nor the env machine runs, the daemon MUST hold one `coganchor broker
 --listen 0.0.0.0:<port>`, listening on every interface at the port the setting `rendezvous.port`
 names, any free port where it names none, for as long as the daemon runs; the `coganchor anchor`
-on the harness runtime MUST be told to connect to it at the address the setting `rendezvous.host`
+on the harness machine MUST be told to connect to it at the address the setting `rendezvous.host`
 names, else at this machine's address that faces outward (Section 5.23 of [DAEMON-SETTINGS] and
 [COGANCHOR]).
 
 ### 3.11. ssh connection sharing
 
 **3.11.1** Unless the setting `ssh_reuse` is `false` (Section 5.22 of [DAEMON-SETTINGS]), every `ssh`
-the daemon runs to an env machine or a harness runtime MUST share one master connection per
+the daemon runs to an env machine or a harness machine MUST share one master connection per
 destination and options, kept for 120 seconds after its last use, whose control socket is in a
 directory `hmz-ssh-<uid>` of mode `0700` owned by the user, under `XDG_RUNTIME_DIR` where set,
 else under `<tmp>`, else under `/tmp` where the path would exceed 103 bytes.

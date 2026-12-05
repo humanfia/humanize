@@ -699,10 +699,8 @@ Section 9.2 or Section 13, MUST be ignored when read.
 
 **9.1.4** A write of a runtime MUST be refused for any reason for which Section 9.1.3 ignores one.
 
-**9.1.5** A runtime written with the field `affinity`, a list, which an earlier release wrote, MUST
-be read as though its `harness` were the first entry of that list, `self` read as `env`, and as
-though it had no `harness` where that list is empty; a write of that runtime MUST NOT write
-`affinity`.
+**9.1.5** A runtime's fields `harness` and `affinity`, which earlier releases wrote, MUST be
+ignored when read and MUST NOT be written.
 
 ### 9.2. Fields of every backend
 
@@ -716,12 +714,10 @@ NOT name the runtime itself.
 MUST mean docker's default daemon here, the swarm this machine manages and this Mac's Apple
 containers, where no runtime of that backend is written as `local`.
 
-**9.2.4** `harness` names where the harness of an agent whose env is on the runtime runs (Section 6 of [DAEMON]); it MUST NOT name the runtime itself as a runtime reference.
-
-**9.2.5** `made` says whether the runtime was typed in or, for an ssh runtime alone, imported from
+**9.2.4** `made` says whether the runtime was typed in or, for an ssh runtime alone, imported from
 the ssh configuration.
 
-**9.2.6** `memory` is a number of bytes; `cpus`, `memory` and every field whose name begins with
+**9.2.5** `memory` is a number of bytes; `cpus`, `memory` and every field whose name begins with
 `max_` take 0 to mean no limit.
 
 ### 9.3. Fields of each backend
@@ -839,8 +835,7 @@ not state them:
 2. No two entries of `daemons` have one `name`, and no two entries of `backup.targets` have one
    `name`.
 3. Every name in `backup.defaults` is the `name` of an entry of `backup.targets`.
-4. A runtime's `fallback` does not name the runtime itself, and its `harness` does not name the
-   runtime itself.
+4. A runtime's `fallback` does not name the runtime itself.
 5. Every virtual nous a `graph` or `then` names is a key of `nous`, no nous names itself through a
    chain of `graph` and `then`, and every `start`, `on` and `next` of a graph names a node of that
    graph.

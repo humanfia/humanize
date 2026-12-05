@@ -4,7 +4,7 @@
 
 This document defines the concepts every document of the Humanize Protocol shares: the parties,
 machines and components of hmz, the home and the workspace, flows and epics, agents and harnesses,
-accounts, placements and targets, environments and runtimes, chats and side questions, notices and
+accounts, harness machines and targets, environments and runtimes, chats and side questions, notices and
 records, backups, error reports, updates, Ai-chan, and the grammars a user types or a file holds. It
 states definitions alone: no behaviour of any component.
 
@@ -42,8 +42,8 @@ It is normative. It is cited by the tag [CONCEPTS].
   - [5.1. Accounts and their parts](#51-accounts-and-their-parts)
   - [5.2. Ways in by harness kind](#52-ways-in-by-harness-kind)
   - [5.3. The `env` way](#53-the-env-way)
-- [6. Placements and Targets](#6-placements-and-targets)
-  - [6.1. Placements](#61-placements)
+- [6. Harness Machines and Targets](#6-harness-machines-and-targets)
+  - [6.1. Harness machines](#61-harness-machines)
   - [6.2. Target spellings](#62-target-spellings)
   - [6.3. Docker endpoints](#63-docker-endpoints)
   - [6.4. Paths on a target machine](#64-paths-on-a-target-machine)
@@ -591,7 +591,7 @@ harness wrote on its output streams carries, the harness's own signs read before
 
 | Order | Fault class | Signs |
 | --- | --- | --- |
-| 1 | `unmirrored` | hmz failed to keep this machine's copy of the work at its path |
+| 1 | `unmirrored` | hmz failed to keep a mirror of the work at its path |
 | 2 | `fenced` | confinement kept the harness off a host |
 | 3 | `contended` | a local store is locked; a refreshing sign-in is in use the other way |
 | 4 | `spent` | a quota or balance is used up |
@@ -685,9 +685,9 @@ its first `=`, so that a value MAY hold `=`.
 
 **5.3.3** The variables of an `env` way are every variable its text gives, whatever its name.
 
-## 6. Placements and Targets
+## 6. Harness Machines and Targets
 
-### 6.1. Placements
+### 6.1. Harness machines
 
 **6.1.1** The **harness machine** of a session is the machine on which its harness process runs.
 
@@ -699,55 +699,43 @@ one directory of one machine, filling one env role of an epic.
 **6.1.4** The **session directory** is the directory on the env machine in which a session is opened:
 the env's workdir, or a directory under it that the session names.
 
-**6.1.5** The **placement** of a session is its env location and its harness location. A session has
-exactly one env location and exactly one harness location at any time.
+**6.1.5** A **native harness** is the harness of a session that is the harness program installed on
+the env machine, that machine not being this machine, running there and working in the session
+directory with no mirror.
 
-**6.1.6** The **env location** of a session is `local` where its env machine is this machine, and
-`standalone` otherwise.
+**6.1.6** A **carried harness** is the harness of a session that hmz runs itself on a harness machine
+it picks: this machine, or the machine of an env of the epic. A session whose env machine is this
+machine has a carried harness on this machine and no mirror. A session of a harness that starts no
+program of its own has this machine as its env machine.
 
-**6.1.7** The **harness location** of a session is one of the following:
+**6.1.7** The **harness choice** of a turn is the value the turn gives for where its harness runs: an
+env, which names the native harness of that env's machine; a machine, which names a carried harness
+on that machine; or none.
 
-| Harness location | Where the harness runs |
-| --- | --- |
-| `local` | the harness program runs on this machine; where the env location is `standalone`, it works in a mirror on this machine |
-| `env` | the harness is the program installed on the env machine, that machine is not this machine, no harness runtime holds the harness, and it works with no mirror |
-| `standalone` | the harness machine is the machine of a harness runtime and is not this machine, whether or not it is the env machine; the harness works in a mirror on the harness machine |
-
-**6.1.8** A session with env location `local` has harness location `local` and no mirror. A session
-of a harness that starts no program of its own has env location `local`.
-
-> Informative: the placements.
+> Informative: where a session's harness runs.
 >
-> | Harness location / env location | local / local | local / standalone | env / standalone | standalone / either |
+> | | Carried, env machine this machine | Carried on this machine, env machine elsewhere | Native | Carried on another machine |
 > | --- | --- | --- | --- | --- |
-> | Harness program runs on | this machine | this machine | env machine | harness runtime |
-> | Mirror | none | this machine | none | harness machine |
+> | Harness program runs on | this machine | this machine | env machine | that machine |
+> | Mirror | none | this machine | none | that machine |
 > | Commands the agent runs | this machine | env machine | env machine | env machine |
-> | Harness's connections | this machine | this machine | env machine | harness machine |
-> | Account used on | this machine | this machine | env machine | harness machine |
+> | Harness's connections | this machine | this machine | env machine | that machine |
+> | Account used on | this machine | this machine | env machine | that machine |
 
-**6.1.9** A **mirror** is a directory on a harness machine that reproduces an env's workspace, filled
-on demand, in which a harness works whose location is `standalone`, or `local` with the env location
-`standalone`.
+**6.1.8** A **mirror** is a directory on the harness machine of a mirrored session that reproduces
+the env's workspace, filled on demand, in which that session's harness works.
 
-**6.1.10** A **mirrored session** is a session whose harness location is `standalone`, or whose
-harness location is `local` and env location `standalone`.
+**6.1.9** A **mirrored session** is a session whose harness is a carried harness and whose env
+machine is not this machine.
 
-**6.1.11** A **harness setting** is the one value saved with a runtime that says where the harness
-of a session whose env is on that runtime runs: `local`, `env`, or a runtime reference
-`<backend>:<name>` (Section 7.2.3).
-
-**6.1.12** A **harness runtime** is a runtime that a harness setting `<backend>:<name>` names, opened
-to hold harnesses rather than to be worked in.
-
-**6.1.13** A **serving half** is a process `coganchor anchor` that runs on a target machine, or
+**6.1.10** A **serving half** is a process `coganchor anchor` that runs on a target machine, or
 listens there, and that carries out on that machine the file operations, commands and outbound
 connections of a harness running on another machine.
 
-**6.1.14** **Keep** is writing a session into a flow's state, which copies the session's
+**6.1.11** **Keep** is writing a session into a flow's state, which copies the session's
 conversation; **carry on** is opening a session whose first turn continues a kept conversation.
 
-**6.1.15** A **fork-in-place harness** is a harness that can fork a conversation only in the directory
+**6.1.12** A **fork-in-place harness** is a harness that can fork a conversation only in the directory
 in which that conversation was held.
 
 ### 6.2. Target spellings

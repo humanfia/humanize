@@ -43,7 +43,7 @@ cited:
 - Which harnesses exist, their effort ladders and their accounts (Section 4 of [CONCEPTS], Section 16 of
   [DAEMON-AGENTS]).
 - Envs, runtimes and fallback between runtimes (Section 7 of [DAEMON]).
-- Where a harness runs (Section 6 of [DAEMON]).
+- Where a harness runs, which the flow chooses turn by turn ([FLOWS], Section 6 of [DAEMON]).
 - The record an epic leaves on disk (Section 6 of [DAEMON-FILES]).
 - Budgets, resuming and stopping an epic as features (Section 5 of [DAEMON]).
 - Backups as a feature (Section 8 of [DAEMON]) and updates as a feature (Section 10 of [DAEMON]).

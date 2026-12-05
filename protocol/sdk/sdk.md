@@ -84,8 +84,8 @@ The following are out of scope of this document and are specified where cited:
 - The daemon's methods a `Run` and `Hmz.runner` call, and what the daemon answers ([METHODS]).
 - The environment variables the SDK reads, the files it touches, the daemon it reaches and the
   programs it starts ([SDK-RUNTIME]).
-- What an agent, account, runtime, placement and backup target are and how they behave (Section 4,
-  Section 5, Section 6, Section 7 and Section 8 of [DAEMON]).
+- What an agent, account, runtime and backup target are and how they behave, and where a harness
+  runs (Section 4, Section 5, Section 6, Section 7 and Section 8 of [DAEMON]).
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
@@ -276,8 +276,9 @@ progress to resume from` for a `resume` path whose epic holds no journal entry.
 **4.5.18** A `Line` read by `Hmz.read` and passed field by field to `Hmz.run` MUST make an epic
 identical in effect to the one `Hmz.exec` makes of the same `argv`.
 
-**4.5.19** Where each agent's harness runs MUST NOT be a parameter of `Hmz.run`: it MUST follow from
-the runtime the work is placed on, as Section 6 of [DAEMON] states.
+**4.5.19** Where each agent's harness runs MUST NOT be a parameter of `Hmz.run`: it MUST follow
+from the harness choice of each turn the flow takes (Section 8.2 of [FLOWS]), as Section 6 of
+[DAEMON] states.
 
 **4.5.20** An epic `Hmz.run` makes MUST be run by a daemon, never in the calling process: by this
 machine's daemon where every role is given as a spec, and by a private daemon of the calling

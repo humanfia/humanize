@@ -222,6 +222,6 @@ Call `FakeTool.schema()` to inspect the JSON Schema given to the agent. See [Tes
 - Every session of a role gets its tools and programs, and an agent created with `derive` keeps them. When you pass the agent to a subflow, the subflow's role definition replaces them.
 - Tool and command functions live at module scope, so state like `tickets` persists across runs in the same process. Clear module state at the start of the flow.
 - Declaring `tools` without `FakeToolAgentMixin`, or reusing a tool or program name on the same role, raises `FlowDefinitionError` when the flow loads.
-- Fake tools require the harness to run on the same machine as the flow, except on `omp`. Opening a session on a remote harness raises `UnsupportedOperation`. Fake command lines have no such limit.
+- Fake tools require the harness to run on the same machine as the flow, except on `omp`. A turn whose `harness_runtime` puts the harness on another machine raises `UnsupportedOperation`; with no `harness_runtime`, the harness stays on this machine. See [Where the harness runs](/builder/turns#where-the-harness-runs). Fake command lines have no such limit.
 - On `grok`, a role with fake tools cannot run a turn with an `output_schema`, the first turn of a fork, a turn with the network off, or a turn that cannot write to the workdir. Each raises `HarnessUnrecoverable`.
 - To answer free-form questions the agent asks the user, use the `on_ask_user` hook instead of a fake tool. See [Hooks](/builder/hooks).

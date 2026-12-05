@@ -281,7 +281,7 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
     _refused(
         client, 400, "runtimes.set", backend="ssh", name="gpu", fields={"name": "x"}
     )
-    # Section 7.5.8 of daemon/daemon.md: a fallback is `<backend>:<name>`, of any backend, and a
+    # Section 7.5.7 of daemon/daemon.md: a fallback is `<backend>:<name>`, of any backend, and a
     # bare name is refused.
     _refused(
         client,

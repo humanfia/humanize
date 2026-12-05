@@ -288,10 +288,7 @@ lacks a capability its role requires.
 resources than its role declares, naming the role, once every runtime fallback (Section 7 of [DAEMON])
 has been tried.
 
-**3.7.12** `hmz exec` MUST refuse a line where an agent's harness cannot run where the harness
-setting of its env's runtime says (Section 6 of [DAEMON]).
-
-**3.7.13** `hmz exec` MUST refuse a skill a role names that cannot be found or fetched.
+**3.7.12** `hmz exec` MUST refuse a skill a role names that cannot be found or fetched.
 
 > Informative: `hmz exec: error: aot needs an agent for 'coder'; specify each with -a
 > ROLE=CLI/MODEL:EFFORT`; `hmz exec: error: aot requires a budget: specify with -p
@@ -301,7 +298,9 @@ setting of its env's runtime says (Section 6 of [DAEMON]).
 
 **3.8.1** An option of `hmz exec` MUST NOT say where a harness runs.
 
-**3.8.2** Where each harness runs MUST be decided as Section 6 of [DAEMON] specifies.
+**3.8.2** Where each harness runs MUST be decided by the flow, turn by turn, as Section 8.2 of
+[FLOWS] and Section 6 of [DAEMON] specify; `hmz exec` MUST NOT refuse a line for where a harness
+would run.
 
 **3.8.3** Where an env moves to a fallback runtime, `hmz exec` MUST write `hmz exec: <runtime>
 cannot hold '<role>': <reason>; using <runtime>` to standard error, each `<runtime>` written as

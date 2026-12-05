@@ -646,9 +646,11 @@ and counting them in `elided`.
 **7.2.5** A conversation MUST be keyed `<agent>/<n>`, `<agent>` the agent's own name and `n` the
 count of sessions that agent opened in the epic, assigned once as the session opens.
 
-**7.2.6** `opened.env` MUST be `null` where the session has no **placement**, and otherwise `{role,
+**7.2.6** `opened.env` MUST be `null` where the session was opened in no env, and otherwise `{role,
 kind, target, workdir, anchored}` as Section 6 of [DAEMON] defines them; `opened.harness` MUST
-be `""`, `local`, `self` or `<backend>:<name>` as Section 6 of [DAEMON] defines them.
+be `""` where the env machine is this machine, and otherwise `local`, `env` or the harness machine
+spelled `<backend>[@<provider>]`, as Section 6.5.4 of [DAEMON-FILES] states; a client MUST read
+`self` as `env` and MUST show any other value as written.
 
 **7.2.7** `ended.why` MUST be `""` for `done` and `stopped`, the limit reached for `budget`, the
 `Refused` message for `refused`, `<ExceptionType>: <message>` for `failed`, and a traceback for
@@ -2159,7 +2161,8 @@ and MUST be answered with `env`, where the chat works from then on, written like
 settled for it. It MUST be refused 400, in the words an env spec that cannot be read is refused with
 ([CONCEPTS]), for an `env` that is not one; 409 with `a turn is open; move the chat once it is done`
 while the chat is not between turns; 409 with `The chat stays where it was: <reason>` for an env
-that cannot be reached or made, or that the assistant's harness cannot be put in; 409 with `<env>
+that cannot be reached or made, or where a harness choice of `None` cannot hold the assistant's
+harness (Section 17.3.4 of [DAEMON-AGENTS]); 409 with `<env>
 did not answer, so the chat stays where it was` where the env has not answered within 120 seconds;
 409 with `an Ai-chan conversation works where it was made` on a host of hers; and as `chat.say` is
 for a host key no host holds or a chat that has folded (Section 21.2.4). A move refused MUST leave

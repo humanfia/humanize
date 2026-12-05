@@ -184,6 +184,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[BaseModel] = ...,
         budget: Budget | None = None,
     ) -> str | BaseModel
@@ -221,11 +222,11 @@ Properties and methods:
 | `role` | Role key in the flow's `AgentCollection`. |
 | `provider` | Account the turns run under, or `""` for the local CLI login. |
 | `spawn` | Opens a new session. The CLI process starts on the first turn. |
-| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `budget` caps this turn within the flow's budget. |
+| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `harness_runtime` sets where the agent's CLI runs when that environment is on another machine: an `Env` on that machine runs the CLI installed there, a `Machine` runs Humanize's own harness on it, and `None` runs the installed CLI where it is installed and the turn can be held there, else Humanize's own on this machine. A session's first turn decides it; a `litellm` agent takes only `None`. See [Where the harness runs](/builder/turns#where-the-harness-runs). `budget` caps this turn within the flow's budget. |
 | `derive` | Returns a copy of the agent narrowed to a stricter permission or a subset of skills. Raises `CapabilityNotGranted` if either widens the grant. |
 | `on_session_start`, `on_user_prompt_submit`, `on_pre_tool_use`, `on_notification`, `on_stop`, `on_session_end` | Registers a hook for all sessions of this agent, replacing any previous hook for that event. Pass `None` to remove it. See [Hooks](#hooks). |
 
-`run` raises `CapabilityNotGranted` if you use `/goal` or `/loop` without its mixin, `BudgetExceeded` when a budget runs out, `SessionError` if the session belongs to another agent or has ended, `UnsupportedOperation` if the harness cannot move the conversation to the turn's environment, or `HarnessError` if the turn fails.
+`run` raises `CapabilityNotGranted` if you use `/goal` or `/loop` without its mixin, `BudgetExceeded` when a budget runs out, `SessionError` if the session belongs to another agent or has ended, `UnsupportedOperation` if the harness cannot move the conversation to the turn's environment or run where `harness_runtime` asks, or `HarnessError` if the turn fails.
 
 ### Session
 
@@ -390,6 +391,7 @@ Guides: [Environment roles](/builder/environments), [Worktrees, clones and scrat
 | `Env` | A working directory on a machine. Also a context manager: `with env:` makes it the default environment. |
 | `LocalEnv` | An `Env` bound automatically to the run's starting workspace. Cannot be passed with `-e`. |
 | `EnvBackendKind` | String enum of machine backends. |
+| `Machine` | The machine an `Env` is on, without its working directory. Opaque; pass it as `harness_runtime`. |
 | `SequenceNotStr` | A sequence of strings (excluding `str` itself) used for argument lists. |
 | `current_env()` | Returns the default environment: where a turn without `env` works at this point. Raises `FlowRuntimeError` outside a flow call. |
 | `EnvPoolCollection` | `TypedDict` base class for declaring pool roles, passed to `@flow` as `pools`. |
@@ -401,6 +403,7 @@ Guides: [Environment roles](/builder/environments), [Worktrees, clones and scrat
 ```python
 class Env(Protocol):
     available: bool
+    machine: Machine
     workdir: PurePosixPath
 
     async def release(self) -> None
@@ -413,6 +416,7 @@ def current_env() -> Env
 | Member | Meaning |
 | --- | --- |
 | `available` | Whether the machine was reachable and the workdir existed when last checked. |
+| `machine` | The machine the environment is on. Two are `==` exactly when they are the same machine: environments derived on one machine share it, and each container is a machine of its own. The workspace's is this machine. |
 | `workdir` | Working directory path (absolute or `~/...`). |
 | `release` | Lets go of an environment the flow made: returns an acquired one to its pool, removes a temporary copy or scratch directory, and leaves a subdirectory or worktree in place. Releasing twice does nothing. Raises `CapabilityNotGranted` on an environment the flow was handed. |
 | `__enter__`, `__exit__` | `with env:` makes this the default environment until the block is left, and returns it. Blocks nest; leaving one restores the default it found. The block holds in its `contextvars` context: tasks started inside see it, other tasks do not. |
@@ -736,13 +740,13 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | Class | Base | Raised when |
 | --- | --- | --- |
 | `HarnessError` | `FlowException` | Base class for coding agent CLI failures. |
-| `HarnessNotInstalled` | `HarnessError` | The CLI or its SDK is missing on the target machine. |
+| `HarnessNotInstalled` | `HarnessError` | The CLI or its SDK is missing on the machine it is to run on. |
 | `HarnessContended` | `HarnessError` | Concurrent turns collided on the CLI's local state store. |
 | `HarnessThrottled` | `HarnessError` | The provider rate-limited the request or exhausted quota. |
 | `HarnessRefused` | `HarnessError` | Credentials are missing, expired, or revoked. |
 | `ModelUnavailable` | `HarnessError` | The requested model does not exist, is retired, or is not available to the account. |
 | `HarnessMissing` | `HarnessError` | The CLI process failed to start. |
-| `HarnessSandboxed` | `HarnessError` | The CLI could not initialize its local sandbox. |
+| `HarnessSandboxed` | `HarnessError` | The CLI could not set up its sandbox, or the role's permission cannot be fenced where the CLI runs. |
 | `HarnessKilled` | `HarnessError` | The CLI process died mid-turn. |
 | `HarnessDropped` | `HarnessError` | Connection to the CLI or provider dropped mid-turn. |
 | `HarnessUnrecoverable` | `HarnessError` | The turn failed with a non-retryable error. |

@@ -13,8 +13,6 @@ from hmz.coganchor.machines.store import (
     APPLE_CONTAINER,
     BACKENDS,
     DOCKER,
-    ENV,
-    HERE,
     IMPORTED,
     SLURM,
     SSH,
@@ -25,7 +23,6 @@ from hmz.coganchor.machines.store import (
     SSHRuntime,
     SwarmRuntime,
     add,
-    affine,
     daemon_of,
     fallbacks,
     find,
@@ -46,30 +43,6 @@ if TYPE_CHECKING:
 
 def written() -> dict[str, Any]:
     return tomllib.loads(settings.where().read_text())
-
-
-# ------------------------------------------------------------------------------ affine
-
-
-@pytest.mark.parametrize(
-    ("entry", "said"),
-    [
-        (ENV, None),
-        (HERE, None),
-        ("ssh:gpu", (SSH, "gpu")),
-        ("swarm:s.1", (SWARM, "s.1")),
-    ],
-)
-def test_a_harness_setting_names_a_runtime_or_one_of_the_two_places(
-    entry: str, said: tuple[str, str] | None
-) -> None:
-    assert affine(entry) == said
-
-
-@pytest.mark.parametrize("entry", ["", "ssh", "ftp:x", "ssh:", "ssh:-x", "docker:a/b"])
-def test_a_harness_setting_that_does_not_read_is_refused(entry: str) -> None:
-    with pytest.raises(ValueError, match="is not where a harness runs"):
-        affine(entry)
 
 
 # ------------------------------------------------------------------------- SSHRuntime
@@ -140,11 +113,6 @@ def test_a_bare_ssh_runtime_is_its_host() -> None:
         (
             {"name": "x", "host": "h", "fallback": ("nowhere",)},
             "must be <backend>:<name>",
-        ),
-        ({"name": "x", "host": "h", "harness": "ssh:x"}, "names itself"),
-        (
-            {"name": "x", "host": "h", "harness": "ftp:y"},
-            "is not where a harness runs",
         ),
     ],
 )
@@ -239,7 +207,6 @@ def test_a_daemon_says_what_every_exec_into_its_containers_is_told() -> None:
         exec_env=["A=1", "B="],
         exec_wrapper=["/w", "64"],
         workdir="/srv",
-        harness="local",
     )
 
     assert isinstance(runtime, DockerRuntime)
@@ -379,7 +346,6 @@ def test_a_slurm_cluster_takes_what_its_jobs_are_submitted_under() -> None:
         run_args=("--exclusive",),
         max_jobs=8,
         max_wait=600,
-        harness="local",
     )
 
     assert (
@@ -518,28 +484,34 @@ def test_every_runtime_is_listed_by_backend_then_by_name() -> None:
 
 
 @pytest.mark.parametrize(
-    ("affinity", "harness"),
+    "before",
     [
-        ([], ENV),
-        (["self", "local"], ENV),
-        (["local"], HERE),
-        (["docker:box"], "docker:box"),
+        {"harness": "local"},
+        {"harness": "docker:box"},
+        {"affinity": ["self", "local"]},
+        {"affinity": "not a list"},
+        {"harness": "nowhere", "affinity": []},
     ],
 )
-def test_an_affinity_of_before_is_read_as_its_first_entry(
-    affinity: list[str], harness: str
+def test_where_a_harness_ran_as_an_earlier_release_wrote_it_is_read_past(
+    before: dict[str, Any],
 ) -> None:
     settings.changes(
         lambda held: held.update(
-            runtimes={"ssh": {"gpu": {"host": "h", "affinity": affinity}}}
+            runtimes={"ssh": {"gpu": {"host": "h", "workdir": "/w", **before}}}
         )
     )
 
     found = find(SSH, "gpu")
     assert isinstance(found, SSHRuntime)
-    assert found.harness == harness
+    assert found == SSHRuntime(name="gpu", host="h", workdir="/w")
     write(found)
-    assert "affinity" not in written()["runtimes"]["ssh"]["gpu"]
+    assert written()["runtimes"]["ssh"]["gpu"] == {
+        key: value
+        for key, value in found.held().items()
+        if key not in ("backend", "name")
+    }
+    assert not {"harness", "affinity"} & set(written()["runtimes"]["ssh"]["gpu"])
 
 
 def test_an_entry_that_does_not_read_is_saved_but_not_a_runtime() -> None:
