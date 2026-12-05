@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from hmz.rpc import Frames, Pipe
+from hmz.rpc import Lines, Pipe
 
 
 class End:
@@ -64,11 +64,11 @@ def pipes() -> Iterator[Callable[[], tuple[Pipe, Pipe]]]:
 
 @pytest.fixture
 def received() -> Callable[[Pipe], dict[str, Any]]:
-    """Reads the next frame's JSON off a pipe that has no peer on it."""
-    frames: dict[int, tuple[Frames, list[bytes]]] = {}
+    """Reads the next line's JSON off a pipe that has no peer on it."""
+    lines: dict[int, tuple[Lines, list[bytes]]] = {}
 
     def receive(pipe: Pipe) -> dict[str, Any]:
-        reader, held = frames.setdefault(id(pipe), (Frames(), []))
+        reader, held = lines.setdefault(id(pipe), (Lines(), []))
         while not held:
             data = pipe.recv(1 << 16)
             if not data:

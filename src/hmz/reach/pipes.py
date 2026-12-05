@@ -39,7 +39,7 @@ MESSAGE = 1 << 20
 
 #: What `hmz daemon connect --stdio` writes before the daemon's first byte, and what the carrier
 #: of a `stdio:` route begins after.
-SYNC = b"hmz-stdio/1\n"
+SYNC = b'{"hmz":"stdio/1"}\n'
 
 #: How many bytes may come before :data:`SYNC` hold it.
 _SYNCING = 1 << 16

@@ -228,14 +228,19 @@ def _all(pipe: ProcessPipe) -> bytes:
 
 def test_a_child_s_carrier_begins_after_the_first_sync_line(tmp_path: Path) -> None:
     """What a shell printed before `hmz` ran is no byte of it."""
-    said = b"Welcome!\nlast login\n" + SYNC + b"\x00\x00\x00\x02{}" + SYNC
-    assert _all(_saying(tmp_path, said)) == b"\x00\x00\x00\x02{}" + SYNC
-    assert _all(_saying(tmp_path, b"x" * 65_524 + SYNC + b"frames")) == b"frames"
+    said = b"Welcome!\nlast login\n" + SYNC + b"{}\n" + SYNC
+    assert _all(_saying(tmp_path, said)) == b"{}\n" + SYNC
+    assert (
+        _all(_saying(tmp_path, b"x" * (65_536 - len(SYNC)) + SYNC + b"lines"))
+        == b"lines"
+    )
 
 
 def test_a_child_that_says_64_kib_without_the_sync_line_fails(tmp_path: Path) -> None:
-    pipe = _saying(tmp_path, b"x" * 65_525 + SYNC)
-    with pytest.raises(ConnectionError, match=r"^No hmz-stdio/1 line came within"):
+    pipe = _saying(tmp_path, b"x" * (65_537 - len(SYNC)) + SYNC)
+    with pytest.raises(
+        ConnectionError, match=r'^No \{"hmz":"stdio/1"\} line came within'
+    ):
         pipe.recv(64)
 
 

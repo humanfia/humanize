@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "3.0.0",
+    "version": "4.0.0",
     "description": "The methods an hmz daemon serves over a JSON-RPC session, as the Humanize Protocol states them in protocol/daemon/openrpc.json. Parameters are by name; a parameter a method does not list is refused. Server-to-client notifications are listed under x-notifications.",
     "license": {
       "name": "Apache-2.0"

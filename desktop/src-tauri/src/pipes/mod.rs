@@ -899,7 +899,7 @@ mod tests {
         // echoes what it is sent, says why it stops, and stops.
         script(
             &dir.path().join(".local/bin/hmz"),
-            "#!/bin/sh\n[ \"$*\" = 'daemon connect --stdio' ] || exit 2\necho Welcome\necho hmz-stdio/1\nhead -c 5\necho bye >&2\n",
+            "#!/bin/sh\n[ \"$*\" = 'daemon connect --stdio' ] || exit 2\necho Welcome\necho '{\"hmz\":\"stdio/1\"}'\nhead -c 5\necho bye >&2\n",
         );
         // A login shell that reads no profile.
         let shell = dir.path().join("shell");
