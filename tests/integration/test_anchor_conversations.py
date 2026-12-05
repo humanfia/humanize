@@ -1,12 +1,12 @@
 """A session kept on a container's work, carried on by a later run: its CLI runs here.
 
 Each run is a real `python -m hmz exec` whose one environment is a docker container -- the
-fake `docker`, which runs what it is sent on this machine, on a saved runtime whose harness
-setting is `local`: the stand-in `claude` runs here, in a mirror of the container's work that
-each run makes for itself, and keeping its conversations where one working here does. The
-stand-in resumes a conversation only from where Claude keeps one for the directory it is
-started in, so the later run's session goes on only where the kept copy was brought in where
-that run keeps its sessions and carried into its own mirror.
+fake `docker`, which runs what it is sent on this machine, its harness asked for on this machine
+(`harness_runtime=envs.workspace.machine`): the stand-in `claude` runs here, in a mirror of the
+container's work that each run makes for itself, and keeping its conversations where one
+working here does. The stand-in resumes a conversation only from where Claude keeps one for the
+directory it is started in, so the later run's session goes on only where the kept copy was
+brought in where that run keeps its sessions and carried into its own mirror.
 """
 
 from __future__ import annotations
@@ -49,11 +49,21 @@ async def remembers(task, *, agents, envs, params, ctx):
     worker = agents["worker"]
     if params.step == "keep":
         session = await worker.spawn()
-        said = await worker.run("the word is papaya", session=session, env=envs["there"])
+        said = await worker.run(
+            "the word is papaya",
+            session=session,
+            env=envs["there"],
+            harness_runtime=envs.workspace.machine,
+        )
         ctx.state["boundary"] = session
         return said
     again = ctx.state["boundary"]
-    return await worker.run(f"{params.step}: what was the word?", session=again, env=envs["there"])
+    return await worker.run(
+        f"{params.step}: what was the word?",
+        session=again,
+        env=envs["there"],
+        harness_runtime=envs.workspace.machine,
+    )
 """
 
 pytestmark = pytest.mark.skipif(
@@ -88,7 +98,7 @@ def test_a_session_kept_on_another_machines_work_is_carried_on_by_a_cli_run_here
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install(tmp_path, monkeypatch)
-    store.write(store.new(store.DOCKER, "here", harness=store.HERE))
+    store.write(store.new(store.DOCKER, "here"))
     far = fakes(tmp_path, monkeypatch)
     far.answer(
         "info", json.dumps({"ServerVersion": "27.0", "NCPU": 8, "MemTotal": 16 << 30})
