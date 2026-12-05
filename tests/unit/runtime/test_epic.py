@@ -918,26 +918,26 @@ class Anchored:
 
 
 @pytest.fixture
-def harbored() -> Iterator[str]:
-    """A machine said to be a runtime, said again to be itself once the test is done."""
+def carried() -> Iterator[str]:
+    """A machine a harness was carried to, said again to be itself once the test is done."""
     target = "ssh://u12-box"
-    epic.harbor(target, "docker:u12-gpu")
+    epic.carried(target, "docker@u12-gpu")
     yield target
-    epic.harbor(target, target)
+    epic.carried(target, target)
 
 
-def test_where_a_harness_ran_is_said_as_a_harness_setting_says_it(
-    workspace: Path, monkeypatch: pytest.MonkeyPatch, harbored: str
+def test_where_a_harness_ran_is_said_as_local_env_or_the_machine_it_was_carried_to(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, carried: str
 ) -> None:
     monkeypatch.setattr(machines, "AnchoredConfig", Anchored)
 
-    assert epic.harnessed(None) == store.HERE
-    assert epic.harnessed(cast("Any", object())) == store.HERE
-    assert epic.harnessed(cast("Any", Anchored(Anchor(native=True)))) == store.ENV
-    assert epic.harnessed(cast("Any", Anchored(Anchor()))) == store.HERE
+    assert epic.harnessed(None) == "local"
+    assert epic.harnessed(cast("Any", object())) == "local"
+    assert epic.harnessed(cast("Any", Anchored(Anchor(native=True)))) == "env"
+    assert epic.harnessed(cast("Any", Anchored(Anchor()))) == "local"
     assert (
-        epic.harnessed(cast("Any", Anchored(Anchor(harness="ssh://u12-box"))))
-        == "docker:u12-gpu"
+        epic.harnessed(cast("Any", Anchored(Anchor(harness=carried))))
+        == "docker@u12-gpu"
     )
     assert (
         epic.harnessed(cast("Any", Anchored(Anchor(harness="ssh://u12-unknown"))))
@@ -946,7 +946,7 @@ def test_where_a_harness_ran_is_said_as_a_harness_setting_says_it(
 
     with Epic("f", "t", workspace) as one:
         said = _opened(one, Agent(machine=Anchored(Anchor(native=True))), "s1")
-    assert said["harness"] == store.ENV
+    assert said["harness"] == "env"
 
 
 # ----------------------------------------------------------- calling a flow
