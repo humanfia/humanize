@@ -4,37 +4,33 @@
 //! `--stdio` serves one session on standard input and output (which are then pointed at
 //! `/dev/null`); `--listen` serves many, writing `hmz internal anchor serve listening HOST
 //! PORT` to standard error once bound, and refusing a non-loopback address without a token;
-//! `--peer` meets one through a broker ([`crate::broker::dial`]), its ticket the secret. The
-//! last two are TLS under a certificate made as this process starts ([`crate::tls`]), and a
-//! client proves the token or ticket inside it; standard input and output are a pipe whoever
-//! started this already trusts, and carry the token as it is.
+//! `--peer` meets one through a broker. Standard input and output are a pipe whoever started
+//! this already trusts, and carry the token as it is.
+//!
+//! TODO(coganchor controller, unit 10): `--listen` and `--peer` are refused for now. The
+//! certificate-and-HMAC TLS they were served in is gone, and a node's network edges are
+//! TLS-PSK ([`crate::net::psk`]) carrying HTTP/2, which `node::edges` sets up.
 //!
 //! Interrupted from the keyboard, any of them stops what its sessions started and exits 0, as
 //! the Python half's `KeyboardInterrupt` did.
 
 use std::fs::File;
-use std::io::{self, Write};
-use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
+use std::io;
 use std::os::fd::{AsFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::time::Duration;
 
 use crate::anchor::ExportTable;
 use crate::anchor::exports::py_repr;
 use crate::anchor::server::{self, Server};
-use crate::broker::{Meeting, Role};
+use crate::broker::Meeting;
 use crate::cli::{self, AnchorArgs};
 use crate::exit;
 use crate::log;
 use crate::proto::Channel;
-use crate::tls::Identity;
 
 /// The hosts a listener may take without a token: this machine alone can reach them.
 const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "::1", "localhost"];
-
-/// How long a half met through a broker waits for the other (`rendezvous.PAIRING`).
-const PAIRING: Duration = Duration::from_secs(120);
 
 /// Runs `coganchor anchor`, returning its exit status.
 pub fn main(args: AnchorArgs) -> i32 {
@@ -61,21 +57,12 @@ pub fn main(args: AnchorArgs) -> i32 {
     stop_on_interrupt();
 
     if let Some(peer) = &args.peer {
-        let met = Meeting::parse(peer)
-            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
-            .and_then(|meeting| {
-                let stream = crate::broker::dial(&meeting, Role::Serve, PAIRING)?;
-                let whom = format!("{}:{}", meeting.host, meeting.port);
-                // The ticket is the key the cog proves.
-                Identity::fresh()?.answer(stream, Some(meeting.ticket.into_bytes()), whom)
-            });
-        let channel = match met {
-            Ok(channel) => Arc::new(channel),
-            Err(error) => return exit::failed(error),
-        };
-        Server::new(channel.clone(), exports, None).run();
-        channel.close();
-        return 0;
+        if let Err(message) = Meeting::parse(peer) {
+            log::say(message);
+            return exit::USAGE;
+        }
+        // TODO(unit 10): a node meets another over its edges, in TLS-PSK.
+        return exit::failed("--peer is not served any more: a node's edges carry its links");
     }
 
     if args.stdio {
@@ -99,20 +86,10 @@ pub fn main(args: AnchorArgs) -> i32 {
         log::say("cannot listen on a non-loopback address without --token");
         return exit::USAGE;
     }
-    let listener = match bind(&host, port) {
-        Ok(listener) => listener,
-        Err(error) => {
-            return exit::failed(format!(
-                "cannot listen on {host}:{port}: {}",
-                strerror(&error)
-            ));
-        }
-    };
-    let identity = match Identity::fresh() {
-        Ok(identity) => Arc::new(identity),
-        Err(error) => return exit::failed(error),
-    };
-    serve_forever(listener, exports, identity, token)
+    // TODO(unit 10): a node listens for its edges, in TLS-PSK.
+    exit::failed(format!(
+        "cannot listen on {host}:{port}: a node's edges carry its links now"
+    ))
 }
 
 /// The session's channel on what were standard input and output. Both are duplicated away
@@ -151,91 +128,6 @@ pub(crate) fn listen_on(spec: &str, default: &str) -> Option<(String, u16)> {
     }
     let port: u16 = port.parse().ok()?;
     Some((host.to_owned(), port))
-}
-
-/// A listening socket on `host:port`, IPv6 where the host has a `:` in it, IPv4 otherwise;
-/// the address is reused (the standard library sets `SO_REUSEADDR` on Unix).
-fn bind(host: &str, port: u16) -> io::Result<TcpListener> {
-    let six = host.contains(':');
-    let mut last = None;
-    for address in (host, port).to_socket_addrs()? {
-        if address.is_ipv6() != six {
-            continue;
-        }
-        match TcpListener::bind(address) {
-            Ok(listener) => return Ok(listener),
-            Err(error) => last = Some(error),
-        }
-    }
-    Err(last.unwrap_or_else(|| io::Error::from_raw_os_error(libc::EADDRNOTAVAIL)))
-}
-
-/// An error's message as `OSError.strerror` gives it, without Rust's decorations.
-fn strerror(error: &io::Error) -> String {
-    let full = error.to_string();
-    let full = full
-        .strip_prefix("failed to lookup address information: ")
-        .unwrap_or(&full);
-    match full.rfind(" (os error ") {
-        Some(cut) => full[..cut].to_owned(),
-        None => full.to_owned(),
-    }
-}
-
-/// Serves every connection to the listener, each on a thread of its own, until interrupted.
-fn serve_forever(
-    listener: TcpListener,
-    exports: Arc<ExportTable>,
-    identity: Arc<Identity>,
-    token: Option<String>,
-) -> i32 {
-    let bound: SocketAddr = match listener.local_addr() {
-        Ok(bound) => bound,
-        Err(error) => return exit::failed(error),
-    };
-    // Not a message but a handshake: whoever started this reads the port it landed on off
-    // this line, a port of 0 having been the way to ask for any free one.
-    {
-        let mut err = io::stderr().lock();
-        let _ = writeln!(
-            err,
-            "hmz internal anchor serve listening {} {}",
-            bound.ip(),
-            bound.port()
-        );
-        let _ = err.flush();
-    }
-    for stream in listener.incoming() {
-        let stream = match stream {
-            Ok(stream) => stream,
-            Err(error) => {
-                // Out of descriptors, say, which accepting again at once would only spin on.
-                tracing::warn!("accept failed: {error}");
-                std::thread::sleep(Duration::from_millis(100));
-                continue;
-            }
-        };
-        let exports = exports.clone();
-        let identity = identity.clone();
-        let key = token.as_ref().map(|token| token.as_bytes().to_vec());
-        std::thread::spawn(move || {
-            let peer = stream
-                .peer_addr()
-                .map_or_else(|_| "?".into(), |a| a.to_string());
-            tracing::info!("connection from {peer}");
-            let channel = match identity.answer(stream, key, peer.clone()) {
-                Ok(channel) => Arc::new(channel),
-                Err(error) => {
-                    tracing::warn!("connection from {peer} unusable: {error}");
-                    return;
-                }
-            };
-            Server::new(channel.clone(), exports, None).run();
-            channel.close();
-            tracing::info!("connection from {peer} closed");
-        });
-    }
-    0
 }
 
 /// The write end of the pipe the `SIGINT` handler wakes [`stop_on_interrupt`]'s thread with.
@@ -299,12 +191,5 @@ mod tests {
         assert_eq!(listen_on("h:", "x"), None);
         assert_eq!(listen_on("h:-1", "x"), None);
         assert_eq!(listen_on("h:+1", "x"), None);
-    }
-
-    #[test]
-    fn binds_loopback_by_family() {
-        let four = bind("localhost", 0).unwrap();
-        assert!(four.local_addr().unwrap().is_ipv4());
-        assert!(bind("no-such-host.invalid", 0).is_err());
     }
 }

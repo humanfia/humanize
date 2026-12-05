@@ -85,7 +85,8 @@ jobs:
           enable-cache: false
 
       # Zig and cargo-zigbuild from PyPI, at versions of their own: `python3 -m ziglang` is
-      # where cargo-zigbuild finds a zig that is not on PATH.
+      # where cargo-zigbuild finds a zig that is not on PATH. The vendored OpenSSL TLS-PSK
+      # rides on is compiled with that same zig, and needs only the runner's perl and make.
       - name: Install the toolchain
         env:
           TARGET: ${{ matrix.target }}

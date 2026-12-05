@@ -2,7 +2,7 @@
 //! `hmz.coganchor.rendezvous` and `hmz internal anchor rendezvous`. [Unit 3]
 //!
 //! A ticket names a meeting. Each half dials the broker with a name derived from it
-//! ([`crate::tls::meeting_name`]; the ticket itself is the secret the halves prove to each
+//! ([`meeting_name`]; the ticket itself is the secret the halves prove to each
 //! other inside TLS, and never leaves either) and says which half it is; the broker tells each
 //! what the other looks like from outside, starts them at each other at the same instant (hole
 //! punching), and carries the bytes itself, still encrypted, where they cannot meet.
@@ -31,6 +31,19 @@ pub use peer::dial;
 pub use server::Broker;
 
 use crate::cli::BrokerArgs;
+
+/// What a ticket is hashed under to name its meeting at the broker.
+const TICKET: &[u8] = b"hmz-anchor ticket\0";
+
+/// What a half presents to the broker in place of `ticket`, which never leaves this machine:
+/// `hex(SHA-256("hmz-anchor ticket\0" + ticket))`.
+pub fn meeting_name(ticket: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(TICKET);
+    hash.update(ticket.as_bytes());
+    hex::encode(hash.finalize())
+}
 
 /// Which half of a session is dialling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
