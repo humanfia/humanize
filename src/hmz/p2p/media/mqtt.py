@@ -78,7 +78,7 @@ class Mqtt:
                     host = asks.pop(one)
                     if one.exception() is None:
                         return one.result()
-                    failed.append(f"{host}: {one.exception() or "timed out"}")
+                    failed.append(f"{host}: {one.exception() or 'timed out'}")
         finally:
             for one in asks:
                 one.cancel()

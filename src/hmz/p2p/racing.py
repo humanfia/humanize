@@ -49,7 +49,7 @@ _REMEMBERED = 4096
 
 
 class Keyed(Protocol):
-    """What p2p reads off a secret: `hmz.trust.secrets.Secret` is one."""
+    """What p2p reads off a secret, as `hmz.trust.secrets.Secret` has it."""
 
     def signal_key(self) -> bytes:
         """The 32-byte key signals are sealed under."""
@@ -287,7 +287,7 @@ class Serving:
         pipe = Pipe(own, peer)
         try:
             self._accept(pipe)
-        except Exception:
+        except Exception:  # noqa: BLE001 -- whatever the caller raised, said and closed
             _log.exception("A p2p data channel could not be taken.")
             pipe.close()
 

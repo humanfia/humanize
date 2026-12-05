@@ -11,9 +11,9 @@ import os
 import signal
 from typing import TYPE_CHECKING
 
+import hmz.relay
 import pytest
 
-import hmz.relay
 from hmz.cli import main
 
 if TYPE_CHECKING:

@@ -11,8 +11,6 @@ without serving being started again.
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import hmac
 import os
 import threading
 from typing import TYPE_CHECKING
@@ -20,6 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz import p2p
+from hmz.trust.secrets import Secret, generate
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator
@@ -28,19 +27,6 @@ pytestmark = [
     pytest.mark.timeout(120),
     pytest.mark.skipif(not p2p.available(), reason="the p2p extra is not installed"),
 ]
-
-
-class _Secret:
-    """A secret as p2p reads one: a key to seal under and a room per hour."""
-
-    def __init__(self) -> None:
-        self.raw = os.urandom(20)
-
-    def signal_key(self) -> bytes:
-        return hashlib.sha256(b"signal" + self.raw).digest()
-
-    def room(self, hour: int) -> bytes:
-        return hmac.new(self.raw, f"hmz room {hour}".encode(), "sha256").digest()[:20]
 
 
 type _Answer = Callable[[bytes], Awaitable[bytes | None]]
@@ -126,8 +112,8 @@ class _Echo:
 
 
 @pytest.fixture
-def secret() -> _Secret:
-    return _Secret()
+def secret() -> Secret:
+    return generate()
 
 
 @pytest.fixture
@@ -142,7 +128,7 @@ def hall() -> _Hall:
 
 @pytest.fixture
 def served(
-    secret: _Secret, echo: _Echo, hall: _Hall
+    secret: Secret, echo: _Echo, hall: _Hall
 ) -> Iterator[tuple[p2p.Serving, _Hall, _Hall]]:
     other = _Hall("other")
     serving = p2p.serve(lambda: [secret], [], echo, media=[hall, other], stun=())
@@ -161,7 +147,7 @@ def _round(pipe: p2p.Pipe, data: bytes) -> bytes:
 
 
 def test_bytes_cross_both_ways_and_an_offer_is_answered_once(
-    secret: _Secret, echo: _Echo, served: tuple[p2p.Serving, _Hall, _Hall]
+    secret: Secret, echo: _Echo, served: tuple[p2p.Serving, _Hall, _Hall]
 ) -> None:
     _, hall, other = served
     data = os.urandom(1_300_000)
@@ -171,14 +157,14 @@ def test_bytes_cross_both_ways_and_an_offer_is_answered_once(
 
 
 def test_a_failing_or_forging_medium_loses_to_one_that_answers(
-    secret: _Secret, served: tuple[p2p.Serving, _Hall, _Hall]
+    secret: Secret, served: tuple[p2p.Serving, _Hall, _Hall]
 ) -> None:
     _, hall, _ = served
     with p2p.dial(secret, [], 30, media=[_Broken(), _Forger(), hall], stun=()) as pipe:
         assert _round(pipe, b"hello\n") == b"hello\n"
 
 
-def test_every_medium_failing_is_said_naming_each(secret: _Secret) -> None:
+def test_every_medium_failing_is_said_naming_each(secret: Secret) -> None:
     with pytest.raises(ConnectionError) as caught:
         p2p.dial(secret, [], 30, media=[_Broken(), _Forger()], stun=())
     said = str(caught.value)
@@ -191,7 +177,7 @@ def test_no_answer_in_time_is_said_naming_each_medium(
 ) -> None:
     _, hall, _ = served
     with pytest.raises(TimeoutError) as caught:
-        p2p.dial(_Secret(), [], 5, media=[hall, _Broken()], stun=())
+        p2p.dial(generate(), [], 5, media=[hall, _Broken()], stun=())
     said = str(caught.value)
     assert "within 5 s" in said
     assert "memory: no answer" in said
@@ -199,9 +185,9 @@ def test_no_answer_in_time_is_said_naming_each_medium(
 
 
 def test_a_secret_held_later_is_served(
-    secret: _Secret, echo: _Echo, hall: _Hall
+    secret: Secret, echo: _Echo, hall: _Hall
 ) -> None:
-    held: list[_Secret] = []
+    held: list[Secret] = []
     serving = p2p.serve(lambda: list(held), [], echo, media=[hall], stun=())
     try:
         held.append(secret)
@@ -212,7 +198,7 @@ def test_a_secret_held_later_is_served(
 
 
 def test_closing_is_seen_by_the_other_side(
-    secret: _Secret, echo: _Echo, served: tuple[p2p.Serving, _Hall, _Hall]
+    secret: Secret, echo: _Echo, served: tuple[p2p.Serving, _Hall, _Hall]
 ) -> None:
     _, hall, _ = served
     pipe = p2p.dial(secret, [], 30, media=[hall], stun=())
