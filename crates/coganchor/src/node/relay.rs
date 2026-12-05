@@ -3,21 +3,80 @@
 //! The bytes are opaque here: the relayed edge's own TLS-PSK runs end to end inside. Nothing
 //! closes half-way: once either direction ends, by end of stream or by error, both hops are
 //! closed.
+//!
+//! Both directions are driven by one task, each hop polled whole rather than split in halves:
+//! a hop is a TLS stream, whose reading may need to write and whose writing may need to read,
+//! and halves on two tasks would each set the one waker the socket keeps per direction.
 
-use tokio::io::AsyncWriteExt;
+use std::future::poll_fn;
+use std::io;
+use std::pin::Pin;
+use std::task::{Context, Poll, ready};
+
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use crate::node::edges::Carrier;
 
-/// Copies bytes between `a` and `b` both ways until either direction ends, then closes both.
-pub async fn splice(a: Carrier, b: Carrier) {
-    let (mut a_read, mut a_write) = tokio::io::split(a);
-    let (mut b_read, mut b_write) = tokio::io::split(b);
-    tokio::select! {
-        _ = tokio::io::copy(&mut a_read, &mut b_write) => {}
-        _ = tokio::io::copy(&mut b_read, &mut a_write) => {}
+/// How much one direction reads before it writes.
+const BUFFER: usize = 64 * 1024;
+
+/// One direction of a splice: what was read and is not yet written.
+struct Direction {
+    buffer: Box<[u8]>,
+    start: usize,
+    end: usize,
+}
+
+impl Direction {
+    fn new() -> Direction {
+        Direction {
+            buffer: vec![0; BUFFER].into_boxed_slice(),
+            start: 0,
+            end: 0,
+        }
     }
-    let _ = a_write.shutdown().await;
-    let _ = b_write.shutdown().await;
+
+    /// Copies from `from` to `to` until it would wait; ready once `from` has ended or either
+    /// has failed.
+    fn poll(
+        &mut self,
+        cx: &mut Context<'_>,
+        from: &mut Carrier,
+        to: &mut Carrier,
+    ) -> Poll<io::Result<()>> {
+        loop {
+            while self.start < self.end {
+                let wrote =
+                    ready!(Pin::new(&mut *to).poll_write(cx, &self.buffer[self.start..self.end]))?;
+                if wrote == 0 {
+                    return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
+                }
+                self.start += wrote;
+            }
+            ready!(Pin::new(&mut *to).poll_flush(cx))?;
+            let mut read = ReadBuf::new(&mut self.buffer);
+            ready!(Pin::new(&mut *from).poll_read(cx, &mut read))?;
+            let n = read.filled().len();
+            if n == 0 {
+                return Poll::Ready(Ok(()));
+            }
+            (self.start, self.end) = (0, n);
+        }
+    }
+}
+
+/// Copies bytes between `a` and `b` both ways until either direction ends, then closes both.
+pub async fn splice(mut a: Carrier, mut b: Carrier) {
+    let (mut ab, mut ba) = (Direction::new(), Direction::new());
+    poll_fn(|cx| {
+        if ab.poll(cx, &mut a, &mut b).is_ready() || ba.poll(cx, &mut b, &mut a).is_ready() {
+            return Poll::Ready(());
+        }
+        Poll::Pending
+    })
+    .await;
+    let _ = a.shutdown().await;
+    let _ = b.shutdown().await;
 }
 
 #[cfg(test)]

@@ -2371,7 +2371,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Copies the state an exited turn keeps on its harness machine to the harness machine `to_harness` names, answering the number of files copied. A turn still running is 409 `The turn <turn> still runs.` A controller MAY refuse with 501 `This controller does not migrate sessions.`"
+      "description": "Starts two cogs with the turn's own options and program, one on the turn's harness machine and one on `to_harness`, runs the program on neither, brings up an edge between them and copies the state the first serves (`coganchor(1)`, `--native`) to the second, then ends both. Answered `{files}`, the number of files copied; a turn that ran without a cog is `{files: 0}`. A turn that still runs is 409 `The turn <turn> still runs.`"
     }
   ],
   "x-notifications": [
