@@ -340,10 +340,12 @@ fn a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it() {
     let turn = turned(&fake, &config, &["/opt/bin/claude", "-p"], Meta::new(), b"");
     assert_eq!(turn.said.unwrap(), crate::exit::NOT_INSTALLED);
     assert_eq!(fake.asked().len(), 2);
+    // Said on the turn's own standard error, which is all whoever ran it reads.
     stderr.extend(turn.stderr);
-    assert!(
-        stderr.is_empty(),
-        "said on this process's stderr, not the CLI's"
+    assert_eq!(
+        String::from_utf8_lossy(&stderr),
+        "hmz: /opt/bin/claude is not installed on ssh://box; install it there with \
+         `npm i -g claude`\n"
     );
 }
 
