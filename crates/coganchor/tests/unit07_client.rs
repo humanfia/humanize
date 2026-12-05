@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
-use coganchor::client::{Event, Exchange, RemoteClient};
+use coganchor::client::{Edge, Event, Exchange, RemoteClient};
 use coganchor::meta;
 use coganchor::pb;
 use coganchor::proto::{Meta, Op, Stream};
@@ -738,4 +738,52 @@ fn closing_under_a_call_in_flight_fails_it() {
     client.close();
     assert!(started.elapsed() < Duration::from_secs(5));
     assert_eq!(calling.join().unwrap().unwrap_err().errno, libc::EPIPE);
+}
+
+/// One connection to the fake anchor, made on `runtime`: the client's edge, and the task
+/// serving it, whose abort closes it.
+fn connected(
+    runtime: &tokio::runtime::Runtime,
+    fake: &Fake,
+) -> (Edge, tokio::task::JoinHandle<()>) {
+    let (ours, theirs) = tokio::io::duplex(1 << 20);
+    let serving = runtime.spawn(serve(fake.clone(), theirs));
+    let edge = runtime.block_on(Edge::connect(ours)).unwrap();
+    (edge, serving)
+}
+
+#[test]
+fn a_client_following_its_edge_calls_over_the_connection_brought_up_again() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let fake = Fake::default();
+    let (first, serving) = connected(&runtime, &fake);
+    let newest: Arc<Mutex<Option<Edge>>> = Arc::new(Mutex::new(Some(first.clone())));
+    let follow = {
+        let newest = Arc::clone(&newest);
+        Box::new(move || newest.lock().unwrap().clone())
+    };
+    let client = RemoteClient::following(runtime.handle().clone(), first.clone(), follow);
+    client.start().unwrap();
+    client.call(Op::Stat, meta! {"path" => "/w/l"}).unwrap();
+
+    serving.abort();
+    let since = std::time::Instant::now();
+    while !first.is_closed() {
+        assert!(since.elapsed() < Duration::from_secs(10), "the edge closed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Brought up again a moment later: the call waits for it rather than failing.
+    let again = {
+        let newest = Arc::clone(&newest);
+        let (second, _serving) = connected(&runtime, &fake);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            *newest.lock().unwrap() = Some(second);
+            _serving
+        })
+    };
+
+    let stat = client.call(Op::Stat, meta! {"path" => "/w/l"}).unwrap();
+    assert_eq!(stat["target"], "x");
+    drop(again.join().unwrap());
 }

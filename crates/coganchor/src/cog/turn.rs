@@ -63,7 +63,11 @@ pub fn deliver(edge: Delivered) -> BoxFuture<()> {
                 edges().insert(edge.edge.clone(), opened);
                 let _ = edge.ready.send(());
                 let _ = driving.await;
-                edges().remove(&edge.edge);
+                // An edge brought up again meanwhile has replaced this one: it stays.
+                let mut held = edges();
+                if held.get(&edge.edge).is_some_and(Edge::is_closed) {
+                    held.remove(&edge.edge);
+                }
             }
             Err(error) => tracing::warn!("edge {}: HTTP/2 did not start: {error}", edge.edge),
         }
@@ -110,7 +114,8 @@ impl CogOps {
     fn begin(&self, params: &Map<String, Value>, notify: Notify, context: Context) -> Answer {
         let edge = context
             .target_edge
-            .and_then(|name| edges().get(&name).cloned())
+            .as_ref()
+            .and_then(|name| edges().get(name).cloned())
             .ok_or_else(|| refuse(503, "The target edge is not up."))?;
         let config = AnchorConfig::settle(&self.args).map_err(|why| match why {
             Unsettled::Usage(said) | Unsettled::Failed(said) => refuse(400, said),
@@ -166,7 +171,12 @@ impl CogOps {
                 }
             }
         });
-        let client = Arc::new(RemoteClient::over(Handle::current(), edge));
+        // The target edge brought up again once it closes is the one called over from then on.
+        let follow: crate::client::Follow = {
+            let name = context.target_edge.clone().unwrap_or_default();
+            Box::new(move || edges().get(&name).cloned())
+        };
+        let client = Arc::new(RemoteClient::following(Handle::current(), edge, follow));
         let told = Arc::clone(&agent);
         std::thread::Builder::new()
             .name("turn".into())
