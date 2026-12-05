@@ -143,6 +143,9 @@ function brandMark() {
  * @param {{here: string}} context Where `hmz web` started, which Local offers first.
  * @param {() => {parts: string[], query: URLSearchParams}} where Where the page is.
  */
+/** What an epic is, said by the mark beside `New epic` (Section 3.2.6 of protocol/web/web.md). */
+const EPIC_ABOUT = () => t('An epic runs a flow on a task: the agents in its roles work on it, handing it from one to another as the flow says, until it is done or its budget runs out.')
+
 export function mountSidebar(root, context, where) {
   const list = h('nav', { class: 'side-runs', 'aria-label': t('Chats and epics'), 'data-hmz': 'epics' }, h('p', { class: 'side-quiet', role: 'status' }, t('Loading…')))
   // How many installed flows have a newer release, as the indexes were fetched as it started.
@@ -181,9 +184,17 @@ export function mountSidebar(root, context, where) {
     h(
       'div',
       { class: 'side-nav' },
-      // A new chat first, as a chat app's sidebar begins; a new epic of a flow apart from it.
+      // A new chat first, as a chat app's sidebar begins; a new epic of a flow apart from it, with
+      // what an epic is said where the mark at its end is pointed at, and to whoever cannot see it.
       h('a', { href: hash('/new/chat'), 'data-nav': 'new/chat', 'aria-keyshortcuts': pressed('chat') }, icon('compose'), h('span', {}, t('New chat')), keys('chat')),
-      h('a', { href: hash('/new'), 'data-nav': 'new' }, icon('epic'), h('span', {}, t('New epic'))),
+      h(
+        'a',
+        { href: hash('/new'), 'data-nav': 'new', 'aria-describedby': 'side-epic-about' },
+        icon('epic'),
+        h('span', {}, t('New epic')),
+        h('i', { class: 'side-about', 'data-hmz': 'epic-about', 'data-tip': EPIC_ABOUT(), 'aria-hidden': 'true' }, icon('question')),
+      ),
+      h('span', { class: 'sr-only', id: 'side-epic-about' }, EPIC_ABOUT()),
       h('a', { href: hash('/search'), 'data-nav': 'search', 'aria-keyshortcuts': pressed('search') }, icon('search'), h('span', {}, t('Search')), keys('search')),
       h('a', { href: hash('/flows'), 'data-nav': 'flows' }, icon('flows'), h('span', {}, t('Flows')), updates),
     ),

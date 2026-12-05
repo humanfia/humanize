@@ -177,8 +177,11 @@ value of any account variable, and MUST NOT keep one.
 specifies, and a foot (3.4.1.8).
 
 **3.4.1.2.1** `New chat` MUST open a new chat (Section 3.8.18) and `New epic` a new epic of a flow
-(Section 3.8.1); the two MUST be separate entries, `New chat` the first. The Humanize mark MUST open
-a new chat.
+(Section 3.8.1); the two MUST be separate entries, `New chat` the first. `New epic` MUST hold, at
+its end, a question mark that says, where it is pointed at, `An epic runs a flow on a task: the
+agents in its roles work on it, handing it from one to another as the flow says, until it is done
+or its budget runs out.`; that sentence MUST be said to assistive technology as the entry's
+description. The Humanize mark MUST open a new chat.
 
 **3.4.1.3** The `Flows` entry MUST show the number of installed flows that have a newer release, where at
 least one has.
@@ -1252,9 +1255,9 @@ ran.
 **3.8.2** The user MUST be able to pick any workspace the daemon shown serves, or to open one by its
 path with completion as it is typed, or to pick no workspace, `No folder`.
 
-**3.8.2.1** The form MUST offer that choice as `Folder`, a control naming the workspace picked,
-in `Environment` in the middle of the page (Section 3.8.24), and MUST NOT offer it under the box
-of Section 3.8.5 or in the bar over the form.
+**3.8.2.1** The form MUST offer that choice as `Folder`, the picker of Section 3.8.22 in the row
+under the box of Section 3.8.5, at its left and first, and MUST NOT offer it in the panel of
+Section 3.8.24 or in the bar over the form.
 
 **3.8.2.2** The menu of that control MUST list the workspaces the daemon shown serves whose
 directories are there, each one row named by the last part of its path and saying its path,
@@ -1272,35 +1275,46 @@ read the workspace again once its directory is back.
 workspace `hmz web` was started in, and starting MUST start the epic in a new folderless workspace
 made for it alone, whose set-up MUST NOT be written down.
 
-**3.8.4** The user MUST be able to pick any flow on offer in that workspace.
+**3.8.4** The user MUST be able to pick any flow on offer in that workspace. The form MUST offer
+that choice as `Flow`, a picker in the row under the box of Section 3.8.5, at its left after
+`Folder`, saying `Flow:` and then the flow picked, `Flow` in Latin script in every language. Its
+menu MUST open over the picker and hold, in this order: the flows on offer there, under a heading
+for where each comes from; `Copy here` where Section 3.8.25 offers it; and `Open Flows`, which
+opens `Flows` (Section 3.9), the one page of every workspace, on its flowverses, where a flow is
+installed from. Picking a flow from the menu MUST open the panel of Section 3.8.24.
 
 **3.8.4.1** Where no flow is on offer there, the form MUST say so in the middle of the page, with
-`Open Flows`, which opens `Flows` (Section 3.9), the one page of every workspace, on its
-flowverses, where a flow is installed from; what picks the flow MUST offer the same, the form MUST then show of what a flow is set up with `Daemon` and
-`Environment` alone, and starting MUST be refused saying that a flow is installed first.
+`Open Flows`; the picker MUST say `Flow: None`, its menu MUST hold `Open Flows` alone, the panel of
+Section 3.8.24 MUST NOT be drawn, and starting MUST be refused saying that a flow is installed
+first.
+
+**3.8.4.2** While the flows on offer in the workspace picked are being read, the menu MUST say
+`Reading flows…` in their place, and, opened then, MUST list them where it said it once they are
+read, staying open.
 
 **3.8.5** The form MUST offer a box for the task; Enter in it MUST start the epic.
 
-**3.8.6** The form MUST show, in the middle of the page, what the flow is set up with, as that
-workspace last started it: `Daemon` first, the daemon that serves the page; then `Environment`,
-holding `Folder` (Section 3.8.2.1) and for each environment role an environment; then for each agent role an agent, the parameters, the
-budget, the backup targets, `Profile flow` and `Profile environment`. All of it MUST be in sight
-without a control being pressed: the form MUST NOT hold a control named `Options`, or any other
-that shows or hides what the flow is set up with.
+**3.8.6** The panel of Section 3.8.24 MUST show what the flow picked is for and, under it, what that
+flow is set up with, as that workspace last started it: first `Environment`, an environment for
+each environment role; then for each agent role an agent, the parameters, the budget, the backup
+targets, `Profile flow` and `Profile environment`. All of it MUST be in sight in that panel without
+a control in it being pressed: the panel MUST NOT hold a control named `Options`, or any other that
+shows or hides a part of what the flow is set up with.
 
-**3.8.7** The form MUST NOT say what is set anywhere but where it is set: the row under the box
-MUST NOT name an agent, a role or the budget.
+**3.8.7** The form MUST NOT say what a flow is set up with anywhere but in that panel: the row under
+the box MUST NOT name an agent, a role or the budget.
 
 **3.8.8** An agent MUST be set up a part at a time, as Section 4 of [CONCEPTS] specifies: a harness
 installed here that can fill the role; the account it runs as, this machine's own or one made, with
 a way to make one; a model known runnable as that account, asking the harness where none is known
 yet and accepting a typed model where it cannot say; and an effort that model takes.
 
-**3.8.8.1** Each agent role MUST be one row of the form, a row a role whatever the number of roles the flow has:
-the role's name at its left, saying `Optional` where the flow does not require it, and beside it
-the chip of Section 3.8.19, which MUST offer only the harnesses installed here that can fill that
-role and whose menu MUST open under the chip, aligned with its left edge. Where no harness
-installed here can fill the role the menu MUST say so.
+**3.8.8.1** Each agent role MUST be one row of the panel, a row a role whatever the number of roles
+the flow has: the role's name at its left, saying `Optional` where the flow does not require it,
+and beside it the chip of Section 3.8.19, which MUST offer only the harnesses installed here that
+can fill that role and whose menu MUST open under the chip, aligned with its left edge where the
+window has the room and inside the window where it has not. Where no harness installed here can
+fill the role the menu MUST say so.
 
 **3.8.9** An environment MUST be set up a part at a time, as Section 7 of [DAEMON] specifies: its
 backend, a runtime of that backend saved or made there, and its directory, completed as it is typed
@@ -1316,17 +1330,18 @@ another choice.
 **3.8.12** The form MUST NOT hold a `Save` button: what it holds MUST be written down without
 starting an epic by `Save setup` (Section 3.8.12.1) alone.
 
-**3.8.12.1** Over the box of Section 3.8.5, at its right, the form MUST hold `Save setup` while a
-flow is picked in a workspace that is not `No folder`; pressing it MUST call `flows.setup`
-(Section 14.4 of [METHODS]) with the workspace, the flow and what a start would send
-but `task` and `resume`, MUST then say `Setup saved.` for a moment, and MUST say a refusal
-over the box in the daemon's sentence. A required role with no agent or a budget with no limit
+**3.8.12.1** At the foot of the panel of Section 3.8.24 the form MUST hold `Save setup` while a flow
+is picked in a workspace that is not `No folder`; pressing it MUST call `flows.setup` (Section 14.4
+of [METHODS]) with the workspace, the flow and what a start would send but `task` and `resume`,
+MUST then say `Setup saved.` for a moment, and MUST say a refusal over the box in the daemon's
+sentence. A required role with no agent or a budget with no limit
 MUST be refused as Section 3.8.14 states, without asking the daemon.
 
 **3.8.13** Starting an epic MUST write down what the form holds for that workspace, which is what the form next opens on there.
 
 **3.8.14** The form MUST refuse to start where a required role has no agent, or where no limit
-bounds what the epic spends, and MUST then put the focus where what is missing is set.
+bounds what the epic spends, and MUST then open the panel of Section 3.8.24 and put the focus
+where what is missing is set.
 
 **3.8.14.1** While a flow is picked, over the box of Section 3.8.5 at its left, the form MUST say
 the answer of `flows.check` (Section 14.8 of [METHODS]) to what a start would send but
@@ -1444,19 +1459,25 @@ whether or not a host still holds the chat. Where no chat is listed the page MUS
 list.
 
 **3.8.24** The form of a new epic of a flow MUST be drawn in the frame of Section 3.8.21: the
-heading `New epic`, or `Resume epic`, in the bar with the flow of Section 3.8.4 beside it; what the
-flow is for and, under it, what it is set up with (Section 3.8.6) in the middle of the page; and
-the box of Section 3.8.5 docked at the foot, holding only the `Add` button of Section 3.6.6.16,
-what is typed and the button that sends. The row under that box MUST hold nothing, neither at its
-left nor at its right. The form MUST NOT name or offer a daemon, in a part, a row, a chip or a
+heading `New epic`, or `Resume epic`, in the bar, holding no control of the form's own; in the
+middle of the page nothing but what Section 3.8.4.1 says there; and the box of Section 3.8.5 docked
+at the foot, holding only the `Add` button of Section 3.6.6.16, what is typed and the button that
+sends. The row under that box MUST hold, at its left, `Folder` (Section 3.8.2.1), `Flow` (Section
+3.8.4) and, while a flow is picked, `Setup`, a button that opens and shuts the panel and says
+whether it is open; and at its right nothing. While a flow is picked, the form MUST hold a panel
+beside it, `Flow setup`, drawn as the panel beside a chat is (Section 3.6.6.19): the bar running
+over both, the panel at the right of the page's middle and its box, and over the view on a screen
+as narrow as a phone's. The panel MUST hold what Section 3.8.6 states and, at its foot, `Save
+setup` (Section 3.8.12.1). `Environment` MUST be the first part of what the flow is set up with,
+where the flow picked has an environment role, and MUST NOT be drawn where it has none: a row for
+each environment role, named by the role, whose directory on this machine, while none is typed,
+MUST say the workspace picked, where such a role left blank works. The panel MUST be open or shut
+as this browser last left it as the form opens on a flow, and MUST open where a flow is picked
+from the menu of `Flow`. The form MUST NOT name or offer a daemon, in a part, a row, a picker or a
 menu: the epic is of the daemon shown, which the foot of the sidebar says and picks (Section
-3.4.2.4.1). `Environment` MUST be the first part of what the flow is set up with, shown whatever
-flow is picked and where none is: a row `Folder`, the control of
-Section 3.8.2.1; and then a row for each environment role of the flow picked, named by the role,
-whose directory on this machine, while none is typed, MUST say the workspace picked, where such a
-role left blank works. The menu of `Folder` MUST open under its control.
+3.4.2.4.1).
 
-**3.8.25** The menu of the flow of Section 3.8.4 MUST hold, after the flows it lists, `Copy here`
+**3.8.25** The menu of `Flow` (Section 3.8.4) MUST hold, after the flows it lists, `Copy here`
 while the form is `New epic`, a flow is picked that is not one of the workspace's own flows and a
 workspace whose directory is there is picked, and MUST NOT hold it otherwise. `Copy here` MUST copy
 the flow picked into the workspace's own flows as Section 14.4.3 of [METHODS] specifies. A copy made

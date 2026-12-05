@@ -1080,3 +1080,26 @@ def test_the_sidebar_is_written_in_the_language_chosen(
         opened(site, engine=engine, routed=wire.routes, init=by_date) as page,
     ):
         _named(page, *said["date"])
+
+
+def test_new_epic_says_what_an_epic_is_where_its_mark_is_pointed_at(
+    engine: str,
+) -> None:
+    about = (
+        "An epic runs a flow on a task: the agents in its roles work on it, handing it"
+        " from one to another as the flow says, until it is done or its budget runs out."
+    )
+    with served() as site, opened(site, engine=engine) as page:
+        entry = page.locator(".side-nav a[data-nav=new]")
+        mark = entry.locator("[data-hmz=epic-about]")
+        # A quiet mark at the entry's end, which leaves the entry named `New epic`.
+        expect(mark).to_be_visible()
+        expect(entry).to_have_accessible_name("New epic")
+        # Said to whoever cannot see it, as the entry's description.
+        expect(entry).to_have_accessible_description(about)
+        mark.hover()
+        expect(page.locator(".tip")).to_have_text(about)
+        box, inside = entry.bounding_box(), mark.bounding_box()
+        assert box
+        assert inside
+        assert box["x"] + box["width"] - (inside["x"] + inside["width"]) <= 12

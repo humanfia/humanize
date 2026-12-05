@@ -142,9 +142,9 @@ Each name in the file maps to a flag on the command line:
 Open Humanize Desktop, or run `hmz web` in your project folder to open the same interface in a browser.
 
 1. Click **New epic** in the sidebar.
-2. Check that **Folder** is your project.
-3. Open the **Flow** menu at the top and pick `@local/polish` under `local`.
-4. Under **Agents**, check the coding agent chosen for `coder`, or open its menu to pick another. Under **Parameters**, set `rounds` to 3.
+2. Under the message box, check that **Folder** is your project.
+3. Open the **Flow** menu beside it and pick `@local/polish` under `local`. The **Flow setup** panel opens beside the form.
+4. In the panel, under **Agents**, check the coding agent chosen for `coder`, or open its menu to pick another. Under **Parameters**, set `rounds` to 3.
 5. Under **Budget**, type 10 in **Time, min**.
 6. Type the task in the box at the bottom and press <kbd>enter</kbd>.
 

@@ -50,7 +50,7 @@ When a flowverse lists a newer release for an installed flow, the sidebar **Flow
 | Switch to another release | On the **Flowverses** tab, select the release next to the flow and click **Switch**. A `✓` marks the installed release. |
 | Uninstall | Click **Uninstall** on the open card or on the **Flowverses** tab, then confirm. |
 | Copy a flow's name | Right-click the card and select **Copy name**. The menu also offers **New epic** and **Show**. |
-| Copy a flow into a folder | Click **New epic**, pick the folder under **Environment**, open the flow menu next to **New epic**, and select **Copy here**. The flow goes into the folder's `.hmz/flows/` and the form switches to the copy. The **Flows** page belongs to no folder, so it has no **Copy here**. |
+| Copy a flow into a folder | Click **New epic**, pick the folder with the **Folder** chip under the message box, open the **Flow** menu beside it, and select **Copy here**. The flow goes into the folder's `.hmz/flows/` and the form switches to the copy. The **Flows** page belongs to no folder, so it has no **Copy here**. |
 
 ![A flowverse's tab: the release list, Switch, Uninstall, Fetch and Remove](/shots/user-flows-flowverse.svg)
 

@@ -1,12 +1,15 @@
-// Simplified Chinese, `ask`: the texts of views/new, views/flows, views/harness, asking/*, natives.
+// Simplified Chinese, `ask`: the texts of views/new, views/flowsetup, flow-picker, views/flows, views/harness, asking/*, natives.
 
 export default {
-  // views/new.js
+  // views/new.js, views/flowsetup.js, flow-picker.js
   'Copy here': '复制到此处',
   'copies the flow into this workspace to edit it': '将流程复制到此工作区以便编辑',
   'Copied to {path}; edit it there, and {name} now names the copy.': '已复制到 {path}；请在那里编辑，{name} 现在指向这份副本。',
   'Describe the task': '描述任务',
   'Resume epic': '继续史诗',
+  'Flow@@picker': 'Flow',
+  'Flow setup': '流程配置',
+  'Reading flows…': '正在读取流程…',
   'Open Flows': '前往流程页',
   'No flow installed yet.': '尚未安装流程。',
   ' A new epic runs a flow. Install one from Flows, then start it here.': '史诗须依流程运行。请先在“流程”页安装，再回到这里启动。',

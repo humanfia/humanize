@@ -1,12 +1,15 @@
-// Traditional Chinese, in Taiwan’s words, `ask`: the texts of views/new, views/flows, views/harness, asking/*, natives.
+// Traditional Chinese, in Taiwan’s words, `ask`: the texts of views/new, views/flowsetup, flow-picker, views/flows, views/harness, asking/*, natives.
 
 export default {
-  // views/new.js
+  // views/new.js, views/flowsetup.js, flow-picker.js
   'Copy here': '複製到此處',
   'copies the flow into this workspace to edit it': '將流程複製到此工作區以便編輯',
   'Copied to {path}; edit it there, and {name} now names the copy.': '已複製到 {path}；請在那裡編輯，{name} 現在指向這份副本。',
   'Describe the task': '描述任務',
   'Resume epic': '繼續史詩',
+  'Flow@@picker': 'Flow',
+  'Flow setup': '流程組態',
+  'Reading flows…': '正在讀取流程…',
   'Open Flows': '前往流程頁',
   'No flow installed yet.': '尚未安裝流程。',
   ' A new epic runs a flow. Install one from Flows, then start it here.': '史詩須依流程執行。請先到「流程」頁安裝，再回到這裡啟動。',

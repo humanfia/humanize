@@ -160,7 +160,7 @@ The person running the flow sets the location for each `Env` role. `LocalEnv` ro
 
 ### In the app
 
-On the **New epic** page, find **Environment** and set the **Backend** and **Directory** for each `Env` role. A backend other than this machine also has a **Runtime** to pick.
+On the **New epic** page, find **Environment** in the **Flow setup** panel and set the **Backend** and **Directory** for each `Env` role. A backend other than this machine also has a **Runtime** to pick.
 
 ![The Environment section of the New epic page for the tested flow: the folder shop, then a row for the reports role with Backend set to This machine and Directory ~/reports](/shots/builder-environments-form.svg)
 

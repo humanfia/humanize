@@ -5,6 +5,7 @@ export default {
   'Resize sidebar': '调整侧边栏宽度',
   '{n} flows have a newer release': '{n} 个流程有新版本',
   'Humanize, a new chat': 'Humanize，新建聊天',
+  'An epic runs a flow on a task: the agents in its roles work on it, handing it from one to another as the flow says, until it is done or its budget runs out.': '史诗依流程执行一项任务：流程各角色上的智能体按流程的安排相互交接、协力完成，直到任务完成或预算用尽。',
   'Hide sidebar': '隐藏侧边栏',
   'Forward': '前进',
   'Group by': '分组方式',

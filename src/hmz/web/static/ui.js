@@ -353,7 +353,7 @@ document.addEventListener('pointerover', (event) => {
   while (at && at !== document.body) {
     text = said(at)
     if (text) break
-    if (at.matches('.side-label, .bar-title h1, [data-hmz=flow-picker] b, .result-task, .card-about, .node-spec, .chip, .crumbs, .side-folder-name, .path, .path-entry span, .choice-about, .ask-closed-asked, .ask-block-title, .ask-block-sum') && cut(at)) {
+    if (at.matches('.side-label, .bar-title h1, [data-hmz=flow] b, .result-task, .card-about, .node-spec, .chip, .crumbs, .side-folder-name, .path, .path-entry span, .choice-about, .ask-closed-asked, .ask-block-title, .ask-block-sum') && cut(at)) {
       // A row of the sidebar says one thing wherever on it the pointer is: what the row was
       // given to say, which says what is cut short as well.
       const row = at.closest('.sidebar a')
