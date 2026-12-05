@@ -903,6 +903,82 @@ fn exec_start(meta: &Meta) -> Result<pb::ExecStart, RemoteError> {
     })
 }
 
+/// Copies every file a cog serves its state in on `edge` (coganchor.md §5.5.6) into `into`,
+/// the directory of the same index here: each key of bucket `e<i>` lands at that path below
+/// `into[i]`, written whole beside it and renamed over it, with the mode and modification
+/// time the server gives it. Answers how many files were copied.
+pub async fn pull_state(edge: &Edge, into: &[std::path::PathBuf]) -> Result<u64, RemoteError> {
+    let request = pb::HelloRequest {
+        protocol: crate::node::control::PROTOCOL.to_owned(),
+    };
+    let hello = edge
+        .node()
+        .hello(request)
+        .await
+        .map_err(|status| status_error(&status))?
+        .into_inner();
+    let mut roots: Vec<(String, String)> = hello
+        .exports
+        .iter()
+        .map(|e| (text(&e.r#virtual), e.bucket.clone()))
+        .collect();
+    // Bucket `e<i>` is the server's `i`th directory, whatever order `Hello` lists them in.
+    roots.sort_by_key(|(_, bucket)| bucket[1..].parse::<usize>().unwrap_or(usize::MAX));
+    let fold_case = CASE_INSENSITIVE.contains(&hello.platform.as_str());
+    let objects = s3::Objects::new(edge.h2().clone(), &roots, fold_case)?;
+    let mut copied = 0;
+    for index in 0..objects.len() {
+        let Some(dir) = into.get(index) else {
+            return Err(RemoteError::new(
+                libc::ENOENT,
+                format!("this cog keeps no state directory {index}"),
+            ));
+        };
+        for key in objects.keys(index).await? {
+            if key.split('/').any(|part| part == ".." || part.is_empty()) {
+                return Err(RemoteError::new(
+                    libc::EINVAL,
+                    format!("refused key {key:?}"),
+                ));
+            }
+            let (data, said) = objects.get_key(index, &key).await?;
+            let at = dir.join(&key);
+            landed(&at, &data, &said).map_err(|error| RemoteError::from_io(&error, None))?;
+            copied += 1;
+        }
+    }
+    Ok(copied)
+}
+
+/// Writes `data` whole at `at`, by a sibling renamed over it, with `said`'s mode and mtime.
+fn landed(at: &std::path::Path, data: &[u8], said: &Meta) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let parent = at.parent().unwrap_or(std::path::Path::new("/"));
+    std::fs::create_dir_all(parent)?;
+    let beside = parent.join(format!(
+        ".{}.hmz-{}.tmp",
+        at.file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default(),
+        std::process::id()
+    ));
+    std::fs::write(&beside, data)?;
+    if let Some(mode) = said.get("mode").and_then(Value::as_u64) {
+        std::fs::set_permissions(
+            &beside,
+            std::fs::Permissions::from_mode(mode as u32 & 0o7777),
+        )?;
+    }
+    if let Some(mtime) = said.get("mtime_ns").and_then(Value::as_i64) {
+        let when = std::time::UNIX_EPOCH + Duration::from_nanos(mtime.max(0) as u64);
+        std::fs::File::options()
+            .write(true)
+            .open(&beside)?
+            .set_modified(when)?;
+    }
+    std::fs::rename(&beside, at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -146,7 +146,7 @@ its **starter** the process that ran `coganchor host`. The **host socket** is th
 `--socket` names, and the **host record** the file `--record` names.
 
 **2.11** A **version** is a version of Semantic Versioning 2.0.0 [SEMVER]. The **node protocol**
-this document defines is `1.0.0`.
+this document defines is `1.1.0`.
 
 ## 3. The Command Line
 
@@ -698,6 +698,7 @@ answered with -32601 `There is no method <method>.`:
 | `fs.<op>`, `exec.<op>`, `tunnel.<op>` | controller | call | Section 5.4 | Section 5.4 |
 | `exec.output`, `exec.exited`, `tunnel.data` | node | notification | Section 5.4 | none |
 | `turn.start`, `turn.stdin`, `turn.signal`, `turn.resize` | controller | call | Section 5.5 | Section 5.5 |
+| `state.pull` | controller | call | `edge` | `{files}` |
 | `turn.output`, `turn.exited` | node | notification | Section 5.5 | none |
 
 **5.3.2** The first call on a control channel MUST be `node.hello`, and the second `node.configure`;
@@ -796,8 +797,17 @@ has one. Each MUST be answered `{}` whether or not the program still runs.
 its standard error.
 
 **5.5.6** A cog MUST serve, on an edge whose server side it is, S3 on the directories its program
-keeps its state in under `--native` (`--project` and `--tell`), each a bucket `e<index>` in the
-order its options give them.
+keeps its state in under `--native`, each a bucket `e<index>`: each `--project` directory in the
+order given, then `--tell`.
+
+**5.5.7** `state.pull` `{edge}` MUST be called on a cog the client side of `edge`, whose server
+side is a cog, and MUST copy every key `ListObjectsV2` lists in each bucket `e<index>` the server
+serves, by `GetObject`, to the path the key names below the directory of the same index of Section
+5.5.6 on this cog's machine, landing each as `PutObject` does (Section 4.4.6) with the mode and
+modification time the server gave it; it MUST be answered `{files}`, the number of files copied. An
+`edge` that is not up MUST be refused with 503 `The edge <edge> is not up.`, a bucket of an index
+this cog has no directory of, and a key with an empty or `..` segment, with 409 and the errno of
+Section 5.4.4.
 
 ### 5.6. Edge carriers and TLS-PSK
 

@@ -37,7 +37,7 @@ use crate::node::edges::{
 use crate::node::relay;
 
 /// The node protocol (coganchor.md §2.11).
-pub const PROTOCOL: &str = "1.0.0";
+pub const PROTOCOL: &str = "1.1.0";
 
 /// The longest line read (§5.2.2).
 const MAX_LINE: usize = 32 * 1024 * 1024;
@@ -420,7 +420,7 @@ impl Node {
             Role::Anchor => ["fs.", "exec.", "tunnel."]
                 .iter()
                 .any(|prefix| method.starts_with(prefix)),
-            Role::Cog => method.starts_with("turn."),
+            Role::Cog => method.starts_with("turn.") || method == "state.pull",
             Role::Relay => false,
         }
     }
