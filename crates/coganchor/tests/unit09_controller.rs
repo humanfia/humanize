@@ -405,7 +405,13 @@ fn cog_turn(native: bool) {
     std::fs::write(ws.join("said.txt"), b"from the target\n").unwrap();
     let mut client = Client::connect(&started.socket);
     client.hello();
-    let mut cog = json!({"target": format!("local:{}", ws.display()), "workspace": "/w"});
+    // The mirror in a directory of the test's own: the workspace's path is nobody's here.
+    let mirror = ws.with_file_name("mirror");
+    let mut cog = json!({
+        "target": format!("local:{}", ws.display()),
+        "workspace": "/w",
+        "shadow": mirror.display().to_string(),
+    });
     if native {
         cog["native"] = Value::Bool(true);
     }
