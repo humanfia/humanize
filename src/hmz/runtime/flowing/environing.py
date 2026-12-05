@@ -471,7 +471,7 @@ def started_error(
       `EnvUnavailable` for a workdir that is not there, and otherwise what
       :func:`env_error` makes of it.
     """
-    from hmz.coganchor.proto import path_key
+    from hmz.coganchor.paths import path_key
 
     # Matched as the machine would name it: a Mac's `/private/var` comes back as `/var`.
     named = error.filename

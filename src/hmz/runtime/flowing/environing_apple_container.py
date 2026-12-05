@@ -7,8 +7,8 @@ holding the workdir at the path it has here, and given exactly the CPUs and memo
 declares as its virtual machine's size. Everything derived from that environment is inside the
 same container.
 
-It is reached the way a docker container is, over coganchor's road: the serving half is put in
-the container and started with `container exec`, which is all an image needs besides `/bin/sh`
+It is reached the way a docker container is, over coganchor's road: the controller puts an anchor
+in the container and starts it with `container exec`, which is all an image needs besides `/bin/sh`
 -- no sshd, and no Python.
 
 What a runtime may hand out is shared between every run on this machine by a lock on the
@@ -81,7 +81,7 @@ _ASKING = 60.0
 class AppleContainerMachine(SSHMachine):
     """A container of its own on this Mac, started the first time something is asked of it.
 
-    Reached as an ssh host is, over coganchor's serving half, with `container exec` for the
+    Reached as an ssh host is, over an anchor the controller opens, with `container exec` for the
     road there: :class:`~.environing_ssh.SSHMachine` is all of that, and this adds bringing the
     container up first, what it was given, where an agent working in it is put, and taking it
     down again.

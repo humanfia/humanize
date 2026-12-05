@@ -715,12 +715,12 @@ async def test_an_env_machine_that_cannot_fence_names_what_it_needs(
     needs: str,
 ) -> None:
     from hmz import coganchor as package
-    from hmz.coganchor import proto
+    from hmz.coganchor import paths
 
     fence = SimpleNamespace(open=False, online=online)
     monkeypatch.setattr(harnessing, "fenced", returning(fence))
     monkeypatch.setattr(package, "check", returning({}))
-    monkeypatch.setattr(proto, "hello_fences", returning(False))
+    monkeypatch.setattr(paths, "hello_fences", returning(False))
 
     harbors: Any = Runtime("env")
 

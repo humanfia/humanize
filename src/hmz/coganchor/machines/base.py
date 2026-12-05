@@ -105,7 +105,7 @@ class MachineBase(ABC):
             use to whoever has to go and find another.
         """
         from hmz.coganchor import check
-        from hmz.coganchor.proto import PLATFORMS, hello_capabilities
+        from hmz.coganchor.paths import PLATFORMS, hello_capabilities
 
         seen = hello_capabilities(check(anchor))
         # The platform alone is checked, that being the only part of the vocabulary a

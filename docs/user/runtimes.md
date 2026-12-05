@@ -53,7 +53,7 @@ Key fields control how the runtime behaves:
 - **Image** sets the container base image, defaulting to `python:3.12-slim`.
 - **CPUs**, **Memory, GiB**, and **GPUs** cap the total resources the runtime hands out across all environments. **Max containers**, **Max tasks**, and **Max jobs** cap concurrent runs.
 - **Container** targets a running container. When set, leave **Image**, **Runtime**, **Run arguments**, **Name prefix**, the resource fields, and **Max containers** empty. **Workdir** then refers to a path inside that container.
-- **Via** on a Slurm runtime is `srun` or `tcp` and sets how Humanize reaches the job node. **Max wait** sets how many seconds a job waits in the queue before cancellation.
+- **Via** on a Slurm runtime is `srun` or `tcp`; it is accepted and no longer used, since the coganchor controller picks how it reaches the job node. **Max wait** sets how many seconds a job waits in the queue before cancellation.
 
 ### Import hosts from your SSH config
 

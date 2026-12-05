@@ -20,7 +20,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor.fence import READ, WRITE
-from hmz.coganchor.proto import Op, RemoteOSError, Stream, hello_fences
+from hmz.coganchor.paths import hello_fences
+from hmz.coganchor.proto import Op, RemoteOSError, Stream
 from tests.integration.doubles_anchor import VIRTUAL, Link, echoing, linked
 
 if TYPE_CHECKING:
