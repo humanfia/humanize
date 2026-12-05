@@ -25,7 +25,7 @@ export default {
   'Profile flow': '分析流程效能',
   'Profile environment': '分析環境效能',
   'Install a flow first, from Flows.': '請先到「流程」頁安裝一個流程。',
-  'Pick a flow first.': '請先選擇一個流程。',
+  'Pick a flow to run first: open Flow under the box and choose one.': '請先選擇要執行的流程：開啟輸入框下方的 Flow，選擇一個。',
   'Save setup': '儲存組態',
   'Setup saved.': '組態已儲存。',
   'dollars': '美元',

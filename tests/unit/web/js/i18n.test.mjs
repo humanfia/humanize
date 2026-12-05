@@ -337,8 +337,8 @@ test('a translation is not its English left as it was, but for the names kept in
   }
 })
 
-/** What a Chinese catalog says in Latin script all the same: the `Flow` picker under a box, named so in every language. */
-const LATIN = new Set(['Flow@@picker'])
+/** What a Chinese catalog says in Latin script all the same: the `Flow` picker under a box, named so in every language, and what names it. */
+const LATIN = new Set(['Flow@@picker', 'Pick a flow to run first: open Flow under the box and choose one.'])
 
 test('a Chinese text says the product’s words by the glossary, never in Latin script', () => {
   for (const language of TRANSLATED) {

@@ -40,7 +40,7 @@ export function mount(root, { query }) {
     scratch = path === null
     workspace = path || ''
     files.clear()
-    load(query.get('flow') || '')
+    load(picked ? picked.name : '')
     // Gone since, or back: the form says so, or reads what the folder offers again.
   }, { none: true, hosted: true, went: (lost) => !scratch && lost !== gone && load(picked ? picked.name : query.get('flow') || '') })
   // A task names a file as a first message does: `@` completes the paths of the folder picked.
@@ -168,7 +168,9 @@ export function mount(root, { query }) {
   function unpicked() {
     choosing = ''
     picked = null
+    run = null
     flow.set('')
+    box.text.placeholder = t('Describe the task')
     setupButton.hidden = true
     panel.node.hidden = true
     fill(resumed)
@@ -221,16 +223,19 @@ export function mount(root, { query }) {
       runtimes = saved.runtimes
       // Unread, nothing is picked and the epic goes where the defaults say.
       backup = settings ? settings.backup : { targets: [], defaults: [] }
-      // A flow the address names that is not on offer there opens the one it last set up.
+      // None is picked until the user picks one: only the epic picked up, or a flow the address
+      // names that is on offer there, is opened on.
       const asked = flows.some((one) => one.name === wanted) ? wanted : ''
-      const name = (ran && ran.flow) || asked || found.flow || (flows[0] && flows[0].name) || ''
-      lacking.hidden = Boolean(name)
+      const name = (ran && ran.flow) || asked || ''
+      lacking.hidden = flows.length > 0
       if (!name) {
-        // Nothing is picked, and nothing drawn of what was: the page says so where it is read,
-        // and where a flow is installed.
+        // Nothing is picked, and nothing drawn of what was; with none on offer the page says
+        // so where it is read, and where a flow is installed.
         reading(false)
         unpicked()
-        fill(lacking, empty(t('No flow installed yet.'), t(' A new epic runs a flow. Install one from Flows, then start it here.'), h('a', { class: 'btn primary', href: flowsAt(), 'data-hmz': 'no-flow-open' }, t('Open Flows'))))
+        if (!covered()) stays({ workspace: scratch ? '' : workspace, scratch: scratch ? '1' : '', flow: '', resume: '' })
+        focus(box.text)
+        if (!flows.length) fill(lacking, empty(t('No flow installed yet.'), t(' A new epic runs a flow. Install one from Flows, then start it here.'), h('a', { class: 'btn primary', href: flowsAt(), 'data-hmz': 'no-flow-open' }, t('Open Flows'))))
       } else return choose(name, ran, focus)
     } catch (error) {
       if (mine !== loading) return
@@ -398,8 +403,12 @@ export function mount(root, { query }) {
 
   async function start(task) {
     if (gone) throw new Error(goneSaid(workspace))
-    if (!flows.length) throw new Error(t('Install a flow first, from Flows.'))
-    if (!picked || !setup) throw new Error(t('Pick a flow first.'))
+    if (flowsRead && !flows.length) throw new Error(t('Install a flow first, from Flows.'))
+    if (!picked || !setup) {
+      // Flow: None starts nothing: said, and the picker it is picked from has the focus.
+      flow.button.focus()
+      throw new Error(t('Pick a flow to run first: open Flow under the box and choose one.'))
+    }
     let read
     try {
       read = setup.read()

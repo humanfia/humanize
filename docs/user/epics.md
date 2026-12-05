@@ -28,8 +28,8 @@ An environment role tied to the folder has no row or option. It always works in 
 
 ## In the app {#in-the-app}
 
-1. Click **New epic** in the sidebar. Point at the question mark beside it to see what an epic is.
-2. Under the message box, click **Folder** to pick the starting folder, then click **Flow** and pick a flow.
+1. Click **New epic** in the sidebar (or **+** beside a folder, then **New epic**), or press <kbd>⇧⌘E</kbd> (<kbd>ctrl+shift+E</kbd> on Windows and Linux). Point at the question mark beside it to see what an epic is.
+2. Under the message box, click **Folder** to pick the starting folder, then click **Flow** and pick a flow. It starts at `Flow: None`, and starting with no flow is refused: `Pick a flow to run first: open Flow under the box and choose one.`
 3. Fill the rows of the **Flow setup** panel beside the form. Click **Setup** under the box to close or reopen it.
 4. Type the task in the message box and press <kbd>enter</kbd>.
 

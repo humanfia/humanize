@@ -84,12 +84,12 @@
   padding-left: var(--space-8);
 }
 
-/* The mark at the end of `New epic` that says what an epic is where it is pointed at: quiet, at the row's end. */
+/* The mark beside `New epic` that says what an epic is where it is pointed at: quiet, right after
+   the name, the keys still at the row's end. */
 .side-about {
   display: flex;
   flex: none;
-  margin-left: auto;
-  padding-left: var(--space-8);
+  margin-left: calc(var(--space-4) - var(--space-8));
   color: var(--ink-3);
 }
 

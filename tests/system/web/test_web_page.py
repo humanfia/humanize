@@ -651,7 +651,7 @@ def test_a_new_chat_is_laid_out_as_a_chat_apps_new_session(
 
 
 @pytest.mark.usefixtures("talking")
-def test_a_new_epic_stands_in_the_frame_of_a_new_chat_its_set_up_in_a_panel(
+def test_a_new_epic_opens_on_no_flow_and_keeps_a_flows_set_up_in_a_panel(
     project: Path, engine: str
 ) -> None:
     with served() as site, opened(site, engine=engine, width=1296, height=792) as page:
@@ -659,10 +659,36 @@ def test_a_new_epic_stands_in_the_frame_of_a_new_chat_its_set_up_in_a_panel(
         view = page.locator("[data-hmz=new-epic]")
         flow = view.locator("[data-hmz=flow]")
         panel = view.locator("aside[data-hmz=flow-setup]")
-        # Opened on the flow the folder last ran, its panel open the first time.
+        # Opened on no flow, whatever the folder last ran: no panel, and no Setup.
+        expect(flow).to_have_attribute("aria-label", "Flow: None")
+        expect(panel).to_be_hidden()
+        expect(view.locator("[data-hmz=setup]")).to_be_hidden()
+        # Started so, it is refused in so many words, the picker given the focus.
+        text = view.locator("[data-hmz=composer-text]")
+        text.fill("do it")
+        text.press("Enter")
+        expect(view.locator("[data-hmz=start] .composer-said")).to_have_text(
+            "Pick a flow to run first: open Flow under the box and choose one."
+        )
+        expect(flow).to_be_focused()
+        # The menu of Flow, over its picker: the flows, and where one is installed; no None.
+        flow.click()
+        menu = page.get_by_role("menu", name="Flow")
+        expect(menu.get_by_role("menuitem", name="Open Flows")).to_be_visible()
+        expect(menu.get_by_role("menuitem", name="None")).to_have_count(0)
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('[role=menu]')].every((one) =>"
+            " one.getAnimations().every((it) => it.playState !== 'running'))"
+        )
+        chip, box = _at(page, "[data-hmz=start] [data-hmz=flow]"), menu.bounding_box()
+        assert box
+        assert box["y"] + box["height"] <= chip["y"]
+        menu.get_by_role("menuitem", name="@local/talk").click()
+        # Picked, its panel opens beside the form.
         expect(panel.locator("[data-hmz=role-row]").first).to_be_visible()
         expect(panel).to_have_attribute("aria-label", "Flow setup")
-        expect(flow).to_have_attribute("aria-label", re.compile(r"^Flow: \S"))
+        expect(flow).to_have_attribute("aria-label", "Flow: @local/talk")
+        page.wait_for_url(re.compile(r".*flow=%40local%2Ftalk"))
         # The heading alone in a 44px bar: the flow is picked under the box, never there.
         assert _at(page, "[data-hmz=bar]")["height"] == 44
         expect(view.locator("[data-hmz=bar] h1")).to_have_text("New epic")
@@ -696,17 +722,6 @@ def test_a_new_epic_stands_in_the_frame_of_a_new_chat_its_set_up_in_a_panel(
         expect(view.locator("[data-hmz=setup]")).to_have_attribute(
             "aria-pressed", "true"
         )
-        # The menu of Flow, over its picker: the flows, and where one is installed; no None.
-        flow.click()
-        menu = page.get_by_role("menu", name="Flow")
-        expect(menu.get_by_role("menuitem", name="Open Flows")).to_be_visible()
-        expect(menu.get_by_role("menuitem", name="None")).to_have_count(0)
-        chip, box = _at(page, "[data-hmz=start] [data-hmz=flow]"), menu.bounding_box()
-        assert box
-        assert box["y"] + box["height"] <= chip["y"]
-        menu.get_by_role("menuitem", name="@local/talk").click()
-        expect(flow).to_have_attribute("aria-label", "Flow: @local/talk")
-        page.wait_for_url(re.compile(r".*flow=%40local%2Ftalk"))
         # Add offers the files of the folder alone, which `@` completes in a task too.
         view.locator("[data-hmz=composer-add]").click()
         expect(

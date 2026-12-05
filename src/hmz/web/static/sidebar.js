@@ -185,14 +185,15 @@ export function mountSidebar(root, context, where) {
       'div',
       { class: 'side-nav' },
       // A new chat first, as a chat app's sidebar begins; a new epic of a flow apart from it, with
-      // what an epic is said where the mark at its end is pointed at, and to whoever cannot see it.
+      // what an epic is said where the mark beside its name is pointed at, and to whoever cannot see it.
       h('a', { href: hash('/new/chat'), 'data-nav': 'new/chat', 'aria-keyshortcuts': pressed('chat') }, icon('compose'), h('span', {}, t('New chat')), keys('chat')),
       h(
         'a',
-        { href: hash('/new'), 'data-nav': 'new', 'aria-describedby': 'side-epic-about' },
+        { href: hash('/new'), 'data-nav': 'new', 'aria-keyshortcuts': pressed('epic'), 'aria-describedby': 'side-epic-about' },
         icon('epic'),
         h('span', {}, t('New epic')),
         h('i', { class: 'side-about', 'data-hmz': 'epic-about', 'data-tip': EPIC_ABOUT(), 'aria-hidden': 'true' }, icon('question')),
+        keys('epic'),
       ),
       h('span', { class: 'sr-only', id: 'side-epic-about' }, EPIC_ABOUT()),
       h('a', { href: hash('/search'), 'data-nav': 'search', 'aria-keyshortcuts': pressed('search') }, icon('search'), h('span', {}, t('Search')), keys('search')),
@@ -459,14 +460,26 @@ export function mountSidebar(root, context, where) {
         const sort = iconButton('sliders', t('Group and sort'), { class: 'side-sort', 'data-hmz': 'list-menu-open' })
         menu(sort, (close) => listMenu(close, group.kind === 'folder' ? group.path : null), { label: t('Group and sort') })
         // The group of no folder starts one in none; any other group names no folder to start in.
-        const fresh = folder ? `/new/chat?workspace=${encodeURIComponent(group.path)}` : group.kind === 'folder' ? '/new/chat?scratch=1' : '/new/chat'
+        const where = folder ? `?workspace=${encodeURIComponent(group.path)}` : group.kind === 'folder' ? '?scratch=1' : ''
+        const fresh = `/new/chat${where}`
+        // `+` asks which to start there: a chat, or an epic of a flow.
+        const add = lost ? null : iconButton('plus', folder ? t('New chat or epic in {name}', { name: called }) : t('New chat or epic'), { class: 'side-add', 'data-hmz': 'group-add' })
+        if (add)
+          menu(
+            add,
+            (close) => [
+              choice({ label: t('New chat'), glyph: 'compose', href: hash(fresh), close }),
+              choice({ label: t('New epic'), glyph: 'epic', href: hash(`/new${where}`), close }),
+            ],
+            { label: t('New'), align: 'end' },
+          )
         const head = h(
           'div',
           { class: ['side-folder', folder && chosen === group.path && 'current', lost && 'gone'] },
           h('h3', { class: 'side-folder-head' }, toggle),
           !open && group.runs.some(unseen) ? marked() : null,
           sort,
-          lost ? null : iconButton('plus', folder ? t('New chat in {name}', { name: called }) : t('New chat'), { class: 'side-add', 'data-hmz': 'group-add', onclick: () => (location.hash = hash(fresh)) }),
+          add,
         )
         if (folder) menuOn(head, () => folderMenu(group.path, group.runs.length, { label: open ? t('Collapse') : t('Expand'), glyph: 'chevron', act: () => toggle.click() }))
         // What the group does not show, brought by its last row: all of it that was read, and,

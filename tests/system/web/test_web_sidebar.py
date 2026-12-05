@@ -1004,7 +1004,7 @@ def test_the_drawer_on_a_phone_holds_the_focus_and_closes_by_escape(
                 "reset": ["恢复默认", "工作区设置"],
                 "row": ["打开", "置顶", "标为未读", "重命名"],
                 "date": ["今天", "更早", "文件夹"],
-                "add": "在 w 中新建聊天",
+                "add": "在 w 中新建聊天或史诗",
             },
         ),
         (
@@ -1017,7 +1017,7 @@ def test_the_drawer_on_a_phone_holds_the_focus_and_closes_by_escape(
                 "reset": ["重設為預設值", "工作區設定"],
                 "row": ["開啟", "置頂", "標示為未讀", "重新命名"],
                 "date": ["今天", "更早", "資料夾"],
-                "add": "在 w 中新增聊天",
+                "add": "在 w 中新增聊天或史詩",
             },
         ),
     ],
@@ -1099,7 +1099,29 @@ def test_new_epic_says_what_an_epic_is_where_its_mark_is_pointed_at(
         expect(entry).to_have_accessible_description(about)
         mark.hover()
         expect(page.locator(".tip")).to_have_text(about)
-        box, inside = entry.bounding_box(), mark.bounding_box()
-        assert box
+        # Right after the name, the keys still at the entry's end.
+        name, inside = entry.locator("span").first.bounding_box(), mark.bounding_box()
+        keys = entry.locator(".side-keys").bounding_box()
+        assert name
         assert inside
-        assert box["x"] + box["width"] - (inside["x"] + inside["width"]) <= 12
+        assert keys
+        assert 0 <= inside["x"] - (name["x"] + name["width"]) <= 8
+        assert inside["x"] + inside["width"] <= keys["x"]
+
+
+def test_a_folders_plus_asks_whether_to_start_a_chat_or_an_epic_there(
+    engine: str,
+) -> None:
+    wire = _wire(_MIXED)
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        add = page.locator("[data-hmz=group-add]").first
+        expect(add).to_have_attribute("aria-label", "New chat or epic in w")
+        add.click()
+        menu = page.get_by_role("menu", name="New")
+        expect(menu.get_by_role("menuitem")).to_have_text(["New chat", "New epic"])
+        expect(menu.get_by_role("menuitem", name="New chat")).to_have_attribute(
+            "href", re.compile(r"#/new/chat\?workspace=")
+        )
+        menu.get_by_role("menuitem", name="New epic").click()
+        page.wait_for_url(re.compile(r"#/new\?workspace="))
+        expect(page.locator("[data-hmz=new-epic]")).to_be_visible()

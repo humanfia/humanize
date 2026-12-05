@@ -177,8 +177,8 @@ value of any account variable, and MUST NOT keep one.
 specifies, and a foot (3.4.1.8).
 
 **3.4.1.2.1** `New chat` MUST open a new chat (Section 3.8.18) and `New epic` a new epic of a flow
-(Section 3.8.1); the two MUST be separate entries, `New chat` the first. `New epic` MUST hold, at
-its end, a question mark that says, where it is pointed at, `An epic runs a flow on a task: the
+(Section 3.8.1); the two MUST be separate entries, `New chat` the first. `New epic` MUST hold, right
+after its name, a question mark that says, where it is pointed at, `An epic runs a flow on a task: the
 agents in its roles work on it, handing it from one to another as the flow says, until it is done
 or its budget runs out.`; that sentence MUST be said to assistive technology as the entry's
 description. The Humanize mark MUST open a new chat.
@@ -256,6 +256,8 @@ them MUST open as Section 3.4.2.1.1 states.
 **3.4.3.1** The keys of 3.4.3.1 in [`keys.yaml`](keys.yaml) MUST open `Search`.
 
 **3.4.3.2** The keys of 3.4.3.2 in [`keys.yaml`](keys.yaml) MUST open a new chat.
+
+**3.4.3.2.1** The keys of 3.4.3.2.1 in [`keys.yaml`](keys.yaml) MUST open a new epic.
 
 **3.4.3.3** The keys of 3.4.3.3 in [`keys.yaml`](keys.yaml) MUST hide or show the sidebar.
 
@@ -407,8 +409,8 @@ menu of a folder (3.5.7), bar folding it, by a right click and by `More options`
 **3.5.1.2** The epics and chats of no workspace, and those of every folderless workspace (the
 the daemon names folderless) together, MUST be listed as
 the last folder, `No folder`, which has no menu of a folder, whose `Group and sort` MUST offer
-`Workspace settings` as a folder's does (3.5.17) and whose `+` MUST open a new chat on
-`No folder`; no folderless workspace MUST be shown as a folder of its own, by its name or its path,
+`Workspace settings` as a folder's does (3.5.17) and whose `+` MUST open a new chat or a new
+epic on `No folder`; no folderless workspace MUST be shown as a folder of its own, by its name or its path,
 and wherever the page names the workspace of an epic or a chat by the last part of its path it
 MUST say `No folder` of a folderless one. Grouped by `Folder`, a list with no workspace and no epic to show MUST keep that
 heading, so that `Group and sort` (3.5.6) is always offered.
@@ -427,7 +429,7 @@ that starts a chat in it.
 remember which groups are folded in this browser.
 
 **3.5.6** The heading of each group MUST offer, at its end, `Group and sort` (3.5.17) and `+`, which
-opens a new chat: in that workspace, for a folder. The two MUST be shown where the heading is
+opens a menu of `New chat` and `New epic`, each opening that form: in that workspace, for a folder. The two MUST be shown where the heading is
 pointed at or holds the focus, and always where the device has nothing to point with.
 
 **3.5.7** The menu of a folder MUST offer: a new chat there, a new epic there, searching
@@ -1249,8 +1251,9 @@ thousand spans.
 ### 3.8. A new epic
 
 **3.8.1** `New epic` MUST open on the workspace `hmz web` was started in, as Section 3.3.5.1
-qualifies it, or on the workspace whose `+` the user pressed, and on the flow that workspace last
-ran.
+qualifies it, or on the workspace whose `+` the user pressed, with no flow picked unless the
+address names one on offer there (`flow` of `/new` in [`routes.yaml`](routes.yaml)) or an epic is
+resumed (Section 3.8.16).
 
 **3.8.2** The user MUST be able to pick any workspace the daemon shown serves, or to open one by its
 path with completion as it is typed, or to pick no workspace, `No folder`.
@@ -1291,6 +1294,10 @@ first.
 **3.8.4.2** While the flows on offer in the workspace picked are being read, the menu MUST say
 `Reading flows…` in their place, and, opened then, MUST list them where it said it once they are
 read, staying open.
+
+**3.8.4.3** While no flow is picked, the picker MUST say `Flow: None`, the panel of Section
+3.8.24 MUST NOT be drawn, and starting MUST be refused without asking the daemon, saying `Pick a
+flow to run first: open Flow under the box and choose one.` and putting the focus on the picker.
 
 **3.8.5** The form MUST offer a box for the task; Enter in it MUST start the epic.
 

@@ -34,6 +34,10 @@ keys:
     context: page
     keys: ["Meta+Shift+o", "Control+Shift+o"]
     action: "Open a new chat."
+  - id: "3.4.3.2.1"
+    context: page
+    keys: ["Meta+Shift+e", "Control+Shift+e"]
+    action: "Open a new epic."
   - id: "3.4.3.3"
     context: page
     keys: ["Meta+.", "Control+."]

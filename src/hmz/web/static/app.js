@@ -412,6 +412,9 @@ document.addEventListener('keydown', (event) => {
   } else if (mod && event.shiftKey && event.key.toLowerCase() === 'o') {
     event.preventDefault()
     jump('/new/chat')
+  } else if (mod && event.shiftKey && event.key.toLowerCase() === 'e') {
+    event.preventDefault()
+    jump('/new')
   } else if (mod && event.key === '.') {
     event.preventDefault()
     if (!modal) toggleSidebar()

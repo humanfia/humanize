@@ -113,7 +113,7 @@ When grouped by folder, each folder is a heading, and chats without a folder app
 
 | Item | What it does |
 | --- | --- |
-| **New chat here**, **New epic here** | Start a chat or epic in this folder |
+| **New chat here**, **New epic here** | Start a chat or epic in this folder. The **+** beside the folder's name offers the same two. |
 | **Search here** | Open Search filtered to this folder |
 | **Copy path** | Copy the folder path |
 | **Collapse** / **Expand** | Fold or unfold the group's rows |

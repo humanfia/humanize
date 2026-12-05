@@ -303,6 +303,9 @@ def test_what_is_started_in_no_folder_stands_together_under_no_folder(
 
         # Its `+` starts another in no folder, which stands in the same group.
         none.locator("[data-hmz=group-add]").click()
+        page.get_by_role("menu", name="New").get_by_role(
+            "menuitem", name="New chat"
+        ).click()
         page.wait_for_url(re.compile(r".*#/new/chat\?scratch=1$"))
         expect(page.locator(_FOLDER["/new/chat"]).locator("b")).to_have_text(
             "No folder"
