@@ -44,10 +44,25 @@ time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
 hmac = "0.13"
+# Node <-> node is one HTTP/2 connection per edge: gRPC beside S3 for file content.
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "io-util", "fs", "net", "sync", "time"] }
+hyper = { version = "1", features = ["server", "client", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "http2", "service"] }
+http = "1"
+http-body-util = "0.1"
+tokio-util = { version = "0.7", features = ["io"] }
+bytes = "1"
+futures-util = "0.3"
+tower = { version = "0.5", features = ["util"] }
+s3s = "0.17"
+async-trait = "0.1"
+percent-encoding = "2"
 
 
 [dev-dependencies]
 tempfile = "3"
+rusty-s3 = "0.12"
+url = "2"
 
 [[test]]
 name = "landlock_kernel"
