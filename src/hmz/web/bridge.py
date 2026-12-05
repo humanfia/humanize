@@ -26,7 +26,7 @@ from websockets.http11 import Request
 from websockets.protocol import State
 from websockets.server import ServerProtocol
 
-from hmz.rpc.frames import LONGEST
+from hmz.rpc.lines import LONGEST
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -90,7 +90,7 @@ class WebSocket:
         handshake.send_response(response)
         for data in handshake.data_to_send():
             handler.connection.sendall(data)
-        opened = cls(handler, ServerProtocol(state=State.OPEN, max_size=LONGEST + 4))
+        opened = cls(handler, ServerProtocol(state=State.OPEN, max_size=LONGEST + 1))
         # A WebSocket may be quiet for as long as it likes (Section 4.3.5 of web/web.md).
         handler.connection.settimeout(None)
         return opened

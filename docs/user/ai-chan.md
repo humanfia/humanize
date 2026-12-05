@@ -127,7 +127,7 @@ Ai-chan has one tool per job. The same calls are on her `PATH` under the `hmz-ai
 | Write settings or a nous (Daemon scope only) | `settings_set`, `nous_set` | Yes |
 | List and call any other daemon method her reach allows | `hmz_methods`, `hmz_call` | Depends on the method |
 
-She cannot create, list, rename, delete, or reach into Ai-chan conversations, list, pair, or revoke devices, create, rewrite, or copy accounts, or write or remove EasyTier entries.
+She cannot create, list, rename, delete, or reach into Ai-chan conversations, list, make, rotate, or revoke the daemon's secrets, or create, rewrite, or copy accounts.
 
 ## Good to know
 

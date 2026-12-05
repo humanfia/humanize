@@ -17,7 +17,6 @@ import io
 import json
 import os
 import re
-import struct
 import subprocess
 import sys
 import tarfile
@@ -233,22 +232,18 @@ def kept(page: Page, *entries: dict[str, Any]) -> None:
     again(page)
 
 
-def _frames(buffer: bytearray, message: str | bytes) -> Iterator[tuple[bytes, Any]]:
-    """Each whole frame of the bytes heard so far, and what it says, as `/rpc` carries them."""
+def _lines(buffer: bytearray, message: str | bytes) -> Iterator[tuple[bytes, Any]]:
+    """Each whole line of the bytes heard so far, and what it says, as `/rpc` carries them."""
     buffer.extend(message.encode() if isinstance(message, str) else message)
-    while len(buffer) >= 4:
-        (length,) = struct.unpack(">I", buffer[:4])
-        if len(buffer) < 4 + length:
-            return
-        frame = bytes(buffer[: 4 + length])
-        del buffer[: 4 + length]
-        yield frame, json.loads(frame[4:])
+    while (end := buffer.find(b"\n")) >= 0:
+        whole = bytes(buffer[: end + 1])
+        del buffer[: end + 1]
+        yield whole, json.loads(whole)
 
 
-def frame(value: Any) -> bytes:
-    """One value as one frame of the wire: its length, then its JSON."""
-    payload = json.dumps(value).encode()
-    return struct.pack(">I", len(payload)) + payload
+def line(value: Any) -> bytes:
+    """One value as one line of the wire: its compact JSON, then a line feed."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
 
 
 #: What answers a method faked on the wire, given its params.
@@ -257,7 +252,7 @@ type _Answers = Callable[[Any], dict[str, Any] | None]
 
 @dataclasses.dataclass
 class Wire:
-    """`/rpc`, carried between the page and Local as it is, a frame at a time.
+    """`/rpc`, carried between the page and Local as it is, a line at a time.
 
     What the page calls is kept; a method `faked` names is answered here, never reaching Local,
     with what it gives -- `{"result": ...}` or `{"error": {"code": ..., "message": ...}}` --
@@ -318,7 +313,7 @@ class Wire:
         at = next(i for i, (one, _) in enumerate(self._later) if one == method)
         _, ident = self._later.pop(at)
         assert self._page is not None
-        self._page.send(frame({"jsonrpc": "2.0", "id": ident, "result": result}))
+        self._page.send(line({"jsonrpc": "2.0", "id": ident, "result": result}))
 
     def params(self, method: str) -> list[Any]:
         """What each call of `method` so far was called with."""
@@ -330,7 +325,7 @@ class Wire:
             page.wait_for_timeout(50)
         assert self._page is not None
         self._page.send(
-            frame(
+            line(
                 {
                     "jsonrpc": "2.0",
                     "method": "notices.event",
@@ -348,7 +343,7 @@ class Wire:
         up, down = bytearray(), bytearray()
 
         def from_page(message: str | bytes) -> None:
-            for whole, said in _frames(up, message):
+            for whole, said in _lines(up, message):
                 method = said.get("method")
                 if method:
                     self.calls.append((method, said.get("params")))
@@ -358,14 +353,14 @@ class Wire:
                     if answer is None:
                         self._later.append((method, said["id"]))
                     else:
-                        ws.send(frame({"jsonrpc": "2.0", "id": said["id"], **answer}))
+                        ws.send(line({"jsonrpc": "2.0", "id": said["id"], **answer}))
                 elif method in self.held:
                     self.waiting.append(whole)
                 else:
                     server.send(whole)
 
         def from_server(message: str | bytes) -> None:
-            for whole, said in _frames(down, message):
+            for whole, said in _lines(down, message):
                 result = said.get("result")
                 if isinstance(result, dict) and {"sub", "last"} <= result.keys():
                     self.sub = result["sub"]

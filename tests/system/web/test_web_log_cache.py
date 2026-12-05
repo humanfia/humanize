@@ -22,7 +22,7 @@ from playwright.sync_api import expect
 
 from tests.integration.doubles_core import install
 from tests.integration.doubles_web import served
-from tests.system.web.doubles_browser import ENGINES, Wire, again, frame, go, opened
+from tests.system.web.doubles_browser import ENGINES, Wire, again, go, line, opened
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -168,7 +168,7 @@ class _Wire(Wire):
         """Tells the page one message of the faked host."""
         assert self._page is not None
         self._page.send(
-            frame(
+            line(
                 {
                     "jsonrpc": "2.0",
                     "method": "epic.event",
@@ -184,7 +184,7 @@ class _Wire(Wire):
         at = next(i for i, (one, _) in enumerate(self._later) if one == method)
         _, ident = self._later.pop(at)
         assert self._page is not None
-        self._page.send(frame({"jsonrpc": "2.0", "id": ident, **reply}))
+        self._page.send(line({"jsonrpc": "2.0", "id": ident, **reply}))
 
 
 @dataclasses.dataclass

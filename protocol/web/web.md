@@ -332,8 +332,7 @@ nor Simplified Chinese in Traditional Chinese's.
 **3.4.4.14** The page MUST NOT translate what it did not write: the name of a harness or of a model
 (Section 3.4.4.11), a path, an identifier, a name the user gave, the text of a task, of a flow's
 description or options, of an agent's output or of a question, and the sentence a daemon refuses or
-fails with. In every language it MUST write `Humanize`, `Ai-chan`, `Exomyth` and `EasyTier` in
-Latin script.
+fails with. In every language it MUST write `Humanize`, `Ai-chan` and `Exomyth` in Latin script.
 
 **3.4.4.14.1** Written in Chinese, the page MUST say each word of the product by one translation
 wherever it says it, never in Latin script: a daemon 守护进程 or 常駐程式, a nous 心智, a virtual
@@ -1720,8 +1719,8 @@ left out.
 
 **3.11.3.2** `Daemons` MUST list Local and every remote daemon with its state, MUST say which of
 them is the daemon shown and let the user switch the page to another (Section 3.13.15.1), and MUST
-let the user add, edit, connect and remove remote daemons, pair devices and revoke them, and set each
-remote daemon's STUN and TURN servers, as Section 3.13 specifies.
+let the user add, edit, connect and remove remote daemons, and make, rotate and revoke the secrets
+of Local, as Section 3.13 specifies.
 
 **3.11.3.3** `Notifications` MUST let the user switch each kind of notification on and off --
 `Done`, `Failed`, `Stopped`, `Questions` and `Waiting` -- and switch system notifications on and
@@ -1831,12 +1830,13 @@ token, a value that is not a colour, and a picture that is not an image.
 
 ### 3.13. Remote daemons
 
-**3.13.1** The page MUST keep the remote daemons in the browser's IndexedDB, each by its name, the
-daemon id it pins and its routes in order (Section 16.2 of [CONCEPTS]), together with the
-STUN and TURN servers it uses to reach that daemon over WebRTC, and MUST NOT keep them in any
-daemon's settings. STUN and TURN servers an earlier version of the page kept for every daemon
-together MUST be kept, from the first time the page is opened, for each remote daemon that has a
-`webrtc:` route, and for no other.
+**3.13.1** The page MUST keep the remote daemons in the browser's IndexedDB, each as `{name, routes,
+secret}`: its name, its routes in order (Section 16.2 of [CONCEPTS]) and, where any of them is
+untrusted, its secret (Section 16.4 of [CONCEPTS]), and MUST NOT keep them in any daemon's settings.
+A remote daemon an earlier version of the page kept MUST be read, from the first time the page is
+opened, with `stdio:ssh://…` as `ssh://…`, `stdio:wsl…` as `wsl…` and `tcp://…` kept, every other
+route dropped, its daemon id and its STUN and TURN servers dropped, and no secret; a daemon left
+with no route MUST be dropped.
 
 **3.13.2** Local MUST NOT be removable or renamable, and a remote daemon MUST NOT be named `local`.
 
@@ -1844,37 +1844,33 @@ together MUST be kept, from the first time the page is opened, for each remote d
 letters, digits, `.`, `_` and `-`.
 
 **3.13.4** The `New daemon` form MUST offer, side by side and with nothing under them, the
-carriers a daemon is reached over: `SSH`, `EasyTier`, `TCP`, `WebSocket`, `Relay` and `WebRTC`.
-`TCP`, `WebSocket`, `Relay` and `WebRTC` MUST ask a name, a pairing code and, optionally, an
-address of that carrier's kind of route; MUST refuse an address of another kind; MUST claim the code (Section 16.4 of [CONCEPTS]) as the form is sent ([METHODS]), over the address first, where given, and then the code's
-routes not of its kind, or over the code's routes alone; and MUST keep the daemon only where the
-claim succeeds, saying why otherwise. Beside the form, the page MUST say, under a title naming the carrier, in one paragraph or two, what the carrier chosen is and what the other machine needs for it.
+carriers a daemon is reached over: `SSH`, `TCP` and `P2P`, each asking a name and a `Secret`.
+`TCP` MUST ask an address `<host>:<port>` and write the route `tcp://<host>:<port>`, and `P2P` MUST
+write the route `p2p`; each MUST refuse an address of another kind. Beside the form, the page MUST
+say, under a title naming the carrier, in one paragraph or two, what the carrier chosen is and what
+the other machine needs for it: for `TCP` and `P2P`, a listener of that kind and a secret made on
+that machine with `hmz daemon secrets generate <name>`.
 
 **3.13.5** `SSH` MUST offer a dropdown of the hosts of Local's ssh config not yet added, which writes the daemon with the route
-`stdio:ssh://<Host>`, and in it `Custom`, which asks its host, user, port, identity file, proxy
-jump and ssh options, as an ssh runtime is set up, and writes them as one `stdio:ssh` route. The
+`ssh://<Host>`, and in it `Custom`, which asks its host, user, port, identity file, proxy
+jump and ssh options, as an ssh runtime is set up, and writes them as one `ssh` route. The
 page MUST NOT write to the ssh config.
 
-**3.13.6** `EasyTier` MUST ask its name, its secret, the secret masked, and its nodes: the shared
-nodes the daemon shown knows ([METHODS]), each with its name and, where known, whether it is up and its
-uptime, to be checked, and nodes the user types; where that list cannot be read, the form MUST say
-so with the reason and take typed nodes alone. It MUST write the EasyTier
-entry of that name to Local's settings (Section 4.1 of [WEB-RUNTIME]) and keep the daemon with
-the route `easytier:<name>`. For a new daemon it MUST also ask a pairing code, MUST refuse one that
-is not a pairing code before it writes the entry, and MUST claim it as the form is sent, as Section 3.13.4 does,
-over `easytier:<name>` and then the code's routes that are not `easytier:` routes, keeping
-the daemon with the code's id and those routes, and only where the claim succeeds.
+**3.13.6** `Secret` MUST be drawn masked. A daemon one of whose routes is untrusted and that has no
+secret MUST be refused with `<route> needs the secret of the daemon it reaches.`, and a secret that
+is not one (Section 16.4 of [CONCEPTS]) with `That is not a secret.`; a daemon all of whose routes
+are trusted MUST be kept with no secret.
 
-**3.13.7** A secret shorter than 16 bytes in UTF-8 MUST be refused with `A secret must be at least
-16 bytes.`, and a form in which no node is checked or typed with `An EasyTier daemon needs at least
-one node.`
+**3.13.7** The page MUST keep a daemon as its form is sent, without reaching it first; a secret the
+daemon does not accept MUST be said, where the daemon is reached, as `<name> did not accept this
+secret.`
 
 **3.13.8** Editing a daemon MUST open the form on the carrier of its first route, `TCP` for a route
 of no carrier the form offers, and the page
 MUST let the user edit the routes of any remote daemon, and their order.
 
-**3.13.9** The page MUST NOT be given a secret once written; editing an EasyTier daemon with its secret
-left empty MUST keep the secret written.
+**3.13.9** The page MUST NOT show a secret once written; editing a daemon with its `Secret` left
+empty MUST keep the secret written.
 
 **3.13.10** Removing a remote daemon MUST ask for confirmation, and MUST forget only how to reach
 it, leaving everything on that machine as it is.
@@ -1911,24 +1907,25 @@ something, with its state.
 route.
 
 **3.13.19** The page MUST offer a carrier only where it can open its routes: the page `hmz web`
-serves opens `stdio:ssh`, `stdio:wsl`, `tcp`, `ws`, `wss`, `easytier` and `relay` routes through
-`/dial` (Section 4.8) and `webrtc` routes through the browser's own WebRTC, and keeps Local as the
-route `unix:`, reached through `/rpc` (Section 4.7); the page an application shows in a window of
-its own opens every route through that application, and keeps Local as the route `stdio:local` on
-macOS and `stdio:wsl` on Windows.
+serves opens `ssh`, `wsl`, `tcp` and `p2p` routes through `/dial` (Section 4.8), the server
+dialling each, and keeps Local as the route `unix:`, reached through `/rpc` (Section 4.7); the page
+an application shows in a window of its own opens every route through that application, and keeps
+Local as the route `unix:` on macOS and `wsl` on Windows. The page itself MUST NOT open a WebRTC
+connection.
 
-**3.13.20** `Settings` › `Daemons` MUST offer, with each daemon that is `up` and where that daemon
-is listed, `Devices`, which lists the devices paired with that daemon and revokes one after
-confirmation; the page MUST NOT make a pairing code. The page MUST say what a daemon's devices are, and, of a daemon that is not `up`, that
-its devices are shown once it is reached.
+**3.13.20** `Settings` › `Daemons` MUST offer, with Local and where Local is listed, `Secrets`,
+which lists each secret of Local (`secrets.list` of [METHODS]) by its name, when it was made and
+when it last admitted a session, and offers `New secret`, which asks a name, and, on each secret,
+`Rotate` and `Revoke`, each after confirmation ([METHODS]); a refusal of the daemon MUST be said.
+The page MUST say what a secret is: what another machine types to reach Local over `TCP` or `P2P`.
 
-**3.13.21** `Settings` › `Daemons` MUST let the user set, with each remote daemon and where that
-daemon is listed, that daemon's own STUN and TURN servers, each the URLs of one server and, for a
-TURN server, its username and credential, as Section 5.9.1 of [DAEMON-SETTINGS] writes one; the page MUST
-refuse what is not a STUN or TURN server, MUST NOT show a credential once written, and MUST keep a
-credential left as it is shown. The page MUST open a daemon's `webrtc:` routes with that daemon's
-servers alone, and with none where it has none (Section 6.5 of [WEB-RUNTIME]). For a new `WebRTC` daemon
-the form MUST ask them, and MUST claim the code with them.
+**3.13.20.1** The secret `New secret` or `Rotate` makes MUST be shown once, in a dialog that holds
+it, written as Section 16.4 of [CONCEPTS] writes a secret, `Type this secret into the client now;
+it is not shown again.`, `Copy` and `Done`; once the dialog is closed the page MUST NOT show that
+secret again, and MUST NOT keep it.
+
+**3.13.21** The page MUST NOT keep STUN or TURN servers of its own or of any daemon: a `p2p` route
+is dialled by the server with the servers of Section 6.5 of [WEB-RUNTIME].
 
 **3.13.22** While a remote daemon is `asking`, because no hmz is on its machine, the page MUST show,
 over whatever it shows, a dialog saying `hmz is not installed on <name>. Install it?`, `<name>` the
@@ -2221,9 +2218,9 @@ this section; a method and path not listed here is not served.
 Out of scope:
 
 - The page itself, its views and what it draws: Section 3.
-- The server's listener, the connections it opens, the processes it starts, `ssh` and EasyTier
-  among them, and installing hmz on the machine of a `stdio:ssh` route: [WEB-RUNTIME].
-- The bytes `/rpc` and `/dial` carry: [RPC].
+- The server's listener, the connections it opens, the processes it starts, `ssh` among them, and
+  installing hmz on the machine of an `ssh` route: [WEB-RUNTIME].
+- The lines `/rpc` and `/dial` carry: [RPC].
 
 ### 4.2. Terminology
 
@@ -2312,11 +2309,10 @@ MUST be refused 404, as MUST a path naming no file.
 
 **4.5.5** An HTML file but `faces/frame.html` MUST be served with `Content-Security-Policy:
 default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self';
-connect-src 'self' ws: wss:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action
-'self'`, and with `Cache-Control: no-cache`: `'self'` lets the page reach the server's own `/rpc`
-and `/dial`, and frame `faces/frame.html`, `ws:` and `wss:` the relay of any `webrtc:` route, whose
-host the server cannot know, and `'unsafe-inline'` in `style-src` the editor and the terminal of
-Section 3.17 style what they draw.
+connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+and with `Cache-Control: no-cache`: `'self'` lets the page reach the server's own `/rpc` and
+`/dial`, and frame `faces/frame.html`, and `'unsafe-inline'` in `style-src` the editor and the
+terminal of Section 3.17 style what they draw; the page reaches no other host.
 
 **4.5.6** A failure the server does not anticipate MUST be refused 500, `Something went wrong here:
 <why>`, and its traceback written to the server's standard error.
@@ -2352,7 +2348,8 @@ files hold nothing of the user's. No other answer MUST carry `Access-Control-All
 **4.7.1** `GET /rpc` MUST accept a WebSocket upgrade [RFC6455] admitted as Section 4.4 states,
 MUST open a connection to the daemon of this machine, starting that daemon where none runs
 (Section 7.3 of [WEB-RUNTIME]), and MUST carry over the WebSocket, in binary messages, both ways,
-the bytes of the daemon's carrier ([RPC]).
+the bytes of the daemon's carrier: lines of NDJSON, each a JSON-RPC message ([RPC]), a message's
+line split across binary messages as the bytes fall.
 
 **4.7.2** The WebSocket and the connection MUST each be closed when the other closes; a text message
 on the WebSocket MUST close both.
@@ -2362,29 +2359,32 @@ and the reason `The daemon cannot be reached: <why>`, cut to 120 bytes.
 
 ### 4.8. `/dial`
 
-**4.8.1** `GET /dial` MUST take the query parameters `route`, a route (Section 16.2 of [CONCEPTS]), and `id`, the
-daemon id the page pins, and MUST accept a WebSocket upgrade [RFC6455] admitted as Section 4.4
-states.
+**4.8.1** `GET /dial` MUST take the query parameter `route`, a route (Section 16.2 of [CONCEPTS]),
+and MUST accept a WebSocket upgrade [RFC6455] admitted as Section 4.4 states. The query MUST carry
+no secret.
 
 **4.8.2** The server MUST refuse, by closing the WebSocket with the code 1008 and a reason of one
-sentence, a `route` that is not a route, a `unix:`, `stdio:local` or `webrtc:` route, and an
-untrusted route without `id`, the last with `<route> needs the id of the daemon it reaches.`
+sentence, a `route` that is not a route and a `unix:` route.
 
-**4.8.3** The server MUST open the connection the route names (Section 6.4 of [WEB-RUNTIME]), and,
-where the route is untrusted, MUST secure it with mutual TLS as this machine's device, pinning `id`
-(Section 5.7 and Section 6.9.3 of [WEB-RUNTIME]).
+**4.8.3** For an untrusted route, the first message of the page MUST be the text `{"secret":
+"<secret>"}`, the daemon's secret; a first message that is not one MUST close the WebSocket with the
+code 1008 and `<route> needs the secret of the daemon it reaches.` The server MUST open the
+connection the route names (Section 6.4 of [WEB-RUNTIME]), a `p2p` route among them, and, where the
+route is untrusted, MUST secure it with TLS 1.3 with that secret as external PSK ([RPC]); a daemon
+that refuses the secret MUST close the WebSocket with the code 1008 and `<route> did not accept this
+secret.` The server MUST NOT keep the secret past that connection.
 
 **4.8.5** Once the connection is open, the server MUST carry over the WebSocket, in binary messages,
-the bytes of the daemon's carrier ([RPC]) to and from the daemon the route reaches; the WebSocket and the connection MUST each be closed when the other closes, and a text
-message from the page MUST close both.
+the plain lines of the session ([RPC]) to and from the daemon the route reaches, the TLS of an
+untrusted route ended in the server; the WebSocket and the connection MUST each be closed when the
+other closes, and a text message from the page MUST close both, but the one that carries the secret
+of an untrusted route (Section 4.8.3).
 
-**4.8.6** The server MUST stop the `ssh`, `wsl.exe` and EasyTier processes it started for a
-`/dial` (Section 7 of [WEB-RUNTIME]) once that WebSocket has closed and no other `/dial` of the same route is open.
+**4.8.6** The server MUST stop the `ssh` and `wsl.exe` processes and close the WebRTC connection it
+started for a `/dial` (Section 7 of [WEB-RUNTIME]) once that WebSocket has closed and no other
+`/dial` of the same route is open.
 
-**4.8.7** An `easytier:` route MUST be opened with the EasyTier entry of that name in the settings
-of this machine (Section 4.1 of [WEB-RUNTIME]), read as Section 4 of [WEB-RUNTIME] states.
-
-**4.8.8** Where no hmz is on the machine of a `stdio:ssh` route, the server MUST NOT install hmz
+**4.8.8** Where no hmz is on the machine of an `ssh` route, the server MUST NOT install hmz
 there until the user has answered yes to the page's question of Section 3.13.22 for that `/dial`,
 and MUST NOT install it after a no. The server MUST ask so of every such `/dial` and MUST remember
 no answer: the page remembers a yes (Section 3.13.22) and does not dial again by itself after a no
@@ -2426,23 +2426,21 @@ requirement.
 - **The bridge.** `/rpc` carries the page to the daemon of this machine (Section 4.7): admission
   to the server is therefore equivalent to acting, on that daemon, as the user who runs `hmz web` on
   this machine.
-- **Dialing.** `/dial` opens ssh, WSL, TCP, WebSocket, EasyTier and relay carriers from this machine
-  for the page (Section 4.8.3), runs `ssh` and EasyTier as this user, installs hmz on an ssh host
-  that has none only once the page says to (Section 4.8.8), and secures untrusted carriers
-  with this machine's device certificate, pinning the id the page gives (Section 4.8.3). It refuses
-  `unix:` and `stdio:local`, which `/rpc` covers (Section 4.8.2). Whoever is admitted thereby acts
-  as this machine's device on every daemon that device is paired with.
-- **Secrets.** The page shows no secret: accounts by their names, URLs without credentials, and an
-  EasyTier secret only as whether one is written (Section 3.3.6, Section 3.3.7, Section 3.11.2.3 and
-  Section 3.13.9). The page never asks for a
-  password or a host key (Section 3.13.11). A pairing code is a secret until it is claimed, and the
-  page claims it as the form that takes it is sent (Section 3.13.4).
+- **Dialing.** `/dial` opens ssh, WSL, TCP and P2P carriers from this machine for the page (Section
+  4.8.3), runs `ssh` as this user, installs hmz on an ssh host that has none only once the page says
+  to (Section 4.8.8), and secures untrusted carriers with the secret the page sends as its first
+  message, never in the URL, and keeps it no longer than the connection (Section 4.8.3). It refuses
+  `unix:`, which `/rpc` covers (Section 4.8.2). Whoever is admitted can reach every daemon whose
+  secret they hold, and every daemon an `ssh` route of this user reaches.
+- **Secrets.** The page shows no secret: accounts by their names, URLs without credentials, and the
+  secret of a remote daemon only as whether one is written (Section 3.3.6, Section 3.3.7, Section
+  3.11.2.3 and Section 3.13.9); a secret Local makes is shown once (Section 3.13.20.1). The page
+  never asks for a password or a host key (Section 3.13.11).
 - **Browser storage.** The remote daemons, where each daemon's notices are taken up, the page's
   own settings and what the page last saw of each conversation -- what was said in it among that
   -- are kept in the browser's storage for the server's origin (Section 3.13.1, Section 3.15.2.1
-  and Section 3.6.12.6), which any page of that origin can read; the page's WebRTC certificate is kept there too
-  (Section 6.5.3 of [WEB-RUNTIME]), so that whoever can read that storage can act as this browser on the daemons it paired
-  with.
+  and Section 3.6.12.6), which any page of that origin can read; the secrets of the remote daemons
+  are kept there unencrypted, so that whoever can read that storage can reach those daemons.
 - **Failures.** An unanticipated failure is answered with its reason in one sentence and its
   traceback goes to the server's standard error, not into the answer (Section 4.5.6).
 

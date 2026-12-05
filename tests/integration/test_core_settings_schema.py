@@ -23,7 +23,6 @@ from hmz import config
 from hmz.coganchor import backends, nous
 from hmz.coganchor import settings as kept
 from hmz.coganchor.machines import store
-from hmz.daemon.api import easytier
 from hmz.runtime.doing.daemons import Daemons
 from hmz.runtime.kept import Runs
 from hmz.runtime.settings import POLICIES, Settings, Target
@@ -51,8 +50,6 @@ UNWRITTEN = {
     "name": "hmz.daemon.link",
     "ssh_reuse": "hmz.coganchor.transport",
     "rendezvous": "hmz.coganchor.rendezvous",
-    "easytier_core": "hmz.coganchor.easytier",
-    "easytier_nodes": "hmz.coganchor.easytier",
     "coganchor": "hmz.coganchor.binary",
 }
 
@@ -148,13 +145,18 @@ def _written(workspace: Path) -> dict[str, Any]:
         (store.SLURM, {"partition": "gpu", "time": "1:00:00"}),
     ):
         store.add(store.new(backend, "r1", **fields))
-    Daemons().write("box", {"id": "", "routes": ["stdio:ssh://box"]})
-    easytier.write("net", "s" * 16, ["tcp://192.0.2.1:11010"])
+    Daemons().write(
+        "box",
+        {
+            "routes": ["ssh://box", "tcp://box:7000"],
+            "secret": "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567",
+        },
+    )
     notices.prefer({"done": False}, system=True)
     own.keep(theme="humanize", appearance="dark", language="en")
     kept.changes(
         lambda held: held.update(
-            listen=["tcp://127.0.0.1:0", "easytier:net"],
+            listen=["tcp://127.0.0.1:0", "p2p"],
             ice_servers=[
                 {"urls": "stun:stun.example.com:3478"},
                 {"urls": ["turn:turn.example.com"], "username": "u", "credential": "c"},

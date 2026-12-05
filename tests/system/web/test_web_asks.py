@@ -193,20 +193,16 @@ _CONTEXT: list[dict[str, Any]] = [
 ]
 
 
-def _framed(value: Any) -> bytes:
-    payload = json.dumps(value).encode()
-    return struct.pack(">I", len(payload)) + payload
+def _line(value: Any) -> bytes:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
 
 
-def _unframed(buffer: bytearray, message: str | bytes) -> list[Any]:
+def _lines(buffer: bytearray, message: str | bytes) -> list[Any]:
     buffer.extend(message.encode() if isinstance(message, str) else message)
     said: list[Any] = []
-    while len(buffer) >= 4:
-        (length,) = struct.unpack(">I", buffer[:4])
-        if len(buffer) < 4 + length:
-            break
-        said.append(json.loads(bytes(buffer[4 : 4 + length])))
-        del buffer[: 4 + length]
+    while (end := buffer.find(b"\n")) >= 0:
+        said.append(json.loads(bytes(buffer[:end])))
+        del buffer[: end + 1]
     return said
 
 
@@ -256,7 +252,7 @@ class _Asks:
             "context": context,
         }
         self._page.send(
-            _framed(
+            _line(
                 {
                     "jsonrpc": "2.0",
                     "method": "epic.event",
@@ -291,14 +287,14 @@ class _Asks:
         up, down = bytearray(), bytearray()
 
         def from_page(message: str | bytes) -> None:
-            for said in _unframed(up, message):
+            for said in _lines(up, message):
                 params: dict[str, Any] = said.get("params") or {}
                 if said.get("method") == "epic.answer" and "value" in params:
                     self.answers.append(params)
                     if self.refusals:
                         errors = self.refusals.pop(0)
                         ws.send(
-                            _framed(
+                            _line(
                                 {
                                     "jsonrpc": "2.0",
                                     "id": said["id"],
@@ -315,11 +311,11 @@ class _Asks:
                     # Taken as the host takes a schema's answer: as its JSON text.
                     rest = {key: one for key, one in params.items() if key != "value"}
                     said["params"] = {**rest, "text": json.dumps(params["value"])}
-                server.send(_framed(said))
+                server.send(_line(said))
 
         def from_server(message: str | bytes) -> None:
-            for said in _unframed(down, message):
-                ws.send(_framed(self._dressed(said)))
+            for said in _lines(down, message):
+                ws.send(_line(self._dressed(said)))
 
         ws.on_message(from_page)
         server.on_message(from_server)

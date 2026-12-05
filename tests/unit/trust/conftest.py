@@ -1,18 +1,13 @@
-"""Every trust test: a machine of a fixed id and host, and files written plainly."""
+"""Every trust test: files written plainly, without `hmz.coganchor.atomic`."""
 
 from __future__ import annotations
 
-import socket
-
 import pytest
 
-from hmz.trust import identity
 from tests.unit.trust.doubles_trust import plain_writes
 
 
 @pytest.fixture(autouse=True)
-def _machine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No `ioreg` asked what this Mac is, no real host name, no `hmz.coganchor` written."""
-    monkeypatch.setattr(identity, "machine_id", lambda: "machine")
-    monkeypatch.setattr(socket, "gethostname", lambda: "box.example.org")
+def _writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No `hmz.coganchor` written through."""
     plain_writes(monkeypatch)
