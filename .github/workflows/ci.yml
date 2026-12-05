@@ -379,7 +379,7 @@ jobs:
               continue
             fi
             echo "::group::integration $topic"
-            uv run --frozen --all-extras pytest tests/integration/test_"$topic"_*.py --durations=25 \
+            uv run --frozen --all-extras pytest tests/integration/test_"$topic"_*.py --durations=25 --timeout-method=thread -o faulthandler_timeout=240 \
               || { status=1; echo "::error::integration $topic failed"; }
             echo "::endgroup::"
           done

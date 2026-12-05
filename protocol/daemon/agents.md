@@ -124,7 +124,7 @@ processes of the machine observe it.
 The following are out of scope of this document and are specified where cited:
 
 - The definitions of every term this document uses from the glossary ([CONCEPTS]).
-- Epics, workspaces, placements, environments, backups, error reports and updates, as the daemon
+- Epics, workspaces, where a turn's harness runs, environments, backups, error reports and updates, as the daemon
   runs them ([DAEMON]).
 - The daemon's methods, their parameters, results and errors ([METHODS]), and the connection that
   carries them ([RPC]).
@@ -169,8 +169,8 @@ stream of events of the epic or the chat the agent is of, which every client att
 epic or chat receives ([METHODS]), and on standard error where no client is attached. **Once per agent** means at most once in the
 lifetime of one agent of one epic or chat.
 
-**2.5** The **harness location** and the **env location** of a session carry the meanings Section
-6.1.5 of [CONCEPTS] gives them.
+**2.5** **Native harness**, **carried harness**, **mirrored session** and **harness choice** carry
+the meanings Section 6.1 of [CONCEPTS] gives them.
 
 ## 3. Harnesses
 
@@ -188,16 +188,18 @@ named under `clis`, where that agent spec is read.
 
 ### 3.2. Installation
 
-**3.2.1** The program of a harness MUST be located as the following table maps the harness
-location to the places searched, the first place holding the program deciding:
+**3.2.1** The program of a harness MUST be located as the following table maps the kind of harness
+to the places searched, the first place holding the program deciding:
 
-| Harness location | Places searched, in order |
+| Harness | Places searched, in order |
 | --- | --- |
-| `local`, `standalone` | the `PATH` of the harness machine; `~/.local/bin`; `/usr/local/bin`; `/opt/homebrew/bin`; `/usr/bin`; `/bin` |
-| `env` | as Section 6.1.3 of [DAEMON] states |
+| carried | the `PATH` of the harness machine; `~/.local/bin`; `/usr/local/bin`; `/opt/homebrew/bin`; `/usr/bin`; `/bin` |
+| native | as Section 6 of [DAEMON] states |
 
 **3.2.2** A session whose harness program is found in no place of Section 3.2.1 MUST be refused
-before its first turn with `HarnessNotInstalled`, whose message MUST name the harness and the
+at its first turn with `HarnessNotInstalled`, save that a harness choice of `None` whose native
+harness is not installed MUST give a carried harness on this machine in place of a refusal (Section
+6 of [DAEMON]). The message of `HarnessNotInstalled` MUST name the harness and the
 install command the following table maps its harness kind to, or, for a harness kind the table
 does not name, MUST say `install <cli> and put it on PATH`:
 
@@ -581,7 +583,7 @@ hold the grant, save as Section 6.6 permits.
 
 **6.6.1** Where all of the following hold, the daemon MUST hold an agent's grant by telling the
 harness's own sandbox what the table below states, in place of the sandbox Section 6.2.3 names,
-and MUST NOT have the harness confined: its harness location and env location are both `local`;
+and MUST NOT have the harness confined: its harness machine and env machine are both this machine;
 its harness kind is named in `sandbox.native` (Section 5.11 of [DAEMON-SETTINGS]) of that machine and in
 the table; the grant has no carve-out; and that sandbox was found to start on that machine. In
 every other case the harness MUST be confined as Section 6.5 states.
@@ -826,7 +828,7 @@ matches no row is unclassified:
 
 | Order | Fault class | Signs |
 | --- | --- | --- |
-| 1 | `unmirrored` | the daemon failed to keep this machine's copy of the work at its path |
+| 1 | `unmirrored` | the daemon failed to keep the mirror of a mirrored session at its path |
 | 2 | `fenced` | confinement kept the harness off a host |
 | 3 | `contended` | a local store is locked; a refreshing sign-in is in use the other way (Section 16.8) |
 | 4 | `spent` | a quota or balance is used up |
@@ -1062,8 +1064,8 @@ wherever it is given, with a message stating the permitted characters.
 and an account of a harness kind that is neither MUST be refused.
 
 **16.1.4** An agent MUST run as the account its agent spec names after `@`, and as the harness
-machine's own sign-in where its agent spec names none, save as Section 16.7.1 states for harness
-location standalone. An agent spec naming an account that does not exist MUST be refused at the
+machine's own sign-in where its agent spec names none, save as Section 16.7.1 states for a carried
+harness on a machine other than this machine. An agent spec naming an account that does not exist MUST be refused at the
 moment Section 4.1.2 states, with a message naming the agent, the harness kind and the account,
 and MUST NOT fall back to the harness machine's own sign-in.
 
@@ -1207,14 +1209,14 @@ the harness lists of its own.
 ### 16.7. Which machine's credentials a harness reads
 
 **16.7.1** What of an agent's sign-in reaches the harness machine MUST be as the following table
-maps the agent's account and its harness location:
+maps the agent's account and where its harness runs:
 
-| Account | Harness location | The harness runs as | What of this machine reaches the harness machine |
+| Account | Harness | The harness runs as | What of this machine reaches the harness machine |
 | --- | --- | --- | --- |
 | none | any | the harness's own sign-in on the harness machine | nothing |
-| an account | `local` | the account | its variables and credential files, for each turn |
-| an account | `env` | the account | its variables as the turn's environment, and its credential files in a directory only the harness machine's user can enter, unreadable by anyone else from the moment it exists, removed when the turn ends whatever became of it; a turn needing them is refused where the harness has no way of reading credential files from a location the daemon names |
-| an account | `standalone` | the harness machine's own sign-in (Section 6.7.1 of [DAEMON]) | nothing |
+| an account | carried, on this machine | the account | its variables and credential files, for each turn |
+| an account | native, on a machine other than this machine | the account | its variables as the turn's environment, and its credential files in a directory only the harness machine's user can enter, unreadable by anyone else from the moment it exists, removed when the turn ends whatever became of it; a turn needing them is refused where the harness has no way of reading credential files from a location the daemon names |
+| an account | carried, on a machine other than this machine | the harness machine's own sign-in (Section 6 of [DAEMON]) | nothing |
 
 **16.7.2** Commands the agent runs on an env machine other than the harness machine MUST NOT
 receive the account's variables.
@@ -1226,10 +1228,10 @@ treated as a refreshing sign-in, and a refreshing sign-in MUST NOT be refreshed 
 independently.
 
 **16.8.2** A refreshing sign-in MUST be in one of the states of the following table, and a turn
-asking for it MUST get the result the table maps the state and the turn's harness location to; a
+asking for it MUST get the result the table maps the state and where the turn's harness runs to; a
 turn refused MUST fail with the fault class `contended` without waiting:
 
-| State | Turn whose harness runs on this machine | Turn under harness location `env` |
+| State | Turn whose harness runs on this machine | Turn with a native harness on a machine other than this machine |
 | --- | --- | --- |
 | free | used in place; the state becomes in use | lent a copy; the state becomes lent |
 | in use by turns on this machine | used in place, concurrently | refused |
@@ -1378,8 +1380,8 @@ NOT remove anything of the env it leaves.
 record MUST say where it works, and carrying it on MUST return there.
 
 **17.3.4** `chat.move` MUST be refused, saying why, while a turn of the chat is open, for an env
-that cannot be read, reached or made, and for one the assistant's harness cannot be put in
-(Section 6.2 of [DAEMON]); a move refused MUST leave the chat working where it worked. A move
+that cannot be read, reached or made, and for one where a harness choice of `None` cannot hold the
+assistant's harness (Section 6 of [DAEMON]); a move refused MUST leave the chat working where it worked. A move
 made MUST be recorded in the chat's record, and ahead of the chat's next turn the chat MUST close
 its conversation and carry it on in one opened in the new env (Section 17.8.3), or, where the
 conversation cannot be carried on there (Section 6.10 of [DAEMON]), MUST say so in the
@@ -2145,10 +2147,10 @@ document on which the security of a user's machine, credentials and work depends
   back to the harness's own sign-in or to another account's credentials (Section 16.1.4, Section
   16.5.2 and Section 16.12.2). A gateway's endpoint key reaches a harness only through a variable
   (Section 16.6.1 and Section 16.6.2).
-- **Credentials on other machines.** An account's credentials cross to another machine only under
-  harness location env, where its credential files sit in a directory only that machine's user can
-  enter and exist no longer than the turn; under harness location standalone nothing of the account
-  is sent, and commands an agent runs on an env machine never receive the account's variables
+- **Credentials on other machines.** An account's credentials cross to another machine only for a
+  native harness, where its credential files sit in a directory only that machine's user can enter
+  and exist no longer than the turn; for a carried harness on a machine other than this machine
+  nothing of the account is sent, and commands an agent runs on an env machine never receive the account's variables
   (Section 16.7).
 - **Refreshing sign-ins.** A refreshing sign-in is never refreshed in two places independently,
   and a turn that would do so is refused as `contended` (Section 16.8).

@@ -392,15 +392,10 @@
                 "$ref": "#/$defs/fallback"
               },
               "harness": {
-                "$ref": "#/$defs/harness"
+                "$ref": "#/$defs/retired"
               },
               "affinity": {
-                "description": "An earlier release's placement of the harness, read as `harness` is the first entry, `self` read as `env`, and removed at the next write of the runtime.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "deprecated": true
+                "$ref": "#/$defs/retired"
               }
             },
             "additionalProperties": false,
@@ -550,15 +545,10 @@
                 "$ref": "#/$defs/fallback"
               },
               "harness": {
-                "$ref": "#/$defs/harness"
+                "$ref": "#/$defs/retired"
               },
               "affinity": {
-                "description": "An earlier release's placement of the harness, read as `harness` is the first entry, `self` read as `env`, and removed at the next write of the runtime.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "deprecated": true
+                "$ref": "#/$defs/retired"
               }
             },
             "additionalProperties": false,
@@ -726,15 +716,10 @@
                 "$ref": "#/$defs/fallback"
               },
               "harness": {
-                "$ref": "#/$defs/harness"
+                "$ref": "#/$defs/retired"
               },
               "affinity": {
-                "description": "An earlier release's placement of the harness, read as `harness` is the first entry, `self` read as `env`, and removed at the next write of the runtime.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "deprecated": true
+                "$ref": "#/$defs/retired"
               }
             },
             "additionalProperties": false,
@@ -815,15 +800,10 @@
                 "$ref": "#/$defs/fallback"
               },
               "harness": {
-                "$ref": "#/$defs/harness"
+                "$ref": "#/$defs/retired"
               },
               "affinity": {
-                "description": "An earlier release's placement of the harness, read as `harness` is the first entry, `self` read as `env`, and removed at the next write of the runtime.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "deprecated": true
+                "$ref": "#/$defs/retired"
               }
             },
             "additionalProperties": false
@@ -927,15 +907,10 @@
                 "$ref": "#/$defs/fallback"
               },
               "harness": {
-                "$ref": "#/$defs/harness"
+                "$ref": "#/$defs/retired"
               },
               "affinity": {
-                "description": "An earlier release's placement of the harness, read as `harness` is the first entry, `self` read as `env`, and removed at the next write of the runtime.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "deprecated": true
+                "$ref": "#/$defs/retired"
               }
             },
             "additionalProperties": false
@@ -1430,11 +1405,9 @@
         "pattern": "^(ssh|docker|swarm|apple-container|slurm):[A-Za-z0-9][A-Za-z0-9._-]*$"
       }
     },
-    "harness": {
-      "description": "Where the harness of an agent whose env is on the runtime runs.",
-      "type": "string",
-      "default": "env",
-      "pattern": "^(local|env|(ssh|docker|swarm|apple-container|slurm):[A-Za-z0-9][A-Za-z0-9._-]*)$"
+    "retired": {
+      "description": "A key an earlier release wrote for where a harness ran, ignored when read and removed at the next write of the runtime.",
+      "deprecated": true
     },
     "endpoint": {
       "description": "The docker daemon: `local`, `unix://<path>`, `tcp://<host>:<port>`, `ssh://[<user>@]<host>[:<port>]`, `ssh:<name>` or `context:<name>`.",

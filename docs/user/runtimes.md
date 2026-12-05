@@ -44,7 +44,7 @@ Open **Settings** and select **Runtimes**. **This machine** is first, marked **B
 | **Apple container** | **Image**, **Run arguments**, **CPUs**, **Memory, GiB**, **Max containers** |
 | **Slurm cluster** | **Partition**, **Account**, **Qos**, **Time**, **Constraint**, **Python**, **Via**, **Run arguments**, **CPUs**, **Memory, GiB**, **Max jobs**, **Max wait** |
 
-Every backend also includes **Workdir**, **Falls back to**, and **Harness runs on**. Every field is optional, except an SSH host requires either a **Host** or an **Alias**. See [Environments and runtimes](/reference/environments) for all field meanings and defaults.
+Every backend also includes **Workdir** and **Falls back to**. Every field is optional, except an SSH host requires either a **Host** or an **Alias**. See [Environments and runtimes](/reference/environments) for all field meanings and defaults.
 
 Key fields control how the runtime behaves:
 
@@ -69,7 +69,7 @@ Click **Check** to query a runtime without running work on it. The **Resources**
 
 Click **Edit** to open the runtime in the form. You cannot change **Backend** or **Name**. Click **Save** to keep your changes, or **Add a new one** to go back to an empty form. Click **Remove** and confirm to delete the runtime.
 
-![The end of the form of the SSH host gpu-box: Workdir ~/shop, Falls back to ssh:build-1, Harness runs on Inside the environment](/shots/user-runtimes-form.svg)
+![The end of the form of the SSH host gpu-box: Workdir ~/shop, Falls back to ssh:build-1](/shots/user-runtimes-form.svg)
 
 Click **Batch apply** to copy the runtimes on this page to other daemons. See [Settings](/user/settings).
 
@@ -95,7 +95,7 @@ On the form of a Docker host, a Docker swarm, or an Apple container runtime, pre
 
 ![On the form of the docker runtime sandbox, tab reaches Detect; enter fills CPUs with 8 and the form says detected 8 CPUs, 16G; filled in](/shots/user-runtimes-detect.svg)
 
-In the form, enter a comma-separated list in `Falls back to`, such as `ssh:build-1, docker:sandbox`. In `Harness runs on`, enter `env`, `local`, or a runtime such as `ssh:build-1`.
+In the form, enter a comma-separated list in `Falls back to`, such as `ssh:build-1, docker:sandbox`.
 
 ## From the command line
 
@@ -155,28 +155,27 @@ The run output shows which runtime took the work:
 - If all runtimes fail, the error lists each runtime and why it refused.
 - Only saved runtimes fall back. Unsaved bracketed hosts and unnamed `docker/…` targets do not.
 
-## Choose where the agent's CLI runs
+## Where the agent's CLI runs
 
-Agent files and commands always stay on the runtime. Set **Harness runs on** to control where the agent's CLI process runs.
+Agent files and commands always stay on the runtime. Where the agent's CLI process, its harness, runs is the flow's choice for each session, not a setting of the runtime. See [Where the harness runs](/builder/turns#where-the-harness-runs).
 
-![Three rows: the harness on gpu-box beside the project; the harness on this machine with the project on gpu-box; the harness on build-1 with the project on gpu-box](/diagrams/user-runtimes-1.svg)
+Unless the flow chooses, and in every chat:
 
-| **Harness runs on** | Value in the terminal | What happens | Needs |
-| --- | --- | --- | --- |
-| **Inside the environment** | `env` | The CLI runs on the runtime's machine (default). | The CLI installed on the runtime. Uses that machine's sign-in or an account sent per turn. |
-| **This machine** | `local` | The CLI runs locally using your local sign-in, while the runtime handles its file reads and commands. | Linux on this machine. |
-| Another runtime, such as `ssh:build-1` | `ssh:build-1` | The CLI runs on that third machine. | The CLI installed on that machine, and a role with full access. |
+| The CLI runs | When | Needs |
+| --- | --- | --- |
+| On the runtime's machine | The CLI is installed there, and the turn can be held there: the machine can fence the role's permission, and the turn has no hook that gates tools, no flow tools, and does not carry on a kept session. | The CLI signed in there, or an account sent per turn. |
+| On this machine | Otherwise. Humanize runs its own CLI with your local sign-in, while the runtime handles its file reads and commands. | Linux on this machine. |
 
-Command-line flags cannot override this setting. If the CLI cannot run on the configured machine, the run fails rather than moving elsewhere. Unsaved hosts always use `env`.
+So a CLI missing on the runtime does not fail the turn: the CLI runs on this machine instead, except on a Mac (see [Good to know](#good-to-know)). A flow can also ask for the CLI installed on the runtime, or for Humanize's CLI on another machine; such a turn fails rather than moving elsewhere.
 
-When you pair **This machine** with an SSH runtime, Humanize keeps a local copy of the project at the same path on this machine. That local path must be empty, missing, or an earlier copy from the same host.
+When the CLI runs on this machine for work on a runtime, Humanize keeps a local copy of the project at the same path on this machine. That local path must be empty, missing, or an earlier copy from the same host.
 
 ## What crosses to the runtime
 
 - **Environment variables.** Commands on the runtime inherit your local environment variables on top of the runtime's own, excluding machine-specific variables (`HOME`, `PATH`, `USER`, `SHELL`, `PWD`, `TMPDIR`, `DISPLAY`, and similar) and variables starting with `HUMANIZE_`, `SSH_`, `LD_`, `DYLD_`, or `XDG_`.
-- **Credentials.** With **Inside the environment** and a named account, Humanize copies the account's variables and credential files to the runtime for the turn and removes them afterward. Self-refreshing logins are sent to only one turn at a time.
+- **Credentials.** When the CLI installed on the runtime runs under a named account, Humanize copies the account's variables and credential files to the runtime for the turn and removes them afterward. Self-refreshing logins are sent to only one turn at a time.
 - **Permissions.** The runtime enforces the same agent permissions as your local machine. See [The sandbox](/user/sandbox).
-- **The project's own programs.** If the CLI runs on a different machine than the work, Humanize refuses the session if project config files would start local programs such as hooks or MCP servers on the CLI's machine. The error names each offending file. Switch to **Inside the environment** or remove those entries.
+- **The project's own programs.** If the CLI runs on a different machine than the work, Humanize refuses the session if project config files would start local programs such as hooks or MCP servers on the CLI's machine. The error names each offending file. Install the CLI on the runtime so the turn runs there, or remove those entries.
 
 ## Clean up after a killed run
 
@@ -201,7 +200,8 @@ Find Apple container IDs with `container list --all` and your `humanize-…` Slu
 - Containers that Humanize starts are named `humanize-` followed by the runtime, the role, and eight characters.
 - Swarm work directories must exist at the same path on every node. Slurm work directories must sit on a shared filesystem at the same path locally and on every node.
 - Apple containers do not support GPUs and refuse roles that request one.
-- On a Mac, **This machine** is not available as the harness setting: keep **Inside the environment** or name another runtime. For an Apple container, use an image with the CLI installed.
+- On a Mac, the CLI cannot run on this machine for work on a runtime, because its local copy of the project needs Linux: install the CLI on the runtime. For an Apple container, use an image with the CLI installed.
+- Every container, swarm task and Apple container Humanize starts gets the `SYS_PTRACE` capability, so that a fence can cut the network inside it. See [The sandbox](/user/sandbox).
 - In the app, **Falls back to** edits the list a row at a time: **Add** offers every other saved runtime of any backend as `BACKEND:NAME`, and each row has **Move down** and **Remove**. To name a runtime that is not saved yet, use the terminal's `falls back to` row or `settings.toml`.
 - Runtimes with invalid `settings.toml` entries are hidden from lists and rejected by `-e`.
 - For a full walkthrough, see [Run the work on a server or in a container](/tutorials/work-on-a-server).

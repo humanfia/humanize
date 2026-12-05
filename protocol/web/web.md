@@ -89,7 +89,7 @@ Out of scope:
 - What an epic records, its figures and its timeline: Section 5 of [DAEMON] and Section 19 of [DAEMON-AGENTS].
 - Backup targets and their policies: Section 8 of [DAEMON].
 - Release checks and `hmz update`: Section 10 of [DAEMON].
-- Agents, accounts, placements and environments: Section 4 of [CONCEPTS], Section 16 of [DAEMON-AGENTS], Section 6 of [DAEMON] and Section 7 of [DAEMON].
+- Agents, accounts, where harnesses run, and environments: Section 4 of [CONCEPTS], Section 16 of [DAEMON-AGENTS], Section 6 of [DAEMON] and Section 7 of [DAEMON].
 - The files the daemon's settings are kept in: [DAEMON-SETTINGS] and Section 4 of [DAEMON-FILES].
 
 ### 3.2. Terminology

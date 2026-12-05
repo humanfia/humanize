@@ -94,6 +94,7 @@ __all__ = [
     "EnvDriver",
     "EnvEntry",
     "EnvPty",
+    "Harnessing",
     "HookBridge",
     "HookTable",
     "Kept",
@@ -198,6 +199,22 @@ class Kept:
 
 
 @dataclass(frozen=True, slots=True)
+class Harnessing:
+    """Where a session's harness runs, as the flow's `harness_runtime` asks.
+
+    Attributes:
+      kind: `auto` for no choice (the harness installed where the turn works, where it is
+        there and can hold the turn, else this machine); `env` for the harness installed on
+        the machine the turn works on; `machine` for hmz's own harness carried to `on`.
+      on: For `machine`, a placement on the machine the harness runs on, whose workdir is
+        not used; None for this machine.
+    """
+
+    kind: Literal["auto", "env", "machine"] = "auto"
+    on: Placement | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Placement:
     """Where an agent's turn works, which is the one thing an env tells an agent driver.
 
@@ -212,6 +229,7 @@ class Placement:
         no role of the flow names -- the run's own workspace, or one a caller's default
         handed down -- which is what tells two places on one machine apart to whoever
         watches.
+      harness: Where the session's harness runs, as the turn's flow asked.
     """
 
     backend: EnvBackendKind
@@ -219,6 +237,7 @@ class Placement:
     workdir: PurePosixPath
     machine: MachineConfig | None = None
     env: str = ""
+    harness: Harnessing = Harnessing()
 
 
 @dataclass(frozen=True, slots=True)

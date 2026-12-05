@@ -70,6 +70,7 @@ __all__ = [
     "GitWorktreeEnvMixin",
     "ImageEnvMixin",
     "LocalEnv",
+    "Machine",
     "MemoryEnvMixin",
     "MemoryEnvPoolMixin",
     "RepoEnvMixin",
@@ -132,12 +133,31 @@ class SequenceNotStr[T](Protocol):
     def __reversed__(self) -> Iterator[T]: ...
 
 
+class Machine(Protocol):
+    """A machine an environment is on, without its workdir.
+
+    What a flow names where an agent's harness runs, as `harness_runtime` on
+    :meth:`~hmz.flows.Agent.run`. Two are equal exactly when they are one machine: every
+    environment derived on a machine is on the same one, and each container is a machine of
+    its own. The machine of an environment on the machine hmz runs on is that machine.
+    """
+
+    def __eq__(self, other: object, /) -> bool: ...
+
+    def __hash__(self) -> int: ...
+
+
 class Env(Protocol):
     """A working directory on a machine, as a flow is handed one."""
 
     @property
     def available(self) -> bool:
         """Whether the machine can be reached and the workdir exists, as last seen."""
+        ...
+
+    @property
+    def machine(self) -> Machine:
+        """The machine this environment is on, without its workdir."""
         ...
 
     @property

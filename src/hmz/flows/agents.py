@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.faking import FakeCli, FakeTool
 
     from .asking import Block
-    from .envs import Env
+    from .envs import Env, Machine
     from .faces import Face
     from .hooks import (
         AskUserHookParams,
@@ -587,6 +587,19 @@ class Agent(Protocol):
     :class:`~hmz.flows.SessionError` for a session of another agent or one that is
     over, and the :class:`~hmz.flows.HarnessError` a failed turn came to.
 
+    `harness_runtime` is where the session's harness runs. An environment is the harness
+    installed on its machine, which must be the machine the turn works on; a
+    :class:`~hmz.flows.Machine` is hmz's own harness carried there, working in a mirror of
+    the turn's workdir where that is another machine -- and `envs.x.machine` of an
+    environment on the machine hmz runs on is the harness here. None is the harness
+    installed where the turn works, where it is there and can hold the turn, and else hmz's
+    own here. It is settled by a session's first turn: a later turn whose choice comes to
+    another machine, or to an installed harness where it was carried or the other way
+    round, raises :class:`~hmz.flows.UnsupportedOperation`, as does a machine other than
+    this one for a turn working on this one, an installed harness of another machine, and
+    any choice for litellm. An environment or machine this run did not hand out raises
+    `TypeError`.
+
     The `on_*` methods hang a hook on one moment of every session of this agent, replacing
     the one hung there before; `None` takes it down. The moments here are the ones every
     harness reaches; the mixins add the rest.
@@ -706,6 +719,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
     ) -> str: ...
 
@@ -716,6 +730,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
     ) -> TOutput: ...
@@ -807,7 +822,7 @@ class Outworlder(Agent, Protocol):
     ) -> str: ...
 
     @overload
-    async def run[TOutput: pydantic.BaseModel](
+    async def run[TOutput: pydantic.BaseModel](  # pyright: ignore[reportIncompatibleMethodOverride] -- it has no harness to place
         self,
         prompt: str,
         *,

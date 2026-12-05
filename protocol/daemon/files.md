@@ -852,7 +852,7 @@ following table:
 | `name` | string | yes | `<agent>-<backend>@<provider>-<session>`, each of the four parts in legible form |
 | `where` | string | yes | the directory holding the files of the session: `sessions/<cli>`, relative to the epic directory, where they are kept in it, and an absolute path otherwise |
 | `parent` | string | for a forked session | the identifier of the session this one was forked from |
-| `harness` | string | where the env machine is not this machine | `local`, `env` or the `<backend>:<name>` of a harness runtime: where the harness went, as Section 6.6.1 of [DAEMON] states |
+| `harness` | string | where the env machine is not this machine | where the harness ran, as Section 6 of [DAEMON] states: `local` for a carried harness on this machine, `env` for a native harness, or the harness machine spelled `<backend>[@<provider>]` for a carried harness on another machine; a reader MUST read `self` as `env` and MUST show any other value as written |
 
 **6.5.5** `hmz` MUST NOT write `opened` for a session whose harness never stated an identifier.
 
@@ -1733,12 +1733,12 @@ others:
 | `mcode` | `home/config.yaml`, `home/auth` |
 | `dsh`, `omp`, `qwen`, `litellm` | none |
 
-**8.4.11** Where a harness runs under an account under harness location env on a machine other than
-this machine, `hmz` MUST place copies of the credential files on that machine as Section 9.8
+**8.4.11** Where a native harness runs under an account on a machine other than this machine,
+`hmz` MUST place copies of the credential files on that machine as Section 9.8
 states.
 
-**8.4.12** Under harness location standalone, `hmz` MUST NOT place any credential file of an
-account on the harness machine (Section 6.7.1 of [DAEMON]).
+**8.4.12** For a carried harness on a machine other than this machine, `hmz` MUST NOT place any
+credential file of an account on the harness machine (Section 6 of [DAEMON]).
 
 **8.4.13** Where the controller answers the credential files of an account for a harness process
 (Section 6.2.7 of [DAEMON-PROCESSES]), it MUST answer them from the account directory, and the writes of that process to them
@@ -1882,8 +1882,8 @@ credentials of its account.
 process, named to it in `TMPDIR`, `TMP` and `TEMP`, and MAY hold `cache/<variable>/` for each cache
 variable whose default location the fence does not let the process write.
 
-**8.7.9** One directory of Section 8.7 MUST hold, for each turn of a harness that runs
-under harness location env on another machine under an account, one file named by 32 lowercase
+**8.7.9** One directory of Section 8.7 MUST hold, for each turn of a native harness that runs on
+another machine under an account, one file named by 32 lowercase
 hexadecimal digits whose lines are `<VARIABLE>=<path>`, naming the directory on that machine in
 which each harness home variable of the turn points; `hmz` MUST remove each such file when its turn
 ends.
@@ -1903,7 +1903,7 @@ when each is removed.
 
 Out of scope:
 
-- How a placement chooses a machine and a runtime: Section 6 of [DAEMON].
+- Where a turn's harness runs: Section 6 of [DAEMON].
 - What an env offers a flow: Section 7 of [DAEMON].
 - The mirrors on a harness machine and the directories a fence makes on a target ([COGANCHOR]).
 - The process-private temporary directories of a harness process: Section 8.7.
@@ -2132,8 +2132,8 @@ document on which the security of a user's machine, credentials and work depends
 - **Files never written.** hmz never creates, modifies, replaces or removes a user configuration
   file on any machine, and never writes a file under `~/.ssh/` (Section 7.10.1 and Section 8.3.2).
 - **Credentials.** Credential files of an account are held in directories of mode `0700`, and no
-  credential file is copied into a virtual config home (Section 8.4.1 and Section 8.6.4). Under
-  harness location standalone no credential file of an account is placed on the harness machine, and credential files placed on another target for a
+  credential file is copied into a virtual config home (Section 8.4.1 and Section 8.6.4). For a
+  carried harness on another machine no credential file of an account is placed on the harness machine, and credential files placed on another target for a
   turn are held with mode `0600` in a directory of mode `0700` that is removed when the turn ends,
   except where the connection to the target is lost (Section 8.4.12 and Section 9.8.1 to Section
   9.8.3). The configuration of a LiteLLM gateway, which holds its account's credentials, has mode

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -312,6 +313,10 @@ class Profiler:
         Returns:
           One apiece, oldest first, and nothing at all where the platform will not say.
         """
+        if sys.platform == "darwin":
+            # macOS reads another program's threads through `task_for_pid`, which a hardened
+            # system can leave waiting for good: the platform will not say.
+            return ()
         try:
             said = one.threads()
         except (psutil.Error, OSError, NotImplementedError):

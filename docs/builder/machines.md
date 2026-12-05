@@ -164,6 +164,8 @@ hmz exec -f @local/plan_then_build -a coder=claude/claude-haiku-4-5 -p budget.ou
 | Another workdir on the same machine | `claude`, `codex` and `kimi` move the conversation there. Other harnesses raise `UnsupportedOperation`. |
 | On another machine | Every harness raises `UnsupportedOperation`. |
 
+Where the session's harness runs does not move: a turn whose `harness_runtime` asks for another place than the session's first turn raises `UnsupportedOperation` too. See [Where the harness runs](/builder/turns#where-the-harness-runs).
+
 A refused turn leaves the session in its previous environment. Catch `UnsupportedOperation` to run the turn in the old environment, or call `spawn()` for a new session and run that in the new one. See [Branch a conversation](/builder/branching) to explore multiple paths, and [Worktrees, clones and scratch](/builder/worktrees) for worktrees.
 
 ## Reach another machine from Python

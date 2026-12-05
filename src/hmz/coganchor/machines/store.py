@@ -36,8 +36,6 @@ __all__ = [
     "APPLE_CONTAINER",
     "BACKENDS",
     "DOCKER",
-    "ENV",
-    "HERE",
     "IMPORTED",
     "SLURM",
     "SPELLING",
@@ -51,7 +49,6 @@ __all__ = [
     "SlurmRuntime",
     "SwarmRuntime",
     "add",
-    "affine",
     "daemon_of",
     "fallbacks",
     "find",
@@ -72,12 +69,6 @@ SWARM = "swarm"
 APPLE_CONTAINER = "apple-container"
 SLURM = "slurm"
 BACKENDS = (SSH, DOCKER, SWARM, APPLE_CONTAINER, SLURM)
-
-#: The two places a harness may be put that are not a runtime of their own, as a runtime's
-#: harness setting names them: natively on the machine of the runtime the work is on, and on
-#: this machine, anchored to it.
-ENV = "env"
-HERE = "local"
 
 #: How a runtime was made: typed in field by field, or read off an ssh config.
 TYPED = "typed"
@@ -221,48 +212,6 @@ def _named(name: str) -> str:
     return name
 
 
-def affine(entry: str) -> tuple[str, str] | None:
-    """A harness setting, read: the runtime it names, if it names one.
-
-    Args:
-      entry: As a runtime holds it: `env`, `local`, or `<backend>:<name>`.
-
-    Returns:
-      `(backend, name)` for a runtime, None for one of the two places that are not one.
-
-    Raises:
-      ValueError: For anything else.
-    """
-    if entry in (ENV, HERE):
-        return None
-    backend, colon, name = entry.partition(":")
-    if not colon or backend not in BACKENDS or not _NAMED.match(name):
-        raise ValueError(
-            f"{entry!r} is not where a harness runs: {ENV}, {HERE} or "
-            f"<{'|'.join(BACKENDS)}>:<runtime name>"
-        )
-    return backend, name
-
-
-def _harness(runtime: Runtime) -> None:
-    """Refuses a harness setting that is not one.
-
-    One that does not read, or the runtime itself -- which is its own machine, and so
-    :data:`ENV` rather than a runtime the harness is put on beside it.
-
-    Raises:
-      ValueError: For one of those.
-    """
-    try:
-        named = affine(runtime.harness)
-    except ValueError as why:
-        raise ValueError(f"{runtime.name}: {why}") from None
-    if named == (runtime.backend, runtime.name):
-        raise ValueError(
-            f"{runtime.name}: its harness names itself; {ENV} is its own machine"
-        )
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SSHRuntime:
     """A host reached over ssh, and everything `ssh` is to be told to reach it.
@@ -288,8 +237,6 @@ class SSHRuntime:
       fallback: The runtimes an environment an `-e` puts here moves to, in order, where this
         one cannot hold it -- each `<backend>:<name>`, as `ssh:gpu2` or `docker:box`.
       made: How it was made: :data:`TYPED` or :data:`IMPORTED`.
-      harness: Where the harness of an agent working on it runs, and nowhere else: see
-        :func:`affine`.
     """
 
     backend: ClassVar[str] = SSH
@@ -306,11 +253,9 @@ class SSHRuntime:
     workdir: str = ""
     fallback: tuple[str, ...] = ()
     made: str = TYPED
-    harness: str = ENV
 
     def __post_init__(self) -> None:
         _named(self.name)
-        _harness(self)
         if not self.host and not self.alias:
             raise ValueError(
                 f"{self.name}: an ssh host requires a hostname or an alias"
@@ -431,8 +376,6 @@ class DockerRuntime:
       fallback: The runtimes an environment an `-e` puts here moves to, in order, where this
         one cannot hold it -- each `<backend>:<name>`.
       made: How it was made, which is :data:`TYPED`.
-      harness: Where the harness of an agent working on it runs, and nowhere else: see
-        :func:`affine`.
     """
 
     backend: ClassVar[str] = DOCKER
@@ -456,11 +399,9 @@ class DockerRuntime:
     workdir: str = ""
     fallback: tuple[str, ...] = ()
     made: str = TYPED
-    harness: str = ENV
 
     def __post_init__(self) -> None:
         _named(self.name)
-        _harness(self)
         _endpoint(self.endpoint)
         if self.tls_dir and not self.endpoint.startswith("tcp://"):
             raise ValueError(f"{self.name}: TLS certificates require a tcp:// endpoint")
@@ -621,8 +562,6 @@ class SwarmRuntime:
       fallback: The runtimes an environment an `-e` puts here moves to, in order, where this
         one cannot hold it -- each `<backend>:<name>`.
       made: How it was made, which is :data:`TYPED`.
-      harness: Where the harness of an agent working on it runs, and nowhere else: see
-        :func:`affine`.
     """
 
     backend: ClassVar[str] = SWARM
@@ -642,11 +581,9 @@ class SwarmRuntime:
     workdir: str = ""
     fallback: tuple[str, ...] = ()
     made: str = TYPED
-    harness: str = ENV
 
     def __post_init__(self) -> None:
         _named(self.name)
-        _harness(self)
         _endpoint(self.endpoint)
         if self.tls_dir and not self.endpoint.startswith("tcp://"):
             raise ValueError(f"{self.name}: TLS certificates require a tcp:// endpoint")
@@ -758,8 +695,6 @@ class AppleContainerRuntime:
       fallback: The runtimes an environment an `-e` puts here moves to, in order, where this
         one cannot hold it -- each `<backend>:<name>`.
       made: How it was made, which is :data:`TYPED`.
-      harness: Where the harness of an agent working on it runs, and nowhere else: see
-        :func:`affine`.
     """
 
     backend: ClassVar[str] = APPLE_CONTAINER
@@ -773,11 +708,9 @@ class AppleContainerRuntime:
     workdir: str = ""
     fallback: tuple[str, ...] = ()
     made: str = TYPED
-    harness: str = ENV
 
     def __post_init__(self) -> None:
         _named(self.name)
-        _harness(self)
         if self.image and not re.fullmatch(r"[^\s]+", self.image):
             raise ValueError(f"{self.name}: invalid image {self.image!r}")
         for said in self.run_args:
@@ -851,8 +784,6 @@ class SlurmRuntime:
       fallback: The runtimes an environment an `-e` puts here moves to, in order, where this
         one cannot hold it -- each `<backend>:<name>`.
       made: How it was made, which is :data:`TYPED`.
-      harness: Where the harness of an agent working on it runs, and nowhere else: see
-        :func:`affine`.
     """
 
     backend: ClassVar[str] = SLURM
@@ -873,11 +804,9 @@ class SlurmRuntime:
     workdir: str = ""
     fallback: tuple[str, ...] = ()
     made: str = TYPED
-    harness: str = ENV
 
     def __post_init__(self) -> None:
         _named(self.name)
-        _harness(self)
         for value, what in (
             (self.partition, "partition"),
             (self.account, "account"),
@@ -1248,14 +1177,10 @@ def _read(backend: str, name: str, said: object) -> Runtime | None:
         for key, value in cast("dict[Any, Any]", said).items()
         if key not in ("backend", "name")
     }
-    # An earlier Humanize wrote an ordered `affinity` instead, tried until one had room:
-    # read as its first entry, which was where a harness went whenever it could.
-    if "affinity" in fields:
-        was = fields.pop("affinity")
-        if not isinstance(was, list):
-            return None
-        for first in cast("list[object]", was)[:1]:
-            fields.setdefault("harness", ENV if first == "self" else first)
+    # Where a harness ran was once a runtime's to say, as `harness` or, earlier, `affinity`:
+    # now a flow's, so either is read past, and a write leaves it out.
+    fields.pop("harness", None)
+    fields.pop("affinity", None)
     try:
         return new(backend, name, **fields)
     except ValueError:
@@ -1406,7 +1331,6 @@ def imports(
                 workdir=already.workdir if already is not None else "",
                 fallback=already.fallback if already is not None else (),
                 made=IMPORTED,
-                harness=already.harness if already is not None else ENV,
             )
         except ValueError:
             if names is not None:

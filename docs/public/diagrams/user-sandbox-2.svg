@@ -8,18 +8,18 @@
 <text x="296" y="48" text-anchor="middle" font-size="12" fill="#5d6a72">This machine</text>
 <text x="600" y="48" text-anchor="middle" font-size="12" fill="#5d6a72">The other machine</text>
 <path d="M448 32V320" stroke="#b3c3c8" stroke-width="1.5" stroke-dasharray="2 6"/>
-<!-- row 1: env -->
-<text x="24" y="100" font-size="12" fill="#435058">Harness runs on</text>
-<text x="24" y="120" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">env</text>
+<!-- row 1: the CLI installed there -->
+<text x="24" y="100" font-size="12" fill="#435058">Harness</text>
+<text x="24" y="120">installed there</text>
 <rect x="208" y="80" width="176" height="48" rx="8" fill="#e6f2cf" stroke="#5a8f00" stroke-width="1.5"/>
 <text x="296" y="109" text-anchor="middle">Humanize</text>
 <rect x="472" y="64" width="264" height="80" rx="8" fill="#d9f1f4" stroke="#0b7080" stroke-width="1.5" stroke-dasharray="6 4"/>
 <rect x="488" y="80" width="232" height="48" rx="8" fill="#ffffff" stroke="#b3c3c8" stroke-width="1.5"/>
 <text x="604" y="109" text-anchor="middle">Agent CLI and its commands</text>
 <path d="M384 104H470" stroke="#5d6a72" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
-<!-- row 2: local -->
-<text x="24" y="228" font-size="12" fill="#435058">Harness runs on</text>
-<text x="24" y="248" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">local</text>
+<!-- row 2: on this machine -->
+<text x="24" y="228" font-size="12" fill="#435058">Harness</text>
+<text x="24" y="248">on this machine</text>
 <rect x="192" y="192" width="208" height="80" rx="8" fill="#d9f1f4" stroke="#0b7080" stroke-width="1.5" stroke-dasharray="6 4"/>
 <rect x="208" y="208" width="176" height="48" rx="8" fill="#ffffff" stroke="#b3c3c8" stroke-width="1.5"/>
 <text x="296" y="237" text-anchor="middle">Agent CLI</text>

@@ -97,7 +97,6 @@ fallback = ["docker:box"]
 image = "python:3.12"
 cpus = 8
 memory = 17179869184
-harness = "local"
 
 [runtimes.slurm.hpc]
 partition = "gpu"
@@ -110,7 +109,6 @@ max_wait = 600
 | --- | --- | --- | --- |
 | `workdir` | string | `""` | Default working directory when the spec omits one. Absolute, or under `~/`. |
 | `fallback` | list | `[]` | Runtimes to try in order when this one cannot hold a role, each `<backend>:<name>`. Cannot contain itself or duplicates. A fallback runtime does not follow its own fallback list. `docker:local`, `swarm:local`, `apple-container:local` and `slurm:local` name the default on this machine, unless a runtime is saved as `local`. |
-| `harness` | string | `env` | Where the agent's CLI runs: `env` (on the runtime's machine), `local` (on this machine), or `<backend>:<name>` (on another saved runtime). Cannot name itself. |
 | `made` | string | `typed` | Origin: `typed`, or `imported` for an ssh host read from an ssh config. |
 
 ### `ssh`

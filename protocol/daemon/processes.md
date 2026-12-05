@@ -81,8 +81,8 @@ the clause lists.
 
 **2.4** The **login shell** of a user is `$SHELL`, `/bin/sh` where `SHELL` is unset or empty.
 
-**2.5** The **harness machine**, the **env machine**, **mirrored session**, **target** and
-**harness runtime** carry the meanings of Section 6.1 of [CONCEPTS].
+**2.5** The **harness machine**, the **env machine**, **mirrored session**, **target**, **native
+harness** and **carried harness** carry the meanings of Section 6.1 of [CONCEPTS].
 
 ## 3. The Programs
 
@@ -157,13 +157,13 @@ while that program holds no epic and no chat, MUST be appended to `<mdir>/daemon
 
 **5.1.1** The daemon MUST find a harness's program on the `PATH` of the harness machine, else in
 `~/.local/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin` and `/bin`, in that order (Section
-3.2 of [DAEMON-AGENTS]); under harness location env, on the `PATH` of the login the daemon reaches
-that machine as.
+3.2 of [DAEMON-AGENTS]); for a native harness, on the `PATH` of the login the daemon reaches that
+machine as.
 
 **5.1.2** The argument vector of a harness MUST be that of Section 5.2, followed by the account's
 arguments (Section 16.4.1 of [DAEMON-AGENTS]) and, under a routed account, the gateway's. A harness
 that is confined on this machine outside an anchor, whose credential or session paths are answered
-from others, whose session is mirrored, or whose harness location is not local MUST be started by
+from others, whose session is mirrored, or whose harness is native or carried to another machine MUST be started by
 the controller, as the `argv` of a `turns.start` with the `fence`, the `cred` and the `cog` that
 apply (Section 6.2.5); the daemon MUST start every other harness itself.
 
@@ -178,8 +178,8 @@ account variable of its harness kind that the account does not set (Section 16.4
   `CODEX_HOME` for `codex`, `CURSOR_CONFIG_DIR` for `cursor-agent`, `DSH_HOME` for `dsh`,
   `GROK_HOME` for `grok`, `KIMI_CODE_HOME` for `kimi`, `PI_CODING_AGENT_DIR` for `pi`,
   `QWEN_HOME` for `qwen` and `XDG_DATA_HOME` for the others;
-- under env location standalone and harness location local or env, `HUMANIZE`, `HUMANIZE_TARGET`
-  and `HUMANIZE_WORKSPACE` (Section 6.7.2 of [DAEMON]);
+- where the env machine is not this machine and the harness is native or carried on this machine,
+  `HUMANIZE`, `HUMANIZE_TARGET` and `HUMANIZE_WORKSPACE` (Section 6 of [DAEMON]);
 - under a routed account, the harness's own base-URL variable naming the gateway, the gateway's
   key, and `127.0.0.1,localhost` appended to `NO_PROXY` and `no_proxy`.
 
@@ -232,7 +232,7 @@ MCODE_PROVIDER_API_KEY`, the key in that variable alone.
 [DAEMON-SETTINGS]), and the commands it asks the daemon to run in a terminal MUST be started by the
 daemon with the environment of Section 5.1.3 and the variables that request names.
 
-**5.2.5** A turn under harness location env MUST run the same argument vector on the env machine,
+**5.2.5** A turn with a native harness MUST run the same argument vector on the env machine,
 started there by the controller (Section 6.2.5), the account's variables in its environment.
 
 ### 5.3. Listing what a harness runs
@@ -311,7 +311,7 @@ each method one of [COGANCHOR-CONTROLLER]:
 | --- | --- | --- |
 | a harness confined on this machine outside an anchor | `turns.start` | `fence`: the grant's fence object (Section 6.2.6) |
 | a harness whose credential or session paths are answered from others | `turns.start` | `cred`: the paths of Section 6.2.7 |
-| a harness of a mirrored session, or of a harness location not local | `turns.start` | `cog`: the options of Section 6.2.8 |
+| a harness of a mirrored session, a native harness, or one carried to another machine | `turns.start` | `cog`: the options of Section 6.2.8 |
 | a harness's listing command whose credential paths are answered from others | `procs.run` | `cred`: the paths of Section 6.2.7 |
 | whether this machine can hold a fence | `fence.able` | `sandbox`: the `sandbox.backend` of this machine; `policy` where one fence is asked about |
 | what a target is: its host name, platform, exports and whether it can hold a fence | `targets.check` | `target`: the target |
@@ -366,7 +366,7 @@ leftover (Section 7.1.10 of [CONCEPTS]).
 
 ## 7. `ssh`
 
-**7.3** For an `ssh` env or harness runtime, the daemon MUST run:
+**7.3** For an `ssh` env or target, the daemon MUST run:
 
 ```text
 ssh <target options>… -T -o BatchMode=no -o ServerAliveInterval=30 [<sharing>] [-p <port>] <destination> '<command>'

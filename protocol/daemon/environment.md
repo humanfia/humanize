@@ -197,7 +197,7 @@ programs the second column names and as the clause the last column names states:
 | `HUMANIZE_AICHAN_LINK` | every program the daemon starts for an Ai-chan conversation | the path of that conversation's scoped socket | 4.3.1 |
 | the account's variables; every other account variable of its kind removed | a harness | the account's | Section 16.4 of [DAEMON-AGENTS] |
 | `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `DSH_HOME`, `GROK_HOME`, `KIMI_CODE_HOME`, `PI_CODING_AGENT_DIR`, `QWEN_HOME`, `XDG_DATA_HOME` | a harness with a virtual config home | `<tmp>/hmz.<random>` | Section 5.1.3 of [DAEMON-PROCESSES] |
-| `HUMANIZE`, `HUMANIZE_TARGET`, `HUMANIZE_WORKSPACE` | a harness under env location standalone and harness location local or env | hmz's version, the target, the workspace | Section 6.7.2 of [DAEMON] |
+| `HUMANIZE`, `HUMANIZE_TARGET`, `HUMANIZE_WORKSPACE` | a harness native or carried on this machine whose env machine is not this machine | hmz's version, the target, the workspace | Section 6 of [DAEMON] |
 | the harness's base-URL variable, the gateway's key, `NO_PROXY`, `no_proxy` | a harness under a routed account | the gateway's URL and key; `127.0.0.1,localhost` appended | Section 5.1.3 of [DAEMON-PROCESSES] |
 | the variables of each harness kind | a harness of that kind | those of that clause | Section 5.2.2 of [DAEMON-PROCESSES] |
 | `LITELLM_LOCAL_MODEL_COST_MAP`; `DATABASE_URL`, `LITELLM_MASTER_KEY`, `CONFIG_FILE_PATH` removed | the LiteLLM gateway | `True` | Section 5.5.1 of [DAEMON-PROCESSES] |

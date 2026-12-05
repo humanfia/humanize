@@ -195,7 +195,7 @@ releasing it, which the confinement then lets the harness listen on.
 ### 3.11. ssh connection sharing
 
 **3.11.1** Unless the setting `ssh_reuse` is `false` (Section 5.22 of [DAEMON-SETTINGS]), every `ssh`
-the daemon or the controller runs to an env machine, a target or a harness runtime MUST share one master connection per
+the daemon or the controller runs to an env machine, a target or a harness machine MUST share one master connection per
 destination and options, kept for 120 seconds after its last use, whose control socket is in a
 directory `hmz-ssh-<uid>` of mode `0700` owned by the user, under `XDG_RUNTIME_DIR` where set,
 else under `<tmp>`, else under `/tmp` where the path would exceed 103 bytes.

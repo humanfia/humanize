@@ -95,8 +95,8 @@ Out of scope, and specified where cited:
 - The controller's socket, record, lifetime and methods ([COGANCHOR-CONTROLLER]).
 - The variables `coganchor` reads and sets, the files it writes, the sockets it opens and the
   programs it starts ([COGANCHOR-RUNTIME]).
-- Which grant, account, target and harness location a session is given, which a program that
-  speaks to the controller decides.
+- Which grant, account and target a session is given, and where its harness runs, which a program
+  that speaks to the controller decides.
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
@@ -106,10 +106,10 @@ The conventions for numbering and citation are those of [README](../README.md).
 ## 2. Terminology
 
 **2.1** **Harness machine**, **env machine**, **target**, **serving half**, **mirror**,
-**mirrored session** and **harness location** carry the meanings of Section 6.1 of [CONCEPTS];
-the **target spellings** are those of Section 6.2 of [CONCEPTS]. **Secret**, the **text** of a
-secret, its **identity** and its **PSK**, and **TLS-PSK**, carry the meanings of Section 16.4 and
-Section 16.5 of [CONCEPTS].
+**mirrored session**, **native harness** and **carried harness** carry the meanings of Section 6.1
+of [CONCEPTS]; the **target spellings** are those of Section 6.2 of [CONCEPTS]. **Secret**, the
+**text** of a secret, its **identity** and its **PSK**, and **TLS-PSK**, carry the meanings of
+Section 16.4 and Section 16.5 of [CONCEPTS].
 
 **2.2** The **controller** is a process of `coganchor controller`. A **node** is a process of
 `coganchor cog` or `coganchor anchor` that the controller speaks to. The **cog** is a node of
@@ -1056,9 +1056,9 @@ the command beneath `coganchor internal fence` with it.
 **6.7.3** A command whose `fence` this machine cannot hold MUST fail with `EPERM`, and one whose
 `fence` is malformed with `EIO`; the command MUST NOT run.
 
-**6.7.4** Under harness location local and env location standalone, a fence MUST be held both
-around the agent on the harness machine and around every command it runs on the env machine;
-under harness location env, around the harness program on the env machine (Section 6.5.6.1 and
+**6.7.4** Under a carried harness on this machine in a session whose env machine is not this
+machine, a fence MUST be held both around the agent on the harness machine and around every command
+it runs on the env machine; under a native harness, around the harness program on the env machine (Section 6.5.6.1 and
 Section 6.7.4).
 
 ## 7. Credentials
