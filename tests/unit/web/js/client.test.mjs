@@ -4,8 +4,8 @@ import { test } from 'node:test'
 import { connect, Dropped, ERRORS, PROTOCOL, reach, RpcError, WRITES } from '../../../../src/hmz/web/static/rpc/index.js'
 import { daemon, duplex, provider, sleep, until } from './helpers.mjs'
 
-const ID = 'a'.repeat(52)
-const entry = (routes = ['tcp://box:1'], id = ID) => ({ name: 'box', id, routes })
+const SECRET = 'abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567'
+const entry = (routes = ['tcp://box:1'], secret = SECRET) => ({ name: 'box', routes, ...(secret ? { secret } : {}) })
 
 /** Closes the session the daemon serves now, as a carrier dropping would. */
 const drop = (served) => served.sessions.at(-1).peer.close('dropped')
@@ -17,36 +17,34 @@ test('a client reaches its daemon, says hello and calls', async () => {
   client.watch((state) => states.push(state.state))
   assert.deepEqual(await client.call('echo', { x: 1 }), { x: 1 })
   assert.equal(client.state.state, 'up')
-  assert.equal(client.hello.daemon_id, ID)
+  assert.equal(client.hello.machine, 'here')
   assert.deepEqual(served.calls[0], { method: 'session.hello', params: { protocol: PROTOCOL, client: { name: 'me', kind: 'web' } } })
   assert.deepEqual(states, ['up'])
   client.close()
   assert.equal(client.state.state, 'idle')
 })
 
-test('a daemon answering another id fails as not the one paired with', async () => {
-  const served = daemon({ id: 'b'.repeat(52) })
-  const client = connect(entry(), [provider(served)])
-  await until(() => client.state.state === 'failed')
-  assert.equal(client.state.detail, 'box is not the daemon it was paired with.')
-  await assert.rejects(client.call('echo', {}), (error) => error.code === ERRORS.UNAVAILABLE)
-  client.close()
-})
-
-test('an id is pinned from a trusted route, and never from an untrusted one alone', async () => {
+test('an untrusted route is opened with the daemon\'s secret, and refused without one', async () => {
   const served = daemon()
-  const pinned = []
-  const client = connect(entry(['stdio:ssh://box'], ''), [provider(served)], { pinned: (id) => pinned.push(id) })
+  const opened = []
+  const secrets = []
+  const client = connect(entry(['p2p']), [provider(served, opened, secrets)])
   await client.call('echo', {})
-  assert.deepEqual(pinned, [ID])
+  assert.deepEqual([opened, secrets], [['p2p'], [SECRET]])
   client.close()
+
+  // A trusted one needs none.
+  const trusted = connect(entry(['ssh://box'], ''), [provider(served)])
+  await trusted.call('echo', {})
+  trusted.close()
 
   // Refused before the carrier is opened.
-  const opened = []
+  opened.length = 0
   const untrusted = connect(entry(['tcp://box:1'], ''), [provider(served, opened)])
   await until(() => untrusted.state.state === 'failed')
-  assert.equal(untrusted.state.detail, 'tcp://box:1 needs the id of the daemon it reaches.')
+  assert.equal(untrusted.state.detail, 'tcp://box:1 needs the secret of the daemon it reaches.')
   assert.deepEqual(opened, [])
+  await assert.rejects(untrusted.call('echo', {}), (error) => error.code === ERRORS.UNAVAILABLE)
   untrusted.close()
 })
 
@@ -60,7 +58,7 @@ test('a daemon with no route has no route to try', async () => {
 test('a route is given up where session.hello is not answered within 30 seconds of starting it', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const served = daemon({ methods: { 'session.hello': () => new Promise(() => {}) } })
-  const reaching = reach(entry(['stdio:ssh://box']), [provider(served)])
+  const reaching = reach(entry(['ssh://box']), [provider(served)])
   // `until` sleeps on the timers mocked here: settle on the event loop instead.
   const settle = () => new Promise((resolve) => setImmediate(resolve))
   while (served.calls.length < 1) await settle()
@@ -68,7 +66,7 @@ test('a route is given up where session.hello is not answered within 30 seconds 
   await settle()
   assert.ok(served.sessions[0].peer.open)
   t.mock.timers.tick(1)
-  await assert.rejects(reaching, { message: 'stdio:ssh://box did not open within 30 seconds.' })
+  await assert.rejects(reaching, { message: 'ssh://box did not open within 30 seconds.' })
 })
 
 test('a route no provider opens, and a text that is not a route, are refused', async () => {
@@ -255,7 +253,7 @@ test('a daemon that fails is tried again after 1 s, then 2 s, doubling', async (
 const NONE = 'hmz is not installed on box.'
 
 /**
- * A provider whose `stdio:ssh` routes find no hmz, and ask before they install it; every route it
+ * A provider whose `ssh` routes find no hmz, and ask before they install it; every route it
  * opens is in `opened`, and a route other than those is open once `gate` is.
  */
 function asker(served, opened = [], gate = Promise.resolve()) {
@@ -263,7 +261,7 @@ function asker(served, opened = [], gate = Promise.resolve()) {
     opens: () => true,
     async open(route, id, { state, asked }) {
       opened.push(route)
-      if (route.startsWith('stdio:ssh')) {
+      if (route.startsWith('ssh:')) {
         state('asking', NONE)
         if (!(await asked())) throw new Error(NONE)
         state('installing', 'hmz 1.2.3')
@@ -280,7 +278,7 @@ function asker(served, opened = [], gate = Promise.resolve()) {
 
 test('a route that finds no hmz leaves the daemon asking, and a yes installs and is not asked again', async () => {
   const served = daemon()
-  const client = connect(entry(['stdio:ssh://box']), [asker(served)])
+  const client = connect(entry(['ssh://box']), [asker(served)])
   const states = []
   client.watch((state) => states.push(state.state))
   await until(() => client.state.state === 'asking')
@@ -302,7 +300,7 @@ test('a route that finds no hmz leaves the daemon asking, and a yes installs and
 
 test('a daemon the user said yes for beforehand is never asking', async () => {
   const served = daemon()
-  const client = connect(entry(['stdio:ssh://box']), [asker(served)], { install: true })
+  const client = connect(entry(['ssh://box']), [asker(served)], { install: true })
   const states = []
   client.watch((state) => states.push(state.state))
   assert.deepEqual(await client.call('echo', {}), {})
@@ -316,7 +314,7 @@ test('the 30 seconds do not run while a route asks, and start afresh once it is 
   const served = daemon({ methods: { 'session.hello': () => new Promise(() => {}) } })
   let answered
   const states = []
-  const reaching = reach(entry(['stdio:ssh://box']), [asker(served)], {
+  const reaching = reach(entry(['ssh://box']), [asker(served)], {
     state: (state) => states.push(state),
     asked: () => new Promise((resolve) => (answered = resolve)),
   })
@@ -330,12 +328,12 @@ test('the 30 seconds do not run while a route asks, and start afresh once it is 
   await settle()
   assert.ok(served.sessions[0].peer.open)
   t.mock.timers.tick(1)
-  await assert.rejects(reaching, { message: 'stdio:ssh://box did not open within 30 seconds.' })
+  await assert.rejects(reaching, { message: 'ssh://box did not open within 30 seconds.' })
 })
 
 test('with nobody to ask, a route that finds no hmz fails as not installed', async () => {
   const served = daemon()
-  await assert.rejects(reach(entry(['stdio:ssh://box']), [asker(served)]), { message: NONE })
+  await assert.rejects(reach(entry(['ssh://box']), [asker(served)]), { message: NONE })
   assert.equal(served.sessions.length, 0)
 })
 
@@ -344,7 +342,7 @@ test('a no leaves the daemon failed, and it is not reached again by itself', asy
   const settle = () => new Promise((resolve) => setImmediate(resolve))
   const served = daemon()
   const opened = []
-  const client = connect(entry(['stdio:ssh://box']), [asker(served, opened)])
+  const client = connect(entry(['ssh://box']), [asker(served, opened)])
   while (client.state.state !== 'asking') await settle()
   const calling = client.call('echo', {})
   client.answer(false)
@@ -354,7 +352,7 @@ test('a no leaves the daemon failed, and it is not reached again by itself', asy
     t.mock.timers.tick(60000)
     await settle()
   }
-  assert.deepEqual(opened, ['stdio:ssh://box'])
+  assert.deepEqual(opened, ['ssh://box'])
   assert.deepEqual(client.state, { state: 'failed', detail: NONE })
   await assert.rejects(client.call('echo', {}), { code: ERRORS.UNAVAILABLE, message: NONE })
   client.close()
@@ -363,7 +361,7 @@ test('a no leaves the daemon failed, and it is not reached again by itself', asy
 test('a daemon stays asking whatever its other routes say, and one of them reached ends the question', async () => {
   const served = daemon()
   let open
-  const client = connect(entry(['stdio:ssh://box', 'tcp://box:1']), [asker(served, [], new Promise((resolve) => (open = resolve)))])
+  const client = connect(entry(['ssh://box', 'tcp://box:1']), [asker(served, [], new Promise((resolve) => (open = resolve)))])
   const states = []
   client.watch((state) => states.push(state.state))
   await until(() => client.state.state === 'asking')
@@ -392,13 +390,13 @@ test('a no stands for the reach it was said in: a later route that finds no hmz 
       throw new Error('never')
     },
   }
-  const client = connect(entry(['stdio:ssh://box', 'stdio:ssh://box.lan']), [slow])
+  const client = connect(entry(['ssh://box', 'ssh://box.lan']), [slow])
   const states = []
   client.watch((state) => states.push(state.state))
   await until(() => client.state.state === 'asking')
   assert.equal(client.answer(false), true)
   await until(() => client.state.state === 'failed')
-  assert.deepEqual(asks, ['stdio:ssh://box', 'stdio:ssh://box.lan'])
+  assert.deepEqual(asks, ['ssh://box', 'ssh://box.lan'])
   assert.deepEqual(states, ['asking', 'connecting', 'failed'])
   assert.deepEqual(client.state, { state: 'failed', detail: NONE })
   assert.equal(served.sessions.length, 0)
@@ -412,7 +410,7 @@ test('a route that asked and fails by itself is asked about no more, and its oth
   const opening = {
     opens: () => true,
     async open(route, id, { state, asked }) {
-      if (route.startsWith('stdio:ssh')) {
+      if (route.startsWith('ssh:')) {
         state('asking', NONE)
         asked()
         await new Promise((resolve, reject) => (fail = reject))
@@ -424,7 +422,7 @@ test('a route that asked and fails by itself is asked about no more, and its oth
       return mine
     },
   }
-  const client = connect(entry(['stdio:ssh://box', 'tcp://box:1']), [opening])
+  const client = connect(entry(['ssh://box', 'tcp://box:1']), [opening])
   const states = []
   client.watch((state) => states.push(state))
   await until(() => client.state.state === 'asking' && open)
@@ -457,13 +455,13 @@ test('closing a client that asks gives its routes up, and one closed is never as
       await new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('Given up.'))))
     },
   }
-  const asking = connect(entry(['stdio:ssh://box']), [opening])
+  const asking = connect(entry(['ssh://box']), [opening])
   await until(() => asking.state.state === 'asking')
   asking.close()
   assert.equal(signals[0].aborted, true)
   assert.equal(asking.state.state, 'idle')
 
-  const probing = connect(entry(['stdio:ssh://box']), [opening])
+  const probing = connect(entry(['ssh://box']), [opening])
   const states = []
   probing.watch((state) => states.push(state.state))
   await until(() => late)
