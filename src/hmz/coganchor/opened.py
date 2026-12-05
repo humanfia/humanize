@@ -281,7 +281,7 @@ class Opened:
 
     # --- commands
 
-    def start(  # noqa: PLR0913 -- what a command is started with
+    def start(
         self,
         argv: Sequence[str],
         cwd: str,

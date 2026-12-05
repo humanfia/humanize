@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, cast
 import pytest
 from pydantic import BaseModel, Field, Json
 
-import hmz.coganchor
 from hmz.coganchor import AnchorConfig, fence, gateway, prices, providers
 from hmz.coganchor.agents import (
     CodexAgent,

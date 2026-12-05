@@ -275,7 +275,7 @@ class FakePeer:
             "mtime_ns": 1_500_000_000,
         }
 
-    def _fs_write(  # noqa: PLR0913 -- as controller.json gives it
+    def _fs_write(
         self,
         anchor: str,
         path: str,
@@ -348,7 +348,7 @@ class FakePeer:
         self.far.modes[path] = mode
         return {}
 
-    def _exec_start(  # noqa: PLR0913 -- as controller.json gives it
+    def _exec_start(
         self,
         anchor: str,
         argv: list[str],
@@ -388,7 +388,10 @@ class FakePeer:
         return self.far.execs[int(ident.removeprefix("x")) - 1]
 
     def _exec_stdin(
-        self, exec: str, data: str, eof: bool | None = None  # noqa: A002 -- its name
+        self,
+        exec: str,  # noqa: A002 -- its name
+        data: str,
+        eof: bool | None = None,
     ) -> dict[str, Any]:
         if self.far.stdin_fails:
             raise RpcError(Code.UNAVAILABLE, "the session went away")

@@ -17,12 +17,11 @@ turn and waits for it.
 
 from __future__ import annotations
 
-import contextlib
 import errno
 import logging
 import os
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from .launch import carried
 from .places import AFAR, NATIVE_CLI, SUPERVISED

@@ -9,7 +9,6 @@ from hmz.coganchor.argv import cog, forget, kept
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.homes import Virtual
 
-
 SUPERVISED = AnchorConfig(
     target="ssh://box",
     harness="local",

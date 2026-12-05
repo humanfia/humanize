@@ -443,7 +443,7 @@ def test_a_turn_with_no_cog_is_a_program_of_this_machine(
     exited = control.until("turns.exited", started["sub"], timeout=PATIENCE)
     assert exited.get("exit_code") == 4
     said = control.said("turns.output", started["sub"]).get(1, b"").decode()
-    assert Path(said.strip()).resolve() == real
+    assert os.path.realpath(said.strip()) == str(real)
 
 
 def test_a_turn_signalled_through_the_controller_ends_by_that_signal(

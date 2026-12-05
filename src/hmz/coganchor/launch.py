@@ -424,8 +424,7 @@ class Carried(subprocess.Popen[Any]):
         if stdin != subprocess.PIPE:
             # Nothing to say to it: its standard input ends as it starts, as `/dev/null` would.
             with contextlib.suppress(OSError, ValueError):
-                if turn.stdin is not None:
-                    turn.stdin.close()
+                turn.stdin.close()
             self.stdin = None
         if merged and turn.stderr is not None and turn.stdout is not None:
             # One stream of both, in the order they were said, as `stderr=STDOUT` is.
