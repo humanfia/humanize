@@ -43,11 +43,8 @@ python -m hmz ...
 |  | `accounts` | List, add and remove the accounts agents run as. |
 |  | `nous` | List, scan and write nous: models, tries and fallbacks. |
 |  | `runtimes` | List, write, check and remove the runtimes environments are put on. |
-|  | `easytier` | List, write and remove this machine's EasyTier networks. |
-| Daemons and devices | `daemon` | Run, reach and install this machine's daemon. |
-|  | `daemons` | List, add, pair and remove the daemons of other machines. |
-|  | `devices` | List and revoke the devices paired with this daemon. |
-|  | `relay` | Relay daemons and the devices that reach them. |
+| Daemons | `daemon` | Run, reach and install this machine's daemon. |
+|  | `daemons` | List, add and remove the daemons of other machines. |
 |  | `web` | Open this machine's epics in a browser on it. |
 | Notices and questions | `notices` | List and follow what this daemon tells you about your epics and chats. |
 |  | `ai` | Talk to Ai-chan, who operates hmz for you. |
@@ -1688,7 +1685,6 @@ hmz daemons list
 hmz daemons add NAME [ROUTE...] [options]
 hmz daemons remove NAME
 hmz daemons show NAME [options]
-hmz daemons pair NAME CODE [options]
 ```
 
 ### hmz daemons list
@@ -1704,18 +1700,18 @@ hmz daemons list
 | `hmz daemons list` | List the daemons. |
 | `hmz daemons list --json \| jq -r '.daemons[].name'` | Print the names `--daemon` takes. |
 
-One line per daemon: its name, its daemon id where one is pinned, and its routes.
+One line per daemon: its name, `secret` where a secret is kept for it and `-` where none is, and its routes.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `daemons` | `list` | This machine's daemon as `local` first, then every daemon kept, in order. |
 | `daemons[].name` | `string` | The name the daemon is kept under. |
-| `daemons[].id` | `string` | The daemon id pinned for it, or empty until it is first reached over a trusted route. |
 | `daemons[].routes` | `list` | Its routes, in the order they are tried. |
+| `daemons[].secret` | `boolean` | Whether a secret is kept for it. |
 
 ### hmz daemons add
 
-Keeps a daemon under a name with its routes. A first route that is not ssh needs `--id`; a pairing code carries both, see `hmz daemons pair`.
+Keeps a daemon under a name with its routes. A TCP or p2p route needs its secret, asked for at a terminal or read from standard input.
 
 ```text
 hmz daemons add NAME [ROUTE...] [options]
@@ -1724,24 +1720,23 @@ hmz daemons add NAME [ROUTE...] [options]
 | Argument or option | What it is |
 | --- | --- |
 | `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
-| `ROUTE` | A route, tried in the order given: `stdio:ssh://[user@]host[:port]`, `tcp://host:port`, `ws://…`, `wss://…`, `relay:wss://…`, `webrtc:wss://…` or `easytier:&lt;entry>`. |
-| `--id ID` | The daemon id to pin, 52 characters, as the other machine's daemon reports it; needed unless the first route is ssh. |
+| `ROUTE` | A route, tried in the order given: `ssh://[user@]host[:port]`, `wsl[:distro]`, `tcp://host:port`, `p2p` or `unix:[path]`. |
 | `--replace` | Write over the daemon already kept under this name. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz daemons add gpu stdio:ssh://gpu-box` | Add the host `gpu-box` of your SSH config as the daemon `gpu`. |
-| `hmz daemons add gpu stdio:ssh://me@10.0.0.7:2222 tcp://10.0.0.7:41817` | Add a daemon reached over ssh first, then over a TCP port. |
-| `hmz daemons add lab easytier:lab --id abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst` | Add a daemon reached over the EasyTier entry `lab`, pinning its daemon id. |
-| `hmz daemons add far relay:wss://relay.example/hmz ws://far.example:8443 --id abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst` | Add a daemon reached through a relay, then over a WebSocket, pinning its daemon id. |
+| `hmz daemons add gpu ssh://gpu-box` | Add the host `gpu-box` of your SSH config as the daemon `gpu`. |
+| `hmz daemons add gpu ssh://me@10.0.0.7:2222 tcp://10.0.0.7:41817` | Add a daemon reached over ssh first, then over a TCP port, typing its secret at the prompt. |
+| `ssh gpu-box hmz daemon secrets generate laptop \| hmz daemons add far p2p` | Add a daemon reached peer to peer, its secret made on its machine over ssh. |
+| `hmz daemons add wsl wsl` | Add the default WSL distribution as the daemon `wsl`. |
 
 The one word `Added`, or `Saved` with `--replace`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `name` | `string` | The name the daemon is kept under. |
-| `id` | `string` | The daemon id pinned for it, or empty until it is first reached over a trusted route. |
 | `routes` | `list` | Its routes, in the order they are tried. |
+| `secret` | `boolean` | Whether a secret is kept for it. |
 
 ### hmz daemons remove
 
@@ -1767,7 +1762,7 @@ The one word `Removed`.
 
 ### hmz daemons show
 
-Print one daemon's id and routes, and with `--connect` reach it.
+Print one daemon's routes, and with `--connect` reach it.
 
 ```text
 hmz daemons show NAME [options]
@@ -1788,229 +1783,10 @@ One line per field: the field's name, then its value.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `name` | `string` | The name the daemon is kept under. |
-| `id` | `string` | The daemon id pinned for it, or empty until it is first reached over a trusted route. |
 | `routes` | `list` | Its routes, in the order they are tried. |
+| `secret` | `boolean` | Whether a secret is kept for it. |
 | `state` | `string\|null` | `up` once reached with `--connect`; null where it was not asked. |
 | `version` | `string\|null` | The hmz version the daemon runs, where it was reached with `--connect`; null otherwise. |
-
-### hmz daemons pair
-
-Claims a pairing code `hmz devices pair` printed on the other machine: pairs this machine as a device of that daemon, and keeps the daemon under NAME.
-
-```text
-hmz daemons pair NAME CODE [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
-| `CODE` | The pairing code, which starts with `hmz-pair:`; or `-` to read it from standard input. |
-| `--device NAME` | The name this machine is paired as on that daemon; this machine's host name where not given. |
-| `--replace` | Write over the daemon already kept under this name. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz daemons pair gpu hmz-pair:eyJ2IjoxLC…` | Claim a pairing code and keep its daemon as `gpu`. |
-| `ssh gpu-box hmz devices pair \| hmz daemons pair gpu - --device laptop` | Make a pairing code on `gpu-box` over ssh and claim it here, pairing this machine as `laptop`. |
-
-The one word `Added`.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `name` | `string` | The name the daemon is kept under. |
-| `id` | `string` | The daemon id pinned for it, or empty until it is first reached over a trusted route. |
-| `routes` | `list` | Its routes, in the order they are tried. |
-
-## hmz devices
-
-A paired device is a phone, browser or other machine let in to this daemon by claiming a pairing code. These commands list them and revoke one.
-
-```text
-hmz devices list
-hmz devices revoke NAME
-hmz devices pair [options]
-```
-
-### hmz devices list
-
-List the paired devices.
-
-```text
-hmz devices list
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz devices list` | List the paired devices. |
-| `hmz devices list --json \| jq -r '.devices[].name'` | List the paired devices as JSON and print their names with jq. |
-
-One line per device: name, fingerprint, when it was paired, when it was last seen.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `devices` | `list` | The paired devices. |
-| `devices[].name` | `string` | The name the device was paired as. |
-| `devices[].fingerprint` | `string` | Fingerprint of the device's certificate. |
-| `devices[].added` | `string` | When it was paired, ISO 8601. |
-| `devices[].seen` | `string\|null` | When it last opened a session, ISO 8601, or null if never. |
-
-### hmz devices revoke
-
-Revoke one paired device and close its open sessions.
-
-```text
-hmz devices revoke NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name the device was paired as, as `hmz devices list` prints it. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz devices revoke phone` | Revoke the device paired as `phone`. |
-
-How many sessions were closed.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `dropped` | `integer` | How many of the device's open sessions were closed. |
-
-### hmz devices pair
-
-Prints a one-time pairing code. Enter it on the device (in Settings > Daemons, or the desktop app) before it expires.
-
-```text
-hmz devices pair [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `--route ROUTE` | A route the code carries to reach this daemon, or those it listens on. May be given more than once. |
-| `--seconds N` | How long the code can be claimed for, in seconds. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz devices pair --seconds 600` | Make a pairing code that can be claimed for ten minutes. |
-
-The code alone on standard output, and when it expires on standard error.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `code` | `string` | The pairing code. |
-| `expires` | `integer` | When the code stops being claimable, seconds since the Unix epoch. |
-
-## hmz easytier
-
-An EasyTier entry names one private network: a secret and the shared nodes machines meet through. Machines sharing a secret and a node reach each other without open ports.
-
-```text
-hmz easytier list
-hmz easytier set NAME [options]
-hmz easytier remove NAME
-hmz easytier nodes
-```
-
-### hmz easytier list
-
-List the EasyTier entries, without their secrets.
-
-```text
-hmz easytier list
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz easytier list` | List the EasyTier entries. |
-| `hmz easytier list --json \| jq -r '.networks[].name'` | Print the names of the EasyTier entries. |
-
-One line per entry: its name, `true` or `false` for whether a secret is written, and its nodes.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `networks` | `list` | Every EasyTier entry after this command. |
-| `networks[].name` | `string` | The name of the EasyTier entry. |
-| `networks[].nodes` | `list` | The shared nodes the network meets through, each a URL such as tcp://host:port. |
-| `networks[].keyed` | `boolean` | Whether a secret is written for the entry; the secret itself is never printed. |
-
-### hmz easytier set
-
-Writes an EasyTier entry. A new entry needs a node and a secret of at least 16 bytes; written again, it keeps any secret and nodes not given here.
-
-```text
-hmz easytier set NAME [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name of the EasyTier entry, which a route or a listener names as `easytier:&lt;name>`: letters, digits, ., _ and -. |
-| `--node URL` | A shared node the network meets through, as `tcp://host:port` (or udp, ws, wss, quic or wg); `hmz easytier nodes` lists ones to use. May be given more than once. |
-| `--secret-stdin` | Read the secret from standard input; a secret is never taken from the command line and never printed. |
-| `--secret-env VAR` | Read the secret from the environment variable VAR. |
-
-| Example | What it does |
-| --- | --- |
-| `openssl rand -hex 24 \| hmz easytier set lab --node tcp://public.easytier.top:11010 --secret-stdin` | Add the entry `lab` with a new random secret read from standard input. |
-| `hmz easytier set lab --node tcp://public.easytier.top:11010 --secret-env LAB_SECRET` | Add the entry `lab` with the secret in the environment variable `LAB_SECRET`. |
-| `hmz easytier set lab --node tcp://a.example:11010 --node udp://b.example:11010` | Change the nodes of `lab`, keeping its secret. |
-
-The one word `Saved`.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `networks` | `list` | Every EasyTier entry after this command. |
-| `networks[].name` | `string` | The name of the EasyTier entry. |
-| `networks[].nodes` | `list` | The shared nodes the network meets through, each a URL such as tcp://host:port. |
-| `networks[].keyed` | `boolean` | Whether a secret is written for the entry; the secret itself is never printed. |
-
-### hmz easytier remove
-
-Remove an EasyTier entry the daemon does not listen on.
-
-```text
-hmz easytier remove NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name of the EasyTier entry, which a route or a listener names as `easytier:&lt;name>`: letters, digits, ., _ and -. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz easytier remove lab` | Remove the EasyTier entry `lab`. |
-
-The one word `Removed`.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `networks` | `list` | Every EasyTier entry after this command. |
-| `networks[].name` | `string` | The name of the EasyTier entry. |
-| `networks[].nodes` | `list` | The shared nodes the network meets through, each a URL such as tcp://host:port. |
-| `networks[].keyed` | `boolean` | Whether a secret is written for the entry; the secret itself is never printed. |
-
-### hmz easytier nodes
-
-List the shared EasyTier nodes to choose from.
-
-```text
-hmz easytier nodes
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz easytier nodes` | List the shared nodes and how each has stood. |
-| `hmz easytier nodes --json \| jq -r '.nodes[] \| select(.up) \| .url'` | Print the URLs of the shared nodes that are up. |
-
-One line per node: its URL, whether it is up, its uptime over 24 hours, its EasyTier version, and its name.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `nodes` | `list` | The shared EasyTier nodes on offer. |
-| `nodes[].url` | `string` | The URL to give `--node`. |
-| `nodes[].name` | `string` | What the node's monitor calls it: where it is and who runs it. |
-| `nodes[].version` | `string` | The EasyTier version it runs, or empty where unknown. |
-| `nodes[].up` | `boolean\|null` | Whether it answered last, or null where unknown. |
-| `nodes[].uptime` | `number\|null` | The share of the last 24 hours it was up, from 0 to 1, or null where unknown. |
 
 ## hmz env
 
@@ -3731,10 +3507,10 @@ Asks no daemon, and takes no `--daemon`.
 | Example | What it does |
 | --- | --- |
 | `hmz help` | Show the commands of hmz, grouped by what they are about. |
-| `hmz help devices revoke` | Show everything about `hmz devices revoke`. |
+| `hmz help daemons add` | Show everything about `hmz daemons add`. |
 | `hmz help --all` | Print the full help of every command. |
 | `hmz help --json` | Print every command as one JSON document, for an agent to load. |
-| `hmz help --json devices` | Print `hmz devices` and the commands under it as one JSON document. |
+| `hmz help --json daemons` | Print `hmz daemons` and the commands under it as one JSON document. |
 | `hmz help completions bash > ~/.local/share/bash-completion/completions/hmz` | Write the bash completion script to where bash loads completions from. |
 | `hmz help completions zsh > ~/.zfunc/_hmz` | Write the zsh completion script to a directory of zsh's `fpath`. |
 | `hmz help completions fish > ~/.config/fish/completions/hmz.fish` | Write the fish completion script to where fish loads completions from. |
@@ -5066,7 +4842,7 @@ The line `Saved.`.
 
 ### hmz settings set listen
 
-Writes every listener the daemon opens, replacing the ones written; listeners open and close at once. Give none to listen nowhere.
+Writes every listener the daemon opens, replacing the ones written; listeners open and close at once, and only while a secret exists. Give none to listen nowhere.
 
 ```text
 hmz settings set listen [SPEC...]
@@ -5074,11 +4850,11 @@ hmz settings set listen [SPEC...]
 
 | Argument or option | What it is |
 | --- | --- |
-| `SPEC` | A listener spec such as `tcp://0.0.0.0:7000`, `ws://0.0.0.0:7001`, `relay:URL`, `webrtc:URL` or `easytier:NAME`; or one JSON list of them. |
+| `SPEC` | A listener spec, `tcp://ADDRESS:PORT` or `p2p`; or one JSON list of them. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz settings set listen tcp://0.0.0.0:7000 ws://0.0.0.0:7001` | Listen on a TCP port and a WebSocket port. |
+| `hmz settings set listen tcp://0.0.0.0:7000 p2p` | Listen on a TCP port and peer to peer. |
 | `hmz settings set listen` | Close every listener. |
 
 The line `Saved.`.
@@ -5119,7 +4895,7 @@ The line `Saved.`.
 
 ### hmz settings set ice_servers
 
-Writes every STUN and TURN server, replacing the ones written. They are only used where this daemon is reached over a `webrtc:` route. A TURN server's credential is read from JSON on standard input, never from the command line; `"credential": true` keeps the one written.
+Writes every STUN and TURN server, replacing the ones written. They are only used where this daemon is reached over a `p2p` route, beside built-in STUN servers. A TURN server's credential is read from JSON on standard input, never from the command line; `"credential": true` keeps the one written.
 
 ```text
 hmz settings set ice_servers [SERVER...]

@@ -27,6 +27,7 @@ from hmz.cli.daemon import daemon
         ["serve", "--listen", "unix:"],
         ["pair"],
         ["devices"],
+        ["relay"],
         ["install", "--now"],
     ],
 )

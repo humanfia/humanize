@@ -470,20 +470,6 @@ def _daemon(argv: list[str]) -> int:
     return daemon(argv)
 
 
-def _relay(argv: list[str]) -> int:
-    """Serves a relay daemons register with and devices reach them through, until stopped.
-
-    Args:
-      argv: What followed the command name.
-
-    Returns:
-      Zero once it has been stopped; one where it could not listen.
-    """
-    from .relay import relay
-
-    return relay(argv)
-
-
 def _update(argv: list[str]) -> int:
     """Moves this install of Humanize to its newest release, with whatever installed it.
 
@@ -700,10 +686,10 @@ INTERNAL = {
     "tools": (_tools, "relay agent tool calls to a flow"),
 }
 
-#: Each command, as what carries it out and the line a listing shows it as. Five are for
+#: Each command, as what carries it out and the line a listing shows it as. Four are for
 #: anybody: running a flow in a directory, serving the
-#: web interface, running, reaching and installing this machine's daemon, serving a relay daemons
-#: and devices meet through, and moving Humanize itself to its newest release -- everything
+#: web interface, running, reaching and installing this machine's daemon, and moving Humanize
+#: itself to its newest release -- everything
 #: else Humanize keeps is walked at the prompt rather than typed, or asked of the daemon by a
 #: declared command (`hmz.cli.commands`), a run already held here included, which `hmz` with
 #: no command opens.
@@ -714,7 +700,6 @@ COMMANDS = {
     "exec": (_exec, "run an agent flow in this directory"),
     "web": (_web, "open this machine's epics in a browser on it"),
     "daemon": (_daemon, "run, reach and install this machine's daemon"),
-    "relay": (_relay, "relay daemons and the devices that reach them"),
     "update": (_update, "update hmz to its newest release"),
     "internal": (_internal, "internal commands used by Humanize; do not run directly"),
 }

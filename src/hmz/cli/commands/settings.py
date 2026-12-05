@@ -462,22 +462,20 @@ COMMANDS = (
                         "set the listeners the daemon opens",
                         says="Writes every listener the daemon opens, "
                         "replacing the ones written; listeners open and "
-                        "close at once. Give none to listen nowhere.",
+                        "close at once, and only while a secret exists. "
+                        "Give none to listen nowhere.",
                         args=(
                             Arg(
                                 ("spec",),
-                                "a listener spec such as "
-                                "`tcp://0.0.0.0:7000`, `ws://0.0.0.0:7001`, "
-                                "`relay:URL`, `webrtc:URL` or "
-                                "`easytier:NAME`; or one JSON list of them",
+                                "a listener spec, `tcp://ADDRESS:PORT` or "
+                                "`p2p`; or one JSON list of them",
                                 many=True,
                             ),
                         ),
                         examples=(
                             Example(
-                                "hmz settings set listen tcp://0.0.0.0:7000 "
-                                "ws://0.0.0.0:7001",
-                                "listen on a TCP port and a WebSocket port",
+                                "hmz settings set listen tcp://0.0.0.0:7000 p2p",
+                                "listen on a TCP port and peer to peer",
                             ),
                             Example("hmz settings set listen", "close every listener"),
                         ),
@@ -488,8 +486,8 @@ COMMANDS = (
                         "set the STUN and TURN servers",
                         says="Writes every STUN and TURN server, replacing the "
                         "ones written. They are only used where this "
-                        "daemon is reached over a `webrtc:` route. A TURN "
-                        "server's credential is read from JSON on "
+                        "daemon is reached over a `p2p` route, beside "
+                        "built-in STUN servers. A TURN server's credential is read from JSON on "
                         "standard input, never from the command line; "
                         '`"credential": true` keeps the one written.',
                         args=(
