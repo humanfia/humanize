@@ -36,12 +36,11 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tracing::{info, warn};
 
-use crate::client::RemoteClient;
+use crate::client;
 use crate::cog::config::AnchorConfig;
 use crate::cog::lending;
 use crate::fence::Fence;
 use crate::proto::{Meta, RemoteError, hello_fences, json};
-use crate::transport;
 
 use local::{join, joined, normpath};
 use remote::{Interrupted, Io, Remote, SETTLING, Signals, Watched, drives, exchanged, ran};
@@ -78,8 +77,7 @@ pub fn drive(config: &AnchorConfig, command: &[OsString]) -> anyhow::Result<i32>
     };
     // Taken before the target is reached: a `^C` from here on gives the turn up tidied.
     let signals = Signals::taken()?;
-    let link = transport::connect(&config.target, &[config.export()], config.token.as_deref())?;
-    let client = RemoteClient::new(link.channel.clone());
+    let client = client::reach(&config.target, &[config.export()])?;
     let (mut stdout, mut stderr) = (std::io::stdout(), std::io::stderr());
     let mut io = Io {
         stdin: libc::STDIN_FILENO,
@@ -101,7 +99,6 @@ pub fn drive(config: &AnchorConfig, command: &[OsString]) -> anyhow::Result<i32>
         &mut io,
     );
     client.close();
-    link.close();
     said
 }
 

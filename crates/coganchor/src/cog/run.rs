@@ -14,11 +14,10 @@ use std::io::{self, Write};
 use serde_json::Value;
 
 use crate::cli::CogArgs;
-use crate::client::RemoteClient;
+use crate::client;
 use crate::cog::config::{AnchorConfig, Refusal, os_said};
 use crate::exit;
 use crate::proto::{Meta, Op, RemoteError};
-use crate::transport;
 
 /// What a copy of the workspace that could not be made is said as (`UNMIRRORED`), which is
 /// also what a turn that failed for one is known by (`hmz.coganchor.backends.SIGNS`).
@@ -95,8 +94,7 @@ fn usage(said: &str) -> i32 {
 /// `check`: asks the target what it is, without running anything on it, and says it as
 /// `hmz internal anchor --check` prints it (cli/anchor.py:119-125).
 pub fn check(config: &AnchorConfig) -> anyhow::Result<String> {
-    let link = transport::connect(&config.target, &[config.export()], config.token.as_deref())?;
-    let client = RemoteClient::new(link.channel.clone());
+    let client = client::reach(&config.target, &[config.export()])?;
     let asked = (|| -> Result<(Meta, usize), RemoteError> {
         let hello = client.start(config.token.as_deref())?;
         let mut request = Meta::new();
@@ -110,7 +108,6 @@ pub fn check(config: &AnchorConfig) -> anyhow::Result<String> {
         Ok((hello, entries))
     })();
     client.close();
-    link.close();
     let (hello, entries) = asked?;
     Ok(found(
         &config.target.describe(),
@@ -213,7 +210,7 @@ mod supervised {
     use std::sync::Arc;
 
     use super::{UNMIRRORED, os_said};
-    use crate::client::RemoteClient;
+    use crate::client::{self, RemoteClient};
     use crate::cog::config::{AnchorConfig, abspath};
     use crate::cog::homes::Home;
     use crate::cog::lending;
@@ -225,7 +222,6 @@ mod supervised {
     use crate::cog::supervisor::{Launch, Options, Supervisor};
     use crate::cog::walls::{Walls, overlay};
     use crate::proto::path_within;
-    use crate::transport;
 
     /// `_supervised` (anchor.py:599-750): the agent here, supervised.
     pub fn supervised(config: &AnchorConfig, home: Option<&Home>) -> anyhow::Result<i32> {
@@ -311,8 +307,8 @@ mod supervised {
             }
         })?;
 
-        let link = transport::connect(&config.target, &[config.export()], config.token.as_deref())?;
-        let client = Arc::new(RemoteClient::new(link.channel.clone()));
+        // Made before the agent is forked, started after: no thread crosses the fork.
+        let client = Arc::new(client::reach(&config.target, &[config.export()])?);
         let ran = turn(
             config,
             &agent,
@@ -324,7 +320,6 @@ mod supervised {
             &redirects,
         );
         client.close();
-        link.close();
         ran
     }
 

@@ -22,6 +22,11 @@ pub mod exit;
 pub mod fence;
 pub mod host;
 pub mod log;
+/// The node-to-node gRPC wire, `coganchor.v1`, generated from `proto/node.proto`.
+#[allow(clippy::all, clippy::pedantic, missing_docs)]
+pub mod pb {
+    tonic::include_proto!("coganchor.v1");
+}
 pub mod proto;
 #[cfg(target_os = "linux")]
 pub mod sys;

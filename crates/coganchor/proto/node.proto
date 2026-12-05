@@ -1,0 +1,226 @@
+// The node-to-node wire of coganchor: what one node (a cog or an anchor) asks of another over
+// the HTTP/2 connection of their edge. File content does not travel here but as S3 on the same
+// connection (bucket `eN` = the Nth export `Node.Hello` lists, key = the path below it).
+//
+// A failure is a gRPC status whose message is the operating system's description and whose
+// metadata carries the serving machine's errno verbatim as `x-errno` (and, where the error
+// concerns one file, its path as `x-filename`).
+//
+// Paths are strings; a byte that is not UTF-8 travels as the private-use character
+// `crate::proto::json` stands it in with.
+
+syntax = "proto3";
+
+package coganchor.v1;
+
+// Who the node is and what it serves.
+service Node {
+  rpc Hello(HelloRequest) returns (HelloReply);
+}
+
+message HelloRequest {
+  // The wire version the asking node speaks: 1.
+  uint32 version = 1;
+}
+
+message Export {
+  string virtual_path = 1;
+  string real_path = 2;
+}
+
+message Fences {
+  // Whether commands run here can be fenced on the filesystem (Landlock) and the network.
+  bool fs = 1;
+  bool net = 2;
+}
+
+message HelloReply {
+  uint32 version = 1;
+  string hostname = 2;
+  // As `sys.platform` spells it: `linux` or `darwin`.
+  string platform = 3;
+  uint32 pid = 4;
+  // In the order the S3 buckets `e0`, `e1`, ... number them.
+  repeated Export exports = 5;
+  Fences fence = 6;
+  // What answered: `coganchor <version>`.
+  string build = 7;
+}
+
+// Metadata operations on virtual paths. Content goes by S3.
+service Fs {
+  rpc Stat(PathRequest) returns (Entry);
+  rpc ListDir(PathRequest) returns (Listing);
+  rpc Mkdir(MkdirRequest) returns (Empty);
+  rpc Rmdir(PathRequest) returns (Empty);
+  rpc Unlink(PathRequest) returns (Empty);
+  rpc Rename(RenameRequest) returns (Empty);
+  rpc Symlink(SymlinkRequest) returns (Empty);
+  rpc Link(LinkRequest) returns (Empty);
+  rpc Readlink(PathRequest) returns (ReadlinkReply);
+  rpc Chmod(ChmodRequest) returns (Empty);
+  rpc Truncate(TruncateRequest) returns (Empty);
+  rpc Utime(UtimeRequest) returns (Empty);
+}
+
+message Empty {}
+
+message PathRequest {
+  string path = 1;
+}
+
+// One path, not following a final symbolic link.
+message Entry {
+  // Set in a listing only.
+  string name = 1;
+  // `file`, `dir`, `link` or `other`.
+  string kind = 2;
+  uint32 mode = 3;
+  uint64 size = 4;
+  int64 mtime_ns = 5;
+  // What a link names.
+  optional string target = 6;
+}
+
+message Listing {
+  repeated Entry entries = 1;
+  // The directory's own, following links.
+  uint32 mode = 2;
+  int64 mtime_ns = 3;
+}
+
+message MkdirRequest {
+  string path = 1;
+  // 0777 when absent.
+  optional uint32 mode = 2;
+  bool parents = 3;
+}
+
+message RenameRequest {
+  string src = 1;
+  string dst = 2;
+  // Absent or true replaces; false fails with EEXIST where `dst` is there.
+  optional bool replace = 3;
+}
+
+message SymlinkRequest {
+  string path = 1;
+  string target = 2;
+}
+
+message LinkRequest {
+  string src = 1;
+  string dst = 2;
+}
+
+message ReadlinkReply {
+  string target = 1;
+}
+
+message ChmodRequest {
+  string path = 1;
+  uint32 mode = 2;
+}
+
+message TruncateRequest {
+  string path = 1;
+  int64 size = 2;
+}
+
+message UtimeRequest {
+  string path = 1;
+  // Both absent is now; one absent keeps that time.
+  optional int64 atime_ns = 2;
+  optional int64 mtime_ns = 3;
+}
+
+// Commands run on the serving node.
+service Exec {
+  // The first message is `start`; the rest steer the command. The reply streams its output
+  // and ends with `exited`.
+  rpc Run(stream ExecInput) returns (stream ExecOutput);
+}
+
+message Winsize {
+  uint32 rows = 1;
+  uint32 cols = 2;
+}
+
+message EnvVar {
+  string name = 1;
+  string value = 2;
+}
+
+message Start {
+  repeated string argv = 1;
+  // What to execute in place of `argv[0]`, which is then only the name it is given.
+  optional string program = 2;
+  string cwd = 3;
+  // Laid over the serving node's own environment, in this order.
+  repeated EnvVar env = 4;
+  // Under a pseudo-terminal of `winsize` rather than on pipes.
+  bool tty = 5;
+  Winsize winsize = 6;
+  // The fence policy, as the JSON object `coganchor` documents; absent runs it unfenced.
+  optional string fence_json = 7;
+}
+
+message ExecInput {
+  oneof input {
+    Start start = 1;
+    bytes stdin = 2;
+    // Closes its stdin.
+    bool stdin_eof = 3;
+    // Sent to its process group.
+    int32 signal = 4;
+    Winsize resize = 5;
+    // Whether its terminal stops passing output on (it waits, losing nothing).
+    bool hold = 6;
+  }
+}
+
+message Output {
+  // 1 stdout, 2 stderr.
+  uint32 stream = 1;
+  bytes data = 2;
+}
+
+message Exited {
+  oneof status {
+    int32 exit_code = 1;
+    int32 signal = 2;
+  }
+}
+
+message ExecOutput {
+  oneof event {
+    Output output = 1;
+    Exited exited = 2;
+  }
+}
+
+// TCP connections out of the serving node's machine.
+service Tunnel {
+  // The first message is `open`; then bytes both ways, each direction ended by its `eof`.
+  rpc Open(stream TunnelInput) returns (stream TunnelOutput);
+}
+
+message Destination {
+  string host = 1;
+  uint32 port = 2;
+}
+
+message TunnelInput {
+  oneof input {
+    Destination open = 1;
+    bytes data = 2;
+    bool eof = 3;
+  }
+}
+
+message TunnelOutput {
+  oneof event {
+    bytes data = 1;
+    bool eof = 2;
+  }
+}
