@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import socket
 import threading
 from typing import TYPE_CHECKING, Self, cast
@@ -45,6 +46,10 @@ _CHUNK = 1 << 16
 
 #: Normal closure, a policy refused, and a failure on the server's side (RFC 6455, 7.4.1).
 _DONE, _POLICY, _FAILED = 1000, 1008, 1011
+
+#: The text of a secret, as it is read: spaces and `-` dropped, any case (Section 16.4.3 of
+#: concepts.md).
+_SECRET = re.compile(r"[a-z2-7]{32}")
 
 #: The route kinds `/dial` does not open: `/rpc` covers this machine's daemon (Section 4.8.2 of
 #: web/web.md).
@@ -290,7 +295,10 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
         return
     messages = socket_.messages()
     secret = "" if parsed.trusted else _given(next(messages, None), "secret")
-    if not isinstance(secret, str) or not (parsed.trusted or secret):
+    if not isinstance(secret, str) or not (
+        parsed.trusted
+        or _SECRET.fullmatch(re.sub(r"[\s-]", "", secret).lower())
+    ):
         socket_.close(_POLICY, f"{route} needs the secret of the daemon it reaches.")
         return
 
@@ -310,7 +318,7 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
             said = str(why) or type(why).__name__
             told("failed", said)
             # A secret the daemon refused is the page's to change (Section 4.8.3 of web/web.md).
-            refused = said == f"{route} did not accept this secret."
+            refused = said == f"{parsed} did not accept this secret."
             socket_.close(_POLICY if refused else _FAILED, said)
             return
         opened.append(pipe)

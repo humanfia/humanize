@@ -3,7 +3,7 @@
 // daemon they reach.
 
 import { t } from '../i18n.js'
-import { routeKind } from './routes.js'
+import { routeKind, trusted } from './routes.js'
 
 /** A daemon's name (Section 3.13.3 of protocol/web/web.md). */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -29,9 +29,9 @@ function secreted(secret) {
   if (secret !== undefined && typeof secret !== 'string') throw new Error(t('A daemon\'s secret is text.'))
 }
 
-/** An entry as it is kept: its secret only where it has one. */
+/** An entry as it is kept: its secret only where it has one and a route of it is untrusted. */
 function entered({ secret, ...rest }) {
-  return secret ? { ...rest, secret } : rest
+  return secret && !rest.routes.every(trusted) ? { ...rest, secret } : rest
 }
 
 /**

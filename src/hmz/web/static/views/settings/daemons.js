@@ -180,8 +180,10 @@ export function draw(holder) {
     const kinds = h('div', { class: 'segmented', role: 'group', 'aria-label': t('Kind'), 'data-hmz': 'daemon-kind' })
     const body = h('div', { class: 'grid' })
     const about = h('aside', { class: 'daemon-about', 'data-hmz': 'daemon-about', 'aria-live': 'polite' })
-    // The routes after the one its carrier writes, in the order tried.
-    const more = routeList(was.routes.slice(1), 'daemon-routes')
+    // The routes after the one its carrier writes, in the order tried: every one where the first
+    // is of no carrier the form offers, which its carrier's field then leaves as it is.
+    const odd = Boolean(editing) && CARRIERS[carrier][1] !== routeKind(was.routes[0] || '')
+    const more = routeList(odd ? was.routes : was.routes.slice(1), 'daemon-routes')
     const routes = h('div', { class: 'grid' })
     const pressed = (label, on, act) => h('button', { type: 'button', 'aria-pressed': String(on), onclick: act }, label)
     const pick = (chosen) => {
@@ -221,6 +223,7 @@ export function draw(holder) {
       const secret = secretField()
       fill(body, part(t('Address'), 'daemon-address', address, true, t('Where the other daemon listens, as host:port.')), secret.node)
       return () => {
+        if (odd && !address.value.trim()) return { route: '', ...secret.read() }
         const route = `tcp://${address.value.trim()}`
         if (routeKind(route) !== 'tcp') throw new Error(t('Say the address as {example}.', { example: 'host:port' }))
         return { route, ...secret.read() }
@@ -280,14 +283,16 @@ export function draw(holder) {
         if (alias.value && alias.value !== CUSTOM && !name.value.trim()) name.value = alias.value.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[._-]+/, '')
       })
       shown()
-      fill(body, part(t('Host'), 'daemon-alias', h('div', {}, alias, said), true, t('Hosts come from ~/.ssh/config.')), written)
+      // Its secret is for the untrusted routes tried after it, where it has any.
+      const secret = secretField()
+      fill(body, part(t('Host'), 'daemon-alias', h('div', {}, alias, said), true, t('Hosts come from ~/.ssh/config.')), written, secret.node)
       return () => {
         if (alias.value !== CUSTOM) {
           if (!alias.value) throw new Error(t('Pick a host of your SSH config.'))
-          return { route: sshRoute({ host: alias.value }) }
+          return { route: sshRoute({ host: alias.value }), ...secret.read() }
         }
         if (!host.value.trim()) throw new Error(t('Say the host.'))
-        return { route: sshRoute({ host: host.value.trim(), user: user.value.trim(), port: port.value, identity: key.value(), jump: jump.value.trim(), options: extra.read() }) }
+        return { route: sshRoute({ host: host.value.trim(), user: user.value.trim(), port: port.value, identity: key.value(), jump: jump.value.trim(), options: extra.read() }), ...secret.read() }
       }
     }
 
@@ -295,7 +300,7 @@ export function draw(holder) {
     async function save() {
       const { route, secret } = made()
       const called = name.value.trim()
-      const routes = [route, ...more.read().filter((one) => one !== route)]
+      const routes = route ? [route, ...more.read().filter((one) => one !== route)] : more.read()
       // An untrusted route is opened with a secret alone: one typed, or the one kept.
       const bare = !secret && !editing?.secret && routes.find((one) => routeKind(one) && !trusted(one))
       if (bare) throw new Error(t('{route} needs the secret of the daemon it reaches.', { route: bare }))
@@ -304,6 +309,8 @@ export function draw(holder) {
         await daemons.update(editing.name, changes)
         // Reached afresh, by its new name, routes or secret.
         forget(editing.name)
+        // What was kept of its conversations may be another machine's from here on.
+        logs.dropOf(editing.name)
       } else {
         await daemons.add(changes)
       }
