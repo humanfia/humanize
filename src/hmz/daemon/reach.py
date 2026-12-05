@@ -614,7 +614,7 @@ class Links:
         return {LINK: str(path)}
 
     def _takes(self, listening: socket.socket, reach: Reach) -> None:
-        from hmz.reach.pipes import SocketPipe
+        from hmz.rpc.pipe import SocketPipe
 
         while True:
             try:

@@ -471,8 +471,8 @@ def dialed(
     """
     import errno
 
-    from hmz.reach.pipes import SocketPipe
     from hmz.rpc import Closed, Code, Peer, RpcError, hello
+    from hmz.rpc.pipe import SocketPipe
 
     one = where.connects(at, seconds)
     one.settimeout(None)

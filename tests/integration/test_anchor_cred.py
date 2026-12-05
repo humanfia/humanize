@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import binary
+from hmz.coganchor import binary, launch
 from hmz.coganchor.providers import redirect
 
 if TYPE_CHECKING:
@@ -26,7 +26,7 @@ PATIENCE = 60
 
 
 def _run(line: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    return launch.run(
         line, capture_output=True, text=True, timeout=PATIENCE, check=False
     )
 
@@ -40,18 +40,18 @@ def test_a_turn_with_nothing_to_point_elsewhere_runs_as_itself(tmp_path: Path) -
     assert marker.exists()
 
 
-def test_swaps_are_named_on_the_line_the_turn_is_spawned_as() -> None:
+def test_swaps_are_the_cred_the_turn_is_held_under() -> None:
     line = redirect.command(
         [("/home/me/.claude/.credentials.json", "/p/creds.json")],
         ["claude", "--print"],
         kept=[("/home/me/.claude/projects", "/runs/r1/projects")],
     )
 
-    assert line[0] == str(binary.here())
-    assert line[1:3] == ["internal", "cred"]
-    assert "--map=/home/me/.claude/.credentials.json=/p/creds.json" in line
-    assert "--keep=/home/me/.claude/projects=/runs/r1/projects" in line
-    assert line[-3:] == ["--", "claude", "--print"]
+    assert line == ["claude", "--print"]
+    assert line.cred == {
+        "map": [["/home/me/.claude/.credentials.json", "/p/creds.json"]],
+        "keep": [["/home/me/.claude/projects", "/runs/r1/projects"]],
+    }
 
 
 @pytest.mark.skipif(
@@ -160,8 +160,18 @@ def test_the_program_is_the_turns_own_child_as_it_would_be_unsupervised(
     tmp_path: Path,
 ) -> None:
     parent = tmp_path / "parent"
+    # `coganchor internal cred` itself, as the controller runs it under a turn's cred.
     turn = subprocess.Popen(
-        _line(tmp_path, f"echo $PPID > {parent}"),
+        [
+            str(binary.here()),
+            "internal",
+            "cred",
+            f"--map={tmp_path / 'theirs.json'}={tmp_path / 'mine.json'}",
+            "--",
+            "/bin/sh",
+            "-c",
+            f"echo $PPID > {parent}",
+        ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -176,7 +186,7 @@ def test_a_turn_that_is_killed_takes_its_program_but_not_what_left_it(
 ) -> None:
     marker, pidfile = tmp_path / "done", tmp_path / "pid"
     script = f"{_detaching(marker)}; setsid sleep 300 & echo $! > {pidfile}; wait"
-    turn = subprocess.Popen(
+    turn = launch.popen(
         _line(tmp_path, script),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

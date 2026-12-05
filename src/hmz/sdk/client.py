@@ -65,7 +65,7 @@ class Client(Session):
           OSError: If the daemon cannot be reached or started, or speaks another protocol --
             `EADDRINUSE`, saying so -- and, for `ai-chan`, where no scoped link is named.
         """
-        from hmz.reach.pipes import SocketPipe
+        from hmz.rpc.pipe import SocketPipe
 
         if kind == "ai-chan":
             from hmz.runtime.doing.aichan import linked

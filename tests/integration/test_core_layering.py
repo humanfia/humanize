@@ -29,7 +29,8 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 #: What each layer may import besides its own subtree and `hmz` itself. The longest layer a
 #: module is under is its layer, and naming a layer covers every module inside it.
 ALLOWED: dict[str, set[str]] = {
-    "hmz.coganchor": {"hmz.runtime.telemetry"},
+    # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing.
+    "hmz.coganchor": {"hmz.rpc", "hmz.runtime.telemetry"},
     "hmz.runtime": set(),
     "hmz.runtime.kept": {"hmz.coganchor.nous", "hmz.coganchor.spelling"},
     "hmz.runtime.settings": {

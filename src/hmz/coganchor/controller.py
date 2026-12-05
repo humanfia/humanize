@@ -247,8 +247,8 @@ def _dials(mdir: Path | None) -> Dial:
         import socket
 
         from hmz.coganchor import unix
-        from hmz.reach.pipes import SocketPipe
         from hmz.rpc.peer import Peer
+        from hmz.rpc.pipe import SocketPipe
 
         ends = time.monotonic() + _PATIENCE
         while True:

@@ -71,10 +71,10 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 
 | Layer | Holds | May import |
 | --- | --- | --- |
-| `rpc` | NDJSON, and JSON-RPC over any pipe | nothing |
+| `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `coganchor.atomic`, `coganchor.settings`, `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
-| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller | `runtime.telemetry` |
+| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller | `rpc`, `runtime.telemetry` |
 | `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `daemon.where`, `rpc.pipe` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports | `runtime.flowing`, `coganchor.faking` |
 | `runtime` | the rest of `runtime/` not named below | nothing |

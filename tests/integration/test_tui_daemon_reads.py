@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.daemon import where
-from hmz.reach.pipes import SocketPipe
 from hmz.rpc import PROTOCOL, Peer
+from hmz.rpc.pipe import SocketPipe
 from hmz.tui import Humanize
 from tests.integration.doubles_tui import (
     MODEL,

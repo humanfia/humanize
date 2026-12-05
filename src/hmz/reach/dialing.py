@@ -19,8 +19,9 @@ import sys
 import time
 from typing import TYPE_CHECKING
 
-from hmz.reach.pipes import ProcessPipe, SocketPipe
+from hmz.reach.pipes import ProcessPipe
 from hmz.reach.routes import Route
+from hmz.rpc.pipe import SocketPipe
 
 if TYPE_CHECKING:
     from collections.abc import Callable

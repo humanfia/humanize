@@ -206,7 +206,7 @@ class Router:
         self._done.set()
 
     def _takes(self) -> None:
-        from hmz.reach.pipes import SocketPipe
+        from hmz.rpc.pipe import SocketPipe
 
         self._listening.settimeout(_TICK)
         touched = time.monotonic()
