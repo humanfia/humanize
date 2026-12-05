@@ -21,9 +21,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hmz.daemon import where
 from hmz.runtime.epic import JOURNAL
 from tests.conftest import places, rehome
 from tests.integration.doubles_web import PATIENCE
@@ -218,7 +220,7 @@ def kept(page: Page, *entries: dict[str, Any]) -> None:
 
     Args:
       page: The page.
-      entries: Each `{name, id, routes}`.
+      entries: Each `{name, routes, secret?}`.
     """
     page.evaluate(
         """async (entries) => {
@@ -370,20 +372,26 @@ class Wire:
 
 @dataclasses.dataclass(frozen=True)
 class Another:
-    """`hmz daemon serve` under a home of its own, as another machine's daemon: its TCP port."""
+    """`hmz daemon serve` under a home of its own, as another machine's daemon.
+
+    Its TCP port, and a secret it made, which the page reaches it with.
+    """
 
     env: dict[str, str]
     port: int
+    secret: str
 
-    def code(self) -> str:
-        """A pairing code it makes, over its listener."""
-        return subprocess.run(
-            [sys.executable, "-m", "hmz", "devices", "pair"],
-            env=self.env,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()[0]
+    def entry(self, name: str) -> dict[str, Any]:
+        """It, as the page keeps it under a name."""
+        return {
+            "name": name,
+            "routes": [f"tcp://127.0.0.1:{self.port}"],
+            "secret": self.secret,
+        }
+
+
+#: A secret, as `hmz daemon secrets generate` says it.
+_SECRET = re.compile(r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}")
 
 
 @contextlib.contextmanager
@@ -391,12 +399,14 @@ def another(under: Path) -> Generator[Another]:
     """Another machine's daemon, listening on a TCP port of loopback, until the block ends."""
     # A home of its own, which is where it reads Humanize's own settings.
     (under / "another-home").mkdir(exist_ok=True)
+    # Short, as a socket's path under it must be; and its daemon's own.
+    short = tempfile.mkdtemp(prefix="a", dir=os.environ.get("TMPDIR"))
     there = dict(
         os.environ,
         HOME=str(under / "another-home"),
         **places(under / "another"),
-        # Short, as a socket's path under it must be.
-        TMPDIR=tempfile.mkdtemp(prefix="a", dir=os.environ.get("TMPDIR")),
+        TMPDIR=short,
+        XDG_RUNTIME_DIR=short,
     )
     serving = subprocess.Popen(
         [
@@ -413,22 +423,31 @@ def another(under: Path) -> Generator[Another]:
         text=True,
     )
     try:
+        # A secret is asked of it once it holds its directory, else the asking starts another.
+        ending = time.monotonic() + 30
+        while where.held(Path(short) / "hmz").get("pid") != serving.pid:
+            assert serving.poll() is None
+            assert time.monotonic() < ending
+            time.sleep(0.1)
+        made = subprocess.run(
+            [sys.executable, "-m", "hmz", "daemon", "secrets", "generate", "web"],
+            env=there,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        secret = _SECRET.search(made.stdout)
+        assert secret is not None, made.stdout
+        # Its TCP listener opens once it has a secret.
         assert serving.stdout is not None
-        said = serving.stdout.readline()
-        assert "listening on tcp://" in said, said
-        yield Another(there, int(said.strip().rsplit(":", 1)[1]))
+        said = ""
+        while "listening on tcp://" not in said:
+            said = serving.stdout.readline()
+            assert said, "the daemon there ended"
+        yield Another(there, int(said.strip().rsplit(":", 1)[1]), secret.group())
     finally:
         serving.terminate()
         serving.wait(10)
-
-
-def paired(page: Page, name: str, code: str) -> None:
-    """Pairs the page with a daemon by its code, as the Daemons settings do, and opens it again."""
-    page.evaluate(
-        "async ([name, code]) => (await import('/api.js')).pair(name, code)",
-        [name, code],
-    )
-    again(page)
 
 
 def chatted(page: Session, workspace: Path, task: str, *, stopped: bool = True) -> str:
@@ -447,7 +466,6 @@ def chatted(page: Session, workspace: Path, task: str, *, stopped: bool = True) 
     Returns:
       The chat's id.
     """
-    import time
     import uuid
 
     from tests.integration.doubles_core import AGENT

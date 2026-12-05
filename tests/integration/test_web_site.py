@@ -306,6 +306,8 @@ def test_the_editor_and_the_terminal_are_served_as_the_pages_own_files(
         }
         assert policy["style-src"] == "'self' 'unsafe-inline'"
         assert policy["script-src"] == "'self'"
+        # The page reaches nothing but its own server: `/rpc` and `/dial`.
+        assert policy["connect-src"] == "'self'"
 
 
 def test_a_picture_of_the_page_is_served_as_one(
@@ -445,7 +447,6 @@ def test_the_page_speaks_to_this_machines_daemon_over_rpc(project: Path) -> None
         browser.signs_in()
         with browser.session() as page:
             assert page.said["device"] == "local"
-            assert page.said["paired"] is True
             listed = page.call("workspaces.list", here=str(project))
             assert str(project.resolve()) in str(listed)
 

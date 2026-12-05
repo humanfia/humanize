@@ -2360,6 +2360,11 @@
    "wants": "a step of a settings page -- {what}, a button or way in such as Sign in again -- needs this machine's terminal or a file on it, and the page manages another machine's daemon, so it is not done: {what} runs on this machine, so it is done on Local only",
    "where": "line a list says under itself while or after something is done, lower-case start, no full stop",
    "text": "{what} runs on this machine, so it is done on Local only"
+  },
+  {
+   "wants": "button of the terminal interface's flow graph form: add a node to the graph",
+   "where": "a choice in a form of the terminal interface",
+   "text": "Add node"
   }
  ],
  "model": "gcp/google/gemini-4-argon"

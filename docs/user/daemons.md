@@ -89,7 +89,7 @@ While you edit a TCP or P2P machine, leave **Secret** empty to keep the current 
 
 ### Manage secrets
 
-Under `Local`, **Secrets** lists the secrets of this machine's daemon by name, with when each was made and last used. Click **Generate**, type a name, and copy the secret from the dialog: it is shown once. **Rotate** replaces a secret and shows the new one once; **Revoke** deletes it. Either closes the sessions opened with that secret at once, and the machine or browser that used it needs the new secret to come back.
+Under `Local`, **Secrets** lists the secrets of this machine's daemon by name, with when each was made and last used. Type a name, click **New secret**, and copy the secret from the dialog: it is shown once. **Rotate** replaces a secret and shows the new one once; **Revoke** deletes it. Either closes the sessions opened with that secret at once, and the machine or browser that used it needs the new secret to come back.
 
 ### Switch machines
 

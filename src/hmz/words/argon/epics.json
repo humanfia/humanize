@@ -1061,6 +1061,11 @@
    "where": "a line the command prints",
    "one": "{n} frontend let go.",
    "text": "{n} frontends let go."
+  },
+  {
+   "wants": "message of `hmz epic claim`: the roles asked for are now this frontend's",
+   "where": "a line the command prints",
+   "text": "Claimed."
   }
  ],
  "model": "gcp/google/gemini-4-argon"

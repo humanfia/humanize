@@ -61,13 +61,12 @@ _KINDS = {
     ".json": "application/json",
 }
 
-#: What a page of the interface may load and run: its own files and nothing else, but that it
-#: may reach the relay of any `webrtc:` route, whose host the server cannot know, that the
+#: What a page of the interface may load and run: its own files and nothing else, but that the
 #: editor and the terminal in static/vendor may style what they draw from their own scripts, and
 #: that it may frame its own `faces/frame.html`.
 _POLICY = (
     "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-    "script-src 'self'; connect-src 'self' ws: wss:; frame-src 'self'; "
+    "script-src 'self'; connect-src 'self'; frame-src 'self'; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
 
@@ -442,7 +441,7 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/rpc":
             rpc(opened)
         else:
-            dials(opened, query.get("route", ""), query.get("id", ""), self.site.dials)
+            dials(opened, query.get("route", ""), self.site.dials)
 
     def _file(self, path: str) -> None:
         """One of the files the page is made of (Section 4.5.3 and 4.5.4 of web/web.md)."""
