@@ -505,7 +505,7 @@ async def test_a_hook_that_gates_tools_refuses_a_harness_asked_to_run_on_its_env
 
     said = str(refused.value)
     assert "harness cannot run where harness_runtime (env) says" in said
-    assert "pass harness_runtime=envs.workspace.machine" in said
+    assert "pass harness_runtime=<a LocalEnv>.machine" in said
 
 
 #: The machine another environment of the run is open on, reached at `ssh://gpu`.

@@ -532,7 +532,7 @@ class HarnessDriver:
             # this process, which a CLI on another machine cannot start.
             raise UnsupportedOperation(
                 f"{self.harness} cannot offer the flow's tools to a CLI on another"
-                " machine; pass harness_runtime=envs.workspace.machine"
+                " machine; pass harness_runtime=<a LocalEnv>.machine"
             )
         if machine is None:
             self._check_installed()
@@ -906,7 +906,7 @@ class HarnessDriver:
                 (
                     f"{self._named()} is not installed on {where}: "
                     f"{backends.installing(self._spec.cli)} there, or run "
-                    "it with harness_runtime=envs.workspace.machine"
+                    "it with harness_runtime=<a LocalEnv>.machine"
                 ),
             )
         if asked.returncode:
@@ -946,7 +946,7 @@ class HarnessDriver:
             (
                 f"{where} cannot fence the agent to its permission: it needs Landlock"
                 f"{'' if fence.online else ' ABI 4 and seccomp'}; grant the agent "
-                "everything, or run it with harness_runtime=envs.workspace.machine"
+                "everything, or run it with harness_runtime=<a LocalEnv>.machine"
             ),
         )
 
@@ -1101,7 +1101,7 @@ def _ungated(hung: frozenset[HookKind]) -> None:
         raise UnsupportedOperation(
             f"a {' and a '.join(sorted(hung & _GATES))} hook cannot gate the "
             "tools of a CLI on another machine; pass "
-            "harness_runtime=envs.workspace.machine"
+            "harness_runtime=<a LocalEnv>.machine"
         )
 
 

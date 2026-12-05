@@ -1,8 +1,8 @@
 """A session kept on a container's work, carried on by a later run: its CLI runs here.
 
-Each run is a real `python -m hmz exec` whose one environment is a docker container -- the
-fake `docker`, which runs what it is sent on this machine, its harness asked for on this machine
-(`harness_runtime=envs.workspace.machine`): the stand-in `claude` runs here, in a mirror of the
+Each run is a real `python -m hmz exec` whose work is a docker container -- the fake `docker`,
+which runs what it is sent on this machine -- with its harness asked for on this machine, the
+machine of the flow's `LocalEnv` role: the stand-in `claude` runs here, in a mirror of the
 container's work that each run makes for itself, and keeping its conversations where one
 working here does. The stand-in resumes a conversation only from where Claude keeps one for the
 directory it is started in, so the later run's session goes on only where the kept copy was
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 #: A flow that keeps its session in its state after a turn on its one environment; a run
 #: picking it up carries the session on there.
 REMEMBERS = """
-from hmz.flows import Agent, AgentCollection, Env, EnvCollection, FlowParams, flow
+from hmz.flows import Agent, AgentCollection, Env, EnvCollection, FlowParams, LocalEnv, flow
 
 
 class Agents(AgentCollection):
@@ -38,6 +38,7 @@ class Agents(AgentCollection):
 
 class Envs(EnvCollection):
     there: Env
+    workspace: LocalEnv
 
 
 class Params(FlowParams):
@@ -53,7 +54,7 @@ async def remembers(task, *, agents, envs, params, ctx):
             "the word is papaya",
             session=session,
             env=envs["there"],
-            harness_runtime=envs.workspace.machine,
+            harness_runtime=envs["workspace"].machine,
         )
         ctx.state["boundary"] = session
         return said
@@ -62,7 +63,7 @@ async def remembers(task, *, agents, envs, params, ctx):
         f"{params.step}: what was the word?",
         session=again,
         env=envs["there"],
-        harness_runtime=envs.workspace.machine,
+        harness_runtime=envs["workspace"].machine,
     )
 """
 
