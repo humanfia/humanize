@@ -425,7 +425,11 @@ def test_a_turn_of_a_stand_in_agent_carries_its_streams_and_its_status(
 ) -> None:
     started = control.call(
         "turns.start",
-        cog={"target": f"local:{real}", "workspace": str(real)},
+        cog={
+            "target": f"local:{real}",
+            "workspace": "/w",
+            "shadow": str(real.with_name("mirror")),
+        },
         argv=["/bin/sh", "-c", 'echo agent; read line; echo "got:$line"; exit 5'],
     )
     control.until("turns.output", started["sub"], timeout=PATIENCE)
@@ -476,7 +480,11 @@ def test_a_turn_signalled_through_the_controller_ends_by_that_signal(
 ) -> None:
     started = control.call(
         "turns.start",
-        cog={"target": f"local:{real}", "workspace": str(real)},
+        cog={
+            "target": f"local:{real}",
+            "workspace": "/w",
+            "shadow": str(real.with_name("mirror")),
+        },
         argv=["/bin/sh", "-c", "echo up; exec sleep 30"],
     )
     control.until("turns.output", started["sub"], timeout=PATIENCE)
