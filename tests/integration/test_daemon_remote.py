@@ -683,7 +683,7 @@ def test_a_connect_over_stdio_that_is_interrupted_exits_without_a_traceback(
     )
     try:
         assert connected.stdout is not None
-        assert connected.stdout.readline() == b"hmz-stdio/1\n"
+        assert connected.stdout.readline() == b'{"hmz":"stdio/1"}\n'
         # As the desktop app stops the process of every pipe it closes.
         connected.send_signal(signal.SIGINT)
         _, said = connected.communicate(timeout=PATIENCE)

@@ -1,5 +1,5 @@
 //! On Windows hmz lives in WSL: everything of hmz's, uv's or the login shell's, and the `ssh`
-//! of a `stdio:ssh` route, is started through `wsl.exe`, in the default distribution, from its
+//! of an `ssh` route, is started through `wsl.exe`, in the default distribution, from its
 //! user's home.
 
 use std::collections::HashMap;

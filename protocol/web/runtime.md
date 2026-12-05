@@ -28,17 +28,17 @@ normative. It is cited by the tag [WEB-RUNTIME].
   - [5.3. The web port](#53-the-web-port)
   - [5.4. The forwarding page](#54-the-forwarding-page)
   - [5.5. The machine directory](#55-the-machine-directory)
-  - [5.6. EasyTier binaries](#56-easytier-binaries)
-  - [5.7. The device identity](#57-the-device-identity)
+  - [5.6. Secrets](#56-secrets)
+  - [5.7. Files of an earlier release](#57-files-of-an-earlier-release)
   - [5.8. ssh connection sharing](#58-ssh-connection-sharing)
 - [6. Network](#6-network)
   - [6.1. The listener](#61-the-listener)
   - [6.2. The destinations](#62-the-destinations)
   - [6.3. The daemon of this machine](#63-the-daemon-of-this-machine)
   - [6.4. Remote daemons](#64-remote-daemons)
-  - [6.5. WebRTC, STUN and TURN](#65-webrtc-stun-and-turn)
-  - [6.6. Relays](#66-relays)
-  - [6.7. EasyTier](#67-easytier)
+  - [6.5. STUN and TURN](#65-stun-and-turn)
+  - [6.6. TCP](#66-tcp)
+  - [6.7. Peer to peer](#67-peer-to-peer)
   - [6.8. ssh](#68-ssh)
   - [6.9. What the wire shows](#69-what-the-wire-shows)
 - [7. Processes](#7-processes)
@@ -46,9 +46,9 @@ normative. It is cited by the tag [WEB-RUNTIME].
   - [7.2. Rules common to every program](#72-rules-common-to-every-program)
   - [7.3. The daemon](#73-the-daemon)
   - [7.4. The browser](#74-the-browser)
-  - [7.5. `stdio:` routes](#75-stdio-routes)
-  - [7.6. `easytier-core`](#76-easytier-core)
-  - [7.7. hmz on the machine of a `stdio:ssh` route](#77-hmz-on-the-machine-of-a-stdiossh-route)
+  - [7.5. `ssh` and `wsl` routes](#75-ssh-and-wsl-routes)
+  - [7.6. Programs of other routes](#76-programs-of-other-routes)
+  - [7.7. hmz on the machine of an `ssh` route](#77-hmz-on-the-machine-of-an-ssh-route)
 - [8. Security Considerations](#8-security-considerations)
 - [9. References](#9-references)
   - [9.1. Normative References](#91-normative-references)
@@ -63,11 +63,10 @@ Out of scope:
 
 - The page, what it draws and what the user does on it, and the paths the server serves: [WEB].
 - The texts the page shows: [WEB-TEXTS].
-- The daemon's carrier, its frames and its methods, which `/rpc` and `/dial` carry: [RPC] and
+- The daemon's carrier, its lines and its methods, which `/rpc` and `/dial` carry: [RPC] and
   [METHODS].
 - The daemon's settings file, its format and its lock: [DAEMON-SETTINGS].
 - What a daemon does on its machine, the one the server starts among them: [DAEMON].
-- The relay a `relay:` or `webrtc:` route goes through: [RELAY].
 
 The key words "MUST", "MUST NOT" and "MAY" in this document are to be interpreted as described in
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
@@ -149,28 +148,24 @@ otherwise:
 | Variable | Set on | Value | Clause |
 | --- | --- | --- | --- |
 | `TMPDIR` | the daemon the server starts | the server's `<tmp>` | 7.3.1 |
-| `ET_NETWORK_SECRET`; every other variable whose name begins with `ET_` removed | `easytier-core` | the derived secret | 7.6.2 |
-| `UV_NO_MODIFY_PATH` | the install of hmz on the machine of a `stdio:ssh` route | `1` | 7.7.2 |
+| `UV_NO_MODIFY_PATH` | the install of hmz on the machine of an `ssh` route | `1` | 7.7.2 |
 
 ## 4. Settings
 
 **4.1** The server MUST read, of the daemon's settings file of this machine (Section 4.5 of
-[DAEMON-FILES]), the keys `easytier`, `ssh_reuse` and `easytier_core` (Section 4.1), and no other
+[DAEMON-FILES]), the keys `ssh_reuse` and `ice_servers` (Section 4.4 and Section 6.5), and no other
 key; it MUST NOT read `name`, since the page names itself to a daemon with an empty name and the
 daemon names it ([DAEMON]).
 
-**4.2** The server MUST read the settings file afresh for each `/dial` of an `easytier:` route
-(Section 4.8.7 of [WEB]), and MUST NOT write the settings file.
+**4.2** The server MUST read the settings file afresh for each `/dial`, and MUST NOT write the
+settings file.
 
 **4.3** The page MUST read and write the settings of a daemon only through that daemon's methods
-([METHODS]), and MUST keep its own settings in the browser alone (Section 3.11.3.5 of [WEB]).
+([METHODS]), and MUST keep its own settings and the remote daemons, their secrets among them, in
+the browser alone (Section 3.11.3.5 and Section 3.13.1 of [WEB]).
 
 **4.4** `ssh_reuse` (Section 5.22 of [DAEMON-SETTINGS]) set to `false` MUST stop the server from
 sharing one ssh connection between the `ssh` commands it runs to one destination (Section 5.8).
-
-**4.5** `easytier_core` (Section 5.24 of [DAEMON-SETTINGS]) MUST name an EasyTier binary for the
-server to run in place of the one it downloads (Section 6.7.4); one that names no existing file
-MUST be ignored.
 
 ## 5. Files
 
@@ -198,10 +193,6 @@ other file outside the browser:
 | `<mdir>/daemon.sock` | the daemon | `0600` | Unix-domain stream socket, connected to | never by the server | never by the server | 6.3 |
 | `<mdir>/daemon.json` | the daemon | -- | read, its content not specified by this protocol | never by the server | never by the server | 6.3 |
 | `<mdir>/daemon.log` | the server where it starts the daemon | umask mode | the daemon's standard output and standard error, appended | while that daemon runs | never by hmz | 7.3 |
-| `<cache>/easytier/<version>/` | the first process to use EasyTier | umask mode | EasyTier's release binaries, executable by the user | once, after the check of Section 6.7.4 | never by hmz | 5.6 |
-| `<data>/identity/<machine>/` | the first process to need the device identity | `0700` | directory | once | never by hmz | 5.7 |
-| `<data>/identity/<machine>/key.pem` | as above | `0600` | PKCS #8 in PEM, unencrypted | once, by atomic replacement | never by hmz | 5.7 |
-| `<data>/identity/<machine>/cert.pem` | as above | `0600` | X.509 certificate in PEM | with `key.pem` | never by hmz | 5.7 |
 | `<sdir>/hmz-ssh-<uid>/` | the first `ssh` sharing a connection | `0700` | control sockets | each connection | never by hmz | 5.8 |
 
 **5.2.2** Atomic replacement, umask mode and the residue of a killed writer carry the meanings of
@@ -235,29 +226,16 @@ directory only this user can write; remove it`.
 **5.5.3** The server MUST NOT remove `<mdir>`, and MUST create again an entry of it that is missing
 where it next needs it.
 
-### 5.6. EasyTier binaries
+### 5.6. Secrets
 
-**5.6.1** `<cache>/easytier/<version>/` MUST hold the binaries of the release `<version>` of
-EasyTier that hmz downloaded (Section 6.7.4), each executable by the user.
+**5.6.1** The server MUST hold the secret the page sends for a `/dial` (Section 4.8.3 of [WEB]) in
+its memory alone, for as long as that `/dial` is open, and MUST NOT write it to a file, a log, a
+standard stream or an argument vector.
 
-**5.6.2** The server MUST NOT leave in `<cache>/easytier/<version>/` a binary that has not passed
-the SHA-256 check of Section 6.7.4, and MUST NOT download again a binary present there.
+### 5.7. Files of an earlier release
 
-**5.6.3** The user MAY delete `<cache>/easytier/` or any directory in it while no process of hmz
-uses EasyTier; the server downloads it again where it next needs it.
-
-### 5.7. The device identity
-
-**5.7.1** The server MUST secure an untrusted route (Section 4.8.3 of [WEB]) with the device
-identity of this machine, held in `<data>/identity/<machine>/`, `<machine>` being the content of
-`/etc/machine-id` on Linux, the `IOPlatformUUID` on macOS, and the host name up to its first `.`
-elsewhere and wherever that content is missing, unreadable or empty.
-
-**5.7.2** Where that directory holds no identity, the server MUST make one: the directory with mode
-`0700`; `key.pem`, the device's private key, PKCS #8 in PEM and unencrypted, with mode `0600`; and
-`cert.pem`, the device certificate in PEM, with mode `0600`; both written by atomic replacement,
-together, once. The server MUST NOT write either again, and MUST NOT write `devices.yaml` of that
-directory, which is the daemon's ([DAEMON]).
+**5.7.1** The server MUST NOT read or write `<data>/identity/`, `devices.yaml` or
+`<cache>/easytier/`, and MUST leave every such file an earlier release wrote as it is.
 
 ### 5.8. ssh connection sharing
 
@@ -295,20 +273,16 @@ each under the conditions of the clause the last column names:
 
 | # | Destination | Opened by | Protocol | Trigger | Data sent | Clause |
 | --- | --- | --- | --- | --- | --- | --- |
-| W1 | `<mdir>/daemon.sock` | the server | Unix-domain stream | each `/rpc` | the carrier's bytes ([RPC]) | 6.3 |
-| W2 | `tcp://{host}:{port}`, `ws://…`, `wss://…` of a route | the server | TCP; WebSocket | a `/dial` of that route | pinned mutual TLS | 6.4 |
-| W3 | the `{ws-url}` of a `relay:` route | the server | WebSocket, `ws` or `wss` | a `/dial` of that route | the relay's messages, the carrier's bytes ([RELAY]) | 6.6 |
-| W4 | the `{ws-url}` of a `webrtc:` route | the page | WebSocket, `ws` or `wss` | the page opening that route | the relay's signalling messages ([RELAY]) | 6.5, 6.6 |
-| W5 | each STUN or TURN server the page keeps for a daemon | the page | STUN, TURN [RFC8445] | the page opening a `webrtc:` route of that daemon | ICE's requests | 6.5 |
-| W6 | the daemon a `webrtc:` route reaches | the page | WebRTC data channel [RFC8831] | the page opening that route | DTLS | 6.5 |
-| W7 | `https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip` | the server | HTTPS GET | a `/dial` of an `easytier:` route where the binary is not kept | the request alone | 6.7.4 |
-| W8 | each node URL of the EasyTier entry, and the other end of the network | `easytier-core` the server starts | `tcp`, `udp`, `ws`, `wss`, `quic` or `wg` of EasyTier | a `/dial` of an `easytier:` route | EasyTier's protocol, the derived network name, pinned mutual TLS inside | 6.7 |
-| W9 | the host of a `stdio:ssh` route | `ssh` the server starts | ssh | a `/dial` of that route | ssh's | 6.8 |
-| W10 | `https://astral.sh/uv/0.12.24/install.sh`, and what it and `uv` download, from the machine of a `stdio:ssh` route | that machine | HTTPS | installing hmz there, once the user said yes | the requests alone | 7.7 |
+| W1 | `<mdir>/daemon.sock` | the server | Unix-domain stream | each `/rpc` | lines of NDJSON ([RPC]) | 6.3 |
+| W2 | `tcp://{host}:{port}` of a route | the server | TCP | a `/dial` of that route | TLS 1.3 with the daemon's secret as external PSK | 6.6 |
+| W9 | the host of an `ssh` route | `ssh` the server starts | ssh | a `/dial` of that route | ssh's | 6.8 |
+| W10 | `https://astral.sh/uv/0.12.24/install.sh`, and what it and `uv` download, from the machine of an `ssh` route | that machine | HTTPS | installing hmz there, once the user said yes | the requests alone | 7.7 |
+| W11 | every signalling provider of every medium of [RPC]: MQTT brokers, BitTorrent Mainline DHT nodes, IPFS delegated routing, WebTorrent trackers and Nostr relays | the server | MQTT over TLS, KRPC over UDP, HTTPS, WebSocket over TLS | a `/dial` of a `p2p` route | the room of the hour and the sealed offer | 6.7 |
+| W12 | the STUN servers of [RPC] and of the setting `ice_servers` | the server | STUN, TURN [RFC8445] | a `/dial` of a `p2p` route | ICE's requests | 6.5 |
+| W13 | the daemon's ICE candidates | the server | WebRTC data channel [RFC8831] | a `/dial` of a `p2p` route | TLS 1.3 with the daemon's secret as external PSK, inside the data channel | 6.7 |
 
-**6.2.2** The page MUST open no connection but to the server's own origin and those of W4 to W6.
-The server MUST open no connection but those of W1 to W3, W7, and those the programs of Section 7.1
-open.
+**6.2.2** The page MUST open no connection but to the server's own origin. The server MUST open no
+connection but those of W1, W2 and W11 to W13, and those the programs of Section 7.1 open.
 
 ### 6.3. The daemon of this machine
 
@@ -326,115 +300,84 @@ the strength of the socket file alone.
 
 **6.4.1** The page MUST open a route to a remote daemon where the page first asks that daemon
 anything or the user asks to connect to it, trying every route it keeps for that daemon in their
-order, starting each 250 milliseconds after the one before it, and keeping the first that opens to
-the daemon id it pins.
+order, starting each 250 milliseconds after the one before it, and keeping the first whose session
+answers `session.hello` ([RPC]).
 
-**6.4.2** The page MUST give up on a route that has not opened within 30 seconds, the time the user
-takes to answer whether to install hmz, and the time hmz takes to install, not counted.
+**6.4.2** The page MUST give up on a route that has not answered within 30 seconds, the time the
+user takes to answer whether to install hmz, and the time hmz takes to install, not counted.
 
-**6.4.3** Neither the page nor the server MUST open an untrusted route of a daemon whose id the page
-does not pin.
+**6.4.3** The page MUST NOT ask `/dial` for an untrusted route of a daemon it keeps no secret for,
+and MUST send that secret as the first message of the `/dial` of every untrusted route (Section
+4.8.3 of [WEB]).
 
-**6.4.4** `tcp://{host}:{port}` MUST be a TCP connection to that host and port; `ws://…` and
-`wss://…` a WebSocket [RFC6455] on that URL, its binary messages each at most 1 048 576 bytes;
-`easytier:<name>` a TCP connection to the port of Section 6.7.3.
+**6.4.4** `tcp://{host}:{port}` MUST be a TCP connection to that host and port (Section 6.6), and
+`p2p` the data channel of Section 6.7; `wsl` MUST be refused off Windows, and `p2p` where the
+`p2p` extra of hmz is not installed, saying that the route cannot be reached from here.
 
 **6.4.5** A connection to a remote daemon that drops MUST be tried again after 1 second, the wait
 doubling after each further failure up to 60 seconds, and starting again at 1 second once a
 connection is up.
 
 **6.4.6** Which route opens through which carrier MUST be as Section 3.13.19 of [WEB] states: the
-server opens, through `/dial`, every route but `unix:`, `stdio:local` and `webrtc:`; the page opens
-`webrtc:` routes itself; Local is reached through `/rpc`.
+server opens, through `/dial`, every route but `unix:`; Local is reached through `/rpc`.
 
-### 6.5. WebRTC, STUN and TURN
+### 6.5. STUN and TURN
 
-**6.5.1** The page MUST use as STUN and TURN servers of a daemon exactly those it keeps for that
-daemon (Section 3.13.21 of [WEB]), and MUST name no STUN or TURN server of its own.
+**6.5.1** The server MUST use, for a `p2p` route, the built-in STUN servers of [RPC] and the
+servers of the setting `ice_servers` of this machine (Section 5.9 of [DAEMON-SETTINGS]), and no
+other.
 
-**6.5.2** With no server kept for a daemon, which is the default, a WebRTC connection to it MUST
-gather host candidates alone and MUST connect to no STUN or TURN server.
+**6.5.2** The page MUST connect to no STUN or TURN server and MUST open no WebRTC connection.
 
-**6.5.3** The page MUST keep its WebRTC certificate, an ECDSA P-256 certificate it makes once, in
-the browser's storage for the server's origin, and MUST present it on every WebRTC connection.
+### 6.6. TCP
 
-**6.5.4** The server MUST NOT open a `webrtc:` route (Section 4.8.2 of [WEB]).
+**6.6.1** The bytes of a `tcp` route between the server and the daemon MUST be TLS 1.3 with the
+daemon's secret as external PSK ([RPC]).
 
-### 6.6. Relays
+### 6.7. Peer to peer
 
-**6.6.1** The server, opening a `relay:` route, MUST open one WebSocket to the relay at its URL; the
-page, opening a `webrtc:` route, MUST open one to the relay for signalling and MAY close it once its
-data channel is open. Both speak the relay's messages ([RELAY]) as a client.
+**6.7.1** The server, opening a `p2p` route, MUST ask every signalling medium of [RPC] in parallel
+for the rooms the daemon's secret gives for the current hour, with its offer sealed by that
+secret's signalling key, and MUST keep the first answer whose data channel opens, cancelling every
+other.
 
-**6.6.2** Over the relay, the bytes of a `relay:` route MUST be pinned mutual TLS end to end between
-the server and the daemon, and those of a `webrtc:` route DTLS end to end between the browser and
-the daemon.
+**6.7.2** The route MUST be the WebRTC data channel `hmz` so opened, ordered and reliable, its
+messages each at most 16 384 bytes, and the bytes over it MUST be TLS 1.3 with the daemon's secret
+as external PSK ([RPC]).
 
-### 6.7. EasyTier
-
-**6.7.1** The `easytier-core` the server starts for an `easytier:` route MUST listen on
-`tcp://0.0.0.0:0` and `udp://0.0.0.0:0`, a free TCP port and a free UDP port on every interface,
-MUST run without a TUN device and without root, and MUST create no network interface.
-
-**6.7.2** It MUST join the network whose name is the lowercase hexadecimal SHA-256 of
-`hmz-easytier-name`, a NUL and the user's secret of the EasyTier entry of that name (Section 4),
-and whose network secret is that of `hmz-easytier-secret`, a NUL and that secret; the user's secret
-MUST NOT leave the machine, and the derived secret MUST reach `easytier-core` in its environment
-alone (Section 7.6.2).
-
-**6.7.3** It MUST take a virtual address by DHCP, MUST let through no TCP and no UDP from the
-network, and MUST forward a free TCP port of `127.0.0.1` to `10.144.144.1:41817`, which the route
-connects to.
-
-**6.7.4** The server MUST download EasyTier 2.6.4 from
-`https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-{asset}-v2.6.4.zip`,
-`{asset}` one of `macos-aarch64`, `macos-x86_64`, `linux-x86_64`, `linux-aarch64` and
-`windows-x86_64`, MUST check the zip against the SHA-256 it pins for that asset, and MUST keep it as
-Section 5.6 states; it MUST NOT download a binary it keeps, and MUST download none where the
-setting `easytier_core` names an existing binary (Section 4.5).
-
-**6.7.5** `easytier-core` MUST connect to each node the EasyTier entry names, and to the other end
-of the network directly where it can, and MUST NOT connect to a node of hmz's own: hmz names none.
-
-**6.7.6** Closing an `easytier:` route MUST stop the `easytier-core` started for it, as Section
-4.8.6 of [WEB] states.
+**6.7.3** Closing a `p2p` route MUST close its WebRTC connection, as Section 4.8.6 of [WEB] states.
 
 ### 6.8. ssh
 
 **6.8.1** The server MUST reach another machine by ssh only with the system `ssh` program, the
 user's own keys and the user's ssh configuration (Section 7.5).
 
-**6.8.2** An `ssh` opening a `stdio:ssh` route, probing a host or installing hmz there MUST run in
+**6.8.2** An `ssh` opening an `ssh` route, probing a host or installing hmz there MUST run in
 batch mode, asking for no password and accepting no unknown host key; one that would need either
 MUST fail with what `ssh` said.
 
-**6.8.3** Over a `stdio:ssh` route, the connection to the daemon MUST be the standard streams of
+**6.8.3** Over an `ssh` route, the connection to the daemon MUST be the standard streams of
 `hmz daemon connect --stdio` run there; the daemon there MUST NOT be reached over any other socket.
 
-**6.8.4** Nothing MUST be installed on the machine of any route but a `stdio:ssh` route the user
-said yes to (Section 7.7).
+**6.8.4** Nothing MUST be installed on the machine of any route but an `ssh` route the user said
+yes to (Section 7.7).
 
 ### 6.9. What the wire shows
 
 **6.9.1** The server MUST speak plain HTTP/1.1 on loopback; its key travels in the query of the
 address it prints and in the cookie `hmz-<port>` (Section 4.4 of [WEB]).
 
-**6.9.2** Over `/rpc` and `/dial`, the binary messages MUST carry the bytes of the daemon's carrier
-([RPC]) and nothing else.
+**6.9.2** Over `/rpc` and `/dial`, the binary messages MUST carry the lines of NDJSON of a session
+([RPC]) and nothing else, and the first message of the `/dial` of an untrusted route the text of
+Section 4.8.3 of [WEB].
 
-**6.9.3** Over `tcp://`, `ws://`, `wss://`, `easytier:` and `relay:` routes, the bytes between the
-server and a daemon MUST be pinned mutual TLS 1.3 with self-signed ECDSA P-256 certificates, the
-server presenting this machine's device certificate (Section 5.7); over `ws://` and `wss://` that
-TLS MUST be carried in the binary messages of one WebSocket, a text message closing it, and over
-`wss://` the WebSocket is itself inside the TLS of the server the URL names, which MUST NOT be
-taken for the daemon's.
+**6.9.3** Over `tcp://` and `p2p` routes, the bytes between the server and a daemon MUST be TLS 1.3
+with the daemon's secret as external PSK, `psk_dhe_ke`, which authenticates both ends; over `p2p`
+that TLS MUST be inside one WebRTC data channel [RFC8831] over DTLS, and the signalling providers
+see the room and the sealed offer and answer alone.
 
-**6.9.4** Over a `webrtc:` route, the bytes between the browser and a daemon MUST be one WebRTC
-data channel [RFC8831] over DTLS, the daemon proving its device certificate to the browser through
-the relay.
-
-**6.9.5** Over `stdio:wsl` the bytes MUST NOT leave the machine; over `stdio:ssh` they are inside
-ssh's own encryption.
+**6.9.5** Over `wsl` the bytes MUST NOT leave the machine; over `ssh` they are inside ssh's own
+encryption.
 
 ## 7. Processes
 
@@ -447,11 +390,10 @@ conditions of the clause the last column names:
 | --- | --- | --- | --- | --- |
 | WP1 | `<python>` running the daemon | this machine | the server needs the daemon of this machine and none runs | 7.3 |
 | WP2 | the browser Python's `webbrowser` module chooses | this machine | the server starting, unless told not to open a browser, on a Mac or with a display | 7.4 |
-| WP3 | `ssh` | this machine | a `/dial` of a `stdio:ssh` route | 7.5 |
-| WP4 | `/bin/sh` → login shell → `hmz daemon connect --stdio` | the machine of a `stdio:ssh` or `stdio:wsl` route | a `/dial` of that route | 7.5 |
-| WP5 | `wsl.exe` | Windows | a `/dial` of a `stdio:wsl` route | 7.5 |
-| WP6 | `easytier-core` | this machine | a `/dial` of an `easytier:` route | 7.6 |
-| WP7 | `/bin/sh` scripts, `curl` or `wget`, `uv` | the machine of a `stdio:ssh` route | probing that machine and installing hmz there | 7.7 |
+| WP3 | `ssh` | this machine | a `/dial` of an `ssh` route | 7.5 |
+| WP4 | `/bin/sh` → login shell → `hmz daemon connect --stdio` | the machine of an `ssh` or a `wsl` route | a `/dial` of that route | 7.5 |
+| WP5 | `wsl.exe` | Windows | a `/dial` of a `wsl` route | 7.5 |
+| WP7 | `/bin/sh` scripts, `curl` or `wget`, `uv` | the machine of an `ssh` route | probing that machine and installing hmz there | 7.7 |
 
 ### 7.2. Rules common to every program
 
@@ -459,10 +401,10 @@ conditions of the clause the last column names:
 except where this document names `/bin/sh` or a login shell as the program.
 
 **7.2.2** A secret MUST NOT appear in any argument vector the server builds: the key MUST NOT be
-on the browser's command line (Section 7.4), and the EasyTier secret MUST be in the environment
-alone (Section 7.6.2).
+on the browser's command line (Section 7.4), and the secret of a daemon MUST NOT be on any
+(Section 5.6).
 
-**7.2.3** A program the server started for a `/dial` -- `ssh`, `wsl.exe`, `easytier-core` -- MUST be
+**7.2.3** A program the server started for a `/dial` -- `ssh`, `wsl.exe` -- MUST be
 stopped once that WebSocket has closed and no other `/dial` of the same route is open, as Section
 4.8.6 of [WEB] states; the epics on that machine MUST keep going.
 
@@ -493,9 +435,9 @@ MUST NOT be on the browser's command line.
 **7.4.2** The browser MUST be opened only once the server listens, and opening it MUST NOT hold the
 server from answering.
 
-### 7.5. `stdio:` routes
+### 7.5. `ssh` and `wsl` routes
 
-**7.5.1** For a `stdio:ssh` route, the server MUST run `ssh`, the system's, as:
+**7.5.1** For an `ssh` route, the server MUST run `ssh`, the system's, as:
 
 ```text
 ssh <route options>… -T -o BatchMode=no -o ServerAliveInterval=30 [<sharing>] [-p <port>] [<user>@]<host> 'exec …'
@@ -508,11 +450,11 @@ batch mode holds. `<sharing>` MUST be `-o ControlMaster=auto -o ControlPersist=1
 ControlPath=<sdir>/hmz-ssh-<uid>/%C[-<8 hex digits>]`, the suffix a digest of the route's own
 options, unless sharing is off (Section 5.8).
 
-**7.5.2** For probing the machine of a `stdio:ssh` route and installing hmz there (Section 7.7),
+**7.5.2** For probing the machine of an `ssh` route and installing hmz there (Section 7.7),
 `ssh` MUST be run as Section 7.5.1 states, but with `-o ConnectTimeout=20` in place of `-o
 ConnectTimeout=30`.
 
-**7.5.3** For a `stdio:wsl[:<distro>]` route, the server on Windows MUST run `wsl.exe [-d <distro>]
+**7.5.3** For a `wsl[:<distro>]` route, the server on Windows MUST run `wsl.exe [-d <distro>]
 --exec`, followed by the command of Section 7.5.4.
 
 **7.5.4** The command run on the machine of the route -- the one remote command of the `ssh` of
@@ -523,7 +465,8 @@ Section 7.5.1, and the words after `--exec` of Section 7.5.3 -- MUST be:
 ```
 
 where `<q>` runs `/bin/sh -c`, which puts `$HOME/.local/bin` in front of `PATH` and then runs `exec
-hmz daemon connect --stdio`, what the login shell's profile prints sent to standard error.
+hmz daemon connect --stdio`, what the login shell's profile prints sent to standard error; the
+server MUST read the carrier from after the line `{"hmz":"stdio/1"}` it writes ([RPC]).
 
 **7.5.5** A destination starting with `-`, or holding a space, a tab, a line feed, a carriage
 return or a NUL, MUST NOT be passed to `ssh`, and the `/dial` of its route MUST be refused, saying
@@ -531,27 +474,13 @@ that the route cannot be reached from here.
 
 **7.5.6** The server MUST NOT read or print an identity file, and MUST answer no prompt of `ssh`.
 
-### 7.6. `easytier-core`
+### 7.6. Programs of other routes
 
-**7.6.1** The server MUST run the `easytier-core` of the release it downloads (Section 6.7.4), or
-the existing binary the setting `easytier_core` names (Section 4.5), as:
+**7.6.1** The server MUST start no program to open a `tcp` or a `p2p` route.
 
-```text
-easytier-core --network-name <name> --no-tun true --private-mode true --listeners tcp://0.0.0.0:0 udp://0.0.0.0:0 --dhcp true --tcp-whitelist 0 --udp-whitelist 0 --port-forward tcp://127.0.0.1:<local>/10.144.144.1:41817 --peers <node>…
-```
+### 7.7. hmz on the machine of an `ssh` route
 
-`<name>` being the derived network name of Section 6.7.2, `<local>` the free port of Section 6.7.3
-and `<node>` each node of the EasyTier entry.
-
-**7.6.2** Its environment MUST be the server's with every variable whose name begins with `ET_`
-removed and `ET_NETWORK_SECRET` set to the derived secret of Section 6.7.2; the user's secret MUST
-NOT reach it, and neither secret MUST be on its command line.
-
-**7.6.3** Its standard input MUST be `/dev/null`; it MUST run without root.
-
-### 7.7. hmz on the machine of a `stdio:ssh` route
-
-**7.7.1** Before a `stdio:ssh` route is opened, the server MUST probe its machine: a `/bin/sh`
+**7.7.1** Before an `ssh` route is opened, the server MUST probe its machine: a `/bin/sh`
 script run over the `ssh` of Section 7.5.2, with `$HOME/.local/bin` and `$HOME/.cargo/bin` in front
 of `PATH`, that prints the version `hmz --version` says, whether `hmz daemon connect --help`
 succeeds, and whether the process `daemon.json` names runs, `daemon.json` looked for in `hmz` under
@@ -597,18 +526,15 @@ This section states no requirement of its own.
 
 - **The key.** The key is in the forwarding page, readable only by the user, never on a command
   line (Section 5.4 and Section 7.4), and travels in plain HTTP on loopback alone (Section 6.9.1).
-- **The device identity.** The server acts as this machine's device on every daemon that device is
-  paired with, presenting the key of `<data>/identity/<machine>/` (Section 5.7), which anyone who
-  can read that file can do too.
-- **The browser's storage.** The page's WebRTC certificate is kept in the browser's storage for the
-  server's origin (Section 6.5.3); whoever can read that storage can act as this browser on the
-  daemons it paired with.
-- **EasyTier.** The user's EasyTier secret stays on this machine; `easytier-core` gets a derived
-  secret in its environment alone (Section 6.7.2 and Section 7.6.2). A node of the network sees the
-  derived network name and the addresses of the ends, and nothing of the TLS it carries.
-- **Programs named by a variable or a setting.** `PATH` and the setting `easytier_core` choose what
-  the server runs (Section 3.3.4 and Section 4.5); whoever sets them chooses what runs.
-- **Installing hmz.** hmz is installed only on the machine of a `stdio:ssh` route the user said yes
+- **Secrets.** The page keeps the secrets of the remote daemons in the browser's storage for the
+  server's origin (Section 4.3); whoever can read that storage can reach those daemons. The server
+  holds a secret only in memory, for the `/dial` it came with (Section 5.6), and a secret never
+  travels in a URL (Section 6.9.2).
+- **Peer to peer.** A `p2p` route hands its sealed offers to public signalling providers, which see
+  the room of the hour and when it is opened, and nothing of the TLS it carries (Section 6.9.3).
+- **Programs named by a variable.** `PATH` chooses what the server runs (Section 3.3.4); whoever
+  sets it chooses what runs.
+- **Installing hmz.** hmz is installed only on the machine of an `ssh` route the user said yes
   to, from PyPI through `uv` (Section 7.7); `ssh` never asks for a password or a host key (Section
   6.8.2).
 
@@ -635,5 +561,4 @@ This section states no requirement of its own.
 - **[METHODS]** "The Humanize Protocol: Methods", [`daemon/methods.md`](../daemon/methods.md).
 - **[DAEMON-SETTINGS]** "The Humanize Protocol: Daemon Settings",
   [`daemon/settings.md`](../daemon/settings.md).
-- **[RELAY]** "The Humanize Protocol: Relay", [`relay/relay.md`](../relay/relay.md).
 - **[DAEMON-FILES]** "The Humanize Protocol: Daemon Files", [`../daemon/files.md`](../daemon/files.md).

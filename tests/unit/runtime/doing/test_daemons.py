@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import base64
 import copy
-import json
+import socket
+import sys
 import threading
 import time
-from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, ClassVar
+from types import ModuleType, SimpleNamespace
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 
@@ -20,17 +20,77 @@ from hmz.runtime.doing.daemons import (
     LOCAL,
     UP,
     Daemons,
+    Dialing,
     Remotes,
     Unreached,
     carried,
     said,
+    secured,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-#: Two daemon ids, 52 base32 characters each.
-_ID, _OTHER = "a" * 52, "b" * 52
+#: A secret, as a daemon's `hmz daemon secrets generate` prints one.
+_SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
+
+
+class _Secret:
+    """`hmz.trust.secrets.Secret` stood in for: any text but `bad` is one."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Secret) and other.text == self.text
+
+    def __hash__(self) -> int:
+        return hash(self.text)
+
+    @classmethod
+    def read(cls, text: str) -> _Secret:
+        if text == "bad":
+            raise ValueError("bad is not a secret.")
+        return cls(text)
+
+
+@pytest.fixture(autouse=True)
+def trust(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """`hmz.trust.secrets`, `hmz.trust.psk` and `hmz.p2p` stood in for, each dial written down.
+
+    `psk.dial` gives the pipe back secured as `("psk", pipe, secret, name)`, and `p2p.dial`
+    gives `("p2p", secret, ice, timeout)` as its pipe.
+    """
+    import hmz
+    import hmz.trust
+
+    told = SimpleNamespace(psk=[], p2p=[])
+    secrets = ModuleType("hmz.trust.secrets")
+    vars(secrets)["Secret"] = _Secret
+    psk = ModuleType("hmz.trust.psk")
+
+    def secures(pipe: object, secret: object, name: str) -> object:
+        told.psk.append((pipe, secret, name))
+        return SimpleNamespace(secured=(pipe, secret, name), close=lambda: None)
+
+    vars(psk)["dial"] = secures
+    p2p = ModuleType("hmz.p2p")
+
+    def meets(secret: object, ice: object, timeout: float) -> object:
+        told.p2p.append((secret, ice, timeout))
+        return SimpleNamespace(met=secret, close=lambda: None)
+
+    vars(p2p)["dial"] = meets
+    for name, module in (
+        ("hmz.trust.secrets", secrets),
+        ("hmz.trust.psk", psk),
+        ("hmz.p2p", p2p),
+    ):
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(hmz.trust, "secrets", secrets, raising=False)
+    monkeypatch.setattr(hmz.trust, "psk", psk, raising=False)
+    monkeypatch.setattr(hmz, "p2p", p2p, raising=False)
+    return told
 
 
 @pytest.fixture
@@ -68,19 +128,23 @@ def test_a_daemon_is_written_replaced_only_when_asked_and_removed(
 ) -> None:
     daemons = Daemons()
 
-    written = daemons.write("gpu", {"routes": ["stdio:ssh://gpu"]})
+    written = daemons.write("gpu", {"routes": ["ssh://gpu"]})
     with pytest.raises(FileExistsError):
-        daemons.write("gpu", {"routes": ["stdio:local"]})
+        daemons.write("gpu", {"routes": ["unix:"]})
     daemons.write(
         "gpu",
-        {"id": _ID, "routes": ["tcp://gpu:41817", "stdio:ssh://gpu"]},
+        {"routes": ["tcp://gpu:41817", "p2p", "ssh://gpu"], "secret": _SECRET},
         replace=True,
     )
 
-    assert written == {"name": "gpu", "id": "", "routes": ["stdio:ssh://gpu"]}
+    assert written == {"name": "gpu", "routes": ["ssh://gpu"]}
     assert daemons.find("gpu") == daemons.all()[0]
     assert held["daemons"] == [
-        {"name": "gpu", "id": _ID, "routes": ["tcp://gpu:41817", "stdio:ssh://gpu"]}
+        {
+            "name": "gpu",
+            "routes": ["tcp://gpu:41817", "p2p", "ssh://gpu"],
+            "secret": _SECRET,
+        }
     ]
     assert held["other"] == {"kept": True}
     with pytest.raises(ValueError, match="Local is always there"):
@@ -94,14 +158,16 @@ def test_a_daemon_is_written_replaced_only_when_asked_and_removed(
 @pytest.mark.parametrize(
     ("name", "fields", "says"),
     [
-        ("Local", {"routes": ["stdio:local"]}, "cannot be called"),
-        ("..", {"routes": ["stdio:local"]}, "cannot be called"),
-        ("gpu", {"routes": ["stdio:local"], "host": "a"}, "takes no host"),
-        ("gpu", {"id": "nope", "routes": ["stdio:local"]}, "Say id"),
+        ("Local", {"routes": ["unix:"]}, "cannot be called"),
+        ("..", {"routes": ["unix:"]}, "cannot be called"),
+        ("gpu", {"routes": ["unix:"], "host": "a"}, "takes no host"),
+        ("gpu", {"routes": ["unix:"], "id": "a" * 52}, "takes no id"),
+        ("gpu", {"routes": ["tcp://gpu:1"], "secret": 7}, "Say secret"),
+        ("gpu", {"routes": ["tcp://gpu:1"], "secret": "bad"}, "is not a secret"),
         ("gpu", {"routes": []}, "Say routes"),
-        ("gpu", {"routes": "stdio:local"}, "Say routes"),
-        ("gpu", {"routes": ["stdio:local", "gopher://x"]}, "is not a route"),
-        ("gpu", {"routes": ["tcp://gpu:1", "stdio:local"]}, "needs the id"),
+        ("gpu", {"routes": "unix:"}, "Say routes"),
+        ("gpu", {"routes": ["unix:", "gopher://x"]}, "is not a route"),
+        ("gpu", {"routes": ["stdio:local"]}, "is not a route"),
     ],
 )
 def test_what_cannot_be_a_daemon_is_refused(
@@ -119,8 +185,8 @@ def test_hosts_of_the_ssh_config_are_offered_and_brought_in_once(
     daemons = Daemons()
 
     assert daemons.offered() == {
-        "gpu": {"name": "gpu", "id": "", "routes": ["stdio:ssh://gpu"]},
-        "box.one": {"name": "box.one", "id": "", "routes": ["stdio:ssh://box.one"]},
+        "gpu": {"name": "gpu", "routes": ["ssh://gpu"]},
+        "box.one": {"name": "box.one", "routes": ["ssh://box.one"]},
     }
     assert daemons.imported(["gpu", "gpu"]) == ["gpu"]
     assert list(daemons.offered()) == ["box.one"]
@@ -151,18 +217,17 @@ def test_what_an_earlier_release_wrote_is_read_as_the_route_it_reached(
             "secret": "sixteen-bytes-ok",
             "peers": ["tcp://node.example:11010"],
         },
-        {"name": "cfg", "routes": ["stdio:local"], "id": ""},
-        {"name": "mixed", "routes": ["stdio:local"], "host": "a"},
+        {"name": "cfg", "routes": ["unix:"]},
+        {"name": "mixed", "routes": ["unix:"], "host": "a"},
     ]
     daemons = Daemons()
 
     assert daemons.all() == [
-        {"name": "cfg", "id": "", "routes": ["stdio:ssh://gpu"]},
+        {"name": "cfg", "routes": ["ssh://gpu"]},
         {
             "name": "typed",
-            "id": "",
             "routes": [
-                "stdio:ssh://me@box:2222?identity=~%2F.ssh%2Fid&option=Compression=yes"
+                "ssh://me@box:2222?identity=~%2F.ssh%2Fid&option=Compression=yes"
             ],
         },
     ]
@@ -170,6 +235,40 @@ def test_what_an_earlier_release_wrote_is_read_as_the_route_it_reached(
 
     assert held["daemons"] == daemons.all()
     assert "easytier" not in held
+
+
+def test_what_0_3_wrote_is_read_without_its_id_and_the_routes_there_are_no_longer(
+    held: dict[str, Any],
+) -> None:
+    held["daemons"] = [
+        {
+            "name": "gpu",
+            "id": "a" * 52,
+            "routes": [
+                "stdio:ssh://me@gpu:2222?identity=k",
+                "tcp://gpu:41817",
+                "wss://relay.example/r",
+                "relay:wss://relay.example/r",
+                "webrtc:wss://relay.example/r",
+                "easytier:gpu",
+            ],
+        },
+        {"name": "here", "id": "", "routes": ["stdio:local", "stdio:wsl:Ubuntu"]},
+        {"name": "win", "id": "", "routes": ["stdio:wsl"]},
+        {"name": "far", "id": "b" * 52, "routes": ["easytier:far", "ws://box:80"]},
+        {"name": "odd", "id": "", "routes": ["gopher://x"]},
+    ]
+    daemons = Daemons()
+
+    assert daemons.all() == [
+        {"name": "gpu", "routes": ["ssh://me@gpu:2222?identity=k", "tcp://gpu:41817"]},
+        {"name": "here", "routes": ["unix:", "wsl:Ubuntu"]},
+        {"name": "win", "routes": ["wsl"]},
+    ]
+    daemons.write("new", {"routes": ["p2p"], "secret": _SECRET})
+
+    assert held["daemons"] == daemons.all()
+    assert [one["name"] for one in held["daemons"]] == ["gpu", "here", "win", "new"]
 
 
 def test_local_stands_up_and_nothing_else_is_reached_unasked() -> None:
@@ -369,30 +468,24 @@ class _Peer:
 
 @pytest.fixture
 def reached(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Every route dialed, a session over each saying hello as the daemon `_ID`."""
+    """Every route dialed, a session over each saying hello as a daemon of 9.9.9."""
     import hmz.reach
     import hmz.rpc
-    from hmz.trust import identity, tls
 
     dialed: list[str] = []
 
     def dial(route: object, **_: object) -> object:
         dialed.append(str(route))
-        return SimpleNamespace(close=lambda: None)
+        return SimpleNamespace(route=str(route), close=lambda: None)
 
     def hello(*_: object, **__: object) -> dict[str, str]:
-        return {"daemon_id": _ID, "version": "9.9.9", "device": "local"}
-
-    def secured(pipe: object, *_: object) -> object:
-        return pipe
+        return {"version": "9.9.9", "protocol": "4.0.0", "device": "local"}
 
     _Peer.ANSWERS, _Peer.made = {}, []
     monkeypatch.setattr(hmz.reach, "dial", dial)
     monkeypatch.setattr(hmz.rpc, "Peer", _Peer)
     monkeypatch.setattr(hmz.rpc, "hello", hello)
-    monkeypatch.setattr(identity, "host", lambda: "here")
-    monkeypatch.setattr(identity, "device", lambda: "me")
-    monkeypatch.setattr(tls, "dial", secured)
+    monkeypatch.setattr(socket, "gethostname", lambda: "here.example")
     return dialed
 
 
@@ -405,12 +498,12 @@ def _stands(remotes: Remotes, name: str, state: str) -> dict[str, str]:
     return remotes.state(name)
 
 
-def test_a_daemon_is_reached_its_id_pinned_and_its_client_called(
-    held: dict[str, Any], reached: list[str]
+def test_a_daemon_is_reached_and_its_client_called(
+    held: dict[str, Any], reached: list[str], trust: SimpleNamespace
 ) -> None:
     from hmz.rpc import RpcError
 
-    Daemons().write("box", {"routes": ["stdio:local"]})
+    Daemons().write("box", {"routes": ["unix:/run/box.sock"]})
     _Peer.ANSWERS = {
         "settings.set": {"btw": "x"},
         "epic.stop": RpcError(404, "There is no epic e1.", {"epic": "e1"}),
@@ -419,14 +512,13 @@ def test_a_daemon_is_reached_its_id_pinned_and_its_client_called(
     try:
         client = remotes.client("box")
         assert remotes.state("box") == {"state": UP, "detail": "", "version": "9.9.9"}
-        assert (client.daemon_id, client.version, client.device) == (
-            _ID,
+        assert (client.version, client.protocol, client.device) == (
             "9.9.9",
+            "4.0.0",
             "local",
         )
-        assert held["daemons"] == [
-            {"name": "box", "id": _ID, "routes": ["stdio:local"]}
-        ]
+        assert not hasattr(client, "daemon_id")
+        assert held["daemons"] == [{"name": "box", "routes": ["unix:/run/box.sock"]}]
         assert client.call("settings.set", {"btw": "x"}, idem="k") == {"btw": "x"}
         assert _Peer.made[0].calls[-1] == ("settings.set", {"btw": "x", "idem": "k"})
         with pytest.raises(Refused, match=r"There is no epic e1\.") as refused:
@@ -450,7 +542,9 @@ def test_a_daemon_is_reached_its_id_pinned_and_its_client_called(
             client.call("settings.get")
         # Another client of the same session goes on.
         assert remotes.client("box").call("settings.set") == {"btw": "x"}
-        assert reached == ["stdio:local"]
+        assert reached == ["unix:/run/box.sock"]
+        # A trusted carrier takes no TLS.
+        assert trust.psk == []
     finally:
         remotes.close()
     assert remotes.state("box")["state"] == "idle"
@@ -471,34 +565,89 @@ def test_a_daemon_is_reached_as_the_kind_of_client_asked_for_and_held_as_its_cla
 
     def hello(_peer: object, name: str, kind: str, **_: object) -> dict[str, str]:
         said.append((name, kind))
-        return {"daemon_id": _ID, "version": "9.9.9", "device": "local"}
+        return {"version": "9.9.9", "device": "local"}
 
     monkeypatch.setattr(hmz.rpc, "hello", hello)
-    Daemons().write("box", {"routes": ["stdio:local"]})
+    Daemons().write("box", {"routes": ["unix:/run/box.sock"]})
     remotes = Daemons().remotes(kind="cli")
     try:
         client = remotes.client("box", Mine)
         assert type(client) is Mine
         assert type(remotes.client("box")) is Client
-        assert client.daemon_id == _ID
         assert said == [("here", "cli")]
     finally:
         remotes.close()
 
 
-def test_a_daemon_that_answers_as_another_fails(
-    held: dict[str, Any], reached: list[str]
+def test_an_untrusted_route_is_opened_in_tls_keyed_by_the_daemon_s_secret(
+    held: dict[str, Any], reached: list[str], trust: SimpleNamespace
 ) -> None:
-    Daemons().write("box", {"id": _OTHER, "routes": ["stdio:local"]})
+    held["ice_servers"] = [{"urls": "turn:t.example", "username": "u"}, "junk"]
+    Daemons().write("lab", {"routes": ["p2p"], "secret": _SECRET})
+    remotes = Remotes(version="1.2.3")
+    try:
+        remotes.client("lab")
+    finally:
+        remotes.close()
+    assert reached == []
+    assert trust.p2p == [
+        (_Secret(_SECRET), [{"urls": "turn:t.example", "username": "u"}], 30.0)
+    ]
+    ((pipe, secret, name),) = trust.psk
+    assert (pipe.met, secret, name) == (_Secret(_SECRET), _Secret(_SECRET), "lab")
+    assert cast("Any", _Peer.made[0].pipe).secured == (pipe, secret, name)
+
+
+@pytest.mark.usefixtures("held")
+def test_an_untrusted_route_without_a_secret_is_refused_before_it_opens(
+    reached: list[str], trust: SimpleNamespace
+) -> None:
+    Daemons().write("lab", {"routes": ["tcp://lab:41817"]})
     remotes = Remotes(version="1.2.3")
     try:
         with pytest.raises(
-            Unreached, match=r"box is not the daemon it was paired with\."
+            Unreached,
+            match=r"^tcp://lab:41817 needs the secret of the daemon it reaches\.$",
         ):
-            remotes.client("box")
-        assert held["daemons"][0]["id"] == _OTHER
+            remotes.client("lab")
     finally:
         remotes.close()
+    assert reached == []
+    assert trust.psk == []
+
+
+@pytest.mark.usefixtures("held")
+def test_a_route_is_secured_for_whoever_splices_it(
+    reached: list[str], trust: SimpleNamespace
+) -> None:
+    pipe: Any = secured("tcp://lab:41817", _SECRET)
+    assert reached == ["tcp://lab:41817"]
+    assert pipe.secured[1:] == (_Secret(_SECRET), "tcp://lab:41817")
+    assert cast("Any", secured("unix:/run/box.sock")).route == "unix:/run/box.sock"
+    with pytest.raises(ValueError, match=r"^p2p needs the secret"):
+        secured("p2p")
+    assert len(trust.psk) == 1
+
+
+@pytest.mark.usefixtures("held")
+def test_a_route_dialed_for_a_page_is_secured_and_its_states_told(
+    reached: list[str], trust: SimpleNamespace
+) -> None:
+    from hmz.reach import Route
+
+    told: list[tuple[str, str]] = []
+    dialing = Dialing(
+        Route.parse("tcp://lab:41817"),
+        _SECRET,
+        lambda state, detail: told.append((state, detail)),
+        version="1.2.3",
+    )
+    pipe: Any
+    pipe, note = dialing.opens()
+    dialing.close()
+    assert (pipe.secured[1:], note) == ((_Secret(_SECRET), "tcp://lab:41817"), "")
+    assert told == [("connecting", "")]
+    assert reached == ["tcp://lab:41817"]
 
 
 def test_a_daemon_not_reached_fails_saying_why_and_waits_longer_each_time(
@@ -519,7 +668,9 @@ def test_a_daemon_not_reached_fails_saying_why_and_waits_longer_each_time(
 
     monkeypatch.setattr(hmz.reach, "Backoff", Backoff)
     monkeypatch.setattr(hmz.reach, "dial", dial)
-    Daemons().write("box", {"id": _ID, "routes": ["tcp://box:1", "tcp://box:2"]})
+    Daemons().write(
+        "box", {"routes": ["tcp://box:1", "tcp://box:2"], "secret": _SECRET}
+    )
     remotes = Remotes(version="1.2.3")
     try:
         remotes.connect("box")
@@ -534,74 +685,3 @@ def test_a_daemon_not_reached_fails_saying_why_and_waits_longer_each_time(
         assert unreached.value.seen["state"] == FAILED
     finally:
         remotes.close()
-
-
-def test_an_easytier_daemon_is_installing_while_easytier_downloads(
-    held: dict[str, Any], reached: list[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from hmz.coganchor import easytier
-
-    downloaded = threading.Event()
-
-    def binary(say: Callable[[str], object] | None = None) -> Any:
-        assert say is not None
-        say("Downloading EasyTier 9.9.9")
-        downloaded.wait(5)
-        raise OSError("cannot download EasyTier 9.9.9 for this machine")
-
-    monkeypatch.setattr(easytier, "binary", binary)
-    Daemons().write("et", {"id": _ID, "routes": ["easytier:et"]})
-    remotes = Remotes(version="1.2.3")
-    try:
-        remotes.connect("et")
-        assert _stands(remotes, "et", "installing") == {
-            "state": "installing",
-            "detail": "Downloading EasyTier 9.9.9",
-            "version": "",
-        }
-        downloaded.set()
-        failed = _stands(remotes, "et", FAILED)
-        assert failed["detail"] == "cannot download EasyTier 9.9.9 for this machine"
-    finally:
-        remotes.close()
-    assert reached == []
-
-
-def _code(routes: list[str]) -> str:
-    """A pairing code of the daemon `_ID`, as `hmz devices pair` prints one."""
-    said = {"v": 1, "id": _ID, "routes": routes, "token": "t0ken", "expires": 1}
-    return "hmz-pair:" + base64.urlsafe_b64encode(json.dumps(said).encode()).decode()
-
-
-def test_a_pairing_code_is_claimed_and_its_daemon_written_down(
-    held: dict[str, Any], reached: list[str]
-) -> None:
-    remotes = Remotes(version="1.2.3")
-    try:
-        written = remotes.pair("lab", _code(["tcp://lab:41817"]), device="laptop")
-    finally:
-        remotes.close()
-
-    assert written == {"name": "lab", "id": _ID, "routes": ["tcp://lab:41817"]}
-    assert held["daemons"] == [written]
-    assert _Peer.made[0].calls == [("pair.claim", {"token": "t0ken", "name": "laptop"})]
-    assert _Peer.made[0].closed
-
-
-def test_a_pairing_code_refused_or_not_one_is_said_so(
-    held: dict[str, Any], reached: list[str]
-) -> None:
-    from hmz.rpc import RpcError
-
-    _Peer.ANSWERS = {"pair.claim": RpcError(403, "That pairing code is not valid.")}
-    remotes = Remotes(version="1.2.3")
-    try:
-        with pytest.raises(Unreached, match="not valid") as unreached:
-            remotes.pair("lab", _code(["tcp://lab:41817"]))
-        assert unreached.value.status == 403
-        with pytest.raises(ValueError, match="not a pairing code"):
-            remotes.pair("lab", "hmz-pair:nope")
-    finally:
-        remotes.close()
-    assert "daemons" not in held
-    assert _Peer.made[0].calls == [("pair.claim", {"token": "t0ken", "name": "here"})]

@@ -69,8 +69,8 @@ It is normative. It is cited by the tag [CONCEPTS].
   - [16.1. Terms](#161-terms)
   - [16.2. Routes](#162-routes)
   - [16.3. Listener specs](#163-listener-specs)
-  - [16.4. Pairing codes](#164-pairing-codes)
-  - [16.5. EasyTier nodes](#165-easytier-nodes)
+  - [16.4. Named secrets](#164-named-secrets)
+  - [16.5. TLS-PSK](#165-tls-psk)
 - [17. Security Considerations](#17-security-considerations)
 - [18. References](#18-references)
   - [18.1. Normative References](#181-normative-references)
@@ -117,14 +117,13 @@ distribution in which it runs hmz, and not the Windows that runs the application
 
 ### 2.2. Components
 
-**2.2.1** A **component** of hmz is one of the following eight parts, each of which works
+**2.2.1** A **component** of hmz is one of the following seven parts, each of which works
 independently of the others and offers interfaces of its own:
 
 | Component | What it is |
 | --- | --- |
 | daemon | the process `hmz daemon`, Section 2.2.2 |
 | coganchor | the program `coganchor` and every process that runs it |
-| relay | the process `hmz relay serve`, which forwards connections between clients and daemons |
 | cli | the command line: the program `hmz` and its commands |
 | tui | the terminal interface |
 | web | the web page and the server `hmz web` that serves it |
@@ -142,7 +141,7 @@ application, and a program using the software development kit.
 the terminal interface (TUI), the web page, or the desktop application for macOS or for Windows.
 
 **2.2.5** An **hmz process** is a process that runs the Python package of hmz: a command of the
-command line, the terminal interface, the daemon, the server `hmz web`, the relay and a program
+command line, the terminal interface, the daemon, the server `hmz web` and a program
 using the software development kit.
 
 **2.2.6** The **process that runs an epic or a chat** is the daemon that holds it, or the hmz process
@@ -1230,57 +1229,49 @@ daemon of a machine. A **listener spec** is the text, of the grammar of Section 
 listener of a daemon.
 
 **16.1.4** A route is **trusted** where reaching its end already admits the client as the daemon's
-user: `unix:`, `stdio:local`, `stdio:ssh` and `stdio:wsl`. Every other route is **untrusted**.
+user: `unix:`, `ssh://` and `wsl`. Every other route, `tcp://` and `p2p`, is **untrusted**.
 
-**16.1.5** The **device certificate** of a machine is the self-signed X.509 certificate on the curve
-P-256 that hmz makes once per machine. The **daemon id** of a daemon is the SHA-256 of the DER
-encoding of the `SubjectPublicKeyInfo` of its machine's device certificate, in base32 [RFC4648].
+**16.1.5** A **named secret** is a secret of Section 16.4 together with its name; a daemon holds
+any number of them, each under a name of its own.
 
-**16.1.6** **Pinned mutual TLS** is TLS 1.3 [RFC8446], and no other version, in which each side
-presents a self-signed certificate, neither side checks a chain, a name or a validity period, and
-each side accepts the other only by the SHA-256 of its certificate's `SubjectPublicKeyInfo`: the
-client only the daemon id it pins, the daemon any client, admitting it as a paired device only where
-that fingerprint is one it paired.
+**16.1.6** **TLS-PSK** is TLS 1.3 under an external pre-shared key derived from a named secret, as
+Section 16.5 defines it.
 
 **16.1.7** **Loopback** is `127.0.0.1` and, where named, `::1`.
 
 ### 16.2. Routes
 
 **16.2.1** A route MUST match `route` of the following grammar [RFC5234], in which `host`, `port`,
-`userinfo`, `path-abempty`, `unreserved` and `pct-encoded` are those of [RFC3986]:
+`userinfo`, `unreserved` and `pct-encoded` are those of [RFC3986]:
 
 ```abnf
-route          = unix-route / local-route / ssh-route / wsl-route / tcp-route / ws-route
-               / easytier-route / relay-route / webrtc-route
+route          = unix-route / tcp-route / ssh-route / wsl-route / p2p-route
 unix-route     = "unix:" [ abs-path ]
-local-route    = "stdio:local"
-ssh-route      = "stdio:ssh://" [ userinfo "@" ] host [ ":" port ] [ "?" ssh-param
+tcp-route      = "tcp://" host ":" port
+ssh-route      = "ssh://" [ userinfo "@" ] host [ ":" port ] [ "?" ssh-param
                  *( "&" ssh-param ) ]
 ssh-param      = ( "identity=" / "jump=" / "option=" ) 1*( unreserved / pct-encoded / "=" )
-wsl-route      = "stdio:wsl" [ ":" distro ]
+wsl-route      = "wsl" [ ":" distro ]
 distro         = 1*( unreserved / pct-encoded )
-tcp-route      = "tcp://" host ":" port
-ws-route       = ws-url
-ws-url         = ( "ws://" / "wss://" ) host [ ":" port ] path-abempty
-easytier-route = "easytier:" name
-relay-route    = "relay:" ws-url
-webrtc-route   = "webrtc:" ws-url
-name           = ( ALPHA / DIGIT ) *( ALPHA / DIGIT / "." / "_" / "-" )
+p2p-route      = "p2p"
 abs-path       = "/" *( unreserved / pct-encoded / "/" )
 ```
 
 **16.2.2** In every route that holds them, `port` MUST be a decimal number from 1 to 65535 and
 `host` MUST NOT be empty.
 
-**16.2.3** The parameters of a `stdio:ssh` route are read after percent-decoding: `identity` the
+**16.2.3** The parameters of an `ssh://` route are read after percent-decoding: `identity` the
 identity file, `jump` the proxy jump, and each `option` one ssh option `<Keyword>=<value>`, in the
 order given.
 
-**16.2.4** A `stdio:ssh` route whose destination, after percent-decoding, starts with `-` or holds a
+**16.2.4** An `ssh://` route whose destination, after percent-decoding, starts with `-` or holds a
 space, a tab, a carriage return, a line feed or a NUL is **unreachable**; the text refusing it is
 `<route> cannot be reached from here.`
 
-**16.2.5** The text refusing a text that does not match `route` is `<route> is not a route.`
+**16.2.5** A `p2p` route names no daemon of its own: the named secret that goes with it names the
+daemon it reaches (Section 16.4.5).
+
+**16.2.6** The text refusing a text that does not match `route` is `<route> is not a route.`
 
 ### 16.3. Listener specs
 
@@ -1288,59 +1279,91 @@ space, a tab, a carriage return, a line feed or a NUL is **unreachable**; the te
 being those of Section 16.2, except that `port` MAY be `0`, meaning any free port:
 
 ```abnf
-listener       = tcp-listener / ws-listener / relay-route / webrtc-route / easytier-route
+listener       = tcp-listener / p2p-route
 tcp-listener   = "tcp://" host ":" port
-ws-listener    = "ws://" host ":" port
 ```
 
 **16.3.2** The text refusing a text that does not match `listener` is `<spec> is not a listener.`
 
-### 16.4. Pairing codes
+### 16.4. Named secrets
 
-**16.4.1** A **pairing code** MUST match `pairing-code` of the following grammar, surrounding white
-space removed:
+**16.4.1** A **secret** is 20 bytes drawn from a cryptographically secure random source.
 
-```abnf
-pairing-code   = "hmz-pair:" 1*b64url
-b64url         = ALPHA / DIGIT / "-" / "_"
-```
-
-**16.4.2** The `b64url` characters of a pairing code MUST be the unpadded base64url [RFC4648] of a
-UTF-8 JSON object holding exactly `v` (the number 1), `id` (the daemon id), `routes` (a list of
-routes), `token` (32 random bytes in base64url) and `expires` (the Unix second the code stops
-admitting: 600 seconds after it was made unless 60 to 86 400 seconds were asked for).
-
-**16.4.3** A pairing code admits one device, once, until it expires. The text refusing a text that
-does not match `pairing-code` is `That is not a pairing code: one begins with hmz-pair:.`
-
-### 16.5. EasyTier nodes
-
-**16.5.1** An **EasyTier node** MUST match `node` of the following grammar:
+**16.4.2** The **text** of a secret is its 20 bytes in the base32 of Section 6 of [RFC4648] in
+lowercase letters, which is 32 characters and needs no padding, written as 8 groups of 4 characters
+joined by `-`:
 
 ```abnf
-node           = node-scheme "://" host ":" port
-node-scheme    = "tcp" / "udp" / "ws" / "wss" / "quic" / "wg"
+secret-text    = 7( group "-" ) group
+group          = 4b32
+b32            = %x61-7A / %x32-37   ; a to z, 2 to 7
 ```
 
-**16.5.2** An **EasyTier entry** names at least one node and a secret of at least 16 bytes in UTF-8.
+**16.4.3** A text is read as a secret after removing every space and every `-` and lower-casing its
+letters; what remains MUST be 32 characters of `b32`.
+
+**16.4.4** The **name** of a secret MUST match `secret-name`, and MUST NOT be `local`, which names
+the sessions of a trusted route:
+
+```abnf
+secret-name    = ( %x61-7A / DIGIT ) 0*31( %x61-7A / DIGIT / "-" )
+```
+
+**16.4.5** The values derived from a secret `s` are those of the following table, HKDF being that of
+[RFC5869] over SHA-256 with `s` as its input keying material and no salt, HMAC being HMAC-SHA256
+[RFC2104] keyed with `s`, every text being UTF-8, and `<hour>` the decimal Unix second divided by
+3600 and rounded down, with no leading zero, and `<purpose>` one of `dht`, `nostr`, and `ipns`
+followed by a space and 32 or 40 lowercase hexadecimal characters:
+
+| Value | Derivation | Length |
+| --- | --- | --- |
+| the PSK | HKDF, info `hmz psk` | 32 bytes |
+| the seed of `<purpose>` | HKDF, info `hmz <purpose>` | 32 bytes |
+| the signal key | HKDF, info `hmz signal` | 32 bytes |
+| the identity | the first 16 bytes of HMAC over `hmz id`, in lowercase hexadecimal | 32 characters |
+| the room of `<hour>` | the first 20 bytes of HMAC over `hmz room <hour>` | 20 bytes |
+
+**16.4.6** Two secrets are the same where their 20 bytes are the same; a secret is known by its
+identity on the wire and by its name to its user, and its text is the secret itself.
+
+### 16.5. TLS-PSK
+
+**16.5.1** **TLS-PSK** is TLS 1.3 [RFC8446], and no other version, under the following parameters:
+
+| Parameter | Value |
+| --- | --- |
+| pre-shared key | the PSK of a named secret (Section 16.4.5), an external PSK of Section 4.2.11 of [RFC8446] whose hash is SHA-256 |
+| PSK identity | the identity of that secret, as its 32 ASCII bytes |
+| key exchange mode | `psk_dhe_ke` alone |
+| cipher suites | `TLS_AES_128_GCM_SHA256` and `TLS_CHACHA20_POLY1305_SHA256` alone |
+| certificates | none, on either side |
+| ALPN [RFC7301] | `hmz` alone |
+
+**16.5.2** A TLS-PSK handshake completes only where both sides hold the same secret; each side then
+knows the other holds it, and the session keys are fresh for each handshake by its (EC)DHE
+exchange.
 
 ## 17. Security Considerations
 
 **17.1** A secret named by a definition of this document -- an account's credentials, a credential
-file, a refreshing sign-in, the `TICKET` of a `peer://` target, the `token` of a pairing code, the
-secret of an EasyTier entry -- is a secret wherever a document of the protocol uses the concept.
+file, a refreshing sign-in, the `TICKET` of a `peer://` target, a named secret and its text, every
+value Section 16.4.5 derives from it -- is a secret wherever a document of the protocol uses the
+concept.
 
 **17.2** A trusted route (Section 16.1.4) admits its client as the daemon's user without further
-proof; every other route depends on pinned mutual TLS (Section 16.1.6) for the identity of each
-side.
+proof; every other route depends on TLS-PSK (Section 16.5) for each side to know that the other
+holds the same named secret.
 
-**17.3** A pairing code carries a token that admits one device; whoever holds the code before it
-expires and before it has admitted a device can pair as that device.
+**17.3** Whoever holds the text of a named secret reaches the daemon that made it as its user over
+every untrusted route, until that secret is rotated or revoked; the identity and the rooms derived
+from it disclose nothing of the secret.
 
 ## 18. References
 
 ### 18.1. Normative References
 
+- **[RFC2104]** Krawczyk, H., Bellare, M., and R. Canetti, "HMAC: Keyed-Hashing for Message
+  Authentication", RFC 2104, February 1997, <https://www.rfc-editor.org/info/rfc2104>.
 - **[RFC2119]** Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC
   2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - **[RFC3986]** Berners-Lee, T., Fielding, R., and L. Masinter, "Uniform Resource Identifier (URI):
@@ -1349,6 +1372,10 @@ expires and before it has admitted a device can pair as that device.
   2006, <https://www.rfc-editor.org/info/rfc4648>.
 - **[RFC5234]** Crocker, D., Ed., and P. Overell, "Augmented BNF for Syntax Specifications: ABNF",
   STD 68, RFC 5234, January 2008, <https://www.rfc-editor.org/info/rfc5234>.
+- **[RFC5869]** Krawczyk, H. and P. Eronen, "HMAC-based Extract-and-Expand Key Derivation Function
+  (HKDF)", RFC 5869, May 2010, <https://www.rfc-editor.org/info/rfc5869>.
+- **[RFC7301]** Friedl, S., et al., "Transport Layer Security (TLS) Application-Layer Protocol
+  Negotiation Extension", RFC 7301, July 2014, <https://www.rfc-editor.org/info/rfc7301>.
 - **[RFC7405]** Kyzivat, P., "Case-Sensitive String Support in ABNF", RFC 7405, December 2014,
   <https://www.rfc-editor.org/info/rfc7405>.
 - **[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC
