@@ -876,7 +876,7 @@
                 "default": ""
               },
               "via": {
-                "description": "How a command reaches the job.",
+                "description": "Accepted and not used: the coganchor controller picks the edge to the job's node.",
                 "enum": [
                   "srun",
                   "tcp"

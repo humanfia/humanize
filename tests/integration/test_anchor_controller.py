@@ -431,6 +431,21 @@ def test_a_turn_of_a_stand_in_agent_carries_its_streams_and_its_status(
     assert said.splitlines() == ["agent", "got:hi"]
 
 
+def test_a_turn_with_no_cog_is_a_program_of_this_machine(
+    control: Controlled, real: Path
+) -> None:
+    started = control.call(
+        "turns.start",
+        argv=["/bin/sh", "-c", "pwd; exit 4"],
+        cwd=str(real),
+    )
+
+    exited = control.until("turns.exited", started["sub"], timeout=PATIENCE)
+    assert exited.get("exit_code") == 4
+    said = control.said("turns.output", started["sub"]).get(1, b"").decode()
+    assert Path(said.strip()).resolve() == real
+
+
 def test_a_turn_signalled_through_the_controller_ends_by_that_signal(
     control: Controlled, real: Path
 ) -> None:

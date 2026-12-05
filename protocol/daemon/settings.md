@@ -394,9 +394,6 @@ session, to which the daemon or a worker hands them as it starts it (Section 6.2
 run on this machine in place of the build its installation carries (Section 6.1.1 of
 [DAEMON-PROCESSES]); one that names no existing file MUST be ignored.
 
-**5.10.2** A reader MUST NOT read the key `rendezvous`, which an earlier release read to place the
-broker of `coganchor`.
-
 ### 5.11. `sandbox`
 
 **5.11.1** `sandbox` (`/properties/sandbox`) says how this machine holds a grant (Section 6.5 of
@@ -740,8 +737,8 @@ ssh runtime or an ssh destination `[<user>@]<host>[:<port>]` that reaches it.
 **9.3.5** An Apple container runtime (`/properties/runtimes/properties/apple-container`) has the
 fields the schema names for it and no other.
 
-**9.3.6** A Slurm runtime's (`/properties/runtimes/properties/slurm`) `python` MUST be accepted and
-MUST NOT be used; `via` says how a command reaches the job, and `max_wait` is a number of seconds.
+**9.3.6** A Slurm runtime's (`/properties/runtimes/properties/slurm`) `python` and `via` MUST be
+accepted and MUST NOT be used, and `max_wait` is a number of seconds.
 
 ## 10. Backups
 
