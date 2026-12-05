@@ -29,7 +29,7 @@ Only releases signed with the updater's key include the last three files. The ap
 | Signing | Apple Developer ID and notarized where the release has one, ad hoc otherwise | Not signed |
 | Page address inside the window | `tauri://localhost/` | `http://tauri.localhost/` |
 | User agent ends with | `humanize-desktop/<version>` | `humanize-desktop/<version>` |
-| Local daemon route | `stdio:local` | `stdio:wsl` |
+| Local daemon route | `unix:` | `wsl` |
 | Installs `hmz` | Never | In the default WSL distribution, at the app's own version |
 
 The app opens `.hmzepic` files (media type `application/vnd.hmz.epic+gzip`, macOS type identifier `ai.humanfia.hmz.epic`). The executable also takes a `.hmzepic` path as its argument, relative to the current directory. If the app is already running, the second launch hands the file to it: the running app imports the epic and comes forward.
@@ -45,7 +45,6 @@ humanize.exe run.hmzepic                                                    # Wi
 | --- | --- | --- | --- |
 | `hmz` | The app's version (app `0.5.0-rc.1` installs hmz `0.5.0rc1`) | Windows only, at launch, when WSL has no `hmz` or one of another version | WSL, as a uv tool |
 | `uv` | `0.12.24` | Windows only, when WSL has no `uv` on `PATH`, in `~/.local/bin` or in `~/.cargo/bin` | `~/.local/bin/uv` in WSL |
-| EasyTier | `2.6.4` | The first time an `easytier:` daemon is opened | `easytier/<version>/` in the data directory |
 | The app's own update | Newer than the running version | 5 seconds after launch, then every 6 hours | Replaces the app |
 
 On Windows, the app runs this command in the WSL home directory to install `hmz`, keeping any `<extras>` from an existing installation:
@@ -54,7 +53,7 @@ On Windows, the app runs this command in the WSL home directory to install `hmz`
 uv tool install --force --python '>=3.12' --refresh-package hmz hmz[<extras>]==<version>
 ```
 
-The app checks each `uv` and EasyTier download against a pinned SHA-256 hash. It accepts an app update only if signed with the updater's key, and offers pre-releases only to pre-release builds. It never replaces `hmz` in WSL while the WSL daemon is running, unless you choose **Update now** on the launch screen.
+The app checks each `uv` download against a pinned SHA-256 hash. It accepts an app update only if signed with the updater's key, and offers pre-releases only to pre-release builds. It never replaces `hmz` in WSL while the WSL daemon is running, unless you choose **Update now** on the launch screen.
 
 Over an ssh route, the app also installs its own version of `hmz` on the host. See [Connect to other machines](/user/daemons).
 
@@ -67,20 +66,18 @@ The data directory is `~/Library/Application Support/ai.humanfia.hmz/` on macOS 
 | Entry | Holds |
 | --- | --- |
 | `.window-state.json` | The window's size, position and whether it is maximized |
-| `identity/key.pem` | The private key of the app's device identity. Written once, readable by you alone |
-| `identity/cert.pem` | The certificate of the app's device identity. Made again only if it does not match the key |
-| `easytier.json` | The EasyTier entries: each name with its secret and nodes. Readable by you alone |
-| `easytier/<version>/` | The EasyTier programs the app downloaded |
 | `config.json` | Yours to write; the app never writes it. See [The `hmz` to run](#the-hmz-to-run) |
 
-If you delete the data directory while the app is closed, the app generates a new device identity on next launch. Previously paired daemons will reject the app until you pair again, and your EasyTier entries, window placement and `config.json` are lost.
+If you delete the data directory while the app is closed, your window placement and `config.json` are lost. The daemons the page keeps, and their secrets, are in the web view's stores, not here.
+
+Earlier releases kept `identity/` and `easytier.json` here, and the downloaded EasyTier programs under `easytier/`. A later app leaves them in place and never reads them; you may delete them.
 
 ### Other files
 
 | File | macOS | Windows |
 | --- | --- | --- |
 | Log, `Humanize Desktop.log` | `~/Library/Logs/ai.humanfia.hmz/` | `%LOCALAPPDATA%\ai.humanfia.hmz\logs\` |
-| Web view stores (preferences, remote daemons, WebRTC certificate) | `~/Library/WebKit/ai.humanfia.hmz/` and `~/Library/Caches/ai.humanfia.hmz/` | `%LOCALAPPDATA%\ai.humanfia.hmz\EBWebView\` |
+| Web view stores (preferences, remote daemons and their secrets) | `~/Library/WebKit/ai.humanfia.hmz/` and `~/Library/Caches/ai.humanfia.hmz/` | `%LOCALAPPDATA%\ai.humanfia.hmz\EBWebView\` |
 | Single-instance socket, while the app runs | `/tmp/ai_humanfia_hmz_si.sock` | None |
 | Downloads from the page | `~/Downloads/` | The Downloads folder |
 | Notification logo | None | `%ProgramData%\ai.humanfia.hmz\logo.png` |
@@ -102,7 +99,7 @@ The app then runs that `hmz`, looks for no other, and installs nothing. On Windo
 
 ### Files of release 0.3
 
-Release 0.3 of the app had the identifier `ai.humanfia.humanize`. When a later app starts, before it reads any of its files, it renames each folder named `ai.humanfia.humanize` that release left to `ai.humanfia.hmz` in the same place: under `~/Library/Application Support`, `~/Library/Logs`, `~/Library/WebKit` and `~/Library/Caches` on macOS, and under `%APPDATA%`, `%LOCALAPPDATA%` and `%ProgramData%` on Windows. Your device identity, EasyTier entries, window placement and the page's stored preferences carry over, so paired daemons still accept the app.
+Release 0.3 of the app had the identifier `ai.humanfia.humanize`. When a later app starts, before it reads any of its files, it renames each folder named `ai.humanfia.humanize` that release left to `ai.humanfia.hmz` in the same place: under `~/Library/Application Support`, `~/Library/Logs`, `~/Library/WebKit` and `~/Library/Caches` on macOS, and under `%APPDATA%`, `%LOCALAPPDATA%` and `%ProgramData%` on Windows. Your window placement and the page's stored preferences carry over.
 
 A folder is moved only where nothing is at the new name yet: the two are never merged. A folder that cannot be moved stays where it is, the app says so on its standard error, and it starts afresh beside it.
 
@@ -180,7 +177,7 @@ The app is a Tauri 2 project in `desktop/`, built with pnpm. Run these in that d
 | `pnpm dmg-background` | Draws the disk image's backgrounds again. macOS only |
 | `pnpm nsis-images` | Draws the Windows installer's pictures again |
 
-A build from source has version `0.0.0`, which makes it a development build. Development builds install nothing on this machine, skip update checks, and run the `hmz` that `config.json` names or the first `hmz` found on `PATH` or in the fallback directories above. Over `stdio:ssh` they replace no `hmz` on the host; where the host has none and the answer to `asking` is yes, they install the latest release there and use it.
+A build from source has version `0.0.0`, which makes it a development build. Development builds install nothing on this machine, skip update checks, and run the `hmz` that `config.json` names or the first `hmz` found on `PATH` or in the fallback directories above. Over `ssh` they replace no `hmz` on the host; where the host has none and the answer to `asking` is yes, they install the latest release there and use it.
 
 ## Commands the page may call
 
@@ -190,13 +187,10 @@ The page inside the window can call only these app commands. Bytes pass as base6
 | --- | --- | --- | --- |
 | `notify` | `{title, body, address}` | Nothing | Shows a system notification. A click opens `address` when it is a `#/` address of the page of at most 2048 characters |
 | `file_read` | `{path, offset, length}` | `{data, eof}` | Reads a `.hmzepic` that was opened with the app or dropped on it, at most 1,048,576 bytes a call |
-| `pipe_open` | `{route, id}` | `{pipe}` | Opens a connection to one daemon |
+| `pipe_open` | `{route, secret}` | `{pipe}` | Opens a connection to one daemon. `secret` is the daemon's secret for a `tcp` or `p2p` route, and is left out for the others |
 | `pipe_send` | `{pipe, data}` | Nothing | Sends bytes on a connection that is `up` |
 | `pipe_close` | `{pipe}` | Nothing | Closes a connection |
 | `pipe_answer` | `{pipe, install}` | Nothing | Answers a connection that is `asking`: `install` is `true` to install hmz on the remote machine, `false` to leave it. Does nothing for any other connection |
-| `easytier_list` | None | A list of `{name, nodes, secret}` | Lists the EasyTier entries. `secret` is only true or false |
-| `easytier_set` | `{name, secret, nodes}` | Nothing | Writes an entry. Leaving `secret` out keeps the one written |
-| `easytier_remove` | `{name}` | Nothing | Removes an entry |
 
 The app sends these events to the page:
 
@@ -214,26 +208,25 @@ The launch screen has its own commands: `status`, and on Windows `retry`, `keep`
 
 | Route | Opened by |
 | --- | --- |
-| `stdio:local` | The app, on macOS only |
-| `stdio:wsl` | The app, on Windows only |
-| `stdio:ssh://`, `tcp://`, `ws://`, `wss://`, `easytier:`, `relay:` | The app, on both |
-| `webrtc:` | The web view's own WebRTC |
+| `unix:` | The app, on macOS only, by running `hmz daemon connect --stdio` |
+| `wsl` | The app, on Windows only |
+| `ssh://`, `tcp://`, `p2p` | The app, on both |
 
-On `tcp`, `ws`, `wss`, `easytier` and `relay` routes, the app establishes mutual TLS 1.3 using its device identity and verifies the daemon's ID. For the route grammar, see [Daemon and wire](/reference/daemon).
+The app keeps no TLS of its own. It opens a `tcp` or `p2p` route by running `hmz daemon connect --stdio --route <route>`, through your login shell on macOS and inside WSL on Windows, and writes `{"secret": "…"}` as that process's first line; `hmz` makes the TLS 1.3 connection with the secret's key and passes the NDJSON lines through in the clear. A `stdio` process answers with the line `{"hmz":"stdio/1"}` before any other. For the route grammar, see [Daemon and wire](/reference/daemon).
 
 A connection that fails or ends gives its reason as a sentence. The most common are:
 
 | Reason | Meaning |
 | --- | --- |
 | `<route> cannot be reached from here.` | The app opens no such route on this platform |
-| `<route> needs the id of the daemon it reaches.` | A route other than `stdio:` was opened without a daemon ID |
-| `hmz is not installed on this machine.` | macOS: no `hmz` was found for `stdio:local` |
-| `hmz is not installed on <host>.` | A `stdio:ssh` route found no `hmz` on the host. It is the detail of `asking`, and the reason the connection fails when the answer is no |
+| `<route> needs the secret of the daemon it reaches.` | A `tcp` or `p2p` route was opened without a secret |
+| `hmz is not installed on this machine.` | macOS: no `hmz` was found for `unix:`, `tcp` or `p2p` |
+| `hmz is not installed on <host>.` | An `ssh` route found no `hmz` on the host. It is the detail of `asking`, and the reason the connection fails when the answer is no |
 | `hmz could not be installed.` | A development build installed the latest release on the host, and the install failed without saying why or no `hmz` answered afterwards |
-| `hmz <version> on <host> is too old to be reached: it has no daemon command.` | The `hmz` on the host of a `stdio:ssh` route has no `hmz daemon connect`, and the app would use it as it is |
+| `hmz <version> on <host> is too old to be reached: it has no daemon command.` | The `hmz` on the host of an `ssh` route has no `hmz daemon connect`, and the app would use it as it is |
 | `The latest release of hmz is too old to be reached: it has no daemon command.` | A development build installed the latest release on the host, found it has no `hmz daemon connect`, and removed it again |
 | `<route> did not open within 30 seconds.` | The connection or its TLS took too long |
-| `<name> is not the daemon it was paired with.` | The daemon's certificate does not match the pinned ID. Check the address, or pair again |
+| `<name> did not accept this secret.` | The daemon has no such secret: it was mistyped, rotated or revoked. Ask for a new one with `hmz daemon secrets generate` |
 | `TLS with <name> failed: <why>` | The TLS handshake failed for another reason |
 | `The daemon closed it.` | The daemon ended the connection without saying why. Otherwise the reason is the last line its process wrote to standard error |
 
@@ -250,7 +243,6 @@ A connection that fails or ends gives its reason as a sentence. The most common 
 | A process still running after quit | Killed after 3 seconds |
 | First window size | 1280 by 820 |
 | Smallest window size | 640 by 480 |
-| An EasyTier secret | At least 16 bytes |
 
 ## Content security policy
 
@@ -259,13 +251,13 @@ Every page in the window follows this policy:
 | Directive | Value |
 | --- | --- |
 | `default-src` | `'self'` |
-| `connect-src` | `ipc: http://ipc.localhost ws: wss:` |
+| `connect-src` | `ipc: http://ipc.localhost` |
 | `script-src` | `'self' 'unsafe-inline'` |
 | `style-src` | `'self' 'unsafe-inline'` |
 | `img-src` | `'self' data: blob:` |
 | `font-src` | `'self' data:` |
 | `frame-src` | `'self'` |
 
-The main page narrows the policy to `script-src 'self'`, blocking inline scripts; inline scripts run only inside face frames. `ipc:` and `http://ipc.localhost` handle app commands. `ws:` and `wss:` connect to `webrtc:` relays.
+The main page narrows the policy to `script-src 'self'`, blocking inline scripts; inline scripts run only inside face frames. `ipc:` and `http://ipc.localhost` handle app commands, and every connection to a daemon goes through them.
 
 The window loads only the launch screen and the bundled page. Any `http`, `https` or `mailto` link opens in your default browser; all other addresses are blocked.
