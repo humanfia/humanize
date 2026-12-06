@@ -1,0 +1,124 @@
+"""Signalling over a store of slots: what the `mainline` and `ipfs` media have in common.
+
+A medium of this kind can only write a blob to a slot and read the latest one back, so both ends
+poll. An offer is written to the slot of its room's 20 bytes, and its
+answer to the slot of the offer id's 16 bytes, so an answer is only read by the offer it was made
+for. The daemon answers each distinct offer once.
+
+A slot's key comes from a seed of the secret: `seed(purpose)` gives
+the 32 bytes of the seed of that purpose. A slot holds whatever was last written to it, by anyone,
+so the asking side keeps reading until what it reads opens as its answer.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import TYPE_CHECKING, Protocol
+
+from hmz.p2p.signals import offer_id
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+__all__ = ["Board", "Seed", "ask", "serve"]
+
+log = logging.getLogger(__name__)
+
+#: The seed of a purpose, as `Secret.seed` gives it.
+type Seed = Callable[[str], bytes]
+
+#: How often a daemon reads each room, and a client its answer.
+WATCH = 10.0
+POLL = 2.0
+
+#: How many times the daemon tries to write an answer.
+_TRIES = 3
+
+
+class Board(Protocol):
+    """Slots, each holding the latest blob written to it under the key of a seed."""
+
+    name: str
+
+    async def write(self, seed: Seed, slot: bytes, blob: bytes) -> None: ...
+
+    async def read(self, seed: Seed, slot: bytes) -> bytes | None: ...
+
+
+async def serve(
+    board: Board,
+    room: bytes,
+    answer: Callable[[bytes], Awaitable[bytes | None]],
+    seed: Seed,
+    interval: float = WATCH,
+) -> None:
+    """Answer each distinct offer written to `room`, until cancelled."""
+    seen: set[bytes] = set()
+
+    async def reply(offer: bytes) -> None:
+        try:
+            blob = await answer(offer)
+        except Exception:
+            log.exception("%s: answering an offer failed", board.name)
+            return
+        for _ in range(_TRIES):
+            if blob is None:
+                return
+            try:
+                await board.write(seed, offer_id(offer), blob)
+            except ValueError as error:
+                log.info(
+                    "%s: %s; the answer goes by the other media", board.name, error
+                )
+                return
+            except Exception:
+                log.exception("%s: writing an answer failed", board.name)
+                await asyncio.sleep(interval)
+            else:
+                return
+
+    async with asyncio.TaskGroup() as tasks:
+        while True:
+            try:
+                offer = await board.read(seed, room)
+            except Exception:
+                log.exception("%s: reading the room failed", board.name)
+                offer = None
+            if offer is not None and (key := offer_id(offer)) not in seen:
+                seen.add(key)
+                tasks.create_task(reply(offer))
+            await asyncio.sleep(interval)
+
+
+async def ask(
+    board: Board,
+    room: bytes,
+    offer: bytes,
+    seed: Seed,
+    opens: Callable[[bytes], bool],
+    interval: float = POLL,
+) -> bytes:
+    """Write `offer` to `room` and return the first blob written for it that `opens`.
+
+    The offer is written again every :data:`WATCH` seconds, in case another overwrote it.
+    """
+    await board.write(seed, room, offer)
+    written = time.monotonic()
+    slot = offer_id(offer)
+    while True:
+        if time.monotonic() - written >= WATCH:
+            written = time.monotonic()
+            try:
+                await board.write(seed, room, offer)
+            except Exception:
+                log.exception("%s: writing the offer again failed", board.name)
+        try:
+            reply = await board.read(seed, slot)
+        except Exception:
+            log.exception("%s: reading the answer failed", board.name)
+            reply = None
+        if reply is not None and opens(reply):
+            return reply
+        await asyncio.sleep(interval)

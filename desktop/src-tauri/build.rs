@@ -1,5 +1,5 @@
 /// The app's commands, each granted to its window by capabilities/default.json: the splash's,
-/// and the page's (Section 3.7.11 and Section 3.12 of [DESKTOP]).
+/// and the page's.
 const COMMANDS: &[&str] = &[
     "status",
     "retry",
@@ -11,9 +11,6 @@ const COMMANDS: &[&str] = &[
     "pipe_send",
     "pipe_close",
     "pipe_answer",
-    "easytier_list",
-    "easytier_set",
-    "easytier_remove",
 ];
 
 /// What tauri.conf.json's `frontendDist` builds into the app: the page, and the splash beside it.

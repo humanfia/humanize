@@ -7,11 +7,10 @@ CPUs, memory and GPUs the role declares, which the cluster confines it to. The c
 on whichever node has them; the workdir is the path it has there, which a cluster's shared
 filesystem makes the path it has here too.
 
-Once it runs it is reached over coganchor's road, by `srun --overlap` as a step of the job
-itself -- or, where the runtime says so, over TCP to the serving half the job itself runs,
-with the secret only this run was told --, with the Python the runtime names where the nodes'
-own are too old. Everything
-downstream of that, the mirror an agent works in, the files, is the node's and cannot tell.
+Once it runs it is reached over coganchor's road: the controller opens an anchor on the
+job's node by `srun --overlap`, as a step of the job itself, and carries what is asked of it
+over whichever edge to the node it could make. Everything downstream of that, the mirror an
+agent works in, the files, is the node's and cannot tell.
 
 What the runtime may hand out -- how many jobs, how many CPUs and bytes all told -- is shared
 between every run on this machine by a lock on the runtime, as a docker runtime's is, and read
@@ -149,7 +148,7 @@ def shared(
 class SlurmMachine(SSHMachine):
     """A job of its own on a cluster, submitted the first time something is asked of it.
 
-    Reached over coganchor's serving half with `srun` for the road there, once it is known
+    Reached over an anchor the controller opens with `srun` for the road there, once it is known
     which job that is: this adds submitting the job first, what it asked for, where an agent
     working on its node is put, and cancelling it.
     """

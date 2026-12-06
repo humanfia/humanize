@@ -1,6 +1,6 @@
 // What a terminal panel works out without a page: bytes to and from base64, how much of what a
-// shell said has been drawn and so is acknowledged to the host (`env.term.ack`,
-// protocol/daemon/methods.md 20.4.5), what is typed gathered and sent one call at a time in
+// shell said has been drawn and so is acknowledged to the host (`env.term.ack`), what is typed
+// gathered and sent one call at a time in
 // order, what a terminal missed while the page was away, its colours from the page's tokens,
 // and what its tab is called. views/envs/terminal.js draws with these;
 // tests/unit/web/js/envs_terminal.test.mjs reads them in node.
@@ -401,7 +401,7 @@ export function tabTitle({ named = '', titled = '', shell = null }) {
 
 /** Whether a refusal is the one a paired device gets opening a terminal. */
 export function pairedRefusal(text) {
-  return /Terminals are off for paired devices/.test(String(text || ''))
+  return /Terminals are off for sessions authenticated by a secret/.test(String(text || ''))
 }
 
 /** Whether a refusal says the environment has closed. */

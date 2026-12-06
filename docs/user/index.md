@@ -19,7 +19,7 @@ Humanize is infrastructure: it schedules the nous a flow asks for, gives each ag
 - [The browser page](/user/web): open the web interface with `hmz web` and navigate it.
 - [The terminal interface](/user/terminal): use the prompt, slash commands, views and keys of `hmz`.
 - [The command line](/user/command-line): run flows and chats from scripts with `hmz exec` and `hmz chat`.
-- [Security](/user/security): control agent actions, store credentials and pair devices.
+- [Security](/user/security): control agent actions, store credentials and manage the secrets other machines reach your daemon with.
 
 ## Chat
 
@@ -62,11 +62,10 @@ Humanize is infrastructure: it schedules the nous a flow asks for, gives each ag
 - [Runtimes: servers, containers and clusters](/user/runtimes): run agents over SSH, in Docker, in an Apple container or on Slurm.
 - [The sandbox](/user/sandbox): see how an agent is held to its permission and choose what enforces it.
 
-## Machines and devices
+## Machines
 
 - [The daemon](/user/daemon): manage the background process that runs your chats and epics.
-- [Connect to other machines](/user/daemons): connect remote daemons and pair or revoke devices.
-- [Relays and WebRTC](/user/relay): reach your daemon from any browser.
+- [Connect to other machines](/user/daemons): connect remote daemons over ssh, tcp or p2p with a named secret.
 
 ## After a run
 

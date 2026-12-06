@@ -67,8 +67,7 @@ _FRAMES = 10
 def unreached(error: OSError) -> str:
     """What a command says of a daemon it could not reach, or one of another version.
 
-    Here because `hmz exec` and `hmz chat` say it in the same words (Section 3.1.2 of [HMZ-EXEC] and
-    Section 3.3.4 of [HMZ-CHAT]).
+    Here because `hmz exec` and `hmz chat` say it in the same words.
 
     Args:
       error: Why it could not be reached; `EADDRINUSE` for a daemon of another version,

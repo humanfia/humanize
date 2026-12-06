@@ -1,31 +1,69 @@
-"""`hmz daemons`: the daemons of other machines listed, added, shown, paired and removed."""
+"""`hmz daemons`: the daemons of other machines listed, added, shown and removed."""
 
 from __future__ import annotations
 
 import io
 import json
+import sys
+import types
 from typing import Any
 from unittest import mock
 
 import pytest
 
+import hmz.reach
 import hmz.runtime.doing.daemons
 from hmz.cli import main, tree
 from hmz.words import t
 
-ID = "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst"
-GPU: dict[str, Any] = {"name": "gpu", "id": "", "routes": ["stdio:ssh://gpu-box"]}
-LOCAL: dict[str, Any] = {"name": "local", "id": "", "routes": ["unix:"]}
+SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
+GPU: dict[str, Any] = {"name": "gpu", "routes": ["ssh://gpu-box"], "secret": True}
+LOCAL: dict[str, Any] = {"name": "local", "routes": ["unix:"], "secret": False}
+KEPT: dict[str, Any] = {"name": "gpu", "routes": ["ssh://gpu-box"], "secret": SECRET}
+
+
+@pytest.fixture(autouse=True)
+def routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Routes and secrets, stood in: a tcp or p2p route is untrusted, `bad` is none.
+
+    A secret is any text of 32 characters once its `-` are taken out.
+    """
+
+    def parse(text: str) -> mock.Mock:
+        if text == "bad":
+            raise ValueError("bad is not a route.")
+        return mock.Mock(trusted=not text.startswith(("tcp:", "p2p")))
+
+    monkeypatch.setattr(hmz.reach, "Route", mock.Mock(parse=parse))
+
+    def read(text: str) -> mock.Mock:
+        if len(text.replace("-", "")) != 32:
+            raise ValueError("A secret is 32 letters and digits 2-7, in groups of 4.")
+        return mock.Mock(text=text.lower())
+
+    secrets = types.ModuleType("hmz.trust.secrets")
+    secrets.Secret = mock.Mock(read=read)  # pyright: ignore[reportAttributeAccessIssue]
+    monkeypatch.setitem(sys.modules, "hmz.trust.secrets", secrets)
+
+
+class _Stdin(io.StringIO):
+    def __init__(self, text: str, *, tty: bool = False) -> None:
+        super().__init__(text)
+        self.tty = tty
+
+    def isatty(self) -> bool:
+        return self.tty
 
 
 @pytest.fixture
 def registry(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     """The registry of other machines' daemons, stood in: `gpu` is kept in it."""
     held = mock.Mock()
-    held.all.return_value = [GPU]
+    # Kept with a secret, which nothing here ever says.
+    held.all.return_value = [KEPT]
 
     def find(name: str) -> dict[str, Any] | None:
-        return dict(GPU) if name == "gpu" else None
+        return dict(KEPT) if name == "gpu" else None
 
     def write(
         name: str, fields: dict[str, Any], *, replace: bool = False
@@ -46,49 +84,121 @@ def test_the_daemons_are_listed_under_this_machines(
     registry: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["daemons", "list"]) == 0
-    assert capsys.readouterr().out == "local    unix:\ngpu      stdio:ssh://gpu-box\n"
+    said = capsys.readouterr()
+    assert said.out == "local  -       unix:\ngpu    secret  ssh://gpu-box\n"
+    assert SECRET not in said.out
 
     assert main(["daemons", "list", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"daemons": [LOCAL, GPU]}
     del registry
 
 
-def test_a_daemon_is_added_by_its_routes(
-    registry: mock.Mock, capsys: pytest.CaptureFixture[str]
+def test_a_daemon_reached_over_trusted_routes_is_added_without_a_secret(
+    registry: mock.Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    line = ["daemons", "add", "lab", "tcp://h:1", "ws://h:2", "--id", ID]
+    stdin = _Stdin("never read\n")
+    monkeypatch.setattr("sys.stdin", stdin)
 
-    assert main(line) == 0
-    assert capsys.readouterr().out == "Added\n"
-    registry.write.assert_called_once_with(
-        "lab", {"id": ID, "routes": ["tcp://h:1", "ws://h:2"]}, replace=False
-    )
-
-    assert main(["daemons", "add", "far", "stdio:ssh://far", "--json"]) == 0
+    assert main(["daemons", "add", "far", "ssh://far", "wsl", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "name": "far",
-        "id": "",
-        "routes": ["stdio:ssh://far"],
+        "routes": ["ssh://far", "wsl"],
+        "secret": False,
     }
+    registry.write.assert_called_once_with(
+        "far", {"routes": ["ssh://far", "wsl"]}, replace=False
+    )
+    assert stdin.read() == "never read\n"
+
+
+def test_the_secret_of_an_untrusted_route_is_read_from_one_line_of_stdin(
+    registry: mock.Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("sys.stdin", _Stdin(f"  {SECRET}  \nmore\n"))
+
+    assert main(["daemons", "add", "lab", "ssh://lab", "tcp://h:1", "p2p"]) == 0
+    said = capsys.readouterr()
+    assert said.out == "Added\n"
+    assert SECRET not in said.out + said.err
+    registry.write.assert_called_once_with(
+        "lab",
+        {"routes": ["ssh://lab", "tcp://h:1", "p2p"], "secret": SECRET},
+        replace=False,
+    )
+
+
+def test_at_a_terminal_the_secret_is_asked_for_without_echo(
+    registry: mock.Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("sys.stdin", _Stdin("", tty=True))
+    asked = mock.Mock(return_value=SECRET)
+    monkeypatch.setattr("getpass.getpass", asked)
+
+    assert main(["daemons", "add", "lab", "p2p", "--json"]) == 0
+
+    asked.assert_called_once_with("Secret of lab: ")
+    assert json.loads(capsys.readouterr().out) == {
+        "name": "lab",
+        "routes": ["p2p"],
+        "secret": True,
+    }
+    registry.write.assert_called_once_with(
+        "lab", {"routes": ["p2p"], "secret": SECRET}, replace=False
+    )
+
+
+@pytest.mark.parametrize(
+    ("given", "message"),
+    [
+        ("", "tcp://h:1 needs the secret of the daemon it reaches."),
+        ("  \n", "tcp://h:1 needs the secret of the daemon it reaches."),
+        ("hmz-pair:abc\n", "That is not a secret."),
+    ],
+)
+def test_no_secret_or_one_that_is_not_is_refused_and_nothing_written(
+    registry: mock.Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    given: str,
+    message: str,
+) -> None:
+    monkeypatch.setattr("sys.stdin", _Stdin(given))
+
+    assert main(["daemons", "add", "lab", "ssh://lab", "tcp://h:1", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out) == {
+        "error": {"code": 400, "message": message}
+    }
+    registry.write.assert_not_called()
 
 
 def test_a_name_taken_is_refused_unless_it_is_to_be_replaced(
-    registry: mock.Mock, capsys: pytest.CaptureFixture[str]
+    registry: mock.Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert main(["daemons", "add", "gpu", "stdio:ssh://other"]) == 1
+    monkeypatch.setattr("sys.stdin", _Stdin(f"{SECRET}\n"))
+
+    # Refused before its secret is asked for.
+    assert main(["daemons", "add", "gpu", "tcp://h:1"]) == 1
     assert (
         capsys.readouterr().err == "hmz daemons add: There is already a daemon gpu.\n"
     )
-    registry.write.reset_mock()
+    registry.write.assert_not_called()
 
-    assert main(["daemons", "add", "gpu", "stdio:ssh://other", "--replace"]) == 0
+    assert main(["daemons", "add", "gpu", "tcp://h:1", "--replace"]) == 0
     assert capsys.readouterr().out == "Saved\n"
     registry.write.assert_called_once_with(
-        "gpu", {"id": "", "routes": ["stdio:ssh://other"]}, replace=True
+        "gpu", {"routes": ["tcp://h:1"], "secret": SECRET}, replace=True
     )
 
 
-def test_a_daemon_that_cannot_be_one_is_refused_in_the_registrys_words(
+def test_a_daemon_that_cannot_be_one_is_refused(
     registry: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["daemons", "add", "lab"]) == 1
@@ -96,11 +206,11 @@ def test_a_daemon_that_cannot_be_one_is_refused_in_the_registrys_words(
         "hmz daemons add: A daemon needs at least one route.\n"
     )
 
-    registry.write.side_effect = ValueError("tcp://h:1 needs the id of the daemon.")
-    assert main(["daemons", "add", "lab", "tcp://h:1", "--json"]) == 1
+    assert main(["daemons", "add", "lab", "bad", "--json"]) == 1
     assert json.loads(capsys.readouterr().out) == {
-        "error": {"code": 400, "message": "tcp://h:1 needs the id of the daemon."}
+        "error": {"code": 400, "message": "bad is not a route."}
     }
+    registry.write.assert_not_called()
 
 
 def test_a_daemon_is_removed(
@@ -124,7 +234,9 @@ def test_a_daemon_is_shown_as_it_is_kept(
     registry: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["daemons", "show", "gpu"]) == 0
-    assert capsys.readouterr().out == ("name    gpu\nid\nroutes  stdio:ssh://gpu-box\n")
+    assert capsys.readouterr().out == (
+        "name    gpu\nroutes  ssh://gpu-box\nsecret  true\n"
+    )
 
     assert main(["daemons", "show", "gpu", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == GPU | {"state": None, "version": None}
@@ -139,7 +251,7 @@ def test_a_daemon_shown_connected_is_reached_as_the_daemon_option_reaches_it(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    client = mock.MagicMock(version="1.2.3", daemon_id=ID)
+    client = mock.MagicMock(version="1.2.3")
     client.__enter__.return_value = client
     reach = mock.Mock(return_value=client)
     monkeypatch.setattr(tree, "reach", reach)
@@ -149,8 +261,8 @@ def test_a_daemon_shown_connected_is_reached_as_the_daemon_option_reaches_it(
     reach.assert_called_once_with("gpu")
     assert json.loads(capsys.readouterr().out) == {
         "name": "gpu",
-        "id": ID,
-        "routes": ["stdio:ssh://gpu-box"],
+        "routes": ["ssh://gpu-box"],
+        "secret": True,
         "state": "up",
         "version": "1.2.3",
     }
@@ -163,62 +275,7 @@ def test_a_daemon_shown_connected_is_reached_as_the_daemon_option_reaches_it(
     del registry
 
 
-def test_a_pairing_code_is_claimed_and_its_daemon_kept(
-    registry: mock.Mock,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    remotes = registry.remotes.return_value
-    remotes.pair.return_value = {"name": "lab", "id": ID, "routes": ["tcp://h:1"]}
-
-    assert main(["daemons", "pair", "lab", "hmz-pair:abc", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == remotes.pair.return_value
-    remotes.pair.assert_called_once_with("lab", "hmz-pair:abc", device=None)
-    # The session the code is claimed over says what is claiming it.
-    registry.remotes.assert_called_once_with(kind="cli")
-    remotes.close.assert_called_once_with()
-
-    monkeypatch.setattr("sys.stdin", io.StringIO("hmz-pair:xyz\n"))
-    assert main(["daemons", "pair", "lab", "-", "--device", "laptop"]) == 0
-    assert capsys.readouterr().out == "Added\n"
-    remotes.pair.assert_called_with("lab", "hmz-pair:xyz", device="laptop")
-
-
-def test_a_code_refused_or_carried_nowhere_is_said_so(
-    registry: mock.Mock, capsys: pytest.CaptureFixture[str]
-) -> None:
-    remotes = registry.remotes.return_value
-    unreached = hmz.runtime.doing.daemons.Unreached
-
-    assert main(["daemons", "pair", "gpu", "hmz-pair:abc"]) == 1
-    assert capsys.readouterr().err == (
-        "hmz daemons pair: There is already a daemon gpu.\n"
-    )
-    remotes.pair.assert_not_called()
-
-    remotes.pair.side_effect = ValueError("That is not a pairing code.")
-    assert main(["daemons", "pair", "lab", "nope"]) == 1
-    assert capsys.readouterr().err == "hmz daemons pair: That is not a pairing code.\n"
-
-    remotes.pair.side_effect = unreached("That pairing code is not valid.", status=403)
-    assert main(["daemons", "pair", "gpu", "hmz-pair:abc", "--replace", "--json"]) == 1
-    assert json.loads(capsys.readouterr().out) == {
-        "error": {"code": 403, "message": "That pairing code is not valid."}
-    }
-
-    remotes.pair.side_effect = OSError("the settings file cannot be written")
-    assert main(["daemons", "pair", "lab", "hmz-pair:abc", "--json"]) == 1
-    assert json.loads(capsys.readouterr().out)["error"]["code"] == 500
-
-    remotes.pair.side_effect = unreached("No route opened.")
-    assert main(["daemons", "pair", "lab", "hmz-pair:abc"]) == tree.UNREACHED
-    assert capsys.readouterr().err == (
-        "hmz daemons pair: the daemon cannot be reached: No route opened.\n"
-    )
-    assert remotes.close.call_count == 4
-
-
 def test_no_text_of_its_help_is_longer_than_thirty_words() -> None:
-    """Section 3.4.2 of [HMZ], which Section 3.4.4 holds a declared command to."""
+    """A declared command's help is short enough to read."""
     for text in tree.commands()["daemons"].texts():
         assert len(t(text).split()) <= 30, text

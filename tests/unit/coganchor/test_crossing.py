@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-import errno
 import json
+import posixpath
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import AnchorConfig, crossing, remote, transport
+from hmz.coganchor import AnchorConfig, crossing
 from hmz.coganchor.backends import PROFILES, Launcher
-from hmz.coganchor.proto import RemoteOSError
+from hmz.rpc.errors import Code, RpcError
+from tests.unit.coganchor.doubles_controller import Far, controlled
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from typing import BinaryIO
 
 CLAUDE = (
     Launcher(".claude/settings.json", ("hooks", "statusLine")),
@@ -139,76 +139,30 @@ def test_every_cli_s_launchers_are_files_of_a_kind_that_is_read() -> None:
             assert launcher.path.endswith(("/", ".json")), launcher
 
 
-class _Target:
-    """The work's machine, as the road to it reads its files."""
-
-    def __init__(self, files: Mapping[str, str]) -> None:
-        self.files = files
-        self.denied = False
-        self.unreachable = False
-        self.read: list[str] = []
-        self.closed = 0
-
-    def connect(self, target: Any, exports: Any, token: Any) -> Any:
-        del target, exports, token
-        if self.unreachable:
-            raise ConnectionRefusedError("nobody there")
-        held = self
-
-        class Link:
-            channel = None
-
-            def close(self) -> None:
-                held.closed += 1
-
-        return Link()
-
-    def client(self, channel: Any) -> Any:
-        del channel
-        held = self
-
-        class Client:
-            def start(self, token: Any) -> dict[str, Any]:
-                return {}
-
-            def read_file(self, path: str, sink: BinaryIO) -> dict[str, Any]:
-                held.read.append(path)
-                if held.denied:
-                    raise RemoteOSError(errno.EACCES, "denied", path)
-                if path not in held.files:
-                    raise RemoteOSError(errno.ENOENT, "gone", path)
-                sink.write(held.files[path].encode())
-                return {}
-
-            def listdir(self, path: str) -> dict[str, Any]:
-                held.read.append(f"{path}/")
-                inside = [one for one in held.files if one.startswith(f"{path}/")]
-                return {"entries": inside}
-
-            def close(self) -> None:
-                held.closed += 1
-
-        return Client()
-
-
 @pytest.fixture
-def target(monkeypatch: pytest.MonkeyPatch) -> _Target:
-    def make(files: Mapping[str, str]) -> _Target:
-        made = _Target(files)
-        monkeypatch.setattr(transport, "connect", made.connect)
-        monkeypatch.setattr(remote, "RemoteClient", made.client)
-        return made
+def target(monkeypatch: pytest.MonkeyPatch) -> Far:
+    """The work's machine, as the controller reads its files."""
+    return controlled(monkeypatch)
 
-    return make({})
+
+def _holding(far: Far, files: Mapping[str, str]) -> None:
+    """Puts files on the machine, and the directories they are in."""
+    for path, said in files.items():
+        far.files[path] = said.encode()
+        while (path := posixpath.dirname(path)) not in far.dirs:
+            far.dirs.add(path)
 
 
 def test_a_project_is_read_from_the_session_s_directory_up_to_the_workspace(
-    target: _Target,
+    target: Far,
 ) -> None:
-    target.files = {
-        "/w/.mcp.json": '{"mcpServers": {"db": {"command": "db"}}}',
-        "/w/desk/.claude/settings.json": '{"hooks": {"Stop": [1]}}',
-    }
+    _holding(
+        target,
+        {
+            "/w/.mcp.json": '{"mcpServers": {"db": {"command": "db"}}}',
+            "/w/desk/.claude/settings.json": '{"hooks": {"Stop": [1]}}',
+        },
+    )
     config = AnchorConfig(target="ssh://box", workspace="/w")
 
     said = crossing.found(config, CLAUDE, "/w/desk")
@@ -217,45 +171,46 @@ def test_a_project_is_read_from_the_session_s_directory_up_to_the_workspace(
         "desk/.claude/settings.json: hooks",
         ".mcp.json: mcpServers.*.command",
     ]
-    assert "/w/desk/.mcp.json" in target.read
-    assert not [one for one in target.read if not one.startswith("/w/")]
-    assert target.closed == 2, "the road put down again"
+    assert "/w/desk/.mcp.json" in target.asked
+    assert not [one for one in target.asked if not one.startswith("/w/")]
+    assert target.closed == ["a1"], "the anchor put down again"
+    assert target.sessions == 1
 
 
-def test_a_directory_of_plugins_counts_where_it_holds_anything(target: _Target) -> None:
+def test_a_directory_of_plugins_counts_where_it_holds_anything(target: Far) -> None:
     plugins = (Launcher(".opencode/plugins/"),)
     config = AnchorConfig(target="ssh://box", workspace="/w")
 
     assert crossing.found(config, plugins, None) == []
-    target.files = {"/w/.opencode/plugins/notify.ts": "export default {}"}
+    _holding(target, {"/w/.opencode/plugins/notify.ts": "export default {}"})
     assert crossing.found(config, plugins, None) == [".opencode/plugins/"]
 
 
-def test_a_cli_reading_nothing_reaches_nothing(target: _Target) -> None:
+def test_a_cli_reading_nothing_reaches_nothing(target: Far) -> None:
     config = AnchorConfig(target="ssh://box", workspace="/w")
 
     assert crossing.found(config, (), None) == []
-    assert target.read == []
+    assert target.opened == []
 
 
 def test_a_file_the_target_will_not_let_be_read_is_held_for_what_it_might_say(
-    target: _Target,
+    target: Far,
 ) -> None:
-    target.files = {"/w/.mcp.json": "{}"}
-    target.denied = True
+    _holding(target, {"/w/.mcp.json": "{}"})
+    target.denied |= {f"/w/{one.path}".rstrip("/") for one in CLAUDE}
 
     said = crossing.found(
         AnchorConfig(target="ssh://box", workspace="/w"), CLAUDE, None
     )
 
     assert said == [f"{one.path} (unreadable)" for one in CLAUDE]
-    assert target.closed == 2
+    assert target.closed == ["a1"]
 
 
-def test_a_target_that_cannot_be_reached_is_its_failure(target: _Target) -> None:
-    target.unreachable = True
+def test_a_target_that_cannot_be_reached_is_its_failure(target: Far) -> None:
+    target.refuses = RpcError(Code.UPSTREAM, "nobody there")
 
-    with pytest.raises(ConnectionRefusedError):
+    with pytest.raises(ConnectionError, match="nobody there"):
         crossing.found(AnchorConfig(target="ssh://box", workspace="/w"), CLAUDE, None)
 
 

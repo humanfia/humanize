@@ -1,82 +1,74 @@
-//! Running a cog session end to end. Port of `connect`, `check` and `_supervised` in
-//! `hmz.coganchor.anchor`, and the agent half of `hmz.cli.anchor`. [Unit 12]
+//! Running a cog: a node of role `cog` the controller drives over its standard input and
+//! output, whose one turn [`turn`] runs end to end.
 //!
-//! `--check` prints what the target is and exits 0; `--native` hands over to [`drive`];
-//! otherwise: build the virtual home, resolve the agent and its state paths, prepare the
-//! mirror, connect, and run the agent under the supervisor inside the lent credentials,
-//! walled where a fence is asked for. Exit statuses: the agent's own; 1 (`hmz: <reason>`) on a
-//! connection, protocol, OS or value error; 127 where the native CLI is missing; 130 on ^C.
+//! `--native` hands over to [`drive`]; otherwise: build the virtual home, resolve the agent and
+//! its state paths, prepare the mirror, and run the agent under the supervisor inside the lent
+//! credentials, walled where a fence is asked for, its work answered over the target edge.
+//! A turn's status is the agent's own; 127 where the native CLI is missing; 130 on ^C.
 //!
 //! [`drive`]: crate::cog::drive
 
-use std::io::{self, Write};
-
-use serde_json::Value;
+use std::io;
+use std::os::fd::RawFd;
+use std::sync::Arc;
+use std::sync::atomic::AtomicI32;
 
 use crate::cli::CogArgs;
 use crate::client::RemoteClient;
 use crate::cog::config::{AnchorConfig, Refusal, os_said};
 use crate::exit;
-use crate::proto::{Meta, Op, RemoteError};
-use crate::transport;
 
 /// What a copy of the workspace that could not be made is said as (`UNMIRRORED`), which is
 /// also what a turn that failed for one is known by (`hmz.coganchor.backends.SIGNS`).
 pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 
-/// What a harness on a machine other than Linux on x86-64 or aarch64 is refused with
-/// (protocol/coganchor/coganchor.md 8.1.1).
+/// What a harness on a machine other than Linux on x86-64 or aarch64 is refused with.
 pub const UNSUPERVISABLE: &str = "a mirrored session needs Linux on x86-64 or aarch64";
 
 /// Runs `coganchor cog`.
 pub fn main(args: CogArgs) -> i32 {
     crate::log::init(args.log_level.as_deref(), "warning");
-    if args.command.is_empty() && !args.check {
-        return usage("no agent given; try `hmz internal anchor claude`");
+    if args.command.is_empty() {
+        return usage("no agent given; try `coganchor cog --control stdio claude`");
     }
-    let config = match AnchorConfig::settle(&args) {
-        Ok(config) => config,
-        // Settings a session could not be run under are bad arguments, not failed sessions,
-        // so they exit 2 the way argparse's own rejections do (cli/anchor.py:107-112).
+    // Settings no turn could run under are refused as the node starts.
+    match AnchorConfig::settle(&args) {
+        Ok(_) => {}
         Err(Refusal::Usage(said)) => return usage(&said),
         Err(Refusal::Failed(said)) => return exit::failed(said),
-    };
-    let outcome = if config.check {
-        check(&config).map(|found| {
-            let mut out = io::stdout().lock();
-            let _ = out.write_all(found.as_bytes());
-            let _ = out.flush();
-            0
-        })
-    } else {
-        connect(&config)
-    };
-    match outcome {
-        Ok(status) => status,
-        Err(why) => answered(&why),
     }
+    control(args)
 }
 
-/// The status an error ends the session with: 130 for an interruption, else 1 with
-/// `hmz: <reason>`, said as Python says the exception (cli/anchor.py:127-145).
-fn answered(why: &anyhow::Error) -> i32 {
-    let io = why.downcast_ref::<io::Error>();
-    let inner = io.and_then(io::Error::get_ref);
-    if why.is::<Interrupted>() || inner.is_some_and(|inner| inner.is::<Interrupted>()) {
-        return exit::INTERRUPTED;
-    }
-    match io {
-        Some(error) => exit::failed(os_said(error, None)),
-        None => exit::failed(why),
-    }
+/// `coganchor cog --control stdio`: a node the controller drives, its one turn run by
+/// [`crate::cog::turn::CogOps`] over the target edge. One runtime thread, the fewest a
+/// supervisor forked from it can inherit.
+fn control(args: CogArgs) -> i32 {
+    use crate::node::control::{Ops, Start};
+    use crate::node::edges::{Role, Wiring};
+    use crate::node::wiring;
+    let channel = match crate::anchor::listen::stdio_fds() {
+        Ok(channel) => channel,
+        Err(error) => return exit::failed(error),
+    };
+    let state = match crate::cog::turn::state_dirs(&args) {
+        Ok(state) => state,
+        Err(said) => return usage(&said),
+    };
+    let ops: Arc<dyn Ops> = Arc::new(crate::cog::turn::CogOps::new(args));
+    let start = Start {
+        kind: Role::Cog,
+        exports: None,
+        about: crate::node::control::about(),
+        ops: Some(ops),
+    };
+    let wiring = Wiring {
+        psk: wiring::psk(),
+        p2p: Some(wiring::p2p()),
+        deliver: Arc::new(move |edge| crate::cog::turn::deliver(edge, state.clone())),
+    };
+    crate::node::control::main(start, wiring, channel, false)
 }
-
-/// The session was interrupted from the keyboard (Python's `KeyboardInterrupt`): what the
-/// supervisor returns, bare or inside an `io::Error`, for the session to exit 130. Its own
-/// kind rather than `EINTR`, which any call may return without anybody pressing ^C.
-#[derive(Debug, thiserror::Error)]
-#[error("interrupted")]
-pub struct Interrupted;
 
 /// Writes `error: <said>` and usage to standard error, as argparse's `parser.error` does, and
 /// returns 2.
@@ -92,90 +84,58 @@ fn usage(said: &str) -> i32 {
     exit::USAGE
 }
 
-/// `check`: asks the target what it is, without running anything on it, and says it as
-/// `hmz internal anchor --check` prints it (cli/anchor.py:119-125).
-pub fn check(config: &AnchorConfig) -> anyhow::Result<String> {
-    let link = transport::connect(&config.target, &[config.export()], config.token.as_deref())?;
-    let client = RemoteClient::new(link.channel.clone());
-    let asked = (|| -> Result<(Meta, usize), RemoteError> {
-        let hello = client.start(config.token.as_deref())?;
-        let mut request = Meta::new();
-        request.insert("path".into(), Value::from(config.workspace.clone()));
-        let listed = client.call(Op::Listdir, request)?;
-        let entries = match listed.get("entries") {
-            Some(Value::Array(entries)) => entries.len(),
-            Some(Value::Object(entries)) => entries.len(),
-            _ => 0,
-        };
-        Ok((hello, entries))
-    })();
-    client.close();
-    link.close();
-    let (hello, entries) = asked?;
-    Ok(found(
-        &config.target.describe(),
-        &hello,
-        &config.workspace,
-        entries,
-    ))
+/// The session was interrupted from the keyboard (Python's `KeyboardInterrupt`): what the
+/// supervisor returns, bare or inside an `io::Error`, for the turn to end 130. Its own kind
+/// rather than `EINTR`, which any call may return without anybody pressing ^C.
+#[derive(Debug, thiserror::Error)]
+#[error("interrupted")]
+pub struct Interrupted;
+
+/// The program's streams, and where its pid is told once it runs.
+pub struct Stdio {
+    /// Its standard input, output and error.
+    pub fds: [RawFd; 3],
+    /// Whether those are a terminal.
+    pub terminal: bool,
+    pub started: Arc<AtomicI32>,
 }
 
-/// The lines `--check` prints, from the `HELLO` reply.
-pub fn found(target: &str, hello: &Meta, workspace: &str, entries: usize) -> String {
-    let mut said = format!("target      {target}\n");
-    said += &format!("hostname    {}\n", py_str(hello.get("hostname")));
-    said += &format!(
-        "python      {} (pid {})\n",
-        py_str(hello.get("python")),
-        py_str(hello.get("pid"))
-    );
-    if let Some(Value::Array(exports)) = hello.get("exports") {
-        for export in exports {
-            said += &format!(
-                "export      {} -> {}\n",
-                py_str(export.get("virtual")),
-                py_str(export.get("real"))
-            );
-        }
-    }
-    said += &format!("workspace   {workspace} ({entries} entries)\n");
-    said
-}
-
-/// A JSON value as Python's `str` of what `json.loads` made of it.
-fn py_str(value: Option<&Value>) -> String {
-    match value {
-        None | Some(Value::Null) => "None".into(),
-        Some(Value::Bool(true)) => "True".into(),
-        Some(Value::Bool(false)) => "False".into(),
-        Some(Value::String(text)) => text.clone(),
-        Some(other) => other.to_string(),
-    }
-}
-
-/// `connect`: runs the agent, returning its own status.
-pub fn connect(config: &AnchorConfig) -> anyhow::Result<i32> {
+/// Runs the turn: the agent, against the target `client` reaches, returning its own status.
+pub fn turn(
+    config: &AnchorConfig,
+    client: Arc<RemoteClient>,
+    stdio: &Stdio,
+) -> anyhow::Result<i32> {
     // Answered before a mirror is so much as looked at: driving the CLI on the target needs
     // no ptrace and no shadow.
-    if config.native {
-        return crate::cog::drive::drive(config, &config.command);
+    let ran = if config.native {
+        crate::cog::drive::drive(config, &config.command, &client, stdio.fds)
+    } else if config.elsewhere().map_err(anyhow::Error::msg)? {
+        // The controller starts a harness on another machine there, as a cog of its own.
+        anyhow::bail!("the harness must be local here: the controller places a harness elsewhere")
+    } else {
+        supervise(config, client, stdio)
+    };
+    match ran {
+        Err(why) if is_interrupted(&why) => Ok(exit::INTERRUPTED),
+        Err(why) => match why.downcast_ref::<io::Error>() {
+            Some(error) => Err(anyhow::anyhow!(os_said(error, None))),
+            None => Err(why),
+        },
+        ok => ok,
     }
-    // A harness on another machine is placed by `hmz` (`elsewhere.afar`) before it spawns
-    // this program, which then runs there with `--harness=local`; nothing of that is here.
-    if config.elsewhere().map_err(anyhow::Error::msg)? {
-        anyhow::bail!(
-            "the harness must be local here: hmz places a harness on another machine before \
-             it runs coganchor there"
-        );
-    }
-    supervise(config)
+}
+
+fn is_interrupted(why: &anyhow::Error) -> bool {
+    let inner = why.downcast_ref::<io::Error>().and_then(io::Error::get_ref);
+    why.is::<Interrupted>() || inner.is_some_and(|inner| inner.is::<Interrupted>())
 }
 
 #[cfg(not(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 )))]
-fn supervise(_: &AnchorConfig) -> anyhow::Result<i32> {
+fn supervise(_: &AnchorConfig, _: Arc<RemoteClient>, _: &Stdio) -> anyhow::Result<i32> {
     anyhow::bail!(UNSUPERVISABLE)
 }
 
@@ -185,11 +145,15 @@ fn supervise(_: &AnchorConfig) -> anyhow::Result<i32> {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn supervise(config: &AnchorConfig) -> anyhow::Result<i32> {
+fn supervise(
+    config: &AnchorConfig,
+    client: Arc<RemoteClient>,
+    stdio: &Stdio,
+) -> anyhow::Result<i32> {
     use crate::cog::homes;
 
     let home = config.home.as_ref().map(homes::build).transpose()?;
-    let ran = supervised::supervised(config, home.as_ref());
+    let ran = supervised::supervised(config, home.as_ref(), client, stdio);
     if let Some(home) = home
         && let Err(why) = home.drop_home()
     {
@@ -212,7 +176,7 @@ mod supervised {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
-    use super::{UNMIRRORED, os_said};
+    use super::{Stdio, UNMIRRORED, os_said};
     use crate::client::RemoteClient;
     use crate::cog::config::{AnchorConfig, abspath};
     use crate::cog::homes::Home;
@@ -225,10 +189,14 @@ mod supervised {
     use crate::cog::supervisor::{Launch, Options, Supervisor};
     use crate::cog::walls::{Walls, overlay};
     use crate::proto::path_within;
-    use crate::transport;
 
     /// `_supervised` (anchor.py:599-750): the agent here, supervised.
-    pub fn supervised(config: &AnchorConfig, home: Option<&Home>) -> anyhow::Result<i32> {
+    pub fn supervised(
+        config: &AnchorConfig,
+        home: Option<&Home>,
+        client: Arc<RemoteClient>,
+        stdio: &Stdio,
+    ) -> anyhow::Result<i32> {
         let workspace = config.workspace.as_str();
         // Named on the command line right after the CLI's own name, for one no variable moves.
         let Some((program, arguments)) = config.command.split_first() else {
@@ -257,7 +225,7 @@ mod supervised {
                 shadow: PathBuf::from(&shadow_root),
                 workspace: workspace.to_owned(),
             }],
-            aliases: aliases(config, &shadow_root, workspace, &named),
+            aliases: aliases(&shadow_root, &named),
             local_paths: agent
                 .state
                 .iter()
@@ -311,9 +279,7 @@ mod supervised {
             }
         })?;
 
-        let link = transport::connect(&config.target, &[config.export()], config.token.as_deref())?;
-        let client = Arc::new(RemoteClient::new(link.channel.clone()));
-        let ran = turn(
+        turn(
             config,
             &agent,
             home,
@@ -322,10 +288,8 @@ mod supervised {
             &shadow_root,
             &started_in,
             &redirects,
-        );
-        client.close();
-        link.close();
-        ran
+            stdio,
+        )
     }
 
     /// The turn itself, once the target is reached.
@@ -339,6 +303,7 @@ mod supervised {
         shadow_root: &str,
         started_in: &str,
         redirects: &[(String, String)],
+        stdio: &Stdio,
     ) -> anyhow::Result<i32> {
         let net = if config.net_remote {
             Some(NetProxy::new(client.clone(), &config.net_allow)?)
@@ -377,9 +342,11 @@ mod supervised {
             argv: agent.argv.clone(),
             env,
             cwd: PathBuf::from(started_in),
+            stdio: Some(stdio.fds),
+            terminal: stdio.terminal,
         };
         let options = Options {
-            token: config.token.clone(),
+            started: Some(Arc::clone(&stdio.started)),
             private: config.private.clone(),
             writes: walls.as_ref().is_none_or(|walls| walls.writes),
             fence: walls.as_ref().map(|walls| walls.told.clone()),
@@ -429,27 +396,16 @@ mod supervised {
         }
     }
 
-    /// `_aliases` twice (anchor.py:753-789): the workspace's own path for a `peer://` target,
-    /// and the mirror's given name where a link makes it another name than the kernel's;
-    /// nothing for one nested in the other.
-    fn aliases(
-        config: &AnchorConfig,
-        shadow_root: &str,
-        workspace: &str,
-        named: &str,
-    ) -> Vec<(String, String)> {
-        let apart = |other: &str| {
-            path_within(shadow_root, other, false).is_none()
-                && path_within(other, shadow_root, false).is_none()
-        };
-        let mut said: Vec<(String, String)> = Vec::new();
-        for (other, applies) in [(workspace, config.target.scheme == "peer"), (named, true)] {
-            let alias = (other.to_owned(), shadow_root.to_owned());
-            if applies && apart(other) && !said.contains(&alias) {
-                said.push(alias);
-            }
+    /// `_aliases` (anchor.py:753-789): the mirror's given name where a link makes it another
+    /// name than the kernel's; nothing for one nested in the other.
+    fn aliases(shadow_root: &str, named: &str) -> Vec<(String, String)> {
+        if path_within(shadow_root, named, false).is_none()
+            && path_within(named, shadow_root, false).is_none()
+        {
+            vec![(named.to_owned(), shadow_root.to_owned())]
+        } else {
+            Vec::new()
         }
-        said
     }
 
     /// `_unmirrored`: the copy of the workspace that could not be made, in words of its own,
@@ -545,38 +501,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_check_says_what_the_target_is_as_python_prints_it() {
-        let hello: Meta = serde_json::from_str(
-            r#"{"hostname": "box", "python": "3.12.1", "pid": 42,
-                "exports": [{"virtual": "/w", "real": "/srv/w"}]}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            found("ssh://box", &hello, "/w", 3),
-            "target      ssh://box\n\
-             hostname    box\n\
-             python      3.12.1 (pid 42)\n\
-             export      /w -> /srv/w\n\
-             workspace   /w (3 entries)\n"
-        );
-        assert_eq!(
-            found("local", &Meta::new(), "/w", 0),
-            "target      local\nhostname    None\npython      None (pid None)\n\
-             workspace   /w (0 entries)\n"
-        );
-    }
-
-    #[test]
-    fn an_error_ends_the_session_with_its_status() {
-        assert_eq!(
-            answered(&anyhow::Error::from(Interrupted)),
-            exit::INTERRUPTED
-        );
+    fn an_interruption_is_told_from_a_failure() {
+        assert!(is_interrupted(&anyhow::Error::from(Interrupted)));
         let inside = io::Error::other(Interrupted);
-        assert_eq!(answered(&anyhow::Error::from(inside)), exit::INTERRUPTED);
+        assert!(is_interrupted(&anyhow::Error::from(inside)));
         let eintr = io::Error::from_raw_os_error(libc::EINTR);
-        assert_eq!(answered(&anyhow::Error::from(eintr)), exit::FAILED);
-        let refused = anyhow::anyhow!("nope");
-        assert_eq!(answered(&refused), exit::FAILED);
+        assert!(!is_interrupted(&anyhow::Error::from(eintr)));
+        assert!(!is_interrupted(&anyhow::anyhow!("nope")));
     }
 }

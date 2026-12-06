@@ -21,6 +21,8 @@ from hmz.cli import tree
 from hmz.cli.tree import Arg, Command, Example, Field
 from hmz.words import t
 
+from .secrets import DAEMON
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
@@ -48,10 +50,9 @@ GROUPS: Final = (
             "accounts",
             "nous",
             "runtimes",
-            "easytier",
         ),
     ),
-    ("Daemons and devices", ("daemon", "daemons", "devices", "relay", "web")),
+    ("Daemons", ("daemon", "daemons", "web")),
     ("Notices and questions", ("notices", "ai", "btw")),
     ("This program", ("skills", "help", "update", "internal")),
 )
@@ -227,6 +228,10 @@ def _refuses(message: str) -> NoReturn:
     raise tree.Unread(message)
 
 
+#: The commands that read their own line, with the declared commands under them.
+_UNDER: Final = {"daemon": DAEMON}
+
+
 def _reads(name: str) -> Callable[[list[str]], int] | None:
     """What reads the line of a command that reads its own; None for a declared one."""
     from hmz import cli
@@ -283,6 +288,11 @@ def _help(call: Call) -> int | None:
         if _reads(words[0]) is None:
             path, command, rest = tree.named(words)
             found = path, command
+        elif rest and words[0] in _UNDER:
+            # A declared command under one that reads its own line: `daemon secrets`.
+            path, command, rest = tree.named(words, _UNDER)
+            found = (path, command) if len(path) > 1 else None
+            rest = rest if found is not None else words[1:]
         if rest:
             _refuses(t("no command named {name}", name=rest[0]))
     if call.json:
@@ -344,17 +354,15 @@ COMMANDS = (
             Example(
                 "hmz help", "show the commands of hmz, grouped by what they are about"
             ),
-            Example(
-                "hmz help devices revoke", "show everything about `hmz devices revoke`"
-            ),
+            Example("hmz help daemons add", "show everything about `hmz daemons add`"),
             Example("hmz help --all", "print the full help of every command"),
             Example(
                 "hmz help --json",
                 "print every command as one JSON document, for an agent to load",
             ),
             Example(
-                "hmz help --json devices",
-                "print `hmz devices` and the commands under it as one JSON document",
+                "hmz help --json daemons",
+                "print `hmz daemons` and the commands under it as one JSON document",
             ),
             Example(
                 "hmz help completions bash > ~/.local/share/bash-completion/completions/hmz",

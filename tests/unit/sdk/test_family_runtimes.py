@@ -1,4 +1,4 @@
-"""`client.runtimes`, `client.easytier` and `Client.named`: typed calls through a mocked client."""
+"""`client.runtimes` and `Client.named`: typed calls through a mocked client."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import pytest
 
 import hmz.runtime.doing.daemons
 from hmz.sdk.client import Client
-from hmz.sdk.families.easytier import EasyTier, Network, Node
 from hmz.sdk.families.runtimes import Checked, Host, Listed, Runtime, Runtimes
 
 SAID: dict[str, Any] = {
@@ -32,7 +31,7 @@ def client() -> mock.Mock:
     return mock.Mock(spec=["call", "heard"])
 
 
-def test_the_two_families_cover_their_methods() -> None:
+def test_the_family_covers_its_methods() -> None:
     assert Runtimes.METHODS == (
         "runtimes.list",
         "runtimes.set",
@@ -40,12 +39,6 @@ def test_the_two_families_cover_their_methods() -> None:
         "runtimes.check",
         "runtimes.hosts",
         "runtimes.import",
-    )
-    assert EasyTier.METHODS == (
-        "easytier.list",
-        "easytier.set",
-        "easytier.remove",
-        "easytier.nodes",
     )
 
 
@@ -142,52 +135,6 @@ def test_hosts_are_imported_by_name(client: mock.Mock) -> None:
     )
 
 
-def test_easytier_entries_are_listed_written_and_removed(client: mock.Mock) -> None:
-    client.call.return_value = {
-        "networks": [{"name": "lab", "nodes": ["tcp://n:1"], "secret": True}]
-    }
-    networks = (Network("lab", ("tcp://n:1",), keyed=True),)
-
-    assert EasyTier(client).list() == networks
-    client.call.assert_called_once_with("easytier.list", {}, idem=None, seconds=None)
-
-    client.call.reset_mock()
-    assert EasyTier(client).set("lab", ("tcp://n:1",), secret="s" * 16) == networks
-    client.call.assert_called_once_with(
-        "easytier.set",
-        {"name": "lab", "secret": "s" * 16, "nodes": ["tcp://n:1"]},
-        idem=None,
-        seconds=None,
-    )
-
-    client.call.reset_mock()
-    EasyTier(client).set("lab", ["tcp://n:1"])
-    client.call.assert_called_once_with(
-        "easytier.set", {"name": "lab", "nodes": ["tcp://n:1"]}, idem=None, seconds=None
-    )
-
-    client.call.reset_mock()
-    assert EasyTier(client).remove("lab", idem="k") == networks
-    client.call.assert_called_once_with(
-        "easytier.remove", {"name": "lab"}, idem="k", seconds=None
-    )
-
-
-def test_the_shared_nodes_are_listed_as_they_stand(client: mock.Mock) -> None:
-    client.call.return_value = {
-        "nodes": [
-            {"url": "tcp://a:1", "name": "A", "version": "2", "up": True, "uptime": 1},
-            {"url": "tcp://b:1", "name": "", "version": "", "up": None, "uptime": None},
-        ]
-    }
-
-    assert EasyTier(client).nodes() == (
-        Node("tcp://a:1", "A", "2", up=True, uptime=1),
-        Node("tcp://b:1", "", "", up=None, uptime=None),
-    )
-    client.call.assert_called_once_with("easytier.nodes", {}, idem=None, seconds=None)
-
-
 @pytest.fixture
 def remotes(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     """What reaches the daemons of the registry, stood in."""
@@ -203,9 +150,9 @@ def test_a_daemon_of_the_registry_is_reached_by_name_and_let_go_of_whole(
     remotes: mock.Mock,
 ) -> None:
     session = mock.Mock()
-    session.said = {"daemon_id": "abc", "version": "1.2.3"}
+    session.said = {"version": "1.2.3"}
     session.peer.closed = False
-    session.peer.call.return_value = {"devices": []}
+    session.peer.call.return_value = []
     remotes.client.return_value = Client(session)
 
     client = Client.named("gpu", kind="cli")
@@ -215,8 +162,8 @@ def test_a_daemon_of_the_registry_is_reached_by_name_and_let_go_of_whole(
     remotes.asked_of.assert_called_once_with(kind="cli")
     remotes.client.assert_called_once_with("gpu", Client)
     assert client is remotes.client.return_value
-    assert (client.daemon_id, client.version) == ("abc", "1.2.3")
-    assert client.devices.list() == []
+    assert client.version == "1.2.3"
+    assert client.secrets.list() == []
     remotes.close.assert_not_called()
     client.close()
     client.close()

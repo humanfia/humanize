@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import struct
 import threading
 from typing import Any
 from unittest import mock
@@ -15,13 +14,12 @@ from hmz.daemon.sessions import Idems, Outgoing, Session
 from hmz.rpc import RpcError
 
 
-def _frame(said: dict[str, Any]) -> bytes:
-    payload = json.dumps(said).encode()
-    return struct.pack(">I", len(payload)) + payload
+def _line(said: dict[str, Any]) -> bytes:
+    return json.dumps(said, separators=(",", ":")).encode() + b"\n"
 
 
 def _told(sub: str, size: int = 0) -> bytes:
-    return _frame(
+    return _line(
         {
             "jsonrpc": "2.0",
             "method": "epic.event",
@@ -31,7 +29,7 @@ def _told(sub: str, size: int = 0) -> bytes:
 
 
 def _answer(ident: int) -> bytes:
-    return _frame({"jsonrpc": "2.0", "id": ident, "result": {}})
+    return _line({"jsonrpc": "2.0", "id": ident, "result": {}})
 
 
 class _Pipe:
@@ -89,7 +87,7 @@ def test_a_session_too_far_behind_keeps_its_answers_and_drops_what_it_was_told(
 
 
 def _gone(sub: str) -> bytes:
-    return _frame(
+    return _line(
         {
             "jsonrpc": "2.0",
             "method": "epic.event",
@@ -102,7 +100,7 @@ def _gone(sub: str) -> bytes:
 
 
 def _notices_gone(sub: str) -> bytes:
-    return _frame(
+    return _line(
         {
             "jsonrpc": "2.0",
             "method": "notices.event",
@@ -130,14 +128,14 @@ def test_what_ended_a_subscription_and_was_dropped_is_sent_again(
 
 
 class _Peer:
-    """What a session notifies with, framed as `hmz.rpc` frames it, into its queue."""
+    """What a session notifies with, a line as `hmz.rpc` writes it, into its queue."""
 
     def __init__(self, out: Outgoing) -> None:
         self.out = out
         self.closed = False
 
     def notify(self, method: str, params: dict[str, Any]) -> None:
-        self.out.sendall(_frame({"jsonrpc": "2.0", "method": method, "params": params}))
+        self.out.sendall(_line({"jsonrpc": "2.0", "method": method, "params": params}))
 
 
 def test_a_subscription_ended_for_falling_behind_is_told_so_after_another_fall(
@@ -159,7 +157,7 @@ def test_a_subscription_ended_for_falling_behind_is_told_so_after_another_fall(
         behind.release()
 
     out = Outgoing(pipe, falls)
-    session = Session(out, trusted=True, fingerprint="local", device="local")
+    session = Session(out, trusted=True, device="local")
     session.peer = _Peer(out)  # pyright: ignore[reportAttributeAccessIssue]
     out.sendall(
         _answer(0)
@@ -179,9 +177,7 @@ def test_a_subscription_ended_for_falling_behind_is_told_so_after_another_fall(
     out.flush_then_close()
 
     assert pipe.closed.wait(5)
-    ended = [
-        json.loads(one[4:])["params"]["sub"] for one in pipe.wrote if b'"gone"' in one
-    ]
+    ended = [json.loads(one)["params"]["sub"] for one in pipe.wrote if b'"gone"' in one]
     assert ended == ["s1", "s2"]
 
 
@@ -197,7 +193,7 @@ def test_a_closed_queue_takes_nothing() -> None:
 
 def test_falling_behind_ends_every_subscription_of_the_session() -> None:
     out = mock.Mock(ended=set())
-    session = Session(out, trusted=True, fingerprint="local", device="local")
+    session = Session(out, trusted=True, device="local")
     session.peer = mock.Mock()
     epic = mock.Mock()
     session.subs["s1"] = epic
@@ -212,11 +208,9 @@ def test_falling_behind_ends_every_subscription_of_the_session() -> None:
     assert out.ended == {"s2"}
 
 
-def test_a_session_is_paired_once_its_device_is_named() -> None:
-    session = Session(mock.Mock(), trusted=False, fingerprint="f", device="")
-    assert not session.paired
-    session.device = "laptop"
-    assert session.paired
+def test_a_session_names_its_subscriptions_afresh() -> None:
+    session = Session(mock.Mock(), trusted=False, device="laptop")
+    assert session.device == "laptop"
     assert [session.named(), session.named()] == ["s1", "s2"]
 
 

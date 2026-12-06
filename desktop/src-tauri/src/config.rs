@@ -1,5 +1,4 @@
-//! What the person told the app: `config.json` in its data directory (Section 4.3.6 of
-//! [DESKTOP]).
+//! What the person told the app: `config.json` in its data directory.
 //!
 //! One key, `hmz`: the `hmz` to run in place of the one the app finds or installs -- on Windows
 //! a path in WSL. An empty one, a file that is not there, and a file that is not such an object

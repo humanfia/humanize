@@ -7,7 +7,7 @@ swarm's scheduler puts it on whichever node has room for the CPUs, memory and GP
 declares, which it reserves and is limited to; the workdir is the path it has on that node.
 
 Once it is running it is a container like any other, and reached the way
-:mod:`.environing_docker` reaches one: coganchor's serving half put in it and started with
+:mod:`.environing_docker` reaches one: an anchor the controller puts in it and starts with
 `docker exec` -- against the daemon of the node it landed on, which is the manager's own where
 it landed on the manager, and the node's over ssh where it did not. Everything downstream of
 that, the mirror an agent works in, the native harness, the files, is the container's and
@@ -161,7 +161,7 @@ def shared(
 class SwarmMachine(SSHMachine):
     """A task of its own on a swarm, created the first time something is asked of it.
 
-    Reached as a container of one daemon is, over coganchor's serving half with `docker exec`
+    Reached as a container of one daemon is, over an anchor the controller opens with `docker exec`
     for the road there, once it is known which node's daemon that is: this adds creating the
     service first, what it reserved, where an agent working in it is put, and removing it.
     """

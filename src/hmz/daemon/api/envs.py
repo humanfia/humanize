@@ -21,7 +21,7 @@ __all__ = ["METHODS"]
 
 
 def _carried(method: str) -> Handler:
-    """The handler of one method of [METHODS] 19, which the host the call names carries out."""
+    """The handler of one `hosts.env.*` method, which the host the call names carries out."""
 
     def carries(call: Call) -> dict[str, Any]:
         from hmz.daemon import routing

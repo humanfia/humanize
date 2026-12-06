@@ -23,6 +23,7 @@ __all__ = [
     "CapabilityNotGranted",
     "CostExceeded",
     "DurationExceeded",
+    "EnvCommandFailed",
     "EnvCommandTimeout",
     "EnvConnectionError",
     "EnvError",
@@ -289,6 +290,20 @@ class EnvCommandTimeout(EnvError, TimeoutError):
       stderr: The same of its stderr.
     """
 
+    stdout: str = ""
+    stderr: str = ""
+
+
+class EnvCommandFailed(EnvError):
+    """A command run with `check=True` exited with a status other than 0.
+
+    Attributes:
+      returncode: Its exit status.
+      stdout: What it wrote to its stdout.
+      stderr: The same of its stderr.
+    """
+
+    returncode: int = 0
     stdout: str = ""
     stderr: str = ""
 

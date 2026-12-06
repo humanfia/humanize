@@ -11,9 +11,7 @@ checked against that declaration and opened as a driver
 (:func:`~hmz.runtime.flowing.harnesses.open_agent`,
 :func:`~hmz.runtime.flowing.environments.open_env`) -- which starts no CLI and reaches no
 machine; each environment given is probed, which does reach it -- moved down the fallback list
-of the runtime its `-e` named where that runtime cannot hold it --, and each agent's harness is
-settled on those machines, as the harness setting of the runtime each is says; and then the flow is
-run by
+of the runtime its `-e` named where that runtime cannot hold it --; and then the flow is run by
 :func:`~hmz.runtime.flowing.engine.run_flow`, written down as it goes into an epic that also
 holds the engine's journal of a flow that can be picked up. What refuses a run before it has
 started is :class:`Refused`, which a command line reports as a line to correct.
@@ -57,8 +55,8 @@ if TYPE_CHECKING:
         SessionHandle,
     )
     from hmz.runtime.flowing.declaring import EnvRole
-    from hmz.runtime.flowing.harbors import Harbors
     from hmz.runtime.flowing.harnesses import Listener
+    from hmz.runtime.flowing.pooling import EnvSource
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.runtime.flowing.spi import Placement
 
@@ -350,11 +348,14 @@ class Runner:
             raise Refused(str(why)) from why
         # Made last, once everything that could refuse the run has had its say: a driver
         # starts nothing as it is made, and none is made for a run that is refused.
-        #: The runtimes the agents' harnesses go to where the harness setting of the runtime
-        #: their work is on names one: opened the way an environment is, probed with them
-        #: before the flow is called, and closed with them.
-        self._harbors = harbors()
-        self._agents = agent_drivers(agents_given, self._harbors)
+        self._agents = agent_drivers(agents_given)
+        #: Where each pool role's environments are brought up, as `-e` gave it: one is
+        #: opened per acquire as the flow goes, never ahead of the run.
+        self._pooled: dict[str, Spec | EnvSource] = {
+            role: cast("Spec | EnvSource", envs_given.pop(role))
+            for role in list(envs_given)
+            if declared.pool(role) is not None
+        }
         self._envs, self._unopened = _env_drivers(envs_given, declared)
         #: What each environment role given as an `-e` was given as, which is what its
         #: runtime's fallback list is read off as it is probed.
@@ -436,8 +437,8 @@ class Runner:
                 saved(said, f"{named}: {name!r}")
             drivers[name] = said
             if isinstance(said, AgentSpec):
-                # The concrete nous, which is what the epic's record states (6.5.1 of
-                # [DAEMON-FILES]), also of a role named by a virtual one.
+                # The concrete nous, which is what the epic's record states, also of a role named by
+                # a virtual one.
                 specs[name] = str(dataclasses.replace(said, nous="")).partition("=")[2]
             else:
                 account = f"@{said.provider}" if said.provider else ""
@@ -470,11 +471,32 @@ class Runner:
         specs: dict[str, str] = {}
         for name, given_as in _by_role(given):
             role = self._declared.env(name)
+            pooled = self._declared.pool(name)
+            if role is None and pooled is not None:
+                role = pooled.env
+                if not isinstance(given_as, (str, EnvSpec)):
+                    # What opens one environment per acquire: a test's fakes.
+                    if not callable(given_as) or hasattr(given_as, "placement"):
+                        raise Refused(
+                            f"{named}: {name!r} is a pool, and is given where its "
+                            "environments are brought up, as "
+                            "-e ROLE=BACKEND[@PROVIDER]/WORKDIR"
+                        )
+                    if name in drivers:
+                        raise Refused(f"{named}: duplicate environment role {name!r}")
+                    drivers[name] = cast("EnvDriver", given_as)
+                    specs[name] = f"fake:{name}"
+                    continue
             if role is None:
                 raise Refused(
                     f"{named} has no environment role {name!r}; available "
                     "roles are "
-                    f"{_roles(one.name for one in self._declared.envs if not one.auto)}"
+                    + _roles(
+                        [
+                            *(one.name for one in self._declared.envs if not one.auto),
+                            *(one.name for one in self._declared.pools),
+                        ]
+                    )
                 )
             if role.auto:
                 raise Refused(
@@ -493,6 +515,11 @@ class Runner:
                 )
             except SpecError as why:
                 raise Refused(str(why)) from why
+            if role.backend is not None and said.backend != role.backend:
+                raise Refused(
+                    f"{named}: {name!r} is typed as {role.backend}'s own, and cannot be "
+                    f"given a {said.backend} environment"
+                )
             drivers[name] = said
             if isinstance(said, EnvSpec):
                 specs[name] = str(said).partition("=")[2]
@@ -501,8 +528,10 @@ class Runner:
                 specs[name] = spelled(said.backend, said.provider, said.workdir)
         if missing := [
             one.name
-            for one in self._declared.envs
-            if one.required and not one.auto and one.name not in drivers
+            for one in (*self._declared.envs, *self._declared.pools)
+            if one.required
+            and not getattr(one, "auto", False)
+            and one.name not in drivers
         ]:
             raise Refused(
                 f"{named} needs an environment for {_roles(missing)}; specify "
@@ -748,9 +777,8 @@ class Runner:
 
         Raises:
           Refused: If an environment cannot be reached -- nor any runtime its runtime falls
-            back to --, an agent's harness cannot run where the harness setting of one
-            of them says, or the drivers do not meet what the flow declares -- before the flow
-            has been called.
+            back to --, or the drivers do not meet what the flow declares -- before the flow
+            has been called. Where a harness runs is settled by each session's first turn.
           BaseException: Whatever the flow raised, as it raised it.
         """
         from hmz.flows import (
@@ -777,7 +805,6 @@ class Runner:
                 given_up.set()
             await self._settled(noticed)
             local = self._local or local_env(self._workspace)
-            await self._placeable(local)
         except BaseException as why:
             # Stopped, or refused, before the run began: what it was given goes either way.
             await asyncio.shield(self._closed(local))
@@ -855,6 +882,7 @@ class Runner:
                         or (self._journal is not None and self._journal[1]),
                         local=local,
                         recorder=recorder,
+                        pools=self._pool_sources(noticed),
                     )
                 except (RequirementError, ParamsError, FlowDefinitionError) as why:
                     # Refused by the engine before the flow was called: the drivers do not
@@ -882,8 +910,8 @@ class Runner:
         Where its runtime cannot hold it -- the role's declared resources among what it is
         held to -- an environment moves down that runtime's fallback list, and the driver and
         the spec of the runtime that did hold it are the role's from then on: what the flow is
-        handed, what the epic says it ran on, and whose harness setting says where a harness of work
-        there goes -- the runtime that held the role, never the one it was moved off.
+        handed and what the epic says it ran on -- the runtime that held the role, never the
+        one it was moved off.
 
         Raises:
           FlowException: Why one could not be held anywhere it was let go.
@@ -915,7 +943,12 @@ class Runner:
         # All at once, since bringing one up may be waiting on a scheduler's queue; the
         # first refusal stops the rest, and the first of those in the order the roles were
         # declared is the one raised.
-        tasks = [asyncio.ensure_future(settled(name)) for name in list(self._places)]
+        tasks = [
+            asyncio.ensure_future(settled(name))
+            for name in list(self._places)
+            # A pool's environments are brought up as it acquires them, not before.
+            if name not in self._pooled
+        ]
         if not tasks:
             return
         try:
@@ -928,26 +961,49 @@ class Runner:
             if not task.cancelled() and (error := task.exception()) is not None:
                 raise error
 
-    async def _placeable(self, local: EnvDriver) -> None:
-        """Settles where each harness goes on every machine of the run, or refuses it.
+    def _pool_sources(
+        self, noticed: Callable[[str], None] | None
+    ) -> dict[str, EnvSource]:
+        """What opens an environment for each pool role, at its `-e`, once per acquire.
 
-        Every agent against every environment, the workspace among them: which environment a
-        flow puts which agent's sessions in is the flow's to decide as it runs, so a harness
-        that could not be put on one of them is one the run could fail on part way through.
-        Which opens and probes every runtime a harness setting sends a harness to.
-
-        Raises:
-          HarnessError: The refusal, as the agent's first session there would have had it.
-          EnvError: Where a harness setting names a runtime that cannot be reached.
-          ResourceUnmet: Where it names one with no share left.
+        Each is opened as an environment role's is -- for the pool's environment type, with
+        the amounts the acquire asks for -- probed, held to those amounts, and moved down
+        its runtime's fallback list where that runtime cannot hold it.
         """
-        from hmz.runtime.flowing.harnesses import HarnessDriver
+        from hmz.flows import EnvError
+        from hmz.runtime.flowing.engine import meets
+        from hmz.runtime.flowing.environments import open_env, settle
+        from hmz.runtime.flowing.specs import EnvSpec
 
-        places = [driver.placement() for driver in (*self._envs.values(), local)]
-        for role, driver in self._agents.items():
-            declared = self._declared.agent(role)
-            if isinstance(driver, HarnessDriver) and declared is not None:
-                await driver.placeable(places, declared.permission)
+        impl = self._impl
+
+        def source_of(spec: EnvSpec) -> EnvSource:
+            async def opened(role: EnvRole) -> EnvDriver:
+                driver: EnvDriver | EnvError
+                try:
+                    driver = open_env(spec, role)
+                except EnvError as why:
+                    driver = why
+
+                def fits(driver: EnvDriver) -> None:
+                    meets(role, driver, impl)
+
+                try:
+                    return (await settle(spec, driver, role, fits=fits, moved=noticed))[
+                        1
+                    ]
+                except BaseException:
+                    if not isinstance(driver, EnvError):
+                        with contextlib.suppress(Exception):
+                            await asyncio.shield(driver.close())
+                    raise
+
+            return opened
+
+        return {
+            role: source_of(said) if isinstance(said, EnvSpec) else said
+            for role, said in self._pooled.items()
+        }
 
     async def aclose(self) -> None:
         """Closes every driver the run was given, for a run that will not be run after all."""
@@ -955,9 +1011,7 @@ class Runner:
 
     async def _closed(self, local: EnvDriver | None) -> None:
         """Closes every driver the run was given, and the workspace's, however it ended."""
-        await closed(
-            (*self._agents.values(), *self._envs.values(), local), self._harbors
-        )
+        await closed((*self._agents.values(), *self._envs.values(), local))
 
     def run(self, task: str, *, outworlder: OutworlderDriver | None = None) -> Any:
         """Runs the flow to its return, on a loop of its own in this thread.
@@ -1243,13 +1297,12 @@ def saved(said: AgentSpec, who: str) -> None:
 
 
 def agent_drivers(
-    given: Mapping[str, AgentSpec | AgentDriver], harbors: Harbors, name: str = ""
+    given: Mapping[str, AgentSpec | AgentDriver], name: str = ""
 ) -> dict[str, AgentDriver]:
-    """A driver per agent role, made for each role given a spec, its harness put as said.
+    """A driver per agent role, made for each role given a spec.
 
     Args:
       given: What each role was given: a spec, or a driver already made.
-      harbors: The harness runtimes the drivers put their harnesses on.
       name: What an agent made here is called, for a chat carried on as the agent its epic
         wrote down, or "" for a codename apiece.
 
@@ -1265,37 +1318,24 @@ def agent_drivers(
 
     try:
         return {
-            role: open_agent(said, harbors, name)
-            if isinstance(said, AgentSpec)
-            else said
+            role: open_agent(said, name) if isinstance(said, AgentSpec) else said
             for role, said in given.items()
         }
     except FlowException as why:
         raise Refused(str(why)) from why
 
 
-def harbors() -> Harbors:
-    """The harness runtimes of a run or a chat, none of them opened yet."""
-    from hmz.runtime.flowing.harbors import Harbors
-
-    return Harbors()
-
-
-async def closed(
-    drivers: Iterable[AgentDriver | EnvDriver | None], harbors: Harbors
-) -> None:
-    """Closes every driver a run or a chat was given, and its harness runtimes, however it ended.
+async def closed(drivers: Iterable[AgentDriver | EnvDriver | None]) -> None:
+    """Closes every driver a run or a chat was given, however it ended.
 
     Args:
       drivers: The drivers, None standing for one never made.
-      harbors: The harness runtimes.
     """
     for driver in drivers:
         if driver is None:
             continue
         with contextlib.suppress(Exception):
             await driver.close()
-    await harbors.close()
 
 
 def spent(epic: Epic, usage: Usage) -> None:

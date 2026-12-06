@@ -65,6 +65,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor.backends import SWARM
+from hmz.coganchor.launch import popen, run, signalled
 
 from .base import AgentBase, SessionBase
 from .config import AgentConfig
@@ -556,7 +557,7 @@ _ANSWERS = ("approved", "rejected")
 #: Bash asks, every time.
 #:
 #: A fenced agent runs at `auto`, whatever its fence writes, because what it may do is the
-#: fence's to hold and not a mode's (protocol/daemon/agents.md Section 6.2.2): nothing is put to
+#: fence's to hold and not a mode's: nothing is put to
 #: approval, and a write the agent is not granted is either a tool it was never handed --
 #: :data:`_WRITING_TOOLS` -- or a `Bash` command the fence refuses as it runs. Plan mode is
 #: off for the same reason. It would refuse `Write` and `Edit` well enough, but it holds the
@@ -570,11 +571,11 @@ _ANSWERS = ("approved", "rejected")
 #: to ask a person, and `NOTIFICATION` does not fire. Nor does it ever raise an approval, so a
 #: hook hung on `PERMISSION_REQUEST` would have nothing to refuse. So while either is hung --
 #: a hook on the approvals, or somebody to answer the questions -- the session runs at `yolo`
-#: instead (Section 6.2.4 of [DAEMON-AGENTS]): `AskUserQuestion` is approved by default there
+#: instead: `AskUserQuestion` is approved by default there
 #: and `/questions` has always been read, and what `yolo` still asks about -- the dangerous
 #: command, the sensitive file, the path under `.git` -- reaches
 #: :meth:`KimiCodeCLISession._approved`, which grants it unless the hook says no. Which is
-#: still every request granted, the bargain Section 6.2.2 of [DAEMON-AGENTS] asks of a harness that
+#: still every request granted, the bargain asked of a harness that
 #: cannot withhold what it asks about; the fence holds the grant either way.
 #:
 #: An agent hmz does not fence -- one driven by hand -- is told neither key, and the session
@@ -595,8 +596,8 @@ _NEVER_ASK = "auto"
 _ASK_WHEN_NEEDED = "yolo"
 
 #: The tools a Kimi agent changes a file with, by the names 0.42.0 registers them under, and
-#: so the ones withheld from an agent whose fence writes nothing (protocol/daemon/agents.md Section
-#: 6.2.3). `Write` writes a file whole and `Edit` replaces a string in one; they are the two
+#: so the ones withheld from an agent whose fence writes nothing. `Write` writes a file whole and
+#: `Edit` replaces a string in one; they are the two
 #: plan mode vetoes as file writes, beside `TaskStop` and the two cron tools, which change no
 #: file and so stay. `Bash` stays too: the fence refuses whatever it would write, and an agent
 #: that may only read still needs a shell to read with.
@@ -681,7 +682,7 @@ class _AppServer:
         self._stopped = False
         #: The virtual home it was started in, dropped once it is down.
         self.home = home
-        self._proc = subprocess.Popen(
+        self._proc = popen(
             argv,
             # Its log is nobody's to read; what is wanted from it is the one line below.
             stdin=subprocess.DEVNULL,
@@ -787,11 +788,11 @@ class _AppServer:
                 with contextlib.suppress(psutil.Error):
                     kin = psutil.Process(self._proc.pid).children(recursive=True)
             with contextlib.suppress(ProcessLookupError):
-                os.killpg(self._proc.pid, signal.SIGTERM)
+                signalled(self._proc, signal.SIGTERM)
             with contextlib.suppress(subprocess.TimeoutExpired):
                 self._proc.wait(timeout=_STOP_SECONDS)
             with contextlib.suppress(ProcessLookupError):
-                os.killpg(self._proc.pid, signal.SIGKILL)
+                signalled(self._proc, signal.SIGKILL)
             self._proc.wait()
             for one in kin:
                 with contextlib.suppress(psutil.Error):
@@ -1199,10 +1200,10 @@ class KimiCodeCLISession(SessionBase):
         nearly everything.
 
         Answered yes for a fenced agent, because nobody is at a prompt and a mode is not what
-        holds its grant (protocol/daemon/agents.md Section 6.2.2): the fence is, and a write it does
+        holds its grant: the fence is, and a write it does
         not grant is refused there whatever was approved here. A harness that cannot withhold
         what it asks about runs with every request granted. Answered no for an agent nobody
-        fenced (Section 9.3 of [DAEMON-AGENTS]): it was told nothing, so nothing said what it may
+        fenced: it was told nothing, so nothing said what it may
         do, and nothing is not a yes -- `manual` is what it bootstraps at, and granting there would
         be Humanize handing out, one call at a time, what nobody granted.
 
@@ -1441,7 +1442,7 @@ class KimiCodeCLISession(SessionBase):
             ["kimi", "fork", whence, "--yes", "--cwd", self._workspace()], self.cwd
         )
         try:
-            ran = subprocess.run(
+            ran = run(
                 argv,
                 capture_output=True,
                 text=True,
@@ -1537,7 +1538,7 @@ class KimiCodeCLISession(SessionBase):
           What the config says, and where it says nothing, whether anybody is listening for
           what `yolo` raises and `auto` does not: a hook hung on `PERMISSION_REQUEST`, for the
           approvals, or something to put a question to, for the `AskUserQuestion` that `auto`
-          denies outright (protocol/daemon/agents.md Section 6.2.4).
+          denies outright.
         """
         said: bool | None = getattr(self._agent.config, "asks", None)
         if said is not None:
@@ -1903,8 +1904,8 @@ def _unheld(profile: Mapping[str, Any], said: object, argv: list[str]) -> None:
     than probed beforehand -- the route answers with the agent's state, its mode included --
     (2.7.3's `readAgentState`), and a refusal is the route's own: a build that has no such
     mode refuses the key by name. Either is said here, before the prompt goes in, rather than
-    as a failed turn tried again or one stalled on an approval nobody answers
-    (protocol/daemon/agents.md Section 6.2.4). A build whose route says nothing of the mode is taken
+    as a failed turn tried again or one stalled on an approval nobody answers. A build whose route
+    says nothing of the mode is taken
     at its word.
 
     Args:

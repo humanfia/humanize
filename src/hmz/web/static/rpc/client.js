@@ -1,6 +1,6 @@
 // One daemon as the page reaches it: its routes raced
-// through the pipe providers the page has, `session.hello` said and the daemon id checked against
-// the one pinned, the session tried again with backoff whenever it drops or fails, every
+// through the pipe providers the page has, the first session to answer `session.hello` kept, the
+// session tried again with backoff whenever it drops or fails, every
 // subscription attached again with `since` once it is back, and every write given an `idem`.
 
 import { t } from '../i18n.js'
@@ -9,46 +9,40 @@ import { onAbort, toBase64url } from './pipe.js'
 import { race, routeKind, trusted } from './routes.js'
 import { WRITES } from './writes.js'
 
-/** The protocol version this client speaks (Section 5.5.1 of protocol/daemon/rpc.md). */
-export const PROTOCOL = '3.0.0'
+/** The protocol version this client speaks. */
+export const PROTOCOL = '4.0.0'
 
 /**
- * How long a carrier and its `session.hello` may take, but while hmz is asked about or installed
- * (Section 3.4.9 of protocol/daemon/rpc.md).
+ * How long a carrier and its `session.hello` may take, but while hmz is asked about or installed.
  */
 const OPENING = 30000
 
 /**
- * The first wait before trying a daemon again, and the longest (Section 3.6.5 of
- * protocol/daemon/rpc.md).
+ * The first wait before trying a daemon again, and the longest.
  */
 const FIRST = 1000
 const LONGEST = 60000
 
-/** Why an epic subscription that fell behind ended (Section 5.10.1 of protocol/daemon/rpc.md). */
+/** Why an epic subscription that fell behind ended. */
 const BEHIND = 'too far behind; attach again'
-
-/** What a provider throws where the daemon at the other end is not the one pinned. */
-export class NotPinned extends Error {}
 
 /**
  * @typedef {object} DaemonEntry A daemon as the page keeps it.
  * @property {string} name
- * @property {string} id The daemon id pinned, '' until first reached over a trusted carrier.
  * @property {string[]} routes In the order they are tried.
- * @property {RTCIceServer[]} [ice] The STUN and TURN servers its `webrtc:` routes are opened
- *   with (Section 3.13.21 of protocol/web/web.md); none where absent.
+ * @property {string} [secret] The secret of the daemon, which its `tcp` and `p2p` routes are
+ *   opened with; none where absent.
  *
  * @typedef {object} Provider What opens carriers of some routes for the page.
  * @property {(route: string) => boolean} opens Whether it opens this route.
- * @property {(route: string, id: string, options: {state: (state: string, detail: string) => void,
- *   asked: () => Promise<boolean>, signal: AbortSignal, iceServers: RTCIceServer[]}) =>
+ * @property {(route: string, secret: string, options: {state: (state: string, detail: string) => void,
+ *   asked: () => Promise<boolean>, signal: AbortSignal}) =>
  *   Promise<import('./pipe.js').Pipe>} open
  *   Opens one, telling `state` `connecting`, `asking` or `installing` and what was said last until
  *   it is open; closes it and rejects once `signal` aborts. Having told `asking` -- no hmz is on
  *   the route's machine -- it gives its carrier what
- *   `asked` resolves with: whether to install it. `iceServers` are the daemon's own STUN and TURN
- *   servers, which a provider of `webrtc:` routes alone uses.
+ *   `asked` resolves with: whether to install it. `secret` is the daemon's, '' where it has none,
+ *   which an untrusted route is opened with.
  *
  * @typedef {object} Session
  * @property {Peer} peer
@@ -57,14 +51,14 @@ export class NotPinned extends Error {}
  * @property {{notified?: (method: string, params: object) => void}} handlers
  */
 
-/** A fresh `idem` (Section 5.7.1 of protocol/daemon/rpc.md): 16 random bytes in base64url. */
+/** A fresh `idem`: 16 random bytes in base64url. */
 export function idem() {
   return toBase64url(crypto.getRandomValues(new Uint8Array(16)))
 }
 
 /**
- * Races a daemon's routes once and resolves with the first session whose `session.hello` answers
- * the daemon id pinned (Section 3.6.3 of protocol/daemon/rpc.md), or rejects with the failure of
+ * Races a daemon's routes once and resolves with the first session whose `session.hello` answers,
+ * or rejects with the failure of
  * the last route to fail.
  *
  * @param {DaemonEntry} entry
@@ -85,8 +79,8 @@ export function reach(entry, providers, { client = { name: '', kind: 'web' }, st
     if (!routeKind(route)) throw new Error(t('{route} is not a route.', { route }))
     const provider = providers.find((one) => one.opens(route))
     if (!provider) throw new Error(t('{route} cannot be reached from here.', { route }))
-    // An id is pinned from a trusted carrier alone.
-    if (!entry.id && !trusted(route)) throw new Error(t('{route} needs the id of the daemon it reaches.', { route }))
+    // An untrusted carrier is opened with the daemon's secret alone.
+    if (!entry.secret && !trusted(route)) throw new Error(t('{route} needs the secret of the daemon it reaches.', { route }))
     const late = new AbortController()
     let timer
     const arm = () => {
@@ -101,9 +95,8 @@ export function reach(entry, providers, { client = { name: '', kind: 'web' }, st
     /** @type {Peer | null} */
     let peer = null
     try {
-      const pipe = await provider.open(route, entry.id, {
+      const pipe = await provider.open(route, entry.secret ?? '', {
         signal: given,
-        iceServers: entry.ice ?? [],
         // A route given up says nothing more, and nobody is asked about it.
         asked: () => (given.aborted ? new Promise(() => {}) : asked(gone.signal)),
         state: (now, detail) => {
@@ -120,14 +113,12 @@ export function reach(entry, providers, { client = { name: '', kind: 'web' }, st
       const opened = peer
       stop = onAbort(given, () => opened.close(t('Given up.')))
       if (held) arm()
-      const hello = /** @type {{daemon_id: string}} */ (await peer.call('session.hello', { protocol: PROTOCOL, client }))
-      if (entry.id && hello.daemon_id !== entry.id) throw new NotPinned()
+      const hello = await peer.call('session.hello', { protocol: PROTOCOL, client })
       return { peer, hello, route, handlers: handlers ?? {} }
     } catch (error) {
       peer?.close(t('Not reached.'))
       // Failed by itself, it waits on no answer any more.
       if (!given.aborted) gone.abort()
-      if (error instanceof NotPinned) throw new Error(t('{name} is not the daemon it was paired with.', { name: entry.name }))
       if (late.signal.aborted) throw new Error(t('{route} did not open within 30 seconds.', { route }))
       throw error
     } finally {
@@ -142,9 +133,8 @@ export function reach(entry, providers, { client = { name: '', kind: 'web' }, st
  *
  * @param {DaemonEntry} entry
  * @param {Provider[]} providers
- * @param {{client?: {name: string, kind: string}, pinned?: (id: string) => void, install?: boolean}} [options]
- *   `client` as `session.hello` says it; `pinned`, told the daemon id first answered over a
- *   trusted carrier where `entry` pins none, to keep it; `install`, true where the user has said
+ * @param {{client?: {name: string, kind: string}, install?: boolean}} [options]
+ *   `client` as `session.hello` says it; `install`, true where the user has said
  *   already to install hmz on this daemon's machine, which is then not asked again.
  */
 export function connect(entry, providers, options = {}) {
@@ -186,7 +176,7 @@ export class Client {
   /**
    * @param {DaemonEntry} entry
    * @param {Provider[]} providers
-   * @param {{client?: {name: string, kind: string}, pinned?: (id: string) => void, install?: boolean}} options
+   * @param {{client?: {name: string, kind: string}, install?: boolean}} options
    */
   constructor(entry, providers, options) {
     this.#entry = { ...entry }
@@ -343,10 +333,6 @@ export class Client {
           session.peer.close(t('Closed.'))
           return
         }
-        if (!this.#entry.id) {
-          this.#entry.id = /** @type {{daemon_id: string}} */ (session.hello).daemon_id
-          this.#options.pinned?.(this.#entry.id)
-        }
         wait = FIRST
         this.#session = session
         this.#set('up', '')
@@ -364,8 +350,7 @@ export class Client {
         const refused = new RpcError(ERRORS.UNAVAILABLE, error.message)
         for (const waiter of this.#waiting) waiter.reject(refused)
         this.#waiting.clear()
-        // A client refused for its version calls nothing more (Section 5.5.7 of
-        // protocol/daemon/rpc.md).
+        // A client refused for its version calls nothing more.
         if (error instanceof RpcError && error.code === ERRORS.PROTOCOL) return
         // Nor is a daemon whose machine the user said not to install hmz on reached again by
         // itself.
@@ -416,8 +401,7 @@ export class Client {
   }
 
   /**
-   * Opens a subscription on a session, resuming where it left off (Sections 5.8.4 and 5.8.5 of
-   * protocol/daemon/rpc.md).
+   * Opens a subscription on a session, resuming where it left off.
    */
   async #open(one, session) {
     let params = one.params
@@ -464,8 +448,7 @@ export class Client {
   #deliver(handlers, one, params) {
     const behind = one.kind === 'epic' ? params.message.type === 'gone' && params.message.why === BEHIND : params.gone !== undefined
     if (behind) {
-      // Fallen behind: attached again with `since`, or subscribed again after the last heard
-      // (Section 5.10.1 of protocol/daemon/rpc.md).
+      // Fallen behind: attached again with `since`, or subscribed again after the last heard.
       handlers.subs.set(params.sub, null)
       if (this.#session) this.#resume(one, this.#session)
       return

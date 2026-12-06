@@ -26,6 +26,7 @@ from hmz.tui.monitoring import (
     elsewhere,
     fleet,
     floated,
+    harnessed,
     listed_row,
     needs,
     place_key,
@@ -338,6 +339,48 @@ def test_a_place_row_says_its_role_and_where_it_is() -> None:
     assert _plain(place_row(place, 80)) == "     ┃   ▤ ws · ssh · box · /w"
     assert _plain(place_row(place, 80, last=True)).startswith("         ▤")
     assert "❯" in place_row(place, 80, here=True)
+
+
+@pytest.mark.parametrize(
+    ("harness", "row"),
+    [
+        ("", "local: on this machine, in this folder"),
+        ("local", "local: on this machine, in this folder"),
+        ("env", "env: on the environment's machine"),
+        ("self", "env: on the environment's machine"),
+        ("docker", "docker: on another environment's machine, through the anchor"),
+        ("ssh@box", "ssh@box: on another environment's machine, through the anchor"),
+        (
+            "ssh@box:2222",
+            "ssh@box:2222: on another environment's machine, through the anchor",
+        ),
+        ("ssh:box", "ssh:box"),
+    ],
+)
+def test_the_harness_row_says_where_the_harness_went(harness: str, row: str) -> None:
+    place = Placed(
+        "k", "ws", "ssh", target="box", sessions=("s",), harnesses=(harness,)
+    )
+
+    assert harnessed(place) == row
+
+
+def test_an_anchored_place_has_its_local_harness_said_as_running_there() -> None:
+    place = Placed("k", "ws", "ssh", anchored=True, sessions=("s",), harnesses=("",))
+
+    assert harnessed(place) == "local: on this machine, running in this environment"
+
+
+def test_harnesses_that_went_apart_are_said_session_by_session() -> None:
+    place = Placed(
+        "k",
+        "ws",
+        "ssh",
+        sessions=("a", "b", "c"),
+        harnesses=("self", "env", "docker@x"),
+    )
+
+    assert harnessed(place) == "env for a, b · docker@x for c"
 
 
 def test_the_list_has_its_columns_named() -> None:

@@ -10,8 +10,7 @@
 // (`flows.check`), asked a moment after each change. Picking a run up again is the same box, on
 // that run. The flow's menu copies one into the folder's own flows, to be edited there. A new
 // epic is of a flow: a new chat is a form of its own (views/newchat.js), which the sidebar opens
-// beside this one (Sections 3.8.6, 3.8.12.1, 3.8.14.1, 3.8.17, 3.8.24 and 3.8.25 of
-// protocol/web/web.md).
+// beside this one.
 
 import { call, given, hash } from '../api.js'
 import { covered, focusing, go, stays } from '../app.js'
@@ -393,7 +392,7 @@ export function mount(root, { query }) {
     // An environment role a row, under the folder: left blank, it works in the folder.
     const places_ = envs.map((role) => {
       places[role.name] = envPicker(role, (kept.envs || {})[role.name] || '', backends, runtimes, { folder: scratch ? '' : workspace })
-      const wants = [role.cpu && `${role.cpu} CPU`, role.memory && `${Math.ceil(role.memory / 2 ** 30)} GiB`, role.gpu && `${role.gpu} GPU`, role.image && role.image].filter(Boolean)
+      const wants = [role.backend && role.backend, role.cpu && `${role.cpu} CPU`, role.memory && `${Math.ceil(role.memory / 2 ** 30)} GiB`, role.gpu && `${role.gpu} GPU`, role.image && role.image].filter(Boolean)
       return h('div', { class: 'setup-row', 'data-hmz': 'env', 'data-role': role.name }, h('span', { class: 'setup-name' }, h('span', { class: 'setup-role' }, role.name), wants.length ? h('span', { class: 'dim' }, wants.join(' · ')) : null), places[role.name].node)
     })
     // The same form a person answers a question with: a field for each param, by its type.

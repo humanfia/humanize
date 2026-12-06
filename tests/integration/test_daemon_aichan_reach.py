@@ -3,8 +3,7 @@
 A daemon of the test's own makes, lists and forgets conversations;
 each conversation's host runs a stand-in for the flow `ai_chan`, which writes down the scoped
 link it was told of and waits. The test then reaches the daemon over that link as Ai-chan would,
-and is refused 403 as Section 17.3 of [METHODS] states, in its order, and answered lists cut to the
-scope.
+and is refused 403, in its order, and answered lists cut to the scope.
 """
 
 from __future__ import annotations
@@ -17,8 +16,8 @@ import pytest
 
 from hmz import daemon, data
 from hmz.daemon import where
-from hmz.reach.pipes import SocketPipe
 from hmz.rpc import PROTOCOL, Peer, RpcError
+from hmz.rpc.pipe import SocketPipe
 from hmz.runtime.epic import every
 from tests.integration.doubles_core import AGENT, install
 from tests.integration.doubles_daemon import WAITS, hosting, until, written
@@ -169,7 +168,7 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
         ai = _session(link, "ai-chan")
 
         # Each refusal, and the first of them that holds where more than one does.
-        assert _refused(ai, "devices.list") == "Ai-chan cannot call devices.list."
+        assert _refused(ai, "secrets.list") == "Ai-chan cannot call secrets.list."
         assert _refused(ai, "aichan.list") == "Ai-chan cannot call aichan.list."
         assert (
             _refused(ai, "aichan.rename", {"id": 1, "title": "mine"})

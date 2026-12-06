@@ -1,7 +1,7 @@
 """A daemon whose hosts are held in this process: a private daemon, or a test's own.
 
 A program that runs an epic on driver objects -- which only that program holds -- runs it
-through a daemon of its own in its own process (Section 16 of protocol/sdk/sdk.md), reached over a
+through a daemon of its own in its own process, reached over a
 socket pair; a test stands this machine's daemon in with one listening on the test's own
 socket. Either is this machine's daemon in every other way: every session is a JSON-RPC
 session as any other, every method is served as :class:`hmz.daemon.routing.Router` serves it,
@@ -50,7 +50,7 @@ class _Held(Hosts):
         """Waits for the thread of every host let go of, so that none outlives its daemon.
 
         One that did would still read where Humanize keeps this machine's files, which is
-        the program's own again once a private daemon has gone (Section 16 of protocol/sdk/sdk.md).
+        the program's own again once a private daemon has gone.
         """
         threads, self._threads = self._threads, []
         for one in threads:
@@ -62,8 +62,8 @@ class _Held(Hosts):
         """Holds a host on a thread of this process, and links it; `env` is the process's."""
         del env
         from hmz.daemon.carrying import serves
-        from hmz.reach.pipes import SocketPipe
         from hmz.rpc import Peer
+        from hmz.rpc.pipe import SocketPipe
         from hmz.runtime import Host
 
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -130,8 +130,8 @@ class Private(Router):
 
     def paired(self) -> Pipe:
         """A trusted session's pipe to this daemon, over a socket pair: the client's end."""
-        from hmz.reach.pipes import SocketPipe
+        from hmz.rpc.pipe import SocketPipe
 
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.admit(SocketPipe(theirs, trusted=True), fingerprint="", trusted=True)
+        self.admit(SocketPipe(theirs, trusted=True), trusted=True)
         return SocketPipe(ours, trusted=True)

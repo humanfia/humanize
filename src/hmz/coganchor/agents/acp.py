@@ -14,8 +14,7 @@ an effort are asked for. What the protocol does say is that a client is asked to
 tool call, and nobody is at a prompt here -- so every request is granted, by the *kind* of the
 option rather than by its id, which is the agent's own to name. That is the whole of the
 permission there is, and it is the same whatever the agent's fence says: the protocol has no
-way of withholding a tool, so every request is granted and the fence holds the grant
-(protocol/daemon/agents.md Section 6.2.2).
+way of withholding a tool, so every request is granted and the fence holds the grant.
 
 What a client offers the agent is the other half of the handshake, and this one offers nothing
 it was not asked for: the agent has a machine of its own to read files and run commands on,
@@ -59,6 +58,8 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
+
+from hmz.coganchor.launch import popen
 
 from .base import AgentBase, SessionBase, _ended, _programs
 from .config import AgentConfig, Unfenced
@@ -235,7 +236,7 @@ class AcpConnection:
         """Spawns the agent, if it is not already up."""
         if self.proc is not None:
             return
-        self.proc = subprocess.Popen(
+        self.proc = popen(
             self.argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -885,7 +886,7 @@ class AcpSession(SessionBase):
         # command said is a client the agent asked for output it cannot use.
         limit = _counted(params.get("outputByteLimit")) or _OUTPUT
         try:
-            proc = subprocess.Popen(
+            proc = popen(
                 walled,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
@@ -980,17 +981,12 @@ class AcpSession(SessionBase):
         rest = self._agent.natively(fence)
         if rest.open:
             return argv
-        from hmz.coganchor.fence import wrapper
+        from hmz.coganchor.fence import inside
 
         setting = [
             f"{one}={value}" for one, value in named.items() if one and "=" not in one
         ]
-        return [
-            *wrapper(rest.granting(read=_programs(argv[0]))),
-            "env",
-            *setting,
-            *argv,
-        ]
+        return inside(["env", *setting, *argv], rest.granting(read=_programs(argv[0])))
 
     def _reaches(self, params: dict[str, Any]) -> bool:
         """Whether a tool call names a file the fence keeps the agent from.

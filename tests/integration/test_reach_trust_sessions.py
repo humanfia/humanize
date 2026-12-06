@@ -1,268 +1,244 @@
-"""Mutual TLS over real carriers: a socket pair, and two spliced by a relay that reads nothing.
+"""TLS keyed by a daemon's secret over real TCP, and `hmz daemon connect --stdio --route`.
 
-A daemon of its own home answers each carrier with `hmz.trust.tls.answer`, admits a session as
-paired or unpaired by its device fingerprint, lets an unpaired one claim a code and nothing
-else, and drops a session whose device is revoked -- the parts of trust a daemon
-builds out of `hmz.trust`, in a few lines here rather than the
-daemon's, which carries JSON-RPC over the same session.
+A daemon of a few lines here listens on loopback and answers each carrier with
+`hmz.trust.psk.answer`, finding the secret by the identity the client offers, then echoes what
+the session says: the part of trust a daemon builds out of `hmz.trust`, without the daemon,
+which carries JSON-RPC over the same session.
 """
 
 from __future__ import annotations
 
+import base64
+import contextlib
 import json
 import os
 import socket
-import struct
 import subprocess
 import sys
+import tempfile
 import threading
-from contextlib import suppress
-from typing import TYPE_CHECKING, Any
+import time
+from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.trust import identity, pairing, tls
-from hmz.trust.devices import Device, Devices
-from tests.conftest import homed, places
+from hmz.reach import OPENING, SYNC, TcpListener
+from hmz.runtime.doing.daemons import secured
+from hmz.trust import psk, secrets
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
+    from collections.abc import Iterator
 
-Carrier = tuple[socket.socket, socket.socket]
-
-
-def made(home: Path, monkeypatch: pytest.MonkeyPatch) -> identity.Identity:
-    """The device of a home of its own."""
-    del monkeypatch
-    with homed(home):
-        return identity.device()
+    from hmz.rpc import Pipe
 
 
-def said(session: tls.Secured, message: dict[str, Any]) -> None:
-    payload = json.dumps(message).encode()
-    session.sendall(struct.pack(">I", len(payload)) + payload)
-
-
-def heard(session: tls.Secured) -> dict[str, Any] | None:
-    held = b""
-    while len(held) < 4 or len(held) < 4 + struct.unpack(">I", held[:4])[0]:
-        got = session.recv(1 << 16)
-        if not got:
-            return None
-        held += got
-    return json.loads(held[4:])
+def made() -> str:
+    """A secret, as `hmz daemon secrets generate` writes one: 20 random bytes."""
+    said = base64.b32encode(os.urandom(20)).decode().lower()
+    return "-".join(said[at : at + 4] for at in range(0, len(said), 4))
 
 
 class Daemon:
-    """Who answers each carrier: TLS, then one call at a time, refused or answered."""
+    """A TCP listener whose sessions are let in by the secrets it holds, each echoing."""
 
-    def __init__(self, me: identity.Identity, devices: Devices) -> None:
-        self.me = me
-        self.devices = devices
-        self.codes = pairing.Codes()
-        self.live: list[tls.Secured] = []
+    def __init__(self, texts: dict[str, str]) -> None:
+        self.secrets = texts
+        held = {name: secrets.Secret.read(text) for name, text in texts.items()}
+        self.known = {one.identity(): (name, one) for name, one in held.items()}
+        self.devices: list[str] = []
         self.refused: list[BaseException] = []
-        devices.watch(self.dropped)
+        self.listener = TcpListener("127.0.0.1", 0)
+        threading.Thread(target=self.accepts, daemon=True).start()
 
-    def dropped(self, device: Device) -> None:
-        for session in [one for one in self.live if one.peer == device.fingerprint]:
-            session.close()
+    @property
+    def route(self) -> str:
+        return str(self.listener.route)
 
-    def serve(self, end: socket.socket) -> None:
-        def run() -> None:
+    def accepts(self) -> None:
+        while True:
             try:
-                session = tls.answer(end, self.me)
-            except tls.RefusedError as why:
-                self.refused.append(why)
+                pipe = self.listener.accept()
+            except OSError:
                 return
-            self.live.append(session)
-            paired = self.devices.named(session.peer) is not None
-            with suppress(OSError):
-                while (call := heard(session)) is not None:
-                    method = call["method"]
-                    if not pairing.allows(method, paired=paired):
-                        said(session, {"error": 401, "message": pairing.NOT_PAIRED})
-                    elif method == "pair.claim":
-                        try:
-                            name = pairing.claim(
-                                self.codes,
-                                self.devices,
-                                call["token"],
-                                call["name"],
-                                session.peer,
-                            )
-                        except pairing.InvalidCodeError as why:
-                            said(session, {"error": 403, "message": str(why)})
-                        else:
-                            paired = True
-                            said(session, {"device": name})
-                    else:
-                        said(session, {"result": method})
+            threading.Thread(target=self.serves, args=(pipe,), daemon=True).start()
 
-        threading.Thread(target=run, daemon=True).start()
+    def serves(self, pipe: Pipe) -> None:
+        try:
+            session = psk.answer(pipe, self.known.get)
+        except Exception as why:  # noqa: BLE001 -- whatever refused it is kept
+            self.refused.append(why)
+            pipe.close()
+            return
+        self.devices.append(session.device)
+        with contextlib.suppress(OSError):
+            while said := session.recv(1 << 16):
+                session.sendall(said)
+        session.close()
 
-
-def socketpair() -> Carrier:
-    """A carrier straight from one end to the other."""
-    return socket.socketpair()
-
-
-def relayed() -> Carrier:
-    """A carrier through a relay: two socket pairs whose middles a thread splices, unread."""
-    near, into = socket.socketpair()
-    out_of, far = socket.socketpair()
-
-    def splice(source: socket.socket, sink: socket.socket) -> None:
-        with suppress(OSError):
-            while got := source.recv(1 << 16):
-                sink.sendall(got)
-        with suppress(OSError):
-            sink.shutdown(socket.SHUT_WR)
-
-    for one, other in ((into, out_of), (out_of, into)):
-        threading.Thread(target=splice, args=(one, other), daemon=True).start()
-    return near, far
-
-
-@pytest.fixture(params=[socketpair, relayed], ids=["socketpair", "relay"])
-def carrier(request: pytest.FixtureRequest) -> Callable[[], Carrier]:
-    return request.param
+    def close(self) -> None:
+        self.listener.close()
 
 
 @pytest.fixture
-def daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Daemon:
-    me = made(tmp_path / "daemon", monkeypatch)
-    return Daemon(me, Devices(tmp_path / "daemon" / "devices.yaml"))
+def daemon() -> Iterator[Daemon]:
+    one = Daemon({"laptop": made(), "phone": made()})
+    yield one
+    one.close()
 
 
-@pytest.fixture
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> identity.Identity:
-    return made(tmp_path / "client", monkeypatch)
+def round_trip(pipe: Pipe, said: bytes = b'{"jsonrpc":"2.0"}\n') -> bytes:
+    """What comes back over a pipe to an echo for what is written."""
+    pipe.sendall(said)
+    heard = b""
+    while len(heard) < len(said):
+        read = pipe.recv(len(said) - len(heard))
+        if not read:
+            break
+        heard += read
+    return heard
 
 
-def reach(
-    daemon: Daemon, client: identity.Identity, carrier: Callable[[], Carrier], pin: str
-) -> tls.Secured:
-    near, far = carrier()
-    near.settimeout(10)
-    daemon.serve(far)
-    return tls.dial(near, client, pin, "box")
+def test_a_client_holding_a_secret_is_let_in_under_its_name(daemon: Daemon) -> None:
+    pipe = secured(daemon.route, daemon.secrets["phone"], "box")
+    assert round_trip(pipe) == b'{"jsonrpc":"2.0"}\n'
+    pipe.close()
+    assert daemon.devices == ["phone"]
 
 
-def test_a_paired_client_reaches_the_daemon_it_pins(
-    daemon: Daemon, client: identity.Identity, carrier: Callable[[], Carrier]
-) -> None:
-    daemon.devices.add("laptop", client.fingerprint)
-    session = reach(daemon, client, carrier, daemon.me.fingerprint)
-    assert session.peer == daemon.me.fingerprint
-    said(session, {"method": "epic.attach"})
-    assert heard(session) == {"result": "epic.attach"}
-    session.close()
+def test_a_secret_the_daemon_does_not_hold_is_refused(daemon: Daemon) -> None:
+    with pytest.raises(Exception, match=r"^box did not accept this secret\.$"):
+        secured(daemon.route, made(), "box")
+    assert daemon.devices == []
 
 
-def test_a_daemon_of_another_id_is_refused(
+def test_an_untrusted_route_without_a_secret_is_refused_before_it_opens(
     daemon: Daemon,
-    client: identity.Identity,
-    carrier: Callable[[], Carrier],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    daemon.devices.add("laptop", client.fingerprint)
-    other = made(tmp_path / "other", monkeypatch)
     with pytest.raises(
-        tls.ImpostorError, match="box is not the daemon it was paired with"
+        ValueError, match=r"needs the secret of the daemon it reaches\.$"
     ):
-        reach(daemon, client, carrier, other.fingerprint)
+        secured(daemon.route)
+    assert daemon.devices == daemon.refused == []
 
 
-def test_an_unpaired_client_may_only_pair_and_then_is_paired(
-    daemon: Daemon, client: identity.Identity, carrier: Callable[[], Carrier]
-) -> None:
-    session = reach(daemon, client, carrier, daemon.me.fingerprint)
-    said(session, {"method": "epic.attach"})
-    assert heard(session) == {"error": 401, "message": pairing.NOT_PAIRED}
-    said(session, {"method": "session.hello"})
-    assert heard(session) == {"result": "session.hello"}
-
-    code = pairing.read(
-        daemon.codes.make(daemon.me.fingerprint, ["tcp://box:1"]).text()
+def connects(route: str, said: bytes) -> subprocess.Popen[bytes]:
+    """`hmz daemon connect --stdio --route <route>`, told `said` on standard input."""
+    child = subprocess.Popen(
+        [sys.executable, "-m", "hmz", "daemon", "connect", "--stdio", "--route", route],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     )
-    assert code.id == daemon.me.fingerprint
-    said(session, {"method": "pair.claim", "token": code.token, "name": "laptop"})
-    assert heard(session) == {"device": "laptop"}
-    said(session, {"method": "epic.attach"})
-    assert heard(session) == {"result": "epic.attach"}
-    session.close()
-
-    again = reach(daemon, client, carrier, daemon.me.fingerprint)
-    said(again, {"method": "epic.attach"})
-    assert heard(again) == {"result": "epic.attach"}
-    again.close()
+    assert child.stdin is not None
+    child.stdin.write(said)
+    child.stdin.flush()
+    return child
 
 
-def test_a_revoked_client_is_dropped_and_then_refused(
-    daemon: Daemon, client: identity.Identity, carrier: Callable[[], Carrier]
-) -> None:
-    daemon.devices.add("laptop", client.fingerprint)
-    session = reach(daemon, client, carrier, daemon.me.fingerprint)
-    said(session, {"method": "epic.attach"})
-    assert heard(session) == {"result": "epic.attach"}
-
-    daemon.devices.revoke("laptop")
-    assert heard(session) is None
-
-    again = reach(daemon, client, carrier, daemon.me.fingerprint)
-    said(again, {"method": "epic.attach"})
-    assert heard(again) == {"error": 401, "message": pairing.NOT_PAIRED}
-    again.close()
+def heard(child: subprocess.Popen[bytes], size: int) -> bytes:
+    """The first `size` bytes a child writes, its standard input then closed."""
+    assert child.stdout is not None
+    assert child.stdin is not None
+    read = b""
+    while len(read) < size and (
+        more := os.read(child.stdout.fileno(), size - len(read))
+    ):
+        read += more
+    child.stdin.close()
+    child.wait(30)
+    return read
 
 
-def test_an_expired_or_reused_code_is_refused(
+def test_connect_stdio_splices_its_streams_to_the_daemon_a_tcp_route_reaches(
     daemon: Daemon,
-    client: identity.Identity,
-    carrier: Callable[[], Carrier],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    now = [1_000_000.0]
-    daemon.codes = pairing.Codes(lambda: now[0])
-    expired = daemon.codes.make(daemon.me.fingerprint, ["tcp://box:1"], 60)
-    used = daemon.codes.make(daemon.me.fingerprint, ["tcp://box:1"])
-    now[0] += 60
-
-    session = reach(daemon, client, carrier, daemon.me.fingerprint)
-    said(session, {"method": "pair.claim", "token": expired.token, "name": "laptop"})
-    assert heard(session) == {"error": 403, "message": pairing.NOT_VALID}
-
-    said(session, {"method": "pair.claim", "token": used.token, "name": "laptop"})
-    assert heard(session) == {"device": "laptop"}
-    session.close()
-
-    stranger = made(tmp_path / "stranger", monkeypatch)
-    other = reach(daemon, stranger, carrier, daemon.me.fingerprint)
-    said(other, {"method": "pair.claim", "token": used.token, "name": "phone"})
-    assert heard(other) == {"error": 403, "message": pairing.NOT_VALID}
-    said(other, {"method": "epic.attach"})
-    assert heard(other) == {"error": 401, "message": pairing.NOT_PAIRED}
-    other.close()
+    line = b'{"jsonrpc":"2.0","method":"session.hello"}\n'
+    secret = json.dumps({"secret": daemon.secrets["laptop"]}).encode() + b"\n"
+    child = connects(daemon.route, secret + line)
+    assert heard(child, len(SYNC) + len(line)) == SYNC + line
+    assert daemon.devices == ["laptop"]
 
 
-def test_processes_racing_to_make_the_identity_end_with_one(tmp_path: Path) -> None:
-    probe = "from hmz.trust import identity; print(identity.device().fingerprint)"
-    environ = {**os.environ, **places(tmp_path / "home")}
-    running = [
-        subprocess.Popen(
-            [sys.executable, "-c", probe],
-            env=environ,
-            stdout=subprocess.PIPE,
-            text=True,
-        )
-        for _ in range(6)
-    ]
-    printed = {one.communicate(timeout=60)[0].strip() for one in running}
-    assert len(printed) == 1
-    (fingerprint,) = printed
-    assert identity.is_fingerprint(fingerprint)
-    (kept,) = (tmp_path / "home" / "data" / "hmz" / "identity").iterdir()
-    assert sorted(one.name for one in kept.iterdir()) == ["cert.pem", "key.pem"]
+@pytest.mark.parametrize("first", [b"not json\n", b'{"secret": ""}\n', b""])
+def test_connect_stdio_to_an_untrusted_route_needs_a_secret_line(
+    daemon: Daemon, first: bytes
+) -> None:
+    child = connects(daemon.route, first)
+    assert child.stdin is not None
+    child.stdin.close()
+    _, said = child.communicate(timeout=30)
+    assert child.returncode == 1
+    assert said.decode().startswith("hmz: the daemon cannot be reached: ")
+    assert daemon.devices == []
+
+
+def test_connect_stdio_to_a_trusted_route_reads_no_secret() -> None:
+    where = tempfile.mkdtemp(prefix="c", dir=os.environ.get("TMPDIR", "/tmp"))
+    path = os.path.join(where, "s")  # noqa: PTH118 -- short, as a socket's path must be
+    listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listening.bind(path)
+    listening.listen()
+
+    def echoes() -> None:
+        one, _ = listening.accept()
+        with one, contextlib.suppress(OSError):
+            while said := one.recv(1 << 16):
+                one.sendall(said)
+
+    threading.Thread(target=echoes, daemon=True).start()
+    try:
+        child = connects(f"unix:{path}", b"hello\n")
+        assert heard(child, len(SYNC) + 6) == SYNC + b"hello\n"
+    finally:
+        listening.close()
+        os.unlink(path)  # noqa: PTH108 -- as it was made
+        os.rmdir(where)  # noqa: PTH106 -- as it was made
+
+
+def test_connect_stdio_to_a_route_refusing_fails_at_once_writing_no_sync() -> None:
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port: int = free.getsockname()[1]
+    child = connects(
+        f"tcp://127.0.0.1:{port}", b'{"secret": "' + made().encode() + b'"}\n'
+    )
+    out, said = child.communicate(timeout=30)
+    assert (child.returncode, out) == (1, b"")
+    assert said.decode().startswith("hmz: the daemon cannot be reached: ")
+
+
+def test_connect_stdio_gives_up_on_a_daemon_silent_past_the_opening_time() -> None:
+    """Within the opening time, 30 seconds and here one, failing as the route did.
+
+    A listener that takes the connection and never answers its handshake.
+    """
+    assert OPENING == 30.0
+    silent = TcpListener("127.0.0.1", 0)
+    held: list[Pipe] = []
+    threading.Thread(target=lambda: held.append(silent.accept()), daemon=True).start()
+    route = str(silent.route)
+    began = time.monotonic()
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys, hmz.reach; hmz.reach.OPENING = 1.0; "
+                "from hmz.cli.daemon import daemon; "
+                "sys.exit(daemon(['connect', '--stdio', '--route', sys.argv[1]]))"
+            ),
+            route,
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    out, said = child.communicate(
+        b'{"secret": "' + made().encode() + b'"}\n', timeout=30
+    )
+    assert time.monotonic() - began < 20
+    assert (child.returncode, out) == (1, b"")
+    assert said.decode() == (
+        f"hmz: the daemon cannot be reached: {route} did not open within 1 seconds.\n"
+    )
+    silent.close()

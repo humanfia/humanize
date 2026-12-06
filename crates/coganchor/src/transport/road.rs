@@ -78,7 +78,7 @@ impl Road {
     ///
     /// # Panics
     ///
-    /// For a `tcp://` or `peer://` target, on whose far side nothing is started, and where a
+    /// For a `tcp://` target, on whose far side nothing is started, and where a
     /// docker endpoint's `ssh` shim cannot be written. [`Road::try_line`] says so instead.
     pub fn line(&self, argv: &[OsString]) -> Vec<OsString> {
         self.try_line(argv)
@@ -163,8 +163,7 @@ impl Road {
         Ok(words.into_iter().map(OsString::from).collect())
     }
 
-    /// The directory coganchor keeps its binaries in on the target (protocol/coganchor/runtime.md
-    /// 2.5).
+    /// The directory coganchor keeps its binaries in on the target.
     pub fn cache(&self) -> String {
         match self.target.scheme.as_str() {
             "ssh" | SLURM => REMOTE_CACHE.to_owned(),
@@ -174,7 +173,7 @@ impl Road {
         }
     }
 
-    /// The directory mirrors are kept in on the target (protocol/coganchor/runtime.md 2.6).
+    /// The directory mirrors are kept in on the target.
     pub fn mirrors(&self) -> String {
         match self.target.scheme.as_str() {
             "ssh" | SLURM => REMOTE_MIRRORS.to_owned(),
@@ -185,8 +184,7 @@ impl Road {
     }
 
     /// Whether [`Road::cache`] and [`Road::mirrors`] have to be checked to be the far side's
-    /// user's alone before anything goes in them: a docker target naming a `user`
-    /// (protocol/coganchor/runtime.md 5.5.2). `Road.owned`.
+    /// user's alone before anything goes in them: a docker target naming a `user`. `Road.owned`.
     pub fn owned(&self) -> bool {
         self.target.scheme == "docker" && !self.user().is_empty()
     }
@@ -418,6 +416,11 @@ pub fn unshared() {
     SHARED.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether ssh connections are shared: false once [`unshared`] has been called.
+pub fn shared() -> bool {
+    SHARED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The ssh options that let every command to a host ride one connection, worked out once per
 /// process. Port of `transport._reuse`.
 pub fn ssh_reuse(options: &[(String, String)]) -> Vec<String> {
@@ -457,8 +460,8 @@ pub fn reuse_flags(shared: bool, runtime: &str) -> Vec<String> {
 }
 
 /// The reuse options for a target's own options: a digest of them joins the socket's name,
-/// so two targets at one host told different things do not share a connection
-/// (protocol/coganchor/runtime.md 5.3.1). The digest is of Python's `repr(tuple(options))`, so both
+/// so two targets at one host told different things do not share a connection. The digest is of
+/// Python's `repr(tuple(options))`, so both
 /// halves name one target's socket alike.
 fn with_options(base: &[String], options: &[(String, String)]) -> Vec<String> {
     let mut flags = base.to_vec();

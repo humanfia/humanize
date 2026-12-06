@@ -12,6 +12,7 @@ import socket
 from pathlib import Path
 
 import pytest
+import yaml
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from hmz import state
@@ -80,7 +81,7 @@ def test_any_name_this_machine_is_reached_by_is_answered_but_only_with_the_key(
         assert proxied.get("/").status == 200
         assert proxied.get("/here", Origin="http://hmz.example").status == 200
         # One that serves the page over HTTPS and hands on the `Host` it was asked is the
-        # page's own too, a port left out being its scheme's (Section 4.4.6 of web/web.md).
+        # page's own too, a port left out being its scheme's.
         for came in (
             "https://hmz.example",
             "https://hmz.example:443",
@@ -182,13 +183,11 @@ def test_hmz_web_refuses_an_origin_that_is_not_one_as_a_usage_error(
 
 
 def _policy() -> str:
-    """The Content-Security-Policy protocol/web/web.md (Section 4.5.5) serves a page with."""
-    text = " ".join(
-        (Path(__file__).parents[2] / "protocol" / "web" / "web.md").read_text().split()
+    """The Content-Security-Policy `prot/web/openapi.yaml` serves a page with."""
+    spec = yaml.safe_load(
+        (Path(__file__).parents[2] / "prot" / "web" / "openapi.yaml").read_text()
     )
-    found = re.search(r"\*\*4\.5\.5\*\* .*?`Content-Security-Policy: ([^`]*)`", text)
-    assert found is not None
-    return found[1]
+    return spec["components"]["schemas"]["PagePolicy"]["const"]
 
 
 def test_the_page_is_its_own_files_and_nothing_beside_them(project: Path) -> None:
@@ -306,6 +305,8 @@ def test_the_editor_and_the_terminal_are_served_as_the_pages_own_files(
         }
         assert policy["style-src"] == "'self' 'unsafe-inline'"
         assert policy["script-src"] == "'self'"
+        # The page reaches nothing but its own server: `/rpc` and `/dial`.
+        assert policy["connect-src"] == "'self'"
 
 
 def test_a_picture_of_the_page_is_served_as_one(
@@ -445,7 +446,6 @@ def test_the_page_speaks_to_this_machines_daemon_over_rpc(project: Path) -> None
         browser.signs_in()
         with browser.session() as page:
             assert page.said["device"] == "local"
-            assert page.said["paired"] is True
             listed = page.call("workspaces.list", here=str(project))
             assert str(project.resolve()) in str(listed)
 

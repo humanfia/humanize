@@ -1,4 +1,4 @@
-"""The daemon's methods, src/hmz/rpc/openrpc.json ([OPENRPC]), make an OpenRPC document.
+"""The daemon's methods, src/hmz/rpc/openrpc.json, make an OpenRPC document.
 
 The two meta-schemas beside this file are `@open-rpc/meta-schema` 1.14.9 and the
 `@json-schema-tools/meta-schema` 1.8.3 it refers to for every schema, as published, so the test
@@ -81,10 +81,8 @@ def test_every_schema_in_it_is_a_schema(document: dict[str, Any]) -> None:
             Draft7Validator.check_schema(method["result"]["schema"])
 
 
-# What every method answers whatever it is, and the three an unpaired
-# session may call.
+# What every method answers whatever it is.
 EVERY = {-32600, -32602, -32603, -32800, 413}
-UNPAIRED = {"session.hello", "pair.claim", "rpc.discover"}
 
 
 def test_every_method_lists_the_errors_every_method_answers(
@@ -98,8 +96,8 @@ def test_every_method_lists_the_errors_every_method_answers(
             continue
         refs = [e["$ref"].rsplit("/", 1)[1] for e in method["errors"]]
         codes = {errors[name]["code"] for name in refs}
-        wanted = EVERY if method["name"] in UNPAIRED else EVERY | {401}
-        assert wanted <= codes, method["name"]
+        assert codes >= EVERY, method["name"]
+        assert 401 not in codes, method["name"]
         assert "result" in method, method["name"]
 
 

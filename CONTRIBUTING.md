@@ -29,8 +29,10 @@ Say so on an issue before you start on it, so that two people do not do the same
 - **Anything larger** (a feature, a backend, a new flag, a change to the flow API, anything
   that breaks what works today): open an issue first, and agree the approach with a maintainer
   before you build it. A large pull request nobody asked for may be closed, however good it is.
-- **`protocol/` is the contract.** Change the code to match it. A pull request that changes a
-  protocol document links the issue where a maintainer asked for that change.
+- **`prot/` is the contract.** Each unit's interfaces are stated there in the standard spec of
+  their kind, and its effects on the outside in `effects.yaml`, as the `prot-coding` skill in
+  `.claude/skills/prot-coding/` says. Change the code to match it. A pull request that changes a
+  file of `prot/` links the issue where a maintainer asked for that change.
 
 ## Set up a checkout
 
@@ -46,7 +48,10 @@ uv run pre-commit install
 
 - `uv sync --all-extras` makes `.venv` as `uv.lock` pins it, Python included. The tests import
   the extras; a plain `uv sync` removes them.
-- `cargo build` builds `coganchor`, which every agent's turn runs through. The tests find it
+- `cargo build` builds `coganchor`, which every agent's turn runs through: the daemon side
+  reaches it only through `coganchor controller`, on a Unix-domain socket. It builds OpenSSL
+  from source, so it needs a C compiler, `perl` and `make`, and compiles its gRPC definitions
+  with no `protoc`. The tests find it
   in `crates/coganchor/target/{release,debug}` and fail without it; outside the tests, the
   setting `coganchor` of `settings.toml` names a build elsewhere. Build it again after changing
   the crate. A new `git worktree` has no build of its own: build one there. `pytest` says so over
@@ -112,7 +117,7 @@ there is no marker to write.
 | Directory | Holds | Rules |
 | --- | --- | --- |
 | `tests/unit/<package>/` | one top-level package of `src/hmz` alone, in the directory named for it | only the package's public names, never a `_private` name or module; every other `hmz` package mocked; no subprocess, no socket. Its tests finish in 3 minutes |
-| `tests/integration/test_<topic>_*.py` | packages wired together against fakes this repository writes | flat; the topic is one of `core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`, `relay`, and CI runs each alone. A topic finishes in 10 minutes. No browser |
+| `tests/integration/test_<topic>_*.py` | packages wired together against fakes this repository writes | flat; the topic is one of `core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`, and CI runs each alone. A topic finishes in 10 minutes. No browser |
 | `tests/system/` | real agents on real tasks; in `tests/system/web/`, the web page driven in real browsers through Playwright; in `tests/system/docs/`, the scenes that make the docs' pictures | never in CI. 5 to 30 minutes and real tokens a test outside `web/` and `docs/`. Run only the file that covers a path you changed |
 
 - `uv run pytest` runs unit and integration and leaves `tests/system` out. Name a file to run

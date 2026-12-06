@@ -180,7 +180,7 @@ def _wire(runs: list[dict[str, Any]], **faked: Any) -> Wire:
 
 
 def test_a_flow_epic_its_host_is_stopping_says_stopping_in_its_row(engine: str) -> None:
-    """Section 3.5.8 of protocol/web/web.md: `Stopping`, which only the epic's host says."""
+    """`Stopping`, which only the epic's host says."""
     going = _row(
         "e2", task="Fix e2", kind="flow", flow="ralph", how="running", held=True
     ) | {"slot": "", "ended": None}

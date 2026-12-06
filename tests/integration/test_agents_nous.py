@@ -175,13 +175,13 @@ def test_a_permission_a_stand_in_asks_for_is_put_to_the_hook_as_its_agents(
         del net
         return True
 
-    def wrapper(fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence) -> list[str]:
         del fence
-        return []
+        return argv
 
     # A fence is what routes requests over the stream; the wall itself is not put up.
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.wrapper", wrapper)
+    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     places.install(
         "claude",
         CLAUDE_RUN.replace(

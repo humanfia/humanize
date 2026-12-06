@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 
 import hmz.daemon
-import hmz.reach.pipes
+import hmz.rpc.pipe
 import hmz.runtime.doing.daemons
 from hmz.daemon import where
 from hmz.sdk.client import Client
@@ -24,7 +24,7 @@ def reached(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     monkeypatch.setattr(hmz.daemon, "start", held.start)
     monkeypatch.setattr(where, "at", held.at)
     monkeypatch.setattr(where, "connects", held.connects)
-    monkeypatch.setattr(hmz.reach.pipes, "SocketPipe", held.pipe)
+    monkeypatch.setattr(hmz.rpc.pipe, "SocketPipe", held.pipe)
     monkeypatch.setattr(Client, "over", held.over)
     return held
 

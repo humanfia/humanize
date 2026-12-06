@@ -1,6 +1,5 @@
-// The dialog that asks before hmz is installed on a remote daemon's machine (Section 3.13.22 of
-// protocol/web/web.md), drawn in a page with no browser: a `dialog` here is shown and closed as a
-// browser's is, as far as the page tells.
+// The dialog that asks before hmz is installed on a remote daemon's machine, drawn in a page with
+// no browser: a `dialog` here is shown and closed as a browser's is, as far as the page tells.
 
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
@@ -35,7 +34,7 @@ api.providers.splice(0, api.providers.length, {
   opens: () => true,
   async open(route, id, { state, asked }) {
     opened.push(route)
-    const host = route.slice('stdio:ssh://'.length)
+    const host = route.slice('ssh://'.length)
     state('asking', NONE(host))
     const install = await asked()
     answers.push([host, install])
@@ -47,7 +46,7 @@ api.providers.splice(0, api.providers.length, {
   },
 })
 await import('../../../../src/hmz/web/static/installs.js')
-for (const name of ['box', 'den', 'far']) await api.daemons.add({ name, id: '', routes: [`stdio:ssh://${name}.example`] })
+for (const name of ['box', 'den', 'far']) await api.daemons.add({ name, routes: [`ssh://${name}.example`] })
 
 after(() => ['box', 'den', 'far'].forEach(api.forget))
 
@@ -132,13 +131,13 @@ test('the dialog goes unanswered once the daemon no longer asks, and asks one da
 
 test('a yes is to the machine the routes reached: kept while they stand, and not once they change', async () => {
   // Edited to the routes it had, box is reached afresh and is not asked about.
-  await api.daemons.update('box', { name: 'box', routes: ['stdio:ssh://box.example'] })
+  await api.daemons.update('box', { name: 'box', routes: ['ssh://box.example'] })
   api.forget('box')
   await api.client('box')
   await until(() => api.stateOf('box').state === 'up')
   assert.equal(dialogs().length, 0)
   // Its name another machine's, that machine is asked about: by an edit, and removed and added.
-  await api.daemons.update('box', { name: 'box', routes: ['stdio:ssh://other.example'] })
+  await api.daemons.update('box', { name: 'box', routes: ['ssh://other.example'] })
   api.forget('box')
   api.client('box')
   ;(await asked('box')).querySelector('[data-hmz=install-yes]').click()
@@ -146,7 +145,7 @@ test('a yes is to the machine the routes reached: kept while they stand, and not
   assert.deepEqual(answers.at(-1), ['other.example', true])
   await api.daemons.remove('box')
   api.forget('box')
-  await api.daemons.add({ name: 'box', id: '', routes: ['stdio:ssh://third.example'] })
+  await api.daemons.add({ name: 'box', routes: ['ssh://third.example'] })
   api.client('box')
   ;(await asked('box')).querySelector('[data-hmz=install-no]').click()
   await gone()
@@ -169,7 +168,7 @@ test('a daemon let go of while its route still probes is not asked about, and it
     },
   })
   after(() => api.providers.splice(0, 1, probing))
-  await api.daemons.add({ name: 'old', id: '', routes: ['stdio:ssh://old.example'] })
+  await api.daemons.add({ name: 'old', routes: ['ssh://old.example'] })
   after(() => api.forget('old'))
   const states = []
   const stop = api.onState((name, state) => name === 'old' && states.push(state.state))

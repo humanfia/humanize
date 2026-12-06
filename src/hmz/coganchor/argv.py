@@ -1,101 +1,76 @@
-"""The `coganchor cog` line, written out from the settings a session runs under.
+"""The `coganchor cog` options, said from the settings a session runs under.
 
-`coganchor cog` takes the options `hmz internal anchor` always took and reads them into the
-same settings; :meth:`~hmz.coganchor.anchor.AnchorConfig.command` renders a turn as that line
-for a process of its own, so a setting that :func:`options` does not write is one a spawned
-turn silently loses.
+:meth:`~hmz.coganchor.anchor.AnchorConfig.command` says a turn as those options (:func:`cog`)
+for the controller to run, so a setting that :func:`cog` does not say is one a turn silently
+loses.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
 
     from .anchor import AnchorConfig
 
-__all__ = ["forget", "kept", "options", "render"]
+__all__ = ["cog", "forget", "kept"]
 
 
-def render(config: AnchorConfig, argv: Sequence[str]) -> list[str]:
-    """Writes the settings back out as the `coganchor cog` line that would read as them.
+def cog(config: AnchorConfig) -> dict[str, Any]:
+    """The settings as the cog options the controller is asked to run a turn under.
+
+    Keyed as `coganchor cog`'s options are named, without the leading `--`: each value as
+    that option takes it, a repeatable one as a list of them and a flag as a boolean, and
+    only where it is not the option's default. The secret is itself rather than
+    a file holding it: the controller is reached over a socket only this user may open,
+    where nothing of it is in anybody's `ps`.
 
     Args:
       config: The settings to run the agent under.
-      argv: The agent to run and its own arguments.
 
     Returns:
-      The command to spawn, which exits with the agent's own status.
-
-    Raises:
-      FileNotFoundError: Where there is no `coganchor` for this machine.
+      The options.
     """
-    from hmz.coganchor import binary, transport
-
-    unshared = [] if transport.reused() else ["--no-ssh-reuse"]
-    return [str(binary.here()), *unshared, "cog", *options(config), *argv]
-
-
-def options(config: AnchorConfig) -> list[str]:
-    """The settings as the options that read back as them, with nothing in front.
-
-    The half of :func:`render` that says nothing about *where* the line runs, which is what a
-    harness on another machine needs: the same options reach it, in front of the same
-    subcommand, behind whatever that machine runs Humanize as.
-
-    Args:
-      config: The settings to write out.
-
-    Returns:
-      One option per setting that is not its default.
-    """
-    # Joined to their flag rather than following it, so that a setting reading as an option
-    # of ours -- a token that happens to start with a dash -- is still its value.
-    written = [f"--target={config.target}", f"--net={config.net}"]
-    for flag, value in (
-        ("--workspace", config.workspace),
-        ("--chdir", config.chdir),
-        ("--remote-path", config.remote_path),
-        ("--shadow", config.shadow),
-        # By the file it is kept in, never by itself: a command line is in every user's `ps`.
-        ("--token-file", kept(config.token) if config.token is not None else None),
-        # Written only where there is one, unlike the two above: each defaults to "" rather
-        # than to None, and an empty line would read as a CLI nothing installs.
-        ("--installs", config.installs or None),
-        ("--broker", config.broker or None),
-        ("--fence", config.fence.dumps() if config.fence is not None else None),
-        ("--home", config.home.dumps() if config.home is not None else None),
-    ):
-        if value is not None:
-            written.append(f"{flag}={value}")
-    # Not written where it is the default, so that the line a harness here is spawned with is
-    # the line it always was -- and a harness elsewhere is handed `local`, since by the time
-    # the line reaches that machine it is the machine the harness runs on.
+    said: dict[str, Any] = {"target": config.target, "net": config.net}
+    said |= {
+        key: value
+        for key, value in (
+            ("workspace", config.workspace),
+            ("chdir", config.chdir),
+            ("remote-path", config.remote_path),
+            ("shadow", config.shadow),
+            ("token", config.token),
+            ("installs", config.installs or None),
+            ("fence", config.fence.dumps() if config.fence is not None else None),
+            ("home", config.home.dumps() if config.home is not None else None),
+            ("tell", config.tells or None),
+        )
+        if value is not None
+    }
     if config.harness != "local":
-        written.append(f"--harness={config.harness}")
-    for flag, values in (
-        ("--local-path", config.local_paths),
-        ("--local-exec", config.local_execs),
-        ("--net-allow", config.net_allow),
-        ("--hush", config.hushes),
+        said["harness"] = config.harness
+    for key, values in (
+        ("local-path", config.local_paths),
+        ("local-exec", config.local_execs),
+        ("net-allow", config.net_allow),
+        ("hush", config.hushes),
+        ("private", config.private),
     ):
-        written += [f"{flag}={value}" for value in values]
-    for flag, pairs in (
-        ("--redirect", config.redirects),
-        ("--project", config.projects),
-        ("--bring", config.brings),
+        if values:
+            said[key] = list(values)
+    for key, pairs in (
+        ("redirect", config.redirects),
+        ("project", config.projects),
+        ("bring", config.brings),
     ):
-        written += [f"{flag}={one}={other}" for one, other in pairs]
-    written += [f"--private={name}" for name in config.private]
-    if config.tells:
-        written.append(f"--tell={config.tells}")
+        if pairs:
+            said[key] = [f"{one}={other}" for one, other in pairs]
     if config.force:
-        written.append("--force")
+        said["force"] = True
     if config.native:
-        written.append("--native")
-    return written
+        said["native"] = True
+    return said
 
 
 def kept(token: str) -> str:

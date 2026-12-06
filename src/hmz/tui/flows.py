@@ -1777,8 +1777,17 @@ class Flows(Drafts[Chosen]):
         if self.opening():
             return
         was = self._envs.get(role, "")
+        declared = self._declared
+        bound = next(
+            (
+                str(one.backend or "")
+                for one in (declared.envs if declared is not None else ())
+                if one.name == role
+            ),
+            "",
+        )
         try:
-            said = await self._shown(Placing(role, was))
+            said = await self._shown(Placing(role, was, bound))
         finally:
             self.opened()
         if said is None or said == was:
@@ -1849,7 +1858,7 @@ class Flows(Drafts[Chosen]):
 
         An agent that names no model is a run that stops on its first turn, an environment
         nobody said the place of is a run refused before it starts, and so is a run given no
-        budget, which no flow may be run without (Section 16.4.6 of [TUI]). Each is said where
+        budget, which no flow may be run without. Each is said where
         it would be answered.
         """
         declared = self._declared

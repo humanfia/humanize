@@ -59,7 +59,7 @@ Run this in a terminal on macOS or Linux, or in a WSL terminal on Windows:
 uv tool install hmz
 ```
 
-If you need uv, install it first with `curl -LsSf https://astral.sh/uv/install.sh | sh`. uv fetches the Python version that `hmz` needs (3.12 or later).
+If you need uv, install it first with `curl -LsSf https://astral.sh/uv/install.sh | sh`. uv fetches the Python version that `hmz` needs (3.13 or later).
 
 Other ways to install or run it:
 
@@ -138,7 +138,7 @@ To erase your epics, chats, accounts, and installed flows, delete `~/.local/shar
 - `hmz update` refuses to update an installation made from a checkout or URL. Update those at their source.
 - `hmz update` only installs full releases, never pre-releases. The app updates to a pre-release only if it is already running one.
 - The app cannot update itself while running from the disk image. Move it to Applications first.
-- Deleting the app's data folder resets its device identity, so you must pair it again with every remote daemon. See [Connect to other machines](/user/daemons).
+- Deleting the app's data folder forgets its daemons and the secrets you typed for them, so you must add each remote daemon again. See [Connect to other machines](/user/daemons).
 - On Windows, if WSL had no uv, the app downloaded one to `~/.local/bin/uv` in WSL. It stays after you uninstall.
 - Installing, updating, or uninstalling Humanize never touches your coding agent CLIs or their logins.
 - The app's native menus and update windows always appear in English, regardless of the page language.

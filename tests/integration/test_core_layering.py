@@ -29,7 +29,8 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 #: What each layer may import besides its own subtree and `hmz` itself. The longest layer a
 #: module is under is its layer, and naming a layer covers every module inside it.
 ALLOWED: dict[str, set[str]] = {
-    "hmz.coganchor": {"hmz.runtime.telemetry"},
+    # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing.
+    "hmz.coganchor": {"hmz.rpc", "hmz.runtime.telemetry"},
     "hmz.runtime": set(),
     "hmz.runtime.kept": {"hmz.coganchor.nous", "hmz.coganchor.spelling"},
     "hmz.runtime.settings": {
@@ -88,6 +89,7 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.flows": {"hmz.runtime.flowing", "hmz.coganchor.faking"},
     "hmz.runtime.doing": {
         "hmz.coganchor",
+        "hmz.p2p",
         "hmz.reach",
         "hmz.rpc",
         "hmz.trust",
@@ -103,13 +105,13 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.telemetry",
         "hmz.runtime.tracing",
     },
-    # One endpoint per machine: frames and JSON-RPC, the devices it trusts, the carriers it
+    # One endpoint per machine: NDJSON and JSON-RPC, the secrets it accepts, the carriers it
     # listens on, and the settings that name them; the runs themselves are the runtime's.
     "hmz.daemon": {
         "hmz.coganchor",
+        "hmz.p2p",
         "hmz.reach",
         "hmz.rpc",
-        "hmz.rtc",
         "hmz.runtime",
         "hmz.trust",
     },
@@ -124,16 +126,16 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.rpc",
         "hmz.runtime",
     },
-    # The carriers to a daemon: ssh and EasyTier as the anchor reaches them, the socket of
-    # this machine's daemon where `where` says it is, and the one pipe each of them is.
+    # The carriers to a daemon: ssh as the anchor reaches it, the socket of this machine's
+    # daemon where `where` says it is, and the one pipe each of them is.
     "hmz.reach": {"hmz.coganchor", "hmz.daemon.where", "hmz.rpc.pipe"},
-    "hmz.relay": set(),
-    # Frames and JSON-RPC over any pipe, which every end of a session speaks: it names nothing.
+    # NDJSON and JSON-RPC over any pipe, which every end of a session speaks: it names nothing.
     "hmz.rpc": set(),
-    # A carrier to a daemon: signs and verifies through what its caller hands it.
-    "hmz.rtc": set(),
-    # Who is at the other end of a carrier: a device's key, pairing, and TLS between two, over
-    # the one pipe a carrier is.
+    # The p2p carrier: a WebRTC data channel signalled over public media, in rooms a named
+    # secret derives; the pipe it hands back is the one every carrier is.
+    "hmz.p2p": {"hmz.rpc", "hmz.trust"},
+    # Who is at the other end of a carrier: the named secrets a daemon accepts, and TLS 1.3
+    # with a PSK one of them derives, over the one pipe a carrier is.
     "hmz.trust": {"hmz.coganchor.atomic", "hmz.coganchor.settings", "hmz.rpc.pipe"},
     "hmz.tui": {
         "hmz.coganchor",

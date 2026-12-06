@@ -1,6 +1,6 @@
 // The page's own keeping of what it last saw of each conversation (logs.js), and the reading
 // ahead of the few latest in the sidebar while nothing else is asked, so that the first press on
-// one of them draws it at once too (Section 3.6.12 of protocol/web/web.md).
+// one of them draws it at once too.
 
 import { call, daemon, idOf, unasked } from './api.js'
 import { chatDetail } from './chats.js'

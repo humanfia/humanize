@@ -2,8 +2,8 @@
 
 The bar names the daemon the page is of, its host and how it stands; the picker lists every
 daemon this browser keeps, switches to one, connects one that failed and opens where they are
-managed. `lab` is another machine's daemon, real and paired; `farm` is kept, but nothing answers
-where it is reached.
+managed. `lab` is another machine's daemon, real and reached with its secret; `farm` is kept,
+but nothing answers where it is reached.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from playwright.sync_api import expect
 
 from tests.integration.doubles_core import install
 from tests.integration.doubles_web import served
-from tests.system.web.doubles_browser import ENGINES, another, kept, opened, paired
+from tests.system.web.doubles_browser import ENGINES, another, kept, opened
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.parametrize("engine", ENGINES)
 
 #: A daemon kept, pinned, whose route nothing listens on.
-_FARM = {"name": "farm", "id": "a" * 52, "routes": ["tcp://127.0.0.1:9"]}
+_FARM = {"name": "farm", "routes": ["tcp://127.0.0.1:9"], "secret": "farm"}
 
 #: This machine, as its daemons say hello: Local and `lab` alike.
 _HOST = socket.gethostname().split(".")[0]
@@ -45,8 +45,7 @@ def test_the_bar_names_the_daemon_and_its_picker_switches(
         served() as site,
         opened(site, engine=engine) as page,
     ):
-        paired(page, "lab", lab.code())
-        kept(page, _FARM)
+        kept(page, lab.entry("lab"), _FARM)
         bar = page.locator("[data-hmz=daemon-bar]")
         expect(bar.locator("[data-hmz=daemon-name]")).to_have_text("Local")
         # Its host is not drawn beside its name, only said when the bar is pointed at.

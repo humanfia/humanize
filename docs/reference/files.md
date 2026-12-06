@@ -14,9 +14,9 @@ Every file and directory Humanize writes: the home, the machine directory, a wor
 | Root | Path | Holds |
 | --- | --- | --- |
 | Config directory | `${XDG_CONFIG_HOME:-~/.config}/hmz/` | Settings. |
-| Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, flowverses and installed flows, your own flows, epics, chats, this machine's identity, Ai-chan. |
+| Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, flowverses and installed flows, your own flows, epics, chats, the secrets this machine's daemon accepts, Ai-chan. |
 | State directory | `${XDG_STATE_HOME:-~/.local/state}/hmz/` | Prompt history, the last web port, directories derived from a working directory, folderless workspaces, mirror records and LiteLLM sessions. |
-| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | EasyTier binaries Humanize downloaded. |
+| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | Nothing Humanize writes at present. |
 | Workspace directory | `<workspace>/.hmz/` | Flows of the flowverse `local`. |
 | Machine directory | `$XDG_RUNTIME_DIR/hmz/`, else `<tmp>/hmz-<uid>/` | The daemon's socket and log, caches, locks. `$XDG_RUNTIME_DIR` counts only when it names an absolute path to a directory you own. `<tmp>` is the temporary directory: the first of `$TMPDIR`, `$TEMP`, `$TMP` that exists and is writable, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is. `<uid>` is your numeric user id. |
 
@@ -37,7 +37,7 @@ Timestamps inside files are UTC (`YYYY-MM-DDTHH:MM:SS.mmmZ`) unless a row says o
 
 ### Moving from `~/.hmz` {#moving-from-hmz}
 
-Releases up to and including v0.3.0 kept everything in `~/.hmz/`, or in the directory `HUMANIZE_HOME` named (a relative one taken from the directory `hmz` was run in). The first time a newer `hmz` runs, it empties both, `HUMANIZE_HOME`'s first, moving each entry it knows into the directory it belongs in: `settings.yaml` and `.settings.yaml.lock` to `<config>`, where `settings.yaml` is then converted to `settings.toml`; `providers/`, `epics/`, `chats/`, `flowverses/`, `flows/`, `identity/` and `ai/` to `<data>`; `history.jsonl`, `web-port` and `envs/` to `<state>`; `easytier/` to `<cache>`.
+Releases up to and including v0.3.0 kept everything in `~/.hmz/`, or in the directory `HUMANIZE_HOME` named (a relative one taken from the directory `hmz` was run in). The first time a newer `hmz` runs, it empties both, `HUMANIZE_HOME`'s first, moving each entry it knows into the directory it belongs in: `settings.yaml` and `.settings.yaml.lock` to `<config>`, where `settings.yaml` is then converted to `settings.toml`; `providers/`, `epics/`, `chats/`, `flowverses/`, `flows/`, `identity/` and `ai/` to `<data>`; `history.jsonl`, `web-port` and `envs/` to `<state>`.
 
 - An entry whose name already exists at its new place stays where it is. Nothing is merged.
 - `local/` and `server.json` stay in `~/.hmz/`. Delete them if you like.
@@ -62,7 +62,7 @@ See [Desktop app](/reference/desktop) for files specific to Humanize Desktop.
 │   ├── index/
 │   └── installed/[<owner>/]<flow>/
 ├── flows/
-├── identity/<machine>/
+├── secrets.json
 ├── ai/<machine>/
 ├── chats/<ws>/<stamp>-<hex6>/
 └── epics/<ws>/<stamp>-<hex6>/
@@ -71,8 +71,6 @@ See [Desktop app](/reference/desktop) for files specific to Humanize Desktop.
 ├── web-port
 ├── envs/
 └── nofolder/<random>/
-<cache>/
-└── easytier/<version>/
 ```
 
 | Path | Holds | Mode | If you delete it |
@@ -88,8 +86,7 @@ See [Desktop app](/reference/desktop) for files specific to Humanize Desktop.
 | `<data>/flows/` | Your own flows, of the flowverse `user`. Humanize writes here only when you copy a flow in by name. | umask | Your flows are gone. |
 | `<state>/envs/` | Directories derived from a working directory. See [Environment state](#environment-state). | umask | Copies, scratch and worktrees are gone. |
 | `<state>/nofolder/<random>/` | The working directory of an epic or a chat started in no folder. See [Folderless workspaces](#folderless-workspaces). | `0700` | The epic or chat has no files left in its folder. |
-| `<cache>/easytier/<version>/` | EasyTier binaries Humanize downloaded. | umask | Downloaded again when needed. |
-| `<data>/identity/<machine>/` | This machine's device identity and paired devices. See [Identity](#identity). | `0700` | The machine gets a new daemon id. Every client that pinned the old one refuses it. |
+| `<data>/secrets.json` | The named secrets this machine's daemon accepts. See [Secrets](#secrets). | `0600` | Every secret is revoked: no client reaches the daemon over `tcp` or `p2p` until you make new ones. |
 | `<data>/ai/<machine>/` | Ai-chan conversations. See [Ai-chan](#ai-chan). | `0700` | Every conversation is forgotten. Each one's chat stays, as an ordinary chat. |
 | `<data>/chats/<ws>/<stamp>-<hex6>/` | One chat. See [A chat's directory](#chat-directory). | umask | The chat no longer exists. |
 | `<data>/epics/<ws>/<stamp>-<hex6>/` | One epic. See [An epic's directory](#epic-directory). | umask | The epic no longer exists. |
@@ -128,15 +125,17 @@ Each CLI writes its own credential files when running under the account:
 
 Removing the account deletes its directory.
 
-### Identity {#identity}
+### Secrets {#secrets}
 
-`<data>/identity/<machine>/` has mode `0700`. Every file inside it has mode `0600`.
+`<data>/secrets.json` has mode `0600`. Only the daemon writes to it, through `hmz daemon secrets`. It is one JSON object, keyed by each secret's name:
 
-| File | Holds |
+| Key | Holds |
 | --- | --- |
-| `key.pem` | The device's private key, PKCS #8 in PEM, unencrypted. Written once, never rewritten. |
-| `cert.pem` | The device certificate, in PEM. |
-| `devices.yaml` | A YAML list, one entry per device paired with this machine's daemon: `name`, `fingerprint`, `added`, `seen`. Deleting it unpairs every device. |
+| `secret` | The secret: 8 groups of 4 lowercase base32 characters joined by `-`. |
+| `created` | When it was made or last rotated, ISO 8601. |
+| `used` | When a session last opened with it, ISO 8601, or null if never. |
+
+An `identity/` directory, a `devices.yaml` or an `easytier/` directory an earlier release wrote is left where it is and never read.
 
 ### Ai-chan {#ai-chan}
 
@@ -251,6 +250,8 @@ When the daemon starts, it moves every chat that an earlier release recorded und
 | `ai-<hex>.sock` | The socket of one Ai-chan conversation. Mode `0600`. | When that conversation's host goes |
 | `hosts/<key>.sock` | The socket of one host's `coganchor host`, which every daemon reaches that host through. Mode `0600`, in a directory of mode `0700`. | When the host's worker ends |
 | `hosts/<key>.json`, `hosts/<key>.json.lock` | The record of one `coganchor host`: `pid`, `worker`, `started`, `socket`, `state` (`running`, `settling`, `ended`), `status`; and its lock, held while it runs. Mode `0600`. | The record, once a daemon has read it as ended; the lock, never |
+| `coganchor.sock` | The socket of this machine's `coganchor controller`, the one way the daemon and its hosts reach cogs and anchors. Mode `0600`. | When the controller exits, after it has served no client and no node for a while |
+| `coganchor.json`, `coganchor.json.lock` | The record of the `coganchor controller` and its lock, held while it runs. Whichever `hmz` process first needs the controller starts it; it outlives the daemon. Mode `0600`. | The record, when the controller exits; the lock, never |
 | `prices.json` | The price list, fetched from the source the setting [`prices`](/reference/settings) names when older than 24 hours. | Never |
 | `releases.json` | `{"latest": "<version>"}`, the newest release of `hmz`. | Never |
 | `models/<cli>/<account>.json`, `models/<cli>/_local.json` | The model catalogue of one account, and of the CLI's own sign-in. | An account's, with the account |
@@ -264,7 +265,7 @@ When the daemon starts, it moves every chat that an earlier release recorded und
 | `.<kind>.<runtime>.lock` | A lock for one runtime. `<kind>` is `docker`, `swarm`, `slurm` or `apple-container`. | Never |
 | `web-<port>.html` | A page that redirects to `hmz web`, with its key. Mode `0600`. | When `hmz web` stops |
 
-Never delete `daemon.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
+Never delete `daemon.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs, nor `coganchor.*` while the controller runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
 
 `hmz` processes with different machine directories connect to different daemons: with a different `XDG_RUNTIME_DIR`, or, where that names none, a different temporary directory. See [Daemon and wire](/reference/daemon) and [Environment variables](/reference/environment).
 

@@ -9,14 +9,14 @@ A flow anywhere else is a path, and a path is typed: looking for one would mean 
 Python file below here to see which declare a flow, which is a guess, and far too slow to make
 between keystrokes.
 
-`hmz internal anchor` is not offered: it is not something to do to a flow while it runs, and
+`coganchor cog` is not offered: it is not something to do to a flow while it runs, and
 it takes a command line of its own. What a run left behind is `/epics`, which is where the runs are.
 
 A path written on a form is finished as well, as a shell finishes one (:func:`paths`): where an
 export lands is a file or a directory somebody has to spell, and spelling a path a letter at a
 time with nothing to say what is there is spelling it wrong.
 
-In a chat the harness's own input is offered beside Humanize's (Section 11.10 of [TUI]): its `/`
+In a chat the harness's own input is offered beside Humanize's: its `/`
 commands after Humanize's, its `$` skills ahead of the flows and grouped apart from them, a file
 after `@`. What each of them is, and which one a `$` name that is both would start, is said
 beside it (:func:`tagged`), since a skill and a flow of one name are two things to start.

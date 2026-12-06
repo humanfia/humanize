@@ -246,7 +246,7 @@ _SWITCH, _PICK, _SAYS, _SETS, _READ = "switch", "pick", "says", "sets", "read"
 def _prefers() -> dict[Literal["native", "flow"], str]:
     """What a chat's `$<name>` can mean where a native skill and a flow are both called that.
 
-    Section 7.22 of [TUI]: each with what it comes to, said beside it on the list dropped
+    Each with what it comes to, said beside it on the list dropped
     under the row.
     """
     return {
@@ -1512,7 +1512,7 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
     async def _sets_chat_agent(self) -> None:
         """Sets up the agent a new chat here talks to, part by part, on the agent sheet.
 
-        As a flow's agent role is set up (Section 16.5 of [TUI]): a chat's agent is one more
+        As a flow's agent role is set up: a chat's agent is one more
         agent this directory remembers, but no flow's, so no role rules a CLI out.
         """
         if self.opening():
@@ -1533,7 +1533,7 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
     async def _opens_archived(self) -> None:
         """Opens the archived chats of this directory, where one picked is put back.
 
-        Written by the daemon as each is picked (Section 19.11.2 of [TUI]): nothing of it is
+        Written by the daemon as each is picked: nothing of it is
         held for the save.
         """
         if self.opening():

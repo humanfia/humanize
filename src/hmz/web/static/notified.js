@@ -1,5 +1,5 @@
-// What this browser keeps of the notices of the daemons the page follows (Section 3.15.2 of
-// protocol/web/web.md): where each daemon's notices are taken up again, and which kinds the user
+// What this browser keeps of the notices of the daemons the page follows: where each daemon's
+// notices are taken up again, and which kinds the user
 // wants told of, read afresh for every notice. Kept in a store of values by key -- IndexedDB's,
 // on the page -- and never in any daemon's settings; no list of them is kept. What a notice is
 // of, where it opens, what the system shows of it, and whether it is shown at all, is said here too.

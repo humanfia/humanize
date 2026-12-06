@@ -279,9 +279,11 @@ def test_the_command_a_turn_is_spawned_as_names_every_path_it_is_answered_at() -
 
     command = made.command(["codex", "exec"])
 
-    assert command[-3:] == ["--", "codex", "exec"]
+    assert command == ["codex", "exec"]
+    assert command.cred is not None
     for named, instead in made.swaps():
-        assert f"--map={os.path.normpath(named)}={os.path.normpath(instead)}" in command
+        said = [os.path.normpath(named), os.path.normpath(instead)]
+        assert said in command.cred["map"]
 
 
 def test_held_is_what_is_written_down() -> None:

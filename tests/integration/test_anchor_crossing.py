@@ -24,18 +24,10 @@ from hmz.flows import (
 )
 from hmz.runtime.flowing.harnesses import open_agent
 from hmz.runtime.flowing.specs import AgentSpec
-from hmz.runtime.flowing.spi import HookTable, Placement
+from hmz.runtime.flowing.spi import Harnessing, HookTable, Placement
 
 #: Everything granted, so that nothing is fenced: a fence is another refusal than this one.
 _ALL = Permission(preset="danger-full-access")
-
-
-class _Here:
-    """A run whose harness, on any machine, stays where the machine put it."""
-
-    def setting(self, placement: Placement) -> str:
-        del placement
-        return "local"
 
 
 @pytest.fixture
@@ -56,8 +48,7 @@ def _spec() -> AgentSpec:
 
 
 async def _open(placement: Placement) -> Any:
-    harbors: Any = _Here()
-    driver = open_agent(_spec(), harbors)
+    driver = open_agent(_spec())
     try:
         return await driver.open(
             placement, permission=_ALL, skills=(), hooks=HookTable()
@@ -75,6 +66,8 @@ def _supervised(project: Path) -> Placement:
         "box",
         PurePosixPath(project / "workspace"),
         machine=AnchoredConfig(anchor=anchor),
+        # Its harness here, the machine's own CLI not asked for.
+        harness=Harnessing("machine"),
     )
 
 

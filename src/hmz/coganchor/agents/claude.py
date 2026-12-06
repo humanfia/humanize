@@ -175,7 +175,7 @@ _UNFINISHED = frozenset(
 _ALIASES = frozenset({"default", "best", "opus", "sonnet", "haiku", "opusplan"})
 
 #: The mode a fenced agent runs at: `bypassPermissions`, the mode that asks nothing. A fence
-#: is the grant (protocol/daemon/agents.md 6.2): what the agent may change is held by the wall
+#: is the grant: what the agent may change is held by the wall
 #: around the CLI and everything it starts, so nothing is left for a mode to hold, and a mode that
 #: put an action to approval would be a second grant standing in front of the first -- plan
 #: mode above all, which holds an agent that may change nothing by having it work everything
@@ -371,7 +371,7 @@ def _managed(home: Path) -> dict[str, str]:
 #: Claude Code's commands that only its own interactive interface serves: a dialog, a picker,
 #: a terminal it sets up, an account it signs in to. Print mode lists some of them among its
 #: slash commands all the same, so they are taken out of what is passed and refused instead,
-#: saying why (protocol `daemon/agents.md` 17.10.1).
+#: saying why.
 _INTERACTIVE = (
     "config",
     "mcp",
@@ -392,14 +392,13 @@ _INTERACTIVE = (
 _INTERACTIVE_ABOUT = "served only by Claude Code's own interactive interface"
 
 #: The commands hmz serves by calling Claude Code's own operation rather than by passing the
-#: line, so that the agent the chat records moves with the conversation (`daemon/agents.md`
-#: 17.10.5).
+#: line, so that the agent the chat records moves with the conversation.
 _CALLED = {
     "model": "change the model this conversation runs on",
     "effort": "change how hard this conversation thinks",
 }
 
-#: The names frontends keep for hmz (`daemon/agents.md` 17.10.6): Claude Code has a `/clear` of its
+#: The names frontends keep for hmz: Claude Code has a `/clear` of its
 #: own, and a chat's is a new chat rather than Claude's.
 _RESERVED = frozenset(
     {
@@ -1528,13 +1527,13 @@ class ClaudeCodeSession(StreamSessionBase):
 
         Until a conversation has said its `system/init` -- before its first turn -- which
         commands it has is not known, and none is listed as passed: a chat then passes a `/`
-        line naming no entry as text (`daemon/agents.md` 17.10.4), which print mode expands as it
+        line naming no entry as text, which print mode expands as it
         would have anyway, rather than refusing a `/compact` it merely has not heard of yet. What is
         called and what is refused does not hang on what a conversation says, and is listed
         from the start: a `/model` typed as a chat's first line is called, not said.
 
         Returns:
-          The catalog, as `daemon/agents.md` 17.10.2 has it for `claude`.
+          The catalog of `claude`.
         """
         fixed = [
             NativeCommand(
@@ -2197,7 +2196,7 @@ class ClaudeCodeSession(StreamSessionBase):
         import filecmp
 
         from hmz.coganchor import atomic
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
 
         anchor = self._agent.anchor
         if anchor is not None and (anchor.native or elsewhere(anchor)):

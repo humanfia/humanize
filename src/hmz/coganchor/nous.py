@@ -174,7 +174,7 @@ class Answer:
     fix: str = ""
 
 
-#: What every kind of failure gets (Section 11.2.2 of [DAEMON-AGENTS]).
+#: What every kind of failure gets.
 ANSWERS: tuple[Answer, ...] = (
     Answer(
         "throttled",
@@ -230,7 +230,7 @@ ANSWERS: tuple[Answer, ...] = (
         "could not keep its copy of the work here",
         held=True,
         fix="that path cannot be made here; use a workdir whose path you can create here, "
-        "or set the harness of the runtime the work is on to env",
+        'or pass harness_runtime="env"',
     ),
     Answer(
         "fenced",

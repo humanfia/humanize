@@ -1,17 +1,19 @@
-"""``hmz daemon`` -- this machine's daemon: run, reached, installed ([HMZ-DAEMON]).
+"""``hmz daemon`` -- this machine's daemon: run, reached, installed.
 
 - `serve [--listen <spec>]...`: runs the daemon in the foreground, until interrupted.
-- `connect --stdio`: carries this process's standard streams to the daemon's socket, which is
-  what a `stdio:` route runs on the far machine.
+- `connect --stdio [--route <route>]`: carries this process's standard streams to the daemon's
+  socket, which is what an `ssh` or `wsl` route runs on the far machine, or to the daemon a
+  route reaches, inside TLS keyed by the secret said on the first line of standard input where
+  the route is untrusted.
 - `install` and `uninstall`: the launchd agent or systemd user unit that keeps it running.
-
-Pairing a device and listing the paired ones are `hmz devices` ([HMZ-DEVICES]).
+- `secrets ...`: the named secrets clients reach it with, a declared command
+  (:mod:`hmz.cli.commands.secrets`) handed the rest of the line.
 """
 
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     import argparse
@@ -24,6 +26,9 @@ LABEL = "ai.humanfia.hmz.daemon"
 
 #: The systemd user unit's name.
 UNIT = "hmz-daemon.service"
+
+#: The longest first line of standard input `connect --stdio --route` reads a secret from.
+_LINE = 4096
 
 
 def _listener(said: str) -> str:
@@ -38,13 +43,25 @@ def _listener(said: str) -> str:
     return said
 
 
+def _route(said: str) -> str:
+    import argparse
+
+    from hmz.reach import Route
+
+    try:
+        Route.parse(said)
+    except ValueError as why:
+        raise argparse.ArgumentTypeError(str(why)) from None
+    return said
+
+
 def _parser() -> argparse.ArgumentParser:
     import argparse
 
     parser = argparse.ArgumentParser(
         prog="hmz daemon",
         allow_abbrev=False,
-        description="Run, reach and install this machine's daemon.",
+        description="Run, reach and install this machine's daemon, and keep its secrets.",
     )
     doing = parser.add_subparsers(dest="doing", metavar="COMMAND", required=True)
     serve = doing.add_parser(
@@ -64,10 +81,22 @@ def _parser() -> argparse.ArgumentParser:
         allow_abbrev=False,
     )
     connect.add_argument("--stdio", action="store_true", required=True)
+    connect.add_argument(
+        "--route",
+        type=_route,
+        metavar="ROUTE",
+        help="the daemon to reach, this machine's by default",
+    )
     doing.add_parser(
         "install", help="run the daemon as a service at login", allow_abbrev=False
     )
     doing.add_parser("uninstall", help="remove that service", allow_abbrev=False)
+    # Read by `hmz daemon secrets` itself: here to be listed.
+    doing.add_parser(
+        "secrets",
+        help="list, generate, rotate and revoke the secrets that admit clients",
+        add_help=False,
+    )
     return parser
 
 
@@ -80,12 +109,16 @@ def daemon(argv: list[str]) -> int:
     Returns:
       Its exit status.
     """
+    if argv[:1] == ["secrets"]:
+        from .commands.secrets import secrets
+
+        return secrets(argv[1:])
     parser = _parser()
     line = parser.parse_args(argv)
     if line.doing == "serve":
         return _serve(line.listen)
     if line.doing == "connect":
-        return _connect()
+        return _connect(line.route)
     return _service(install=line.doing == "install")
 
 
@@ -134,8 +167,42 @@ def _unreached(why: OSError) -> int:
     return 1
 
 
-def _connect() -> int:
-    """`hmz daemon connect --stdio`: standard streams spliced to the daemon's socket."""
+def _secret() -> str:
+    """The secret the first line of standard input says, `{"secret": "..."}`, read alone.
+
+    Raises:
+      ValueError: If that line is not one.
+    """
+    import json
+    import os
+
+    line = b""
+    while not line.endswith(b"\n") and len(line) < _LINE:
+        # A byte at a time, so that nothing after the line is read here rather than spliced.
+        read = os.read(0, 1)
+        if not read:
+            break
+        line += read
+    try:
+        said: object = json.loads(line)
+    except ValueError:
+        said = None
+    secret = (
+        cast("dict[str, object]", said).get("secret")
+        if isinstance(said, dict)
+        else None
+    )
+    if not isinstance(secret, str) or not secret:
+        raise ValueError('the first line of standard input is not {"secret": "..."}')
+    return secret
+
+
+def _connect(route: str | None) -> int:
+    """`hmz daemon connect --stdio`: standard streams spliced to the daemon's socket.
+
+    With a route, spliced to the daemon it reaches instead, inside TLS keyed by the secret the
+    first line of standard input says where it is untrusted.
+    """
     import contextlib
     import os
     import signal
@@ -155,12 +222,21 @@ def _connect() -> int:
             held = True
     try:
         from hmz import daemon
-        from hmz.reach import SYNC, dial, splice, stdio
+        from hmz.reach import SYNC, Route, dial, splice, stdio
+        from hmz.runtime.doing.daemons import secured
 
         try:
-            pipe = dial("unix:", start=daemon.start)
+            parsed = Route.parse(route or "unix:")
+            if parsed == Route("unix"):
+                # This machine's daemon, started where none runs.
+                pipe = dial(parsed, start=daemon.start)
+            else:
+                pipe = secured(parsed, "" if parsed.trusted else _secret())
         except OSError as why:
             return _unreached(why)
+        except ValueError as why:
+            print(f"hmz: the daemon cannot be reached: {why}", file=sys.stderr)
+            return 1
         here = stdio()
         # What the client discards everything up to: what a shell printed before this ran.
         here.sendall(SYNC)

@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self, cast
 import yaml
 
 from hmz.coganchor import backends
+from hmz.coganchor.launch import spawnable
 
 from .base import AgentBase, SessionBase
 from .config import AgentConfig
@@ -71,8 +72,7 @@ _PATCH = "humanize.patch.yml"
 #: past the sandbox, and nobody here can answer: the SDK's JSON-RPC surface is `initialize`,
 #: `session/prompt` and `shutdown`, and an approval nobody answers fails closed. So a runtime
 #: is started at `danger-full-access`, where the policy is `never` and the sandbox confines
-#: nothing: every request granted, whatever its fence says (protocol/daemon/agents.md Section
-#: 6.2.3).
+#: nothing: every request granted, whatever its fence says.
 #:
 #: None of which leaves a flow's grant unenforced, because the grant is held by the fence
 #: (:attr:`AgentConfig.fence`), and dsh enforces none of a fence itself:
@@ -99,7 +99,7 @@ _UNCONFINED = "danger-full-access"
 #: `settings.yaml` picks, which its schema holds to these names, a fresh session is pinned at
 #: the one preset this driver can start a runtime at, and asks nothing nobody would answer.
 #: An agent no fence holds keeps the row as `dsh-base` writes it, and so the person's own
-#: default (protocol/daemon/agents.md Section 6.2.1).
+#: default.
 _PINNED = {
     "id": "permission",
     "config": {
@@ -821,15 +821,19 @@ class DshSession(SessionBase):
             # credentials have to be dropped. Resolved here rather than by the SDK, which
             # resolves a launch only as the bare runtime -- so the profile, the patch and the
             # home it would have added are added here too.
-            launch = self._agent.spawned(
-                [
-                    *_runtime_args(),
-                    "--profile",
-                    _PROFILE,
-                    "--patch",
-                    str(Path(written.name) / _PATCH),
-                ],
-                self.cwd,
+            # Spawned by the SDK rather than from here: what the controller holds the runtime
+            # under is carried by a process of this interpreter's that the SDK can spawn.
+            launch = spawnable(
+                self._agent.spawned(
+                    [
+                        *_runtime_args(),
+                        "--profile",
+                        _PROFILE,
+                        "--patch",
+                        str(Path(written.name) / _PATCH),
+                    ],
+                    self.cwd,
+                )
             )
             if env is not None:
                 launch = [
@@ -930,8 +934,8 @@ class DshSession(SessionBase):
           agent the flow gave any. Each None where it is not so, and both for a runtime on
           another machine, where no path of this one's is: it runs as that machine's runs.
         """
+        from hmz.coganchor.anchor import elsewhere
         from hmz.coganchor.backends import named
-        from hmz.coganchor.elsewhere import elsewhere
 
         anchor = self._agent.anchor
         if anchor is not None and (anchor.native or elsewhere(anchor)):

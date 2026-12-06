@@ -280,8 +280,7 @@ class Runs:
             at = epics.imported(archive)
         except ValueError as why:
             raise refused(why) from why
-        # A chat an earlier hmz kept as an epic is read in as a chat (Section 6.12.14 of
-        # [DAEMON-FILES]).
+        # A chat an earlier hmz kept as an epic is read in as a chat.
         ran = (CHATS if at.parent.parent.name == "chats" else self).read(at)
         return {
             "name": at.name,
@@ -417,7 +416,7 @@ def row(
         "name": ran.name,
         "workspace": resolved(ran.workspace),
         "folderless": where.folderless(resolved(ran.workspace)),
-        # Every epic is of a flow (Section 13.2.1 of [METHODS]): a chat is no epic.
+        # Every epic is of a flow: a chat is no epic.
         "kind": "flow",
         "flow": ran.flow,
         "task": first[:_TOLD] + ("…" if len(first) > _TOLD else ""),
@@ -503,7 +502,9 @@ def detail(
                 "at": one.at,
                 "flow": one.flow,
                 "parent": one.parent,
-                "harness": one.harness,
+                # Where its harness ran: `local`, `env`, another environment's machine as
+                # `<backend>[@<provider>]`, or "" for work here; `self` is a run of before's `env`.
+                "harness": "env" if one.harness == "self" else one.harness,
             }
             for one in ran.sessions
         ],
@@ -561,7 +562,7 @@ def listed(
       kept: Whether a run is there at all, by its epic name and workspace, as though no
         other were: Ai-chan's reach; None for every one.
       hers: The epic of every Ai-chan conversation, by its name, which is left out, as is
-        one a host of an `ai:` slot says it holds (Section 13.1.3 of [METHODS]).
+        one a host of an `ai:` slot says it holds.
     """
     from hmz.runtime.epic import found
 
@@ -651,7 +652,7 @@ def usage(runs: Runs, days: int, workspace: str = "") -> dict[str, Any]:
     """
     from hmz.runtime.epic import spending
 
-    # And what the chats spent, each as of the flow `chat` (Section 13.9 of [METHODS]).
+    # And what the chats spent, each as of the flow `chat`.
     said = spending([*runs.all(workspace), *CHATS.all(workspace)], days)
     return {
         "days_back": days,
@@ -734,8 +735,7 @@ def _chats() -> list[Path]:
     return chats()
 
 
-#: The chats of every workspace, read as the runs are: what `chat.*` reads (Section 21 of
-#: [METHODS]).
+#: The chats of every workspace, read as the runs are: what `chat.*` reads.
 CHATS = Runs(_hmz, _chats, "chat")
 
 

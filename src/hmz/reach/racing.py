@@ -4,8 +4,9 @@ A daemon known by several routes is raced over them: each started a quarter of a
 the one before it, or at once where every one before it has failed, so that a route that
 hangs costs the next only that quarter second, and a route that fails costs it nothing. The
 first to get through the handshake it is given wins, and every other is closed. The handshake
-is whatever the caller says it is -- TLS pinned to the daemon id, then `session.hello` -- so
-that what wins is a daemon proven, not a port that merely answered (Section 3.6 of [RPC]).
+is whatever the caller says it is -- `session.hello`, over TLS keyed by the daemon's secret on
+an untrusted carrier -- so that what wins is the first daemon to answer, not a port that merely
+opened.
 """
 
 from __future__ import annotations
@@ -23,10 +24,10 @@ if TYPE_CHECKING:
 
 __all__ = ["FIRST", "LONGEST", "STAGGER", "Backoff", "Won", "race"]
 
-#: How long after one route starts the next one does (Section 3.6.2 of [RPC]).
+#: How long after one route starts the next one does.
 STAGGER = 0.25
 
-#: The first wait before a session lost is tried again, and the longest (Section 3.6.5 of [RPC]).
+#: The first wait before a session lost is tried again, and the longest.
 FIRST, LONGEST = 1.0, 60.0
 
 
@@ -64,9 +65,8 @@ def race[R, T](
       The winner. Every other attempt has been, or is being, closed.
 
     Raises:
-      ValueError: `There is no route to try.`, if there are none (Section 3.6.4 of [RPC]).
-      Exception: Once every route has failed, the failure of the last to fail (Section
-        3.6.4 of [RPC]).
+      ValueError: `There is no route to try.`, if there are none.
+      Exception: Once every route has failed, the failure of the last to fail.
     """
     if not routes:
         raise ValueError("There is no route to try.")
@@ -134,7 +134,7 @@ def race[R, T](
 
 
 class Backoff:
-    """The wait before a session that dropped or failed is tried again (Section 3.6.5 of [RPC]).
+    """The wait before a session that dropped or failed is tried again.
 
     One second, doubling after each further failure up to sixty, and one second again once a
     session is up.

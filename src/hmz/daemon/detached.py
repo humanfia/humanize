@@ -78,12 +78,24 @@ def _hosts_in(workspace: str, slot: str) -> None:
     hmz.backups.wait(BACKING)
 
 
+def _reaches_coganchor_as(kind: str) -> None:
+    """Says what this process is to this machine's `coganchor controller`.
+
+    The controller is started as this process first needs it, and is left running as this
+    process goes: the host workers it serves outlive the daemon.
+    """
+    from hmz.coganchor import controller
+
+    controller.acting_as("worker" if kind == "worker" else "daemon")
+
+
 def _works(workspace: str, slot: str, told: list[str]) -> None:
     """A host's worker, or its settle run, from the line it was started with, until it goes."""
     status = 0
     try:
         with contextlib.suppress(OSError, ValueError):
             signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        _reaches_coganchor_as("worker")
         settle = next((one.removeprefix("--settle=") for one in told), "")
         if settle:
             from hmz.daemon.carrying import settles
@@ -125,6 +137,8 @@ def _main(argv: list[str]) -> None:
             # let go.
             signal.signal(signal.SIGTERM, _terminated)
         from hmz.daemon import routing
+
+        _reaches_coganchor_as("daemon")
 
         # The daemon is this machine's, not of the directory whoever started it stood in: it
         # outlives that one, and a CLI it asks cannot start in one that has gone.

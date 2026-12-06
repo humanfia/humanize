@@ -2,7 +2,6 @@
 
 import errno
 import json
-import struct
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -123,14 +122,15 @@ def test_a_call_is_answered_once(pipes: Pipes, received: Received) -> None:
     assert received(far) == {"jsonrpc": "2.0", "id": 8, "result": 1}
 
 
-def frame(payload: bytes) -> bytes:
-    return struct.pack(">I", len(payload)) + payload
+def line(payload: bytes) -> bytes:
+    return payload + b"\n"
 
 
 @pytest.mark.parametrize(
     ("payload", "code"),
     [
         (b"{not json", -32700),
+        (b"", -32700),
         (b"\xff\xfe", -32700),
         (b"[]", -32600),
         (b'[{"jsonrpc": "2.0", "id": 1, "method": "a"}]', -32600),
@@ -146,7 +146,7 @@ def test_what_is_not_a_request_is_refused_with_no_id(
 ) -> None:
     near, far = pipes()
     Peer(near, echo)
-    far.sendall(frame(payload))
+    far.sendall(line(payload))
     answer = received(far)
     assert answer["id"] is None
     assert answer["error"]["code"] == code
@@ -265,11 +265,11 @@ def test_close_fails_every_waiting_call_and_cancels_every_call_served(
     held[0].answer("nobody hears this")
 
 
-def test_a_frame_of_a_length_no_frame_has_closes_the_session(pipes: Pipes) -> None:
+def test_a_line_longer_than_any_line_may_be_closes_the_session(pipes: Pipes) -> None:
     near, far = pipes()
     peer = Peer(near)
     pending = peer.request("a")
-    far.sendall(struct.pack(">I", LONGEST + 1))
+    far.sendall(b" " * (LONGEST + 1))
     assert peer.wait(5)
     with pytest.raises(Closed):
         pending.result(5)
@@ -360,7 +360,7 @@ def test_a_pipe_that_failed_is_why_it_takes_no_more() -> None:
     writing, closed = threading.Event(), threading.Event()
 
     class Failing:
-        """A pipe whose carrier ends badly while a frame is being written to it."""
+        """A pipe whose carrier ends badly while a line is being written to it."""
 
         def recv(self, size: int) -> bytes:
             del size
@@ -399,7 +399,8 @@ def test_json_written_is_utf8_without_escapes(pipes: Pipes) -> None:
     near, far = pipes()
     Peer(near).notify("x", {"name": "日本"})
     data = far.recv(1 << 16)
-    assert json.loads(data[4:]) == {
+    assert data.endswith(b"\n")
+    assert json.loads(data) == {
         "jsonrpc": "2.0",
         "method": "x",
         "params": {"name": "日本"},
@@ -413,7 +414,7 @@ def test_nan_is_read_as_no_json_and_written_as_its_text(
     near, far = pipes()
     Peer(near, lambda call: call.answer(float("nan")))
     far.sendall(
-        frame(b'{"jsonrpc": "2.0", "id": 1, "method": "a", "params": {"n": NaN}}')
+        line(b'{"jsonrpc": "2.0", "id": 1, "method": "a", "params": {"n": NaN}}')
     )
     assert received(far)["error"]["code"] == -32700
     far.sendall(encode({"jsonrpc": "2.0", "id": 2, "method": "a"}))
@@ -430,12 +431,12 @@ def test_a_result_json_cannot_hold_is_still_answered(
     assert (answer["id"], answer["error"]["code"]) == (1, -32603)
 
 
-def test_frames_whole_ahead_of_a_bad_length_are_still_handed_out(
+def test_lines_whole_ahead_of_one_too_long_are_still_handed_out(
     pipes: Pipes,
 ) -> None:
     served: list[str] = []
     near, far = pipes()
     peer = Peer(near, lambda call: served.append(call.method))
-    far.sendall(encode({"jsonrpc": "2.0", "method": "first"}) + struct.pack(">I", 0))
+    far.sendall(encode({"jsonrpc": "2.0", "method": "first"}) + b" " * (LONGEST + 1))
     assert peer.wait(5)
     assert served == ["first"]

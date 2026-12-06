@@ -2,9 +2,10 @@
 
 Each is a WebSocket that carries bytes and nothing else: every binary message the page sends
 goes to the daemon's end as bytes, and every byte from there goes back to the page in binary
-messages, unchanged and in order; what the bytes are -- mutual TLS where `/dial` opened it,
-frames and JSON-RPC inside -- is the page's and the daemon's (Sections 4.7 and 4.8 of web/web.md).
-Over `/dial`, until the carrier is open, the page is told how it goes in text messages.
+messages, unchanged and in order; what the bytes are -- lines of JSON-RPC -- is the page's and
+the daemon's. Over `/dial` the page's first message names the
+secret an untrusted route is opened with, never the address, and until the carrier is open the
+page is told how it goes in text messages.
 
 The WebSocket is spoken over the connection the HTTP server accepted, by `websockets`' protocol
 without I/O of its own: `/rpc` and `/dial` are on the page's own port, beside its files.
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import socket
 import threading
 from typing import TYPE_CHECKING, Self, cast
@@ -25,7 +27,7 @@ from websockets.http11 import Request
 from websockets.protocol import State
 from websockets.server import ServerProtocol
 
-from hmz.rpc.frames import LONGEST
+from hmz.rpc.lines import LONGEST
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -36,7 +38,7 @@ if TYPE_CHECKING:
 
 __all__ = ["Dials", "WebSocket", "dials", "rpc"]
 
-#: The most a reason a WebSocket is closed with may be, in bytes (Section 4.7.4 of web/web.md).
+#: The most a reason a WebSocket is closed with may be, in bytes.
 _REASON = 120
 
 #: How much is read from either end at a time.
@@ -45,9 +47,11 @@ _CHUNK = 1 << 16
 #: Normal closure, a policy refused, and a failure on the server's side (RFC 6455, 7.4.1).
 _DONE, _POLICY, _FAILED = 1000, 1008, 1011
 
-#: The route kinds `/dial` does not open: `/rpc` covers this machine's daemon, and a browser
-#: opens `webrtc:` itself (Section 4.8.2 of web/web.md).
-_UNDIALED = frozenset({"unix", "local", "webrtc"})
+#: The text of a secret, as it is read: spaces and `-` dropped, any case.
+_SECRET = re.compile(r"[a-z2-7]{32}")
+
+#: The route kinds `/dial` does not open: `/rpc` covers this machine's daemon.
+_UNDIALED = frozenset({"unix"})
 
 
 def _cut(reason: str) -> str:
@@ -89,8 +93,8 @@ class WebSocket:
         handshake.send_response(response)
         for data in handshake.data_to_send():
             handler.connection.sendall(data)
-        opened = cls(handler, ServerProtocol(state=State.OPEN, max_size=LONGEST + 4))
-        # A WebSocket may be quiet for as long as it likes (Section 4.3.5 of web/web.md).
+        opened = cls(handler, ServerProtocol(state=State.OPEN, max_size=LONGEST + 1))
+        # A WebSocket may be quiet for as long as it likes.
         handler.connection.settimeout(None)
         return opened
 
@@ -179,7 +183,7 @@ class Dials:
             self._open.discard(dialing)
 
     def close(self) -> None:
-        """Closes every one, stopping what was started for each (Section 4.8.6 of web/web.md)."""
+        """Closes every one, stopping what was started for each."""
         with self._lock:
             self._closed = True
             held, self._open = list(self._open), set()
@@ -209,30 +213,37 @@ def _back(socket_: WebSocket, pipe: Pipe) -> None:
     threading.Thread(target=carries, daemon=True, name="hmz-web-back").start()
 
 
+def _given(said: bytes | str | None, key: str) -> object:
+    """What a text message `{key: value}` gives, or None for anything else."""
+    if not isinstance(said, str):
+        return None
+    try:
+        given: object = json.loads(said)
+    except ValueError:
+        return None
+    return (
+        cast("dict[str, object]", given).get(key) if isinstance(given, dict) else None
+    )
+
+
 def _forth(
-    socket_: WebSocket,
+    messages: Iterator[bytes | str],
     pipe: Callable[[], Pipe | None],
     answer: Callable[[bool], None] | None = None,
 ) -> None:
     """Carries every binary message of the page to a daemon's end, until either closes.
 
-    A text message closes both (Sections 4.7.2 and 4.8.5 of web/web.md), as does a binary one
+    A text message closes both, as does a binary one
     before the end is open; but `{"install": <boolean>}` before it is open is given to
-    `answer` (Section 4.8.8 of web/web.md).
+    `answer`.
     """
-    for said in socket_.messages():
+    for said in messages:
         held = pipe()
-        if held is None and answer is not None and isinstance(said, str):
-            with contextlib.suppress(ValueError):
-                given: object = json.loads(said)
-                install = (
-                    cast("dict[str, object]", given).get("install")
-                    if isinstance(given, dict)
-                    else None
-                )
-                if isinstance(install, bool):
-                    answer(install)
-                    continue
+        if held is None and answer is not None:
+            install = _given(said, "install")
+            if isinstance(install, bool):
+                answer(install)
+                continue
         if isinstance(said, str) or held is None:
             return
         try:
@@ -242,7 +253,7 @@ def _forth(
 
 
 def rpc(socket_: WebSocket) -> None:
-    """`/rpc`: the WebSocket carried to this machine's daemon's socket (Section 4.7 of web/web.md).
+    """`/rpc`: the WebSocket carried to this machine's daemon's socket.
 
     The daemon is started where none runs.
     """
@@ -256,17 +267,18 @@ def rpc(socket_: WebSocket) -> None:
         return
     _back(socket_, pipe)
     try:
-        _forth(socket_, lambda: pipe)
+        _forth(socket_.messages(), lambda: pipe)
     finally:
         with contextlib.suppress(OSError):
             pipe.close()
         socket_.close(_DONE)
 
 
-def dials(socket_: WebSocket, route: str, pinned: str, held: Dials) -> None:
-    """`/dial`: the WebSocket carried to the daemon a route reaches (Section 4.8 of web/web.md).
+def dials(socket_: WebSocket, route: str, held: Dials) -> None:
+    """`/dial`: the WebSocket carried to the daemon a route reaches.
 
-    Opened as this machine's device, the page told how opening it goes until it is open.
+    An untrusted route is opened with the secret the page's first message names,
+    `{"secret": "…"}`; the page is told how opening it goes until it is open.
     """
     from hmz.reach import Route
     from hmz.runtime.doing.daemons import Dialing
@@ -279,14 +291,18 @@ def dials(socket_: WebSocket, route: str, pinned: str, held: Dials) -> None:
     if parsed.kind in _UNDIALED:
         socket_.close(_POLICY, f"{route} is not dialed here.")
         return
-    if not parsed.trusted and not pinned:
-        socket_.close(_POLICY, f"{route} needs the id of the daemon it reaches.")
+    messages = socket_.messages()
+    secret = "" if parsed.trusted else _given(next(messages, None), "secret")
+    if not isinstance(secret, str) or not (
+        parsed.trusted or _SECRET.fullmatch(re.sub(r"[\s-]", "", secret).lower())
+    ):
+        socket_.close(_POLICY, f"{route} needs the secret of the daemon it reaches.")
         return
 
     def told(state: str, detail: str) -> None:
         socket_.text(json.dumps({"state": state, "detail": detail}))
 
-    dialing = Dialing(parsed, pinned, told)
+    dialing = Dialing(parsed, secret, told)
     if not held.holds(dialing):
         socket_.close(_DONE)
         return
@@ -298,7 +314,9 @@ def dials(socket_: WebSocket, route: str, pinned: str, held: Dials) -> None:
         except Exception as why:  # noqa: BLE001 -- whatever it was is what the page is told
             said = str(why) or type(why).__name__
             told("failed", said)
-            socket_.close(_FAILED, said)
+            # A secret the daemon refused is the page's to change.
+            refused = said == f"{parsed} did not accept this secret."
+            socket_.close(_POLICY if refused else _FAILED, said)
             return
         opened.append(pipe)
         told("up", note)
@@ -306,9 +324,9 @@ def dials(socket_: WebSocket, route: str, pinned: str, held: Dials) -> None:
 
     threading.Thread(target=opens, daemon=True, name="hmz-web-dial").start()
     try:
-        _forth(socket_, lambda: opened[0] if opened else None, dialing.answer)
+        _forth(messages, lambda: opened[0] if opened else None, dialing.answer)
     finally:
-        # However it ended, what was started for it is stopped (Section 4.8.6 of web/web.md).
+        # However it ended, what was started for it is stopped.
         for pipe in opened:
             with contextlib.suppress(OSError):
                 pipe.close()

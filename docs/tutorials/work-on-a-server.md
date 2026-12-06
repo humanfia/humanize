@@ -68,13 +68,13 @@ Click **Terminal** to open a shell in the project directory on the server, as sh
 
 In the terminal interface, type `/env` in the chat to open the same **Files**, **Changes** and **Shell** pages.
 
-## 4. Choose where the harness runs
+## 4. See where the harness runs
 
-The harness is the coding agent's CLI. By default, it runs on the server next to the project, which requires the CLI to be installed there.
+The harness is the coding agent's CLI. When the CLI is installed on the server, the chat runs it there, next to the project.
 
-To keep the CLI on your machine, open **Settings**, **Runtimes**, click **Edit** on the runtime's row, set **Harness runs on** to **This machine**, and click **Save**. The files and commands stay on the server. Your machine must run Linux to use this setting.
+Otherwise, Humanize runs its own CLI on your machine with your sign-in, and the files and commands stay on the server. Your machine must run Linux for this. A flow can choose either place for each of its sessions: see [Where the harness runs](/builder/turns#where-the-harness-runs).
 
-![Two arrangements. Inside the environment, the default: the harness runs on gpu-box beside your project. This machine: the harness runs beside Humanize, and your project stays on gpu-box](/diagrams/tutorials-work-on-a-server-1.svg)
+![Two arrangements. With the CLI installed on gpu-box, the harness runs there beside your project. Otherwise, Humanize's own harness runs beside Humanize, and your project stays on gpu-box](/diagrams/tutorials-work-on-a-server-1.svg)
 
 ## 5. Add a Docker container
 
@@ -157,7 +157,7 @@ To run in the container instead, pass `-e 'box=docker@sandbox/~/shop'`.
 - Imported an SSH server as a runtime and checked the connection.
 - Ran a chat in a directory on that server.
 - Opened the server's files, diffs and shell beside the chat.
-- Chose where the agent harness runs.
+- Saw where the agent harness runs.
 - Saved a Docker runtime and ran an epic on a runtime from the app and the CLI.
 
 ## Next

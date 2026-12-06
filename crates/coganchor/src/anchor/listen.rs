@@ -1,104 +1,108 @@
-//! `coganchor anchor`: the three ways a session reaches this machine. Port of the `serve`
-//! half of `hmz.cli.anchor` and of `hmz.coganchor.serve.listener`. [Unit 1]
+//! `coganchor anchor --control stdio|tcp:[HOST:]PORT`: a node of role `anchor` (or `relay`)
+//! the controller drives.
 //!
-//! `--stdio` serves one session on standard input and output (which are then pointed at
-//! `/dev/null`); `--listen` serves many, writing `hmz internal anchor serve listening HOST
-//! PORT` to standard error once bound, and refusing a non-loopback address without a token;
-//! `--peer` meets one through a broker ([`crate::broker::dial`]), its ticket the secret. The
-//! last two are TLS under a certificate made as this process starts ([`crate::tls`]), and a
-//! client proves the token or ticket inside it; standard input and output are a pipe whoever
-//! started this already trusts, and carry the token as it is.
+//! `stdio` serves one control channel on standard input and output (which are then pointed at
+//! `/dev/null`): a pipe whoever started this already trusts. `tcp:` serves one per connection,
+//! inside TLS-PSK under the secret of the first line of standard input. The operations of the
+//! channel are [`AnchorOps`]; every edge whose server side this anchor is carries HTTP/2, gRPC
+//! ([`crate::anchor::grpc`]) beside S3 ([`crate::anchor::s3`]), over its exports.
 //!
-//! Interrupted from the keyboard, any of them stops what its sessions started and exits 0, as
-//! the Python half's `KeyboardInterrupt` did.
+//! Interrupted from the keyboard, it stops what its channels and edges started and exits 0.
 
 use std::fs::File;
 use std::io::{self, Write};
-use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
+use std::net::{TcpListener, ToSocketAddrs};
 use std::os::fd::{AsFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::time::Duration;
 
-use crate::anchor::ExportTable;
 use crate::anchor::exports::py_repr;
-use crate::anchor::server::{self, Server};
-use crate::broker::{Meeting, Role};
-use crate::cli::{self, AnchorArgs};
+use crate::anchor::{ExportTable, grpc, s3, server};
+use crate::cli::AnchorArgs;
 use crate::exit;
+use crate::fence::Able;
 use crate::log;
-use crate::proto::Channel;
-use crate::tls::Identity;
-
-/// The hosts a listener may take without a token: this machine alone can reach them.
-const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "::1", "localhost"];
-
-/// How long a half met through a broker waits for the other (`rendezvous.PAIRING`).
-const PAIRING: Duration = Duration::from_secs(120);
+use crate::node::control::{Ops, Start};
+use crate::node::edges::{self, BoxFuture, Delivered, Side, Wiring};
+use crate::node::ops::AnchorOps;
+use crate::node::wiring;
 
 /// Runs `coganchor anchor`, returning its exit status.
 pub fn main(args: AnchorArgs) -> i32 {
     log::init(args.log_level.as_deref(), "warning");
-    if args.peer.is_some() && (args.token.is_some() || args.token_file.is_some()) {
-        log::say("--token cannot be given with --peer, whose ticket is the secret");
-        return exit::USAGE;
-    }
-    let token = match cli::secret(args.token.as_deref(), args.token_file.as_deref()) {
-        // An empty one is none: a non-loopback listener refuses it below, and a loopback one
-        // asks nobody for anything.
-        Ok(token) => token.filter(|token| !token.is_empty()),
-        Err(error) => return exit::failed(format!("cannot read the token file: {error}")),
-    };
-    let exports = match ExportTable::parse(&args.exports) {
-        Ok(table) => Arc::new(table),
-        Err(message) => {
-            log::say(message);
-            return exit::USAGE;
+    control(&args, &args.control)
+}
+
+/// What were standard input and output, duplicated away, fds 0 and 1 then pointing at
+/// `/dev/null`.
+pub(crate) fn stdio_fds() -> io::Result<(OwnedFd, OwnedFd)> {
+    // Close-on-exec, as Python's `os.dup` makes them: a command started here must not hold
+    // the protocol pipe open, or the client would never see it end.
+    let reader = dup_cloexec(&io::stdin())?;
+    let writer = dup_cloexec(&io::stdout())?;
+    let null = File::options().read(true).write(true).open("/dev/null")?;
+    let null = OwnedFd::from(null);
+    nix::unistd::dup2_stdin(&null)?;
+    nix::unistd::dup2_stdout(&null)?;
+    Ok((reader, writer))
+}
+
+/// `coganchor anchor --control stdio|tcp:[HOST:]PORT`: a node the controller drives, serving the
+/// exports it is started with or, without
+/// any, those its control channel names.
+fn control(args: &AnchorArgs, control: &str) -> i32 {
+    let exports = if args.exports.is_empty() {
+        None
+    } else {
+        match ExportTable::parse(&args.exports) {
+            Ok(table) => Some(Arc::new(table)),
+            Err(message) => {
+                log::say(message);
+                return exit::USAGE;
+            }
         }
     };
-    // Asked now, while this is the only thread (see `server::fences`).
-    server::fences();
-    stop_on_interrupt();
-
-    if let Some(peer) = &args.peer {
-        let met = Meeting::parse(peer)
-            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
-            .and_then(|meeting| {
-                let stream = crate::broker::dial(&meeting, Role::Serve, PAIRING)?;
-                let whom = format!("{}:{}", meeting.host, meeting.port);
-                // The ticket is the key the cog proves.
-                Identity::fresh()?.answer(stream, Some(meeting.ticket.into_bytes()), whom)
-            });
-        let channel = match met {
-            Ok(channel) => Arc::new(channel),
-            Err(error) => return exit::failed(error),
-        };
-        Server::new(channel.clone(), exports, None).run();
-        channel.close();
-        return 0;
-    }
-
-    if args.stdio {
-        let channel = match stdio() {
-            Ok(channel) => Arc::new(channel),
-            Err(error) => return exit::failed(error),
-        };
-        Server::new(channel, exports, token).run();
-        return 0;
-    }
-
-    let said = args.listen.as_deref().unwrap_or_default();
-    let Some((host, port)) = listen_on(said, "127.0.0.1") else {
-        log::say(format!(
-            "malformed listen address {}; expected [HOST:]PORT",
-            py_repr(said)
-        ));
-        return exit::USAGE;
+    let tcp = match control {
+        "stdio" => None,
+        spec => match spec
+            .strip_prefix("tcp:")
+            .and_then(|at| listen_on(at, "127.0.0.1"))
+        {
+            Some(at) => Some(at),
+            None => {
+                log::say(format!(
+                    "malformed --control {}; expected stdio or tcp:[HOST:]PORT",
+                    py_repr(spec)
+                ));
+                return exit::USAGE;
+            }
+        },
     };
-    if !LOOPBACK_HOSTS.contains(&host.as_str()) && token.is_none() {
-        log::say("cannot listen on a non-loopback address without --token");
-        return exit::USAGE;
-    }
+    // Asked now, while this is the only thread (see `server::fences`).
+    let able = server::fences();
+    let wiring = Wiring {
+        psk: wiring::psk(),
+        p2p: Some(wiring::p2p()),
+        deliver: Arc::new(move |edge| serve_edge(edge, able)),
+    };
+    let ops: Arc<dyn Ops> = Arc::new(AnchorOps::new());
+    let Some((host, port)) = tcp else {
+        let channel = match stdio_fds() {
+            Ok(channel) => channel,
+            Err(error) => return exit::failed(error),
+        };
+        let start = Start {
+            kind: edges::Role::Anchor,
+            exports,
+            about: crate::node::control::about(),
+            ops: Some(ops),
+        };
+        stop_on_interrupt();
+        return crate::node::control::main(start, wiring, channel, true);
+    };
+    let Some(secret) = first_line_secret() else {
+        return exit::failed("the first line of standard input is not {\"secret\": <text>}");
+    };
     let listener = match bind(&host, port) {
         Ok(listener) => listener,
         Err(error) => {
@@ -108,29 +112,73 @@ pub fn main(args: AnchorArgs) -> i32 {
             ));
         }
     };
-    let identity = match Identity::fresh() {
-        Ok(identity) => Arc::new(identity),
-        Err(error) => return exit::failed(error),
+    let start = Start {
+        kind: edges::Role::Anchor,
+        exports,
+        about: crate::node::control::about(),
+        ops: Some(ops),
     };
-    serve_forever(listener, exports, identity, token)
+    if let Ok(bound) = listener.local_addr() {
+        let mut err = io::stderr().lock();
+        let _ = writeln!(
+            err,
+            "hmz internal anchor serve listening {} {}",
+            bound.ip(),
+            bound.port()
+        );
+        let _ = err.flush();
+    }
+    stop_on_interrupt();
+    crate::node::control::serve_tcp(start, wiring, listener, secret)
 }
 
-/// The session's channel on what were standard input and output. Both are duplicated away
-/// and fds 0 and 1 pointed at `/dev/null`, so a stray write from this process or a child it
-/// starts cannot corrupt the protocol stream; fd 2 keeps carrying the log.
-fn stdio() -> io::Result<Channel> {
-    // Close-on-exec, as Python's `os.dup` makes them: a command started here must not hold
-    // the protocol pipe open, or the client would never see it end.
-    let reader = dup_cloexec(&io::stdin())?;
-    let writer = dup_cloexec(&io::stdout())?;
-    let null = File::options().read(true).write(true).open("/dev/null")?;
-    let null = OwnedFd::from(null);
-    nix::unistd::dup2_stdin(&null)?;
-    nix::unistd::dup2_stdout(&null)?;
-    Ok(Channel::new(
-        Box::new(File::from(reader)),
-        Box::new(File::from(writer)),
-    ))
+/// The text of the first line of standard input where it is `{"secret": <text>}`, standard
+/// input then closed (pointed at `/dev/null`).
+fn first_line_secret() -> Option<String> {
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    let mut stdin = io::stdin().lock();
+    while io::Read::read(&mut stdin, &mut byte).ok()? == 1 && byte[0] != b'\n' {
+        line.push(byte[0]);
+    }
+    drop(stdin);
+    if let Ok(null) = File::open("/dev/null") {
+        let _ = nix::unistd::dup2_stdin(OwnedFd::from(null));
+    }
+    match serde_json::from_slice::<serde_json::Value>(&line).ok()? {
+        serde_json::Value::Object(said) if said.len() == 1 => {
+            said.get("secret")?.as_str().map(str::to_owned)
+        }
+        _ => None,
+    }
+}
+
+/// Serves one established edge whose server side this anchor is: HTTP/2, gRPC and S3 over its
+/// exports (`node::http::serve_h2`), `ready` sent as it starts. An anchor is never an edge's
+/// client side: such an edge is closed at once.
+fn serve_edge(edge: Delivered, able: Able) -> BoxFuture<()> {
+    Box::pin(async move {
+        if edge.side != Side::Server {
+            tracing::warn!("edge {}: an anchor serves edges, it opens none", edge.edge);
+            return;
+        }
+        let served = match edge.exports {
+            Some(exports) => {
+                let grpc = grpc::services(Arc::clone(&exports), able).prepare();
+                let s3 = s3::service(ExportTable::clone(&exports));
+                let _ = edge.ready.send(());
+                crate::node::http::serve_h2(edge.carrier, grpc, s3).await
+            }
+            None => {
+                let grpc = grpc::cog_services(None, able).prepare();
+                let _ = edge.ready.send(());
+                crate::node::http::serve_h2(edge.carrier, grpc.clone(), grpc).await
+            }
+        };
+        if let Err(error) = served {
+            tracing::info!("edge {} ended: {error}", edge.edge);
+        }
+    })
 }
 
 fn dup_cloexec(fd: &impl AsFd) -> io::Result<OwnedFd> {
@@ -182,62 +230,6 @@ fn strerror(error: &io::Error) -> String {
     }
 }
 
-/// Serves every connection to the listener, each on a thread of its own, until interrupted.
-fn serve_forever(
-    listener: TcpListener,
-    exports: Arc<ExportTable>,
-    identity: Arc<Identity>,
-    token: Option<String>,
-) -> i32 {
-    let bound: SocketAddr = match listener.local_addr() {
-        Ok(bound) => bound,
-        Err(error) => return exit::failed(error),
-    };
-    // Not a message but a handshake: whoever started this reads the port it landed on off
-    // this line, a port of 0 having been the way to ask for any free one.
-    {
-        let mut err = io::stderr().lock();
-        let _ = writeln!(
-            err,
-            "hmz internal anchor serve listening {} {}",
-            bound.ip(),
-            bound.port()
-        );
-        let _ = err.flush();
-    }
-    for stream in listener.incoming() {
-        let stream = match stream {
-            Ok(stream) => stream,
-            Err(error) => {
-                // Out of descriptors, say, which accepting again at once would only spin on.
-                tracing::warn!("accept failed: {error}");
-                std::thread::sleep(Duration::from_millis(100));
-                continue;
-            }
-        };
-        let exports = exports.clone();
-        let identity = identity.clone();
-        let key = token.as_ref().map(|token| token.as_bytes().to_vec());
-        std::thread::spawn(move || {
-            let peer = stream
-                .peer_addr()
-                .map_or_else(|_| "?".into(), |a| a.to_string());
-            tracing::info!("connection from {peer}");
-            let channel = match identity.answer(stream, key, peer.clone()) {
-                Ok(channel) => Arc::new(channel),
-                Err(error) => {
-                    tracing::warn!("connection from {peer} unusable: {error}");
-                    return;
-                }
-            };
-            Server::new(channel.clone(), exports, None).run();
-            channel.close();
-            tracing::info!("connection from {peer} closed");
-        });
-    }
-    0
-}
-
 /// The write end of the pipe the `SIGINT` handler wakes [`stop_on_interrupt`]'s thread with.
 static INTERRUPTED: AtomicI32 = AtomicI32::new(-1);
 
@@ -274,6 +266,7 @@ fn stop_on_interrupt() {
         let mut file = File::from(read);
         if io::Read::read(&mut file, &mut byte).is_ok_and(|n| n == 1) {
             server::close_all();
+            crate::node::edges::release_all_sockets();
             std::process::exit(0);
         }
     });

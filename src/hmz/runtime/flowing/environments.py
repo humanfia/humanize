@@ -40,13 +40,13 @@ if TYPE_CHECKING:
 __all__ = ["MachineEnvDriver", "local_env", "open_env", "probe", "settle"]
 
 
-def open_env(
-    spec: EnvSpec, role: EnvRole | None = None, *, traced: bool = False
-) -> EnvDriver:
+def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
     """Makes the driver for one `-e`.
 
     Connects lazily: nothing here blocks on the network, and an unreachable machine is a
-    driver whose `available` is False.
+    driver whose `available` is False. A container is started traced -- able to borrow the
+    descriptors of the agents run in it -- since a harness may be put there to supervise
+    them wherever a flow asks it to be.
 
     Args:
       spec: The environment: `local/abs/path` for a directory here; `ssh@name/abs/path` or
@@ -62,8 +62,6 @@ def open_env(
         for one, `slurm/...` with the cluster's defaults.
       role: What the environment is for, as its flow declares it: a container is started
         from its image and given its resources. None asks for nothing.
-      traced: Whether a harness is to run there, supervising its agent: a container is
-        started able to borrow the agent's descriptors.
 
     Returns:
       A driver serving every environment capability.
@@ -74,11 +72,11 @@ def open_env(
         container or Slurm runtime is written down under that name.
     """
     if spec.backend is EnvBackendKind.DOCKER:
-        return _docker_env(spec, role, traced=traced)
+        return _docker_env(spec, role)
     if spec.backend is EnvBackendKind.SWARM:
-        return _swarm_env(spec, role, traced=traced)
+        return _swarm_env(spec, role)
     if spec.backend is EnvBackendKind.APPLE_CONTAINER:
-        return _apple_container_env(spec, role, traced=traced)
+        return _apple_container_env(spec, role)
     if spec.backend is EnvBackendKind.SLURM:
         return _slurm_env(spec, role)
     if spec.backend is EnvBackendKind.SSH:
@@ -110,9 +108,7 @@ def open_env(
     return local_env(Path(spec.workdir).expanduser())
 
 
-def _docker_env(
-    spec: EnvSpec, role: EnvRole | None, *, traced: bool = False
-) -> EnvDriver:
+def _docker_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
     """The driver for a container of its own on a docker runtime's daemon.
 
     Raises:
@@ -157,14 +153,12 @@ def _docker_env(
         stored=stored,
         role=role,
         named=spec.role,
-        traced=traced,
+        traced=True,
     )
     return MachineEnvDriver(machine, workdir)
 
 
-def _swarm_env(
-    spec: EnvSpec, role: EnvRole | None, *, traced: bool = False
-) -> EnvDriver:
+def _swarm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
     """The driver for a task of its own on a swarm runtime's swarm.
 
     Raises:
@@ -210,14 +204,12 @@ def _swarm_env(
         stored=stored,
         role=role,
         named=spec.role,
-        traced=traced,
+        traced=True,
     )
     return MachineEnvDriver(machine, workdir)
 
 
-def _apple_container_env(
-    spec: EnvSpec, role: EnvRole | None, *, traced: bool = False
-) -> EnvDriver:
+def _apple_container_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
     """The driver for an Apple container of its own on this Mac.
 
     Raises:
@@ -249,7 +241,7 @@ def _apple_container_env(
         stored=stored,
         role=role,
         named=spec.role,
-        traced=traced,
+        traced=True,
     )
     return MachineEnvDriver(machine, workdir)
 
@@ -393,6 +385,9 @@ async def settle(
     from .specs import fallbacks
 
     onward = fallbacks(spec)
+    if role is not None and role.backend is not None:
+        # A role typed as one backend's own is never moved onto another.
+        onward = [one for one in onward if one.backend == role.backend]
     refused: list[str] = []
     last: EnvError | ResourceUnmet | None = None
     for at, said in enumerate((spec, *onward)):

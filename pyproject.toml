@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" }
 ]
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 keywords = ["agents", "ai", "claude-code", "codex", "coding-agents", "infrastructure", "llm", "scheduling", "tui"]
@@ -20,16 +20,13 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Software Development",
     "Typing :: Typed",
 ]
 dependencies = [
-    # A device is known by the key of its own self-signed certificate, which this makes and
-    # reads; and an untrusted carrier is mutual TLS between two such certificates, pinned
-    # rather than chained, which pyOpenSSL runs over any pipe and the standard library does not.
+    # What a named secret is derived into: HKDF-SHA256 for its TLS-PSK and its keys.
     "cryptography>=49",
     "dateparser>=1.4.3",
     # The settings a CLI reads out of a project are JSON with comments and trailing commas,
@@ -49,7 +46,6 @@ dependencies = [
     # refuses are all written once, where the flow declares them.
     "pydantic>=2.13.5",
     "pyfiglet>=1.0",
-    "pyopenssl>=26",
     "pyinstrument>=5.1.3",
     # The terminal emulator a terminal of an environment is drawn by in a pane beside the
     # log, where what it prints has to be a screen of cells rather than a stream; the tests
@@ -80,9 +76,6 @@ dependencies = [
     "typing-extensions>=4.13",
     # The relay, a daemon's `ws` listener and the page's bridge are WebSockets, at both ends.
     # Held where the `kimi` extra and `litellm[proxy]` hold it.
-    # The prose linter protocol/ is held to (.vale.ini). The package fetches the pinned
-    # release of the vale binary on its first run.
-    "vale>=3.29.0.0",
     "websockets>=15,<18",
 ]
 
@@ -159,14 +152,21 @@ litellm = [
     "uvicorn>=0.33,<1",
     "uvloop>=0.22.1,<1; sys_platform != 'win32'",
 ]
-# A daemon that answers browsers over WebRTC, as the page reaches it through a relay: aiortc
-# brings its own media stack, which a daemon reached any other way never loads.
-webrtc = [
+# A daemon reached, or reaching one, over p2p: a WebRTC data channel (aiortc, which brings its
+# own media stack) signalled over public media: MQTT brokers (paho-mqtt), the Mainline DHT
+# (bencode), IPNS records (DAG-CBOR over delegated routing's HTTP) and Nostr relays (secp256k1
+# Schnorr events). A daemon reached any other way never loads them.
+p2p = [
     "aiortc>=1.16",
+    "cbor2>=6.3.0",
+    "fastbencode>=0.3.12",
+    "httpx>=0.28.1",
+    "nostr-sdk>=0.45.2",
+    "paho-mqtt>=2.1",
 ]
 # All of them, for an install that would rather not choose.
 all = [
-    "hmz[dsh,kimi,litellm,webrtc]",
+    "hmz[dsh,kimi,litellm,p2p]",
 ]
 
 [project.urls]
@@ -195,12 +195,12 @@ dev = [
     # The web interface's page is driven in a real browser by `tests/system/web`: what it
     # draws and what it sends are only seen there.
     "playwright>=1.55",
-    # src/hmz/rpc/openrpc.json, the daemon's methods as protocol/daemon/openrpc.json states
+    # src/hmz/rpc/openrpc.json, the daemon's methods as prot/daemon/openrpc.json states
     # them, is held to the OpenRPC meta-schema, which is a JSON Schema; the meta-schema it
     # refers to is registered with jsonschema's own reference resolver.
     "jsonschema>=4.26",
-    # stubtest holds the runtime of `hmz.flows` and `hmz.sdk` to the stubs under protocol/flow/
-    # and protocol/sdk/, which are the protocol's statement of every public signature.
+    # stubtest holds the runtime of `hmz.flows` and `hmz.sdk` to the stubs under prot/flow/
+    # and prot/sdk/, which state every public signature.
     "mypy>=2.4.1",
     "pre-commit>=4.6.2",
     # The docs' pictures are SVG made from the real interfaces by `tests/system/docs`: the
@@ -364,7 +364,7 @@ include = ["src", "tests"]
 # The project the system tests set agents to work on, not this one's code.
 exclude = ["tests/system/sample"]
 typeCheckingMode = "strict"
-pythonVersion = "3.12"
+pythonVersion = "3.13"
 # As CI checks it, on any machine: the fences and the sandbox call what only Linux's `os`
 # and `socket` have, catching the `AttributeError` elsewhere, which a check on a Mac refuses.
 pythonPlatform = "Linux"

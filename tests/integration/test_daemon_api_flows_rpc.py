@@ -81,7 +81,7 @@ class Client:
 
     def _hello(self, call: Call) -> dict[str, Any]:
         admit(call.params["protocol"])
-        return {"daemon_id": "d", "protocol": PROTOCOL, "paired": True}
+        return {"protocol": PROTOCOL, "device": "local"}
 
     def _told(self, call: Call) -> None:
         with self.heard:

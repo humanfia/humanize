@@ -4,7 +4,7 @@ A command is a :class:`Command` in a module of `hmz.cli.commands`, found there b
 is written in it is everything anybody is told about it: the line it parses, its `--help`, the
 fields of its `--json`, the entry `hmz help --json` gives an agent, and the skill `hmz skills
 add` installs are all read off the one declaration, so that none of them can say something the
-others do not (Section 3.9.4 of [HMZ]).
+others do not.
 
 Every command here is a client of a daemon (:class:`hmz.sdk.client.Client`) and takes the
 same three options: `--json` for one JSON document instead of text, `--daemon` for a daemon
@@ -574,7 +574,7 @@ class Page:
 
     Every help of `hmz` is set by one of these, so that they read as one: text is wrapped to
     the terminal, or to eighty columns where none is reading; the right of two columns wraps
-    under itself; and a heading is bold where escapes may be written (Section 3.6 of [HMZ])
+    under itself; and a heading is bold where escapes may be written
     and `--no-color` was not given. A line to type is never wrapped: it is there to be copied.
     """
 
@@ -858,7 +858,9 @@ def _failed(call: Call | None, path: Sequence[str], code: int, message: str) -> 
         print(f"{' '.join(['hmz', *path])}: {message}", file=sys.stderr)
 
 
-def named(words: Sequence[str]) -> tuple[tuple[str, ...], Command, list[str]]:
+def named(
+    words: Sequence[str], top: Mapping[str, Command] | None = None
+) -> tuple[tuple[str, ...], Command, list[str]]:
     """The command a line names, and the words left for it.
 
     Down the groups by name, so that a group's help is its own and a command's is its own. It
@@ -866,15 +868,16 @@ def named(words: Sequence[str]) -> tuple[tuple[str, ...], Command, list[str]]:
     the words left.
 
     Args:
-      words: The words after `hmz`, the first naming one of :func:`commands`.
+      words: The words after `hmz`, the first naming one of `top`.
+      top: The commands the first word names; None for :func:`commands`.
 
     Returns:
       The words that named it, its declaration, and the rest of the line.
 
     Raises:
-      KeyError: If the first word names none of :func:`commands`.
+      KeyError: If the first word names none of `top`.
     """
-    command = commands()[words[0]]
+    command = (commands() if top is None else top)[words[0]]
     path: tuple[str, ...] = (words[0],)
     rest = list(words[1:])
     while command.commands and rest and not rest[0].startswith("-"):
@@ -885,29 +888,31 @@ def named(words: Sequence[str]) -> tuple[tuple[str, ...], Command, list[str]]:
     return path, command, rest
 
 
-def runs(argv: Sequence[str]) -> int:
-    """Runs the command a line names, which begins with the name of one of :func:`commands`.
+def runs(argv: Sequence[str], top: Mapping[str, Command] | None = None) -> int:
+    """Runs the command a line names, which begins with the name of one of `top`.
 
     Args:
       argv: The words after `hmz`.
+      top: The commands the first word names; None for :func:`commands`. A command that
+        reads its own line declares the commands under it here.
 
     Returns:
       Its exit status.
     """
-    passes = commands()[argv[0]].passes
+    passes = (commands() if top is None else top)[argv[0]].passes
     if passes is not None:
         return passes(list(argv[1:]))
     try:
-        return _runs(argv)
+        return _runs(argv, top)
     except KeyboardInterrupt:
         # Whatever it was waiting on, letting go of its session included: nothing more is
         # said, and what a daemon holds goes on.
         return INTERRUPTED
 
 
-def _runs(argv: Sequence[str]) -> int:
+def _runs(argv: Sequence[str], top: Mapping[str, Command] | None) -> int:
     """Runs a declared command, and says why where it was not done."""
-    path, command, rest = named(argv)
+    path, command, rest = named(argv, top)
     plain = "--no-color" in rest
     reads = _parser(path, command, plain=plain)
     if command.commands:

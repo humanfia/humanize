@@ -1,4 +1,4 @@
-"""The methods this machine's daemon serves itself: sessions, pairing, devices, hosts, epics, chats.
+"""The methods this machine's daemon serves itself: sessions, secrets, hosts, epics, chats.
 
 Each is a handler of `hmz.rpc`, given the call and answering its result or raising
 :class:`hmz.rpc.RpcError`. The other families -- settings, epics
@@ -85,9 +85,15 @@ ENV = (
 )
 
 #: The calls a session over an untrusted carrier makes only where `envs.paired_terminals` is on,
-#: and what they are refused with otherwise (Section 7.14.10 of [DAEMON]).
+#: and what they are refused with otherwise.
 _TERMINAL = ("env.term.open", "env.term.input")
-_NO_TERMINALS = "Terminals are off for paired devices; turn on envs.paired_terminals."
+_NO_TERMINALS = (
+    "Terminals are off for sessions authenticated by a secret; "
+    "turn on envs.paired_terminals."
+)
+
+#: Why a session over a listener manages no secret.
+_SECRETS_TRUSTED = "Secrets are managed over a trusted route."
 
 
 #: The states of a host whose chat is going.
@@ -96,7 +102,7 @@ _GOING = ("running", "stopping")
 #: How long, in seconds, a chat ended to be deleted is waited for.
 _ENDING = 10.0
 
-#: Why a chat whose host folded it away takes nothing more (Section 21.2.4 of [METHODS]).
+#: Why a chat whose host folded it away takes nothing more.
 _FOLDED = "this chat has folded away; carry it on with chat.start"
 
 
@@ -123,7 +129,7 @@ def _unanswered(call: Call, said: dict[str, Any]) -> None:
 
 
 def workspace(said: object, *, made: bool = False) -> str:
-    """A `workspace` parameter, as the daemon knows a workspace (Section 3.2 of [METHODS]).
+    """A `workspace` parameter, as the daemon knows a workspace.
 
     Args:
       said: As the call says it, `~` and all.
@@ -145,7 +151,7 @@ def workspace(said: object, *, made: bool = False) -> str:
 
 
 def slot(said: object, *, new: bool = False) -> str:
-    """A `slot` parameter (Section 3.3 of [METHODS]): `chat:` or `exec:` alone too where `new`.
+    """A `slot` parameter: `chat:` or `exec:` alone too where `new`.
 
     Raises:
       RpcError: 400 for one that is not a slot.
@@ -183,7 +189,7 @@ class _Methods:
         self._carrying: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
         self._carried = threading.Lock()
 
-    # -- sessions and pairing
+    # -- sessions and secrets
 
     def hello(self, call: Call) -> dict[str, Any]:
         from hmz.rpc import PROTOCOL, admit
@@ -195,8 +201,7 @@ class _Methods:
         name, kind = client.get("name"), client.get("kind")
         if not isinstance(name, str) or not isinstance(kind, str):
             raise _refused(-32602, "session.hello takes client as {name, kind}.")
-        # Ai-chan says hello on her scoped link alone, and is named for her conversation
-        # (Section 3.8.3 of [RPC] and Section 18.1.3 of [METHODS]).
+        # Ai-chan says hello on her scoped link alone, and is named for her conversation.
         if session.reach is not None and kind != KIND:
             raise _refused(403, "This link is Ai-chan's.")
         if session.reach is None and kind == KIND:
@@ -205,99 +210,55 @@ class _Methods:
             name = f"Ai-chan#{session.reach.id}"
         session.name, session.kind = name, kind
         return {
-            "daemon_id": router.daemon_id,
             "version": _version(),
             "protocol": PROTOCOL,
-            "capabilities": router.capabilities(),
             "machine": socket.gethostname().split(".")[0],
             "wsl": os.environ.get("WSL_DISTRO_NAME") or None,
             "newer": _newer(),
-            "paired": session.paired,
             "device": session.device,
         }
 
-    def pair_create(self, call: Call) -> dict[str, Any]:
-        router = self._router
-        routes = call.params.get("routes")
-        given = (
-            [str(one) for one in cast("list[object]", routes)]
-            if isinstance(routes, list)
-            else router.routes()
-        )
-        if not given:
-            raise _refused(409, "There is no route to pair over: give one, or listen.")
+    def _secrets(self, call: Call, change: str) -> Any:
+        """Generates, rotates or revokes the secret a call names, off a trusted session alone.
+
+        The sessions of a name rotated or revoked are closed as the daemon is told of it.
+
+        Raises:
+          RpcError: 403 off an untrusted session; 400, 404 and 409 as the secrets refuse the
+            name; 503 where they cannot be read or written.
+        """
+        from hmz.trust.secrets import SecretError
+
+        self._trusted(call)
         try:
-            code = router.codes.make(
-                router.daemon_id,
-                given,
-                call.params.get("seconds", 600),
-            )
-        except ValueError as why:
-            raise _refused(400, str(why)) from None
-        return {"code": code.text(), "expires": code.expires}
+            return getattr(self._router.secrets, change)(str(call.params.get("name")))
+        except SecretError as why:
+            raise _refused(why.code, str(why)) from None
+        except (OSError, ValueError) as why:
+            raise _refused(503, f"The secrets could not be written: {why}") from None
 
-    def pair_claim(self, call: Call) -> dict[str, Any]:
-        from hmz.trust import pairing
+    def _trusted(self, call: Call) -> None:
+        if not self._router.session(call).trusted:
+            raise _refused(403, _SECRETS_TRUSTED)
 
-        router = self._router
-        session = router.session(call)
-        token, name = str(call.params["token"]), str(call.params["name"])
-        try:
-            if session.paired:
-                router.devices.check(name)
-                device = router.codes.claims(token, lambda: session.device)
-            else:
-                device = pairing.claim(
-                    router.codes, router.devices, token, name, session.fingerprint
-                )
-        except pairing.InvalidCodeError as why:
-            raise _refused(403, str(why)) from None
-        except ValueError as why:
-            raise _refused(400, str(why)) from None
-        except OSError as why:
-            raise _refused(
-                503, f"The device could not be written down: {why}"
-            ) from None
-        router.claimed(session.fingerprint, device)
-        return {"daemon_id": router.daemon_id, "device": device}
+    def secrets_list(self, call: Call) -> list[dict[str, Any]]:
+        self._trusted(call)
+        return [
+            {"name": one["name"], "created": one["created"], "used": one["used"]}
+            for one in self._router.secrets.list()
+        ]
 
-    def devices_list(self, call: Call) -> dict[str, Any]:
-        del call
-        router = self._router
-        live = router.live()
-        return {
-            "devices": [
-                {
-                    "name": one.name,
-                    "fingerprint": one.fingerprint,
-                    "added": one.added,
-                    "seen": one.seen,
-                    "live": live.get(one.fingerprint, 0),
-                }
-                for one in router.devices.listed()
-            ]
-        }
+    def secrets_generate(self, call: Call) -> dict[str, Any]:
+        secret = self._secrets(call, "generate")
+        return {"name": call.params["name"], "secret": str(secret)}
 
-    def devices_revoke(self, call: Call) -> dict[str, Any]:
-        router = self._router
-        name = str(call.params["name"])
-        session = router.session(call)
-        listed = {one.name: one.fingerprint for one in router.devices.listed()}
-        dropped = router.live().get(listed.get(name, ""), 0)
-        try:
-            with router.revoking(session):
-                router.devices.revoke(name)
-        except ValueError as why:
-            raise _refused(400, str(why)) from None
-        except LookupError as why:
-            raise _refused(404, str(why.args[0])) from None
-        except (OSError, TypeError) as why:
-            raise _refused(503, f"The device could not be revoked: {why}") from None
-        if session.fingerprint == listed.get(name):
-            # Its own session too, once it has been answered.
-            call.answer({"dropped": dropped})
-            session.out.flush_then_close()
-        return {"dropped": dropped}
+    def secrets_rotate(self, call: Call) -> dict[str, Any]:
+        secret = self._secrets(call, "rotate")
+        return {"name": call.params["name"], "secret": str(secret)}
+
+    def secrets_revoke(self, call: Call) -> dict[str, Any]:
+        self._secrets(call, "revoke")
+        return {}
 
     # -- hosts
 
@@ -369,7 +330,7 @@ class _Methods:
             named = where.nofolder()
         elif "workspace" in params:
             # A host already held is attached to whatever became of its directory; one
-            # is started only in a directory that is there (Section 3.2 of [METHODS]).
+            # is started only in a directory that is there.
             named = workspace(params["workspace"], made=True)
             if router.hosts.get(named, slot(params.get("slot"), new=True)) is None:
                 named = workspace(params["workspace"])
@@ -396,7 +357,7 @@ class _Methods:
                 with session.lock:
                     session.subs.pop(sub.sub, None)
                 # Her host going as it is attached to is gone once its link has closed, and
-                # is then started again (Section 18.5.2 of [METHODS]).
+                # is then started again.
                 if (
                     slotted.startswith("ai:")
                     and isinstance(why, RpcError)
@@ -445,10 +406,9 @@ class _Methods:
         return {k: v for k, v in answer.items() if k not in ("ok", "why", "code")}
 
     def _chat_held(self, call: Call) -> Hosted:
-        """The host of the chat a call names (Section 21.2.4 of [METHODS]).
+        """The host of the chat a call names.
 
-        An Ai-chan conversation is a chat too, on its `ai:` slot (Sections 21.3.5 and 21.4.2 of
-        [METHODS]).
+        An Ai-chan conversation is a chat too, on its `ai:` slot.
 
         Raises:
           RpcError: 400 for a slot that is not a chat's, 404 where no host holds it, and
@@ -466,7 +426,7 @@ class _Methods:
         return hosted
 
     def chat_start(self, call: Call) -> dict[str, Any]:
-        """Starts a chat on a chat host, or carries one on there (Section 21.1 of [METHODS]).
+        """Starts a chat on a chat host, or carries one on there.
 
         What the host would refuse it for before it starts anything is refused here first, so
         that no host is started for a chat that cannot be.
@@ -483,8 +443,8 @@ class _Methods:
         checked = chat_checked(Hmz(Path(named)), params)
         if not checked["ok"]:
             raise _refused(int(checked["code"]), str(checked["why"]))
-        # An Ai-chan conversation is carried on by attaching to its slot (Section 18.5.2 of
-        # [METHODS]), and is none of a workspace's chats (Section 20.6.3 of daemon/agents.md).
+        # An Ai-chan conversation is carried on by attaching to its slot, and is none of a
+        # workspace's chats.
         resumed = Path(checked["resume"] or "").name
         if resumed in self._router.links.kept.epics():
             raise _refused(404, f"{resumed} is not a chat of {named}.")
@@ -493,7 +453,7 @@ class _Methods:
         with self._carried:
             carrying = self._carrying[resumed]
         # Carried on by one caller at a time, so that two who ask at once are answered the
-        # one host (Section 21.1.9 of [METHODS]).
+        # one host.
         with carrying:
             holding = self._holding(resumed)
             if holding is not None and checked["task"]:
@@ -507,8 +467,8 @@ class _Methods:
                     return {"slot": holding[0].slot, "chat": resumed}
                 self._let_go(resumed)
             elif holding is not None:
-                # Nothing to say, and somewhere to be: the host that holds it is moved there
-                # (Section 21.1.10 of [METHODS]), never answered as though it were.
+                # Nothing to say, and somewhere to be: the host that holds it is moved there, never
+                # answered as though it were.
                 self._moved_first(call, holding, checked["env"])
                 return {"slot": holding[0].slot, "chat": resumed}
             return self._chat_started(call, named, slotted, checked, resumed)
@@ -556,7 +516,7 @@ class _Methods:
         return self._families["chat.delete"](call)
 
     def chat_agent(self, call: Call) -> dict[str, Any]:
-        """Carries a chat on with another model or effort, held or not (21.7.7 of [METHODS]).
+        """Carries a chat on with another model or effort, held or not.
 
         Asked of the host that holds it, which takes it up ahead of the chat's next turn;
         written in its record by the family where none does, which answers its row either
@@ -601,7 +561,7 @@ class _Methods:
         return {"slot": hosted.slot, "chat": str(started.get("chat") or "")}
 
     def chat_say(self, call: Call) -> dict[str, Any]:
-        """Says one line to a chat (Section 21.2 of [METHODS])."""
+        """Says one line to a chat."""
         text = call.params.get("text")
         if not isinstance(text, str):
             raise _refused(-32602, "chat.say takes text.")
@@ -609,11 +569,11 @@ class _Methods:
         return {}
 
     def chat_commands(self, call: Call) -> dict[str, Any]:
-        """What a line of a chat can start with, and its preference (Section 21.3 of [METHODS])."""
+        """What a line of a chat can start with, and its preference."""
         return self._chatted(call, self._chat_held(call), {"do": "commands"})
 
     def chat_set(self, call: Call) -> dict[str, Any]:
-        """Sets a chat's own preference, its permission, or both (Section 21.4 of [METHODS])."""
+        """Sets a chat's own preference, its permission, or both."""
         from hmz.runtime.doing.hosting import chat_set_refused
 
         said = {
@@ -628,7 +588,7 @@ class _Methods:
         return {}
 
     def chat_move(self, call: Call) -> dict[str, Any]:
-        """Moves a chat to another env, between turns (Section 21.9 of [METHODS])."""
+        """Moves a chat to another env, between turns."""
         from hmz.runtime.chatting import env_spec
 
         try:
@@ -638,7 +598,7 @@ class _Methods:
         return self._chatted(call, self._chat_held(call), {"do": "move", "env": env})
 
     def chat_stop(self, call: Call) -> dict[str, Any]:
-        """Stops a chat's open turn, leaving the chat between turns (Section 21.6 of [METHODS])."""
+        """Stops a chat's open turn, leaving the chat between turns."""
         self._chatted(call, self._chat_held(call), {"do": "stop"})
         return {}
 
@@ -669,9 +629,9 @@ class _Methods:
     def env(self, do: str) -> Handler:
         """The handler of one call to an environment, which the host attached carries out.
 
-        The host is asked `do`, the method's whole name (Section 20.1.2 of [METHODS]). A session
+        The host is asked `do`, the method's whole name. A session
         over an untrusted carrier opens a terminal, or types into one, only where
-        `envs.paired_terminals` is on (Section 7.14.10 of [DAEMON]).
+        `envs.paired_terminals` is on.
         """
         gated = do in _TERMINAL
 
@@ -692,7 +652,7 @@ class _Methods:
     ) -> Callable[[], None] | None:
         """Checks an epic to start as `flows.check` and, where asked, `flows.setup` do.
 
-        Before the host is asked to start it (Sections 6.2.2 and 6.2.3 of [METHODS]). A start
+        Before the host is asked to start it. A start
         naming no flow is left to the host to refuse, and one of a flow fetched from another
         machine to the host to check once fetched, which a check reaches no machine to do.
 
@@ -752,10 +712,10 @@ class _Methods:
         return {
             **aichan.served(self._router),
             "session.hello": self.hello,
-            "pair.create": self.pair_create,
-            "pair.claim": self.pair_claim,
-            "devices.list": self.devices_list,
-            "devices.revoke": self.devices_revoke,
+            "secrets.list": self.secrets_list,
+            "secrets.generate": self.secrets_generate,
+            "secrets.rotate": self.secrets_rotate,
+            "secrets.revoke": self.secrets_revoke,
             "hosts.list": self.hosts_list,
             "hosts.running": self.hosts_running,
             "hosts.open": self.hosts_open,
@@ -806,7 +766,7 @@ def families() -> dict[str, Handler]:
 
 
 def _paired_terminals() -> bool:
-    """Whether the setting `envs.paired_terminals` is on (Section 5.12 of [DAEMON-SETTINGS])."""
+    """Whether the setting `envs.paired_terminals` is on."""
     from hmz.coganchor import settings
 
     envs: object = settings.read().get("envs")

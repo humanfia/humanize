@@ -11,20 +11,14 @@ A flow declares roles instead of naming coding agents or models. The person who 
 
 ## Declare the roles
 
-Subclass `AgentCollection` with one key per role. Type each role as `Agent` or a subclass that requests extra capabilities.
+Declare each role as a parameter of the flow function, or group them in an `AgentCollection` subclass with one annotated attribute per role. Type each role as `Agent` or a subclass that requests extra capabilities.
 
 ```python
 # .hmz/flows/careful/__init__.py
-from typing import NotRequired
-
 from hmz.flows import (
     Agent,
     AgentCollection,
-    EnvCollection,
-    FlowContext,
-    FlowParams,
     GoalCommandAgentMixin,
-    LocalEnv,
     Permission,
     flow,
 )
@@ -36,21 +30,15 @@ class Coder(Agent, GoalCommandAgentMixin):
 
 class Agents(AgentCollection):
     coder: Coder
-    reviewer: NotRequired[Agent]
+    reviewer: Agent | None = None
 
 
-class Envs(EnvCollection):
-    workspace: LocalEnv
-
-
-@flow(agents=Agents, envs=Envs, params=FlowParams)
-async def careful(
-    task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
-) -> str:
+@flow
+async def careful(task: str, agents: Agents) -> str:
     """A coder pursues the task; a reviewer, if given, reads the change."""
-    coder = agents["coder"]
+    coder = agents.coder
     said = await coder.run(f"/goal {task}", session=await coder.spawn())
-    reviewer = agents.get("reviewer")
+    reviewer = agents.reviewer
     if reviewer is None:
         return said
     reader = reviewer.derive(permission=Permission(preset="read-only"))
@@ -60,7 +48,7 @@ async def careful(
     )
 ```
 
-`coder` is required; a run without an agent for it is refused before starting. `reviewer` is wrapped in `NotRequired[...]`, so you can omit it. When omitted, its key is missing from `agents`, so read it with `agents.get`. A role typed `Outworlder` represents the person; Humanize fills it automatically, and nobody can assign an agent to it (see [The person as an agent](/builder/outworlder)).
+`coder` is required; a run without an agent for it is refused before starting. `reviewer` is typed `Agent | None` with the default `None`, so you can omit it; then `agents.reviewer` is `None`. (`NotRequired[Agent]`, as collections declared it before, still works.) A role typed `Outworlder` represents the person; Humanize fills it automatically, and nobody can assign an agent to it (see [The person as an agent](/builder/outworlder)).
 
 Run the flow with one `-a` flag per role:
 
@@ -87,7 +75,12 @@ Add a mixin to a role type for anything the flow does beyond `spawn`, `run`, `fo
 | `SubagentStartHookAgentMixin` | call `on_subagent_start` |
 | `SubagentStopHookAgentMixin` | call `on_subagent_stop` |
 | `AskUserHookAgentMixin` | call `on_ask_user` |
-| `FakeToolAgentMixin` | set `_tools` on the role. See [Tools the agent can call](/builder/tools) |
+| `FakeToolAgentMixin` | set `tools` on the role. See [Tools the agent can call](/builder/tools) |
+| `ForkInPlaceAgentMixin` | call `fork`, the fork working where the session last did. See [Branch a conversation](/builder/branching) |
+| `ForkAgentMixin` | also fork, or move a session's later turn, into another directory |
+| `BlockingPreToolUseHookAgentMixin` | rely on `on_pre_tool_use` refusing a tool: only harnesses where it can fill the role. See [Hooks](/builder/hooks) |
+
+Three mixins bundle ones often needed together: `SubagentHookAgentMixin` (both subagent hooks), `InteractiveAgentMixin` (steering and `on_ask_user`), and `SupervisedAgentMixin` (interactive, `/goal`, and `on_permission_request`). Declaring one declares its parts.
 
 Mixins enforce a contract on both sides. Only a harness that supports every mixin on a role can fill it; any other is refused before the run starts:
 
@@ -130,7 +123,7 @@ from hmz.flows import ClaudeCodeAgent, Permission
 
 
 class Coder(ClaudeCodeAgent):
-    _permission = Permission(network=False)
+    permission = Permission(network=False)
 ```
 
 Passing any other harness for this role is refused before the run starts. In a subflow, a mismatch raises `HarnessMismatch` (see [Call another flow](/builder/calling-flows)).
@@ -143,10 +136,10 @@ Set four class variables on a role type to configure its sessions.
 
 | Class variable | Default | Sets |
 | --- | --- | --- |
-| `_permission` | `Permission()`: change the working directory, read the rest of the machine, use the network | What the agent may touch. See [Skills and permissions](/builder/skills) |
-| `_skills` | `()` | The skills its sessions are given. See [Skills and permissions](/builder/skills) |
-| `_tools` | `()` | Functions of the flow offered as tools. Needs `FakeToolAgentMixin` |
-| `_clis` | `()` | Command lines of the flow put on the agent's `PATH`. Needs no mixin. Not for `litellm` |
+| `permission` | `Permission()`: change the working directory, read the rest of the machine, use the network | What the agent may touch. See [Skills and permissions](/builder/skills) |
+| `skills` | `()` | The skills its sessions are given. See [Skills and permissions](/builder/skills) |
+| `tools` | `()` | Functions of the flow offered as tools. Needs `FakeToolAgentMixin` |
+| `clis` | `()` | Command lines of the flow put on the agent's `PATH`. Needs no mixin. Not for `litellm` |
 
 ## Inspect the assigned agent
 
@@ -212,7 +205,7 @@ Pass one `-a ROLE=CLI/MODEL:EFFORT` flag per role. Omitting a required role refu
 
 ## Good to know
 
-- A role type cannot inherit from two harnesses, `Outworlder` accepts no harness or mixin, and setting `_tools` requires `FakeToolAgentMixin`. Violating any of these raises `FlowDefinitionError` when Humanize loads the flow. So does a class variable of the wrong type, a tool or command line named twice, an environment's mixin on an agent role, or `_clis` on an `Outworlder` or `LiteLLMAgent` role.
-- A `grok` agent on a role with `_tools` raises `HarnessUnrecoverable` on turns with `output_schema`, on the first turn of a fork, when `network=False`, or when its permission lets it write nowhere.
-- A `litellm` agent is refused for any role that sets `_clis` because it has no shell.
+- A role type cannot inherit from two harnesses, `Outworlder` accepts no harness or mixin, and setting `tools` requires `FakeToolAgentMixin`. Violating any of these raises `FlowDefinitionError` when Humanize loads the flow. So does a class variable of the wrong type, a tool or command line named twice, an environment's mixin on an agent role, or `clis` on an `Outworlder` or `LiteLLMAgent` role.
+- A `grok` agent on a role with `tools` raises `HarnessUnrecoverable` on turns with `output_schema`, on the first turn of a fork, when `network=False`, or when its permission lets it write nowhere.
+- A `litellm` agent is refused for any role that sets `clis` because it has no shell.
 - In tests, `run_fake` fills any unassigned required role with a scripted agent matching the requested harness, defaulting to Claude Code. Unassigned optional roles remain omitted. See [Test a flow](/builder/testing).

@@ -14,7 +14,6 @@ MODULES = (
     "environments",
     "fakes",
     "finding",
-    "harbors",
     "harnesses",
     "index",
     "journaling",

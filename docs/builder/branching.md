@@ -23,6 +23,7 @@ from hmz.flows import (
     EnvCollection,
     FlowContext,
     FlowParams,
+    ForkAgentMixin,
     GitWorktreeEnvMixin,
     LocalEnv,
     flow,
@@ -31,8 +32,12 @@ from hmz.flows import (
 WAYS = ("as a percentage off the total", "as a fixed amount off the total")
 
 
+class Coder(Agent, ForkAgentMixin):
+    """Forks into worktrees of its own."""
+
+
 class Agents(AgentCollection):
-    coder: Agent
+    coder: Coder
 
 
 class Workspace(LocalEnv, GitWorktreeEnvMixin):
@@ -87,7 +92,7 @@ In Humanize Desktop, the epic lists three sessions under the agent. Select a for
 
 ## Fork in the same directory
 
-If your branches only answer questions and write no files, run their first turns in the original session's environment. More harnesses support forking in the same directory.
+If your branches only answer questions and write no files, run their first turns in the original session's environment. Declare `ForkInPlaceAgentMixin` instead of `ForkAgentMixin`: more harnesses support forking in the same directory.
 
 ```python
 careful = await coder.fork(base)
@@ -100,13 +105,13 @@ plans = await asyncio.gather(
 
 ## Check harness support
 
-Every agent has `fork` without needing a mixin. What a fork can do depends on the harness filling the role.
+A role must declare a fork mixin to call `fork`. The mixin decides which harnesses can fill the role.
 
-| Harness | Forks |
-| --- | --- |
-| `claude`, `codex`, `kimi`, `litellm` | Into any directory on the same machine. |
-| `pi`, `omp`, `grok`, `opencode`, `mimo`, `qwen`, `acp` | Only into the directory the session last worked in. An `acp` CLI forks only if it offers forking. |
-| `cursor-agent`, `mcode`, `agy`, `dsh` | Not at all. |
+| Mixin | Lets the role | Harnesses |
+| --- | --- | --- |
+| `ForkAgentMixin` | Fork into any directory on the same machine, and move a session's later turn into another directory. | `claude`, `codex`, `kimi`, `litellm` |
+| `ForkInPlaceAgentMixin` | Fork only into the directory the session last worked in. | the four above, and `pi`, `omp`, `grok`, `opencode`, `mimo`, `qwen`, `acp`. An `acp` CLI forks only if it offers forking. |
+| neither | Not fork at all. | every harness, including `cursor-agent`, `mcode`, `agy`, `dsh` |
 
 No harness forks onto another machine.
 
@@ -116,8 +121,9 @@ Humanize raises an error either when you call `fork` or on the fork's first `run
 
 | Raised by | Error | When |
 | --- | --- | --- |
+| `fork` | `CapabilityNotGranted` | The role declares neither fork mixin. An outworlder has no `fork`. |
 | `fork` | `SessionError` | The session is not this agent's, is closed, or has taken no turn. |
-| `fork` | `UnsupportedOperation` | The agent is an outworlder. |
+| The fork's first `run` | `CapabilityNotGranted` | The turn's environment is another directory and the role does not declare `ForkAgentMixin`. |
 | The fork's first `run` | `UnsupportedOperation` | The harness does not fork, the turn's environment is on another machine, or it is another directory on a harness that forks only in place. |
 | The fork's first `run` | `SessionError` | The session it was forked from has taken a turn since the fork, or the harness could not cut the fork. |
 | The fork's first `run` | `HarnessUnrecoverable` | The harness is `grok` and the role offers fake tools. |

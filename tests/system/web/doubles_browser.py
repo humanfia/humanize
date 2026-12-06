@@ -17,14 +17,15 @@ import io
 import json
 import os
 import re
-import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hmz.daemon import where
 from hmz.runtime.epic import JOURNAL
 from tests.conftest import places, rehome
 from tests.integration.doubles_web import PATIENCE
@@ -219,7 +220,7 @@ def kept(page: Page, *entries: dict[str, Any]) -> None:
 
     Args:
       page: The page.
-      entries: Each `{name, id, routes}`.
+      entries: Each `{name, routes, secret?}`.
     """
     page.evaluate(
         """async (entries) => {
@@ -231,22 +232,18 @@ def kept(page: Page, *entries: dict[str, Any]) -> None:
     again(page)
 
 
-def _frames(buffer: bytearray, message: str | bytes) -> Iterator[tuple[bytes, Any]]:
-    """Each whole frame of the bytes heard so far, and what it says, as `/rpc` carries them."""
+def _lines(buffer: bytearray, message: str | bytes) -> Iterator[tuple[bytes, Any]]:
+    """Each whole line of the bytes heard so far, and what it says, as `/rpc` carries them."""
     buffer.extend(message.encode() if isinstance(message, str) else message)
-    while len(buffer) >= 4:
-        (length,) = struct.unpack(">I", buffer[:4])
-        if len(buffer) < 4 + length:
-            return
-        frame = bytes(buffer[: 4 + length])
-        del buffer[: 4 + length]
-        yield frame, json.loads(frame[4:])
+    while (end := buffer.find(b"\n")) >= 0:
+        whole = bytes(buffer[: end + 1])
+        del buffer[: end + 1]
+        yield whole, json.loads(whole)
 
 
-def frame(value: Any) -> bytes:
-    """One value as one frame of the wire: its length, then its JSON."""
-    payload = json.dumps(value).encode()
-    return struct.pack(">I", len(payload)) + payload
+def line(value: Any) -> bytes:
+    """One value as one line of the wire: its compact JSON, then a line feed."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
 
 
 #: What answers a method faked on the wire, given its params.
@@ -255,7 +252,7 @@ type _Answers = Callable[[Any], dict[str, Any] | None]
 
 @dataclasses.dataclass
 class Wire:
-    """`/rpc`, carried between the page and Local as it is, a frame at a time.
+    """`/rpc`, carried between the page and Local as it is, a line at a time.
 
     What the page calls is kept; a method `faked` names is answered here, never reaching Local,
     with what it gives -- `{"result": ...}` or `{"error": {"code": ..., "message": ...}}` --
@@ -316,7 +313,7 @@ class Wire:
         at = next(i for i, (one, _) in enumerate(self._later) if one == method)
         _, ident = self._later.pop(at)
         assert self._page is not None
-        self._page.send(frame({"jsonrpc": "2.0", "id": ident, "result": result}))
+        self._page.send(line({"jsonrpc": "2.0", "id": ident, "result": result}))
 
     def params(self, method: str) -> list[Any]:
         """What each call of `method` so far was called with."""
@@ -328,7 +325,7 @@ class Wire:
             page.wait_for_timeout(50)
         assert self._page is not None
         self._page.send(
-            frame(
+            line(
                 {
                     "jsonrpc": "2.0",
                     "method": "notices.event",
@@ -346,7 +343,7 @@ class Wire:
         up, down = bytearray(), bytearray()
 
         def from_page(message: str | bytes) -> None:
-            for whole, said in _frames(up, message):
+            for whole, said in _lines(up, message):
                 method = said.get("method")
                 if method:
                     self.calls.append((method, said.get("params")))
@@ -356,14 +353,14 @@ class Wire:
                     if answer is None:
                         self._later.append((method, said["id"]))
                     else:
-                        ws.send(frame({"jsonrpc": "2.0", "id": said["id"], **answer}))
+                        ws.send(line({"jsonrpc": "2.0", "id": said["id"], **answer}))
                 elif method in self.held:
                     self.waiting.append(whole)
                 else:
                     server.send(whole)
 
         def from_server(message: str | bytes) -> None:
-            for whole, said in _frames(down, message):
+            for whole, said in _lines(down, message):
                 result = said.get("result")
                 if isinstance(result, dict) and {"sub", "last"} <= result.keys():
                     self.sub = result["sub"]
@@ -375,20 +372,26 @@ class Wire:
 
 @dataclasses.dataclass(frozen=True)
 class Another:
-    """`hmz daemon serve` under a home of its own, as another machine's daemon: its TCP port."""
+    """`hmz daemon serve` under a home of its own, as another machine's daemon.
+
+    Its TCP port, and a secret it made, which the page reaches it with.
+    """
 
     env: dict[str, str]
     port: int
+    secret: str
 
-    def code(self) -> str:
-        """A pairing code it makes, over its listener."""
-        return subprocess.run(
-            [sys.executable, "-m", "hmz", "devices", "pair"],
-            env=self.env,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()[0]
+    def entry(self, name: str) -> dict[str, Any]:
+        """It, as the page keeps it under a name."""
+        return {
+            "name": name,
+            "routes": [f"tcp://127.0.0.1:{self.port}"],
+            "secret": self.secret,
+        }
+
+
+#: A secret, as `hmz daemon secrets generate` says it.
+_SECRET = re.compile(r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}")
 
 
 @contextlib.contextmanager
@@ -396,12 +399,14 @@ def another(under: Path) -> Generator[Another]:
     """Another machine's daemon, listening on a TCP port of loopback, until the block ends."""
     # A home of its own, which is where it reads Humanize's own settings.
     (under / "another-home").mkdir(exist_ok=True)
+    # Short, as a socket's path under it must be; and its daemon's own.
+    short = tempfile.mkdtemp(prefix="a", dir=os.environ.get("TMPDIR"))
     there = dict(
         os.environ,
         HOME=str(under / "another-home"),
         **places(under / "another"),
-        # Short, as a socket's path under it must be.
-        TMPDIR=tempfile.mkdtemp(prefix="a", dir=os.environ.get("TMPDIR")),
+        TMPDIR=short,
+        XDG_RUNTIME_DIR=short,
     )
     serving = subprocess.Popen(
         [
@@ -418,22 +423,31 @@ def another(under: Path) -> Generator[Another]:
         text=True,
     )
     try:
+        # A secret is asked of it once it holds its directory, else the asking starts another.
+        ending = time.monotonic() + 30
+        while where.held(Path(short) / "hmz").get("pid") != serving.pid:
+            assert serving.poll() is None
+            assert time.monotonic() < ending
+            time.sleep(0.1)
+        made = subprocess.run(
+            [sys.executable, "-m", "hmz", "daemon", "secrets", "generate", "web"],
+            env=there,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        secret = _SECRET.search(made.stdout)
+        assert secret is not None, made.stdout
+        # Its TCP listener opens once it has a secret.
         assert serving.stdout is not None
-        said = serving.stdout.readline()
-        assert "listening on tcp://" in said, said
-        yield Another(there, int(said.strip().rsplit(":", 1)[1]))
+        said = ""
+        while "listening on tcp://" not in said:
+            said = serving.stdout.readline()
+            assert said, "the daemon there ended"
+        yield Another(there, int(said.strip().rsplit(":", 1)[1]), secret.group())
     finally:
         serving.terminate()
         serving.wait(10)
-
-
-def paired(page: Page, name: str, code: str) -> None:
-    """Pairs the page with a daemon by its code, as the Daemons settings do, and opens it again."""
-    page.evaluate(
-        "async ([name, code]) => (await import('/api.js')).pair(name, code)",
-        [name, code],
-    )
-    again(page)
 
 
 def chatted(page: Session, workspace: Path, task: str, *, stopped: bool = True) -> str:
@@ -452,7 +466,6 @@ def chatted(page: Session, workspace: Path, task: str, *, stopped: bool = True) 
     Returns:
       The chat's id.
     """
-    import time
     import uuid
 
     from tests.integration.doubles_core import AGENT

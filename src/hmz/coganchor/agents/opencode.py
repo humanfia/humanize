@@ -34,6 +34,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.coganchor.launch import run
+
 from .base import AgentBase, CommandSessionBase
 from .config import AgentConfig, Unserved
 from .event import Event, Failed, Usage
@@ -71,7 +73,7 @@ _CACHED = ("read", "write")
 #: would be a grant that means nothing. :attr:`OpencodeSession.reaches` names them, and
 #: mimocode names one more than opencode does.
 #:
-#: `ask` is never emitted: a grant is never held by asking (protocol/daemon/agents.md 6.2.2), and a
+#: `ask` is never emitted: a grant is never held by asking, and a
 #: headless run answers one itself anyway. An agent with no fence has no row at all, which is
 #: the whole of what there is to say about it: an agent driven by hand is one Humanize has no
 #: business writing a permission for, and runs at whatever the person at this machine has
@@ -392,7 +394,7 @@ class OpencodeSession(CommandSessionBase):
         except (OSError, ValueError):
             return None
         try:
-            done = subprocess.run(
+            done = run(
                 argv,
                 # As a turn's own process is: an anchored one is put there by the anchor.
                 cwd=None if self._agent.anchor is not None else self._workspace(),
@@ -603,7 +605,7 @@ class OpencodeSession(CommandSessionBase):
         Returns:
           The directory holding each one's `SKILL.md`.
         """
-        from hmz.coganchor.elsewhere import elsewhere
+        from hmz.coganchor.anchor import elsewhere
 
         anchor = self._agent.anchor
         if anchor is not None and (anchor.native or elsewhere(anchor)):
@@ -663,7 +665,7 @@ class OpencodeSession(CommandSessionBase):
 
         Not what holds the agent to the fence. opencode puts nothing around the commands its
         shell runs or around its own process, so those are held from outside by
-        ``hmz internal fence`` whatever is written here -- which is why this driver leaves
+        ``coganchor internal fence`` whatever is written here -- which is why this driver leaves
         :meth:`~hmz.coganchor.agents.AgentBase.natively` as it is. What this is for is the
         agent being refused by its tool, in words it can read, rather than by the kernel in an
         error it may take for something else: its file tools told not to change what the fence
@@ -942,7 +944,7 @@ class OpencodeAgentConfig(AgentConfig):
                 # three-answer `web_search` by.
                 "web_search": self.web_search is False,
                 # A fence that writes nothing has its file-writing tools withheld here and
-                # nowhere else (protocol/daemon/agents.md 6.2.3), and one that cuts the network
+                # nowhere else, and one that cuts the network
                 # takes the web tools away here whatever `web_search` says: a tool that runs at a
                 # host the fence still passes would otherwise be a way out of it.
                 "writes": self.fence is not None and not self.fence.writes,

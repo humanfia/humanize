@@ -27,7 +27,7 @@ workdir, the temporary directories and that minimum may be written, and nothing 
 
 A CLI that can enforce part of the fence itself is told to by its driver
 (:meth:`~hmz.coganchor.agents.AgentBase.natively`), and the rest is put around it from outside
-by ``hmz internal fence``: Landlock for the paths and TCP, a seccomp filter for every other
+by ``coganchor internal fence``: Landlock for the paths and TCP, a seccomp filter for every other
 kind of socket, and a proxy on loopback that is the one way out. Nothing is ever run wider
 than the permission: a session whose fence neither its CLI nor this machine can hold -- no
 Landlock, a kernel too old to cut the network, a carve-out its sandbox cannot draw, work that
@@ -35,7 +35,7 @@ lands on another machine -- is refused with :class:`~hmz.flows.HarnessSandboxed`
 opens. Which CLI enforces what natively is in `docs/reference/flows.md`.
 
 What the CLI's own controls are told is each coganchor driver's to say, read off that same
-fence and nothing else (protocol/daemon/agents.md Section 6.2): a fence that writes nothing
+fence and nothing else: a fence that writes nothing
 withholds the file-writing tools where the CLI can withhold them and keeps the shell, whose writes
 the fence refuses; a fence that writes somewhere gives every tool; and either way nothing is
 asked, at the CLI's nothing-asked mode -- `bypassPermissions` on Claude Code, approval `never`

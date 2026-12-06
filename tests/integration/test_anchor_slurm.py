@@ -1,9 +1,8 @@
-"""A job of a Slurm cluster held for the agent, reached by `srun` or over TCP, end to end.
+"""A job of a Slurm cluster held for the agent, reached by `srun`, end to end.
 
 Against the fake `sbatch`, `squeue`, `scancel` and `srun` in `doubles_anchor`, whose one node
-is this machine: the job really runs here, the serving half's archive is really put in the far
-home and the serving half really answers -- down an `srun` per connection, or listening for
-connections that present the job's secret.
+is this machine: the job really runs here, and the anchor the controller opens on it really
+answers.
 """
 
 from __future__ import annotations
@@ -14,10 +13,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import AnchorConfig, transport
 from hmz.coganchor.machines import Mapped, SlurmConfig
-from hmz.coganchor.machines.slurm import TCP, jobs
-from hmz.coganchor.remote import RemoteClient
+from hmz.coganchor.machines.slurm import jobs
 from tests.integration.doubles_anchor import Fakes, slurm
 
 if TYPE_CHECKING:
@@ -90,75 +87,6 @@ def test_a_job_is_submitted_reached_by_srun_and_cancelled(
 
     assert _gone()
     assert cluster.calls("scancel") == [[job]]
-
-
-def test_a_job_reached_over_tcp_serves_every_connection_that_has_its_secret(
-    cluster: Fakes, workspace: Path
-) -> None:
-    machine = _config(workspace, via=TCP).create()
-
-    anchor = machine.start()
-    try:
-        assert anchor.target.startswith("tcp://localhost:")
-        assert anchor.token
-        (submitted,) = cluster.calls("sbatch")
-        assert anchor.token not in " ".join(submitted)  # which anybody here could read
-        for one in range(
-            3
-        ):  # one listener, many connections, and no `srun` held for any
-            with Mapped(anchor) as there:
-                assert there.run(["/bin/sh", "-c", f"echo {one} > c{one}.txt"]).ok
-        assert sorted(one.name for one in workspace.glob("c*.txt")) == [
-            "c0.txt",
-            "c1.txt",
-            "c2.txt",
-        ]
-        srun = len(cluster.calls("srun"))
-        with Mapped(anchor) as there:
-            there.run(["/bin/true"])
-        assert len(cluster.calls("srun")) == srun
-
-        forged = AnchorConfig(
-            target=anchor.target, workspace=anchor.workspace, token="forged"
-        )
-        link = transport.connect(transport.Target.parse(forged.target), ["/"])
-        try:
-            with pytest.raises(Exception, match="token"):
-                RemoteClient(link.channel).start("forged")
-        finally:
-            link.close()
-    finally:
-        machine.stop()
-
-    assert _gone()
-
-
-def test_a_job_reached_over_tcp_holds_what_is_derived_from_a_workdir(
-    cluster: Fakes, workspace: Path
-) -> None:
-    machine = _config(workspace, via=TCP).create()
-    derived = (
-        cluster.home / ".local/state/hmz/envs/project-0123456789ab" / "scratch" / "s"
-    )
-
-    anchor = machine.start()
-    try:
-        link = transport.connect(
-            transport.Target.parse(anchor.target), ["/"], anchor.token
-        )
-        try:
-            client = RemoteClient(link.channel)
-            client.start(anchor.token)
-            client.mkdir(str(derived), parents=True)
-            with pytest.raises(OSError, match="outside every export"):
-                client.mkdir(str(cluster.home / ".local/state/hmz/other"))
-        finally:
-            link.close()
-        assert derived.is_dir()
-    finally:
-        machine.stop()
-
-    assert _gone()
 
 
 def test_a_job_whose_node_lacks_the_workspace_is_refused_and_cancelled(

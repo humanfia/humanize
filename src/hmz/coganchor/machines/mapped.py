@@ -22,18 +22,17 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import io
 import os
 import shlex
 import threading
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Self, cast
+from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
     from hmz.coganchor import AnchorConfig
-    from hmz.coganchor.remote import RemoteClient
+    from hmz.coganchor.opened import Opened
 
 __all__ = ["Mapped", "Ran"]
 
@@ -67,9 +66,9 @@ class Ran:
 class Mapped:
     """The workspace on the machine a run lands on, reached the way a turn reaches it.
 
-    Opened when a flow first asks for it and held for the rest of the run: the connection is
-    the same one an anchored turn opens, and opening one per read would be a handshake per
-    line of a file.
+    Opened when a flow first asks for it and held for the rest of the run: an anchor the
+    controller holds open on the target, the same road an anchored turn takes, and opening one
+    per read would be a handshake per line of a file.
 
     Every path may be given as the machine names it or relative to the workspace, since those
     are the same path for a container that was handed the project directory at the path it
@@ -83,8 +82,7 @@ class Mapped:
           anchor: Where the run's work lands, which is what a turn of it is run under.
         """
         self._anchor = anchor
-        self._client: RemoteClient | None = None
-        self._link: Any = None
+        self._opened: Opened | None = None
         self._lock = threading.RLock()
         self._workspace = ""
 
@@ -111,9 +109,7 @@ class Mapped:
 
     def read_bytes(self, path: str) -> bytes:
         """The same, as the bytes themselves."""
-        held = io.BytesIO()
-        self._client_of().read_file(self._at(path), held)
-        return held.getvalue()
+        return self._client_of().read(self._at(path))
 
     def write_text(
         self, path: str, said: str, encoding: str = "utf-8", mode: int | None = None
@@ -133,7 +129,7 @@ class Mapped:
 
     def write_bytes(self, path: str, said: bytes, mode: int | None = None) -> None:
         """The same, from the bytes themselves."""
-        self._client_of().write_file(self._at(path), io.BytesIO(said), mode)
+        self._client_of().write(self._at(path), said, mode)
 
     def listdir(self, path: str = "") -> list[str]:
         """What is in a directory on the machine.
@@ -148,13 +144,7 @@ class Mapped:
           OSError: If it is not there, or cannot be read.
         """
         said = self._client_of().listdir(self._at(path) if path else self.workspace)
-        entries = cast("list[Any]", said.get("entries") or [])
-        return [
-            str(cast("dict[str, Any]", one).get("name", one))
-            if isinstance(one, dict)
-            else str(one)
-            for one in entries
-        ]
+        return [str(one.get("name", "")) for one in said]
 
     def exists(self, path: str) -> bool:
         """Whether something is at that path on the machine.
@@ -173,10 +163,12 @@ class Mapped:
             path: opening the connection is outside the guard below so that a target nobody
             can talk to says so rather than saying every path exists.
         """
+        from hmz.coganchor.opened import TargetError
+
         client, at = self._client_of(), self._at(path)
         try:
             client.listdir(at)
-        except OSError as why:
+        except TargetError as why:
             return why.errno != errno.ENOENT
         return True
 
@@ -221,7 +213,7 @@ class Mapped:
         status: list[int] = []
         went: list[OSError] = []
 
-        def wrote(_stream: Any, data: bytes) -> None:
+        def wrote(_stream: int, data: bytes) -> None:
             said.append(data)
 
         def ended(payload: dict[str, Any] | None, why: OSError | None) -> None:
@@ -239,7 +231,7 @@ class Mapped:
             done.set()
 
         client = self._client_of()
-        handle = client.start_exec(
+        handle = client.start(
             held,
             self._at(cwd) if cwd else self.workspace,
             dict(env or {}),
@@ -248,7 +240,7 @@ class Mapped:
         )
         # Its input ends where it began, since nothing here can send it any: a command that
         # reads to the end of one -- `cat`, a `git apply` with no file -- would otherwise wait
-        # for what cannot arrive, and the wait below has no end of its own. A channel that has
+        # for what cannot arrive, and the wait below has no end of its own. A session that has
         # already died is left to say so through `ended`, which is where the real error is.
         with contextlib.suppress(OSError):
             handle.close_stdin()
@@ -264,47 +256,30 @@ class Mapped:
         )
 
     def close(self) -> None:
-        """Lets go of the connection, for a run that is over. Doing it twice does it once."""
+        """Lets go of the anchor, for a run that is over. Doing it twice does it once."""
         with self._lock:
-            client, self._client = self._client, None
-            link, self._link = self._link, None
-        if client is not None:
-            client.close()
-        if link is not None:
-            link.close()
+            opened, self._opened = self._opened, None
+        if opened is not None:
+            opened.close()
 
     def _open(self) -> None:
-        """Connects, once, the first time a flow asks for anything."""
+        """Opens the anchor, once, the first time a flow asks for anything.
+
+        Held only once it is whole: an anchor the controller would not open is what every later
+        ask would read as an empty workspace, so nothing is kept and the next ask opens again.
+        """
         with self._lock:
-            if self._client is not None:
+            if self._opened is not None:
                 return
-            from hmz.coganchor import transport
-            from hmz.coganchor.remote import RemoteClient
+            from hmz.coganchor.opened import Opened
 
-            target, workspace, export = self._anchor.mount()
-            link = transport.connect(target, [export], self._anchor.token)
-            client = RemoteClient(link.channel)
-            try:
-                client.start(self._anchor.token)
-            except BaseException:
-                # Held only once it is whole. A handshake that failed halfway is what every
-                # later ask reads as an open mapping -- an empty workspace, and a path that
-                # is there because asking about it failed -- so it is let go of here and the
-                # next ask connects again. The link is let go of whatever the client makes of
-                # being closed: it is the child process and the pipes, and leaking those is
-                # the very thing this handler is here to stop.
-                try:
-                    client.close()
-                finally:
-                    link.close()
-                raise
-            self._link, self._client, self._workspace = link, client, workspace
+            self._opened, self._workspace = Opened.at(self._anchor)
 
-    def _client_of(self) -> RemoteClient:
-        """The connection, opening it where nothing has yet."""
+    def _client_of(self) -> Opened:
+        """The anchor, opening it where nothing has yet."""
         self._open()
-        assert self._client is not None  # noqa: S101 -- `_open` set it or raised
-        return self._client
+        assert self._opened is not None  # noqa: S101 -- `_open` set it or raised
+        return self._opened
 
     def _at(self, path: str) -> str:
         """One path as the machine names it.

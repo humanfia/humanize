@@ -6,13 +6,11 @@ import os
 import sys
 import types
 from importlib.metadata import version
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import pytest
 
-import hmz.coganchor.binary
 import hmz.daemon
 from hmz.cli import COMMANDS, INTERNAL, main, many, opens, output, summaries
 
@@ -41,12 +39,11 @@ def test_the_commands_are_these_and_the_internal_door() -> None:
         "exec",
         "web",
         "daemon",
-        "relay",
         "update",
         "internal",
     ]
     assert list(COMMANDS) == commands
-    assert set(INTERNAL) == {"anchor", "cli", "cred", "fence", "hook", "tools"}
+    assert set(INTERNAL) == {"cli", "hook", "tools"}
     for run, summary in (*COMMANDS.values(), *INTERNAL.values()):
         assert callable(run)
         assert summary
@@ -103,12 +100,12 @@ def test_the_summaries_are_of_every_command_those_that_read_their_own_line_first
     found = summaries()
     assert list(found)[: len(COMMANDS)] == list(COMMANDS)
     assert found["exec"] == "run an agent flow in this directory"
-    assert found["devices"] == "list and revoke the devices paired with this daemon"
+    assert found["daemons"] == "list, add and remove the daemons of other machines"
     assert found["help"] == "show the help of hmz or of one command"
 
     # A name in both is routed to the first, and is listed as it.
-    monkeypatch.setitem(COMMANDS, "devices", (main, "an older devices"))
-    assert summaries()["devices"] == "an older devices"
+    monkeypatch.setitem(COMMANDS, "daemons", (main, "an older daemons"))
+    assert summaries()["daemons"] == "an older daemons"
 
 
 @pytest.mark.parametrize("argv", [["bogus"], ["--version", "extra"], ["-x"], ["Exec"]])
@@ -139,7 +136,7 @@ def test_internal_naming_none_of_them_is_refused(
     assert "usage: hmz internal" in capsys.readouterr().err
 
 
-def test_internal_help_lists_all_six(capsys: pytest.CaptureFixture[str]) -> None:
+def test_internal_help_lists_them_all(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as raised:
         main(["internal", "--help"])
     assert raised.value.code == 0
@@ -150,11 +147,7 @@ def test_internal_help_lists_all_six(capsys: pytest.CaptureFixture[str]) -> None
         assert summary in out
 
 
-#: The three of them `coganchor` carries out, which this process becomes.
-COGANCHOR = ("anchor", "cred", "fence")
-
-
-@pytest.mark.parametrize("name", sorted(set(INTERNAL) - set(COGANCHOR)))
+@pytest.mark.parametrize("name", sorted(INTERNAL))
 def test_each_internal_command_answers_its_own_help(
     name: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -162,50 +155,6 @@ def test_each_internal_command_answers_its_own_help(
         main(["internal", name, "--help"])
     assert raised.value.code == 0
     assert f"hmz internal {name}" in capsys.readouterr().out
-
-
-class _Became(Exception):  # noqa: N818 -- what happened, not what went wrong
-    """What a stand-in for `os.execv` raises in place of becoming the program."""
-
-
-@pytest.mark.parametrize(
-    ("argv", "line"),
-    [
-        (["anchor", "--target=local", "claude"], ["cog", "--target=local", "claude"]),
-        (["anchor", "serve", "--stdio"], ["anchor", "--stdio"]),
-        (["anchor", "rendezvous", "--listen", "0"], ["broker", "--listen", "0"]),
-        (["cred", "--map", "/a=/b", "--", "claude"],
-         ["internal", "cred", "--map", "/a=/b", "--", "claude"]),
-        (["fence", "--policy", "{}", "--", "claude"],
-         ["internal", "fence", "--policy", "{}", "--", "claude"]),
-    ],
-)  # fmt: skip
-def test_the_anchors_internal_commands_become_coganchor(
-    monkeypatch: pytest.MonkeyPatch, argv: list[str], line: list[str]
-) -> None:
-    became: list[tuple[Path, list[str]]] = []
-
-    def execv(program: Path, args: list[str]) -> NoReturn:
-        became.append((program, args))
-        raise _Became
-
-    monkeypatch.setattr(hmz.coganchor.binary, "found", lambda: Path("/opt/coganchor"))
-    monkeypatch.setattr(os, "execv", execv)
-
-    with pytest.raises(_Became):
-        main(["internal", *argv])
-
-    assert became == [(Path("/opt/coganchor"), ["/opt/coganchor", *line])]
-
-
-@pytest.mark.parametrize("name", COGANCHOR)
-def test_with_no_coganchor_built_here_an_anchor_command_is_not_found(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], name: str
-) -> None:
-    monkeypatch.setattr(hmz.coganchor.binary, "found", lambda: None)
-
-    assert main(["internal", name, "--help"]) == 127
-    assert "hmz: no coganchor is built for this machine (" in capsys.readouterr().err
 
 
 class _App:

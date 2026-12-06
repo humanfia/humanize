@@ -36,11 +36,11 @@ export async function until(check, ms = 5000) {
  * A daemon with one epic and its notices, kept across sessions: every call it is made is in
  * `calls`, every session it served in `sessions`. `methods` adds or replaces methods.
  *
- * @param {{id?: string, methods?: Record<string, (params: object, peer: Peer) => unknown>}} [options]
+ * @param {{machine?: string, methods?: Record<string, (params: object, peer: Peer) => unknown>}} [options]
  */
-export function daemon({ id = 'a'.repeat(52), methods = {} } = {}) {
+export function daemon({ machine = 'here', methods = {} } = {}) {
   const state = {
-    id,
+    machine,
     epoch: 'e1',
     records: [],
     notices: [],
@@ -69,8 +69,8 @@ export function daemon({ id = 'a'.repeat(52), methods = {} } = {}) {
       const session = { peer: /** @type {Peer} */ (/** @type {unknown} */ (null)), subs }
       const own = {
         'session.hello': (params) => {
-          if (params.protocol.split('.')[0] !== '3') throw new RpcError(426, 'held for frontends by a newer Humanize; `hmz` of it reads it', { protocol: '3.0.0' })
-          return { daemon_id: state.id, version: '0.0.0', protocol: '3.0.0', capabilities: [], machine: 'here', wsl: null, newer: '', paired: true, device: 'local' }
+          if (params.protocol.split('.')[0] !== '4') throw new RpcError(426, 'held for frontends by a newer Humanize; `hmz` of it reads it', { protocol: '3.0.0' })
+          return { version: '0.0.0', protocol: '4.0.0', machine: state.machine, wsl: null, newer: '', device: 'local' }
         },
         echo: (params) => params,
         'epic.attach': (params, peer) => {
@@ -116,14 +116,14 @@ export function daemon({ id = 'a'.repeat(52), methods = {} } = {}) {
 
 /**
  * A provider opening every route as a pipe to `served`, telling `opened` each route it opens and
- * `servers` the STUN and TURN servers it was given to open it with.
+ * `secrets` the secret it was given to open it with.
  */
-export function provider(served, opened = [], servers = []) {
+export function provider(served, opened = [], secrets = []) {
   return {
     opens: () => true,
-    async open(route, id, { iceServers } = {}) {
+    async open(route, secret) {
       opened.push(route)
-      servers.push(iceServers)
+      secrets.push(secret)
       const [mine, theirs] = duplex()
       served.serve(theirs)
       return mine
@@ -171,7 +171,8 @@ class FakeBase {
     this.stores.delete(name)
   }
   get objectStoreNames() {
-    return [...this.stores.keys()]
+    // A DOMStringList: a list that also says whether it holds a name.
+    return Object.assign([...this.stores.keys()], { contains: (name) => this.stores.has(name) })
   }
   transaction() {
     return new FakeTransaction(this)

@@ -1,24 +1,42 @@
-//! The cog's client of an anchor. Port of `hmz.coganchor.remote`. [Unit 7]
+//! The cog's client of an anchor: one HTTP/2 connection per edge ([`Edge`]) carrying gRPC
+//! `coganchor.v1` for metadata, commands and tunnels, and S3 ([`s3::Objects`]) for file
+//! content, behind the blocking [`RemoteClient`] the cog's threads call.
 //!
-//! One reader thread demultiplexes replies by message id. Filesystem calls block (the traced
-//! process is stopped anyway); commands and tunnels are asynchronous: their frames arrive as
-//! [`Event`]s on a channel, so a command running for minutes never stalls the supervisor.
+//! Filesystem calls block (the traced process is stopped anyway); commands and tunnels are
+//! asynchronous: what they bring arrives as [`Event`]s on a channel, so a command running for
+//! minutes never stalls the supervisor.
+//!
+//! A cog's client rides the edge its node brought up ([`RemoteClient::over`]), on the node's
+//! runtime. A client over a carrier of its own ([`RemoteClient::new`]) runs nothing before
+//! [`RemoteClient::start`], where its runtime and threads are made.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
+pub mod edge;
+pub mod s3;
+
+use std::io;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::Duration;
 
+use bytes::Bytes;
 use serde_json::Value;
+use tokio::runtime::{Handle, Runtime};
+use tokio::sync::watch;
+use tokio_stream::wrappers::ReceiverStream;
 
-use crate::proto::{
-    CHUNK_SIZE, Channel, Frame, Kind, Meta, Op, PROTOCOL_VERSION, RemoteError, Stream,
-};
+pub use edge::{Carrier, Edge, status_error};
 
-/// How long a call may take before the target is presumed dead. `remote.DEFAULT_TIMEOUT`.
+use std::os::unix::ffi::{OsStrExt, OsStringExt as _};
+
+use crate::pb;
+use crate::proto::{CASE_INSENSITIVE, Meta, Op, RemoteError, Stream};
+
+/// How long a call may take before the target is presumed dead.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// How many messages a command's or tunnel's input holds before a sender waits.
+const QUEUED: usize = 64;
 
 /// What arrives on a long-lived exchange.
 #[derive(Debug)]
@@ -27,394 +45,980 @@ pub enum Event {
     Chunk(Stream, Vec<u8>),
     /// The end of one of its streams.
     End(Stream),
-    /// The exchange closed: the `RSP` metadata, or the `ERR`. Also sent, as an `EPIPE`-like
-    /// error, when the connection is lost.
+    /// The exchange closed: `{exit_code}` or `{signal}` for a command, `{}` for a tunnel; or
+    /// the error that ended it, an `EPIPE` when the connection is lost.
     Done(Result<Meta, RemoteError>),
 }
 
-/// One exchange in flight. `remote._Pending`.
-enum Pending {
-    /// A call someone is waiting on, collecting whatever `CHUNK`s it brings (a `read`'s).
-    Call {
-        body: Vec<u8>,
-        reply: Sender<Result<(Meta, Vec<u8>), RemoteError>>,
-    },
-    /// A command or tunnel, whose frames go on as they come.
-    Stream(Sender<Event>),
+/// Makes the carrier, inside the runtime, once the client starts.
+type Opener = Box<dyn FnOnce() -> io::Result<Box<dyn Carrier>> + Send>;
+
+/// Where a client's edge comes from: a carrier it shakes HTTP/2 over on a runtime of its own,
+/// or an edge already up on a runtime that is not its.
+enum Source {
+    Carrier(Opener),
+    Edge(Handle, Edge, Option<Follow>),
 }
 
-impl Pending {
-    /// Ends it with `outcome`.
-    fn finish(self, outcome: Result<Meta, RemoteError>) {
-        match self {
-            Pending::Call { body, reply } => {
-                let _ = reply.send(outcome.map(|meta| (meta, body)));
-            }
-            Pending::Stream(events) => {
-                let _ = events.send(Event::Done(outcome));
-            }
-        }
-    }
+/// The newest connection of an edge that is brought up again once it closes, if there is one.
+pub type Follow = Box<dyn Fn() -> Option<Edge> + Send + Sync>;
+
+/// How often a client whose edge closed looks for the edge brought up again.
+const FOLLOWING: Duration = Duration::from_millis(50);
+
+/// The connection a started client calls over, and the buckets on it.
+#[derive(Clone)]
+struct Linked {
+    edge: Edge,
+    objects: Arc<s3::Objects>,
 }
 
-/// What the client and every exchange it opened share.
-struct Shared {
-    channel: Arc<Channel>,
-    timeout: Duration,
-    /// The next message id: monotonically increasing, from 1.
-    ids: AtomicU64,
-    /// The exchanges in flight, and whether the connection is closed.
-    pending: Mutex<(bool, HashMap<u64, Pending>)>,
-    info: Mutex<Meta>,
-    reader: Mutex<Option<JoinHandle<()>>>,
+/// What a started client runs on.
+struct Live {
+    handle: Handle,
+    linked: RwLock<Linked>,
+    /// Where a newer connection of the edge is found once this one closes.
+    follow: Option<Follow>,
+    /// The exports' roots and buckets, and whether the anchor folds case: what the buckets of
+    /// a newer connection are made from.
+    roots: Vec<(String, String)>,
+    fold_case: bool,
 }
 
-impl Shared {
-    /// Opens an exchange. `remote._register`.
-    fn register(&self, pending: Pending) -> Result<u64, RemoteError> {
-        let id = self.ids.fetch_add(1, Ordering::SeqCst);
-        let mut state = self.pending.lock().unwrap();
-        if state.0 {
-            return Err(RemoteError::new(
-                libc::EPIPE,
-                "the connection to the target is closed",
-            ));
-        }
-        state.1.insert(id, pending);
-        Ok(id)
-    }
-
-    /// Forgets an exchange nobody is waiting on any more. `remote._discard`.
-    fn discard(&self, id: u64) {
-        self.pending.lock().unwrap().1.remove(&id);
-    }
-
-    /// Sends a frame, a closed connection being an `EPIPE`. `remote._send`.
-    fn send(&self, frame: &Frame) -> Result<(), RemoteError> {
-        self.channel
-            .send(frame)
-            .map_err(|error| RemoteError::new(libc::EPIPE, error.0))
-    }
-
-    /// Issues a request and blocks until the target replies. `remote.call`.
-    fn call(&self, op: Op, request: Meta, body: Vec<u8>) -> Result<(Meta, Vec<u8>), RemoteError> {
-        let (reply, answer) = mpsc::channel();
-        let id = self.register(Pending::Call {
-            body: Vec::new(),
-            reply,
-        })?;
-        if let Err(error) = self.send(&Frame::request(id, op, request, body)) {
-            self.discard(id);
-            return Err(error);
-        }
-        self.wait(id, &answer)
-    }
-
-    /// Waits for a call's reply, for at most the timeout. `remote._await`.
-    fn wait(
-        &self,
-        id: u64,
-        answer: &Receiver<Result<(Meta, Vec<u8>), RemoteError>>,
-    ) -> Result<(Meta, Vec<u8>), RemoteError> {
-        match answer.recv_timeout(self.timeout) {
-            Ok(outcome) => outcome,
-            Err(RecvTimeoutError::Timeout) => {
-                self.discard(id);
-                Err(RemoteError::new(
-                    libc::ETIMEDOUT,
-                    format!(
-                        "the target did not reply within {}s",
-                        self.timeout.as_secs_f64()
-                    ),
-                ))
-            }
-            Err(RecvTimeoutError::Disconnected) => Err(RemoteError::new(
-                libc::EPIPE,
-                "the connection to the target is closed",
-            )),
-        }
-    }
-
-    /// Reads frames until the connection ends, then fails whatever is still waiting.
-    /// `remote._read_loop`.
-    fn read_loop(&self) {
-        let failure = loop {
-            match self.channel.recv() {
-                Ok(Some(frame)) => self.deliver(frame),
-                Ok(None) => break RemoteError::new(libc::EPIPE, "the target disconnected"),
-                Err(error) => {
-                    tracing::warn!("connection to the target lost: {error}");
-                    break RemoteError::new(libc::EPIPE, error.0);
-                }
-            }
-        };
-        // Nothing is registered after this: a request now would wait for a reply nobody reads.
-        self.pending.lock().unwrap().0 = true;
-        self.fail_pending(failure);
-    }
-
-    /// Hands one frame to the exchange it belongs to. `remote._deliver`.
-    fn deliver(&self, frame: Frame) {
-        let mut state = self.pending.lock().unwrap();
-        match frame.kind {
-            Kind::Chunk | Kind::End => {
-                let stream = frame.stream();
-                match state.1.get_mut(&frame.id) {
-                    Some(Pending::Call { body, .. }) if frame.kind == Kind::Chunk => {
-                        body.extend_from_slice(&frame.body);
-                    }
-                    Some(Pending::Stream(events)) => {
-                        let _ = events.send(if frame.kind == Kind::Chunk {
-                            Event::Chunk(stream, frame.body)
-                        } else {
-                            Event::End(stream)
-                        });
-                    }
-                    _ => {}
-                }
-            }
-            Kind::Rsp | Kind::Err => {
-                let Some(pending) = state.1.remove(&frame.id) else {
-                    return;
-                };
-                drop(state);
-                pending.finish(if frame.kind == Kind::Err {
-                    Err(RemoteError::from_meta(&frame.meta))
-                } else {
-                    Ok(frame.meta)
-                });
-            }
-            // A request from the target is nothing this side answers.
-            Kind::Req => {}
-        }
-    }
-
-    /// Ends every exchange in flight with `error`. `remote._fail_pending`.
-    fn fail_pending(&self, error: RemoteError) {
-        let pending: Vec<Pending> = {
-            let mut state = self.pending.lock().unwrap();
-            state.1.drain().map(|(_, pending)| pending).collect()
-        };
-        for one in pending {
-            one.finish(Err(error.clone()));
-        }
-    }
+/// What a handshake over an edge learnt: the edge, the buckets on it and what they are made
+/// from, and the `Node.Hello` reply.
+struct Shaken {
+    edge: Edge,
+    objects: s3::Objects,
+    roots: Vec<(String, String)>,
+    fold_case: bool,
+    info: Meta,
 }
 
 /// A connection to an anchor.
 pub struct RemoteClient {
-    channel: Arc<Channel>,
-    shared: Arc<Shared>,
+    source: Mutex<Option<Source>>,
+    runtime: Mutex<Option<Runtime>>,
+    live: OnceLock<Live>,
+    info: Mutex<Meta>,
+    timeout: Duration,
+    closed: AtomicBool,
+    /// Tells calls in flight that the client is closing, so they return rather than wait.
+    closing: watch::Sender<bool>,
+    /// Held shared by every call on the runtime and exclusively by the close, which so never
+    /// shuts the runtime down under a call still waiting on it.
+    gate: RwLock<()>,
+    ids: AtomicU64,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn closed() -> RemoteError {
+    RemoteError::new(libc::EPIPE, "the connection to the target is closed")
 }
 
 impl RemoteClient {
-    /// A client over a channel. Nothing is read until [`RemoteClient::start`].
-    pub fn new(channel: Arc<Channel>) -> RemoteClient {
-        RemoteClient::with_timeout(channel, DEFAULT_TIMEOUT)
+    /// A client over the carrier `open` makes when it starts. Nothing runs until then.
+    pub fn new<C, F>(open: F) -> RemoteClient
+    where
+        C: Carrier,
+        F: FnOnce() -> io::Result<C> + Send + 'static,
+    {
+        RemoteClient::with_timeout(open, DEFAULT_TIMEOUT)
     }
 
     /// A client whose calls wait at most `timeout` for their replies.
-    pub fn with_timeout(channel: Arc<Channel>, timeout: Duration) -> RemoteClient {
+    pub fn with_timeout<C, F>(open: F, timeout: Duration) -> RemoteClient
+    where
+        C: Carrier,
+        F: FnOnce() -> io::Result<C> + Send + 'static,
+    {
+        let open: Opener = Box::new(move || open().map(|c| Box::new(c) as Box<dyn Carrier>));
+        RemoteClient::of(Source::Carrier(open), timeout)
+    }
+
+    /// A client of the edge `edge`, already up, driven by the runtime `handle` names.
+    pub fn over(handle: Handle, edge: Edge) -> RemoteClient {
+        RemoteClient::of(Source::Edge(handle, edge, None), DEFAULT_TIMEOUT)
+    }
+
+    /// A client of the edge `edge`, as [`RemoteClient::over`], that calls over the connection
+    /// `follow` finds once `edge`'s has closed: the edge brought up again.
+    pub fn following(handle: Handle, edge: Edge, follow: Follow) -> RemoteClient {
+        RemoteClient::of(Source::Edge(handle, edge, Some(follow)), DEFAULT_TIMEOUT)
+    }
+
+    fn of(source: Source, timeout: Duration) -> RemoteClient {
         RemoteClient {
-            channel: channel.clone(),
-            shared: Arc::new(Shared {
-                channel,
-                timeout,
-                ids: AtomicU64::new(1),
-                pending: Mutex::new((false, HashMap::new())),
-                info: Mutex::new(Meta::new()),
-                reader: Mutex::new(None),
-            }),
+            source: Mutex::new(Some(source)),
+            runtime: Mutex::new(None),
+            live: OnceLock::new(),
+            info: Mutex::new(Meta::new()),
+            timeout,
+            closed: AtomicBool::new(false),
+            closing: watch::channel(false).0,
+            gate: RwLock::new(()),
+            ids: AtomicU64::new(1),
         }
     }
 
-    /// Starts the reader thread and shakes hands, presenting `token` (or, inside TLS, proving
-    /// the key the channel is bound to and holding the anchor to proving it back); returns
-    /// the `HELLO` reply. Never call before a fork whose child must not inherit threads.
-    pub fn start(&self, token: Option<&str>) -> Result<Meta, RemoteError> {
-        {
-            let mut reader = self.shared.reader.lock().unwrap();
-            if reader.is_none() {
-                let shared = self.shared.clone();
-                *reader = Some(
-                    std::thread::Builder::new()
-                        .name("remote-reader".into())
-                        .spawn(move || shared.read_loop())
-                        .map_err(|error| RemoteError::from_io(&error, None))?,
-                );
-            }
+    /// Asks the anchor who it is (`Node.Hello`), having first, for a client over a carrier of
+    /// its own, started its runtime and shaken hands with HTTP/2 over it; returns that. Never
+    /// call before a fork whose child must not inherit threads.
+    pub fn start(&self) -> Result<Meta, RemoteError> {
+        let _held = self.gate.read().unwrap_or_else(|p| p.into_inner());
+        if self.live.get().is_some() {
+            return Ok(self.info());
         }
-        // Inside TLS the key is the channel's own, proved rather than shown, and `token` is
-        // not asked about; on a pipe the token is presented as it is.
-        let bound = self.channel.bound();
-        let mine = bound.and_then(crate::tls::Bound::cog_proof);
-        let hello = match bound {
-            Some(_) => crate::meta! {
-                "version" => PROTOCOL_VERSION,
-                "proof" => mine.as_ref().map_or(Value::Null, |mine| Value::from(hex::encode(mine))),
-            },
-            None => crate::meta! {
-                "version" => PROTOCOL_VERSION,
-                "token" => token.map_or(Value::Null, Value::from),
-            },
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(closed());
+        }
+        // Taken once: a start that failed leaves nothing to start again.
+        let source = locked(&self.source).take().ok_or_else(|| {
+            RemoteError::new(libc::ENOTCONN, "the connection to the target did not start")
+        })?;
+        let timeout = self.timeout;
+        let (handle, edge, follow) = match source {
+            Source::Edge(handle, edge, follow) => (handle, Ok(edge), follow),
+            Source::Carrier(open) => {
+                let runtime = tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(2)
+                    .thread_name("edge")
+                    .enable_all()
+                    .build()
+                    .map_err(|error| RemoteError::from_io(&error, None))?;
+                let handle = runtime.handle().clone();
+                *locked(&self.runtime) = Some(runtime);
+                let edge = handle.block_on(async move {
+                    let carrier = open().map_err(|error| RemoteError::from_io(&error, None))?;
+                    tokio::time::timeout(timeout, Edge::connect(carrier))
+                        .await
+                        .map_err(|_| unanswered(timeout))?
+                        .map_err(|error| RemoteError::new(libc::EPROTO, error.to_string()))
+                });
+                (handle, edge, None)
+            }
         };
-        let info = self.call(Op::Hello, hello)?;
-        if let (Some(bound), Some(mine)) = (bound, &mine) {
-            let said = info.get("proof").and_then(Value::as_str).unwrap_or("");
-            if !bound.anchor_proved(mine, said) {
-                return Err(RemoteError::new(
-                    libc::ECONNREFUSED,
-                    format!("the serving half at {} did not prove the token", bound.whom),
-                ));
+        match edge.and_then(|edge| self.handshake(&handle, edge)) {
+            Ok(Shaken {
+                edge,
+                objects,
+                roots,
+                fold_case,
+                info,
+            }) => {
+                *locked(&self.info) = info.clone();
+                let _ = self.live.set(Live {
+                    handle,
+                    linked: RwLock::new(Linked {
+                        edge,
+                        objects: Arc::new(objects),
+                    }),
+                    follow,
+                    roots,
+                    fold_case,
+                });
+                Ok(info)
+            }
+            Err(error) => {
+                // Nothing is left running on a start that failed.
+                if let Some(runtime) = locked(&self.runtime).take() {
+                    runtime.shutdown_timeout(Duration::from_secs(1));
+                }
+                Err(error)
             }
         }
-        let version = info.get("version").cloned().unwrap_or(Value::Null);
-        if version != PROTOCOL_VERSION {
-            return Err(RemoteError::new(
-                libc::EPROTO,
-                format!(
-                    "the target speaks protocol {version}, this Humanize speaks \
-                     {PROTOCOL_VERSION}"
-                ),
-            ));
-        }
-        *self.shared.info.lock().unwrap() = info.clone();
-        Ok(info)
+    }
+
+    /// The edge, its buckets, and the `Node.Hello` reply.
+    fn handshake(&self, handle: &Handle, edge: Edge) -> Result<Shaken, RemoteError> {
+        let timeout = self.timeout;
+        let (edge, hello) = handle.block_on(async move {
+            let request = pb::HelloRequest {
+                protocol: crate::node::control::PROTOCOL.to_owned(),
+            };
+            let hello = tokio::time::timeout(timeout, edge.node().hello(request))
+                .await
+                .map_err(|_| unanswered(timeout))?
+                .map_err(|status| status_error(&status))?
+                .into_inner();
+            Ok::<_, RemoteError>((edge, hello))
+        })?;
+        let roots: Vec<(String, String)> = hello
+            .exports
+            .iter()
+            .map(|e| (text(&e.r#virtual), e.bucket.clone()))
+            .collect();
+        let fold_case = CASE_INSENSITIVE.contains(&hello.platform.as_str());
+        let objects = s3::Objects::new(edge.h2().clone(), &roots, fold_case)?;
+        Ok(Shaken {
+            edge,
+            objects,
+            roots,
+            fold_case,
+            info: hello_meta(hello),
+        })
     }
 
     /// The `HELLO` reply, once started.
     pub fn info(&self) -> Meta {
-        self.shared.info.lock().unwrap().clone()
+        locked(&self.info).clone()
     }
 
-    /// The channel this client speaks over.
-    pub fn channel(&self) -> &Arc<Channel> {
-        &self.channel
+    /// The running edge, or `EPIPE` before the start or after the close.
+    fn live(&self) -> Result<&Live, RemoteError> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(closed());
+        }
+        self.live.get().ok_or_else(|| {
+            RemoteError::new(
+                libc::ENOTCONN,
+                "the connection to the target is not started",
+            )
+        })
     }
 
-    /// One short request, waiting for its reply.
+    /// The connection to call over: the one the client started on, or, once that has closed,
+    /// the newer one its edge was brought up again on, waited for up to the timeout.
+    fn linked(&self) -> Result<Linked, RemoteError> {
+        let live = self.live()?;
+        let now = live
+            .linked
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let Some(follow) = &live.follow else {
+            return Ok(now);
+        };
+        if !now.edge.is_closed() {
+            return Ok(now);
+        }
+        let until = std::time::Instant::now() + self.timeout;
+        while std::time::Instant::now() < until && !self.closed.load(Ordering::SeqCst) {
+            if let Some(newer) = follow().filter(|newer| !newer.is_closed()) {
+                let objects = s3::Objects::new(newer.h2().clone(), &live.roots, live.fold_case)?;
+                let linked = Linked {
+                    edge: newer,
+                    objects: Arc::new(objects),
+                };
+                *live.linked.write().unwrap_or_else(|p| p.into_inner()) = linked.clone();
+                return Ok(linked);
+            }
+            std::thread::sleep(FOLLOWING);
+        }
+        Ok(now)
+    }
+
+    /// Runs `work` on the edge's runtime, for at most the timeout.
+    fn wait<T>(
+        &self,
+        work: impl Future<Output = Result<T, RemoteError>>,
+    ) -> Result<T, RemoteError> {
+        let _held = self.gate.read().unwrap_or_else(|p| p.into_inner());
+        let live = self.live()?;
+        let timeout = self.timeout;
+        let mut closing = self.closing.subscribe();
+        live.handle.block_on(async move {
+            tokio::select! {
+                done = tokio::time::timeout(timeout, work) => {
+                    done.map_err(|_| unanswered(timeout))?
+                }
+                _ = closing.wait_for(|closing| *closing) => Err(closed()),
+            }
+        })
+    }
+
+    /// One short filesystem request, waiting for its reply: `request` and the reply are the
+    /// metadata the session wire spelled them with.
     pub fn call(&self, op: Op, request: Meta) -> Result<Meta, RemoteError> {
-        self.shared
-            .call(op, request, Vec::new())
-            .map(|(meta, _)| meta)
+        let fs = self.linked()?.edge.fs();
+        self.wait(fs_call(fs, op, request))
     }
 
-    /// A whole file's content and the reply's `{size, mode, mtime_ns}`.
+    /// A whole file's content and its `{size, mode, mtime_ns}`.
     pub fn read_file(&self, path: &str) -> Result<(Vec<u8>, Meta), RemoteError> {
-        let (meta, body) = self
-            .shared
-            .call(Op::Read, crate::meta! {"path" => path}, Vec::new())?;
-        Ok((body, meta))
+        let objects = self.linked()?.objects;
+        self.wait(objects.get(path))
     }
 
-    /// Writes a whole file, returning its `stat` as the anchor replies it: the request with
-    /// its `mode`, the bytes as `CHUNK`s on the data stream, then its `END`.
+    /// Writes a whole file, returning its `{kind, mode, size, mtime_ns}` as it now is.
     pub fn write_file(
         &self,
         path: &str,
         data: &[u8],
         mode: Option<u32>,
     ) -> Result<Meta, RemoteError> {
-        let shared = &self.shared;
-        let (reply, answer) = mpsc::channel();
-        let id = shared.register(Pending::Call {
-            body: Vec::new(),
-            reply,
-        })?;
-        let request = crate::meta! {
-            "path" => path,
-            "mode" => mode.map_or(Value::Null, Value::from),
-        };
-        let sent = shared
-            .send(&Frame::request(id, Op::Write, request, Vec::new()))
-            .and_then(|()| {
-                for piece in data.chunks(CHUNK_SIZE) {
-                    shared.send(&Frame::chunk(id, Stream::Data, piece.to_vec()))?;
-                }
-                shared.send(&Frame::end(id, Stream::Data))
-            });
-        if let Err(error) = sent {
-            shared.discard(id);
-            return Err(error);
-        }
-        shared.wait(id, &answer).map(|(meta, _)| meta)
+        let objects = self.linked()?.objects;
+        let data = Bytes::copy_from_slice(data);
+        self.wait(async move {
+            objects.put(path, data, mode).await?;
+            objects.head(path).await
+        })
     }
 
-    /// Starts a command; `request` is the `EXEC` metadata without `op`.
+    /// Starts a command; `request` is the `EXEC` metadata the session wire spelled:
+    /// `{argv, program, cwd, env, tty, winsize, fence}`.
     pub fn start_exec(&self, request: Meta) -> Result<Exchange, RemoteError> {
-        self.open(Op::Exec, request)
+        let start = exec_start(&request)?;
+        let linked = self.linked()?;
+        let live = self.live()?;
+        let (input, queued) = tokio::sync::mpsc::channel(QUEUED);
+        input
+            .try_send(pb::ExecIn {
+                msg: Some(pb::exec_in::Msg::Start(start)),
+            })
+            .map_err(|_| closed())?;
+        let (events, received) = mpsc::channel();
+        let mut client = linked.edge.exec();
+        let mut events = Ending(Some(events));
+        live.handle.spawn(async move {
+            let outcome = match client.run(ReceiverStream::new(queued)).await {
+                Ok(answer) => exec_events(answer.into_inner(), events.sender()).await,
+                Err(status) => Err(status_error(&status)),
+            };
+            events.done(outcome);
+        });
+        Ok(self.exchange(Outlet::Exec(input), received))
     }
 
     /// Opens a TCP tunnel out of the anchor's machine.
     pub fn open_tunnel(&self, host: &str, port: u16) -> Result<Exchange, RemoteError> {
-        self.open(Op::Connect, crate::meta! {"host" => host, "port" => port})
+        let linked = self.linked()?;
+        let live = self.live()?;
+        let (input, queued) = tokio::sync::mpsc::channel(QUEUED);
+        input
+            .try_send(pb::TunnelIn {
+                msg: Some(pb::tunnel_in::Msg::Open(pb::TunnelOpen {
+                    host: host.to_owned(),
+                    port: u32::from(port),
+                })),
+            })
+            .map_err(|_| closed())?;
+        let (events, received) = mpsc::channel();
+        let mut client = linked.edge.tunnel();
+        let mut events = Ending(Some(events));
+        live.handle.spawn(async move {
+            let outcome = match client.open(ReceiverStream::new(queued)).await {
+                Ok(answer) => tunnel_events(answer.into_inner(), events.sender()).await,
+                Err(status) => Err(status_error(&status)),
+            };
+            events.done(outcome);
+        });
+        Ok(self.exchange(Outlet::Tunnel(Mutex::new(Some(input))), received))
     }
 
-    /// Opens an exchange whose frames arrive as [`Event`]s.
-    fn open(&self, op: Op, request: Meta) -> Result<Exchange, RemoteError> {
-        let (sender, events) = mpsc::channel();
-        let id = self.shared.register(Pending::Stream(sender))?;
-        if let Err(error) = self
-            .shared
-            .send(&Frame::request(id, op, request, Vec::new()))
-        {
-            self.shared.discard(id);
-            return Err(error);
-        }
-        Ok(Exchange {
-            id,
+    fn exchange(&self, outlet: Outlet, events: Receiver<Event>) -> Exchange {
+        Exchange {
+            id: self.ids.fetch_add(1, Ordering::SeqCst),
             events,
-            client: self.shared.clone(),
-        })
+            outlet,
+        }
     }
 
-    /// Closes the connection; every open exchange receives `Event::Done(Err(..))`.
+    /// Closes the connection: every open exchange receives `Event::Done(Err(..))`.
     pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.closing.send_replace(true);
+        drop(locked(&self.source).take());
         {
-            let mut state = self.shared.pending.lock().unwrap();
-            if state.0 {
-                return;
+            // Every call in flight has seen `closing` and let go of the gate.
+            let _quiet = self.gate.write().unwrap_or_else(|p| p.into_inner());
+            if let Some(runtime) = locked(&self.runtime).take() {
+                // Its tasks are dropped with it, the connection's among them, which closes the
+                // carrier: an anchor on a pipe sees its input end and goes.
+                runtime.shutdown_timeout(Duration::from_secs(1));
             }
-            state.0 = true;
         }
-        self.channel.close();
-        // The reader is not joined: over a pipe it is woken only when the process at the
-        // other end goes, which is its owner's to end. Whatever it still delivers finds
-        // nothing waiting.
-        self.shared
-            .fail_pending(RemoteError::new(libc::EPIPE, "connection closed"));
     }
+}
+
+impl Drop for RemoteClient {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn unanswered(timeout: Duration) -> RemoteError {
+    RemoteError::new(
+        libc::ETIMEDOUT,
+        format!("the target did not reply within {}s", timeout.as_secs_f64()),
+    )
+}
+
+/// An exchange's events, ended with `Event::Done` once and for all: by its outcome, or by an
+/// `EPIPE` when the task carrying it is dropped with the runtime.
+struct Ending(Option<mpsc::Sender<Event>>);
+
+impl Ending {
+    fn sender(&self) -> &mpsc::Sender<Event> {
+        self.0.as_ref().expect("not yet done")
+    }
+
+    fn done(&mut self, outcome: Result<Meta, RemoteError>) {
+        if let Some(events) = self.0.take() {
+            let _ = events.send(Event::Done(outcome));
+        }
+    }
+}
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        self.done(Err(closed()));
+    }
+}
+
+/// Where an exchange's input goes. A tunnel's input ends by its stream ending, so its sender
+/// is let go of then.
+enum Outlet {
+    Exec(tokio::sync::mpsc::Sender<pb::ExecIn>),
+    Tunnel(Mutex<Option<tokio::sync::mpsc::Sender<pb::TunnelIn>>>),
 }
 
 /// A command or tunnel in progress.
 pub struct Exchange {
-    /// Its message id.
+    /// Its number on this client.
     pub id: u64,
     /// What arrives on it, ending with `Event::Done`.
     pub events: Receiver<Event>,
-    client: Arc<Shared>,
+    outlet: Outlet,
 }
 
 impl Exchange {
-    /// Sends bytes on `stream` (`Stdin` for a command, `Data` for a tunnel).
+    fn exec(&self, msg: pb::exec_in::Msg) -> Result<(), RemoteError> {
+        match &self.outlet {
+            Outlet::Exec(sender) => sender
+                .blocking_send(pb::ExecIn { msg: Some(msg) })
+                .map_err(|_| closed()),
+            Outlet::Tunnel(_) => Err(RemoteError::new(libc::EINVAL, "a tunnel runs no command")),
+        }
+    }
+
+    /// Sends bytes on `stream` (`Stdin` for a command, `Data` for a tunnel). Blocks while the
+    /// connection is behind; never call from inside the edge's runtime.
     pub fn send(&self, stream: Stream, body: &[u8]) -> Result<(), RemoteError> {
-        self.client
-            .send(&Frame::chunk(self.id, stream, body.to_vec()))
+        match (stream, &self.outlet) {
+            (Stream::Stdin, _) => self.exec(pb::exec_in::Msg::Stdin(pb::ExecStdin {
+                data: body.to_vec(),
+                eof: false,
+            })),
+            (Stream::Data, Outlet::Tunnel(sender)) => {
+                let sender = locked(sender).clone().ok_or_else(closed)?;
+                sender
+                    .blocking_send(pb::TunnelIn {
+                        msg: Some(pb::tunnel_in::Msg::Data(body.to_vec())),
+                    })
+                    .map_err(|_| closed())
+            }
+            (Stream::Data, Outlet::Exec(_)) => {
+                Err(RemoteError::new(libc::EINVAL, "a command is no tunnel"))
+            }
+            _ => Err(RemoteError::new(libc::EINVAL, "nothing is sent on output")),
+        }
     }
 
-    /// Ends `stream`.
+    /// Ends `stream`: a command's standard input is closed; a tunnel's writing half is shut,
+    /// which its call's request stream ending says.
     pub fn end(&self, stream: Stream) -> Result<(), RemoteError> {
-        self.client.send(&Frame::end(self.id, stream))
+        match (stream, &self.outlet) {
+            (Stream::Stdin, _) => self.exec(pb::exec_in::Msg::Stdin(pb::ExecStdin {
+                data: Vec::new(),
+                eof: true,
+            })),
+            (Stream::Data, Outlet::Tunnel(sender)) => {
+                locked(sender).take();
+                Ok(())
+            }
+            (Stream::Data, Outlet::Exec(_)) => {
+                Err(RemoteError::new(libc::EINVAL, "a command is no tunnel"))
+            }
+            _ => Err(RemoteError::new(libc::EINVAL, "nothing is sent on output")),
+        }
     }
 
-    /// Sends a command's process group `signal` (a `SIGNAL` request naming this exchange).
+    /// Sends the command's process group `signal`.
     pub fn signal(&self, signal: i32) -> Result<(), RemoteError> {
-        self.client
-            .call(
-                Op::Signal,
-                crate::meta! {"target" => self.id, "sig" => signal},
-                Vec::new(),
-            )
-            .map(|_| ())
+        self.exec(pb::exec_in::Msg::Signal(pb::ExecSignal { sig: signal }))
+    }
+
+    /// Resizes the terminal the command runs under.
+    pub fn resize(&self, rows: u16, cols: u16) -> Result<(), RemoteError> {
+        self.exec(pb::exec_in::Msg::Resize(pb::Winsize {
+            rows: u32::from(rows),
+            cols: u32::from(cols),
+        }))
+    }
+
+    /// Stops (or resumes) passing the command's terminal output on.
+    pub fn hold(&self, held: bool) -> Result<(), RemoteError> {
+        self.exec(pb::exec_in::Msg::Hold(pb::ExecHold { held }))
+    }
+}
+
+/// Hands a command's output on as events; its outcome is how it exited.
+async fn exec_events(
+    mut output: tonic::Streaming<pb::ExecOut>,
+    events: &mpsc::Sender<Event>,
+) -> Result<Meta, RemoteError> {
+    let mut exited = None;
+    while let Some(said) = output.message().await.map_err(|s| status_error(&s))? {
+        match said.msg {
+            Some(pb::exec_out::Msg::Output(out)) => {
+                let stream = match out.stream {
+                    2 => Stream::Stderr,
+                    _ => Stream::Stdout,
+                };
+                let _ = events.send(Event::Chunk(stream, out.data));
+            }
+            Some(pb::exec_out::Msg::Exited(how)) => {
+                exited = Some(match how.how {
+                    Some(pb::exec_exited::How::Signal(signal)) => crate::meta! {"signal" => signal},
+                    Some(pb::exec_exited::How::ExitCode(code)) => {
+                        crate::meta! {"exit_code" => code}
+                    }
+                    None => {
+                        return Err(RemoteError::new(
+                            libc::EPROTO,
+                            "the command exited without saying how",
+                        ));
+                    }
+                });
+            }
+            None => {}
+        }
+    }
+    exited.ok_or_else(|| RemoteError::new(libc::EPROTO, "the command ended without exiting"))
+}
+
+/// Hands a tunnel's bytes on as events; the call's end is the end of the remote side's.
+async fn tunnel_events(
+    mut output: tonic::Streaming<pb::TunnelOut>,
+    events: &mpsc::Sender<Event>,
+) -> Result<Meta, RemoteError> {
+    while let Some(said) = output.message().await.map_err(|s| status_error(&s))? {
+        let _ = events.send(Event::Chunk(Stream::Data, said.data));
+    }
+    let _ = events.send(Event::End(Stream::Data));
+    Ok(Meta::new())
+}
+
+/// Bytes the node wire carries for a path, as this side's text spells them.
+fn text(bytes: &[u8]) -> String {
+    crate::proto::json::from_os(std::ffi::OsStr::from_bytes(bytes))
+}
+
+/// A path as the node wire carries it: its bytes.
+fn bytes(text: &str) -> Vec<u8> {
+    crate::proto::json::to_os(text).into_vec()
+}
+
+/// The `Node.Hello` reply, as the cog's code reads it.
+fn hello_meta(hello: pb::HelloReply) -> Meta {
+    let exports: Vec<Value> = hello
+        .exports
+        .iter()
+        .map(|e| serde_json::json!({"virtual": text(&e.r#virtual), "real": text(&e.real)}))
+        .collect();
+    let fence = hello.fence.unwrap_or_default();
+    crate::meta! {
+        "version" => hello.version,
+        "protocol" => hello.protocol,
+        "hostname" => hello.hostname,
+        "platform" => hello.platform,
+        "pid" => hello.pid,
+        "role" => hello.role,
+        "exports" => exports,
+        "fence" => serde_json::json!({"fs": fence.fs, "net": fence.net}),
+    }
+}
+
+/// A request's fields, read as the anchor read them off the session wire.
+struct Fields<'a> {
+    op: Op,
+    meta: &'a Meta,
+}
+
+impl Fields<'_> {
+    fn malformed(&self, why: impl std::fmt::Display) -> RemoteError {
+        RemoteError::new(
+            libc::EINVAL,
+            format!("malformed {} request: {why}", self.op.as_str()),
+        )
+    }
+
+    fn str(&self, key: &str) -> Result<String, RemoteError> {
+        match self.meta.get(key) {
+            Some(Value::String(said)) => Ok(said.clone()),
+            Some(_) => Err(self.malformed(format!("{key} must be a string"))),
+            None => Err(self.malformed(format!("'{key}'"))),
+        }
+    }
+
+    fn maybe_int(&self, key: &str) -> Result<Option<i64>, RemoteError> {
+        match self.meta.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Bool(said)) => Ok(Some(i64::from(*said))),
+            Some(said) => said
+                .as_i64()
+                .map(Some)
+                .ok_or_else(|| self.malformed(format!("{key} must be an integer"))),
+        }
+    }
+
+    fn int(&self, key: &str) -> Result<i64, RemoteError> {
+        self.maybe_int(key)?
+            .ok_or_else(|| self.malformed(format!("'{key}'")))
+    }
+
+    /// A flag, read for its truth as Python reads it.
+    fn flag(&self, key: &str) -> bool {
+        match self.meta.get(key) {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Number(n)) => n.as_f64() != Some(0.0),
+            Some(Value::String(s)) => !s.is_empty(),
+            Some(Value::Array(a)) => !a.is_empty(),
+            Some(Value::Object(o)) => !o.is_empty(),
+        }
+    }
+
+    /// A mode, which no bit outside 32 can be part of.
+    fn mode(&self, said: i64) -> Result<u32, RemoteError> {
+        u32::try_from(said).map_err(|_| self.malformed("mode out of range"))
+    }
+
+    fn bytes(&self, key: &str) -> Result<Vec<u8>, RemoteError> {
+        self.str(key).map(|said| bytes(&said))
+    }
+
+    fn path(&self) -> Result<pb::PathRequest, RemoteError> {
+        Ok(pb::PathRequest {
+            path: self.bytes("path")?,
+        })
+    }
+}
+
+/// One `Fs` call, its request and reply in the session wire's metadata.
+async fn fs_call(
+    mut fs: pb::fs_client::FsClient<edge::H2>,
+    op: Op,
+    request: Meta,
+) -> Result<Meta, RemoteError> {
+    let f = Fields { op, meta: &request };
+    let done = |_: tonic::Response<pb::Empty>| Meta::new();
+    let failed = |status: tonic::Status| status_error(&status);
+    match op {
+        Op::Stat => {
+            let entry = fs.stat(f.path()?).await.map_err(failed)?.into_inner();
+            Ok(entry_meta(entry, None))
+        }
+        Op::Listdir => {
+            let listing = fs.list_dir(f.path()?).await.map_err(failed)?.into_inner();
+            let entries: Vec<Value> = listing
+                .entries
+                .into_iter()
+                .map(|entry| {
+                    Value::Object(entry_meta(
+                        entry.stat.unwrap_or_default(),
+                        Some(&entry.name),
+                    ))
+                })
+                .collect();
+            Ok(crate::meta! {
+                "entries" => entries,
+                "mode" => listing.mode,
+                "mtime_ns" => listing.mtime_ns,
+            })
+        }
+        Op::Mkdir => {
+            let request = pb::MkdirRequest {
+                path: f.bytes("path")?,
+                mode: f.maybe_int("mode")?.map(|mode| f.mode(mode)).transpose()?,
+                parents: f.flag("parents"),
+            };
+            fs.mkdir(request).await.map(done).map_err(failed)
+        }
+        Op::Rmdir => fs.rmdir(f.path()?).await.map(done).map_err(failed),
+        Op::Unlink => fs.unlink(f.path()?).await.map(done).map_err(failed),
+        Op::Rename => {
+            let request = pb::RenameRequest {
+                src: f.bytes("src")?,
+                dst: f.bytes("dst")?,
+                replace: request.contains_key("replace").then(|| f.flag("replace")),
+            };
+            fs.rename(request).await.map(done).map_err(failed)
+        }
+        Op::Symlink => {
+            let request = pb::SymlinkRequest {
+                path: f.bytes("path")?,
+                target: f.bytes("target")?,
+            };
+            fs.symlink(request).await.map(done).map_err(failed)
+        }
+        Op::Link => {
+            let request = pb::LinkRequest {
+                src: f.bytes("src")?,
+                dst: f.bytes("dst")?,
+            };
+            fs.link(request).await.map(done).map_err(failed)
+        }
+        Op::Readlink => {
+            let said = fs.readlink(f.path()?).await.map_err(failed)?.into_inner();
+            Ok(crate::meta! {"target" => text(&said.target)})
+        }
+        Op::Chmod => {
+            let request = pb::ChmodRequest {
+                path: f.bytes("path")?,
+                mode: f.mode(f.int("mode")?)? & 0o7777,
+            };
+            fs.chmod(request).await.map(done).map_err(failed)
+        }
+        Op::Truncate => {
+            let request = pb::TruncateRequest {
+                path: f.bytes("path")?,
+                size: u64::try_from(f.int("size")?)
+                    .map_err(|_| f.malformed("size out of range"))?,
+            };
+            fs.truncate(request).await.map(done).map_err(failed)
+        }
+        Op::Utime => {
+            let request = pb::UtimeRequest {
+                path: f.bytes("path")?,
+                atime_ns: f.maybe_int("atime_ns")?,
+                mtime_ns: f.maybe_int("mtime_ns")?,
+            };
+            fs.utime(request).await.map(done).map_err(failed)
+        }
+        _ => Err(RemoteError::new(
+            libc::ENOSYS,
+            format!("unsupported op {}", op.as_str()),
+        )),
+    }
+}
+
+/// An entry as the cog's code reads one: `{kind, mode, size, mtime_ns}`, with `name` in a
+/// listing and `target` for a link.
+fn entry_meta(entry: pb::StatReply, name: Option<&[u8]>) -> Meta {
+    let kind = match pb::Kind::try_from(entry.kind).unwrap_or(pb::Kind::Other) {
+        pb::Kind::File => "file",
+        pb::Kind::Dir => "dir",
+        pb::Kind::Link => "link",
+        pb::Kind::Other | pb::Kind::Unspecified => "other",
+    };
+    let mut said = crate::meta! {
+        "kind" => kind,
+        "mode" => entry.mode,
+        "size" => entry.size,
+        "mtime_ns" => entry.mtime_ns,
+    };
+    if let Some(name) = name {
+        said.insert("name".into(), Value::from(text(name)));
+    }
+    if kind == "link" {
+        said.insert("target".into(), Value::from(text(&entry.target)));
+    }
+    said
+}
+
+/// A command's `ExecStart` from its metadata `{argv, program, cwd, env, tty, winsize, fence,
+/// sandbox}`, checked as the anchor checks it.
+fn exec_start(meta: &Meta) -> Result<pb::ExecStart, RemoteError> {
+    let invalid = |what: &str| RemoteError::new(libc::EINVAL, what.to_owned());
+    let argv: Vec<Vec<u8>> = match meta.get("argv") {
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| item.as_str().map(bytes))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| invalid("argv must be a list of strings"))?,
+        _ => return Err(invalid("argv must be a list of strings")),
+    };
+    let program = match meta.get("program") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::String(said)) => bytes(said),
+        Some(_) => return Err(invalid("program must be a string")),
+    };
+    let cwd = meta
+        .get("cwd")
+        .and_then(Value::as_str)
+        .map(bytes)
+        .ok_or_else(|| invalid("cwd must be a string"))?;
+    let env = match meta.get("env") {
+        None | Some(Value::Null) => Default::default(),
+        Some(Value::Object(said)) => said
+            .iter()
+            .map(|(name, value)| {
+                value
+                    .as_str()
+                    .map(|value| (name.clone(), bytes(value)))
+                    .ok_or_else(|| invalid("env values must be strings"))
+            })
+            .collect::<Result<_, _>>()?,
+        Some(_) => return Err(invalid("env must be an object")),
+    };
+    let tty = match meta.get("tty") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(said)) => *said,
+        Some(_) => return Err(invalid("tty must be a boolean")),
+    };
+    // As the anchor reads one: what fits a terminal's `u16`.
+    let size = |said: &Value| {
+        said.as_u64()
+            .and_then(|n| u16::try_from(n).ok())
+            .map(u32::from)
+    };
+    let winsize = match meta.get("winsize") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(said)) if said.is_empty() => None,
+        Some(Value::Array(said)) => match (
+            said.len(),
+            said.first().and_then(size),
+            said.get(1).and_then(size),
+        ) {
+            (2, Some(rows), Some(cols)) => Some(pb::Winsize { rows, cols }),
+            _ => return Err(invalid("winsize must be [rows, cols]")),
+        },
+        Some(_) => return Err(invalid("winsize must be [rows, cols]")),
+    };
+    let fence = match meta.get("fence") {
+        None | Some(Value::Null) => String::new(),
+        Some(said) => said.to_string(),
+    };
+    let sandbox = meta
+        .get("sandbox")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Ok(pb::ExecStart {
+        argv,
+        program,
+        cwd,
+        env,
+        tty,
+        winsize,
+        fence,
+        sandbox,
+    })
+}
+
+/// Copies every file a cog serves its state in on `edge` into `into`,
+/// the directory of the same index here: each key of bucket `e<i>` lands at that path below
+/// `into[i]`, written whole beside it and renamed over it, with the mode and modification
+/// time the server gives it. Answers how many files were copied.
+pub async fn pull_state(edge: &Edge, into: &[std::path::PathBuf]) -> Result<u64, RemoteError> {
+    let request = pb::HelloRequest {
+        protocol: crate::node::control::PROTOCOL.to_owned(),
+    };
+    let hello = edge
+        .node()
+        .hello(request)
+        .await
+        .map_err(|status| status_error(&status))?
+        .into_inner();
+    let mut roots: Vec<(String, String)> = hello
+        .exports
+        .iter()
+        .map(|e| (text(&e.r#virtual), e.bucket.clone()))
+        .collect();
+    // Bucket `e<i>` is the server's `i`th directory, whatever order `Hello` lists them in.
+    roots.sort_by_key(|(_, bucket)| bucket[1..].parse::<usize>().unwrap_or(usize::MAX));
+    let fold_case = CASE_INSENSITIVE.contains(&hello.platform.as_str());
+    let objects = s3::Objects::new(edge.h2().clone(), &roots, fold_case)?;
+    let mut copied = 0;
+    for index in 0..objects.len() {
+        let Some(dir) = into.get(index) else {
+            return Err(RemoteError::new(
+                libc::ENOENT,
+                format!("this cog keeps no state directory {index}"),
+            ));
+        };
+        for key in objects.keys(index).await? {
+            if key.split('/').any(|part| part == ".." || part.is_empty()) {
+                return Err(RemoteError::new(
+                    libc::EINVAL,
+                    format!("refused key {key:?}"),
+                ));
+            }
+            let (data, said) = objects.get_key(index, &key).await?;
+            let at = dir.join(&key);
+            landed(&at, &data, &said).map_err(|error| RemoteError::from_io(&error, None))?;
+            copied += 1;
+        }
+    }
+    Ok(copied)
+}
+
+/// Writes `data` whole at `at`, by a sibling renamed over it, with `said`'s mode and mtime.
+fn landed(at: &std::path::Path, data: &[u8], said: &Meta) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let parent = at.parent().unwrap_or(std::path::Path::new("/"));
+    std::fs::create_dir_all(parent)?;
+    let beside = parent.join(format!(
+        ".{}.hmz-{}.tmp",
+        at.file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default(),
+        std::process::id()
+    ));
+    std::fs::write(&beside, data)?;
+    if let Some(mode) = said.get("mode").and_then(Value::as_u64) {
+        std::fs::set_permissions(
+            &beside,
+            std::fs::Permissions::from_mode(mode as u32 & 0o7777),
+        )?;
+    }
+    if let Some(mtime) = said.get("mtime_ns").and_then(Value::as_i64) {
+        let when = std::time::UNIX_EPOCH + Duration::from_nanos(mtime.max(0) as u64);
+        std::fs::File::options()
+            .write(true)
+            .open(&beside)?
+            .set_modified(when)?;
+    }
+    std::fs::rename(&beside, at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exec_metadata_becomes_a_start() {
+        let start = exec_start(&crate::meta! {
+            "argv" => serde_json::json!(["sh", "-c", "true"]),
+            "program" => "",
+            "cwd" => "/w",
+            "env" => serde_json::json!({"B": "2", "A": "1"}),
+            "tty" => true,
+            "winsize" => serde_json::json!([24, 80]),
+            "fence" => serde_json::json!({"online": false}),
+        })
+        .unwrap();
+        assert!(start.program.is_empty());
+        assert_eq!(start.env.get("A").map(Vec::as_slice), Some(&b"1"[..]));
+        assert_eq!(start.winsize, Some(pb::Winsize { rows: 24, cols: 80 }));
+        assert_eq!(start.fence, r#"{"online":false}"#);
+        let bad = exec_start(&crate::meta! {"argv" => serde_json::json!([]), "cwd" => 1});
+        assert_eq!(bad.unwrap_err().errno, libc::EINVAL);
+    }
+
+    #[test]
+    fn a_status_carries_the_targets_errno() {
+        let mut status = tonic::Status::not_found("No such file or directory");
+        status
+            .metadata_mut()
+            .insert("x-errno", "35".parse().unwrap());
+        status.metadata_mut().insert_bin(
+            "x-filename-bin",
+            tonic::metadata::MetadataValue::from_bytes(b"/w/f"),
+        );
+        let error = status_error(&status);
+        assert_eq!(error.errno, 35);
+        assert_eq!(error.filename.as_deref(), Some("/w/f"));
+        assert_eq!(
+            status_error(&tonic::Status::unavailable("gone")).errno,
+            libc::EPIPE
+        );
     }
 }

@@ -141,12 +141,8 @@ def test_a_runtime_is_set_up_field_by_field(project: Path, engine: str) -> None:
         options.get_by_role("button", name="Add").click()
         options.get_by_label("Name").fill("ServerAliveInterval")
         options.get_by_label("Value").fill("30")
-        harness = page.locator("#runtime-harness")
-        expect(harness.locator("option")).to_have_text(
-            ["Inside the environment", "This machine"]
-        )
-        expect(harness).to_have_value("env")
-        harness.select_option("local")
+        # Where a harness runs is the flow's to say, not the runtime's.
+        expect(page.locator("#runtime-harness")).to_have_count(0)
         page.locator("[data-hmz=write-runtime] .row > .confirm > .btn.primary").click()
         listed = page.locator("[data-hmz=runtime]")
         refused = page.locator("[data-hmz=write-runtime] .error")
@@ -160,11 +156,11 @@ def test_a_runtime_is_set_up_field_by_field(project: Path, engine: str) -> None:
             (saved,) = asked.call("runtimes.list")["runtimes"]
         assert saved["identity_file"] == "~/.ssh/id_ed25519"
         assert saved["options"] == {"ServerAliveInterval": "30"}
-        assert saved["harness"] == "local"
+        assert "harness" not in saved
 
 
 def test_a_nous_is_picked_not_spelled(project: Path, engine: str) -> None:
-    """Sections 3.11.2.6 and 3.8.19.1 of protocol/web/web.md: found, and picked by levels."""
+    """Found, and picked by levels."""
     with served() as site, opened(site, engine=engine) as page:
         # What a backend runs is asked as a new chat offers it, and offered here once it said.
         expect(

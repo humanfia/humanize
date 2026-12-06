@@ -3,13 +3,12 @@
 // the other side sends it. A session that closes fails every call still unanswered with `Dropped`.
 
 import { t } from '../i18n.js'
-import { encode, Frames, FrameError } from './frames.js'
+import { encode, LineError, Lines } from './lines.js'
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
 /**
- * What a frame that is JSON but no JSON-RPC 2.0 message is refused with (Section 5.4.1 of
- * protocol/daemon/rpc.md).
+ * What a line that is JSON but no JSON-RPC 2.0 message is refused with.
  */
 const NOT_REQUEST = 'That is not a JSON-RPC 2.0 request.'
 
@@ -60,7 +59,7 @@ export class Dropped extends Error {}
 
 export class Peer {
   #pipe
-  #frames = new Frames()
+  #lines = new Lines()
   #handlers
   #next = 1
   /** @type {Map<number, {resolve: (value: unknown) => void, reject: (error: Error) => void}>} */
@@ -105,11 +104,11 @@ export class Peer {
     if (this.#why !== null) return Promise.reject(new Dropped(this.#why))
     if (signal?.aborted) return Promise.reject(new RpcError(ERRORS.CANCELLED, t('The call was cancelled.')))
     const id = this.#next++
-    let frame
+    let line
     try {
-      frame = encode(params === undefined ? { jsonrpc: '2.0', id, method } : { jsonrpc: '2.0', id, method, params })
+      line = encode(params === undefined ? { jsonrpc: '2.0', id, method } : { jsonrpc: '2.0', id, method, params })
     } catch (error) {
-      if (!(error instanceof FrameError)) throw error
+      if (!(error instanceof LineError)) throw error
       return Promise.reject(new RpcError(ERRORS.TOO_LARGE, t('That is more than a call here may carry.')))
     }
     return new Promise((resolve, reject) => {
@@ -130,7 +129,7 @@ export class Peer {
       })
       if (timeout !== undefined) timer = setTimeout(giveUp, timeout)
       signal?.addEventListener('abort', giveUp, { once: true })
-      this.#pipe.send(frame)
+      this.#pipe.send(line)
     })
   }
 
@@ -154,7 +153,7 @@ export class Peer {
   }
 
   #read(bytes) {
-    for (const payload of this.#frames.push(bytes)) {
+    for (const payload of this.#lines.push(bytes)) {
       if (this.#why !== null) return
       let message
       try {
@@ -165,15 +164,15 @@ export class Peer {
       }
       this.#take(message)
     }
-    if (this.#frames.broken !== null) this.close(this.#frames.broken)
+    if (this.#lines.broken !== null) this.close(this.#lines.broken)
   }
 
   /**
-   * Takes one message (Sections 5.4.1 and 5.4.3 of protocol/daemon/rpc.md): a call, a notification
+   * Takes one message: a call, a notification
    * or a response.
    */
   #take(message) {
-    if (Array.isArray(message)) return this.#refuse(null, 'Send one request a frame.')
+    if (Array.isArray(message)) return this.#refuse(null, 'Send one request a line.')
     if (message === null || typeof message !== 'object' || message.jsonrpc !== '2.0') return this.#refuse(null, NOT_REQUEST)
     if ('method' in message) {
       const params = 'params' in message ? message.params : {}
@@ -186,8 +185,7 @@ export class Peer {
       }
       const id = message.id
       if (typeof id !== 'string' && !Number.isInteger(id)) return this.#refuse(null, NOT_REQUEST)
-      // A refusal with the id of a call still unanswered would answer it (Section 5.4.3 of
-      // protocol/daemon/rpc.md).
+      // A refusal with the id of a call still unanswered would answer it.
       if (this.#answering.has(id)) return this.#refuse(null, 'That id is in use by another call.')
       if (!formed) return this.#refuse(id, NOT_REQUEST)
       return this.#answer(id, message.method, params)
@@ -202,7 +200,7 @@ export class Peer {
   }
 
   /**
-   * Refuses a frame -32600 (Section 5.4.1 of protocol/daemon/rpc.md).
+   * Refuses a line -32600.
    * @param {string | number | null} id @param {string} why
    */
   #refuse(id, why) {
@@ -233,7 +231,7 @@ export class Peer {
     try {
       this.#write({ jsonrpc: '2.0', id, ...answer })
     } catch (error) {
-      if (!(error instanceof FrameError)) throw error
+      if (!(error instanceof LineError)) throw error
       this.#write({ jsonrpc: '2.0', id, error: { code: ERRORS.TOO_LARGE, message: 'That is more than an answer here may carry.' } })
     }
   }

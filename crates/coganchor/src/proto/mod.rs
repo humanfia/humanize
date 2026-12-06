@@ -1,24 +1,9 @@
-//! Wire protocol between the two halves of a session, byte for byte the one
-//! `hmz.coganchor.proto` speaks (protocol version 1).
-//!
-//! A connection carries length-prefixed frames. Each frame pairs a small JSON metadata object
-//! with an optional opaque binary body:
-//!
-//! ```text
-//! +---------+----------+---------+------------------+--------------+
-//! | u32 LE  | u32 LE   | u64 LE  | meta_len bytes   | remaining    |
-//! | payload | meta_len | msg id  | JSON metadata    | binary body  |
-//! +---------+----------+---------+------------------+--------------+
-//! ```
-//!
-//! `payload` counts the bytes after the 16-byte header. The frame's kind travels in the
-//! metadata as `"k"`, one character, written last. Every exchange shares one `msg id`: `REQ`
-//! opens it, either side streams `CHUNK` frames tagged with a [`Stream`] (`"s"`) and marks a
-//! direction finished with `END`, and `RSP` or `ERR` closes it. Errors carry the remote errno
-//! verbatim, never translated between platforms.
-//!
-//! A pipe carries the frames as they are. A `tcp://` or `peer://` connection carries them
-//! inside TLS ([`crate::tls`]), where the `HELLO` proves a key instead of presenting a token.
+//! What the anchor's operations and the cog's code share: the operations (`Op`), the
+//! metadata they take and answer (`Meta`), the errors they fail with (`RemoteError`, its errno
+//! verbatim, never translated between platforms), and the frames (`Frame`) a long-lived
+//! operation -- a command, a tunnel, a file being written -- hands its output and its end to.
+//! None of it crosses a wire as it is: node to node is gRPC and S3 (`crate::anchor::grpc`,
+//! `crate::client`), and a control channel is JSON-RPC (`crate::node::control`).
 //!
 //! Strings in the metadata are JSON strings, and a path that is not UTF-8 crosses the wire the
 //! way Python's `surrogateescape` spells it: each undecodable byte `0xXX` as the lone surrogate
@@ -28,7 +13,6 @@
 
 pub mod json;
 pub mod paths;
-pub mod wire;
 
 use std::fmt;
 use std::io;
@@ -36,21 +20,11 @@ use std::io;
 use serde_json::{Map, Value};
 
 pub use paths::{path_key, path_spellings, path_within, rewrite_path_prefix, spelled_twice};
-pub use wire::{Channel, read_frame, write_frame};
-
-/// The version both halves must speak.
-pub const PROTOCOL_VERSION: u64 = 1;
 
 /// Body size used when splitting large payloads into stream chunks.
 pub const CHUNK_SIZE: usize = 1 << 16;
 
-/// Hard ceiling on a single frame, to bound memory use on malformed input.
-pub const MAX_FRAME_BYTES: usize = 1 << 30;
-
-/// The size of a frame's fixed header.
-pub const HEADER_BYTES: usize = 16;
-
-/// The platforms a target may say it runs, as `sys.platform` spells them.
+/// The platforms a target may be read as running.
 pub const PLATFORMS: [&str; 2] = ["darwin", "linux"];
 
 /// The platforms whose filesystem does not tell `A` from `a`.
@@ -409,57 +383,6 @@ impl Frame {
             .and_then(Stream::from_number)
             .unwrap_or(Stream::Data)
     }
-
-    /// The frame as bytes on the wire.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut meta = self.meta.clone();
-        meta.shift_remove("k");
-        meta.insert("k".into(), Value::from(self.kind.as_str()));
-        let blob = json::encode(&Value::Object(meta));
-        let mut out = Vec::with_capacity(HEADER_BYTES + blob.len() + self.body.len());
-        out.extend_from_slice(&((blob.len() + self.body.len()) as u32).to_le_bytes());
-        out.extend_from_slice(&(blob.len() as u32).to_le_bytes());
-        out.extend_from_slice(&self.id.to_le_bytes());
-        out.extend_from_slice(&blob);
-        out.extend_from_slice(&self.body);
-        out
-    }
-
-    /// The frame a header and its payload spell.
-    pub fn decode(header: &[u8; HEADER_BYTES], payload: Vec<u8>) -> Result<Frame, ProtocolError> {
-        let (_, meta_len, id) = parse_header(header)?;
-        let mut payload = payload;
-        let body = payload.split_off(meta_len);
-        let value = json::decode(&payload)
-            .map_err(|error| ProtocolError(format!("malformed frame metadata: {error}")))?;
-        let Value::Object(mut meta) = value else {
-            return Err(ProtocolError("frame metadata is not an object".into()));
-        };
-        let kind = match meta.shift_remove("k") {
-            Some(Value::String(said)) => Kind::parse(&said),
-            _ => None,
-        }
-        .ok_or_else(|| ProtocolError("invalid frame kind".into()))?;
-        Ok(Frame {
-            kind,
-            id,
-            meta,
-            body,
-        })
-    }
-}
-
-/// The payload length, metadata length and message id a header says, checked for plausibility.
-pub fn parse_header(header: &[u8; HEADER_BYTES]) -> Result<(usize, usize, u64), ProtocolError> {
-    let payload = u32::from_le_bytes(header[0..4].try_into().unwrap()) as usize;
-    let meta = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
-    let id = u64::from_le_bytes(header[8..16].try_into().unwrap());
-    if meta > payload || payload > MAX_FRAME_BYTES {
-        return Err(ProtocolError(format!(
-            "implausible frame header: {payload}/{meta}"
-        )));
-    }
-    Ok((payload, meta, id))
 }
 
 /// The platform names a target's `HELLO` reply answers to.
@@ -503,26 +426,6 @@ macro_rules! meta {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Bytes `proto.py` produced for these frames (checked against Python 3.12).
-    #[test]
-    fn encodes_as_python_does() {
-        let frame = Frame::request(7, Op::Stat, meta! {"path" => "/w/f"}, Vec::new());
-        let blob = frame.encode();
-        let meta = br#"{"op":"stat","path":"/w/f","k":"q"}"#;
-        assert_eq!(&blob[0..4], &(meta.len() as u32).to_le_bytes());
-        assert_eq!(&blob[4..8], &(meta.len() as u32).to_le_bytes());
-        assert_eq!(&blob[8..16], &7u64.to_le_bytes());
-        assert_eq!(&blob[16..], meta);
-    }
-
-    #[test]
-    fn round_trips() {
-        let frame = Frame::chunk(9, Stream::Stderr, b"oops".to_vec());
-        let blob = frame.encode();
-        let header: [u8; 16] = blob[..16].try_into().unwrap();
-        assert_eq!(Frame::decode(&header, blob[16..].to_vec()).unwrap(), frame);
-    }
 
     #[test]
     fn errors_spell_their_errno() {

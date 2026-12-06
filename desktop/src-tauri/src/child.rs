@@ -1,6 +1,6 @@
 //! Every process the app starts -- a pipe's `hmz daemon connect --stdio`, `ssh`, `wsl.exe` or
-//! EasyTier, uv, `hmz --version` -- kept until it is done, so that quitting stops each one still
-//! going, wherever starting had got to, and starts no more (Section 3.10 of [DESKTOP]).
+//! uv, `hmz --version` -- kept until it is done, so that quitting stops each one still
+//! going, wherever starting had got to, and starts no more.
 
 use std::io;
 #[cfg(unix)]

@@ -1,4 +1,4 @@
-//! On Windows, the `hmz` the app runs in WSL (Section 3.4 of [DESKTOP]): the release's own, put
+//! On Windows, the `hmz` the app runs in WSL: the release's own, put
 //! and kept there by `uv tool` -- WSL's uv, or one the app downloads into it -- just as a
 //! terminal user installs it. Never while an `hmz` of another version holds running epics: an
 //! install takes its files from under them.
@@ -70,7 +70,10 @@ const UV_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const ASKING: Duration = Duration::from_secs(20);
 
 /// The Pythons hmz runs on: `requires-python` in pyproject.toml.
-const PYTHON: &str = ">=3.12";
+const PYTHON: &str = ">=3.13";
+
+/// The extra the app's hmz always has, so that it can open a `p2p` route.
+const P2P: &str = "p2p";
 
 /// How much of what an install said is kept to show where it fails, from its end.
 const KEPT_LINES: usize = 12;
@@ -119,7 +122,7 @@ pub enum Chosen {
     /// Of this other version, kept while the epics it holds run.
     Held(PathBuf, String),
     /// None, where nothing installs one: `config.json` names an `hmz`, or the app is a development
-    /// build (Section 3.4.12 and Section 3.4.13 of [DESKTOP]).
+    /// build.
     Missing,
 }
 
@@ -230,8 +233,7 @@ pub fn said_version(out: &str) -> Option<String> {
     })
 }
 
-/// Where to look for uv in WSL, each place once: `PATH`, then the places its installers put it
-/// (Section 3.4.6 of [DESKTOP]).
+/// Where to look for uv in WSL, each place once: `PATH`, then the places its installers put it.
 pub fn uvs(env: &Env) -> Vec<PathBuf> {
     let home = shell_env::home(env);
     let path = env.get(OsStr::new("PATH")).map(|path| split(path));
@@ -364,7 +366,7 @@ fn asked<const N: usize>(program: &Path, args: [&str; N], env: &Env) -> Option<S
 /// Whether WSL's daemon is running: it holds a workspace's epics, or is about to let go. What a
 /// daemon writes beside its socket -- `daemon.json` in `hmz` of `XDG_RUNTIME_DIR`, else in
 /// `hmz-<uid>` of the temporary directory, or in `humanize-<uid>` there for a daemon of 0.3 --
-/// names its process, looked for in WSL (Section 4.7.1 of [DESKTOP]).
+/// names its process, looked for in WSL.
 pub fn busy(env: &Env) -> bool {
     let sh = Path::new("/bin/sh");
     let record = r#"t=${TMPDIR:-/tmp}; u=$(id -u); r=/nonexistent
@@ -381,8 +383,8 @@ for f in "$r/hmz/daemon.json" "$t/hmz-$u/daemon.json" "$t/humanize-$u/daemon.jso
     })
 }
 
-/// `uv tool install --force hmz==<pinned>`, keeping the extras it was installed with, telling
-/// each line uv says; then checks the `hmz` there is that version (Section 4.6.1 of [DESKTOP]).
+/// `uv tool install --force hmz[<extras>]==<pinned>`, keeping the extras it was installed with and
+/// adding `p2p`, telling each line uv says; then checks the `hmz` there is that version.
 fn install(
     uv: &Path,
     hmz: &Path,
@@ -391,12 +393,12 @@ fn install(
     tell: &dyn Fn(Step, &str),
 ) -> Result<(), String> {
     tell(Step::Hmz, "");
-    let extras = extras(hmz, env);
-    let wanted = if extras.is_empty() {
-        format!("hmz=={pinned}")
-    } else {
-        format!("hmz[{}]=={pinned}", extras.join(","))
-    };
+    let mut extras = extras(hmz, env);
+    // The app's hmz opens `p2p` routes for the page.
+    if !extras.iter().any(|one| one == P2P) {
+        extras.push(P2P.to_owned());
+    }
+    let wanted = format!("hmz[{}]=={pinned}", extras.join(","));
     // `wsl.exe` starts it in WSL's home.
     let mut command = installing(uv, env);
     command
@@ -597,7 +599,7 @@ cat > "$new" && echo "$2  $new" | sha256sum -c --status && chmod 755 "$new" &&
 mv -f "$new" "$1/uv" || { rm -f "$new"; exit 1; }"#;
 
 /// The `uv` in a release archive, once its sha256 is the one expected, written into `dir` in
-/// WSL (Section 4.6.6 of [DESKTOP]).
+/// WSL.
 pub fn unpack(archive: &[u8], sha256: &str, dir: &Path) -> Result<PathBuf, String> {
     let unpacked = unpacked(archive, sha256)?;
     let mut command = crate::wsl::command("/bin/sh", None);

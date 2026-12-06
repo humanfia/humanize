@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+import hmz.coganchor.controller
 import hmz.coganchor.fence
 from hmz.coganchor import nous, prices, providers
 from hmz.coganchor.agents.native import NativeCommand
+from hmz.coganchor.launch import Launch
 from hmz.flows import (
     Access,
     AskUserHookAgentMixin,
@@ -245,7 +249,7 @@ def wired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Wired:
     workspace.mkdir()
     made = Wired(Driver(), Env(workspace.resolve()), workspace)
 
-    def open_agent(spec: AgentSpec, harbors: object, name: str = "") -> Driver:
+    def open_agent(spec: AgentSpec, name: str = "") -> Driver:
         made.specs.append(spec)
         return made.driver
 
@@ -551,14 +555,41 @@ def test_a_bang_line_is_held_to_the_assistants_fence(
     wired.driver.catalog = [BANG]
     wired.driver.fence = Fence(open=False)
 
-    def wrapper(fence: object) -> list[str]:
-        return ["fence", "--"]
+    held: list[dict[str, Any]] = []
 
-    monkeypatch.setattr(hmz.coganchor.fence, "wrapper", wrapper)
+    class Ran:
+        pid = None
+        returncode = 0
+
+        def __init__(self, cog: dict[str, Any], argv: list[str], **asked: Any) -> None:
+            held.append({"cog": cog, "argv": argv, **asked})
+            self.stdin = io.BytesIO()
+            self.stdout = io.BytesIO()
+            self.stderr = io.BytesIO()
+
+        def poll(self) -> int:
+            return 0
+
+        def wait(self, timeout: float | None = None) -> int:
+            del timeout
+            return 0
+
+        def send_signal(self, sig: int) -> None:
+            del sig
+
+    def inside(argv: list[str], fence: object) -> Launch:
+        del fence
+        return Launch(argv, fence={"held": True})
+
+    monkeypatch.setattr(hmz.coganchor.controller.shared(), "start_turn", Ran)
+    monkeypatch.setattr(hmz.coganchor.fence, "inside", inside)
 
     _had(wired, Person(["!rm -rf /"]))
 
-    assert wired.env.ran == [["fence", "--", "bash", "-c", "rm -rf /"]]
+    assert wired.env.ran == []
+    ((asked,),) = [held]
+    assert asked["argv"] == ["bash", "-c", "rm -rf /"]
+    assert asked["fence"] == {"held": True}
 
 
 def test_a_bang_line_that_cannot_be_fenced_is_not_run(
@@ -567,10 +598,10 @@ def test_a_bang_line_that_cannot_be_fenced_is_not_run(
     wired.driver.catalog = [BANG]
     wired.driver.fence = Fence(open=False)
 
-    def nothing(fence: object) -> list[str]:
+    def nothing(argv: list[str], fence: object) -> Launch:
         raise FileNotFoundError("no coganchor for this machine")
 
-    monkeypatch.setattr(hmz.coganchor.fence, "wrapper", nothing)
+    monkeypatch.setattr(hmz.coganchor.fence, "inside", nothing)
     person = Person(["!rm -rf /"])
 
     _had(wired, person)
@@ -1412,7 +1443,6 @@ def test_a_slash_name_is_said_until_the_harness_has_listed_its_catalogue() -> No
 def test_a_model_or_effort_changed_in_a_chat_is_its_agent_from_then_on(
     wired: Wired,
 ) -> None:
-    from types import SimpleNamespace
 
     wired.driver.fence = Fence()
     wired.driver.catalog = [NativeCommand("/", "model", "the model", "call")]
@@ -1443,7 +1473,6 @@ def test_a_model_or_effort_changed_in_a_chat_is_its_agent_from_then_on(
 def test_a_model_asked_after_in_a_chat_without_an_effort_changes_nothing(
     wired: Wired,
 ) -> None:
-    from types import SimpleNamespace
 
     from hmz.runtime.kept import Runs
 
@@ -1470,7 +1499,6 @@ def test_a_model_asked_after_in_a_chat_without_an_effort_changes_nothing(
 def test_a_model_or_effort_changed_on_the_conversation_alone_is_its_agent_too(
     wired: Wired,
 ) -> None:
-    from types import SimpleNamespace
 
     wired.driver.fence = Fence()
     wired.driver.catalog = [NativeCommand("/", "model", "the model", "call")]
@@ -1566,7 +1594,6 @@ def test_a_chat_given_another_model_and_effort_is_carried_on_at_them_by_its_harn
 def test_a_chat_whose_harness_calls_model_and_effort_is_moved_by_them_and_closes_nothing(
     wired: Wired,
 ) -> None:
-    from types import SimpleNamespace
 
     wired.driver.fence = Fence()
     wired.driver.catalog = [

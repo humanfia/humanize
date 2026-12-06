@@ -3,7 +3,7 @@
 The drivers are :mod:`hmz.runtime.flowing.fakes`'s, handed through as themselves. Running a
 flow on them is not done here: :func:`run_fake` runs it as every epic is run, through a daemon
 -- a private daemon of this program's own, in this process, which alone can hold the objects
-given (Section 16 of protocol/sdk/sdk.md).
+given.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from hmz.runtime.flowing.fakes import (
     FakeSession,
     Handler,
     Reply,
+    fake_pools,
     filled,
 )
 
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 
     from hmz.flows import Budget, Flow, FlowParams
     from hmz.runtime.flowing import AgentDriver, EnvDriver, OutworlderDriver
+    from hmz.runtime.flowing.pooling import EnvSource
 
 __all__ = [
     "Answer",
@@ -57,6 +59,7 @@ async def run_fake(
     local: EnvDriver | None = None,
     journal: Path | None = None,
     resume: bool = False,
+    pools: Mapping[str, EnvSource] | None = None,
 ) -> Any:
     """Runs a flow on fakes, through a private daemon, with a fake for every role left out.
 
@@ -75,6 +78,9 @@ async def run_fake(
       local: What fills `LocalEnv` roles; an empty fake where None.
       journal: Where a resumable flow's journal is written, or None for its epic's.
       resume: Whether to pick up the epic `journal` holds.
+      pools: By pool role: what opens an environment for one acquire, given the pool's
+        environment role with the amounts asked for. A role left out opens an empty
+        :class:`FakeEnvDriver` per acquire, as large as the acquire asks.
 
     Returns:
       What the flow returned, the object itself.
@@ -101,6 +107,7 @@ async def run_fake(
     loaded, drivers, environments, outworlder = await filled(
         flow, agents=agents, envs=envs, outworlder=outworlder, caller=caller
     )
+    environments.update(fake_pools(loaded, pools))
     fakes = Fakes()
     fakes.local = FakeEnvDriver(workdir="/here") if local is None else local
     fakes.journal = None if journal is None else (journal, resume)

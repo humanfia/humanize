@@ -184,7 +184,7 @@ Call `run_fake(flow, task="", *, agents, envs, params, budget, outworlder, local
 | `local` | A `FakeEnvDriver` for the `LocalEnv` roles | An empty fake at `/here` |
 | `journal`, `resume` | The journal file of a resumable flow, and whether to resume its run. See [Resumable flows](/builder/resumable) | No journal of your own |
 
-Omitted optional roles (`NotRequired`) stay empty.
+Omitted optional roles (`X | None = None`) stay `None`.
 
 `run_fake` validates the flow before anything runs. It raises `RequirementError` if a fake in `agents` or `envs` does not meet what its role declares or if you name an undeclared role, and `ParamsError` if parameters fail validation. A `local` fake that lacks a mixin its role needs raises `hmz.sdk.Refused` instead.
 

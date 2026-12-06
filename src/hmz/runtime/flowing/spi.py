@@ -44,8 +44,11 @@ from hmz.flows import (
     HOOK_TYPES,
     AskUserHookAgentMixin,
     BashEnvMixin,
+    BlockingPreToolUseHookAgentMixin,
     FakeToolAgentMixin,
     FilesEnvMixin,
+    ForkAgentMixin,
+    ForkInPlaceAgentMixin,
     GitEnvMixin,
     GitWorktreeEnvMixin,
     GoalCommandAgentMixin,
@@ -58,6 +61,7 @@ from hmz.flows import (
     SteeringAgentMixin,
     SubagentStartHookAgentMixin,
     SubagentStopHookAgentMixin,
+    SubdirEnvMixin,
     TemporaryClonedDirEnvMixin,
 )
 
@@ -90,6 +94,7 @@ __all__ = [
     "EnvDriver",
     "EnvEntry",
     "EnvPty",
+    "Harnessing",
     "HookBridge",
     "HookTable",
     "Kept",
@@ -121,6 +126,9 @@ AGENT_CAPABILITIES: frozenset[type] = frozenset(
         SubagentStartHookAgentMixin,
         SubagentStopHookAgentMixin,
         AskUserHookAgentMixin,
+        ForkInPlaceAgentMixin,
+        ForkAgentMixin,
+        BlockingPreToolUseHookAgentMixin,
     }
 )
 
@@ -137,6 +145,7 @@ ENV_CAPABILITIES: frozenset[type] = frozenset(
         GitWorktreeEnvMixin,
         TemporaryClonedDirEnvMixin,
         ScratchDirEnvMixin,
+        SubdirEnvMixin,
     }
 )
 
@@ -190,6 +199,22 @@ class Kept:
 
 
 @dataclass(frozen=True, slots=True)
+class Harnessing:
+    """Where a session's harness runs, as the flow's `harness_runtime` asks.
+
+    Attributes:
+      kind: `auto` for no choice (the harness installed where the turn works, where it is
+        there and can hold the turn, else this machine); `env` for the harness installed on
+        the machine the turn works on; `machine` for hmz's own harness carried to `on`.
+      on: For `machine`, a placement on the machine the harness runs on, whose workdir is
+        not used; None for this machine.
+    """
+
+    kind: Literal["auto", "env", "machine"] = "auto"
+    on: Placement | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Placement:
     """Where an agent's turn works, which is the one thing an env tells an agent driver.
 
@@ -204,6 +229,7 @@ class Placement:
         no role of the flow names -- the run's own workspace, or one a caller's default
         handed down -- which is what tells two places on one machine apart to whoever
         watches.
+      harness: Where the session's harness runs, as the turn's flow asked.
     """
 
     backend: EnvBackendKind
@@ -211,6 +237,7 @@ class Placement:
     workdir: PurePosixPath
     machine: MachineConfig | None = None
     env: str = ""
+    harness: Harnessing = Harnessing()
 
 
 @dataclass(frozen=True, slots=True)
@@ -315,7 +342,7 @@ class TurnRequest:
       output_schema: The model the answer must be an instance of, or None for text.
       limits: What the turn may spend.
       native: Whether the prompt is a line a person typed in a chat, read as the harness's
-        own prompt reads it (Section 17.10 of [DAEMON-AGENTS]); a flow's prompts never are.
+        own prompt reads it; a flow's prompts never are.
     """
 
     prompt: str

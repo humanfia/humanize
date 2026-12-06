@@ -1,10 +1,10 @@
 // How the page asks a daemon anything: one RPC client per daemon (rpc/index.js), Local's and each
-// remote daemon's kept in this browser's IndexedDB (Section 3.13 of protocol/web/web.md), a wrapper
+// remote daemon's kept in this browser's IndexedDB, a wrapper
 // that turns a refusal into the sentence the daemon gave, and one store for what is read again
 // and again, shared by every view of it. Everything is asked of the daemon the address names --
 // `#/@<name>/…`, Local where it names none -- unless the call names another.
 
-import { bridge, claim, connect, ERRORS, local, registry, RpcError, tauri, webrtc } from './rpc/index.js'
+import { bridge, connect, ERRORS, local, registry, RpcError, tauri } from './rpc/index.js'
 import { fromBase64, toBase64 } from './rpc/pipe.js'
 import { routeKind } from './rpc/routes.js'
 import { t } from './i18n.js'
@@ -15,11 +15,11 @@ const DESKTOP = Boolean(globalThis.__TAURI_INTERNALS__)
 /** What this page is to a daemon, as `session.hello` says it. */
 const CLIENT = { name: '', kind: DESKTOP ? 'desktop' : 'web' }
 
-/** The remote daemons this browser keeps, each with its STUN and TURN servers, and its WebRTC certificate. */
+/** The remote daemons this browser keeps, each with its routes and its secret. */
 export const daemons = registry()
 
-/** What opens a carrier for the page: the server's `/rpc` and `/dial`, or the app's pipes; and WebRTC. */
-export const providers = [DESKTOP ? tauri() : bridge(), webrtc({ certificate: () => daemons.certificate() })]
+/** What opens a carrier for the page: the server's `/rpc` and `/dial`, or the app's pipes. */
+export const providers = [DESKTOP ? tauri() : bridge()]
 
 /** The daemon the address names, or '' where it names none. */
 function named(address) {
@@ -62,8 +62,7 @@ const FOLDERS = { workspace: 'setup', 'workspace-usage': 'usage', archived: 'arc
 /**
  * Where an address written before leads now, or '' for one that is as addresses are: a `daemon`
  * in its query, which once picked a daemon for one dialog alone, names the daemon the whole page
- * goes to; and a page of Settings that was a folder's is that folder's own dialog (Sections
- * 3.4.2.4.1 and 3.11.1.6 of protocol/web/web.md).
+ * goes to; and a page of Settings that was a folder's is that folder's own dialog.
  *
  * @param {string[]} parts The parts of the address's path, after the daemon it names.
  * @param {URLSearchParams} query Its query.
@@ -114,8 +113,7 @@ const clients = new Map()
 const stateWatchers = new Set()
 /**
  * The daemons the user has said to install hmz on the machine of, since the page was loaded, each
- * by the routes it had then: a yes is to the machine those reach (Section 3.13.22 of
- * protocol/web/web.md).
+ * by the routes it had then: a yes is to the machine those reach.
  */
 const installs = new Map()
 
@@ -132,8 +130,6 @@ export async function client(name = daemon()) {
   if (clients.has(name)) return clients.get(name)
   const made = connect(entry, providers, {
     client: CLIENT,
-    // An id answered over a trusted route is pinned from then on.
-    pinned: (id) => name !== 'local' && daemons.update(name, { id }).catch(() => {}),
     install: installs.get(name) === entry.routes.join(' '),
   })
   clients.set(name, made)
@@ -211,29 +207,14 @@ export async function known() {
   return [local(), ...(await daemons.list()).sort((one, other) => one.name.localeCompare(other.name))]
 }
 
-/** A remote daemon's kind, as the page names it (Section 3.13.18 of protocol/web/web.md). */
+/** A remote daemon's kind, as the page names it. */
 export function kindOf(entry) {
   const kind = routeKind(entry.routes[0] || '')
   return CARRIERS[kind] || kind || ''
 }
 
 /** What each kind of route a remote daemon is first reached over is called. */
-const CARRIERS = { 'stdio:ssh': 'SSH', easytier: 'EasyTier', tcp: 'TCP', ws: 'WebSocket', relay: 'Relay', webrtc: 'WebRTC' }
-
-/**
- * Adds a daemon from a pairing code, claiming it at once (Section 3.13.4 of protocol/web/web.md), as
- * the machine the page is served from is called, over `first` before the code's own routes
- * (Section 3.13.6); reached with, and then kept with, `ice`, its STUN and TURN servers (Section
- * 3.13.21).
- */
-export async function pair(name, code, first, ice = []) {
-  const device = (await hello('local').catch(() => null))?.machine || 'browser'
-  try {
-    return await claim(daemons, { name, code, device, first, ice }, providers, CLIENT)
-  } catch (error) {
-    throw refused(error, name)
-  }
-}
+const CARRIERS = { ssh: 'SSH', wsl: 'WSL', tcp: 'TCP', p2p: 'P2P' }
 
 /** How a daemon is reached, as a failure to reach it says it. */
 const STATES = { idle: t('idle@@link'), connecting: t('connecting'), asking: t('asking@@link'), installing: t('installing'), up: t('up'), failed: t('failed') }
@@ -279,9 +260,9 @@ export function unasked() {
   return asking === 0
 }
 
-/** The id a daemon answered by (`session.hello`), or '' until it is up. */
+/** The machine a daemon answered as (`session.hello`), or '' until it is up. */
 export function idOf(name = daemon()) {
-  return clients.get(name)?.hello?.daemon_id || ''
+  return clients.get(name)?.hello?.machine || ''
 }
 
 /**
@@ -398,7 +379,7 @@ export function started() {
   return here
 }
 
-/** Asks `/here`, saying the browser is not let in where it is refused 401 (Section 3.3.3 of protocol/web/web.md). */
+/** Asks `/here`, saying the browser is not let in where it is refused 401. */
 function admitted() {
   return fetch('/here', { headers: { Accept: 'application/json' } }).then(
     async (answer) => {
@@ -413,8 +394,8 @@ function admitted() {
 const CHUNK = 1 << 20
 
 /**
- * Downloads an epic as one archive (`runs.bundle` then `files.read`, Section 3.6.7.3 of
- * protocol/web/web.md), saving it as the daemon names it.
+ * Downloads an epic as one archive (`runs.bundle` then `files.read`), saving it as the daemon names
+ * it.
  *
  * @param {string} name The epic.
  * @param {{on?: string}} [options]
@@ -443,7 +424,7 @@ export async function exported(name, { on = daemon() } = {}) {
 
 /**
  * Imports an exported epic into a daemon, sending it in chunks (`files.create`, `files.write` and
- * `runs.import`, Section 3.6.8.1 of protocol/web/web.md).
+ * `runs.import`).
  *
  * @param {File} file
  * @param {{on?: string}} [options]

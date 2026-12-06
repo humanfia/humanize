@@ -8,49 +8,29 @@ test('each kind of route is read, and what is not a route is not', () => {
   const kinds = {
     'unix:': 'unix',
     'unix:/run/user/1000/hmz/daemon.sock': 'unix',
-    'stdio:local': 'stdio:local',
-    'stdio:ssh://box': 'stdio:ssh',
-    'stdio:ssh://me@box.example:2222?identity=~%2F.ssh%2Fid&jump=gate&option=ConnectTimeout=5': 'stdio:ssh',
-    'stdio:wsl': 'stdio:wsl',
-    'stdio:wsl:Ubuntu-24.04': 'stdio:wsl',
+    'ssh://box': 'ssh',
+    'ssh://me@box.example:2222?identity=~%2F.ssh%2Fid&jump=gate&option=ConnectTimeout=5': 'ssh',
+    wsl: 'wsl',
+    'wsl:Ubuntu-24.04': 'wsl',
     'tcp://10.0.0.2:7700': 'tcp',
     'tcp://[::1]:7700': 'tcp',
-    'ws://box:7700': 'ws',
-    'wss://box.example/hmz': 'ws',
-    'easytier:home-net': 'easytier',
-    'relay:wss://relay.example/r': 'relay',
-    'webrtc:wss://relay.example': 'webrtc',
+    p2p: 'p2p',
   }
   for (const [route, kind] of Object.entries(kinds)) assert.equal(routeKind(route), kind, route)
-  for (const route of ['', 'unix', 'stdio:ssh:box', 'stdio:ssh://box?port=2', 'tcp://box', 'http://box', 'easytier:-x', 'webrtc:http://x', 'ws://box?q=1'])
+  for (const route of ['', 'unix', 'ssh:box', 'ssh://box?port=2', 'tcp://box', 'http://box', 'p2p:x', 'stdio:local', 'stdio:ssh://box', 'stdio:wsl', 'ws://box:7700', 'wss://box/hmz', 'easytier:net', 'relay:wss://r', 'webrtc:wss://r'])
     assert.equal(routeKind(route), null, route)
 })
 
 test('a port outside 1 to 65535 or an empty host is not a route', () => {
-  for (const route of [
-    'tcp://h:',
-    'tcp://h:0',
-    'tcp://h:65536',
-    'tcp://h:99999',
-    'tcp://:1',
-    'ws://',
-    'ws://h:/x',
-    'ws://h:99999/x',
-    'wss://:443/x',
-    'stdio:ssh://',
-    'stdio:ssh://h:0',
-    'stdio:ssh://me@:22',
-    'relay:ws://:0',
-    'webrtc:wss://h:70000',
-  ])
+  for (const route of ['tcp://h:', 'tcp://h:0', 'tcp://h:65536', 'tcp://h:99999', 'tcp://:1', 'ssh://', 'ssh://h:0', 'ssh://me@:22'])
     assert.equal(routeKind(route), null, route)
-  for (const [route, kind] of Object.entries({ 'tcp://h:1': 'tcp', 'tcp://h:65535': 'tcp', 'tcp://h:065535': 'tcp', 'ws://h:65535/x': 'ws', 'stdio:ssh://h:22': 'stdio:ssh' }))
+  for (const [route, kind] of Object.entries({ 'tcp://h:1': 'tcp', 'tcp://h:65535': 'tcp', 'tcp://h:065535': 'tcp', 'ssh://h:22': 'ssh' }))
     assert.equal(routeKind(route), kind, route)
 })
 
-test('unix and stdio carriers are trusted, every other is not', () => {
-  assert.ok(trusted('unix:') && trusted('stdio:local') && trusted('stdio:ssh://box') && trusted('stdio:wsl'))
-  assert.ok(!trusted('tcp://box:1') && !trusted('wss://box') && !trusted('easytier:x') && !trusted('relay:ws://r') && !trusted('webrtc:ws://r'))
+test('unix, ssh and wsl carriers are trusted, tcp and p2p are not', () => {
+  assert.ok(trusted('unix:') && trusted('ssh://box') && trusted('wsl') && trusted('wsl:Ubuntu'))
+  assert.ok(!trusted('tcp://box:1') && !trusted('p2p') && !trusted('wss://box'))
 })
 
 test('routes start 250 ms apart, the first to succeed wins and the others are given up', async () => {

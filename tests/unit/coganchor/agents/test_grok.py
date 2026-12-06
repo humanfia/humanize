@@ -146,7 +146,7 @@ def test_grok_is_driven_by_its_own_classes() -> None:
     assert agent.backend == "grok"
     assert isinstance(agent.new(), GrokBuildSession)
     assert GrokBuildAgent.counts == {"input", "output", "cache_read", "cache_write"}
-    # Section 4.4.2 of [CONCEPTS]: no flow is served a permission request by grok.
+    # No flow is served a permission request by grok.
     assert Moment.PERMISSION_REQUEST not in GrokBuildAgent.moments
 
 

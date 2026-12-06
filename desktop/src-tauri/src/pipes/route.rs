@@ -17,17 +17,11 @@ pub struct Ssh {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Route {
     Unix(Option<String>),
-    Local,
     Ssh(Ssh),
     Wsl(Option<String>),
     /// The host, an IPv6 one without its brackets, and the port.
     Tcp(String, u16),
-    /// The WebSocket's URL, as written.
-    Ws(String),
-    Easytier(String),
-    /// The relay's WebSocket URL.
-    Relay(String),
-    Webrtc(String),
+    P2p,
 }
 
 impl Route {
@@ -38,44 +32,39 @@ impl Route {
 
     /// Whether reaching its end already proves the client is the daemon's user.
     pub fn trusted(&self) -> bool {
-        matches!(
-            self,
-            Route::Unix(_) | Route::Local | Route::Ssh(_) | Route::Wsl(_)
-        )
+        matches!(self, Route::Unix(_) | Route::Ssh(_) | Route::Wsl(_))
     }
 
-    /// Whether the app opens it here (Section 3.12.2 of [DESKTOP]): `stdio:local` on macOS,
-    /// `stdio:wsl` on Windows, and the rest but `unix` and `webrtc`, which the web view opens
-    /// itself, on both -- a `stdio:ssh` one only where `ssh` reads its destination as one
-    /// destination.
+    /// Whether the app opens it here: `unix` on macOS, `wsl` on
+    /// Windows, and `tcp`, `p2p` and `ssh` on both -- an `ssh` one only where `ssh` reads its
+    /// destination as one destination.
     pub fn offered(&self) -> bool {
         match self {
-            Route::Local => cfg!(not(windows)),
+            Route::Unix(_) => cfg!(not(windows)),
             Route::Wsl(_) => cfg!(windows),
-            Route::Unix(_) | Route::Webrtc(_) => false,
             Route::Ssh(ssh) => {
                 let first = ssh.user.as_ref().unwrap_or(&ssh.host);
                 let said = |part: &str| !part.contains([' ', '\t', '\r', '\n', '\0']);
                 !first.starts_with('-') && said(first) && said(&ssh.host)
             }
-            _ => true,
+            Route::Tcp(..) | Route::P2p => true,
         }
     }
 }
 
 fn read(route: &str) -> Option<Route> {
-    if route == "stdio:local" {
-        return Some(Route::Local);
+    if route == "p2p" {
+        return Some(Route::P2p);
     }
     if let Some(path) = route.strip_prefix("unix:") {
         let ok =
             path.is_empty() || path.starts_with('/') && chars(path, |c| unreserved(c) || c == b'/');
         return ok.then(|| Route::Unix((!path.is_empty()).then(|| path.to_owned())));
     }
-    if let Some(rest) = route.strip_prefix("stdio:ssh://") {
+    if let Some(rest) = route.strip_prefix("ssh://") {
         return ssh(rest).map(Route::Ssh);
     }
-    if let Some(rest) = route.strip_prefix("stdio:wsl") {
+    if let Some(rest) = route.strip_prefix("wsl") {
         return match rest.strip_prefix(':') {
             None if rest.is_empty() => Some(Route::Wsl(None)),
             Some(distro) if !distro.is_empty() && chars(distro, unreserved) => {
@@ -84,41 +73,8 @@ fn read(route: &str) -> Option<Route> {
             _ => None,
         };
     }
-    if let Some(rest) = route.strip_prefix("tcp://") {
-        let (host, port) = authority(rest)?;
-        return Some(Route::Tcp(host, port?));
-    }
-    if let Some(name) = route.strip_prefix("easytier:") {
-        return self::name(name).then(|| Route::Easytier(name.to_owned()));
-    }
-    if let Some(url) = route.strip_prefix("relay:") {
-        return ws(url).then(|| Route::Relay(url.to_owned()));
-    }
-    if let Some(url) = route.strip_prefix("webrtc:") {
-        return ws(url).then(|| Route::Webrtc(url.to_owned()));
-    }
-    ws(route).then(|| Route::Ws(route.to_owned()))
-}
-
-/// `name` of the grammar: a letter or digit, then letters, digits, `.`, `_` and `-`.
-pub fn name(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-}
-
-/// `ws-url`: `ws://` or `wss://`, a host, an optional port and `path-abempty`.
-fn ws(url: &str) -> bool {
-    let Some(rest) = url
-        .strip_prefix("ws://")
-        .or_else(|| url.strip_prefix("wss://"))
-    else {
-        return false;
-    };
-    let end = rest.find('/').unwrap_or(rest.len());
-    let (hostport, path) = rest.split_at(end);
-    authority(hostport).is_some() && chars(path, |c| pchar(c) || c == b'/')
+    let (host, port) = authority(route.strip_prefix("tcp://")?)?;
+    Some(Route::Tcp(host, port?))
 }
 
 fn ssh(rest: &str) -> Option<Ssh> {
@@ -237,10 +193,6 @@ fn sub_delim(c: u8) -> bool {
     b"!$&'()*+,;=".contains(&c)
 }
 
-fn pchar(c: u8) -> bool {
-    unreserved(c) || sub_delim(c) || c == b':' || c == b'@'
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,10 +208,9 @@ mod tests {
             ok("unix:/tmp/d.sock"),
             Route::Unix(Some("/tmp/d.sock".into()))
         );
-        assert_eq!(ok("stdio:local"), Route::Local);
-        assert_eq!(ok("stdio:wsl"), Route::Wsl(None));
+        assert_eq!(ok("wsl"), Route::Wsl(None));
         assert_eq!(
-            ok("stdio:wsl:Ubuntu-24.04"),
+            ok("wsl:Ubuntu-24.04"),
             Route::Wsl(Some("Ubuntu-24.04".into()))
         );
         assert_eq!(
@@ -268,23 +219,13 @@ mod tests {
         );
         assert_eq!(ok("tcp://[::1]:4242"), Route::Tcp("::1".into(), 4242));
         assert_eq!(ok("tcp://box.lan:1"), Route::Tcp("box.lan".into(), 1));
-        assert_eq!(ok("ws://h:8/a/b"), Route::Ws("ws://h:8/a/b".into()));
-        assert_eq!(
-            ok("wss://relay.example"),
-            Route::Ws("wss://relay.example".into())
-        );
-        assert_eq!(ok("easytier:home-1"), Route::Easytier("home-1".into()));
-        assert_eq!(
-            ok("relay:wss://relay.example/r"),
-            Route::Relay("wss://relay.example/r".into())
-        );
-        assert_eq!(ok("webrtc:ws://r:1"), Route::Webrtc("ws://r:1".into()));
+        assert_eq!(ok("p2p"), Route::P2p);
     }
 
     #[test]
     fn reads_an_ssh_route_decoded_and_in_order() {
         assert_eq!(
-            ok("stdio:ssh://me@box"),
+            ok("ssh://me@box"),
             Route::Ssh(Ssh {
                 user: Some("me".into()),
                 host: "box".into(),
@@ -293,7 +234,7 @@ mod tests {
         );
         assert_eq!(
             ok(
-                "stdio:ssh://a%40b@[fe80::1]:2222?identity=~%2F.ssh%2Fid&jump=gw&option=ProxyCommand%3Dnc%20%25h%20%25p&option=Compression=yes"
+                "ssh://a%40b@[fe80::1]:2222?identity=~%2F.ssh%2Fid&jump=gw&option=ProxyCommand%3Dnc%20%25h%20%25p&option=Compression=yes"
             ),
             Route::Ssh(Ssh {
                 user: Some("a@b".into()),
@@ -310,32 +251,32 @@ mod tests {
     fn refuses_what_is_not_a_route() {
         for bad in [
             "",
-            "stdio:",
-            "stdio:local:x",
-            "stdio:wsl:",
-            "stdio:wsl:a b",
-            "stdio:ssh://",
-            "stdio:ssh://h?user=x",
-            "stdio:ssh://h?identity=",
-            "stdio:ssh://h/path",
-            "stdio:ssh://h:22x",
+            "stdio:local",
+            "stdio:wsl",
+            "stdio:ssh://h",
+            "wsl:",
+            "wsl:a b",
+            "wslx",
+            "ssh://",
+            "ssh://h?user=x",
+            "ssh://h?identity=",
+            "ssh://h/path",
+            "ssh://h:22x",
+            "ssh://h:0",
             "tcp://h",
             "tcp://:1",
             "tcp://h:99999",
             "tcp://h:0",
-            "ws://h:0/x",
-            "relay:wss://h:0",
-            "stdio:ssh://h:0",
             "tcp://h:1/x",
             "tcp://[::1:1",
+            "p2p:x",
+            "P2P",
             "http://h",
-            "ws://",
-            "ws://h?q=1",
-            "ws://h/a%zz",
-            "easytier:",
-            "easytier:-x",
-            "easytier:a/b",
-            "relay:tcp://h:1",
+            "ws://h",
+            "wss://h",
+            "easytier:n",
+            "relay:wss://h",
+            "webrtc:wss://h",
             "unix:relative",
         ] {
             assert_eq!(
@@ -347,18 +288,13 @@ mod tests {
     }
 
     #[test]
-    fn trusts_the_stdio_and_unix_routes_alone() {
+    fn trusts_the_unix_ssh_and_wsl_routes_alone() {
         for (route, trusted) in [
             ("unix:", true),
-            ("stdio:local", true),
-            ("stdio:ssh://h", true),
-            ("stdio:wsl", true),
+            ("ssh://h", true),
+            ("wsl", true),
             ("tcp://h:1", false),
-            ("ws://h", false),
-            ("wss://h", false),
-            ("easytier:n", false),
-            ("relay:wss://h", false),
-            ("webrtc:wss://h", false),
+            ("p2p", false),
         ] {
             assert_eq!(ok(route).trusted(), trusted, "{route}");
         }
@@ -366,17 +302,9 @@ mod tests {
 
     #[test]
     fn offers_the_routes_of_this_system() {
-        assert!(!ok("unix:").offered());
-        assert!(!ok("webrtc:wss://h").offered());
-        assert_eq!(ok("stdio:local").offered(), cfg!(not(windows)));
-        assert_eq!(ok("stdio:wsl").offered(), cfg!(windows));
-        for route in [
-            "stdio:ssh://h",
-            "tcp://h:1",
-            "ws://h",
-            "easytier:n",
-            "relay:ws://h",
-        ] {
+        assert_eq!(ok("unix:").offered(), cfg!(not(windows)));
+        assert_eq!(ok("wsl").offered(), cfg!(windows));
+        for route in ["ssh://h", "tcp://h:1", "p2p"] {
             assert!(ok(route).offered(), "{route}");
         }
     }
@@ -384,16 +312,16 @@ mod tests {
     #[test]
     fn offers_no_ssh_destination_ssh_would_misread() {
         for route in [
-            "stdio:ssh://-oProxyCommand=x",
-            "stdio:ssh://-l@box",
-            "stdio:ssh://me%20x@box",
-            "stdio:ssh://a%09b",
-            "stdio:ssh://a%0Db",
-            "stdio:ssh://a%0Ab",
-            "stdio:ssh://me@a%00b",
+            "ssh://-oProxyCommand=x",
+            "ssh://-l@box",
+            "ssh://me%20x@box",
+            "ssh://a%09b",
+            "ssh://a%0Db",
+            "ssh://a%0Ab",
+            "ssh://me@a%00b",
         ] {
             assert!(!ok(route).offered(), "{route}");
         }
-        assert!(ok("stdio:ssh://me@-box").offered());
+        assert!(ok("ssh://me@-box").offered());
     }
 }

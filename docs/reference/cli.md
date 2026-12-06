@@ -43,11 +43,8 @@ python -m hmz ...
 |  | `accounts` | List, add and remove the accounts agents run as. |
 |  | `nous` | List, scan and write nous: models, tries and fallbacks. |
 |  | `runtimes` | List, write, check and remove the runtimes environments are put on. |
-|  | `easytier` | List, write and remove this machine's EasyTier networks. |
-| Daemons and devices | `daemon` | Run, reach and install this machine's daemon. |
-|  | `daemons` | List, add, pair and remove the daemons of other machines. |
-|  | `devices` | List and revoke the devices paired with this daemon. |
-|  | `relay` | Relay daemons and the devices that reach them. |
+| Daemons | `daemon` | Run, reach and install this machine's daemon, and keep its secrets. |
+|  | `daemons` | List, add and remove the daemons of other machines. |
 |  | `web` | Open this machine's epics in a browser on it. |
 | Notices and questions | `notices` | List and follow what this daemon tells you about your epics and chats. |
 |  | `ai` | Talk to Ai-chan, who operates hmz for you. |
@@ -61,7 +58,7 @@ python -m hmz ...
 
 `hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](/reference/settings) changes where `hmz update` looks.
 
-`hmz`, `exec`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `relay`, `update`, `help` and `skills` do not, and neither does a command given `--daemon <name>` for another machine's daemon.
+`hmz`, `exec`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `update`, `help` and `skills` do not, and neither does a command given `--daemon <name>` for another machine's daemon.
 
 When the terminal interface closes, it waits up to 15 seconds for queued backups.
 
@@ -69,24 +66,24 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 
 | Status | Meaning |
 | --- | --- |
-| `0` | The command succeeded. For `exec`, the flow returned or spent its budget. For `web`, `relay serve` and `daemon serve`, a signal stopped it. |
+| `0` | The command succeeded. For `exec`, the flow returned or spent its budget. For `web` and `daemon serve`, a signal stopped it. |
 | `1` | Execution failed: the daemon is unreachable or incompatible, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, or a listener could not open. |
 | `2` | Usage error, or a refusal before start. `exec` and `chat` write `hmz exec: error: <reason>` or `hmz chat: error: <reason>`. |
 | `3` | A [declared command](#declared-commands) could not reach the daemon, or got no answer in time. |
-| `126` | `hmz internal fence` could not put the fence up. |
-| `127` | `hmz internal anchor`, `cred` or `fence` found no `coganchor` binary for this machine, `anchor --native` found no such harness on the target, or `fence` could not start its program. |
+| `126` | `coganchor internal fence` could not put the fence up. |
+| `127` | `coganchor cog --native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
 | `129` | `exec` or `chat` ended on SIGHUP. |
-| `130` | `exec` or `chat` ended on SIGINT, or a [declared command](#declared-commands), `daemon connect --stdio` or `hmz internal anchor` was interrupted with Ctrl+C. |
+| `130` | `exec` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `daemon connect --stdio` was interrupted with Ctrl+C. |
 | `143` | `exec` or `chat` ended on SIGTERM. |
 
 ## Output streams
 
 | Stream | What goes there |
 | --- | --- |
-| stdout | Machine-readable output: help, version, turn answers, the NDJSON stream, listing lines, addresses, pairing codes, paths. |
+| stdout | Machine-readable output: help, version, turn answers, the NDJSON stream, listing lines, addresses, secrets, paths. |
 | stderr | Progress, spinners and diagnostics. Diagnostics start with `hmz: ` or the command's name, such as `hmz exec: `. |
 
-Two stdout lines contain secrets: the `hmz web` address (which carries the page key) and the `hmz devices pair` code. Every other printed URL has its credentials removed.
+Two stdout lines contain secrets: the `hmz web` address (which carries the page key) and the secret `hmz daemon secrets generate` or `rotate` prints. Every other printed URL has its credentials removed. No command takes a secret on its command line: `hmz daemons add` asks for one on a terminal, and otherwise reads it as one line of standard input.
 
 The first matching rule sets colour per stream:
 
@@ -244,46 +241,32 @@ A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` i
 
 ```text
 hmz daemon serve [--listen SPEC]...
-hmz daemon connect --stdio
+hmz daemon connect --stdio [--route ROUTE]
 hmz daemon install
 hmz daemon uninstall
+hmz daemon secrets list|generate|rotate|revoke [NAME]
 ```
 
 | Subcommand | What it does |
 | --- | --- |
 | `serve` | Runs the daemon in the foreground until SIGINT or SIGTERM. SIGHUP is ignored, so closing the terminal does not stop it. Listens on its socket, configured listeners, and each `--listen`, printing `hmz daemon: listening on <route>` for each. Exits 1 if a daemon already runs. |
-| `connect --stdio` | Bridges standard input and output to the daemon's socket, starting with `hmz-stdio/1`. `--stdio` is required. |
+| `connect --stdio` | Bridges standard input and output to this machine's daemon, or to the daemon at `--route`, writing the line `{"hmz":"stdio/1"}` first and then passing NDJSON lines through. `--stdio` is required. For a `tcp` or `p2p` route, the first line of standard input is `{"secret": "…"}`, and the TLS 1.3 connection is made here. |
 | `install` | Installs and starts a per-user login service for `hmz daemon serve` (launchd on macOS, systemd on Linux). Prints `hmz daemon: installed <path>`. Exits 1 on any other system. |
 | `uninstall` | Stops and removes the login service. Prints `hmz daemon: uninstalled <path>`. Exits 1 if none is installed. |
+| `secrets` | Lists, generates, rotates and revokes the named secrets other machines reach this daemon with. A [declared command](#declared-commands): see its entry there. |
 
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
 | `--listen` | `serve` | `SPEC` | An additional listener to open. Repeatable. |
 | `--stdio` | `connect` | | Required. |
+| `--route` | `connect` | `ROUTE` | The daemon to reach: `unix:[PATH]`, `tcp://HOST:PORT`, `ssh://…`, `wsl[:DISTRO]` or `p2p`. This machine's daemon where not given. |
 
 | Listener spec | Meaning |
 | --- | --- |
-| `tcp://ADDRESS:PORT` | A TCP listener. |
-| `ws://ADDRESS:PORT` | A WebSocket listener. |
-| `relay:URL` | Registers at a relay. |
-| `webrtc:URL` | Registers at a relay for WebRTC. |
-| `easytier:NAME` | Joins an EasyTier network from settings. |
+| `tcp://ADDRESS:PORT` | A TCP listener, under TLS 1.3 with a key from one of the daemon's secrets. |
+| `p2p` | Answers p2p connections in the rooms of every secret of the daemon. |
 
-The installed service runs without `--listen` flags, using only listeners from settings. See [The daemon](/user/daemon), [Connect to other machines](/user/daemons) and [Daemon and wire](/reference/daemon).
-
-## hmz relay
-
-Serve a plain WebSocket relay for daemons and devices until SIGINT or SIGTERM. Prints `hmz relay: listening on ws://<host>:<port>` on stdout.
-
-```text
-hmz relay serve [--listen HOST:PORT]
-```
-
-| Option | Value | What it does |
-| --- | --- | --- |
-| `--listen` | `HOST:PORT` | Listen address. Default `127.0.0.1:8765`. Bracket IPv6 hosts. |
-
-Reads no settings and starts no daemon. Place behind a TLS proxy for `wss`. Exits 1 if it cannot listen. See [Relays and WebRTC](/user/relay).
+Either listener opens only while the daemon has at least one secret. The installed service runs without `--listen` flags, using only listeners from settings. See [The daemon](/user/daemon), [Connect to other machines](/user/daemons) and [Daemon and wire](/reference/daemon).
 
 ## hmz update
 
@@ -305,7 +288,7 @@ Running daemons continue on the old release until restarted. See [Install and up
 
 ## Declared commands {#declared-commands}
 
-Every command but `exec`, `web`, `daemon`, `relay`, `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skills` are clients of the daemon; a command that asks no daemon takes no `--daemon`, exits 1 when it refuses, and never exits 3.
+Every command but `exec`, `web`, `daemon` (`daemon secrets` aside), `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skills` are clients of the daemon; a command that asks no daemon takes no `--daemon`, exits 1 when it refuses, and never exits 3.
 
 | Option | What it does |
 | --- | --- |
@@ -314,7 +297,7 @@ Every command but `exec`, `web`, `daemon`, `relay`, `update` and `internal` is w
 | `--no-color` | Prints without terminal colours. |
 | `-h`, `--help` | Prints everything about the command: usage, arguments, options, examples, the text and JSON it prints, exit statuses, and the daemon methods it calls. |
 
-A group named alone, such as `hmz devices`, lists its commands.
+A group named alone, such as `hmz daemons`, lists its commands.
 
 Help wraps to the terminal's width, up to 100 columns, and to 80 columns when standard output is not a terminal. Headings are bold where [colour](#output-streams) is allowed and `--no-color` is absent.
 
@@ -1688,7 +1671,6 @@ hmz daemons list
 hmz daemons add NAME [ROUTE...] [options]
 hmz daemons remove NAME
 hmz daemons show NAME [options]
-hmz daemons pair NAME CODE [options]
 ```
 
 ### hmz daemons list
@@ -1704,18 +1686,18 @@ hmz daemons list
 | `hmz daemons list` | List the daemons. |
 | `hmz daemons list --json \| jq -r '.daemons[].name'` | Print the names `--daemon` takes. |
 
-One line per daemon: its name, its daemon id where one is pinned, and its routes.
+One line per daemon: its name, `secret` where a secret is kept for it and `-` where none is, and its routes.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `daemons` | `list` | This machine's daemon as `local` first, then every daemon kept, in order. |
 | `daemons[].name` | `string` | The name the daemon is kept under. |
-| `daemons[].id` | `string` | The daemon id pinned for it, or empty until it is first reached over a trusted route. |
 | `daemons[].routes` | `list` | Its routes, in the order they are tried. |
+| `daemons[].secret` | `boolean` | Whether a secret is kept for it. |
 
 ### hmz daemons add
 
-Keeps a daemon under a name with its routes. A first route that is not ssh needs `--id`; a pairing code carries both, see `hmz daemons pair`.
+Keeps a daemon under a name with its routes. A TCP or p2p route needs its secret, asked for at a terminal or read from standard input.
 
 ```text
 hmz daemons add NAME [ROUTE...] [options]
@@ -1724,24 +1706,23 @@ hmz daemons add NAME [ROUTE...] [options]
 | Argument or option | What it is |
 | --- | --- |
 | `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
-| `ROUTE` | A route, tried in the order given: `stdio:ssh://[user@]host[:port]`, `tcp://host:port`, `ws://…`, `wss://…`, `relay:wss://…`, `webrtc:wss://…` or `easytier:&lt;entry>`. |
-| `--id ID` | The daemon id to pin, 52 characters, as the other machine's daemon reports it; needed unless the first route is ssh. |
+| `ROUTE` | A route, tried in the order given: `ssh://[user@]host[:port]`, `wsl[:distro]`, `tcp://host:port`, `p2p` or `unix:[path]`. |
 | `--replace` | Write over the daemon already kept under this name. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz daemons add gpu stdio:ssh://gpu-box` | Add the host `gpu-box` of your SSH config as the daemon `gpu`. |
-| `hmz daemons add gpu stdio:ssh://me@10.0.0.7:2222 tcp://10.0.0.7:41817` | Add a daemon reached over ssh first, then over a TCP port. |
-| `hmz daemons add lab easytier:lab --id abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst` | Add a daemon reached over the EasyTier entry `lab`, pinning its daemon id. |
-| `hmz daemons add far relay:wss://relay.example/hmz ws://far.example:8443 --id abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst` | Add a daemon reached through a relay, then over a WebSocket, pinning its daemon id. |
+| `hmz daemons add gpu ssh://gpu-box` | Add the host `gpu-box` of your SSH config as the daemon `gpu`. |
+| `hmz daemons add gpu ssh://me@10.0.0.7:2222 tcp://10.0.0.7:41817` | Add a daemon reached over ssh first, then over a TCP port, typing its secret at the prompt. |
+| `ssh gpu-box hmz daemon secrets generate laptop \| hmz daemons add far p2p` | Add a daemon reached peer to peer, its secret made on its machine over ssh. |
+| `hmz daemons add wsl wsl` | Add the default WSL distribution as the daemon `wsl`. |
 
 The one word `Added`, or `Saved` with `--replace`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `name` | `string` | The name the daemon is kept under. |
-| `id` | `string` | The daemon id pinned for it, or empty until it is first reached over a trusted route. |
 | `routes` | `list` | Its routes, in the order they are tried. |
+| `secret` | `boolean` | Whether a secret is kept for it. |
 
 ### hmz daemons remove
 
@@ -1767,7 +1748,7 @@ The one word `Removed`.
 
 ### hmz daemons show
 
-Print one daemon's id and routes, and with `--connect` reach it.
+Print one daemon's routes, and with `--connect` reach it.
 
 ```text
 hmz daemons show NAME [options]
@@ -1788,229 +1769,10 @@ One line per field: the field's name, then its value.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `name` | `string` | The name the daemon is kept under. |
-| `id` | `string` | The daemon id pinned for it, or empty until it is first reached over a trusted route. |
 | `routes` | `list` | Its routes, in the order they are tried. |
+| `secret` | `boolean` | Whether a secret is kept for it. |
 | `state` | `string\|null` | `up` once reached with `--connect`; null where it was not asked. |
 | `version` | `string\|null` | The hmz version the daemon runs, where it was reached with `--connect`; null otherwise. |
-
-### hmz daemons pair
-
-Claims a pairing code `hmz devices pair` printed on the other machine: pairs this machine as a device of that daemon, and keeps the daemon under NAME.
-
-```text
-hmz daemons pair NAME CODE [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
-| `CODE` | The pairing code, which starts with `hmz-pair:`; or `-` to read it from standard input. |
-| `--device NAME` | The name this machine is paired as on that daemon; this machine's host name where not given. |
-| `--replace` | Write over the daemon already kept under this name. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz daemons pair gpu hmz-pair:eyJ2IjoxLC…` | Claim a pairing code and keep its daemon as `gpu`. |
-| `ssh gpu-box hmz devices pair \| hmz daemons pair gpu - --device laptop` | Make a pairing code on `gpu-box` over ssh and claim it here, pairing this machine as `laptop`. |
-
-The one word `Added`.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `name` | `string` | The name the daemon is kept under. |
-| `id` | `string` | The daemon id pinned for it, or empty until it is first reached over a trusted route. |
-| `routes` | `list` | Its routes, in the order they are tried. |
-
-## hmz devices
-
-A paired device is a phone, browser or other machine let in to this daemon by claiming a pairing code. These commands list them and revoke one.
-
-```text
-hmz devices list
-hmz devices revoke NAME
-hmz devices pair [options]
-```
-
-### hmz devices list
-
-List the paired devices.
-
-```text
-hmz devices list
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz devices list` | List the paired devices. |
-| `hmz devices list --json \| jq -r '.devices[].name'` | List the paired devices as JSON and print their names with jq. |
-
-One line per device: name, fingerprint, when it was paired, when it was last seen.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `devices` | `list` | The paired devices. |
-| `devices[].name` | `string` | The name the device was paired as. |
-| `devices[].fingerprint` | `string` | Fingerprint of the device's certificate. |
-| `devices[].added` | `string` | When it was paired, ISO 8601. |
-| `devices[].seen` | `string\|null` | When it last opened a session, ISO 8601, or null if never. |
-
-### hmz devices revoke
-
-Revoke one paired device and close its open sessions.
-
-```text
-hmz devices revoke NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name the device was paired as, as `hmz devices list` prints it. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz devices revoke phone` | Revoke the device paired as `phone`. |
-
-How many sessions were closed.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `dropped` | `integer` | How many of the device's open sessions were closed. |
-
-### hmz devices pair
-
-Prints a one-time pairing code. Enter it on the device (in Settings > Daemons, or the desktop app) before it expires.
-
-```text
-hmz devices pair [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `--route ROUTE` | A route the code carries to reach this daemon, or those it listens on. May be given more than once. |
-| `--seconds N` | How long the code can be claimed for, in seconds. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz devices pair --seconds 600` | Make a pairing code that can be claimed for ten minutes. |
-
-The code alone on standard output, and when it expires on standard error.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `code` | `string` | The pairing code. |
-| `expires` | `integer` | When the code stops being claimable, seconds since the Unix epoch. |
-
-## hmz easytier
-
-An EasyTier entry names one private network: a secret and the shared nodes machines meet through. Machines sharing a secret and a node reach each other without open ports.
-
-```text
-hmz easytier list
-hmz easytier set NAME [options]
-hmz easytier remove NAME
-hmz easytier nodes
-```
-
-### hmz easytier list
-
-List the EasyTier entries, without their secrets.
-
-```text
-hmz easytier list
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz easytier list` | List the EasyTier entries. |
-| `hmz easytier list --json \| jq -r '.networks[].name'` | Print the names of the EasyTier entries. |
-
-One line per entry: its name, `true` or `false` for whether a secret is written, and its nodes.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `networks` | `list` | Every EasyTier entry after this command. |
-| `networks[].name` | `string` | The name of the EasyTier entry. |
-| `networks[].nodes` | `list` | The shared nodes the network meets through, each a URL such as tcp://host:port. |
-| `networks[].keyed` | `boolean` | Whether a secret is written for the entry; the secret itself is never printed. |
-
-### hmz easytier set
-
-Writes an EasyTier entry. A new entry needs a node and a secret of at least 16 bytes; written again, it keeps any secret and nodes not given here.
-
-```text
-hmz easytier set NAME [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name of the EasyTier entry, which a route or a listener names as `easytier:&lt;name>`: letters, digits, ., _ and -. |
-| `--node URL` | A shared node the network meets through, as `tcp://host:port` (or udp, ws, wss, quic or wg); `hmz easytier nodes` lists ones to use. May be given more than once. |
-| `--secret-stdin` | Read the secret from standard input; a secret is never taken from the command line and never printed. |
-| `--secret-env VAR` | Read the secret from the environment variable VAR. |
-
-| Example | What it does |
-| --- | --- |
-| `openssl rand -hex 24 \| hmz easytier set lab --node tcp://public.easytier.top:11010 --secret-stdin` | Add the entry `lab` with a new random secret read from standard input. |
-| `hmz easytier set lab --node tcp://public.easytier.top:11010 --secret-env LAB_SECRET` | Add the entry `lab` with the secret in the environment variable `LAB_SECRET`. |
-| `hmz easytier set lab --node tcp://a.example:11010 --node udp://b.example:11010` | Change the nodes of `lab`, keeping its secret. |
-
-The one word `Saved`.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `networks` | `list` | Every EasyTier entry after this command. |
-| `networks[].name` | `string` | The name of the EasyTier entry. |
-| `networks[].nodes` | `list` | The shared nodes the network meets through, each a URL such as tcp://host:port. |
-| `networks[].keyed` | `boolean` | Whether a secret is written for the entry; the secret itself is never printed. |
-
-### hmz easytier remove
-
-Remove an EasyTier entry the daemon does not listen on.
-
-```text
-hmz easytier remove NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name of the EasyTier entry, which a route or a listener names as `easytier:&lt;name>`: letters, digits, ., _ and -. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz easytier remove lab` | Remove the EasyTier entry `lab`. |
-
-The one word `Removed`.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `networks` | `list` | Every EasyTier entry after this command. |
-| `networks[].name` | `string` | The name of the EasyTier entry. |
-| `networks[].nodes` | `list` | The shared nodes the network meets through, each a URL such as tcp://host:port. |
-| `networks[].keyed` | `boolean` | Whether a secret is written for the entry; the secret itself is never printed. |
-
-### hmz easytier nodes
-
-List the shared EasyTier nodes to choose from.
-
-```text
-hmz easytier nodes
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz easytier nodes` | List the shared nodes and how each has stood. |
-| `hmz easytier nodes --json \| jq -r '.nodes[] \| select(.up) \| .url'` | Print the URLs of the shared nodes that are up. |
-
-One line per node: its URL, whether it is up, its uptime over 24 hours, its EasyTier version, and its name.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `nodes` | `list` | The shared EasyTier nodes on offer. |
-| `nodes[].url` | `string` | The URL to give `--node`. |
-| `nodes[].name` | `string` | What the node's monitor calls it: where it is and who runs it. |
-| `nodes[].version` | `string` | The EasyTier version it runs, or empty where unknown. |
-| `nodes[].up` | `boolean\|null` | Whether it answered last, or null where unknown. |
-| `nodes[].uptime` | `number\|null` | The share of the last 24 hours it was up, from 0 to 1, or null where unknown. |
 
 ## hmz env
 
@@ -3253,6 +3015,15 @@ The flow's name and description, its ref, whether it is resumable, each agent ro
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |
 | `envs[].image` | `string\|null` | The image the role asks for, or null. |
+| `envs[].backend` | `string` | The only backend that can fill the role, or empty for any. |
+| `envs[].pool` | `boolean` | Whether the role is a pool the flow acquires environments from as it goes. |
+| `envs[].max_cpu` | `number\|null` | For a pool, the most CPUs one acquire may ask for, or null. |
+| `envs[].total_cpu` | `number\|null` | For a pool, the most CPUs its environments may ask for together, or null. |
+| `envs[].max_memory` | `number\|null` | For a pool, the most memory one acquire may ask for, or null. |
+| `envs[].total_memory` | `number\|null` | For a pool, the most memory its environments may ask for together, or null. |
+| `envs[].max_gpu` | `number\|null` | For a pool, the most GPUs one acquire may ask for, or null. |
+| `envs[].total_gpu` | `number\|null` | For a pool, the most GPUs its environments may ask for together, or null. |
+| `envs[].max_gpu_memory` | `number\|null` | For a pool, the most memory per GPU one acquire may ask for, or null. |
 | `params` | `object` | The flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE`. |
 | `remembered` | `object` | What the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`. |
 
@@ -3367,6 +3138,15 @@ One line saying the set-up was saved.
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |
 | `envs[].image` | `string\|null` | The image the role asks for, or null. |
+| `envs[].backend` | `string` | The only backend that can fill the role, or empty for any. |
+| `envs[].pool` | `boolean` | Whether the role is a pool the flow acquires environments from as it goes. |
+| `envs[].max_cpu` | `number\|null` | For a pool, the most CPUs one acquire may ask for, or null. |
+| `envs[].total_cpu` | `number\|null` | For a pool, the most CPUs its environments may ask for together, or null. |
+| `envs[].max_memory` | `number\|null` | For a pool, the most memory one acquire may ask for, or null. |
+| `envs[].total_memory` | `number\|null` | For a pool, the most memory its environments may ask for together, or null. |
+| `envs[].max_gpu` | `number\|null` | For a pool, the most GPUs one acquire may ask for, or null. |
+| `envs[].total_gpu` | `number\|null` | For a pool, the most GPUs its environments may ask for together, or null. |
+| `envs[].max_gpu_memory` | `number\|null` | For a pool, the most memory per GPU one acquire may ask for, or null. |
 | `params` | `object` | The flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE`. |
 | `remembered` | `object` | What the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`. |
 
@@ -3713,10 +3493,10 @@ Asks no daemon, and takes no `--daemon`.
 | Example | What it does |
 | --- | --- |
 | `hmz help` | Show the commands of hmz, grouped by what they are about. |
-| `hmz help devices revoke` | Show everything about `hmz devices revoke`. |
+| `hmz help daemons add` | Show everything about `hmz daemons add`. |
 | `hmz help --all` | Print the full help of every command. |
 | `hmz help --json` | Print every command as one JSON document, for an agent to load. |
-| `hmz help --json devices` | Print `hmz devices` and the commands under it as one JSON document. |
+| `hmz help --json daemons` | Print `hmz daemons` and the commands under it as one JSON document. |
 | `hmz help completions bash > ~/.local/share/bash-completion/completions/hmz` | Write the bash completion script to where bash loads completions from. |
 | `hmz help completions zsh > ~/.zfunc/_hmz` | Write the zsh completion script to a directory of zsh's `fpath`. |
 | `hmz help completions fish > ~/.config/fish/completions/hmz.fish` | Write the fish completion script to where fish loads completions from. |
@@ -5048,7 +4828,7 @@ The line `Saved.`.
 
 ### hmz settings set listen
 
-Writes every listener the daemon opens, replacing the ones written; listeners open and close at once. Give none to listen nowhere.
+Writes every listener the daemon opens, replacing the ones written; listeners open and close at once, and only while a secret exists. Give none to listen nowhere.
 
 ```text
 hmz settings set listen [SPEC...]
@@ -5056,11 +4836,11 @@ hmz settings set listen [SPEC...]
 
 | Argument or option | What it is |
 | --- | --- |
-| `SPEC` | A listener spec such as `tcp://0.0.0.0:7000`, `ws://0.0.0.0:7001`, `relay:URL`, `webrtc:URL` or `easytier:NAME`; or one JSON list of them. |
+| `SPEC` | A listener spec, `tcp://ADDRESS:PORT` or `p2p`; or one JSON list of them. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz settings set listen tcp://0.0.0.0:7000 ws://0.0.0.0:7001` | Listen on a TCP port and a WebSocket port. |
+| `hmz settings set listen tcp://0.0.0.0:7000 p2p` | Listen on a TCP port and peer to peer. |
 | `hmz settings set listen` | Close every listener. |
 
 The line `Saved.`.
@@ -5101,7 +4881,7 @@ The line `Saved.`.
 
 ### hmz settings set ice_servers
 
-Writes every STUN and TURN server, replacing the ones written. They are only used where this daemon is reached over a `webrtc:` route. A TURN server's credential is read from JSON on standard input, never from the command line; `"credential": true` keeps the one written.
+Writes every STUN and TURN server, replacing the ones written. They are only used where this daemon is reached over a `p2p` route, beside built-in STUN servers. A TURN server's credential is read from JSON on standard input, never from the command line; `"credential": true` keeps the one written.
 
 ```text
 hmz settings set ice_servers [SERVER...]
@@ -5666,14 +5446,9 @@ Prints one folder per line that the typed text could become, written as it was t
 
 ## hmz internal
 
-Humanize spawns these six internal commands for its own processes. Use this reference to diagnose failures; do not run them directly.
+Humanize spawns these three internal commands for its own processes. Use this reference to diagnose failures; do not run them directly.
 
 ```text
-hmz internal anchor [OPTIONS] [PROGRAM]...
-hmz internal anchor serve --export VIRTUAL[:REAL]... (--stdio | --listen [HOST:]PORT | --peer TICKET@HOST:PORT)
-hmz internal anchor rendezvous [--listen [HOST:]PORT] [--punching SECONDS]
-hmz internal cred (--map FROM=TO | --keep FROM=TO)... [--] PROGRAM [ARGS...]
-hmz internal fence (--policy JSON | --relay DIR) [--sandbox BACKEND] [--] PROGRAM [ARGS...]
 hmz internal hook --at SOCKET
 hmz internal tools --at SOCKET
 hmz internal cli --at SOCKET --name NAME [-- WORDS...]
@@ -5681,36 +5456,35 @@ hmz internal cli --at SOCKET --name NAME [-- WORDS...]
 
 | Command | What it does | Exit |
 | --- | --- | --- |
-| `anchor` | Runs an agent turn whose work lands on another machine. | The program's own. `1` on a connection or protocol error. `130` if interrupted. `127` with no `coganchor`. |
-| `anchor serve` | Executes requests from `anchor` on the target machine. With `--listen`, prints `hmz internal anchor serve listening <host> <port>` on stderr. | `0` when the session ends or on SIGINT. `1` if it cannot listen or connect. `2` for a refused line. |
-| `anchor rendezvous` | Connects `anchor` and `anchor serve` when they cannot dial each other directly. Prints `hmz internal anchor rendezvous listening <bound> <landed>` on stderr. | `0` on SIGINT. `1` if it cannot listen. `2` for a malformed address. |
-| `cred` | Runs a program with credentials from an account. | The program's own. `1` off Linux, where nothing can supervise it. `127` with no `coganchor`. |
-| `fence` | Runs a program restricted by its flow's policy. | The program's own. `126` if the fence fails. `127` with no `coganchor`, or if the program cannot be started. |
 | `hook` | Relays one agent hook call (from JSON on stdin) to a flow. | `0` after reading input. `1` for bad arguments. |
 | `tools` | Relays agent tool calls to a flow. | `0` when either end closes. `1` if the socket is unreachable. |
 | `cli` | Relays one flow CLI invocation to the flow. | The flow's return status. `1` if the flow is gone. |
 
 Run `hmz internal COMMAND --help` for full options.
 
-`anchor`, `cred` and `fence` become the bundled `coganchor` binary, which takes the same options and exits with the same statuses. No option takes its default from an environment variable. Every one of them also takes `--no-ssh-reuse`, before or after the mode, which runs every `ssh` on a connection of its own; Humanize passes it when the setting `ssh_reuse` is `false`:
+### coganchor
 
-| `hmz internal ...` | Runs |
-| --- | --- |
-| `anchor ...` | `coganchor cog ...` |
-| `anchor serve ...` | `coganchor anchor ...` |
-| `anchor rendezvous ...` | `coganchor broker ...` |
-| `fence ...` | `coganchor internal fence ...` |
-| `cred ...` | `coganchor internal cred ...` |
+An agent turn, a fence and a turn run as an account are the bundled `coganchor` binary's, never a line of `hmz`. The daemon side reaches `coganchor controller` over a Unix socket, and the controller starts everything else: `coganchor cog` beside the agent, `coganchor anchor` on the machine its work lands on, `coganchor internal fence` and `coganchor internal cred` around a program. No option takes its default from an environment variable. Every mode also takes `--no-ssh-reuse`, before or after the mode, which runs every `ssh` on a connection of its own; Humanize passes it when the setting `ssh_reuse` is `false`.
+
+| `coganchor ...` | What it does | Exit |
+| --- | --- | --- |
+| `cog` | Runs an agent turn whose work lands on another machine. | The program's own. `1` on a connection error. `130` if interrupted. |
+| `internal cred` | Runs a program with credentials from an account. | The program's own. `1` off Linux, where nothing can supervise it. |
+| `internal fence` | Runs a program restricted by its flow's policy. | The program's own. `126` if the fence fails. `127` if the program cannot be started. |
+
+Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them.
 
 `coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out.
 
-### anchor options
+### cog options
+
+The options of `coganchor cog`, which the controller's `turns.start` also takes as its `cog` object, each keyed by its name without the leading `--`. The `cog` object also takes `token`, the secret of a `tcp://` target, which the controller reaches it with.
 
 | Option | Value | What it does |
 | --- | --- | --- |
+| `--control` | `stdio` | The control channel the controller drives the cog over. Required; the controller gives it, never the `cog` object. |
 | `--target` | `URL` | Where the work lands. Default `local`. |
-| `--harness` | `WHERE` | Where the harness runs: `local`, or a target URL. |
-| `--broker` | `HOST` | Where the two halves meet when harness and target differ. |
+| `--harness` | `WHERE` | Where the harness runs: `local`, `same` (the target), or a target URL. The controller puts it there. |
 | `--workspace` | `PATH` | The project directory on the target. Default: this directory. |
 | `--remote-path` | `PATH` | The directory standing in for the target's copy of the workspace. |
 | `--shadow` | `PATH` | The mirror directory on the harness's machine. |
@@ -5721,8 +5495,6 @@ Run `hmz internal COMMAND --help` for full options.
 | `--private` | `NAME` | An environment variable withheld from commands on the target. Repeatable. |
 | `--net` | `local` or `remote` | Where the agent's own TCP connections go. Default `local`. |
 | `--net-allow` | `HOST[:PORT]` | A host that stays local under `--net remote`. Repeatable. |
-| `--token` | `TOKEN` | The shared secret the target expects. |
-| `--token-file` | `FILE` | A file holding that secret. |
 | `--force` | | Uses the mirror directory even if it holds something else. |
 | `--native` | | Runs the CLI installed on the target. |
 | `--hush` | `NAME` | A file in the CLI's home excluded from the target. Repeatable. |
@@ -5735,23 +5507,9 @@ Run `hmz internal COMMAND --help` for full options.
 | `--check` | | Queries the target identity and exits. |
 | `--log-level` | `debug`, `info`, `warning`, `error` | Default `warning`. |
 
-`--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `tcp://HOST:PORT`, `peer://TICKET@HOST:PORT` or `local[:DIR]`.
+`--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `tcp://HOST:PORT` or `local[:DIR]`.
 
-### anchor serve and anchor rendezvous options
-
-| Option | Of | Value | What it does |
-| --- | --- | --- | --- |
-| `--export` | `serve` | `VIRTUAL[:REAL]` | A directory to serve. Repeatable. At least one required. |
-| `--stdio` | `serve` | | Serves one session over standard input and output. |
-| `--listen` | `serve` | `[HOST:]PORT` | Serves sessions on this address. Host defaults to `127.0.0.1`. A host that is not loopback needs `--token` or `--token-file`; without one it is refused with `cannot listen on a non-loopback address without --token`. |
-| `--peer` | `serve` | `TICKET@HOST:PORT` | Serves one session met through a broker. |
-| `--token` | `serve` | `TOKEN` | The secret a client must prove. Not with `--peer`, whose ticket is the secret. |
-| `--token-file` | `serve` | `FILE` | A file holding that secret. |
-| `--listen` | `rendezvous` | `[HOST:]PORT` | Listen address. Default `0.0.0.0:0`. |
-| `--punching` | `rendezvous` | `SECONDS` | Direct connection timeout before falling back to relay. Default `4`. |
-| `--log-level` | both | `debug`, `info`, `warning`, `error` | Default `warning` for `serve`, `info` for `rendezvous`. |
-
-### cred, fence, hook, tools and cli options
+### internal cred, internal fence, hook, tools and cli options
 
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
@@ -5762,5 +5520,3 @@ Run `hmz internal COMMAND --help` for full options.
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--at` | `hook`, `tools`, `cli` | `SOCKET` | The socket the flow serves. Required. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |
-
-The `anchor` options `--target`, `--harness`, `--broker`, `--shadow`, `--token` and `--log-level`, `--token` and `--log-level` of `anchor serve`, and `--log-level` of `anchor rendezvous` default to environment variables. See [Environment variables](/reference/environment).

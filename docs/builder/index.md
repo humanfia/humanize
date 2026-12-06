@@ -44,6 +44,7 @@ Write flows in Python with this guide. Humanize is the infrastructure a flow run
 - [Environment roles](/builder/environments): declare environments, run commands, and read and write files.
 - [Worktrees, clones and scratch](/builder/worktrees): isolate an agent in a worktree, clone, or scratch directory, and take snapshots.
 - [Machines and moving sessions](/builder/machines): specify machine requirements and move sessions between environments.
+- [Pools](/builder/pools): acquire environments as the flow goes, each a machine of its own, under caps.
 
 ## Ship it
 

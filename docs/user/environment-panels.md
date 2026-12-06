@@ -212,4 +212,4 @@ Add `--json` to any command for one JSON document, and `--help` for everything i
 - The run history records under your name every file write, stage, discard, commit, and opened terminal, but not what you type in a terminal.
 - In the app, pictures open as images, files over 5 MiB or non-UTF-8 files open read-only, and files over 20 MiB do not open. In the terminal, the built-in editor refuses both; press <kbd>e</kbd> to open them in your external editor.
 - An unwatched terminal closes after 600 seconds. All terminals close when their environment closes.
-- Paired devices can open terminals only when the host machine sets `envs.paired_terminals: true`. See [Security](/user/security).
+- Sessions over a secret (`tcp` or `p2p`) can open terminals only when the host machine sets `envs.paired_terminals: true`. See [Security](/user/security).

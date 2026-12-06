@@ -33,8 +33,9 @@ said as data, so that a home built on another machine has them merged there too.
 
 Two builders, one for each place a CLI can be: :func:`build`, for a CLI this machine starts,
 and `coganchor`'s own, for one it supervises on a harness's machine
-(:mod:`hmz.coganchor.elsewhere`) or drives on a target whose own CLI a native anchor runs
-(:func:`hmz.coganchor.anchor.drive`) -- both from the same :class:`Virtual`.
+(:attr:`hmz.coganchor.anchor.AnchorConfig.harness`) or drives on a target whose own CLI a
+native anchor runs (:func:`hmz.coganchor.anchor.drive`) -- both from the same
+:class:`Virtual`.
 """
 
 from __future__ import annotations

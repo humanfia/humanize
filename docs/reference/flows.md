@@ -42,25 +42,30 @@ Most names here are type-checker protocols. At run time, the runtime passes obje
 Guides: [Anatomy of a flow](/builder/flow), [Params](/builder/params), [Call another flow](/builder/calling-flows), [Resumable flows](/builder/resumable).
 
 ```python
+@overload
+def flow(fn: Callable[..., Coroutine[Any, Any, Any]], /) -> Flow
+@overload
 def flow(
     *,
-    agents: type[AgentCollection],
-    envs: type[EnvCollection],
-    params: type[FlowParams],
+    agents: type[AgentCollection] | None = None,
+    envs: type[EnvCollection] | None = None,
+    params: type[FlowParams] | None = None,
     name: str | None = None,
     description: str | None = None,
     hidden: bool = False,
     resumable: bool = False,
-) -> Callable[[FlowFn], Flow]
+    pools: type[EnvPoolCollection] | None = None,
+) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Flow]
 
 def load(ref: str) -> Flow
 ```
 
 | Name | Meaning |
 | --- | --- |
-| `flow` | Decorator that turns an async function into a flow. Raises `FlowDefinitionError` if the function or its declarations are invalid. |
+| `flow` | Decorator that turns an async function into a flow, used bare or with keyword arguments. What the flow takes is read off the function's parameter annotations (see [Declare what the flow takes](/builder/flow#declare-what-the-flow-takes)) and the keyword arguments, which must agree where both are given. Raises `FlowDefinitionError` if the function or its declarations are invalid. |
 | `load` | Returns the flow named by a ref, ready to call. Raises `FlowRefError`, `FlowNotFound`, `FlowLoadConflict` or `FlowDefinitionError`. |
-| `FlowFn` | The function `flow` decorates: `async def fn(task, *, agents, envs, params, ctx)`. |
+| `FlowFn` | The shape of a flow function written with collections by name: `async def fn(task, *, agents, envs, params, ctx)`. |
+| `PooledFlowFn` | The same, taking `pools` too. |
 | `Flow` | A callable flow, returned by `flow` and `load`. |
 | `FlowParams` | Pydantic base model for flow parameters. Subclass it with one field per parameter. Undeclared keys are refused, and a field named `budget` raises `FlowDefinitionError`. |
 | `FlowContext` | Information about the current flow call, passed as `ctx`. |
@@ -70,9 +75,10 @@ Arguments of `flow`:
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `agents` | required | Required agents, as an `AgentCollection` subclass. |
-| `envs` | required | Required environments, as an `EnvCollection` subclass. |
-| `params` | required | Configuration parameters, as a `FlowParams` subclass. |
+| `agents` | `None` | Agent roles, as an `AgentCollection` subclass. `None` reads them off the function. |
+| `envs` | `None` | Environment roles, as an `EnvCollection` subclass. `None` reads them off the function. |
+| `params` | `None` | Configuration parameters, as a `FlowParams` subclass. `None` reads them off the function, or `FlowParams` where it takes none. |
+| `pools` | `None` | Pools the flow acquires environments from as it goes, as an `EnvPoolCollection` subclass. See [Pools](#pools). |
 | `name` | `None` | Name in its module, used after the colon in a ref. `None` uses the function name. |
 | `description` | `None` | One-line summary. `None` uses the first line of the docstring. |
 | `hidden` | `False` | Hide from interactive flow lists. You can still run and load it by ref. |
@@ -97,6 +103,7 @@ class Flow(Protocol):
     expected_agents: type[AgentCollection]
     expected_envs: type[EnvCollection]
     expected_params: type[FlowParams]
+    expected_pools: type[EnvPoolCollection] | None
     resumable: bool
 
     async def __call__(
@@ -107,6 +114,7 @@ class Flow(Protocol):
         envs: EnvCollection,
         params: FlowParams,
         budget: Budget | None = None,
+        pools: EnvPoolCollection | None = None,
     ) -> Any
 ```
 
@@ -116,8 +124,9 @@ class Flow(Protocol):
 | `expected_agents` | Declared agents. |
 | `expected_envs` | Declared environments. |
 | `expected_params` | Declared parameters. |
+| `expected_pools` | Declared pools, or `None` for a flow that declares none. |
 | `resumable` | Whether an interrupted run can resume. |
-| `__call__` | Calls the flow from another flow and returns its result. `params` is an instance of its `FlowParams` subclass. `budget` adds a call-specific limit on top of the caller's remaining budget. |
+| `__call__` | Calls the flow from another flow and returns its result. `params` is an instance of its `FlowParams` subclass. `budget` adds a call-specific limit on top of the caller's remaining budget. `pools` passes pools the caller was handed to a flow that declares pools. |
 
 Passed roles must cover what the flow declares. An omitted `Outworlder` or `LocalEnv` role gets the run's own person or workspace. The call raises `RequirementError` (before anything runs), `ParamsError`, `FlowDepthExceeded` (beyond 64 nested calls), or any exception the flow raises, unwrapped. When a run resumes, a nested call resumes too if it is made by the same caller with the same ref, task, agents, environments and params.
 
@@ -146,7 +155,7 @@ Guides: [Agent roles](/builder/agents), [Sessions and turns](/builder/turns), [B
 
 | Name | Meaning |
 | --- | --- |
-| `AgentCollection` | `TypedDict` base class for declaring agent roles. Mark optional roles `NotRequired`. |
+| `AgentCollection` | Base class for declaring agent roles as annotated attributes, read as attributes (`agents.coder`) or keys (`agents["coder"]`). Mark optional roles `Agent \| None = None` (or `NotRequired`). Read-only. |
 | `Agent` | A coding agent passed to the flow. |
 | `Session` | One conversation with one agent. Holds message history, not a working directory. |
 | `Outworlder` | The human user as an agent role. See [The person](#the-person). |
@@ -157,10 +166,10 @@ Guides: [Agent roles](/builder/agents), [Sessions and turns](/builder/turns), [B
 
 ```python
 class Agent(Protocol):
-    _permission: ClassVar[Permission] = Permission()
-    _skills: ClassVar[tuple[str, ...]] = ()
-    _tools: ClassVar[tuple[FakeTool, ...]] = ()
-    _clis: ClassVar[tuple[FakeCli, ...]] = ()
+    permission: ClassVar[Permission] = Permission()
+    skills: ClassVar[tuple[str, ...]] = ()
+    tools: ClassVar[tuple[FakeTool, ...]] = ()
+    clis: ClassVar[tuple[FakeCli, ...]] = ()
 
     effort: str
     harness: HarnessKind
@@ -175,10 +184,10 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
         output_schema: type[BaseModel] = ...,
         budget: Budget | None = None,
     ) -> str | BaseModel
-    async def fork(self, session: Session) -> Session
     def derive(
         self,
         *,
@@ -198,10 +207,10 @@ Class attributes set on a role:
 
 | Attribute | Meaning |
 | --- | --- |
-| `_permission` | Access required by the role. The supplied agent must grant at least this, and sessions run with this exact permission. |
-| `_skills` | Skills given to the role's sessions: a skill name in the flow's `skills/` directory, or a git URL, which gives every skill of the repository, or the one named after `#<skill>`. |
-| `_tools` | Flow functions exposed as tools (`FakeTool`). Requires `FakeToolAgentMixin`. |
-| `_clis` | Flow CLIs (`FakeCli`) placed on the agent's PATH. Needs no mixin. Not supported on `litellm` agents. |
+| `permission` | Access required by the role. The supplied agent must grant at least this, and sessions run with this exact permission. |
+| `skills` | Skills given to the role's sessions: a skill name in the flow's `skills/` directory, or a git URL, which gives every skill of the repository, or the one named after `#<skill>`. |
+| `tools` | Flow functions exposed as tools (`FakeTool`). Requires `FakeToolAgentMixin`. |
+| `clis` | Flow CLIs (`FakeCli`) placed on the agent's PATH. Needs no mixin. Not supported on `litellm` agents. |
 
 Properties and methods:
 
@@ -213,12 +222,11 @@ Properties and methods:
 | `role` | Role key in the flow's `AgentCollection`. |
 | `provider` | Account the turns run under, or `""` for the local CLI login. |
 | `spawn` | Opens a new session. The CLI process starts on the first turn. |
-| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `budget` caps this turn within the flow's budget. |
-| `fork` | Returns a new session branched from `session`, leaving the original untouched. Raises `SessionError` if `session` belongs to another agent, has ended, or has no turns. |
+| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `harness_runtime` sets where the agent's CLI runs when that environment is on another machine: an `Env` on that machine runs the CLI installed there, a `Machine` runs Humanize's own harness on it, and `None` runs the installed CLI where it is installed and the turn can be held there, else Humanize's own on this machine. A session's first turn decides it; a `litellm` agent takes only `None`. See [Where the harness runs](/builder/turns#where-the-harness-runs). `budget` caps this turn within the flow's budget. |
 | `derive` | Returns a copy of the agent narrowed to a stricter permission or a subset of skills. Raises `CapabilityNotGranted` if either widens the grant. |
 | `on_session_start`, `on_user_prompt_submit`, `on_pre_tool_use`, `on_notification`, `on_stop`, `on_session_end` | Registers a hook for all sessions of this agent, replacing any previous hook for that event. Pass `None` to remove it. See [Hooks](#hooks). |
 
-`run` raises `CapabilityNotGranted` if you use `/goal` or `/loop` without its mixin, `BudgetExceeded` when a budget runs out, `SessionError` if the session belongs to another agent or has ended, `UnsupportedOperation` if the harness cannot move the conversation to the turn's environment, or `HarnessError` if the turn fails.
+`run` raises `CapabilityNotGranted` if you use `/goal` or `/loop` without its mixin, `BudgetExceeded` when a budget runs out, `SessionError` if the session belongs to another agent or has ended, `UnsupportedOperation` if the harness cannot move the conversation to the turn's environment or run where `harness_runtime` asks, or `HarnessError` if the turn fails.
 
 ### Session
 
@@ -235,7 +243,7 @@ Subclass these mixins on a role to request extra capabilities.
 
 | Mixin | Grants |
 | --- | --- |
-| `FakeToolAgentMixin` | Setting `_tools` on the role. |
+| `FakeToolAgentMixin` | Setting `tools` on the role. |
 | `GoalCommandAgentMixin` | Passing `/goal <objective>` to `run`, letting the harness loop until it meets the goal. |
 | `LoopCommandAgentMixin` | Passing `/loop <interval> <task>` to `run` for recurring harness tasks. |
 | `SteeringAgentMixin` | Calling `steer` to inject a prompt into a running turn. |
@@ -243,6 +251,17 @@ Subclass these mixins on a role to request extra capabilities.
 | `SubagentStartHookAgentMixin` | `on_subagent_start`: observe subagent launches. |
 | `SubagentStopHookAgentMixin` | `on_subagent_stop`: observe subagent completion. |
 | `AskUserHookAgentMixin` | `on_ask_user`: answer mid-turn questions from the agent. |
+| `ForkInPlaceAgentMixin` | `fork`: a new session branched from `session`, leaving the original untouched, whose first turn works where `session` last did. Raises `SessionError` if `session` belongs to another agent, has ended, or has no turns. |
+| `ForkAgentMixin` | Everything `ForkInPlaceAgentMixin` grants, plus a fork's first turn, or a session's later turn, in another directory on the same machine. |
+| `BlockingPreToolUseHookAgentMixin` | A harness on which a `PRE_TOOL_USE` hook's `block` refuses the tool (`claude`, `qwen`). On other harnesses, `on_pre_tool_use` only observes. |
+
+These mixins are common sets: declaring one declares every mixin it is made of.
+
+| Common set | Made of |
+| --- | --- |
+| `SubagentHookAgentMixin` | `SubagentStartHookAgentMixin`, `SubagentStopHookAgentMixin` |
+| `InteractiveAgentMixin` | `SteeringAgentMixin`, `AskUserHookAgentMixin` |
+| `SupervisedAgentMixin` | `InteractiveAgentMixin`, `GoalCommandAgentMixin`, `PermissionRequestHookAgentMixin` |
 
 ```python
 async def steer(self, prompt: str, *, session: Session, queued: bool = True) -> None
@@ -256,23 +275,23 @@ Use a harness-typed role to require a specific CLI and all mixins in its row. Pa
 
 | Type | `HarnessKind` | Value | Mixins |
 | --- | --- | --- | --- |
-| `ClaudeCodeAgent` | `CLAUDE` | `claude` | `FakeTool`, `GoalCommand`, `LoopCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook` |
-| `CodexAgent` | `CODEX` | `codex` | `FakeTool`, `GoalCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook` |
+| `ClaudeCodeAgent` | `CLAUDE` | `claude` | `FakeTool`, `GoalCommand`, `LoopCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork`, `BlockingPreToolUseHook` |
+| `CodexAgent` | `CODEX` | `codex` | `FakeTool`, `GoalCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork` |
 | `CursorAgent` | `CURSOR_AGENT` | `cursor-agent` | `SubagentStartHook`, `SubagentStopHook` |
-| `OpenCodeAgent` | `OPENCODE` | `opencode` | `FakeTool` |
-| `MiMoCodeAgent` | `MIMO` | `mimo` | `FakeTool` |
+| `OpenCodeAgent` | `OPENCODE` | `opencode` | `FakeTool`, `ForkInPlace` |
+| `MiMoCodeAgent` | `MIMO` | `mimo` | `FakeTool`, `ForkInPlace` |
 | `MiniMaxCodeAgent` | `MCODE` | `mcode` | `SubagentStartHook`, `SubagentStopHook` |
-| `QwenCodeAgent` | `QWEN` | `qwen` | `FakeTool` |
-| `KimiCodeAgent` | `KIMI` | `kimi` | `GoalCommand`, `Steering`, `PermissionRequestHook`, `AskUserHook` |
-| `GrokBuildAgent` | `GROK` | `grok` | `FakeTool` |
-| `PiAgent` | `PI` | `pi` | `FakeTool`, `Steering`, `AskUserHook` |
-| `OhMyPiAgent` | `OMP` | `omp` | `FakeTool`, `Steering`, `AskUserHook` |
+| `QwenCodeAgent` | `QWEN` | `qwen` | `FakeTool`, `ForkInPlace`, `BlockingPreToolUseHook` |
+| `KimiCodeAgent` | `KIMI` | `kimi` | `GoalCommand`, `Steering`, `PermissionRequestHook`, `AskUserHook`, `Fork` |
+| `GrokBuildAgent` | `GROK` | `grok` | `FakeTool`, `ForkInPlace` |
+| `PiAgent` | `PI` | `pi` | `FakeTool`, `Steering`, `AskUserHook`, `ForkInPlace` |
+| `OhMyPiAgent` | `OMP` | `omp` | `FakeTool`, `Steering`, `AskUserHook`, `ForkInPlace` |
 | `AntigravityAgent` | `AGY` | `agy` | `FakeTool` |
 | `DeepSeekHarnessAgent` | `DSH` | `dsh` | `FakeTool`, `GoalCommand` |
-| `LiteLLMAgent` | `LITELLM` | `litellm` | None. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
-| `Agent` | `ACP` | `acp` | None. Custom CLI driven over the Agent Client Protocol. |
+| `LiteLLMAgent` | `LITELLM` | `litellm` | `Fork`. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
+| `AcpAgent` | `ACP` | `acp` | `ForkInPlace`. Custom CLI driven over the Agent Client Protocol; it forks only if it offers forking. |
 
-When a `GrokBuildAgent` role declares `_tools`, using `output_schema`, taking the first turn of a fork, running a turn with `network=False`, or using a permission that cannot write the workdir raises `HarnessUnrecoverable`.
+When a `GrokBuildAgent` role declares `tools`, using `output_schema`, taking the first turn of a fork, running a turn with `network=False`, or using a permission that cannot write the workdir raises `HarnessUnrecoverable`.
 
 ## Permissions
 
@@ -368,24 +387,26 @@ Guides: [Environment roles](/builder/environments), [Worktrees, clones and scrat
 
 | Name | Meaning |
 | --- | --- |
-| `EnvCollection` | `TypedDict` base class for declaring environment roles. Mark optional roles `NotRequired`. |
+| `EnvCollection` | Base class for declaring environment roles, read as `AgentCollection` is. |
 | `Env` | A working directory on a machine. Also a context manager: `with env:` makes it the default environment. |
 | `LocalEnv` | An `Env` bound automatically to the run's starting workspace. Cannot be passed with `-e`. |
 | `EnvBackendKind` | String enum of machine backends. |
+| `Machine` | The machine an `Env` is on, without its working directory. Opaque; pass it as `harness_runtime`. |
 | `SequenceNotStr` | A sequence of strings (excluding `str` itself) used for argument lists. |
 | `current_env()` | Returns the default environment: where a turn without `env` works at this point. Raises `FlowRuntimeError` outside a flow call. |
+| `EnvPoolCollection` | `TypedDict` base class for declaring pool roles, passed to `@flow` as `pools`. |
+| `EnvPool[E]` | Where a flow acquires environments of type `E` as it goes. See [Pools](#pools). |
+| `Acquiring[E]` | What `acquire` returns: a coroutine to await, or an async context manager that releases on exit. |
 
 ### Env
 
 ```python
 class Env(Protocol):
     available: bool
-    backend: EnvBackendKind
-    provider: str
-    role: str
+    machine: Machine
     workdir: PurePosixPath
 
-    async def derive_subdir(self, *, subdir: PurePosixPath | str) -> Env
+    async def release(self) -> None
     def __enter__(self) -> Self
     def __exit__(self, *exc: object) -> None
 
@@ -395,11 +416,9 @@ def current_env() -> Env
 | Member | Meaning |
 | --- | --- |
 | `available` | Whether the machine was reachable and the workdir existed when last checked. |
-| `backend` | Machine backend kind. |
-| `provider` | Backend target: SSH host, container runtime, or `""` for local. |
-| `role` | Role key in the flow's `EnvCollection`. |
+| `machine` | The machine the environment is on. Two are `==` exactly when they are the same machine: environments derived on one machine share it, and each container is a machine of its own. The workspace's is this machine. |
 | `workdir` | Working directory path (absolute or `~/...`). |
-| `derive_subdir` | Returns an `Env` on the same machine at `subdir` inside `workdir`, creating the directory if needed. Raises `ValueError` if `subdir` is absolute or escapes `workdir`, or `EnvError` if creation fails. |
+| `release` | Lets go of an environment the flow made: returns an acquired one to its pool, removes a temporary copy or scratch directory, and leaves a subdirectory or worktree in place. Releasing twice does nothing. Raises `CapabilityNotGranted` on an environment the flow was handed. |
 | `__enter__`, `__exit__` | `with env:` makes this the default environment until the block is left, and returns it. Blocks nest; leaving one restores the default it found. The block holds in its `contextvars` context: tasks started inside see it, other tasks do not. |
 
 The default environment is that of the innermost open `with` block, or else the one the flow call inherited: the epic's workspace for the top call, or the caller's default at the moment of the call for a called flow. An inherited one has `role` `""` and grants no mixin; an environment entered with `with` keeps its own. A `litellm` agent ignores it. See [The default environment](/builder/environments#the-default-environment).
@@ -416,20 +435,26 @@ The default environment is that of the innermost open `with` block, or else the 
 ### Environment mixins that grant methods
 
 ```python
+class ExecResult(NamedTuple):
+    returncode: int
+    stdout: str
+    stderr: str
+
 class ShellEnvMixin(Protocol):
-    async def exec(self, argv: SequenceNotStr[str], *, timeout: float = 0) -> tuple[int, str, str]
+    async def exec(
+        self, argv: SequenceNotStr[str], *, timeout: float = 0, check: bool = False
+    ) -> ExecResult
 
 class BashEnvMixin(ShellEnvMixin, Protocol):
-    async def exec(self, script: str, *, timeout: float = 0) -> tuple[int, str, str]
+    async def exec(self, script: str, *, timeout: float = 0, check: bool = False) -> ExecResult
+    async def shell(self, script: str, *, timeout: float = 0, check: bool = False) -> ExecResult
 
 class FilesEnvMixin(Protocol):
     async def read(self, path: str) -> bytes
     async def write(self, path: str, data: bytes) -> None
 
-class GitWorktreeEnvMixin(Protocol):
-    async def derive_worktree(
-        self, *, ref: str | None = None, dir: PurePosixPath | str | None = None
-    ) -> Self
+class SubdirEnvMixin(Protocol):
+    def derive_subdir(self, *, subdir: PurePosixPath | str) -> Deriving[Self]
 
 class RewindableEnvMixin(Protocol):
     async def snapshot(self, name: str | None = None) -> str
@@ -438,19 +463,28 @@ class RewindableEnvMixin(Protocol):
 
 class GitEnvMixin(RewindableEnvMixin, Protocol): ...
 
-class TemporaryClonedDirEnvMixin(Protocol):
-    async def derive_temp_clone(self, id: str) -> Self
+class GitWorktreeEnvMixin(GitEnvMixin, SubdirEnvMixin, Protocol):
+    def derive_worktree(
+        self, *, ref: str | None = None, dir: PurePosixPath | str | None = None
+    ) -> Deriving[Self]
+
+class TemporaryClonedDirEnvMixin(SubdirEnvMixin, Protocol):
+    def derive_temp_clone(self, id: str) -> Deriving[Self]
     async def destroy_temp_clone(self, id: str) -> None
 
-class ScratchDirEnvMixin(Protocol):
-    async def derive_scratch(self, id: str) -> Self
+class ScratchDirEnvMixin(SubdirEnvMixin, Protocol):
+    def derive_scratch(self, id: str) -> Deriving[Self]
+    def derive_scratch[T: Env](self, id: str, *, as_: type[T]) -> Deriving[T]
     async def destroy_scratch(self, id: str) -> None
 ```
 
+A `Deriving` is a coroutine (every method of `collections.abc.Coroutine`) and an async context manager: `await` it for the environment, or `async with` it to release the environment when the block is left. Nothing is derived until it is first awaited, driven or entered.
+
 | Mixin | Method | Meaning |
 | --- | --- | --- |
-| `ShellEnvMixin` | `exec` | Runs one program directly in `workdir` without a shell and returns exit status, stdout, and stderr. `timeout` is in seconds (`0` means no limit). Raises `EnvCommandTimeout` or `EnvError`. |
-| `BashEnvMixin` | `exec` | Also accepts a script string to run via `bash -c`. Requires `bash` on the machine. A string `exec` on a role without this mixin raises `CapabilityNotGranted`. |
+| `ShellEnvMixin` | `exec` | Runs one program directly in `workdir` without a shell and returns an `ExecResult`, which unpacks as `(status, stdout, stderr)`. `timeout` is in seconds (`0` means no limit). `check=True` raises `EnvCommandFailed` on a non-zero status. Raises `EnvCommandTimeout` or `EnvError`. |
+| `BashEnvMixin` | `exec`, `shell` | Run a script string via `bash -c`. Requires `bash` on the machine. A string `exec` on a role without this mixin raises `CapabilityNotGranted`. |
+| `SubdirEnvMixin` | `derive_subdir` | An environment at `subdir` inside `workdir`, creating the directory if needed. Raises `ValueError` if `subdir` is absolute or escapes `workdir`, or `EnvError` if creation fails. |
 | `FilesEnvMixin` | `read` | Reads file bytes at a relative or absolute `path`. Raises `EnvFileNotFound` or `EnvPermissionDenied`. |
 | `FilesEnvMixin` | `write` | Writes bytes to `path`, creating parent directories. Raises `EnvPermissionDenied`. |
 | `GitWorktreeEnvMixin` | `derive_worktree` | Returns an environment in a new git worktree detached at `ref` (`None` uses current HEAD) in `dir` (`None` uses a fresh directory). Requires `git`. Raises `WorktreeError`. |
@@ -460,7 +494,7 @@ class ScratchDirEnvMixin(Protocol):
 | `GitEnvMixin` | `snapshots` | Lists saved snapshot refs from oldest to newest, shared across all worktrees of the repo. |
 | `TemporaryClonedDirEnvMixin` | `derive_temp_clone` | Returns an environment in a temporary copy of `workdir` keyed by `id`. Raises `TempCloneBusy` if another environment holds `id`. |
 | `TemporaryClonedDirEnvMixin` | `destroy_temp_clone` | Deletes the temporary copy for `id` and frees the ID. |
-| `ScratchDirEnvMixin` | `derive_scratch` | Returns an environment in an empty directory beside `workdir` keyed by `id`. Raises `ScratchError`. |
+| `ScratchDirEnvMixin` | `derive_scratch` | Returns an environment in an empty directory beside `workdir` keyed by `id`. With `as_`, it is granted exactly that type's mixins, which must be ones this environment was granted and no git ones, else `CapabilityMissing`. Raises `ScratchError`. |
 | `ScratchDirEnvMixin` | `destroy_scratch` | Deletes the scratch directory for `id`. Raises `ScratchError`. |
 
 Temporary clones and scratch directories are deleted when the flow call that created them ends, unless the run's top flow is resumable. `GitEnvMixin` ignores git-ignored files and a top-level `.hmz/` directory. Declaring `BashEnvMixin`, `GitWorktreeEnvMixin`, or `GitEnvMixin` on a machine without the required binary raises `CapabilityMissing` before the flow starts.
@@ -471,11 +505,38 @@ Set these class attributes on a role. A machine with fewer CPUs, GPUs or less me
 
 | Mixin | Attribute | Default | Meaning |
 | --- | --- | --- | --- |
-| `CPUEnvMixin` | `_cpu_count` | `1` | Minimum logical CPUs. |
-| `MemoryEnvMixin` | `_memory` | `0` | Minimum RAM in bytes. |
-| `GPUEnvMixin` | `_gpu_count` | `1` | Minimum GPUs. |
-| `GPUEnvMixin` | `_gpu_memory` | `0` | Minimum VRAM per GPU in bytes. |
-| `ImageEnvMixin` | `_image` | `""` | Container image as taken by `docker run` (`""` uses the provider default, or `python:3.12-slim`). Must provide `/bin/sh`. Docker, Swarm, and Apple container environments only. |
+| `CPUEnvMixin` | `cpu_count` | `1` | Minimum logical CPUs. |
+| `MemoryEnvMixin` | `memory` | `0` | Minimum RAM in bytes. |
+| `GPUEnvMixin` | `gpu_count` | `1` | Minimum GPUs. |
+| `GPUEnvMixin` | `gpu_memory` | `0` | Minimum VRAM per GPU in bytes. |
+| `ImageEnvMixin` | `image` | `""` | Container image as taken by `docker run` (`""` uses the provider default, or `python:3.12-slim`). Must provide `/bin/sh`. Docker, Swarm, and Apple container environments only. |
+
+### Pools
+
+Guide: [Pools](/builder/pools).
+
+```python
+class EnvPool[E: Env](Protocol):
+    def acquire(
+        self,
+        *,
+        cpu_count: int | None = None,
+        memory: int | None = None,
+        gpu_count: int | None = None,
+        gpu_memory: int | None = None,
+    ) -> Acquiring[E]
+```
+
+`acquire` asks for `E`'s own amounts where an argument is left out. It raises `ValueError` for an amount under `E`'s, over the pool's `max_` cap, or over a `total_` cap on its own, and `TypeError` for one that is not an `int`. Nothing is acquired until the result is awaited, driven or entered. The environment is fresh, with an empty workdir, and granted exactly `E`'s mixins. An acquire that would go over a `total_` cap waits for a release. `ResourceUnmet` is raised where no runtime tried has the amounts asked for.
+
+| Mixin | Attribute | Default | Meaning |
+| --- | --- | --- | --- |
+| `CPUEnvPoolMixin` | `max_cpu_count`, `total_cpu_count` | `None` | Most CPUs for one acquire, and for every acquire held at once. |
+| `MemoryEnvPoolMixin` | `max_memory`, `total_memory` | `None` | The same for memory, in bytes. |
+| `GPUEnvPoolMixin` | `max_gpu_count`, `total_gpu_count` | `None` | The same for GPUs. |
+| `GPUEnvPoolMixin` | `max_gpu_memory` | `None` | Most memory per GPU for one acquire, in bytes. |
+
+A flow that declares pools is called with `pools`, a mapping from pool role to `EnvPool`, and `@flow` checks that its function takes it. Pool roles share their names with environment roles and are filled with `-e`.
 
 ## Hooks
 
@@ -624,9 +685,9 @@ class FakeCli:
 
 | Name | Meaning |
 | --- | --- |
-| `FakeTool` | Flow function exposed as an agent tool via `_tools`. |
+| `FakeTool` | Flow function exposed as an agent tool via `tools`. |
 | `FakeCommand` | Subcommand of a `FakeCli`. |
-| `FakeCli` | Flow-defined CLI placed on the agent's PATH via `_clis`. |
+| `FakeCli` | Flow-defined CLI placed on the agent's PATH via `clis`. |
 
 | Member | Meaning |
 | --- | --- |
@@ -679,13 +740,13 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | Class | Base | Raised when |
 | --- | --- | --- |
 | `HarnessError` | `FlowException` | Base class for coding agent CLI failures. |
-| `HarnessNotInstalled` | `HarnessError` | The CLI or its SDK is missing on the target machine. |
+| `HarnessNotInstalled` | `HarnessError` | The CLI or its SDK is missing on the machine it is to run on. |
 | `HarnessContended` | `HarnessError` | Concurrent turns collided on the CLI's local state store. |
 | `HarnessThrottled` | `HarnessError` | The provider rate-limited the request or exhausted quota. |
 | `HarnessRefused` | `HarnessError` | Credentials are missing, expired, or revoked. |
 | `ModelUnavailable` | `HarnessError` | The requested model does not exist, is retired, or is not available to the account. |
 | `HarnessMissing` | `HarnessError` | The CLI process failed to start. |
-| `HarnessSandboxed` | `HarnessError` | The CLI could not initialize its local sandbox. |
+| `HarnessSandboxed` | `HarnessError` | The CLI could not set up its sandbox, or the role's permission cannot be fenced where the CLI runs. |
 | `HarnessKilled` | `HarnessError` | The CLI process died mid-turn. |
 | `HarnessDropped` | `HarnessError` | Connection to the CLI or provider dropped mid-turn. |
 | `HarnessUnrecoverable` | `HarnessError` | The turn failed with a non-retryable error. |

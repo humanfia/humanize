@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import dataclasses
+import io
 import threading
 import time
 from dataclasses import dataclass, field
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pydantic
 import pytest
 
-from hmz.coganchor import AnchorConfig, backends, crossing, prices
+from hmz.coganchor import AnchorConfig, backends, controller, crossing, prices
 from hmz.coganchor import agents as coganchor_agents
 from hmz.coganchor.agents import Question
 from hmz.coganchor.agents import base as coganchor_base
@@ -25,7 +26,6 @@ from hmz.flows import (
     CostExceeded,
     DurationExceeded,
     EnvBackendKind,
-    EnvUnavailable,
     FakeCli,
     FakeCommand,
     FakeTool,
@@ -59,6 +59,7 @@ from hmz.runtime.flowing.specs import AgentSpec
 from hmz.runtime.flowing.spi import (
     HARNESS_CAPABILITIES,
     Ask,
+    Harnessing,
     HookTable,
     Kept,
     Limits,
@@ -464,45 +465,31 @@ AFAR = AnchoredConfig(
 )
 
 
-class Harbors:
-    """The run's harness runtimes, every one of which leaves the harness where it was put."""
-
-    def setting(self, placement: Placement) -> str:
-        del placement
-        return "local"
+#: The flow asking for the CLI the environment's machine has.
+ENV = Harnessing("env")
+#: The flow asking for a harness carried on this machine.
+HERE = Harnessing("machine")
+#: The flow asking for nothing.
+AUTO = Harnessing()
 
 
 def _driven() -> HarnessDriver:
     """A driver whose sessions on another machine have their harness where it was put."""
-    harbors: Any = Harbors()
-    return open_agent(_spec(), harbors)
+    return open_agent(_spec())
 
 
-def _on(machine: Any) -> Placement:
-    """Work in `/w/desk` on the machine `machine` reaches."""
+def _on(machine: Any, harness: Harnessing = HERE) -> Placement:
+    """Work in `/w/desk` on the machine `machine` reaches, its harness where `harness` asks."""
     return Placement(
-        EnvBackendKind.SSH, "box", PurePosixPath("/w/desk"), machine=machine
+        EnvBackendKind.SSH,
+        "box",
+        PurePosixPath("/w/desk"),
+        machine=machine,
+        harness=harness,
     )
 
 
-@dataclass
-class Setting:
-    """The run's harness runtimes, where every runtime's harness setting is `said`."""
-
-    said: str
-    refusal: Exception = field(default_factory=lambda: EnvUnavailable("unreachable"))
-    asked: list[str] = field(default_factory=list[str])
-
-    def setting(self, placement: Placement) -> str:
-        del placement
-        return self.said
-
-    async def machine(self, entry: str) -> Exception:
-        self.asked.append(entry)
-        return self.refusal
-
-
-async def test_a_hook_that_gates_tools_refuses_a_harness_set_to_run_on_its_env() -> (
+async def test_a_hook_that_gates_tools_refuses_a_harness_asked_to_run_on_its_env() -> (
     None
 ):
     hooks = HookTable()
@@ -511,68 +498,50 @@ async def test_a_hook_that_gates_tools_refuses_a_harness_set_to_run_on_its_env()
         del handle, fields
 
     hooks.set(HookKind.PRE_TOOL_USE, gate)
-    harbors: Any = Setting("env")
 
     with pytest.raises(UnsupportedOperation) as refused:
-        await open_agent(_spec(), harbors).open(
-            _on(IN_PLACE), permission=Permission(), skills=(), hooks=hooks
+        await open_agent(_spec()).open(
+            _on(IN_PLACE, ENV), permission=Permission(), skills=(), hooks=hooks
         )
 
     said = str(refused.value)
-    assert "harness cannot run where its harness setting (env) says" in said
-    assert "set the harness of the runtime it is on to local" in said
+    assert "harness cannot run where harness_runtime (env) says" in said
+    assert "pass harness_runtime=<a LocalEnv>.machine" in said
 
 
-async def test_a_harness_runtime_that_cannot_be_reached_refuses_with_no_fallback() -> (
-    None
-):
-    harbors: Any = Setting("docker:gpu")
-
-    with pytest.raises(EnvUnavailable) as refused:
-        await open_agent(_spec(), harbors).open(
-            _on(IN_PLACE), permission=Permission(), skills=(), hooks=HookTable()
-        )
-
-    assert str(refused.value).endswith(
-        "harness cannot run where its harness setting (docker:gpu) says: unreachable"
-    )
-    assert harbors.asked == ["docker:gpu"]
-
-
-#: The harness runtime a `docker:gpu` setting names, reached at `ssh://gpu`.
+#: The machine another environment of the run is open on, reached at `ssh://gpu`.
 GPU = AnchoredConfig(anchor=AnchorConfig(target="ssh://gpu"))
-#: What :data:`SHADOW` is once its harness is put on :data:`GPU`.
+#: What :data:`SHADOW` is once its harness is carried to :data:`GPU`.
 PUT = AnchoredConfig(
     anchor=AnchorConfig(target="ssh://box", workspace="/w", harness="ssh://gpu")
 )
-
-
-@dataclass
-class Runtime:
-    """The run's harness runtimes, every one set to `docker:gpu`, which is :data:`GPU`."""
-
-    said: str = "docker:gpu"
-
-    def setting(self, placement: Placement) -> str:
-        del placement
-        return self.said
-
-    async def machine(self, entry: str) -> Any:
-        del entry
-        return self
-
-    def placement(self) -> Placement:
-        return _on(GPU)
+#: The flow asking for a harness carried to the machine :data:`GPU` is.
+ON_GPU = Harnessing(
+    "machine",
+    on=Placement(EnvBackendKind.SSH, "gpu", PurePosixPath("/"), machine=GPU),
+)
 
 
 class Asked:
-    """A machine asked whether it has the CLI, which says it has."""
+    """A machine asked whether it has the CLI, as a turn of the controller's: it has."""
 
-    pid = 0
-    returncode = 0
+    def __init__(self, *asked: Any, **said: Any) -> None:
+        del asked, said
+        self.pid = None
+        self.returncode = 0
+        self.stdin = io.BytesIO()
+        self.stdout = io.BytesIO()
+        self.stderr = io.BytesIO()
 
-    async def communicate(self) -> tuple[bytes, bytes]:
-        return b"", b""
+    def poll(self) -> int:
+        return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        del timeout
+        return self.returncode
+
+    def send_signal(self, sig: int) -> None:
+        del sig
 
 
 async def test_a_harness_runtime_for_work_on_a_tcp_target_is_refused_as_it_is_settled(
@@ -581,16 +550,17 @@ async def test_a_harness_runtime_for_work_on_a_tcp_target_is_refused_as_it_is_se
     listening = AnchoredConfig(
         anchor=AnchorConfig(target="tcp://node7:40123", workspace="/w", token="s3cret")
     )
-    harbors: Any = Runtime()
-
     with pytest.raises(HarnessUnrecoverable) as refused:
-        await open_agent(_spec(), harbors).open(
-            _on(listening), permission=Permission(), skills=(), hooks=HookTable()
+        await open_agent(_spec()).open(
+            _on(listening, ON_GPU),
+            permission=Permission(),
+            skills=(),
+            hooks=HookTable(),
         )
 
     said = str(refused.value)
     assert said.startswith(
-        "ssh@[box]: claude's harness cannot run where its harness setting (docker:gpu) says: "
+        "ssh@[box]: claude's harness cannot run where harness_runtime (ssh@[gpu]) says: "
     )
     assert "a tcp:// target is a serving half somebody else left listening" in said
 
@@ -598,12 +568,7 @@ async def test_a_harness_runtime_for_work_on_a_tcp_target_is_refused_as_it_is_se
 @pytest.fixture
 def answering(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every machine asked whether it has the CLI says it has, and is not started."""
-
-    async def ask(*argv: Any, **_: Any) -> Asked:
-        del argv
-        return Asked()
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", ask)
+    monkeypatch.setattr(controller.shared(), "start_turn", Asked)
 
 
 def _gate(hooks: HookTable, kind: HookKind) -> None:
@@ -614,20 +579,20 @@ def _gate(hooks: HookTable, kind: HookKind) -> None:
 
 
 @pytest.mark.parametrize(
-    ("harness", "harbors", "machine"),
+    ("harness", "asked", "machine"),
     [
-        (HarnessKind.CLAUDE, Runtime(), PUT),
-        (HarnessKind.CLAUDE, Runtime("local"), SHADOW),
-        (HarnessKind.LITELLM, Runtime(), None),
+        (HarnessKind.CLAUDE, ON_GPU, PUT),
+        (HarnessKind.CLAUDE, HERE, SHADOW),
+        (HarnessKind.LITELLM, AUTO, None),
     ],
-    ids=["standalone", "local", "nowhere"],
+    ids=["machine", "local", "nowhere"],
 )
 async def test_a_hook_hung_after_a_session_opened_leaves_its_harness_where_it_was_put(
-    coganchor: type[CLI], harness: HarnessKind, harbors: Any, machine: Any
+    coganchor: type[CLI], harness: HarnessKind, asked: Harnessing, machine: Any
 ) -> None:
     hooks = HookTable()
-    session = await open_agent(_spec(harness), harbors).open(
-        _on(SHADOW), permission=Permission(), skills=(), hooks=hooks
+    session = await open_agent(_spec(harness)).open(
+        _on(SHADOW, asked), permission=Permission(), skills=(), hooks=hooks
     )
     assert _cli(session).config.machine == machine
 
@@ -642,11 +607,11 @@ async def test_a_hook_hung_after_a_session_opened_leaves_its_harness_where_it_wa
 
 @pytest.mark.parametrize("kind", [HookKind.PRE_TOOL_USE, HookKind.PERMISSION_REQUEST])
 async def test_a_hook_that_gates_tools_hung_on_a_native_cli_after_it_opened_is_refused(
-    coganchor: type[CLI], kind: HookKind
+    coganchor: type[CLI], answering: None, kind: HookKind
 ) -> None:
     hooks = HookTable()
     session = await _driven().open(
-        _on(IN_PLACE), permission=Permission(), skills=(), hooks=hooks
+        _on(IN_PLACE, ENV), permission=Permission(), skills=(), hooks=hooks
     )
     _cli(session).config = Config(machine=NATIVE)
     _gate(hooks, kind)
@@ -655,18 +620,18 @@ async def test_a_hook_that_gates_tools_hung_on_a_native_cli_after_it_opened_is_r
         await session.turn(TurnRequest("go"), Sink())
 
     said = str(refused.value)
-    assert "harness cannot run where its harness setting (env) says" in said
+    assert "harness cannot run where harness_runtime (env) says" in said
     assert f"a {kind} hook cannot gate the tools of a CLI on another machine" in said
     assert _cli(session).config.machine == NATIVE
     assert _talk(session).prompts == []
 
 
-async def _tooled(harness: HarnessKind, harbors: Any) -> HarnessSession:
+async def _tooled(harness: HarnessKind, asked: Harnessing) -> HarnessSession:
     async def note() -> str:
         return "noted"
 
-    return await open_agent(_spec(harness), harbors).open(
-        _on(SHADOW),
+    return await open_agent(_spec(harness)).open(
+        _on(SHADOW, asked),
         permission=Permission(),
         skills=(),
         hooks=HookTable(),
@@ -674,14 +639,12 @@ async def _tooled(harness: HarnessKind, harbors: Any) -> HarnessSession:
     )
 
 
-@pytest.mark.parametrize(
-    "harbors", [Runtime(), Runtime("env")], ids=["standalone", "env"]
-)
+@pytest.mark.parametrize("asked", [ON_GPU, ENV], ids=["machine", "env"])
 async def test_a_flows_tools_are_refused_to_a_cli_on_another_machine(
-    coganchor: type[CLI], answering: None, harbors: Any
+    coganchor: type[CLI], answering: None, asked: Harnessing
 ) -> None:
     with pytest.raises(UnsupportedOperation, match="cannot offer the flow's tools"):
-        await _tooled(HarnessKind.CLAUDE, harbors)
+        await _tooled(HarnessKind.CLAUDE, asked)
 
 
 async def test_a_flows_tools_are_offered_to_a_cli_that_pipes_them_from_another_machine(
@@ -689,7 +652,7 @@ async def test_a_flows_tools_are_offered_to_a_cli_that_pipes_them_from_another_m
 ) -> None:
     monkeypatch.setattr(CLI, "pipes_tools", True)
 
-    session = await _tooled(HarnessKind.OMP, Runtime("env"))
+    session = await _tooled(HarnessKind.OMP, ENV)
 
     assert _cli(session).config.machine.anchor.native
     assert [one.name for one in _talk(session).offered] == ["note"]
@@ -698,7 +661,7 @@ async def test_a_flows_tools_are_offered_to_a_cli_that_pipes_them_from_another_m
 async def test_a_flows_tools_are_offered_to_a_cli_run_here_for_another_machine(
     coganchor: type[CLI],
 ) -> None:
-    session = await _tooled(HarnessKind.CLAUDE, Runtime("local"))
+    session = await _tooled(HarnessKind.CLAUDE, HERE)
 
     assert [one.name for one in _talk(session).offered] == ["note"]
 
@@ -715,21 +678,222 @@ async def test_an_env_machine_that_cannot_fence_names_what_it_needs(
     needs: str,
 ) -> None:
     from hmz import coganchor as package
-    from hmz.coganchor import proto
+    from hmz.coganchor import paths
 
     fence = SimpleNamespace(open=False, online=online)
     monkeypatch.setattr(harnessing, "fenced", returning(fence))
     monkeypatch.setattr(package, "check", returning({}))
-    monkeypatch.setattr(proto, "hello_fences", returning(False))
-
-    harbors: Any = Runtime("env")
+    monkeypatch.setattr(paths, "hello_fences", returning(False))
 
     with pytest.raises(HarnessSandboxed) as refused:
-        await open_agent(_spec(), harbors).open(
-            _on(IN_PLACE), permission=Permission(), skills=(), hooks=HookTable()
+        await open_agent(_spec()).open(
+            _on(IN_PLACE, ENV), permission=Permission(), skills=(), hooks=HookTable()
         )
 
     assert needs in str(refused.value)
+
+
+# -- where a harness runs, as the flow asks --------------------------------------------
+
+
+@dataclass
+class Asking:
+    """Every machine asked whether it has the CLI, answering `returncode`; counted."""
+
+    returncode: int = 0
+    asked: list[tuple[Any, ...]] = field(default_factory=list[tuple[Any, ...]])
+
+    def __call__(self, *argv: Any, **_: Any) -> Asked:
+        self.asked.append(argv)
+        answer = Asked()
+        answer.returncode = self.returncode
+        return answer
+
+
+@pytest.fixture
+def asking(monkeypatch: pytest.MonkeyPatch) -> Asking:
+    """Machines asked whether they have the CLI, which say they have, unless told not to.
+
+    Each asked as a turn of the controller's, as a native turn there would be.
+    """
+    ask = Asking()
+    monkeypatch.setattr(controller.shared(), "start_turn", ask)
+    return ask
+
+
+async def test_asking_nothing_runs_the_cli_the_machine_has_natively(
+    coganchor: type[CLI], asking: Asking
+) -> None:
+    driver = open_agent(_spec())
+    one = await driver.open(
+        _on(IN_PLACE, AUTO), permission=Permission(), skills=(), hooks=HookTable()
+    )
+    two = await driver.open(
+        _on(IN_PLACE, AUTO), permission=Permission(), skills=(), hooks=HookTable()
+    )
+
+    assert _cli(one).config.machine.anchor.native
+    assert _cli(two).config.machine.anchor.native
+    assert len(asking.asked) == 1, "the machine asked once"
+
+
+async def test_asking_nothing_carries_a_harness_here_where_the_machine_has_no_cli(
+    coganchor: type[CLI], asking: Asking
+) -> None:
+    asking.returncode = 69
+
+    session = await open_agent(_spec()).open(
+        _on(SHADOW, AUTO), permission=Permission(), skills=(), hooks=HookTable()
+    )
+
+    assert _cli(session).config.machine == SHADOW
+
+
+async def test_asking_nothing_carries_a_harness_here_for_a_hook_that_gates_tools(
+    coganchor: type[CLI], asking: Asking
+) -> None:
+    hooks = HookTable()
+    _gate(hooks, HookKind.PERMISSION_REQUEST)
+
+    session = await open_agent(_spec()).open(
+        _on(SHADOW, AUTO), permission=Permission(), skills=(), hooks=hooks
+    )
+
+    assert _cli(session).config.machine == SHADOW
+    assert asking.asked == [], "the machine not asked"
+
+
+async def test_asking_nothing_carries_a_harness_here_for_flow_tools_it_cannot_pipe(
+    coganchor: type[CLI], asking: Asking
+) -> None:
+    session = await _tooled(HarnessKind.CLAUDE, AUTO)
+
+    assert _cli(session).config.machine == SHADOW
+    assert [one.name for one in _talk(session).offered] == ["note"]
+    assert asking.asked == []
+
+
+async def test_asking_nothing_carries_a_harness_here_for_a_kept_conversation(
+    coganchor: type[CLI], asking: Asking
+) -> None:
+    session = await _carrying(open_agent(_spec()), _on(SHADOW, AUTO))
+
+    assert _cli(session).config.machine == SHADOW
+    assert asking.asked == []
+
+
+async def test_asking_for_the_env_refuses_a_machine_without_the_cli(
+    coganchor: type[CLI], asking: Asking
+) -> None:
+    asking.returncode = 69
+
+    with pytest.raises(HarnessNotInstalled) as refused:
+        await open_agent(_spec()).open(
+            _on(SHADOW, ENV), permission=Permission(), skills=(), hooks=HookTable()
+        )
+
+    said = str(refused.value)
+    assert said.startswith(
+        "ssh@[box]: claude's harness cannot run where harness_runtime (env) says: "
+    )
+    assert "claude is not installed on ssh@[box]" in said
+
+
+async def test_asking_for_another_envs_machine_carries_the_harness_there(
+    coganchor: type[CLI],
+) -> None:
+    session = await open_agent(_spec()).open(
+        _on(SHADOW, ON_GPU), permission=Permission(), skills=(), hooks=HookTable()
+    )
+
+    assert _cli(session).config.machine == PUT
+
+
+async def test_asking_for_an_env_on_this_machine_carries_the_harness_here(
+    coganchor: type[CLI], tmp_path: Path
+) -> None:
+    here = Harnessing("machine", on=_placed(tmp_path))
+
+    session = await open_agent(_spec()).open(
+        _on(SHADOW, here), permission=Permission(), skills=(), hooks=HookTable()
+    )
+
+    assert _cli(session).config.machine == SHADOW
+
+
+@pytest.mark.parametrize("asked", [ENV, HERE], ids=["env", "here"])
+async def test_work_on_this_machine_has_its_harness_here_for_an_env_or_this_machine(
+    coganchor: type[CLI], tmp_path: Path, asked: Harnessing
+) -> None:
+    placement = dataclasses.replace(_placed(tmp_path), harness=asked)
+
+    session = await open_agent(_spec()).open(
+        placement, permission=Permission(), skills=(), hooks=HookTable()
+    )
+
+    assert _cli(session).config.machine is None
+
+
+async def test_work_on_this_machine_is_refused_a_harness_on_another(
+    coganchor: type[CLI], tmp_path: Path
+) -> None:
+    placement = dataclasses.replace(_placed(tmp_path), harness=ON_GPU)
+
+    with pytest.raises(UnsupportedOperation) as refused:
+        await open_agent(_spec()).open(
+            placement, permission=Permission(), skills=(), hooks=HookTable()
+        )
+
+    assert "harness cannot run where harness_runtime (ssh@[gpu]) says" in str(
+        refused.value
+    )
+
+
+async def test_a_harness_that_starts_no_program_is_refused_anywhere_asked(
+    coganchor: type[CLI],
+) -> None:
+    with pytest.raises(UnsupportedOperation, match="starts no program"):
+        await open_agent(_spec(HarnessKind.LITELLM)).open(
+            _on(SHADOW, HERE), permission=Permission(), skills=(), hooks=HookTable()
+        )
+
+
+@pytest.mark.parametrize(
+    ("workdir", "asked"),
+    [("/w/desk", ENV), ("/w/other", ENV), ("/w/desk", ON_GPU)],
+    ids=["env-here", "env-elsewhere", "machine-here"],
+)
+async def test_a_later_turn_asking_for_its_harness_elsewhere_is_refused(
+    coganchor: type[CLI], asking: Asking, workdir: str, asked: Harnessing
+) -> None:
+    session = await open_agent(_spec()).open(
+        _on(SHADOW), permission=Permission(), skills=(), hooks=HookTable()
+    )
+    await session.turn(TurnRequest("go"), Sink())
+    was = session.placement
+    moved = dataclasses.replace(_on(SHADOW, asked), workdir=PurePosixPath(workdir))
+
+    with pytest.raises(UnsupportedOperation, match="where its harness first ran"):
+        await session.move(moved)
+
+    assert session.placement == was
+    assert _cli(session).config.machine == SHADOW
+
+
+async def test_a_later_turn_asking_nothing_carries_on_where_its_harness_ran(
+    coganchor: type[CLI], asking: Asking
+) -> None:
+    session = await open_agent(_spec()).open(
+        _on(SHADOW), permission=Permission(), skills=(), hooks=HookTable()
+    )
+    await session.turn(TurnRequest("go"), Sink())
+
+    assert await session.move(_on(SHADOW, AUTO)) is False
+    assert await session.move(
+        dataclasses.replace(_on(SHADOW, AUTO), workdir=PurePosixPath("/w/other"))
+    )
+    assert _cli(session).config.machine == SHADOW
+    assert asking.asked == []
 
 
 async def _carrying(
@@ -1806,3 +1970,17 @@ def test_a_person_is_shown_context_and_faces_unless_away() -> None:
     # With nowhere to send them, both are dropped.
     open_outworlder(ask=lambda question: "").show(block, "lead/1", "lead")
     open_outworlder().mount("face")
+
+
+async def test_a_session_asked_for_another_harness_before_its_first_turn_is_built_again(
+    coganchor: type[CLI], asking: Asking
+) -> None:
+    session = await open_agent(_spec()).open(
+        _on(SHADOW, AUTO), permission=Permission(), skills=(), hooks=HookTable()
+    )
+    assert _cli(session).config.machine.anchor.native
+
+    assert await session.move(_on(SHADOW, HERE))
+
+    assert _cli(session).config.machine == SHADOW
+    assert session.placement.harness == HERE

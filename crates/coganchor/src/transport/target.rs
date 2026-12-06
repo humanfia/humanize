@@ -1,5 +1,5 @@
 //! Target spellings. Port of `Target`, `Endpoint` and `describe` in
-//! `hmz.coganchor.transport` (protocol/concepts.md 6.2). [Unit 7]
+//! `hmz.coganchor.transport`. [Unit 7]
 //!
 //! What is read here is spelled back by [`Target::describe`] exactly as Python's
 //! `Target.describe` spells it, so a target logged by either half can be typed into the other.
@@ -8,19 +8,19 @@
 
 use std::fmt;
 
-/// A target, as one of the spellings of protocol/concepts.md 6.2.
+/// A target, in any of its spellings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
-    /// `local`, `ssh`, `docker`, `apple-container`, `slurm`, `tcp` or `peer`.
+    /// `local`, `ssh`, `docker`, `apple-container`, `slurm` or `tcp`.
     pub scheme: String,
     /// For an `ssh://` target, what comes before the last `@` of its host, where it has one.
     pub user: Option<String>,
     /// The host, the container, or for a `slurm://` target the job's id.
     pub host: String,
-    /// The port of an `ssh://`, `tcp://` or `peer://` target, where one is written.
+    /// The port of an `ssh://` or `tcp://` target, where one is written.
     pub port: Option<u16>,
-    /// `local:DIR`'s directory, a docker target's endpoint (none for the default), a
-    /// `slurm://` target's `?python=PATH`, or a `peer://` target's ticket.
+    /// `local:DIR`'s directory, a docker target's endpoint (none for the default), or a
+    /// `slurm://` target's `?python=PATH`.
     pub path: Option<String>,
     /// The `?KEY=VALUE&...` options, in the order written.
     pub options: Vec<(String, String)>,
@@ -130,29 +130,10 @@ impl Target {
                 )),
             };
         }
-        if let Some(rest) = said.strip_prefix("peer://") {
-            // `Meeting.parse`: the ticket up to the first `@`, the port after the last `:`.
-            let malformed = || {
-                format!(
-                    "malformed meeting {}; expected TICKET@HOST:PORT",
-                    py_repr(rest)
-                )
-            };
-            let (ticket, authority) = rest.split_once('@').ok_or_else(malformed)?;
-            let (host, port) = authority.rsplit_once(':').ok_or_else(malformed)?;
-            if ticket.is_empty() || host.is_empty() || !is_digits(port) {
-                return Err(malformed());
-            }
-            let mut target = Target::new("peer");
-            target.host = host.trim_matches(['[', ']']).to_owned();
-            target.port = Some(port.parse().map_err(|_| malformed())?);
-            target.path = Some(ticket.to_owned());
-            return Ok(target);
-        }
         Err(format!(
             "unsupported target {}; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], \
-             {APPLE}://CONTAINER, {SLURM}://JOBID[?python=PATH], tcp://HOST:PORT, \
-             peer://TICKET@HOST:PORT or local[:PATH]",
+             {APPLE}://CONTAINER, {SLURM}://JOBID[?python=PATH], tcp://HOST:PORT \
+             or local[:PATH]",
             py_repr(said)
         ))
     }
@@ -195,7 +176,6 @@ impl Target {
                 said
             }
             "tcp" => format!("tcp://{}:{}", self.host, self.port.unwrap_or(0)),
-            "peer" => format!("peer://{path}@{}:{}", self.host, self.port.unwrap_or(0)),
             _ if path.is_empty() => "local".to_owned(),
             _ => format!("local:{path}"),
         }

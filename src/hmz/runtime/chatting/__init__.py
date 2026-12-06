@@ -1,13 +1,13 @@
 """Chats: one person talking to one coding agent, in one conversation, with no flow around it.
 
-A chat is a session of its own (Section 17 of [DAEMON-AGENTS]), beside the epics flows run and none
+A chat is a session of its own, beside the epics flows run and none
 of them. It has one assistant agent, one conversation, one workspace on this machine, and nothing
 else: no params, no budget, no outworlder. What the person says is the next turn; what the
 assistant answers is shown to them; a question it stops to ask mid-turn is put to them and
 their next line answers it. The first turn is the one allowed to fail out loud, and ends the
 chat failed; a later one that fails is said in the conversation and the chat goes on.
 
-A chat takes the input its harness takes natively (Section 17.10 of [DAEMON-AGENTS]): what a line
+A chat takes the input its harness takes natively: what a line
 typed in a chat means is :func:`resolve`'s answer, from the harness's catalog
 (:class:`hmz.coganchor.agents.native.NativeCommand`), the names hmz keeps for itself
 (:data:`RESERVED`), the flows installed here, and the chat's preference for a `$` name that is
@@ -44,11 +44,11 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents import Event
     from hmz.coganchor.agents.base import AgentBase, SessionBase
     from hmz.coganchor.agents.native import NativeCommand
+    from hmz.coganchor.launch import Launch
     from hmz.flows import AskUserHookResult, FakeCli, FakeTool, Permission, Usage
     from hmz.runtime.backing import Keeping
     from hmz.runtime.epic import Drove, Epic, Ran
     from hmz.runtime.flowing import AgentDriver, EnvDriver, SessionHandle
-    from hmz.runtime.flowing.harbors import Harbors
     from hmz.runtime.flowing.harnesses import Listener
     from hmz.runtime.flowing.specs import AgentSpec
     from hmz.runtime.flowing.spi import HookTable, Kept, Placement
@@ -61,7 +61,7 @@ Prefer = Literal["native", "flow"]
 #: What a chat's assistant may touch unless it is said otherwise: its workspace to write in.
 PERMISSION = "workspace-write"
 
-#: The `/` commands every frontend keeps for hmz in a chat (Section 17.10 of [DAEMON-AGENTS]). Those
+#: The `/` commands every frontend keeps for hmz in a chat. Those
 #: the harnesses also have -- `clear`, `resume`, `exit`, `quit`, `btw` -- do in a chat what the
 #: harness's own command of that name does.
 RESERVED: frozenset[str] = frozenset(
@@ -110,7 +110,7 @@ def resolve(
     prefer: Prefer,
     listed: bool = True,
 ) -> Resolved:
-    """Reads one line typed in a chat as Section 17.10 of [DAEMON-AGENTS] says to.
+    """Reads one line typed in a chat.
 
     Args:
       line: The line, stripped.
@@ -193,12 +193,12 @@ class ChatSpec:
       resume: The directory of a chat to carry on, or None for a new one.
       prefer: This chat's own preference, or None to go by the person's setting.
       role: What the assistant is beyond its agent, or None for a plain chat's.
-      permission: The preset of what the assistant may touch (Section 17.2.1 of [DAEMON-AGENTS]), or
+      permission: The preset of what the assistant may touch, or
         None for the one a chat carried on had, and `workspace-write` for a new one.
-      worktree: Whether a new chat's assistant works in a new git worktree of the workspace
-        (Section 17.3.1 of [DAEMON-AGENTS]); a chat carried on works where it worked.
-      env: The env its assistant works in, as `-e` spells one after `<role>=` (Section
-        17.3.2 of [DAEMON-AGENTS]), or "" for its workspace on this machine, and for a chat carried
+      worktree: Whether a new chat's assistant works in a new git worktree of the workspace; a chat
+      carried on works where it worked.
+      env: The env its assistant works in, as `-e` spells one after `<role>=`, or "" for its
+      workspace on this machine, and for a chat carried
         on where it worked.
     """
 
@@ -255,8 +255,7 @@ _KEPT_NOUS = (
     "to change it, make another conversation."
 )
 
-#: Why a chat is not carried on with an agent of another harness (Section 17.4.1 of
-#: [DAEMON-AGENTS]).
+#: Why a chat is not carried on with an agent of another harness.
 _KEPT_HARNESS = (
     "a chat keeps its harness, and this one is had with {had}; "
     "start a new chat to talk to {wanted}"
@@ -276,7 +275,7 @@ _UNTOLD_MODEL = (
     "start a new chat for another"
 )
 
-#: Why a chat with a turn open is not moved (Section 17.3.4 of [DAEMON-AGENTS]).
+#: Why a chat with a turn open is not moved.
 TURN_OPEN = "a turn is open; move the chat once it is done"
 #: Why a chat whose assistant plays a role is not moved.
 _KEPT_PLACE = "an Ai-chan conversation works where it was made"
@@ -317,7 +316,7 @@ class Chat:
     - The assistant works in the chat's env: its workspace on this machine, a worktree of it,
       or the env the chat was started in or last moved to (:meth:`move`), which its record
       says as `env`. Moved between turns, the conversation is closed and carried on in one
-      opened there, or in a new one that says why (Section 17.3.2 of [DAEMON-AGENTS]).
+      opened there, or in a new one that says why.
 
     Raises:
       ValueError: For a permission that is no preset.
@@ -352,9 +351,8 @@ class Chat:
         self._env = ""
         #: The assistant, once :meth:`run` has made it, and the loop the chat runs on.
         self._driver: AgentDriver | None = None
-        #: What the assistant is written down as now, and the harness runtimes it is put on.
+        #: What the assistant is written down as now.
         self._runs: Drove | None = None
-        self._harbors: Harbors | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._listeners: list[Listener] = []
         self._opened: list[Opened] = []
@@ -434,8 +432,7 @@ class Chat:
         Recorded in the chat at once, a chat carried on with nothing said among them, and
         taken up ahead of the next turn: by the conversation's own `/model` and `/effort`
         where its harness calls them, and else by closing the conversation and carrying it on
-        in one opened by the same harness, as the same account, at that model and effort
-        (Section 17.4.1 of [DAEMON-AGENTS]).
+        in one opened by the same harness, as the same account, at that model and effort.
 
         Args:
           agent: The agent, as `-a` spells one after `<role>=`: of the chat's own harness and
@@ -475,29 +472,23 @@ class Chat:
                 self._epic.write("set", agents=[now._asdict()])
 
     async def drives(self, wanted: Drove) -> AgentDriver:
-        """A driver of the assistant at another model or effort, settled for where it works.
+        """A driver of the assistant at another model or effort.
+
+        Where its harness runs is settled by its first turn, as every chat's is.
 
         Raises:
           ValueError: For one its CLI cannot be configured at.
-          HarnessError: For one that cannot be put where the chat works.
         """
         from hmz.runtime.runner import agent_drivers
 
-        harbors, local = self._harbors, self._local
-        if harbors is None or local is None:
+        if self._local is None:
             raise ValueError("no chat is going here")
         said = _assistant(wanted.spec)
-        driver = agent_drivers({ASSISTANT: said}, harbors, wanted.name)[ASSISTANT]
-        try:
-            watch = getattr(driver, "watch", None)
-            if callable(watch):
-                for listener in self._listeners:
-                    watch(listener)
-            await _placeable(driver, local, self.granted())
-        except BaseException:
-            with contextlib.suppress(Exception):
-                await driver.close()
-            raise
+        driver = agent_drivers({ASSISTANT: said}, wanted.name)[ASSISTANT]
+        watch = getattr(driver, "watch", None)
+        if callable(watch):
+            for listener in self._listeners:
+                watch(listener)
         return driver
 
     async def driven_by(self, driver: AgentDriver) -> None:
@@ -516,11 +507,11 @@ class Chat:
     async def move(self, env: str) -> str:
         """Moves the chat to another env, between turns; awaited on the chat's own loop.
 
-        The env is opened and reached, and the assistant's harness settled for it, before
-        anything of the chat changes: one that cannot take the chat leaves it where it was.
+        The env is opened and reached before anything of the chat changes: one that cannot
+        take the chat leaves it where it was.
         Then the conversation is closed and carried on in one opened there, as a chat carried
         on is; where it cannot be carried on there, a new one says why ahead of its first
-        answer (Section 17.8.3 of [DAEMON-AGENTS]). The move is recorded in the chat as `env`, once
+        answer. The move is recorded in the chat as `env`, once
         something has been said in a chat carried on with nothing said.
 
         Args:
@@ -532,8 +523,8 @@ class Chat:
 
         Raises:
           Busy: While a turn is open.
-          ValueError: For an env that cannot be read, reached or made, one the assistant's
-            harness cannot be put in, an Ai-chan conversation, and a chat not going.
+          ValueError: For an env that cannot be read, reached or made, one the conversation
+            open cannot be carried on in, an Ai-chan conversation, and a chat not going.
         """
         from hmz.flows import FlowException
 
@@ -549,7 +540,6 @@ class Chat:
         except FlowException as why:
             raise ValueError(str(why)) from why
         try:
-            await _placeable(driver, local, self.granted())
             if talk is not None:
                 await talk.moved(local)
         except FlowException as why:
@@ -565,8 +555,8 @@ class Chat:
             self._owned.append(local)
             self._local, self._env = local, said
             if self._stood is not None and talk is None:
-                # Nothing is written of a chat carried on with nothing said (Section 17.8.2
-                # of [DAEMON-AGENTS]): its record says so once something is.
+                # Nothing is written of a chat carried on with nothing said: its record says so once
+                # something is.
                 self._stood = (
                     self._stood[0],
                     HeldWorkspace(local, asyncio.get_running_loop()),
@@ -599,7 +589,7 @@ class Chat:
 
         Some harnesses list their commands only as a conversation opens, and some only when
         asked once one is open, so before a turn the catalog may hold some of them and not the
-        rest (Section 17.10.4 of [DAEMON-AGENTS]).
+        rest.
         """
         talk = self._talk
         return talk is not None and talk.taken
@@ -609,7 +599,7 @@ class Chat:
         """Whether it is between turns: no turn of its assistant is being taken.
 
         So it is while the person is waited on and while a `!` command of theirs runs, which
-        opens no turn (Section 17.10.7 of [DAEMON-AGENTS]); not from a message given it to its
+        opens no turn; not from a message given it to its
         answer.
         """
         talk = self._talk
@@ -702,8 +692,7 @@ class Chat:
           Refused: Before anything is written down, for an agent that cannot be read, names
             an account nobody saved, cannot be configured, or cannot be put where the
             workspace is, or in a worktree where none can be added; and for a chat to carry
-            on that is not one, is going on already, or cannot be continued here (Section
-            17.8.6 of [DAEMON-AGENTS]).
+            on that is not one, is going on already, or cannot be continued here.
           HarnessError: Where the first turn of a chat that is not carried on fails, with what
             the harness said; the chat is ended failed first.
         """
@@ -711,7 +700,7 @@ class Chat:
         from hmz.runtime.backing import Keeping, chosen
         from hmz.runtime.epic import Epic
         from hmz.runtime.flowing import local_env
-        from hmz.runtime.runner import Refused, agent_drivers, closed, harbors, spent
+        from hmz.runtime.runner import Refused, agent_drivers, closed, spent
 
         spec = self.spec
         workspace = spec.workspace.resolve()
@@ -721,7 +710,6 @@ class Chat:
             backup = chosen(None)
         except ValueError as why:
             raise Refused(str(why)) from why
-        self._harbors = held = harbors()
         driver: AgentDriver | None = None
         #: Where the assistant works, where that is a worktree rather than the workspace.
         workdir = "" if before is None else before.workdir
@@ -732,7 +720,7 @@ class Chat:
             # A chat carried on is the one assistant still, so its sessions go on being
             # written down under the name its record gave it.
             named = before.agents[-1].name if before and before.agents else ""
-            driver = agent_drivers({ASSISTANT: said}, held, named)[ASSISTANT]
+            driver = agent_drivers({ASSISTANT: said}, named)[ASSISTANT]
             for listener in self._listeners:
                 watch = getattr(driver, "watch", None)
                 if callable(watch):
@@ -752,7 +740,6 @@ class Chat:
                     self._permission = (
                         PERMISSION if before is None else _recorded(before)
                     )
-            await _placeable(driver, local, self.granted())
             if spec.worktree and before is None:
                 # Last, once nothing else refuses the chat: a worktree made is never removed.
                 local = await local.derive_worktree(ref=None, dir=None)
@@ -765,7 +752,7 @@ class Chat:
                 self._runs = _drove(said, driver.name)
         except BaseException as why:
             # Refused before the chat began: what it was given goes either way.
-            await asyncio.shield(closed((driver, *self._owned), held))
+            await asyncio.shield(closed((driver, *self._owned)))
             if isinstance(why, FlowException):
                 raise Refused(str(why)) from why
             raise
@@ -778,7 +765,7 @@ class Chat:
                 if not said_next:
                     with self._lock:
                         self._ended = True
-                    await asyncio.shield(closed((driver, *self._owned), held))
+                    await asyncio.shield(closed((driver, *self._owned)))
                     return ChatEnd(carried, "stopped")
                 self.spec = spec = replace(self.spec, task=said_next)
                 # Read again: it may have been written in, or carried on elsewhere, since.
@@ -814,7 +801,7 @@ class Chat:
                     env=env,
                 )
         except BaseException:
-            await asyncio.shield(closed((driver, *self._owned), held))
+            await asyncio.shield(closed((driver, *self._owned)))
             raise
         keeping: Keeping | None = None
         try:
@@ -859,14 +846,14 @@ class Chat:
                 finally:
                     spent(epic, spending.usage())
                 # Ended because the person stopped talking, which is how every chat that does
-                # not fail ends: never `done` (Section 17.6.1 of [DAEMON-AGENTS]).
+                # not fail ends: never `done`.
                 epic.stopped()
         finally:
             with self._lock:
                 self._ended = True
             try:
                 # The one it has now: carried on at another model, it was given another.
-                await asyncio.shield(closed((self._driver, *self._owned), held))
+                await asyncio.shield(closed((self._driver, *self._owned)))
             finally:
                 if keeping is not None:
                     keeping.ended()
@@ -1117,7 +1104,7 @@ class _Talk:
                     answered = f"That turn could not be taken: {failed}"
                 else:
                     # Not by a `/model` or `/effort`, which a harness lists nothing for: what
-                    # it has not listed yet is still passed as text (`daemon/agents.md` 17.10.4).
+                    # it has not listed yet is still passed as text.
                     self.taken = self.taken or not set_
                     briefed = briefed or telling
                     if ahead:
@@ -1142,8 +1129,8 @@ class _Talk:
     def _fails(self, handle: SessionHandle, why: str) -> None:
         """Shows a later turn's failure to whoever watches the chat, once.
 
-        Said in the conversation too (Section 17.5.5 of [DAEMON-AGENTS]), which goes on; but a
-        frontend that follows one turn, as `hmz chat` does (Section 3.3.3 of [HMZ-CHAT]), tells
+        Said in the conversation too, which goes on; but a
+        frontend that follows one turn, as `hmz chat` does, tells
         a turn that failed from one that answered by this. Most harnesses raise without
         showing it; one that showed it is not shown again.
         """
@@ -1159,9 +1146,8 @@ class _Talk:
     def _changed(self, handle: SessionHandle) -> None:
         """Writes the assistant down again where a `/model` or `/effort` changed it.
 
-        As the chat's agent from then on: recorded in the chat as a `set` (Section 6.12.6 of
-        [DAEMON-FILES]) and remembered for the workspace's next chat (Section 17.10.5 of
-        [DAEMON-AGENTS]).
+        As the chat's agent from then on: recorded in the chat as a `set` and remembered for the
+        workspace's next chat.
         """
         from hmz.coganchor.backends import AUTO
         from hmz.runtime.epic import Drove
@@ -1342,8 +1328,8 @@ class _Talk:
     async def _shifted(self, handle: SessionHandle, wanted: Drove) -> bool:
         """Moves the conversation open to another model or effort by its harness's own commands.
 
-        By its `/model` and `/effort`, where its catalogue calls each one that is needed
-        (Section 17.10.5 of [DAEMON-AGENTS]), which close nothing; no rung at all is not one
+        By its `/model` and `/effort`, where its catalogue calls each one that is needed, which
+        close nothing; no rung at all is not one
         `/effort` can be told.
 
         Returns:
@@ -1480,9 +1466,12 @@ class _Talk:
         try:
             argv = _confined(handle, command)
         except (OSError, ValueError) as why:
-            # Never run wider than the assistant's own commands (Section 6.4.5 of
-            # [COGANCHOR]): one that cannot be confined is not run.
+            # Never run wider than the assistant's own commands: one that cannot be confined is not
+            # run.
             return 126, "", f"{command}: it could not be confined: {why}"
+        if not isinstance(argv, str):
+            # Held by the controller, on this machine, in the workspace.
+            return await _ran_inside(argv, str(self._local.workdir))
         try:
             return await self._local.exec(argv, timeout=SHELL_TIMEOUT)
         except EnvCommandTimeout as why:
@@ -1521,7 +1510,7 @@ class _Spending:
 
 
 def _assistant(agent: str) -> AgentSpec:
-    """The chat's agent, read and checked before anything is written (17.1.4 of [DAEMON-AGENTS]).
+    """The chat's agent, read and checked before anything is written.
 
     Raises:
       Refused: For a spec that cannot be read, or that names an account nobody saved.
@@ -1572,8 +1561,8 @@ def _running(handle: SessionHandle) -> tuple[str, str] | None:
 def carried_as(now: Drove, agent: str) -> Drove:
     """What a chat's assistant is written down as, carried on with another model or effort.
 
-    A chat is carried on by the harness that had it, as the account it ran as (Section
-    17.4.1 of [DAEMON-AGENTS]): only its model and its effort are given anew.
+    A chat is carried on by the harness that had it, as the account it ran as: only its model and
+    its effort are given anew.
 
     Args:
       now: The assistant as the chat's record says it.
@@ -1624,8 +1613,7 @@ def _carried(resume: Path | None, workspace: Path) -> tuple[Path | None, Ran | N
     if resume is None:
         return None, None
     ran = read(resume)
-    # One an earlier hmz kept as an epic is no chat until it is moved (Section 17.9.1 of
-    # [DAEMON-AGENTS]).
+    # One an earlier hmz kept as an epic is no chat until it is moved.
     if ran is None or not ran.chat or journal(resume).name != CHATTED:
         raise Refused(f"{resume.name} is not a chat, so there is no chat to carry on")
     if Path(ran.workspace).resolve() != workspace:
@@ -1648,8 +1636,7 @@ def _set_again(
     """Writes what a chat carried on is now, where it is not what its record said it was.
 
     Its agent, where it was given another, its own preference and its permission, where
-    this opening overrides the one it had, and its env, where it is carried on in another
-    (Section 6.12.6 of [DAEMON-FILES]).
+    this opening overrides the one it had, and its env, where it is carried on in another.
     """
     agents = (
         {"agents": [now._asdict()]}
@@ -1706,7 +1693,7 @@ def _refused(read: Resolved, line: str, role: Role | None) -> str | None:
         and read.kind == "native"
         and line.split(maxsplit=1)[0] in ("/model", "/effort")
     ):
-        # Her nous is hers while the conversation lasts (Section 20.1.1 of [DAEMON-AGENTS]).
+        # Her nous is hers while the conversation lasts.
         return _KEPT_NOUS
     return None
 
@@ -1768,16 +1755,17 @@ def _recorded(before: Ran) -> str:
         return PERMISSION
 
 
-def _confined(handle: SessionHandle, command: str) -> list[str] | str:
+def _confined(handle: SessionHandle, command: str) -> Launch | str:
     """A `!` command, held to the confinement the assistant's own commands are held to.
 
-    The assistant's fence (Section 6.5 of [DAEMON-AGENTS]) put around the command from outside, as
+    The assistant's fence put around the command from outside, as
     it is around whatever its CLI does not hold natively -- the whole of it here, since the
     command is not the CLI's to hold. A command for an assistant held to nothing is the command
     as it is.
 
     Returns:
-      What to run: the command as a script, or the fence around it under bash.
+      What to run: the command as a script, or bash running it inside the fence, which the
+      controller puts up.
 
     Raises:
       OSError: Where there is nothing on this machine to put a fence up with.
@@ -1787,13 +1775,51 @@ def _confined(handle: SessionHandle, command: str) -> list[str] | str:
     fence = None if agent is None else agent.fenced()
     if fence is None or fence.open:
         return command
-    from hmz.coganchor.fence import wrapper
+    from hmz.coganchor.fence import inside
 
-    return [*wrapper(fence), "bash", "-c", command]
+    return inside(["bash", "-c", command], fence)
+
+
+async def _ran_inside(launch: Launch, cwd: str) -> tuple[int, str, str]:
+    """Runs a `!` command the controller holds, and says what it did as `_shell` does.
+
+    A turn of the controller's, so that a cancellation takes it down as it takes down one the
+    workspace's own driver runs; a status a signal gave is said as 128 plus the signal.
+    """
+    import subprocess
+    from pathlib import Path
+
+    from hmz.coganchor import launch as launching
+
+    try:
+        started = await asyncio.to_thread(
+            lambda: launching.popen(
+                launch,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                encoding="utf-8",
+                errors="replace",
+                cwd=Path(cwd).expanduser(),
+            )
+        )
+    except OSError as why:
+        return 126, "", f"{launch[-1]}: {why}"
+    try:
+        out, err = await asyncio.to_thread(started.communicate, None, SHELL_TIMEOUT)
+    except subprocess.TimeoutExpired as slow:
+        said = f"{launch[-1]}: it ran past {SHELL_TIMEOUT:.0f}s"
+        return 124, str(slow.stdout or ""), said
+    except BaseException:
+        with contextlib.suppress(OSError):
+            started.kill()
+        raise
+    code = started.returncode
+    return (128 - code if code < 0 else code), out or "", err or ""
 
 
 class Busy(Exception):  # noqa: N818 -- named for what happened, as Refused is
-    """A chat asked to move while a turn of it is open (Section 17.3.4 of [DAEMON-AGENTS])."""
+    """A chat asked to move while a turn of it is open."""
 
 
 def env_spec(said: object) -> str:
@@ -1858,17 +1884,3 @@ def _priced() -> None:
 
     with contextlib.suppress(prices.PriceError):
         prices.refresh()
-
-
-async def _placeable(
-    driver: AgentDriver, local: EnvDriver, permission: Permission
-) -> None:
-    """Settles where the assistant's harness goes for the workspace, or refuses the chat.
-
-    Raises:
-      HarnessError: The refusal, as its first session there would have had it.
-    """
-    from hmz.runtime.flowing.harnesses import HarnessDriver
-
-    if isinstance(driver, HarnessDriver):
-        await driver.placeable([local.placement()], permission)

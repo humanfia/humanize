@@ -1,9 +1,8 @@
 """A daemon's side of a carrier: a TCP listener, and the clients it accepts.
 
 The daemon always answers on its socket; beside it, it may listen where the setting `listen`
-says. A `tcp://` listener is a socket bound where the spec
-says, and every connection it accepts is untrusted, carrying mutual TLS before any frame. A
-`relay:` listener is :class:`hmz.reach.relays.RelayListener`, which accepts the same way.
+says. A `tcp://` listener is a socket bound where the spec says, and every connection it
+accepts is untrusted, carrying TLS keyed by a secret before any message.
 """
 
 from __future__ import annotations
@@ -12,8 +11,8 @@ import contextlib
 import socket
 from typing import TYPE_CHECKING
 
-from hmz.reach.pipes import SocketPipe
 from hmz.reach.routes import Route
+from hmz.rpc.pipe import SocketPipe
 
 if TYPE_CHECKING:
     from hmz.rpc.pipe import Pipe
@@ -49,7 +48,7 @@ class TcpListener:
 
     @property
     def route(self) -> Route:
-        """The route a client reaches it by, as a pairing code carries it (3.6.3 of [DAEMON]).
+        """The route a client reaches it by.
 
         An address that is any of this machine's is replaced by this machine's host name, and a
         port `0` by the one taken.

@@ -112,7 +112,7 @@ struct FakeFeed {
 }
 
 impl Remote for Fake {
-    fn start(&self, _: Option<&str>) -> Result<(), RemoteError> {
+    fn start(&self) -> Result<(), RemoteError> {
         Ok(())
     }
 
@@ -215,7 +215,6 @@ fn config(workspace: &str) -> AnchorConfig {
             options: Vec::new(),
         },
         harness: "local".into(),
-        broker: String::new(),
         workspace: workspace.into(),
         chdir: None,
         remote_path: None,
@@ -226,7 +225,6 @@ fn config(workspace: &str) -> AnchorConfig {
         redirects: Vec::new(),
         net_remote: false,
         net_allow: Vec::new(),
-        token: None,
         force: false,
         native: true,
         hushes: Vec::new(),
@@ -236,7 +234,6 @@ fn config(workspace: &str) -> AnchorConfig {
         tell: String::new(),
         installs: String::new(),
         fence: None,
-        check: false,
         command: Vec::new(),
     }
 }
@@ -297,7 +294,7 @@ fn turned(
 
 #[test]
 fn driving_nothing_is_refused() {
-    let said = drive(&config("/w"), &[]).unwrap_err();
+    let said = settled(&config("/w"), &[]).unwrap_err();
     assert!(said.to_string().contains("no agent given"));
 }
 
@@ -305,7 +302,7 @@ fn driving_nothing_is_refused() {
 fn driving_from_outside_the_workspace_is_refused() {
     let mut config = config("/w");
     config.chdir = Some("/w2".into());
-    let said = drive(&config, &words(&["claude"])).unwrap_err();
+    let said = settled(&config, &words(&["claude"])).unwrap_err();
     assert_eq!(said.to_string(), "/w2 is not inside /w");
     config.chdir = Some("/w/sub".into());
     assert_eq!(settled(&config, &words(&["claude"])).unwrap(), "/w/sub");
@@ -343,10 +340,12 @@ fn a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it() {
     let turn = turned(&fake, &config, &["/opt/bin/claude", "-p"], Meta::new(), b"");
     assert_eq!(turn.said.unwrap(), crate::exit::NOT_INSTALLED);
     assert_eq!(fake.asked().len(), 2);
+    // Said on the turn's own standard error, which is all whoever ran it reads.
     stderr.extend(turn.stderr);
-    assert!(
-        stderr.is_empty(),
-        "said on this process's stderr, not the CLI's"
+    assert_eq!(
+        String::from_utf8_lossy(&stderr),
+        "hmz: /opt/bin/claude is not installed on ssh://box; install it there with \
+         `npm i -g claude`\n"
     );
 }
 

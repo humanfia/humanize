@@ -228,10 +228,10 @@ class AgentConfig:
         (:meth:`~hmz.coganchor.fence.Fence.of`). Where one is said it is held to, never run
         wider: the part of it the CLI can enforce itself it is told natively
         (:meth:`~hmz.coganchor.agents.AgentBase.natively`), and the rest is put around it
-        from outside by ``hmz internal fence``. A fence neither can hold here refuses the
+        from outside by ``coganchor internal fence``. A fence neither can hold here refuses the
         agent with :class:`Unfenced`. It is also the one grant the
-        CLI's own controls are told, each driver in its CLI's words (protocol/daemon/agents.md
-        Section 6.2): a fence that writes nothing withholds the file-writing tools and
+        CLI's own controls are told, each driver in its CLI's words: a fence that writes nothing
+        withholds the file-writing tools and
         keeps the shell, one that writes somewhere asks about nothing. That and web search
         are what the CLI's own tools are told; the fence is what its process, and every
         command it runs, cannot get past whatever it was told.

@@ -2,10 +2,9 @@
 
 Every client -- the terminal interface, `hmz exec`, the page, the desktop application, a
 program of the SDK -- reaches the daemon over a JSON-RPC session and nothing else:
-on the socket, trusted and paired as the device `local` from its start; on a listener, only
-through mutual TLS or a WebRTC data channel, and paired only once its device has claimed a
-code. A session that is not paired may say hello, claim a code and ask what there is to call,
-and is refused everything else 401.
+on the socket, trusted as the device `local` from its start; on a listener, only through the
+TLS of one of the daemon's secrets, as the device that secret is named. Rotating or revoking a
+secret closes every session that came in under it.
 
 The daemon holds the hosts (:mod:`hmz.daemon.hosts`) and ends each client's session itself:
 what a client asks of an epic it asks the daemon, which asks the host down its link. It makes
@@ -27,14 +26,13 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz.daemon import where
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from hmz.daemon.listening import Listener
     from hmz.daemon.reach import Reach
     from hmz.daemon.sessions import Session
     from hmz.rpc import Call, Dispatcher, Handler, Peer, Pipe
-    from hmz.trust.identity import Identity
 
 __all__ = ["Router", "serves", "serving"]
 
@@ -46,9 +44,6 @@ _TICK = 0.5
 #: How long a daemon nobody has reached waits for somebody to.
 _GRACE = 60.0
 
-#: How long `pair.create` waits for the listeners still being opened to have their routes.
-_OPENING = 5.0
-
 #: How long a daemon whose last host and session have gone waits before it goes as well.
 _LINGER = 2.0
 
@@ -57,14 +52,13 @@ _LINGER = 2.0
 #: from ever going.
 serving: Router | None = None
 
-#: How often the daemon's own files are marked as used (Section 7.6.6 of [DAEMON-FILES]).
+#: How often the daemon's own files are marked as used.
 _RETOUCH = 3600.0
 
 #: How often a daemon holding hosts and nothing else asks which release of hmz is installed.
 _REASKING = 30.0
 
-#: How often the daemon asks again which release of hmz is the newest (Section 10.1.5 of
-#: daemon/daemon.md).
+#: How often the daemon asks again which release of hmz is the newest.
 _REFETCH = 24 * 3600.0
 
 
@@ -92,8 +86,7 @@ class Router:
         from hmz.daemon.hosts import Hosts
         from hmz.daemon.reach import Links
         from hmz.daemon.sessions import Idems
-        from hmz.trust.devices import Devices
-        from hmz.trust.pairing import Codes
+        from hmz.trust.secrets import Secrets
 
         self._at = at
         self._listening = listening
@@ -111,89 +104,25 @@ class Router:
         self._later = False
         self._asked = -_REASKING
         self._done = threading.Event()
-        self._identity: Identity | None = None
-        self._revoking = threading.local()
         self.listeners: list[Listener] = []
         self.hosts = Hosts(self._touched)
         #: The Ai-chan conversations, the hosts of their `ai:` slots and their scoped links.
         self.links = Links(
-            lambda pipe, reach: self.admit(
-                pipe, fingerprint="", trusted=True, reach=reach
-            ),
+            lambda pipe, reach: self.admit(pipe, trusted=True, reach=reach),
             self._dropped,
         )
         self.hosts.ai = self.links
-        self.devices = Devices()
-        self.codes = Codes()
+        self.secrets = Secrets()
         self.idems = Idems()
         self.dispatcher = self._dispatcher()
-        self._unwatch = self.devices.watch(self._revoked)
+        self._unwatch = self.secrets.watch(self._rekeyed)
 
     # -- what the methods read
-
-    @property
-    def identity(self) -> Identity:
-        """This machine's device identity, made the first time it is asked for."""
-        if self._identity is None:
-            from hmz.trust.identity import device
-
-            self._identity = device()
-        return self._identity
-
-    @property
-    def daemon_id(self) -> str:
-        """This daemon's id: the SPKI fingerprint of this machine's device certificate."""
-        return self.identity.fingerprint
-
-    def routes(self) -> list[str]:
-        """The routes of every listener open, as a pairing code carries them.
-
-        A listener opens on a thread of its own, so one the daemon began to open a moment
-        ago, as it started, is waited for, for a while: answered at once, a code would be
-        refused for want of a route that is on its way.
-        """
-        listeners = self.listeners
-        until = time.monotonic() + _OPENING
-        for one in listeners:
-            one.settled(max(0.0, until - time.monotonic()))
-        return [one.route for one in listeners if one.route]
-
-    def capabilities(self) -> list[str]:
-        """What this daemon offers of what a session may ask about: `webrtc`, where it is."""
-        from hmz import rtc
-
-        webrtc = any(one.spec.startswith("webrtc:") for one in self.listeners)
-        return ["webrtc"] if webrtc and rtc.available() else []
 
     def session(self, call: Call) -> Session:
         """The session a call came in on."""
         with self._lock:
             return self._sessions[call.peer]
-
-    def live(self) -> dict[str, int]:
-        """How many sessions each device fingerprint holds open."""
-        counted: dict[str, int] = {}
-        with self._lock:
-            for one in self._sessions.values():
-                if one.paired and not one.closed:
-                    counted[one.fingerprint] = counted.get(one.fingerprint, 0) + 1
-        return counted
-
-    def claimed(self, fingerprint: str, device: str) -> None:
-        """Reads every session a device holds open as paired, once it claimed a code."""
-        with self._lock:
-            for one in self._sessions.values():
-                if one.fingerprint == fingerprint:
-                    one.device = device
-
-    @contextlib.contextmanager
-    def revoking(self, session: Session) -> Generator[None]:
-        """Revokes in a session's call: every session of the device is closed but that one."""
-        self._revoking.session = session
-        try:
-            yield
-        finally:
-            self._revoking.session = None
 
     # -- the loop
 
@@ -243,10 +172,14 @@ class Router:
         held = {one.spec for one in kept}
         self.listeners = kept + listener(
             [one for one in wanted if one not in held],
-            lambda pipe, fingerprint: self.admit(pipe, fingerprint=fingerprint),
-            lambda: self.identity,
+            lambda pipe, device: self.admit(pipe, device=device),
             self._opened,
+            self.secrets,
         )
+        # A secret made or revoked as they were being made was told to those before them.
+        present = bool(self.secrets.list())
+        for one in self.listeners:
+            one.secrets(present=present)
 
     def wait(self, timeout: float | None = None) -> bool:
         """Waits for the daemon to be over: closed, or holding nothing for long enough."""
@@ -272,7 +205,7 @@ class Router:
         self._done.set()
 
     def _takes(self) -> None:
-        from hmz.reach.pipes import SocketPipe
+        from hmz.rpc.pipe import SocketPipe
 
         self._listening.settimeout(_TICK)
         touched = time.monotonic()
@@ -291,7 +224,7 @@ class Router:
                 except OSError:
                     break
                 one.settimeout(None)
-                self.admit(SocketPipe(one, trusted=True), fingerprint="", trusted=True)
+                self.admit(SocketPipe(one, trusted=True), trusted=True)
         finally:
             self._done.set()
 
@@ -333,7 +266,7 @@ class Router:
         self,
         pipe: Pipe,
         *,
-        fingerprint: str,
+        device: str = "local",
         trusted: bool = False,
         reach: Reach | None = None,
     ) -> Peer:
@@ -341,7 +274,7 @@ class Router:
 
         Args:
           pipe: Its pipe, secured where its carrier is untrusted.
-          fingerprint: Its client's device fingerprint; "" over a trusted carrier.
+          device: The name of the secret it was secured under; `local` over a trusted carrier.
           trusted: Whether its carrier is trusted.
           reach: The reach of the Ai-chan conversation whose scoped link it came over.
 
@@ -350,19 +283,11 @@ class Router:
         """
         from hmz.daemon.sessions import Outgoing, Session
         from hmz.rpc import Peer
-        from hmz.trust.devices import LOCAL
 
-        device = LOCAL if trusted else (self.devices.named(fingerprint) or "")
-        if device and not trusted:
-            self.devices.seen(fingerprint)
         held: list[Session] = []
         out = Outgoing(pipe, lambda: held[0].behind())  # noqa: PLW0108 -- made after
         session = Session(
-            out,
-            trusted=trusted,
-            fingerprint=fingerprint or LOCAL,
-            device=device,
-            reach=reach,
+            out, trusted=trusted, device="local" if trusted else device, reach=reach
         )
         held.append(session)
         with self._lock:
@@ -410,17 +335,22 @@ class Router:
         for one in dropped:
             one.close()
 
-    def _revoked(self, device: Any) -> None:
-        """Closes every session of a device revoked, but the one revoking it, which goes last."""
-        sparing = getattr(self._revoking, "session", None)
+    def _rekeyed(self, name: str) -> None:
+        """Closes every session of a secret rotated or revoked; opens the listeners or closes them.
+
+        They are open while any secret is left.
+        """
         with self._lock:
             dropped = [
                 one
                 for one in self._sessions.values()
-                if one.fingerprint == device.fingerprint and one is not sparing
+                if not one.trusted and one.device == name
             ]
         for one in dropped:
             one.close()
+        present = bool(self.secrets.list())
+        for one in self.listeners:
+            one.secrets(present=present)
 
     # -- the methods
 
@@ -440,19 +370,15 @@ class Router:
         return dispatcher
 
     def _guarded(self, name: str, handler: Handler) -> Handler:
-        """A handler held to the pairing gate, to a reach, and to `idem`.
+        """A handler held to a reach, and to `idem`.
 
-        The pairing gate of Section 4.5.10 of [RPC], the reach of a session that carries one of
-        Section 17 of [METHODS], and `idem` of Section 5.7 of [RPC].
+        The reach of a session that carries one, and the `idem` of a write.
         """
         from hmz.daemon.reach import Held, holding
         from hmz.rpc import Code, RpcError
-        from hmz.trust.pairing import NOT_PAIRED, UNPAIRED
 
         def carried(call: Call) -> Any:
             session = self.session(call)
-            if name not in UNPAIRED and not session.paired:
-                raise RpcError(Code.NOT_PAIRED, NOT_PAIRED)
             if session.reach is None:
                 return idempotent(session, call)
             held = Held(session.reach, session, self.hosts, self.links.kept)
@@ -469,9 +395,7 @@ class Router:
             idem = call.params.get("idem")
             if not isinstance(idem, str):
                 return handler(call)
-            return self.idems.once(
-                session.fingerprint, idem, name, lambda: handler(call)
-            )
+            return self.idems.once(session.device, idem, name, lambda: handler(call))
 
         if name == "notices.subscribe":
             return self._noticed(carried)
@@ -605,7 +529,7 @@ def _fetches(*, verses: bool = True) -> None:
     if verses:
         # Found as the families are, above this layer.
         importlib.import_module("hmz.daemon.api.flowverses").fetches()
-        # What each harness installed runs, where nobody asked it yet (Section 15.3.6 of [METHODS]).
+        # What each harness installed runs, where nobody asked it yet.
         importlib.import_module("hmz.daemon.api.nous").scans()
 
 
@@ -627,7 +551,7 @@ def _listened() -> list[str]:
 
 
 def _migrates() -> None:
-    """Moves the chats an earlier hmz kept as epics among the chats (17.9.1 of [DAEMON-AGENTS]).
+    """Moves the chats an earlier hmz kept as epics among the chats.
 
     Before anything is served, so that no client reads one as an epic; and never what keeps
     the daemon from coming up.
@@ -646,10 +570,7 @@ def _migrates() -> None:
 
 
 def _logs(at: Path) -> None:
-    """Writes what the daemon logs to `daemon.log`, as its standard error is.
-
-    Section 7.6.5 of [DAEMON-FILES].
-    """
+    """Writes what the daemon logs to `daemon.log`, as its standard error is."""
     del at
     if logging.getLogger("hmz").handlers or logging.getLogger().handlers:
         return

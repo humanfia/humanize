@@ -1,9 +1,9 @@
-"""`settings.toml` against `protocol/daemon/settings.schema.json`, which is normative.
+"""`settings.toml` against `prot/daemon/schemas/settings.schema.json`, which is normative.
 
 The schema is checked as a schema; the file every writer of the settings writes, into a home
 of the test's own, is checked against it; and the keys the schema names are checked against the
 keys the code reads and writes, in both directions: a key one side has and the other has not is
-a defect of the protocol (Section 1 of [DAEMON-SETTINGS]).
+a defect of the schema.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ from hmz import config
 from hmz.coganchor import backends, nous
 from hmz.coganchor import settings as kept
 from hmz.coganchor.machines import store
-from hmz.daemon.api import easytier
 from hmz.runtime.doing.daemons import Daemons
 from hmz.runtime.kept import Runs
 from hmz.runtime.settings import POLICIES, Settings, Target
@@ -34,8 +33,10 @@ from hmz.words import LANGUAGES
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-#: The schema, as the protocol publishes it.
-SCHEMA = Path(__file__).resolve().parents[2] / "protocol/daemon/settings.schema.json"
+#: The schema, as prot publishes it.
+SCHEMA = (
+    Path(__file__).resolve().parents[2] / "prot/daemon/schemas/settings.schema.json"
+)
 
 #: The top-level keys hmz reads and never writes -- `sandbox` and `envs`, and `fallbacks`, which
 #: an earlier release wrote -- each with the module that reads it.
@@ -50,9 +51,6 @@ UNWRITTEN = {
     "watchdog": "hmz.coganchor.agents.watchdog",
     "name": "hmz.daemon.link",
     "ssh_reuse": "hmz.coganchor.transport",
-    "rendezvous": "hmz.coganchor.rendezvous",
-    "easytier_core": "hmz.coganchor.easytier",
-    "easytier_nodes": "hmz.coganchor.easytier",
     "coganchor": "hmz.coganchor.binary",
 }
 
@@ -148,13 +146,18 @@ def _written(workspace: Path) -> dict[str, Any]:
         (store.SLURM, {"partition": "gpu", "time": "1:00:00"}),
     ):
         store.add(store.new(backend, "r1", **fields))
-    Daemons().write("box", {"id": "", "routes": ["stdio:ssh://box"]})
-    easytier.write("net", "s" * 16, ["tcp://192.0.2.1:11010"])
+    Daemons().write(
+        "box",
+        {
+            "routes": ["ssh://box", "tcp://box:7000"],
+            "secret": "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567",
+        },
+    )
     notices.prefer({"done": False}, system=True)
     own.keep(theme="humanize", appearance="dark", language="en")
     kept.changes(
         lambda held: held.update(
-            listen=["tcp://127.0.0.1:0", "easytier:net"],
+            listen=["tcp://127.0.0.1:0", "p2p"],
             ice_servers=[
                 {"urls": "stun:stun.example.com:3478"},
                 {"urls": ["turn:turn.example.com"], "username": "u", "credential": "c"},
@@ -213,8 +216,8 @@ def test_a_runtime_has_the_fields_its_backend_has(backend: str, kind: type) -> N
 
     fields = {one.name for one in dataclasses.fields(kind)} - {"name"}
 
-    # `affinity` is read from an earlier release, and never written.
-    assert _props(runtime["additionalProperties"]) - {"affinity"} == fields
+    # `harness` and `affinity` are read past from an earlier release, and never written.
+    assert _props(runtime["additionalProperties"]) - {"harness", "affinity"} == fields
 
 
 def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:

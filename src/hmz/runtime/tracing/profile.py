@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -279,6 +280,14 @@ class Profiler:
             held = psutil.Process(self._root).children(recursive=True)
         except (psutil.Error, OSError):
             return []
+        if self._root is None:
+            # The turns this process asked the controller for, which runs them as its own.
+            from hmz.coganchor.controller import running_here
+
+            for pid in running_here():
+                with contextlib.suppress(psutil.Error, OSError):
+                    turn = psutil.Process(pid)
+                    held += [turn, *turn.children(recursive=True)]
         if not self._before:
             return held
         ours: list[psutil.Process] = []
@@ -304,6 +313,10 @@ class Profiler:
         Returns:
           One apiece, oldest first, and nothing at all where the platform will not say.
         """
+        if sys.platform == "darwin":
+            # macOS reads another program's threads through `task_for_pid`, which a hardened
+            # system can leave waiting for good: the platform will not say.
+            return ()
         try:
             said = one.threads()
         except (psutil.Error, OSError, NotImplementedError):

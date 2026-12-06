@@ -43,7 +43,7 @@ A failure Humanize could not classify ends with no brackets: read what the CLI p
 | `(missing: …)` | The CLI is not installed. | Run the install command the line names. |
 | `(sandboxed: …)` | The CLI could not start its own sandbox on this machine, as in a container without user namespaces. | See [Sandbox refusals](#sandbox-refusals). |
 | `(fenced: …)` | The flow gave the role no network, and the agent tried another host. | Nothing to sign in to. The flow must give the role network access. |
-| `(unmirrored: …)` | A remote workdir's path cannot be created on this machine. | Use a workdir whose path you can create here, or set the runtime's harness to `env`: see [Runtimes](/user/runtimes). |
+| `(unmirrored: …)` | A remote workdir's path cannot be created on this machine. | Use a workdir whose path you can create here, or install the CLI on the runtime so it runs there: see [Runtimes](/user/runtimes#where-the-agent-s-cli-runs). |
 | `(contended: …)` | Two turns of one CLI share one database. | Humanize retries. |
 | `(killed: …)` | The CLI was killed, often because the machine ran out of memory. | Free memory. Humanize retries once. |
 | `(dropped)` | The connection was lost. | Humanize retries once. |
@@ -56,6 +56,7 @@ To switch accounts or models automatically on failure, set up a fallback: see [N
 | --- | --- | --- |
 | `hmz: No coding agent is installed.` in the terminal | Humanize found no coding agent CLI on this machine. | Install one and sign in to it: see [Coding agents](/user/agents). |
 | `HarnessNotInstalled: codex is not installed here: npm i -g @openai/codex` | The line names a CLI that is not installed. | Run the install command the message ends with, or name a CLI you have. |
+| A turn fails with `HarnessNotInstalled`, `HarnessSandboxed` or `HarnessUnrecoverable` on another machine | The flow passed an environment as `harness_runtime`, so the turn needs the CLI installed, signed in, and able to be fenced there. | Install and sign in to the CLI on that machine, or have the flow pass no `harness_runtime`, or `envs["workspace"].machine` to run Humanize's own harness on this machine: see [Where the harness runs](/builder/turns#where-the-harness-runs). |
 | The agent works in your terminal, but the app or the login service cannot find it | The daemon did not get your shell's `PATH`. | Put the CLI's directory on `PATH` in your login shell's profile, then restart the daemon: see [The daemon](/user/daemon). |
 
 ![The terminal interface answering a message that no coding agent is installed](/shots/user-troubleshooting-no-agent.svg)
@@ -85,9 +86,8 @@ Every error in the launch window has a **Documentation** button. See [Humanize D
 | `hmz: the daemon cannot be reached: <why>` | The daemon did not start, or stopped answering. | Read `daemon.log` for the reason. |
 | `hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it with that version` | You updated `hmz` while a daemon of the old version was still running. | Let its runs finish or stop them, run `kill <pid>`, then run `hmz` again. |
 | `… held for frontends by a newer Humanize …` | The daemon is newer than the `hmz` you ran. | Run the newer `hmz`, or update this one: see [Install and update](/user/install). |
-| `That pairing code is not valid: ask for a new one.` | The code was already used or has expired, or the daemon restarted or made 16 newer codes. | Run `hmz devices pair` again on that machine and add it with the new code. |
-| `<name> is not the daemon it was paired with.` | The machine at that address answers with another identity: its `identity/` directory was deleted, or the address now reaches another machine. | If you expect this, remove the daemon and add it again with a new pairing code. |
-| `<route> needs the id of the daemon it reaches.` | The route is not a trusted one, and the daemon was saved with no daemon id. | Remove the daemon and add it again with a pairing code. |
+| `<name> did not accept this secret.` | The secret you typed for that daemon was rotated or revoked there, mistyped, or the address now reaches another machine. | Run `hmz daemon secrets list` on that machine. Make or rotate a secret there with `hmz daemon secrets generate <name>` or `hmz daemon secrets rotate <name>`, then edit the daemon here and type the new secret. |
+| `<route> needs the secret of the daemon it reaches.` | A `tcp` or `p2p` route was saved with no secret, as one an earlier release kept is. | Edit the daemon and type a secret of it, made on that machine with `hmz daemon secrets generate <name>`. |
 | `hmz is not installed on <name>.` on a remote daemon | The SSH machine has no `hmz`, and you clicked **Not now**, pressed <kbd>esc</kbd>, or closed the dialog that offered to install it. Humanize does not retry this machine by itself. | Click **Connect**, then **Install** in the dialog. Or install `hmz` on that machine by hand, then click **Connect**: see [Install and update](/user/install). |
 | `hmz <version> on <name> is too old to be reached: it has no daemon command.` | The `hmz` on the SSH machine was released before remote daemons existed, and Humanize did not replace it. This happens with a development build, which replaces no `hmz`. | Install a newer `hmz` on that machine by hand, then click **Connect**. |
 | `The latest release of hmz is too old to be reached: it has no daemon command.` | You run a development build, and the latest released `hmz` cannot be reached by it. Humanize installed it on the SSH machine, found this, and removed it again. | Install `hmz` on that machine from the same source as your build, then click **Connect**. |
