@@ -31,7 +31,7 @@ Call `hmz.run(flow, task, ...)` to have the machine's daemon check the epic, sta
 
 | Argument | What it takes |
 | --- | --- |
-| `flow` | Flow name, path, or ref. |
+| `flow` | Flow name, path, or ref; or a `Flow` object or the module that holds it, which is sent as the path it was imported from. |
 | `task` | Task description. |
 | `agents` | Mapping of agent roles to `-a` values (after `<role>=`) or driver objects. |
 | `envs` | Mapping of environment roles to `-e` values (after `<role>=`) or driver objects. |

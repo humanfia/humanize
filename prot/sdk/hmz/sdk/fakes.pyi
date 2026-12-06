@@ -41,6 +41,9 @@ Reply: Any
 async def run_fake(*args: Any, **kwargs: Any) -> Any:
     """Run a flow on a private daemon; return what it returned, or raise what it raised.
 
-    Every role nobody gave is filled with a fake; the flow's own objects come back as
-    they are, as `Hmz.run`'s `Run.result` and `Run.raised` do with fakes.
+    The flow is a ref, loaded from where this is called, a `Flow`, or a module: the
+    `Flow` of the module itself that a bare ref of it picks (the one named after the
+    module, or its one visible flow), taken as it is and not imported again. Every role
+    nobody gave is filled with a fake; the flow's own objects come back as they are, as
+    `Hmz.run`'s `Run.result` and `Run.raised` do with fakes.
     """

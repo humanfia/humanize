@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import math
+from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from hmz.runtime.flowing.fakes import (
@@ -48,7 +49,7 @@ __all__ = [
 
 
 async def run_fake(
-    flow: Flow | str,
+    flow: Flow | ModuleType | str,
     task: str = "",
     *,
     agents: Mapping[str, AgentDriver | OutworlderDriver | Reply] | None = None,
@@ -64,7 +65,8 @@ async def run_fake(
     """Runs a flow on fakes, through a private daemon, with a fake for every role left out.
 
     Args:
-      flow: The flow, or a ref to load from where this is called.
+      flow: The flow, a ref to load from where this is called, or a module: the flow a
+        bare ref of it picks, taken out of the module as it is.
       task: What to do.
       agents: By role: a driver, or what a :class:`FakeAgentDriver` for the role replies.
         A role left out gets a fake of the harness it asks for, or Claude Code -- which
@@ -86,6 +88,7 @@ async def run_fake(
       What the flow returned, the object itself.
 
     Raises:
+      FlowNotFound: If a module holds no flow a bare ref of it picks.
       RequirementError: If the drivers do not meet what the flow declares. Nothing has run.
       ParamsError: If the params do not validate.
       BaseException: What the flow raised, the exception itself.
@@ -99,6 +102,10 @@ async def run_fake(
     from hmz.sdk.running import Run, checked
 
     caller: dict[str, Any] = {}
+    if isinstance(flow, ModuleType):
+        from hmz.runtime.flowing.loading import of_module
+
+        flow = of_module(flow)
     if isinstance(flow, str):
         frame = inspect.currentframe()
         asking = frame.f_back if frame is not None else None
