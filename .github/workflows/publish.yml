@@ -1,9 +1,9 @@
-# Publishes a release: a push to a `release/X.Y` branch that merged its release pull request,
-# which release.yml opens. release-please tags it and drafts the GitHub release from
-# CHANGELOG.md; this builds the package, carrying coganchor built for each platform, and the
-# desktop app -- the macOS disk image, the Windows installer, and the signed updates the
+# Publishes a release: a push of any tag that starts with `v`, `v0.2.0` or `v0.2.0-beta.1`,
+# releases the commit it names as that version. `main` says 0.0.0; each job writes the tag's
+# version where it builds. This builds the package, carrying coganchor built for each platform,
+# and the desktop app -- the macOS disk image, the Windows installer, and the signed updates the
 # installed apps fetch through the release's `latest.json` -- publishes the package to PyPI,
-# then publishes the GitHub release with the app's files attached. Every other push to such a branch does nothing.
+# then creates the GitHub release, its notes generated from the pull requests since the last.
 # RELEASING.md has the rest.
 #
 # PyPI trusts this file by its name and the `pypi` environment, through trusted publishing:
@@ -14,43 +14,22 @@ name: publish
 
 on:
   push:
-    branches: ["release/**"]
+    tags: ["v*"]
 
 permissions: {}
 
-# One run at a time a branch, and never one cancelled half-way through an upload.
+# One run at a time a tag, and never one cancelled half-way through an upload.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release-please:
-    if: github.repository == 'humanfia/humanize'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write # the tag and the draft release
-      pull-requests: write # to mark the release pull request released
-      issues: write # the `autorelease:` labels it finds its pull requests by
-    outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-    steps:
-      # Releases only: release.yml opens the release pull request, by hand.
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
-        id: release
-        with:
-          target-branch: ${{ github.ref_name }}
-          skip-github-pull-request: true
-
   # coganchor, the anchor as one program, built for each platform a target can be: the wheel
   # carries all four, and a target is shipped the one its `uname -sm` names. Linux's are static
   # against musl, cross-built through zig, so they run on any distribution; macOS's are built
   # on macOS, for both architectures.
   coganchor:
     name: coganchor (${{ matrix.platform }})
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -100,11 +79,17 @@ jobs:
             echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
           fi
 
+      # The tag's version, in the manifest and in the lock `--locked` holds it to.
       - name: Build
         env:
+          TAG: ${{ github.ref_name }}
           TARGET: ${{ matrix.target }}
           PLATFORM: ${{ matrix.platform }}
         run: |
+          version="${TAG#v}"
+          perl -0pi -e 's/^version = "0\.0\.0"$/version = "'"$version"'"/m' Cargo.toml
+          perl -0pi -e 's/(\nname = "coganchor"\nversion = )"0\.0\.0"/$1"'"$version"'"/' Cargo.lock
+          grep -qx "version = \"$version\"" Cargo.toml
           if [[ "$RUNNER_OS" == Linux ]]; then
             cargo zigbuild --locked --release --target "$TARGET"
             file "target/$TARGET/release/coganchor" | grep -Eq 'static(ally|-pie) linked'
@@ -121,8 +106,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    needs: [release-please, coganchor]
-    if: needs.release-please.outputs.release_created == 'true'
+    needs: coganchor
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -151,8 +135,13 @@ jobs:
             chmod 755 "src/hmz/coganchor/bin/$platform/coganchor"
           done
 
+      # The tag's version; PyPI reads `0.2.0-beta.1` as PEP 440's `0.2.0b1`.
       - name: Build the wheel and the sdist
-        run: uv build --no-sources
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          uv version --frozen "${TAG#v}"
+          uv build --no-sources
 
       - name: PyPI will render the description
         run: uvx twine@7.0.0 check --strict dist/*
@@ -195,8 +184,6 @@ jobs:
   # notarized. Where it holds the updater's key in its `TAURI_SIGNING_*` secrets, the app's
   # update as well, signed with that key, and the `latest.json` that offers it.
   desktop:
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     permissions:
@@ -231,7 +218,7 @@ jobs:
       # reads that as numbers.
       - name: Build the disk image and the update
         env:
-          TAG: ${{ needs.release-please.outputs.tag_name }}
+          TAG: ${{ github.ref_name }}
           SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -302,8 +289,6 @@ jobs:
   # updater's key in its `TAURI_SIGNING_*` secrets, the installer is the update as well, and its
   # signature goes beside it; the release job adds it to the macOS app's `latest.json`.
   desktop-windows:
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -336,7 +321,7 @@ jobs:
       # version its X.Y.Z alone.
       - name: Build the installer and the update
         env:
-          TAG: ${{ needs.release-please.outputs.tag_name }}
+          TAG: ${{ github.ref_name }}
           SECRET_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           SECRET_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
@@ -378,11 +363,11 @@ jobs:
   release:
     name: publish the release
     # After PyPI, so the release is never out before its package, and after the apps.
-    needs: [release-please, publish, desktop, desktop-windows]
+    needs: [publish, desktop, desktop-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write # to attach the files and take the release out of draft
+      contents: write # to create the release with the files
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -403,7 +388,7 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release-please.outputs.tag_name }}
+          TAG: ${{ github.ref_name }}
         run: |
           newest="$(git tag -l 'v*' | grep -v -- - | sort -V | tail -n 1)"
           prerelease=false latest=false
@@ -421,6 +406,5 @@ jobs:
               dist/latest.json > "$RUNNER_TEMP/latest.json"
             mv "$RUNNER_TEMP/latest.json" dist/latest.json
           fi
-          gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit "$TAG" --draft=false --prerelease="$prerelease" --latest="$latest" \
-            --repo "$GITHUB_REPOSITORY"
+          gh release create "$TAG" dist/* --verify-tag --generate-notes \
+            --prerelease="$prerelease" --latest="$latest" --repo "$GITHUB_REPOSITORY"

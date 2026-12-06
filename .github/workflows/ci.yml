@@ -7,10 +7,9 @@
 # this file changed. Few jobs, because the organisation runs at most 20 at once and 5 of them on macOS,
 # and a job's setup outlasts most packages' tests. `ci-ok` is the one check a branch rule
 # needs, and the merge queue runs it again on each pull request as `main` will be once it
-# merges, so a push to `main`, already tested there, runs none of this: cache.yml saves the
-# caches these restore. A push to a `release/*` branch runs it, on what the push changed.
-# title.yml checks the pull request's title. `tests/system` runs real agents, and the web page
-# in real browsers, and is never run here. CONTRIBUTING.md has the rest.
+# merges, so a push to `main`, already tested there, runs none of this. Each run keeps its own
+# caches, which later runs of the same pull request read. `tests/system` runs real agents, and
+# the web page in real browsers, and is never run here. CONTRIBUTING.md has the rest.
 
 name: ci
 
@@ -18,29 +17,21 @@ on:
   pull_request:
   # The merge queue: `main`, with the pull requests ahead of this one merged, and this one.
   merge_group:
-  # What a release is built from: the release pull request merged, or a commit pushed there.
-  push:
-    branches: ["release/**"]
-  # release.yml runs it on the release pull request, which its token cannot start otherwise.
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Every commit to a release branch keeps its run, so a failure there is pinned to one commit.
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  cancel-in-progress: true
 
 env:
   FORCE_COLOR: "1"
 
 jobs:
   # What the change touched, from a Linux runner, so what it leaves alone spends no runner.
-  # `changes` lists the filters below it matched. release.yml's dispatch skips it, and runs
-  # everything.
+  # `changes` lists the filters below it matched.
   changes:
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -56,9 +47,7 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
-          # A pull request against its base, the merge queue against `main`, and a push against
-          # the branch before it; a release branch's first push, against nothing, runs everything.
-          base: ${{ github.event_name == 'push' && github.ref || '' }}
+          # A pull request against its base, the merge queue against `main`.
           # Unit tests mock every other package, so a package's run only for it. The agents,
           # daemon and tui topics run the packages they import, and `hmz`, which loads the
           # rest lazily; core, anchor and web run `hmz` whole. runtime, flows and coganchor
@@ -141,8 +130,6 @@ jobs:
               - desktop/src-tauri/src/**
               - scripts/cli_reference.py
               - docs/reference/cli.md
-              # tests/integration/test_core_ci_caches.py holds it to what the jobs here restore.
-              - .github/workflows/cache.yml
             integration-anchor:
               - *shared
               - src/hmz/**
@@ -182,7 +169,6 @@ jobs:
               - crates/coganchor/**
               # What two nodes say to each other: the crate's copy is held to it.
               - prot/coganchor/node.proto
-              - release-please-config.json
             # The app, and the page it carries.
             desktop:
               - desktop/**
@@ -235,7 +221,7 @@ jobs:
             | sed 's/^/changes=/' >> "$GITHUB_OUTPUT"
 
   # Every pre-commit hook: ruff, pyright, actionlint, zizmor and the file hygiene. Then what a
-  # release would build, so any commit on a `release/*` branch can be released.
+  # release would build, so any commit can be tagged and released.
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -247,10 +233,8 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.13"
-          # Restores what cache.yml saved on `main`, and writes nothing.
-          save-cache: false
 
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
@@ -287,7 +271,7 @@ jobs:
   tests:
     name: tests (${{ matrix.os }})
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"unit-') || contains(needs.changes.outputs.changes, '"integration-')) }}
+    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"unit-') || contains(needs.changes.outputs.changes, '"integration-')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -306,8 +290,6 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.13"
-          # Restores what cache.yml saved on `main`, and writes nothing.
-          save-cache: false
 
       - name: uv sync
         run: uv sync --frozen --all-extras
@@ -316,23 +298,20 @@ jobs:
       # crates/coganchor/target; a unit test starts no program, so a run of unit tests alone
       # builds none.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"integration-') }}
+        if: ${{ contains(needs.changes.outputs.changes, '"integration-') }}
         with:
           workspaces: crates/coganchor
-          # The cache the `coganchor` job reads: a cache is keyed by its job's name, and
-          # cache.yml saves none under this job's.
+          # The cache the `coganchor` job keeps: a cache is keyed by its job's name.
           shared-key: coganchor
-          # Restores what cache.yml saved on `main`, and writes nothing.
-          save-if: false
 
       - name: cargo build crates/coganchor
-        if: ${{ github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"integration-') }}
+        if: ${{ contains(needs.changes.outputs.changes, '"integration-') }}
         run: cargo build --locked --manifest-path crates/coganchor/Cargo.toml
 
       # The fence's second backend on Linux, for the tests that put a program inside it: bwrap,
       # and the namespaces an ordinary user may make, which Ubuntu's AppArmor holds back.
       - name: bubblewrap
-        if: ${{ runner.os == 'Linux' && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"integration-')) }}
+        if: ${{ runner.os == 'Linux' && (contains(needs.changes.outputs.changes, '"integration-')) }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends bubblewrap
@@ -341,7 +320,6 @@ jobs:
       - name: pytest tests/unit/<package>, a package at a time
         env:
           CHANGES: ${{ needs.changes.outputs.changes || '' }}
-          EVENT: ${{ github.event_name }}
         run: |
           status=0
           for dir in tests/unit/*/; do
@@ -349,7 +327,7 @@ jobs:
             if ! grep -q "^ *unit-$package:" .github/workflows/ci.yml; then
               status=1; echo "::error::tests/unit/$package has no unit-$package filter in ci.yml"
             fi
-            if [[ $EVENT != workflow_dispatch && $CHANGES != *"\"unit-$package\""* ]]; then
+            if [[ $CHANGES != *"\"unit-$package\""* ]]; then
               echo "unit $package: unchanged"
               continue
             fi
@@ -366,12 +344,11 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CHANGES: ${{ needs.changes.outputs.changes || '' }}
-          EVENT: ${{ github.event_name }}
         run: |
           export PYTEST_XDIST_AUTO_NUM_WORKERS=$((2 * $(getconf _NPROCESSORS_ONLN)))
           status=0
           for topic in core agents tui daemon anchor web reach; do
-            if [[ $EVENT != workflow_dispatch && $CHANGES != *"\"integration-$topic\""* ]]; then
+            if [[ $CHANGES != *"\"integration-$topic\""* ]]; then
               echo "integration $topic: unchanged"
               continue
             fi
@@ -392,7 +369,7 @@ jobs:
   # one module, not its tests.
   js:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"js"') || contains(needs.changes.outputs.changes, '"job-js"')) }}
+    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"js"') || contains(needs.changes.outputs.changes, '"job-js"')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -411,7 +388,7 @@ jobs:
   # src/hmz/web/vendor: what is committed is what the pinned packages build, byte for byte.
   vendor:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"vendor"') || contains(needs.changes.outputs.changes, '"job-vendor"')) }}
+    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"vendor"') || contains(needs.changes.outputs.changes, '"job-vendor"')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -451,7 +428,7 @@ jobs:
   coganchor:
     name: coganchor (${{ matrix.os }})
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"coganchor"') || contains(needs.changes.outputs.changes, '"job-coganchor"')) }}
+    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"coganchor"') || contains(needs.changes.outputs.changes, '"job-coganchor"')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -469,8 +446,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: crates/coganchor
-          # Restores what cache.yml saved on `main`, and writes nothing.
-          save-if: false
 
       - name: cargo fmt --check
         run: cargo fmt --check
@@ -494,7 +469,7 @@ jobs:
   landlock:
     name: landlock (${{ matrix.kernel }}, ABI ${{ matrix.abi }})
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"coganchor"') || contains(needs.changes.outputs.changes, '"job-landlock"')) }}
+    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"coganchor"') || contains(needs.changes.outputs.changes, '"job-landlock"')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -518,7 +493,6 @@ jobs:
         with:
           workspaces: crates/coganchor
           shared-key: coganchor
-          save-if: false
 
       - name: Install QEMU, kernel build dependencies and BusyBox
         run: |
@@ -535,7 +509,7 @@ jobs:
   # and its disk image as a release builds them, but unoptimised.
   desktop:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"desktop"') || contains(needs.changes.outputs.changes, '"job-desktop"')) }}
+    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"desktop"') || contains(needs.changes.outputs.changes, '"job-desktop"')) }}
     runs-on: macos-latest
     timeout-minutes: 30
     defaults:
@@ -559,8 +533,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: desktop/src-tauri
-          # Restores what cache.yml saved on `main`, and writes nothing.
-          save-if: false
 
       - name: cargo fmt --check
         working-directory: desktop/src-tauri
@@ -593,7 +565,7 @@ jobs:
   # release builds it, but unoptimised.
   desktop-windows:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(needs.changes.outputs.changes, '"desktop"') || contains(needs.changes.outputs.changes, '"job-desktop-windows"')) }}
+    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"desktop"') || contains(needs.changes.outputs.changes, '"job-desktop-windows"')) }}
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -618,8 +590,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: desktop/src-tauri
-          # Restores what cache.yml saved on `main`, and writes nothing.
-          save-if: false
 
       - name: cargo fmt --check
         working-directory: desktop/src-tauri
