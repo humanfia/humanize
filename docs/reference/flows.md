@@ -161,6 +161,7 @@ Guides: [Agent roles](/builder/agents), [Sessions and turns](/builder/turns), [B
 | `Outworlder` | The human user as an agent role. See [The person](#the-person). |
 | `HarnessKind` | String enum of coding agent CLIs. |
 | `HARNESS_AGENTS` | Mapping from each `HarnessKind` to its harness-typed role class. |
+| `REFLECTIVE_MODES` | Mapping from each `HarnessKind` to the `ReflectiveTool` modes its harness takes: `cli` for all but `litellm`, `mcp` for those that take tools. See [Tools](#tools). |
 
 ### Agent
 
@@ -168,8 +169,7 @@ Guides: [Agent roles](/builder/agents), [Sessions and turns](/builder/turns), [B
 class Agent(Protocol):
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
-    tools: ClassVar[tuple[FakeTool, ...]] = ()
-    clis: ClassVar[tuple[FakeCli, ...]] = ()
+    tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
 
     effort: str
     harness: HarnessKind
@@ -209,8 +209,7 @@ Class attributes set on a role:
 | --- | --- |
 | `permission` | Access required by the role. The supplied agent must grant at least this, and sessions run with this exact permission. |
 | `skills` | Skills given to the role's sessions: a skill name in the flow's `skills/` directory, or a git URL, which gives every skill of the repository, or the one named after `#<skill>`. |
-| `tools` | Flow functions exposed as tools (`FakeTool`). Requires `FakeToolAgentMixin`. |
-| `clis` | Flow CLIs (`FakeCli`) placed on the agent's PATH. Needs no mixin. Not supported on `litellm` agents. |
+| `tools` | Flow functions the agent reaches (`ReflectiveTool`), each named once: `mcp`-mode ones offered as tools, `cli`-mode ones placed on the agent's PATH. Every mode must be in `REFLECTIVE_MODES` for the harness filling the role. Setting `clis`, `_clis` or `_tools`, names no longer read, raises `FlowDefinitionError`. |
 
 Properties and methods:
 
@@ -243,7 +242,6 @@ Subclass these mixins on a role to request extra capabilities.
 
 | Mixin | Grants |
 | --- | --- |
-| `FakeToolAgentMixin` | Setting `tools` on the role. |
 | `GoalCommandAgentMixin` | Passing `/goal <objective>` to `run`, letting the harness loop until it meets the goal. |
 | `LoopCommandAgentMixin` | Passing `/loop <interval> <task>` to `run` for recurring harness tasks. |
 | `SteeringAgentMixin` | Calling `steer` to inject a prompt into a running turn. |
@@ -275,23 +273,23 @@ Use a harness-typed role to require a specific CLI and all mixins in its row. Pa
 
 | Type | `HarnessKind` | Value | Mixins |
 | --- | --- | --- | --- |
-| `ClaudeCodeAgent` | `CLAUDE` | `claude` | `FakeTool`, `GoalCommand`, `LoopCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork`, `BlockingPreToolUseHook` |
-| `CodexAgent` | `CODEX` | `codex` | `FakeTool`, `GoalCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork` |
+| `ClaudeCodeAgent` | `CLAUDE` | `claude` | `GoalCommand`, `LoopCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork`, `BlockingPreToolUseHook` |
+| `CodexAgent` | `CODEX` | `codex` | `GoalCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork` |
 | `CursorAgent` | `CURSOR_AGENT` | `cursor-agent` | `SubagentStartHook`, `SubagentStopHook` |
-| `OpenCodeAgent` | `OPENCODE` | `opencode` | `FakeTool`, `ForkInPlace` |
-| `MiMoCodeAgent` | `MIMO` | `mimo` | `FakeTool`, `ForkInPlace` |
+| `OpenCodeAgent` | `OPENCODE` | `opencode` | `ForkInPlace` |
+| `MiMoCodeAgent` | `MIMO` | `mimo` | `ForkInPlace` |
 | `MiniMaxCodeAgent` | `MCODE` | `mcode` | `SubagentStartHook`, `SubagentStopHook` |
-| `QwenCodeAgent` | `QWEN` | `qwen` | `FakeTool`, `ForkInPlace`, `BlockingPreToolUseHook` |
+| `QwenCodeAgent` | `QWEN` | `qwen` | `ForkInPlace`, `BlockingPreToolUseHook` |
 | `KimiCodeAgent` | `KIMI` | `kimi` | `GoalCommand`, `Steering`, `PermissionRequestHook`, `AskUserHook`, `Fork` |
-| `GrokBuildAgent` | `GROK` | `grok` | `FakeTool`, `ForkInPlace` |
-| `PiAgent` | `PI` | `pi` | `FakeTool`, `Steering`, `AskUserHook`, `ForkInPlace` |
-| `OhMyPiAgent` | `OMP` | `omp` | `FakeTool`, `Steering`, `AskUserHook`, `ForkInPlace` |
-| `AntigravityAgent` | `AGY` | `agy` | `FakeTool` |
-| `DeepSeekHarnessAgent` | `DSH` | `dsh` | `FakeTool`, `GoalCommand` |
+| `GrokBuildAgent` | `GROK` | `grok` | `ForkInPlace` |
+| `PiAgent` | `PI` | `pi` | `Steering`, `AskUserHook`, `ForkInPlace` |
+| `OhMyPiAgent` | `OMP` | `omp` | `Steering`, `AskUserHook`, `ForkInPlace` |
+| `AntigravityAgent` | `AGY` | `agy` | none |
+| `DeepSeekHarnessAgent` | `DSH` | `dsh` | `GoalCommand` |
 | `LiteLLMAgent` | `LITELLM` | `litellm` | `Fork`. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
 | `AcpAgent` | `ACP` | `acp` | `ForkInPlace`. Custom CLI driven over the Agent Client Protocol; it forks only if it offers forking. |
 
-When a `GrokBuildAgent` role declares `tools`, using `output_schema`, taking the first turn of a fork, running a turn with `network=False`, or using a permission that cannot write the workdir raises `HarnessUnrecoverable`.
+When a `GrokBuildAgent` role declares `mcp`-mode `tools`, using `output_schema`, taking the first turn of a fork, running a turn with `network=False`, or using a permission that cannot write the workdir raises `HarnessUnrecoverable`.
 
 ## Permissions
 
@@ -665,47 +663,43 @@ class Face:
 Guide: [Tools the agent can call](/builder/tools).
 
 ```python
-class FakeTool:
+class ReflectiveTool:
     name: str
     about: str
-    call: Callable[..., Any]
+    call: Callable[..., Any] | None = None
     takes: type[BaseModel] | None = None
+    mode: Literal["mcp", "cli"] = "mcp"  # keyword-only
+    commands: tuple[ReflectiveCommand, ...] = ()  # keyword-only
 
     def schema(self) -> dict[str, Any]
     def called(self, given: Mapping[str, Any]) -> str
+    def run(self, argv: Sequence[str]) -> tuple[int, str, str]
 
-class FakeCommand:
+class ReflectiveCommand:
     name: str
     about: str
     call: Callable[..., Any]
     takes: type[BaseModel] | None = None
-
-class FakeCli:
-    name: str
-    about: str
-    commands: tuple[FakeCommand, ...]
-
-    def run(self, argv: Sequence[str]) -> tuple[int, str, str]
 ```
 
 | Name | Meaning |
 | --- | --- |
-| `FakeTool` | Flow function exposed as an agent tool via `tools`. |
-| `FakeCommand` | Subcommand of a `FakeCli`. |
-| `FakeCli` | Flow-defined CLI placed on the agent's PATH via `clis`. |
+| `ReflectiveTool` | Flow function the agent reaches via `tools`: in `mcp` mode a tool, in `cli` mode a program on its PATH. |
+| `ReflectiveCommand` | Subcommand of a `cli`-mode `ReflectiveTool` given `commands`. |
 
 | Member | Meaning |
 | --- | --- |
-| `name` | Tool name, subcommand name, or executable filename (must be a plain filename for `FakeCli`, or raises `ValueError`). |
-| `about` | One-sentence description shown to the model (for tools) or in `--help` (for CLIs). |
-| `call` | Sync or async handler. Takes a `takes` instance, or no arguments if `takes` is `None`. |
-| `takes` | Pydantic model for arguments, or `None`. In `FakeCommand`, fields become `--flag` options (required if no default; `--flag/--no-flag` for booleans). |
-| `commands` | Non-empty tuple of uniquely named `FakeCommand` items, or raises `ValueError`. |
-| `FakeTool.schema` | JSON Schema sent to the agent. |
-| `FakeTool.called` | Validates the input, runs `call`, and formats the return value as a string. |
-| `FakeCli.run` | Parses arguments, runs the matching subcommand, and returns exit status, stdout, and stderr. |
+| `name` | Tool name, subcommand name, or executable filename (must be a plain filename in `cli` mode, or raises `ValueError`). |
+| `about` | One-sentence description shown to the model (in `mcp` mode) or in `--help` (in `cli` mode). |
+| `call` | Sync or async handler. Takes a `takes` instance, or no arguments if `takes` is `None`. Required in `mcp` mode; in `cli` mode, exactly one of `call` and `commands` is given. |
+| `takes` | Pydantic model for arguments, or `None`. In `cli` mode, fields become `--flag` options (required if no default; `--flag/--no-flag` for booleans). |
+| `mode` | `mcp` (default) or `cli`. |
+| `commands` | In `cli` mode, uniquely named `ReflectiveCommand` items, for a program of subcommands; empty in `mcp` mode. |
+| `ReflectiveTool.schema` | JSON Schema sent to the agent. `mcp` mode only; raises `ValueError` in `cli` mode. |
+| `ReflectiveTool.called` | Validates the input, runs `call`, and formats the return value as a string. |
+| `ReflectiveTool.run` | Parses arguments, runs `call` or the matching subcommand, and returns exit status, stdout, and stderr. `cli` mode only; raises `ValueError` in `mcp` mode. |
 
-For a `FakeTool`, `call` returns strings as-is, `None` as `done`, and other values as JSON; exceptions report a tool error to the agent without stopping the turn. For a `FakeCommand`, strings print as-is, `None` prints nothing, and other values print as JSON; raising `SystemExit` uses its exit code, other exceptions exit with `1`, and arguments the options refuse exit with `2`.
+In `mcp` mode, `call` returns strings as-is, `None` as `done`, and other values as JSON; exceptions report a tool error to the agent without stopping the turn. In `cli` mode, strings print as-is, `None` prints nothing, and other values print as JSON; raising `SystemExit` uses its exit code, other exceptions exit with `1`, and arguments the options refuse exit with `2`.
 
 ## Errors
 

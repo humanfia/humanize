@@ -14,7 +14,6 @@ from hmz.flows import (
     EnvCollection,
     EnvPool,
     EnvPoolCollection,
-    FakeToolAgentMixin,
     FlowContext,
     FlowDefinitionError,
     FlowParams,
@@ -258,7 +257,7 @@ def test_a_collection_is_read_only() -> None:
 
 
 def test_fields_are_read_under_either_name_and_refused_where_they_differ() -> None:
-    class New(Coder, FakeToolAgentMixin):
+    class New(Coder):
         permission = Permission(network=False)
         skills = ("plot",)
 

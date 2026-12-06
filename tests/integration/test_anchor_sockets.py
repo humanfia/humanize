@@ -21,7 +21,7 @@ from hmz.coganchor.agents.clis import Shelf
 from hmz.coganchor.agents.hooks import Hooks, Moment
 from hmz.coganchor.agents.preload import Watch
 from hmz.coganchor.agents.tools import Toolbox
-from hmz.coganchor.faking import FakeCli, FakeCommand
+from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.unix import LONGEST
 
 
@@ -49,7 +49,17 @@ def test_each_socket_of_a_harness_fits(
     watch = Watch(hooks)
     box = Toolbox()
     shelf = Shelf()
-    shelf.shelves(1, (FakeCli("one", "One.", (FakeCommand("go", "Go.", print),)),))
+    shelf.shelves(
+        1,
+        (
+            ReflectiveTool(
+                "one",
+                "One.",
+                mode="cli",
+                commands=(ReflectiveCommand("go", "Go.", print),),
+            ),
+        ),
+    )
     try:
         for at in (gate.address(), watch.address(), box.address()):
             assert at

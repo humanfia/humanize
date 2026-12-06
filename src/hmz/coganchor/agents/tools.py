@@ -40,7 +40,7 @@ from hmz.coganchor.unix import sockets
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from hmz.coganchor.faking import FakeTool
+    from hmz.coganchor.faking import ReflectiveTool
 
 __all__ = ["PROTOCOL", "Toolbox", "serve"]
 
@@ -77,7 +77,7 @@ class Toolbox:
         #: What each conversation is offering, by the id of the conversation: a session that
         #: stops offering something takes it away, and one that never offered anything is not
         #: in here at all.
-        self._held: dict[int, tuple[FakeTool, ...]] = {}
+        self._held: dict[int, tuple[ReflectiveTool, ...]] = {}
         self._lock = threading.RLock()
         self._at: str = ""
         self._sock: socket.socket | None = None
@@ -85,7 +85,7 @@ class Toolbox:
         self._closed = threading.Event()
         self._where: tempfile.TemporaryDirectory[str] | None = None
 
-    def offers(self, whose: int, tools: Iterable[FakeTool]) -> None:
+    def offers(self, whose: int, tools: Iterable[ReflectiveTool]) -> None:
         """Says which callbacks one conversation is putting in front of the agent.
 
         Args:
@@ -99,7 +99,7 @@ class Toolbox:
             else:
                 self._held.pop(whose, None)
 
-    def offered(self) -> tuple[FakeTool, ...]:
+    def offered(self) -> tuple[ReflectiveTool, ...]:
         """Every callback in front of the agent now, one per name.
 
         Returns:
@@ -108,7 +108,7 @@ class Toolbox:
           one list.
         """
         with self._lock:
-            found: dict[str, FakeTool] = {}
+            found: dict[str, ReflectiveTool] = {}
             for tools in self._held.values():
                 for one in tools:
                     found.setdefault(one.name, one)
@@ -258,7 +258,7 @@ class _Refused(Exception):  # noqa: N818  -- what it is, not what went wrong
 
 
 def serve(
-    line: str, offered: Callable[[], tuple[FakeTool, ...]]
+    line: str, offered: Callable[[], tuple[ReflectiveTool, ...]]
 ) -> dict[str, Any] | None:
     """Answers one line of the protocol, which is one JSON-RPC message.
 
@@ -305,7 +305,9 @@ def serve(
 
 
 def _answers(
-    method: str, given: dict[str, Any], offered: Callable[[], tuple[FakeTool, ...]]
+    method: str,
+    given: dict[str, Any],
+    offered: Callable[[], tuple[ReflectiveTool, ...]],
 ) -> dict[str, Any]:
     """What one call is answered with.
 

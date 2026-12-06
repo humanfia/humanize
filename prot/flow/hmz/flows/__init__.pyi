@@ -8,14 +8,14 @@ this module structurally and are not instances of them. Every class declared her
 `typing.Protocol` is one at run time.
 
 A handed agent or environment allows exactly its grant: the mixins, `Permission`,
-skills, fake tools and fake command lines its role type declares. An operation outside
+skills and reflective tools its role type declares. An operation outside
 the grant raises `CapabilityNotGranted`, whatever the harness or machine underneath
 supports. A role type declares a mixin by deriving from it, directly or through a
 common set (a mixin whose only bases are other mixins).
 
 `hmz.flows.__all__` lists exactly the names below, each importable from `hmz.flows`.
-Importing `hmz.flows` imports no other hmz module, save those defining `FakeTool`,
-`FakeCli` and `FakeCommand`. The message of an exception hmz raises is informative
+Importing `hmz.flows` imports no other hmz module, save those defining
+`ReflectiveTool` and `ReflectiveCommand`. The message of an exception hmz raises is informative
 unless a docstring here quotes it.
 """
 
@@ -26,7 +26,16 @@ import pathlib
 from collections.abc import Callable, Coroutine, Generator, Iterator, Mapping, Sequence
 from enum import StrEnum
 from types import TracebackType
-from typing import Any, ClassVar, NamedTuple, Protocol, Self, SupportsIndex, overload
+from typing import (
+    Any,
+    ClassVar,
+    Literal,
+    NamedTuple,
+    Protocol,
+    Self,
+    SupportsIndex,
+    overload,
+)
 
 import pydantic
 
@@ -37,6 +46,7 @@ __all__ = [
     "HARNESS_AGENTS",
     "HOOK_TYPES",
     "PRESETS",
+    "REFLECTIVE_MODES",
     "AcceleratedEnvMixin",
     "AcceleratedEnvPoolMixin",
     "Access",
@@ -87,10 +97,6 @@ __all__ = [
     "EnvUnavailable",
     "ExecResult",
     "Face",
-    "FakeCli",
-    "FakeCommand",
-    "FakeTool",
-    "FakeToolAgentMixin",
     "FilesEnvMixin",
     "Flow",
     "FlowCancelled",
@@ -167,6 +173,8 @@ __all__ = [
     "PreToolUseHookParams",
     "PreToolUseHookResult",
     "QwenCodeAgent",
+    "ReflectiveCommand",
+    "ReflectiveTool",
     "RepoEnvMixin",
     "RequirementError",
     "ResourceUnmet",
@@ -248,7 +256,10 @@ def flow(fn: Callable[..., Coroutine[Any, Any, Any]], /) -> Flow:
             annotation does not resolve or is not a fitting role type: an agent role
             type deriving from two harness protocols or holding an environment mixin
             (and the reverse), an `Outworlder` with a harness or mixin, an invalid
-            `permission`, `skills`, `tools` or `clis`, a negative or `bool` resource,
+            `permission`, `skills` or `tools`, a `tools` holding a mode its harness
+            protocol's harness does not take (`REFLECTIVE_MODES`) or held by an
+            `Outworlder`, a role setting `_tools`, `clis` or `_clis` (names no longer
+            read), a negative or `bool` resource,
             an `image` with whitespace, a pool `E` that is `LocalEnv` or bound to
             another backend, a role named `get`, `items`, `keys` or `values`, an
             environment and a pool role of one name, or a class attribute that no
@@ -458,11 +469,14 @@ class AgentCollection(Mapping[str, Agent]):
 class Agent(Protocol):
     """An agent of a flow: a model behind a harness, filling one role.
 
-    A role type sets `permission` (default `Permission()`), `skills`, `tools` and `clis`
-    (default empty) as class attributes, or under their earlier names with a leading
-    `_`; the first non-`hmz.flows` class of the MRO that sets either name wins. Every
-    session of the agent runs under exactly that permission and those skills, offers
-    exactly those fake tools and puts exactly those fake command lines on `PATH`.
+    A role type sets `permission` (default `Permission()`), `skills` and `tools`
+    (default empty) as class attributes, `permission` and `skills` also under their
+    earlier names with a leading `_`; the first non-`hmz.flows` class of the MRO that
+    sets either name wins. Every session of the agent runs under exactly that permission
+    and those skills, offers exactly the `mcp`-mode tools of `tools` and puts exactly its
+    `cli`-mode tools on `PATH`. No two of `tools` share a name. A role filled by a
+    harness whose `REFLECTIVE_MODES` lacks a mode of its tools is refused before the
+    epic starts, and with `CapabilityMissing` in a nested call.
 
     Each `skills` entry is a directory under the flow's `skills/` holding `SKILL.md`,
     or a git URL (holding `#` or `://`): `<url>#<skill>` selects one skill of the
@@ -477,12 +491,9 @@ class Agent(Protocol):
 
     permission: ClassVar[Permission] = ...
     skills: ClassVar[tuple[str, ...]] = ()
-    tools: ClassVar[tuple[FakeTool, ...]] = ()
-    clis: ClassVar[tuple[FakeCli, ...]] = ()
+    tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
     _permission: ClassVar[Permission] = ...
     _skills: ClassVar[tuple[str, ...]] = ()
-    _tools: ClassVar[tuple[FakeTool, ...]] = ()
-    _clis: ClassVar[tuple[FakeCli, ...]] = ()
     @property
     def effort(self) -> str:
         """The effort in the harness's own words; `""` where none or `auto` was given."""
@@ -510,7 +521,7 @@ class Agent(Protocol):
         """A narrower handle on the same agent; this one is unchanged.
 
         `None` keeps this agent's permission or skills. The two share hooks and
-        sessions, and the derived one keeps the fake tools and command lines.
+        sessions, and the derived one keeps the reflective tools.
 
         Raises:
             TypeError: `permission` is neither `None` nor a `Permission`.
@@ -546,7 +557,7 @@ class Agent(Protocol):
         `harness_runtime` places the harness: an `Env` runs the harness installed on
         that environment's machine (which must be the turn's); a `Machine` runs hmz's
         own harness there; `None` runs the installed one where the turn can be held
-        there (permission fenceable, no unservable hook, no fake tools or CLIs, no kept
+        there (permission fenceable, no unservable hook, no reflective tools, no kept
         conversation) and hmz's own on this machine otherwise. The first turn fixes the
         session's placement; a later turn in another workdir on the same machine forks
         the conversation there.
@@ -568,7 +579,7 @@ class Agent(Protocol):
             UnsupportedOperation: `env` or `harness_runtime` on a `litellm` agent; a
                 `harness_runtime` off the turn's machine; a later turn on another
                 machine, another placement, or another workdir on a harness that cannot
-                fork there; a fake tool on a harness off this machine; or what the
+                fork there; a reflective tool on a harness off this machine; or what the
                 harness has no means to do.
             HarnessNotInstalled: A native harness absent from the env machine.
             HarnessSandboxed: The session cannot be held to its permission.
@@ -636,6 +647,13 @@ class HarnessKind(StrEnum):
     LITELLM = "litellm"
     ACP = "acp"
 
+REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]]
+"""Read-only: each `HarnessKind` to the `ReflectiveTool` modes its harness takes.
+
+`cli` for every harness but `litellm`; `mcp` for `claude`, `codex`, `opencode`, `mimo`,
+`qwen`, `grok`, `pi`, `omp`, `agy` and `dsh`.
+"""
+
 HARNESS_AGENTS: Mapping[HarnessKind, type]
 """Read-only: each `HarnessKind` to its harness protocol below.
 
@@ -668,9 +686,6 @@ class ForkAgentMixin(ForkInPlaceAgentMixin, Protocol):
 
 class BlockingPreToolUseHookAgentMixin(Protocol):
     """A harness on which a `PRE_TOOL_USE` result with `block=True` refuses the tool."""
-
-class FakeToolAgentMixin(Protocol):
-    """Permits a role type a non-empty `tools`."""
 
 class GoalCommandAgentMixin(Protocol):
     """Grants prompts `/goal ...`, handed to the harness's own goal command."""
@@ -736,7 +751,6 @@ class ClaudeCodeAgent(
     Agent,
     BlockingPreToolUseHookAgentMixin,
     ForkAgentMixin,
-    FakeToolAgentMixin,
     GoalCommandAgentMixin,
     LoopCommandAgentMixin,
     SteeringAgentMixin,
@@ -749,7 +763,6 @@ class ClaudeCodeAgent(
 class CodexAgent(
     Agent,
     ForkAgentMixin,
-    FakeToolAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
@@ -761,8 +774,8 @@ class CodexAgent(
 class CursorAgent(
     Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
 ): ...
-class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
-class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
+class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
+class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
 class MiniMaxCodeAgent(
     Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
 ): ...
@@ -770,7 +783,6 @@ class QwenCodeAgent(
     Agent,
     BlockingPreToolUseHookAgentMixin,
     ForkInPlaceAgentMixin,
-    FakeToolAgentMixin,
     Protocol,
 ): ...
 class KimiCodeAgent(
@@ -783,8 +795,8 @@ class KimiCodeAgent(
     Protocol,
 ): ...
 
-class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
-    """With a fake tool offered, some turns raise `HarnessUnrecoverable`.
+class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+    """With an `mcp`-mode tool offered, some turns raise `HarnessUnrecoverable`.
 
     Those are a turn with an `output_schema`, a fork's first turn, and a turn without
     network or without write access to the workdir.
@@ -793,7 +805,6 @@ class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol)
 class PiAgent(
     Agent,
     ForkInPlaceAgentMixin,
-    FakeToolAgentMixin,
     SteeringAgentMixin,
     AskUserHookAgentMixin,
     Protocol,
@@ -801,77 +812,81 @@ class PiAgent(
 class OhMyPiAgent(
     Agent,
     ForkInPlaceAgentMixin,
-    FakeToolAgentMixin,
     SteeringAgentMixin,
     AskUserHookAgentMixin,
     Protocol,
 ): ...
-class AntigravityAgent(Agent, FakeToolAgentMixin, Protocol): ...
-class DeepSeekHarnessAgent(
-    Agent, FakeToolAgentMixin, GoalCommandAgentMixin, Protocol
-): ...
+class AntigravityAgent(Agent, Protocol): ...
+class DeepSeekHarnessAgent(Agent, GoalCommandAgentMixin, Protocol): ...
 
 class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
-    """Takes no `env` or `harness_runtime`, and no fake command lines."""
+    """Takes no `env` or `harness_runtime`, and no reflective tools."""
 
 class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
 
-# Fake tools and fake command lines
+# Reflective tools
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class FakeTool:
-    """A tool every session of the role offers, implemented by the flow.
+class ReflectiveCommand:
+    """One subcommand of a `cli`-mode `ReflectiveTool`, run as the tool's own `call` is.
 
-    Offered as `name`, described by `about`, taking the JSON Schema of `takes` (or no
-    arguments). A call runs `call` -- sync or async -- on the flow's event loop with a
-    `takes` instance (or nothing), and the turn waits. The agent reads a `str` back as
+    It takes one `--<field>` option per field of `takes`, as the tool does.
+    """
+
+    name: str
+    about: str
+    call: Callable[..., Any]
+    takes: type[pydantic.BaseModel] | None = None
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ReflectiveTool:
+    """A function of the flow's that every session of the role hands the agent.
+
+    `call` -- sync or async -- runs on the flow's event loop with a `takes` instance (or
+    nothing), and the turn waits. A harness takes the modes `REFLECTIVE_MODES` lists
+    for it.
+
+    In `mcp` mode (the default) it is a tool offered as `name`, described by `about`,
+    taking the JSON Schema of `takes` (or no arguments). The agent reads a `str` back as
     it is, `None` as `done`, anything else as JSON; an exception is reported to the
     agent as the tool failing and fails neither the turn nor the flow. Served only by a
-    harness with `FakeToolAgentMixin` running on this machine.
-    """
+    harness running on this machine.
 
-    name: str
-    about: str
-    call: Callable[..., Any]
-    takes: type[pydantic.BaseModel] | None = None
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class FakeCommand:
-    """One subcommand of a `FakeCli`, called as a `FakeTool` is.
-
-    It takes one `--<field>` option per field of `takes`, required where the field has
-    no default and helped by its description: a `bool` as `--<field>`/`--no-<field>`,
-    a list as one or more words, a `Literal` or `Enum` as one of its values.
-    """
-
-    name: str
-    about: str
-    call: Callable[..., Any]
-    takes: type[pydantic.BaseModel] | None = None
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class FakeCli:
-    """A program `name` on the `PATH` of every process of the role's harness.
-
-    Its first argument names one of `commands`. `--help` prints help, exit 0. Arguments
-    refused print usage and an error to stderr, exit 2. Otherwise it calls the command:
-    a returned `str` is printed (newline added where missing), `None` prints nothing,
-    anything else is printed as JSON indented 2, exit 0; `SystemExit(n)` exits `n`;
-    another exception writes `<name>: <type>: <message>` to stderr, exit 1. Run after
-    its session stops offering it: `<name>: command not found`, exit 127. Every harness
-    but `litellm` serves it.
+    In `cli` mode it is a program `name` on the `PATH` of every process of the role's
+    harness: given `call`, a program of one command, taking one `--<field>` option per
+    field of `takes`, required where the field has no default and helped by its
+    description -- a `bool` as `--<field>`/`--no-<field>`, a list as one or more words,
+    a `Literal` or `Enum` as one of its values; given `commands`, its first argument
+    names one of them, each taking options as such a program does. `--help` prints
+    help, exit 0. Arguments refused print usage and an error to stderr, exit 2.
+    Otherwise it calls the function: a returned `str` is printed (newline added where
+    missing), `None` prints nothing, anything else is printed as JSON indented 2, exit
+    0; `SystemExit(n)` exits `n`; another exception writes `<name>: <type>: <message>`
+    to stderr, exit 1. Run after its session stops offering it: `<name>: command not
+    found`, exit 127.
 
     Raises:
-        ValueError: `name` is empty, starts with `.` or `-`, or holds a character other
-            than ASCII letters, digits, `.`, `_` and `-`; `commands` is empty; or two
-            commands share a name.
+        ValueError: `mode` is neither `mcp` nor `cli`, or `call` is neither `None` nor
+            callable. In `mcp` mode: `name` is empty, `call` is `None`, or `commands`
+            is not empty. In `cli` mode: `name` is empty, starts with `.` or `-`, or
+            holds a character other than ASCII letters, digits, `.`, `_` and `-`; not
+            exactly one of `call` and `commands` is given; `takes` is given with
+            `commands`; or two commands share a name.
     """
 
     name: str
     about: str
-    commands: tuple[FakeCommand, ...]
+    call: Callable[..., Any] | None = None
+    takes: type[pydantic.BaseModel] | None = None
+    _: dataclasses.KW_ONLY
+    mode: Literal["mcp", "cli"] = "mcp"
+    commands: tuple[ReflectiveCommand, ...] = ()
     def run(self, argv: Sequence[str]) -> tuple[int, str, str]:
-        """The exit status, stdout and stderr of the program for `argv`, sans its name."""
+        """The exit status, stdout and stderr of the program for `argv`, sans its name.
+
+        Raises:
+            ValueError: The tool is in `mcp` mode.
+        """
 
 # Permissions
 
