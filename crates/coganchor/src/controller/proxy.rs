@@ -13,7 +13,6 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::mpsc;
 
 use super::link::Node;
@@ -179,49 +178,78 @@ async fn accepting(node: Arc<Node>, key: String, mut heard: super::link::Heard, 
 /// One connection made on the anchor, spliced to `local`: each half carried until it ends,
 /// and the other half then carried on until it ends too. A socket that cannot be reached ends
 /// the connection at once; an anchor that ends, ends it.
+///
+/// `local` is read and written by blocking threads of its own, never through the runtime's
+/// reactor: on macOS a Unix-domain stream registered with kqueue may have its `shutdown` of
+/// writing never reach the peer, which would then wait for the end of what it is asked for
+/// forever.
 async fn spliced(node: Arc<Node>, tunnel: String, local: String) {
     let key = format!("tunnel:{tunnel}");
     let mut heard = node.listen(&key);
-    let stream = match tokio::net::UnixStream::connect(&local).await {
-        Ok(stream) => stream,
+    let reached = {
+        let local = local.clone();
+        tokio::task::spawn_blocking(move || {
+            let stream = std::os::unix::net::UnixStream::connect(&local)?;
+            let reading = stream.try_clone()?;
+            let closing = stream.try_clone()?;
+            Ok::<_, std::io::Error>((stream, reading, closing))
+        })
+        .await
+        .unwrap_or_else(|e| Err(std::io::Error::other(e)))
+    };
+    let (writing, reading, closing) = match reached {
+        Ok(reached) => reached,
         Err(error) => {
             tracing::info!(
                 "cannot reach {local} for {tunnel} on {}: {error}",
                 node.target
             );
             node.forget(&key);
-            let _ = node
-                .call(
-                    "tunnel.send",
-                    json!({"tunnel": tunnel, "data": "", "eof": true}),
-                )
-                .await;
+            ended_there(&node, &tunnel).await;
             return;
         }
     };
-    let (mut reading, mut writing) = stream.into_split();
+    // Up: what `local` says, read on a thread, sent to the anchor in order.
+    let (said, mut saying) = mpsc::unbounded_channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut reading = reading;
+        let mut buffer = vec![0u8; crate::proto::CHUNK_SIZE];
+        loop {
+            match std::io::Read::read(&mut reading, &mut buffer) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if said.send(buffer[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    });
     let up = {
         let (node, tunnel) = (Arc::clone(&node), tunnel.clone());
         tokio::spawn(async move {
-            let mut buffer = vec![0u8; crate::proto::CHUNK_SIZE];
-            loop {
-                let data = match reading.read(&mut buffer).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => super::server::b64(&buffer[..n]),
-                };
-                let sent = json!({"tunnel": tunnel, "data": data});
+            while let Some(data) = saying.recv().await {
+                let sent = json!({"tunnel": tunnel, "data": super::server::b64(&data)});
                 if node.call("tunnel.send", sent).await.is_err() {
                     return;
                 }
             }
-            let _ = node
-                .call(
-                    "tunnel.send",
-                    json!({"tunnel": tunnel, "data": "", "eof": true}),
-                )
-                .await;
+            ended_there(&node, &tunnel).await;
         })
     };
+    // Down: what the anchor carries, written on a thread, its end the end of writing here.
+    let (write, writes) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut writing = writing;
+        for data in writes {
+            if std::io::Write::write_all(&mut writing, &data).is_err() {
+                break;
+            }
+        }
+        let _ = writing.shutdown(std::net::Shutdown::Write);
+    });
     let mut ended = false;
     while let Some((method, said)) = heard.recv().await {
         if method != "tunnel.data" {
@@ -232,7 +260,7 @@ async fn spliced(node: Arc<Node>, tunnel: String, local: String) {
             .and_then(Value::as_str)
             .and_then(|data| base64::engine::general_purpose::STANDARD.decode(data).ok())
             .unwrap_or_default();
-        if !data.is_empty() && writing.write_all(&data).await.is_err() {
+        if !data.is_empty() && write.send(data).is_err() {
             break;
         }
         if said.get("eof").and_then(Value::as_bool) == Some(true) {
@@ -241,20 +269,26 @@ async fn spliced(node: Arc<Node>, tunnel: String, local: String) {
         }
     }
     node.forget(&key);
-    let _ = writing.shutdown().await;
+    drop(write);
     if ended {
         let _ = up.await;
     } else {
         // The anchor ended, or this side could not be written: nothing more is carried up,
         // and the program there is told so, where the anchor is there to tell it.
+        let _ = closing.shutdown(std::net::Shutdown::Both);
         up.abort();
-        let _ = node
-            .call(
-                "tunnel.send",
-                json!({"tunnel": tunnel, "data": "", "eof": true}),
-            )
-            .await;
+        ended_there(&node, &tunnel).await;
     }
+}
+
+/// Tells the anchor nothing more is written to `tunnel`: its writing half there is shut.
+async fn ended_there(node: &Node, tunnel: &str) {
+    let _ = node
+        .call(
+            "tunnel.send",
+            json!({"tunnel": tunnel, "data": "", "eof": true}),
+        )
+        .await;
 }
 
 /// Starts a command or a tunnel on the anchor, and the flow carrying it for the session.
