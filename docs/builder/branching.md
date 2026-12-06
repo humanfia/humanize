@@ -126,7 +126,7 @@ Humanize raises an error either when you call `fork` or on the fork's first `run
 | The fork's first `run` | `CapabilityNotGranted` | The turn's environment is another directory and the role does not declare `ForkAgentMixin`. |
 | The fork's first `run` | `UnsupportedOperation` | The harness does not fork, the turn's environment is on another machine, or it is another directory on a harness that forks only in place. |
 | The fork's first `run` | `SessionError` | The session it was forked from has taken a turn since the fork, or the harness could not cut the fork. |
-| The fork's first `run` | `HarnessUnrecoverable` | The harness is `grok` and the role offers fake tools. |
+| The fork's first `run` | `HarnessUnrecoverable` | The harness is `grok` and the role offers `mcp`-mode tools. |
 
 Catch `UnsupportedOperation` and spawn a fresh session to keep a flow running on harnesses that cannot fork. The fresh session starts without the conversation history.
 

@@ -81,25 +81,27 @@ Install the matching Humanize extra for `dsh` (`hmz[dsh]`), `kimi` (`hmz[kimi]`)
 
 A role with capability mixins requires a harness that supports all of them. Append `AgentMixin` to any column name to get the mixin class, such as `SteeringAgentMixin`. In the Fork column, `anywhere` is `ForkAgentMixin` (which includes `ForkInPlaceAgentMixin`) and `in place` is `ForkInPlaceAgentMixin` alone. See [Agent roles](/builder/agents).
 
+The Reflective tools column is not a mixin: it is the modes `REFLECTIVE_MODES` lists for the harness, which a role's `ReflectiveTool`s must be in. See [Tools the agent can call](/builder/tools).
+
 Three mixins name sets often needed together, and declaring one declares its parts: `SubagentHookAgentMixin` (SubagentStartHook and SubagentStopHook), `InteractiveAgentMixin` (Steering and AskUserHook), and `SupervisedAgentMixin` (Interactive, GoalCommand and PermissionRequestHook).
 
-| Harness | FakeTool | GoalCommand | LoopCommand | Steering | PermissionRequestHook | SubagentStartHook | SubagentStopHook | AskUserHook | Fork | BlockingPreToolUseHook |
+| Harness | Reflective tools | GoalCommand | LoopCommand | Steering | PermissionRequestHook | SubagentStartHook | SubagentStopHook | AskUserHook | Fork | BlockingPreToolUseHook |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `claude` | yes | yes | yes | yes | yes | yes | yes | yes | anywhere | yes |
-| `agy` | yes |  |  |  |  |  |  |  |  |  |
-| `codex` | yes | yes |  | yes | yes | yes | yes | yes | anywhere |  |
-| `dsh` | yes | yes |  |  |  |  |  |  |  |  |
-| `grok` | yes |  |  |  |  |  |  |  | in place |  |
-| `kimi` | yes | yes |  | yes | yes |  |  | yes | anywhere |  |
-| `pi` | yes |  |  | yes |  |  |  | yes | in place |  |
-| `omp` | yes |  |  | yes |  |  |  | yes | in place |  |
-| `qwen` | yes |  |  |  |  |  |  |  | in place | yes |
-| `opencode` | yes |  |  |  |  |  |  |  | in place |  |
-| `mimo` | yes |  |  |  |  |  |  |  | in place |  |
-| `cursor-agent` |  |  |  |  |  | yes | yes |  |  |  |
-| `mcode` |  |  |  |  |  | yes | yes |  |  |  |
+| `claude` | `mcp`, `cli` | yes | yes | yes | yes | yes | yes | yes | anywhere | yes |
+| `agy` | `mcp`, `cli` |  |  |  |  |  |  |  |  |  |
+| `codex` | `mcp`, `cli` | yes |  | yes | yes | yes | yes | yes | anywhere |  |
+| `dsh` | `mcp`, `cli` | yes |  |  |  |  |  |  |  |  |
+| `grok` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
+| `kimi` | `mcp`, `cli` | yes |  | yes | yes |  |  | yes | anywhere |  |
+| `pi` | `mcp`, `cli` |  |  | yes |  |  |  | yes | in place |  |
+| `omp` | `mcp`, `cli` |  |  | yes |  |  |  | yes | in place |  |
+| `qwen` | `mcp`, `cli` |  |  |  |  |  |  |  | in place | yes |
+| `opencode` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
+| `mimo` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
+| `cursor-agent` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
+| `mcode` | `cli` |  |  |  |  | yes | yes |  |  |  |
 | `litellm` |  |  |  |  |  |  |  |  | anywhere |  |
-| ACP CLI |  |  |  |  |  |  |  |  | in place |  |
+| ACP CLI | `cli` |  |  |  |  |  |  |  | in place |  |
 
 ## Other harness facts
 

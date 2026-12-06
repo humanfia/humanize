@@ -4,19 +4,22 @@ hmz\.flows\.(Acquiring|Deriving|EnvPool|\w+EnvPool|FlowFn|HookFn|PooledFlowFn|Se
 # mypy counts a slotted dataclass's inherited fields into its `__slots__`, while the runtime
 # subclass slots only the fields it adds.
 hmz\.flows\.\w+HookParams\.__slots__
-# The construction checks of Rule, Permission, Table, Image and FakeCli run in the
+# The construction checks of Rule, Permission, Table, Image and ReflectiveTool run in the
 # dataclass's own `__post_init__`, which the protocol states as what construction raises.
-hmz\.flows\.(Rule|Permission|Table|Image|FakeCli)\.__post_init__
+hmz\.flows\.(Rule|Permission|Table|Image|ReflectiveTool)\.__post_init__
 # `Face.html` is a descriptor that is a function on the class and a str on an instance;
 # stubtest reads it on the class only.
 hmz\.flows\.Face\.html
 # What a killed command had written by then, set by the runtime and read by it outside
 # hmz.flows; a flow that catches the timeout may read it too, so it stays public.
 hmz\.flows\.EnvCommandTimeout\.(stdout|stderr)
-# FakeTool is hmz.coganchor.faking's, whose drivers call these two to offer a tool and
-# answer a call of it; hmz.flows only re-exports the class.
-hmz\.flows\.FakeTool\.(schema|called)
+# ReflectiveTool is hmz.coganchor.faking's, whose drivers call these two to offer an
+# mcp-mode tool and answer a call of it; hmz.flows only re-exports the class.
+hmz\.flows\.ReflectiveTool\.(schema|called)
 # The modules `hmz.flows` gathers its names from. A flow imports from `hmz.flows` alone, which
 # is all the protocol states; the modules stay importable because flows written against them
 # (`from hmz.flows.errors import ...`) are still about.
 hmz\.flows\.(agents|asking|collecting|defining|envs|errors|faces|hooks)(\..+)?
+# mypy counts a slotted dataclass's `_: KW_ONLY` marker into its `__slots__`, while the
+# runtime class slots only its fields.
+hmz\.flows\.ReflectiveTool\.__slots__

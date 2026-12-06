@@ -20,10 +20,6 @@ from hmz.flows import (
     EnvBackendKind,
     EnvCollection,
     EnvError,
-    FakeCli,
-    FakeCommand,
-    FakeTool,
-    FakeToolAgentMixin,
     FilesEnvMixin,
     FlowContext,
     FlowParams,
@@ -40,6 +36,8 @@ from hmz.flows import (
     OutworlderRunHookResult,
     Permission,
     PreToolUseHookResult,
+    ReflectiveCommand,
+    ReflectiveTool,
     ScratchDirEnvMixin,
     SessionError,
     ShellEnvMixin,
@@ -771,11 +769,11 @@ def broken() -> None:
     raise ValueError("no ink")
 
 
-class Scribe(Agent, FakeToolAgentMixin):
-    _tools = (
-        FakeTool("remember", "Writes a note down.", remember, Note),
-        FakeTool("count", "Says how many notes there are.", counted),
-        FakeTool("broken", "Fails.", broken),
+class Scribe(Agent):
+    tools = (
+        ReflectiveTool("remember", "Writes a note down.", remember, Note),
+        ReflectiveTool("count", "Says how many notes there are.", counted),
+        ReflectiveTool("broken", "Fails.", broken),
     )
 
 
@@ -840,7 +838,7 @@ async def test_a_flow_handed_an_agent_offers_its_own_roles_tools_every_call() ->
     assert await run_fake(handing, agents={"coder": coder}) == "ValueError: no ink"
 
 
-class Wide(Agent, FakeToolAgentMixin):
+class Wide(Agent):
     _permission = Permission(preset="danger-full-access")
 
 
@@ -877,10 +875,14 @@ async def file(ticket: Ticket) -> str:
 
 
 class Triager(Agent):
-    _clis = (
-        FakeCli(
-            "tix", "Files tickets.", (FakeCommand("file", "Files one.", file, Ticket),)
+    tools = (
+        ReflectiveTool(
+            "tix",
+            "Files tickets.",
+            mode="cli",
+            commands=(ReflectiveCommand("file", "Files one.", file, Ticket),),
         ),
+        ReflectiveTool("file-one", "Files one ticket.", file, Ticket, mode="cli"),
     )
 
 
@@ -905,6 +907,7 @@ async def test_a_sessions_command_lines_run_as_its_flow_and_answer_as_programs()
         ran.append(await session.run_cli(["tix", "--help"]))
         ran.append(await session.run_cli(["tix", "file", "--title", prompt]))
         ran.append(await session.run_cli(["tix", "file"]))
+        ran.append(await session.run_cli(["file-one", "--title", "alone"]))
         with pytest.raises(SessionError, match="no command line called 'nope'"):
             await session.run_cli(["nope"])
         return "ok"
@@ -914,14 +917,15 @@ async def test_a_sessions_command_lines_run_as_its_flow_and_answer_as_programs()
 
     said, ctx = await run_fake(triaged, "hi", agents={"triager": coder})
 
-    helped, filed, refused = ran
+    helped, filed, refused, alone = ran
     assert said == "ok"
     assert helped[0] == 0
     assert "Files one." in helped[1]
     assert filed == (0, "filed hi\n", "")
     assert refused[0] == 2
     assert "--title" in refused[2]
-    assert [("hi", ctx)] == TICKETS
+    assert alone == (0, "filed alone\n", "")
+    assert [("hi", ctx), ("alone", ctx)] == TICKETS
 
 
 class HandsOn(AgentCollection):

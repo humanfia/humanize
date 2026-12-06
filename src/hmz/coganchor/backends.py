@@ -4088,6 +4088,10 @@ PROFILES = (
         # `~/.cursor` -- which is what `config` below covers the middle of.
         home_var="CURSOR_CONFIG_DIR",
         home_dir=".cursor",
+        # Its user-level MCP servers, copied rather than linked -- and only where the agent may
+        # read them -- so that a turn offered the flow's own tools has them merged into a file
+        # of the virtual home's (:mod:`hmz.coganchor.agents.cursor`), never into the user's.
+        rewrites=("mcp.json",),
         # None to read: a chat is kept in the agent store rather than as a file per session,
         # so there is no trajectory here for a trace to gather.
         logs=(),

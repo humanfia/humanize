@@ -55,7 +55,6 @@ from hmz.flows import (
     FlowParams,
     FlowRuntimeError,
     Graceful,
-    HarnessKind,
     HarnessMismatch,
     MissingRole,
     OutputTokensExceeded,
@@ -2315,7 +2314,8 @@ def _serves(flow: FlowImpl, role: AgentRole, driver: AgentDriver) -> None:
 
     Raises:
       HarnessMismatch: For a role asking for another harness.
-      CapabilityMissing: For a driver not serving a mixin the role asks for.
+      CapabilityMissing: For a driver not serving a mixin the role asks for, or a mode of
+        its reflective tools.
     """
     if role.harness is not None and driver.harness != role.harness:
         raise HarnessMismatch(
@@ -2328,7 +2328,6 @@ def _serves(flow: FlowImpl, role: AgentRole, driver: AgentDriver) -> None:
             f"{', '.join(sorted(one.__name__ for one in lacking))}, which "
             f"{driver.harness} does not support"
         )
-    if role.clis and driver.harness is HarnessKind.LITELLM:
-        raise CapabilityMissing(
-            f"{flow.ref}: {role.name!r} declares _clis, and litellm has no shell to run them"
-        )
+    unserved = role.unserved(driver.harness)
+    if unserved is not None:
+        raise CapabilityMissing(f"{flow.ref}: {role.name!r} {unserved}")

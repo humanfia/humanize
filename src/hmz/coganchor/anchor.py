@@ -180,6 +180,11 @@ class AnchorConfig:
         no way out at all where the network is cut.
         Native, the CLI itself is run so on the target, with the hosts its model is at and the
         state it keeps under its home. A target that cannot hold it refuses the session.
+      paths: Directories put first on the CLI's `PATH`, on the machine it runs on -- the
+        target's for a native CLI, the harness's otherwise. Which is how the flow's own command
+        lines are found by a CLI whose environment is not this machine's to give: a PATH said
+        from here would name this machine's directories, and is not carried there anyway. A
+        native CLI held to a fence may also write them.
     """
 
     target: str = "local"
@@ -204,6 +209,7 @@ class AnchorConfig:
     tells: str = ""
     installs: str = ""
     fence: Fence | None = None
+    paths: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Refuses what the command line refuses, so both spellings mean the same thing.
@@ -262,6 +268,12 @@ class AnchorConfig:
             raise ValueError(
                 f"unsupported tell {self.tells!r}; expected an absolute path"
             )
+        for one in self.paths:
+            # Joined into a PATH, which a colon would split.
+            if not one.startswith("/") or ":" in one:
+                raise ValueError(
+                    f"unsupported path {one!r}; expected an absolute path without a colon"
+                )
         projected = {name for name, _ in self.projects}
         for named, into in self.brings:
             variable, _, under = named.partition("/")

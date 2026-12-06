@@ -45,7 +45,6 @@ from hmz.flows import (
     AskUserHookAgentMixin,
     BashEnvMixin,
     BlockingPreToolUseHookAgentMixin,
-    FakeToolAgentMixin,
     FilesEnvMixin,
     ForkAgentMixin,
     ForkInPlaceAgentMixin,
@@ -75,11 +74,10 @@ if TYPE_CHECKING:
     from hmz.coganchor.machines import MachineConfig
     from hmz.flows import (
         EnvBackendKind,
-        FakeCli,
-        FakeTool,
         HarnessKind,
         HookResult,
         Permission,
+        ReflectiveTool,
         Usage,
     )
 
@@ -118,7 +116,6 @@ log = logging.getLogger(__name__)
 #: :class:`AgentDriver` can list.
 AGENT_CAPABILITIES: frozenset[type] = frozenset(
     {
-        FakeToolAgentMixin,
         GoalCommandAgentMixin,
         LoopCommandAgentMixin,
         SteeringAgentMixin,
@@ -779,8 +776,8 @@ class AgentDriver(Protocol):
         hooks: HookTable,
         fork_of: SessionHandle | None = None,
         carry_on: Kept | None = None,
-        tools: tuple[FakeTool, ...] = (),
-        clis: tuple[FakeCli, ...] = (),
+        tools: tuple[ReflectiveTool, ...] = (),
+        clis: tuple[ReflectiveTool, ...] = (),
     ) -> SessionHandle:
         """Opens a session.
 
@@ -795,12 +792,13 @@ class AgentDriver(Protocol):
           carry_on: A conversation a session kept, by :meth:`SessionHandle.keep` in this
             run or an earlier one, to carry on from as a fork of it, or None; never given
             with `fork_of`, and given only where it is not None.
-          tools: The flow's tools its every turn offers the agent, each `call` a coroutine
-            function that runs the flow's own as the flow, on the engine's loop; given only
-            where there are any, and only to a driver listing `FakeToolAgentMixin`.
-          clis: The flow's command lines its every turn puts on the agent's PATH, each
-            command's `call` a coroutine function like a tool's; given only where there are
-            any, and never to litellm.
+          tools: The role's `mcp`-mode tools its every turn offers the agent, each `call` a
+            coroutine function that runs the flow's own as the flow, on the engine's loop;
+            given only where there are any, and only to a driver of a harness
+            :data:`~hmz.flows.REFLECTIVE_MODES` lists `mcp` for.
+          clis: The role's `cli`-mode tools its every turn puts on the agent's PATH, each
+            `call` -- the program's own or each command's -- a coroutine function like a
+            tool's; given only where there are any, and never to litellm.
 
         Returns:
           The session.

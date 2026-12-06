@@ -3,8 +3,9 @@
 //! `anchor`.
 //!
 //! The work is the anchor's own: [`fsops`] for the metadata operations and for a file being
-//! written, [`sessions::exec`] for a command and [`tunnel::connect`] for a tunnel, each a
-//! [`Sink`] fed in order from a thread of its own, whose output comes back as notifications.
+//! written, [`sessions::exec`] for a command, [`tunnel::connect`] for a tunnel and
+//! [`forwards`] for a connection made to a socket it listens on, each a [`Sink`] fed in order
+//! from a thread of its own, whose output comes back as notifications.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -21,6 +22,7 @@ use serde_json::{Map, Value, json};
 use crate::anchor::{ExportTable, Outbox, Sink, fsops, sessions, tunnel};
 use crate::node::control::{Context, Notify, Ops, Refusal, refuse};
 use crate::node::edges::BoxFuture;
+use crate::node::forwards::{self, Forwards};
 use crate::proto::{Frame, Kind, Meta, Op, ProtocolError, RemoteError, Stream};
 
 /// The most bytes one `fs.read` or `fs.write` carries.
@@ -201,6 +203,7 @@ pub struct AnchorOps {
     execs: Mutex<HashMap<String, Arc<Exchange>>>,
     tunnels: Mutex<HashMap<String, Arc<Exchange>>>,
     pending: Mutex<HashMap<String, Pending>>,
+    forwards: Mutex<Forwards>,
 }
 
 impl AnchorOps {
@@ -349,6 +352,121 @@ impl AnchorOps {
         }
         locked(&self.tunnels).insert(name.clone(), Exchange::start(name.clone(), sink));
         Ok(json!({"tunnel": name}))
+    }
+
+    /// `tunnel.listen {name}` -> `{listen, path, dir, exe}`: a socket called `name` in the
+    /// anchor's own directory, each connection to which is announced as `tunnel.accepted` and
+    /// carried as a tunnel.
+    fn listen(self: &Arc<Self>, params: &Map<String, Value>, notify: Notify) -> Answer {
+        const METHOD: &str = "tunnel.listen";
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|name| forwards::plain(name))
+            .ok_or_else(|| params_refused(METHOD, "name as a plain file name"))?
+            .to_owned();
+        let mut held = locked(&self.forwards);
+        if held.taken(&name) {
+            return Err(refuse(409, format!("{name} is in use.")));
+        }
+        let os = |error: std::io::Error| failed(&RemoteError::from_io(&error, None));
+        let dir = held.dir().map_err(os)?;
+        let path = dir.join(&name);
+        let listener = tokio::net::UnixListener::bind(&path).map_err(os)?;
+        let listen = self.next("listen");
+        let ops = Arc::downgrade(self);
+        let named = listen.clone();
+        let accepting = tokio::spawn(async move {
+            loop {
+                let accepted = listener.accept().await;
+                let Some(ops) = ops.upgrade() else {
+                    return;
+                };
+                let Ok((stream, _)) = accepted else {
+                    drop(ops);
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                };
+                if let Err(error) = ops.accepted(&named, stream, Arc::clone(&notify)) {
+                    tracing::info!("listen {named}: {}", error.strerror);
+                }
+            }
+        });
+        held.listened(name, listen.clone(), accepting.abort_handle());
+        Ok(forwards::answer(&listen, &path, &dir))
+    }
+
+    /// One connection made to a socket listened on: announced, then carried as a tunnel.
+    fn accepted(
+        self: &Arc<Self>,
+        listen: &str,
+        stream: tokio::net::UnixStream,
+        notify: Notify,
+    ) -> Result<(), RemoteError> {
+        let stream = stream
+            .into_std()
+            .and_then(|stream| stream.set_nonblocking(false).map(|()| stream))
+            .map_err(|e| RemoteError::from_io(&e, None))?;
+        let name = self.next("tunnel");
+        let ops = Arc::downgrade(self);
+        let forgotten = name.clone();
+        let over: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            if let Some(ops) = ops.upgrade() {
+                locked(&ops.tunnels).remove(&forgotten);
+            }
+        });
+        // Held from before it is announced until it is in the table: what the controller
+        // sends it once it has heard of it waits for it there, and so does its own end.
+        let mut tunnels = locked(&self.tunnels);
+        // Said before anything it carries is: what it carries is the tunnel's, which the
+        // controller has to have heard of first.
+        notify("tunnel.accepted", json!({"listen": listen, "tunnel": name}));
+        let sink = forwards::carried(name.clone(), stream, notify, over)?;
+        tunnels.insert(name.clone(), Exchange::start(name, sink));
+        Ok(())
+    }
+
+    /// `tunnel.programs {programs: [{name, argv}]}` -> `{dir}`: a program in the anchor's own
+    /// directory for each, which runs its `argv` with the words it is run with after it; every
+    /// program written before that is not among them is taken away.
+    fn programs(&self, params: &Map<String, Value>) -> Answer {
+        const METHOD: &str = "tunnel.programs";
+        let wrong = || params_refused(METHOD, "programs as a list of {name, argv}");
+        let listed = params
+            .get("programs")
+            .and_then(Value::as_array)
+            .ok_or_else(wrong)?;
+        let mut programs: Vec<(String, Vec<String>)> = Vec::with_capacity(listed.len());
+        for one in listed {
+            let one = one.as_object().ok_or_else(wrong)?;
+            let name = one
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|name| forwards::plain(name) && !name.starts_with('.'))
+                .ok_or_else(wrong)?;
+            let argv: Vec<String> = one
+                .get("argv")
+                .and_then(Value::as_array)
+                .and_then(|argv| {
+                    argv.iter()
+                        .map(|word| word.as_str().map(str::to_owned))
+                        .collect::<Option<Vec<_>>>()
+                })
+                .filter(|argv| !argv.is_empty())
+                .ok_or_else(wrong)?;
+            if one.len() != 2 || programs.iter().any(|(had, _)| had == name) {
+                return Err(wrong());
+            }
+            programs.push((name.to_owned(), argv));
+        }
+        let mut held = locked(&self.forwards);
+        if let Some((name, _)) = programs.iter().find(|(name, _)| held.listening(name)) {
+            return Err(refuse(409, format!("{name} is in use.")));
+        }
+        let dir = held
+            .stock(&programs)
+            .map_err(|e| failed(&RemoteError::from_io(&e, None)))?;
+        Ok(json!({"dir": dir.to_string_lossy()}))
     }
 
     /// `fs.write {path, data, offset?, mode?, mtime_ns?, eof?}` -> `{size}`.
@@ -503,8 +621,11 @@ impl Ops for Arc<AnchorOps> {
         let ops = Arc::clone(self);
         let method = method.to_owned();
         Box::pin(async move {
-            if method == "tunnel.open" {
-                return ops.tunnel(&params, notify).await;
+            match method.as_str() {
+                "tunnel.open" => return ops.tunnel(&params, notify).await,
+                "tunnel.listen" => return ops.listen(&params, notify),
+                "tunnel.programs" => return ops.programs(&params),
+                _ => {}
             }
             let exports = context.exports.ok_or_else(|| {
                 failed(&RemoteError::new(
@@ -537,5 +658,6 @@ impl Ops for Arc<AnchorOps> {
         locked(&self.execs).clear();
         locked(&self.tunnels).clear();
         locked(&self.pending).clear();
+        locked(&self.forwards).end();
     }
 }

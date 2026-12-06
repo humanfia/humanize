@@ -18,6 +18,14 @@ always did, resuming the same conversation with `--resume` -- the id is Grok Bui
 way, and each transport picks up what the other opened. Nothing is served looser for the
 transport's sake: what moves is which of the two a turn is taken on.
 
+Except where the flow's own tools are offered, which reach Grok Build only as the
+`mcpServers` a protocol session is opened with -- `grok -p` takes no MCP server. Then a shaped
+turn stays on the protocol with the shape asked for in its prompt, and a fence that writes
+nothing is held open without its allowlist, by the confinement around the process alone, as
+both are where always-approve is locked off. What has no equivalent there -- the first turn of
+a fork, the web switched off or cut by the fence, the settings only `grok -p` takes -- is a
+turn refused with what it needed, rather than one whose model was never told of the tools.
+
 The prompt goes on the command line for that run because that is the only way in: Grok Build
 does not read a piped stdin as the prompt, and the two other ways it offers are a JSON literal
 and a file. `--prompt-file` is the one that would put a long prompt out of argv's way, and it
@@ -242,7 +250,9 @@ def _inspected(found: str) -> str:
         return ""
 
 
-def _granted(config: AgentConfig, *, locked: bool = False) -> tuple[str, ...]:
+def _granted(
+    config: AgentConfig, *, locked: bool = False, bridged: bool = False
+) -> tuple[str, ...]:
     """What a turn at this config is run as, said as the command line says it.
 
     Read off the fence and nothing else. A fence that writes nothing is approved its tools and
@@ -257,16 +267,21 @@ def _granted(config: AgentConfig, *, locked: bool = False) -> tuple[str, ...]:
     open on the protocol, every tool comes to the client to be granted, and the allowlist goes
     with the command line that alone carries it -- confinement refusing the writes.
 
+    And where the flow's own tools are offered, the approval without the allowlist: those
+    reach Grok Build only over the protocol, whose process refuses `--tools`, so a fence that
+    writes nothing is held open there too, approved its tools and held by confinement alone.
+
     Args:
       config: What the agent is to run at.
       locked: Whether always-approve is locked off where the agent runs.
+      bridged: Whether the process is to be handed the flow's own tools.
 
     Returns:
       The flags, to go on the command line as they are.
     """
     if config.fence is None or locked:
         return ()
-    if config.fence.writes:
+    if config.fence.writes or bridged:
         return (_APPROVAL,)
     allowed = _READERS + (_SEARCHERS if _searches(config) else ())
     return (_APPROVAL, "--tools", ",".join(allowed))
@@ -450,6 +465,12 @@ class GrokBuildSession(StreamSessionBase):
         that writes nothing is held by confinement alone, and what only `grok -p` can say is
         refused before a session opens (:meth:`GrokBuildAgent._admits`). Said once per agent.
 
+        So it does while the flow's own tools are offered, which reach Grok Build only as the
+        `mcpServers` a session is opened with: `grok -p` takes no MCP server. A shape and a
+        fence that writes nothing move to the protocol as they do under the lock; what has no
+        equivalent there -- the first turn of a fork, the web switched off, the settings
+        :func:`_extras` writes -- is refused, naming which (:meth:`_unbridged`).
+
         Args:
           prompt: The input prompt for this turn.
           schema: The shape to answer in, or None to take what the agent says.
@@ -458,21 +479,22 @@ class GrokBuildSession(StreamSessionBase):
           What the agent said, and the answer it ended on.
 
         Raises:
-          Unrecoverable: For a turn the command line has to take while the flow's own
-            callbacks are offered: `grok -p` takes no MCP server, and a turn whose model was
-            never told of them reads as a model that would not use them.
+          Unrecoverable: For a turn only the command line can take while the flow's own
+            tools are offered, which says what the turn needs that the protocol has no
+            equivalent for: a turn whose model was never told of the tools reads as a model
+            that would not use them.
         """
         agent = self._agent
         if isinstance(agent, GrokBuildAgent):
             agent._admits()  # noqa: SLF001 -- the session is the agent's own
         locked = _locks(agent)
-        if (schema is not None and not locked) or self._commanded() or self._forking():
+        if (
+            (schema is not None and not self._held_open())
+            or self._commanded()
+            or self._forking()
+        ):
             if self._agent.toolbox.offered():
-                said = (
-                    f"{_COMMAND} -p, which this turn needs, takes no MCP server, so it "
-                    "cannot be offered the flow's own callbacks"
-                )
-                raise Unrecoverable(1, [_COMMAND], "", said)
+                raise Unrecoverable(1, [_COMMAND], "", self._unbridged())
             with self._lock:
                 self._shut()
                 # The finite command transport checks the process's exit status after its
@@ -502,11 +524,60 @@ class GrokBuildSession(StreamSessionBase):
                 self._shut()
                 raise
 
-    def _shaped_ask(self, prompt: str, schema: type[BaseModel] | None) -> str:
-        """The prompt, with the shape under it where always-approve is locked off.
+    def _held_open(self) -> bool:
+        """Whether a shape and a fence that writes nothing are taken on the protocol.
 
-        `--json-schema` is `grok -p`'s, which has nobody to grant a tool call under the lock,
-        so a shaped turn is asked for its shape and taken on the protocol like any other.
+        Where always-approve is locked off, `grok -p` has nobody to grant a tool call; where
+        the flow's own tools are offered, it has no way to be handed them. Either way the
+        turn stays on the process held open, the shape asked for in the prompt and a fence
+        that writes nothing held by confinement alone.
+
+        Returns:
+          Whether always-approve is locked off or the flow's own tools are offered.
+        """
+        return bool(_locks(self._agent)) or bool(self._agent.toolbox.offered())
+
+    def _unbridged(self) -> str:
+        """Why this turn cannot be taken while the flow's own tools are offered.
+
+        Returns:
+          What it needs that only `grok -p` says, which takes no MCP server, each named with
+          why the protocol cannot say it instead.
+        """
+        config = self._agent.config
+        needs: list[str] = []
+        if self._forking():
+            needs.append(
+                "the first turn of a fork, which only `--fork-session` cuts: the Agent "
+                "Client Protocol opens or loads a session and has no call to fork one"
+            )
+        if config.fence is not None and not config.fence.online:
+            needs.append(
+                f"a fence cut off the network, which grok is told as `{_NO_WEB}` so that "
+                "its web search does not run at xAI's host past the fence: `grok agent` "
+                "has no such flag"
+            )
+        elif config.web_search is False:
+            needs.append(
+                f"web search switched off (`{_NO_WEB}`), a flag `grok agent` lacks"
+            )
+        if extras := [flag for flag in _extras(config) if flag in _EXTRAS]:
+            needs.append(
+                f"{', '.join(f'`{flag}`' for flag in extras)}, flags `grok agent` lacks"
+            )
+        names = ", ".join(one.name for one in self._agent.toolbox.offered())
+        return (
+            f"{_COMMAND}: this turn needs {'; and '.join(needs)}. Only `{_COMMAND} -p` "
+            f"says that, and it takes no MCP server, so the flow's own tools ({names}) "
+            "cannot be offered on it"
+        )
+
+    def _shaped_ask(self, prompt: str, schema: type[BaseModel] | None) -> str:
+        """The prompt, with the shape under it where the turn is held open on the protocol.
+
+        `--json-schema` is `grok -p`'s, which has nobody to grant a tool call under the lock
+        and no way to be handed the flow's own tools, so a shaped turn of either is asked for
+        its shape and taken on the protocol like any other (:meth:`_held_open`).
 
         Args:
           prompt: What the flow is asking.
@@ -515,7 +586,7 @@ class GrokBuildSession(StreamSessionBase):
         Returns:
           The prompt as this turn is to be given it.
         """
-        if schema is None or not _locks(self._agent):
+        if schema is None or not self._held_open():
             return prompt
         return prompt + _IN_SHAPE.format(
             schema=json.dumps(schema.model_json_schema(), indent=2)
@@ -568,9 +639,10 @@ class GrokBuildSession(StreamSessionBase):
         on the process already up.
 
         Returns:
-          Whether the fence writes nothing, its tools an allowlist, the agent is told not to
-          search the web -- or is fenced off the network, which says the same whatever it was
-          told -- or any of the settings only the top-level command has been asked for -- a
+          Whether the fence writes nothing, its tools an allowlist (except where such a
+          fence is held open on the protocol instead, :meth:`_held_open`), the agent is told
+          not to search the web -- or is fenced off the network, which says the same whatever
+          it was told -- or any of the settings only the top-level command has been asked for -- a
           sandbox profile, a cap on the turns under this one, subagents switched off, rules to
           append. Every one of them is refused by `grok agent` with `error: unexpected
           argument`, and an agent given one that the transport could not carry would be a
@@ -585,7 +657,7 @@ class GrokBuildSession(StreamSessionBase):
             (
                 config.fence is not None
                 and not config.fence.writes
-                and not _locks(self._agent)
+                and not self._held_open()
             )
             or not _searches(config)
             or _extras(config)
@@ -673,7 +745,9 @@ class GrokBuildSession(StreamSessionBase):
         `--tools` is refused there outright, `error: unexpected argument` -- and a turn that
         needs anything else never reaches this transport at all: :meth:`_stream` has already
         sent it to the command line. So whatever is said here is a flag this process takes,
-        and a fence that writes somewhere is held open as well as one that is not there.
+        and a fence that writes somewhere is held open as well as one that is not there --
+        and one that writes nothing too, without its allowlist, where always-approve is
+        locked off or the flow's own tools are offered (:meth:`_held_open`).
 
         Returns:
           The command, carrying what the protocol's process is configured by: the model, how
@@ -692,6 +766,7 @@ class GrokBuildSession(StreamSessionBase):
             *_granted(
                 self._agent.config,
                 locked=bool(_locks(self._agent)),
+                bridged=bool(self._agent.toolbox.offered()),
             ),
             *_LEADING.get(_leads(self._agent), ()),
             "stdio",

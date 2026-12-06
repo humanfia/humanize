@@ -5,15 +5,18 @@ description: Give an agent a tool or a command-line program whose every call run
 
 # Tools the agent can call
 
-Fake tools and fake command lines let an agent call back into your flow. When the agent invokes the tool or runs the program, a Python function in your flow answers.
+Reflective tools let an agent call back into your flow. When the agent invokes the tool or runs the program, a Python function in your flow answers.
 
 ![An agent calls a tool or runs a program, and a function in the flow's process answers it](/diagrams/builder-tools-1.svg)
 
-Use a `FakeTool` when the agent should call something by name with typed arguments. Use a `FakeCli` when a shell program is more natural, or when the harness does not serve tools.
+A `ReflectiveTool` has one of two modes:
+
+- `mcp` (the default): the agent calls the tool by name with typed arguments.
+- `cli`: the agent finds a program on its `PATH` and runs it from its shell. Use it when a shell program is more natural, or when the harness cannot be given tools.
 
 ## Declare a tool and a command line
 
-Declare tools and command lines on the agent role. Save this flow as `.hmz/flows/triage/__init__.py` to give its `triager` an `owner` tool and a `tix` program:
+Declare reflective tools on the agent role. Save this flow as `.hmz/flows/triage/__init__.py` to give its `triager` an `owner` tool and a `tix` program:
 
 ```python
 import pydantic
@@ -22,13 +25,11 @@ from hmz.flows import (
     Agent,
     AgentCollection,
     EnvCollection,
-    FakeCli,
-    FakeCommand,
-    FakeTool,
-    FakeToolAgentMixin,
     FlowContext,
     FlowParams,
     LocalEnv,
+    ReflectiveCommand,
+    ReflectiveTool,
     flow,
 )
 
@@ -60,17 +61,16 @@ def listed() -> list[str]:
     return tickets
 
 
-class Triager(Agent, FakeToolAgentMixin):
+class Triager(Agent):
     tools = (
-        FakeTool("owner", "Says which team owns a file of this repository.", owner, File),
-    )
-    clis = (
-        FakeCli(
+        ReflectiveTool("owner", "Says which team owns a file of this repository.", owner, File),
+        ReflectiveTool(
             "tix",
             "Files and lists the tickets of this run.",
-            (
-                FakeCommand("file", "Files a ticket.", file, Ticket),
-                FakeCommand("list", "Lists the tickets filed so far.", listed),
+            mode="cli",
+            commands=(
+                ReflectiveCommand("file", "Files a ticket.", file, Ticket),
+                ReflectiveCommand("list", "Lists the tickets filed so far.", listed),
             ),
         ),
     )
@@ -99,7 +99,7 @@ async def triage(
     return list(tickets)
 ```
 
-Set `tools` to a tuple of `FakeTool` and inherit `FakeToolAgentMixin`. Set `clis` to a tuple of `FakeCli`; it needs no mixin. Tell the agent in the prompt that the tool and program exist, and it decides when to call them.
+Set `tools` to a tuple of `ReflectiveTool`, in either mode; no mixin is needed. Tell the agent in the prompt that the tool and program exist, and it decides when to call them.
 
 Run the flow:
 
@@ -120,11 +120,11 @@ Open the agent's session in the app to see each call and the flow's reply.
 
 ## Write a tool
 
-`FakeTool(name, about, call, takes)` takes four arguments; `takes` is optional:
+`ReflectiveTool(name, about, call, takes)` makes an `mcp`-mode tool; `takes` is optional:
 
 | Field | Meaning |
 | --- | --- |
-| `name` | Tool name. Each name is used once per role. |
+| `name` | Tool name. Each name is used once per role, across both modes. |
 | `about` | One-sentence description. This is all the model sees about when to use the tool. |
 | `call` | Your function (`def` or `async def`). It receives an instance of `takes`, or no arguments when `takes` is `None`. |
 | `takes` | A pydantic model for the arguments, or `None`. The agent receives its JSON Schema: fields, types, required flags, and each `description`. |
@@ -142,13 +142,18 @@ The return value determines what the agent reads:
 
 ## Write a command line
 
-`FakeCli(name, about, commands)` puts a program on the agent's `PATH`. Each `FakeCommand(name, about, call, takes)` defines one subcommand. The agent inspects it with `--help`:
+`mode="cli"` puts a program named `name` on the agent's `PATH`. It takes one of two shapes:
+
+- A program of one command: `ReflectiveTool(name, about, call, takes, mode="cli")`. Its flags come from `takes`, and running it calls `call`.
+- A program of subcommands: `ReflectiveTool(name, about, mode="cli", commands=(...))`. Each `ReflectiveCommand(name, about, call, takes)` defines one subcommand.
+
+The agent inspects either with `--help`:
 
 ![A terminal running tix --help, tix file --help, tix file with no title, which prints the usage and an error, and tix file --title, which prints filed #1](/shots/builder-tools-cli.svg)
 
 *Humanize generates the help text from the `Ticket` model.*
 
-Each field of a command's `takes` model becomes a flag:
+Each field of a `takes` model becomes a flag:
 
 | Field in the model | Option |
 | --- | --- |
@@ -175,22 +180,29 @@ The program exits like a standard CLI:
 
 Non-zero exits do not fail the turn. The agent reads the output and exit status and continues.
 
-`FakeCli(...)` raises `ValueError` if the name is empty, starts with `.` or `-`, or contains characters other than letters, digits, `.`, `_`, and `-`. It also raises if you pass no commands or if two commands share a name.
+`ReflectiveTool(...)` raises `ValueError` when its parts do not fit its mode:
+
+- Any mode: `mode` is neither `mcp` nor `cli`, or `call` is given but is not callable.
+- `mcp`: the name is empty, `call` is missing, or `commands` is given.
+- `cli`: the name is empty, starts with `.` or `-`, or contains characters other than letters, digits, `.`, `_`, and `-`; not exactly one of `call` and `commands` is given; `takes` is given with `commands`; or two commands share a name.
 
 ## Check which harnesses work
 
-Fake command lines work on every harness except `litellm`, which has no shell. Fake tools require a harness that supports `FakeToolAgentMixin`:
+`hmz.flows.REFLECTIVE_MODES` maps each harness to the modes it takes. `cli` mode works on every harness except `litellm`, which has no shell. `mcp` mode needs a harness that can be given a tool it was not shipped with:
 
 | | Harness (`-a`) |
 | --- | --- |
-| Fake tools | `claude`, `codex`, `kimi`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh` |
-| No fake tools | `cursor-agent`, `mcode`, `litellm`, `acp` |
+| `mcp` and `cli` | `claude`, `codex`, `cursor-agent`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh`, `kimi` |
+| `cli` only | `mcode`, `acp` |
+| neither | `litellm` |
 
-Humanize rejects an unsupported harness before the first turn. See [Agent roles](/builder/agents) for mixins and the capability table.
+On `cursor-agent`, `mcp`-mode tools reach the agent as an MCP server in its user-level `mcp.json`, written into a private copy of its home for each turn, so Cursor runs it without a per-project approval and does not approve the workspace's own `.cursor/mcp.json` servers with it. A turn in a fence runs with `--force`, so the model calls the tools without asking. An agent with no permission runs without `--force`, where Cursor's print mode declines each tool call, so offering it tools raises `Unserved`.
+
+A role typed as one harness's protocol with a mode that harness lacks raises `FlowDefinitionError` when the flow loads. Any other unsupported harness is rejected before the first turn. See [Agent roles](/builder/agents) for the harness protocols.
 
 ## Test without an agent
 
-Call tools and programs from a scripted agent through its `FakeSession`. Call `session.use(name, arguments)` to get the text the agent would read. Call `session.run_cli(argv)` to get `(status, stdout, stderr)`.
+Call tools and programs from a scripted agent through its `FakeSession`. Call `session.use(name, arguments)` to get the text the agent would read from an `mcp`-mode tool. Call `session.run_cli(argv)` to get `(status, stdout, stderr)` from a `cli`-mode one.
 
 ```python
 # tests/test_triage.py
@@ -213,15 +225,15 @@ async def test_the_ticket_names_the_owner() -> None:
     assert filed == ["payments: total() ignores the coupon"]
 ```
 
-To test a CLI outside a flow, call `FakeCli.run(argv)` with the arguments after the program name. It returns `(status, stdout, stderr)`, and its command functions must be synchronous `def` functions.
+To test a program outside a flow, call `ReflectiveTool.run(argv)` on a `cli`-mode tool with the arguments after the program name. It returns `(status, stdout, stderr)`, and its functions must be synchronous `def` functions.
 
-Call `FakeTool.schema()` to inspect the JSON Schema given to the agent. See [Test a flow](/builder/testing) for more on scripted agents.
+Call `ReflectiveTool.schema()` on an `mcp`-mode tool to inspect the JSON Schema given to the agent. See [Test a flow](/builder/testing) for more on scripted agents.
 
 ## Good to know
 
-- Every session of a role gets its tools and programs, and an agent created with `derive` keeps them. When you pass the agent to a subflow, the subflow's role definition replaces them.
+- Every session of a role gets its reflective tools, and an agent created with `derive` keeps them. When you pass the agent to a subflow, the subflow's role definition replaces them.
 - Tool and command functions live at module scope, so state like `tickets` persists across runs in the same process. Clear module state at the start of the flow.
-- Declaring `tools` without `FakeToolAgentMixin`, or reusing a tool or program name on the same role, raises `FlowDefinitionError` when the flow loads.
-- Fake tools require the harness to run on the same machine as the flow, except on `omp`. A turn whose `harness_runtime` puts the harness on another machine raises `UnsupportedOperation`; with no `harness_runtime`, the harness stays on this machine. See [Where the harness runs](/builder/turns#where-the-harness-runs). Fake command lines have no such limit.
-- On `grok`, a role with fake tools cannot run a turn with an `output_schema`, the first turn of a fork, a turn with the network off, or a turn that cannot write to the workdir. Each raises `HarnessUnrecoverable`.
-- To answer free-form questions the agent asks the user, use the `on_ask_user` hook instead of a fake tool. See [Hooks](/builder/hooks).
+- Reusing a tool name on the same role raises `FlowDefinitionError` when the flow loads. So does setting `clis`, `_clis` or `_tools`, the names before `tools` took every reflective tool: put a command line in `tools` as `ReflectiveTool(..., mode="cli")`.
+- Reflective tools of both modes work wherever the harness runs, including an SSH host or a container chosen with `harness_runtime`. The function still runs in the flow's process. On another machine, the agent reaches it through the `coganchor` program Humanize puts there, and `cli`-mode tools are put first on the CLI's `PATH` there. A turn fails, saying why, when Humanize cannot reach that machine to set them up. See [Where the harness runs](/builder/turns#where-the-harness-runs).
+- On `grok`, a role with `mcp`-mode tools cannot run the first turn of a fork, a turn with the network off, or an agent set up with web search off or another setting only `grok -p` takes, because `grok -p` takes no MCP server. Each raises `HarnessUnrecoverable` naming which. A turn with an `output_schema` or a read-only permission runs with the tools: the schema is asked for in the prompt, and the fence holds the permission.
+- To answer free-form questions the agent asks the user, use the `on_ask_user` hook instead of a reflective tool. See [Hooks](/builder/hooks).

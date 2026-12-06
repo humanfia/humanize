@@ -10,7 +10,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from hmz.coganchor.agents.clis import Shelf
-from hmz.coganchor.faking import FakeCli, FakeCommand
+from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 
 
 class Colour(enum.Enum):
@@ -32,14 +32,17 @@ def _filed(ticket: File) -> File:
     return ticket
 
 
-def _tix(*more: FakeCommand) -> FakeCli:
-    return FakeCli(
-        "tix", "Track tickets.", (FakeCommand("file", "File one.", _filed, File), *more)
+def _tix(*more: ReflectiveCommand) -> ReflectiveTool:
+    return ReflectiveTool(
+        "tix",
+        "Track tickets.",
+        mode="cli",
+        commands=(ReflectiveCommand("file", "File one.", _filed, File), *more),
     )
 
 
 def test_help_lists_what_it_is_for_and_every_command() -> None:
-    code, out, err = _tix(FakeCommand("list", "List them.", lambda: None)).run(
+    code, out, err = _tix(ReflectiveCommand("list", "List them.", lambda: None)).run(
         ["--help"]
     )
     assert (code, err) == (0, "")
@@ -134,7 +137,12 @@ def test_a_line_it_will_not_take_is_a_usage_error(argv: list[str], said: str) ->
 def test_what_the_function_answers_is_what_is_printed(
     answers: object, printed: str | None
 ) -> None:
-    cli = FakeCli("one", "One.", (FakeCommand("go", "Go.", lambda: answers),))
+    cli = ReflectiveTool(
+        "one",
+        "One.",
+        mode="cli",
+        commands=(ReflectiveCommand("go", "Go.", lambda: answers),),
+    )
     code, out, err = cli.run(["go"])
     assert (code, err) == (0, "")
     if printed is None:
@@ -147,13 +155,14 @@ def test_a_function_leaving_with_a_status_exits_with_it() -> None:
     def leaves(code: object) -> None:
         raise SystemExit(code)
 
-    cli = FakeCli(
+    cli = ReflectiveTool(
         "one",
         "One.",
-        (
-            FakeCommand("four", "4.", lambda: leaves(4)),
-            FakeCommand("none", "0.", lambda: leaves(None)),
-            FakeCommand("said", "1.", lambda: leaves("out of tickets")),
+        mode="cli",
+        commands=(
+            ReflectiveCommand("four", "4.", lambda: leaves(4)),
+            ReflectiveCommand("none", "0.", lambda: leaves(None)),
+            ReflectiveCommand("said", "1.", lambda: leaves("out of tickets")),
         ),
     )
     assert cli.run(["four"]) == (4, "", "")
@@ -162,25 +171,116 @@ def test_a_function_leaving_with_a_status_exits_with_it() -> None:
 
 
 def test_a_function_that_raises_is_a_program_that_failed() -> None:
-    cli = FakeCli("one", "One.", (FakeCommand("go", "Go.", lambda: 1 / 0),))
+    cli = ReflectiveTool(
+        "one",
+        "One.",
+        mode="cli",
+        commands=(ReflectiveCommand("go", "Go.", lambda: 1 / 0),),
+    )
     assert cli.run(["go"]) == (1, "", "one: ZeroDivisionError: division by zero\n")
 
 
 @pytest.mark.parametrize("name", ["", "a/b", "-x", ".x", "a b"])
 def test_a_name_no_shell_could_run_is_refused(name: str) -> None:
     with pytest.raises(ValueError, match="not a name"):
-        FakeCli(name, "No.", (FakeCommand("go", "Go.", lambda: None),))
+        ReflectiveTool(
+            name,
+            "No.",
+            mode="cli",
+            commands=(ReflectiveCommand("go", "Go.", lambda: None),),
+        )
 
 
 def test_a_command_line_needs_commands_each_named_once() -> None:
-    with pytest.raises(ValueError, match="no commands"):
-        FakeCli("one", "One.", ())
+    with pytest.raises(ValueError, match="exactly one of them"):
+        ReflectiveTool("one", "One.", mode="cli", commands=())
     with pytest.raises(ValueError, match="twice"):
-        FakeCli(
+        ReflectiveTool(
             "one",
             "One.",
-            (FakeCommand("go", "a", print), FakeCommand("go", "b", print)),
+            mode="cli",
+            commands=(
+                ReflectiveCommand("go", "a", print),
+                ReflectiveCommand("go", "b", print),
+            ),
         )
+
+
+def test_a_program_of_one_command_takes_its_flags_with_no_command_named() -> None:
+    cli = ReflectiveTool("file-it", "Files one.", _filed, File, mode="cli")
+
+    code, out, err = cli.run(["--help"])
+    assert (code, err) == (0, "")
+    assert out.startswith("usage: file-it ")
+    assert "Files one." in out
+    assert "--title TITLE" in out
+    code, out, err = cli.run(["--title", "red", "--urgent"])
+    assert (code, err) == (0, "")
+    assert json.loads(out)["urgent"] is True
+    code, out, err = cli.run([])
+    assert (code, out) == (2, "")
+    assert "--title" in err
+
+
+def test_a_program_of_one_command_may_take_nothing() -> None:
+    cli = ReflectiveTool("hi", "Says hi.", lambda: "hi", mode="cli")
+
+    assert cli.run([]) == (0, "hi\n", "")
+    assert cli.run(["extra"])[0] == 2
+
+
+@pytest.mark.parametrize(
+    ("given", "says"),
+    [
+        ({"mode": "cli"}, "exactly one of them"),
+        (
+            {
+                "call": print,
+                "mode": "cli",
+                "commands": (ReflectiveCommand("go", "Go.", print),),
+            },
+            "exactly one of them",
+        ),
+        (
+            {
+                "takes": File,
+                "mode": "cli",
+                "commands": (ReflectiveCommand("go", "Go.", print),),
+            },
+            "takes is a call's",
+        ),
+        ({}, "an mcp-mode tool needs a call"),
+        (
+            {"call": print, "commands": (ReflectiveCommand("go", "Go.", print),)},
+            "an mcp-mode tool has no commands",
+        ),
+        ({"call": print, "mode": "shell"}, "'mcp' or 'cli'"),
+        (
+            # The commands where a command line once took them, third.
+            {"call": (ReflectiveCommand("go", "Go.", print),)},
+            r"call is not callable; .*mode='cli', commands=",
+        ),
+    ],
+)
+def test_a_tool_whose_parts_disagree_with_its_mode_is_refused(
+    given: dict[str, object], says: str
+) -> None:
+    with pytest.raises(ValueError, match=says):
+        ReflectiveTool("one", "One.", **given)  # pyright: ignore[reportArgumentType]
+
+
+def test_each_mode_answers_only_what_it_is_reached_by() -> None:
+    tool = ReflectiveTool("one", "One.", print)
+    cli = ReflectiveTool("one", "One.", print, mode="cli")
+
+    assert tool.mode == "mcp"
+    assert tool.schema() == {"type": "object", "properties": {}}
+    with pytest.raises(ValueError, match="mcp-mode tool, which no agent runs"):
+        tool.run([])
+    with pytest.raises(ValueError, match="cli-mode tool, which has flags"):
+        cli.schema()
+    with pytest.raises(ValueError, match="program of commands"):
+        _tix().called({})
 
 
 def test_a_shelf_nothing_was_shelved_on_has_nowhere_and_adds_nothing() -> None:
@@ -210,7 +310,12 @@ def _sized(one: Sized) -> Sized:
 
 
 def test_choices_that_are_not_words_and_aliased_fields_are_taken_as_typed() -> None:
-    cli = FakeCli("one", "One.", (FakeCommand("go", "Go.", _sized, Sized),))
+    cli = ReflectiveTool(
+        "one",
+        "One.",
+        mode="cli",
+        commands=(ReflectiveCommand("go", "Go.", _sized, Sized),),
+    )
     code, out, err = cli.run(["go", "--n", "2", "--size", "2", "--from-", "there"])
     assert (code, err) == (0, "")
     assert json.loads(out) == {"n": 2, "size": 2, "from_": "there"}

@@ -21,10 +21,10 @@ from pydantic import BaseModel
 from hmz.coganchor import providers
 from hmz.coganchor.agents import (
     Failed,
-    FakeTool,
     KimiCodeCLIAgent,
     KimiCodeCLIAgentConfig,
     Question,
+    ReflectiveTool,
 )
 from hmz.coganchor.gateway import gatewayable
 from hmz.coganchor.providers import Provider
@@ -214,11 +214,19 @@ def test_a_flow_s_callback_is_a_tool_kimi_reaches_over_mcp(
     session = agent.new()
     try:
         session.offers(
-            [FakeTool(name="lookup", about="Looks up.", call=looks_up, takes=_Word)]
+            [
+                ReflectiveTool(
+                    name="lookup", about="Looks up.", call=looks_up, takes=_Word
+                )
+            ]
         )
         answered = session('tool lookup {"word": "kiwi"}')
         session.offers(
-            [FakeTool(name="define", about="Defines.", call=looks_up, takes=_Word)]
+            [
+                ReflectiveTool(
+                    name="define", about="Defines.", call=looks_up, takes=_Word
+                )
+            ]
         )
         again = session('tool define {"word": "fig"}')
         # And the daemon it replaced goes, once no turn is running on it.

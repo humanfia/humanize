@@ -3,6 +3,7 @@
 
 pub mod control;
 pub mod edges;
+pub mod forwards;
 pub mod http;
 pub mod ops;
 pub mod relay;

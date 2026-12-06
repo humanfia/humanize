@@ -5474,7 +5474,7 @@ An agent turn, a fence and a turn run as an account are the bundled `coganchor` 
 
 Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them.
 
-`coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out.
+`coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out. `coganchor internal tools` and `coganchor internal cli` are `hmz internal tools` and `hmz internal cli` for a machine without Humanize: an agent's CLI on another machine runs them to reach the flow's tools and command lines.
 
 ### cog options
 
@@ -5504,6 +5504,7 @@ The options of `coganchor cog`, which the controller's `turns.start` also takes 
 | `--home` | `JSON` | The CLI's virtual home. |
 | `--installs` | `LINE` | The shell command to install CLI dependencies on the target. |
 | `--fence` | `JSON` | The fence policy applied to the agent. |
+| `--path` | `DIR` | A directory put first on the agent's `PATH`, on the machine the agent runs on. Repeatable. |
 | `--check` | | Queries the target identity and exits. |
 | `--log-level` | `debug`, `info`, `warning`, `error` | Default `warning`. |
 
@@ -5518,5 +5519,5 @@ The options of `coganchor cog`, which the controller's `turns.start` also takes 
 | `--policy` | `fence` | `JSON` or `@PATH` | The fence policy, or a file holding it. |
 | `--relay` | `fence` | `DIR` | Carries loopback through this directory inside a network namespace. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
-| `--at` | `hook`, `tools`, `cli` | `SOCKET` | The socket the flow serves. Required. |
+| `--at` | `hook`, `tools`, `cli` | `SOCKET` | The socket the flow serves. Required. Also taken by `coganchor internal tools` and `coganchor internal cli`. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |

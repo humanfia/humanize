@@ -19,10 +19,10 @@ from hmz.coganchor import fence
 from hmz.coganchor.agents import (
     KEEPING,
     Failed,
-    FakeTool,
     KimiCodeCLIAgent,
     KimiCodeCLIAgentConfig,
     KimiCodeCLISession,
+    ReflectiveTool,
     Unrecoverable,
     driver,
 )
@@ -1028,7 +1028,7 @@ def toolbox(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     return at
 
 
-_SECRET = FakeTool("secret", "Says the secret word.", lambda: "")
+_SECRET = ReflectiveTool("secret", "Says the secret word.", lambda: "")
 
 
 def test_the_flows_tools_are_a_server_in_the_daemons_mcp_json(

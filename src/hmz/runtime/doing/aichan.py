@@ -27,7 +27,14 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 import pydantic
 
 from hmz import machine
-from hmz.flows import FakeCli, FakeCommand, FakeTool, Permission, allow, deny, read_only
+from hmz.flows import (
+    Permission,
+    ReflectiveCommand,
+    ReflectiveTool,
+    allow,
+    deny,
+    read_only,
+)
 
 if TYPE_CHECKING:
     import socket
@@ -698,7 +705,7 @@ _CALLS: tuple[
 )
 
 
-def offered(link: Link) -> tuple[tuple[FakeTool, ...], FakeCli]:
+def offered(link: Link) -> tuple[tuple[ReflectiveTool, ...], ReflectiveTool]:
     """Her tools, and the same calls as the command line `hmz-ai`, over one link.
 
     Args:
@@ -708,14 +715,15 @@ def offered(link: Link) -> tuple[tuple[FakeTool, ...], FakeCli]:
       The tools, and the command line: `hmz-ai <call> --<param> ...`, a mapping typed as JSON.
     """
     tools = tuple(
-        FakeTool(name, about, functools.partial(call, link), takes)
+        ReflectiveTool(name, about, functools.partial(call, link), takes)
         for name, about, call, takes in _CALLS
     )
-    cli = FakeCli(
+    cli = ReflectiveTool(
         "hmz-ai",
         "Operates hmz, as Ai-chan's tools do.",
-        tuple(
-            FakeCommand(
+        mode="cli",
+        commands=tuple(
+            ReflectiveCommand(
                 name.replace("_", "-"), about, functools.partial(call, link), takes
             )
             for name, about, call, takes in _CALLS

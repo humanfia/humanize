@@ -17,6 +17,7 @@ from hmz.coganchor.agents import (
     GrokBuildAgent,
     GrokBuildAgentConfig,
     GrokBuildSession,
+    ReflectiveTool,
     driver,
 )
 from hmz.coganchor.agents.config import Unfenced, Unserved
@@ -825,3 +826,118 @@ def test_a_tool_call_a_single_run_could_not_have_approved_fails_the_fenced_turn(
 
     with pytest.raises(Unrecoverable, match=r"Edit calc\.py was not run"):
         _turn(agent.new(tmp_path))
+
+
+#: The flow's own tool, and the server a conversation offering it is opened with.
+_LOOKUP = ReflectiveTool(name="lookup", about="Looks up.", call=lambda: "found")
+_BRIDGE = {"humanize": {"type": "stdio", "command": "bridge", "args": ["--to", "x"]}}
+
+
+def _offering(monkeypatch: pytest.MonkeyPatch, agent: GrokBuildAgent) -> None:
+    """The flow's own tool offered to the agent, served by nothing that opens a socket."""
+    monkeypatch.setattr(agent.toolbox, "offered", lambda: (_LOOKUP,))
+    monkeypatch.setattr(agent.toolbox, "names", lambda: ("lookup",))
+
+    def config(named: str = "humanize") -> dict[str, Any]:
+        del named
+        return {"mcpServers": _BRIDGE}
+
+    monkeypatch.setattr(agent.toolbox, "config", config)
+
+
+@pytest.mark.parametrize("fence", [None, _READS, _WRITES])
+def test_with_tools_offered_a_shaped_turn_is_asked_for_its_shape_on_acp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fence: Fence | None
+) -> None:
+    answered = _chunk("agent_message_chunk", '{"word": "kiwi"}')
+    spawned = spawning(monkeypatch, answers=_acp([answered]))
+    agent = _agent(fence=fence)
+    heard(agent)
+    _offering(monkeypatch, agent)
+
+    said = agent.new(tmp_path)("hello", schema=_Word)
+
+    assert said == _Word(word="kiwi")
+    (process,) = spawned
+    argv = process.args[process.args.index("grok") :]
+    assert argv[:2] == ["grok", "agent"]
+    assert "--json-schema" not in argv
+    # A fence that writes nothing is approved its tools and held by confinement: the
+    # allowlist is `grok -p`'s, and `grok agent` refuses it.
+    assert "--tools" not in argv
+    assert ("--always-approve" in argv) == (fence is not None)
+    told = _told(process.told)
+    (opened,) = [one for one in told if one.get("method") == "session/new"]
+    (server,) = opened["params"]["mcpServers"]
+    assert (server["name"], server["command"]) == ("humanize", "bridge")
+    (prompt,) = [one for one in told if one.get("method") == "session/prompt"]
+    assert '"word"' in prompt["params"]["prompt"][0]["text"]
+
+
+def test_with_tools_offered_a_fence_that_writes_nothing_stays_on_acp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_acp())
+    agent = _agent(fence=_READS)
+    heard(agent)
+    _offering(monkeypatch, agent)
+
+    events = _turn(agent.new(tmp_path), "hello")
+
+    assert events[-1].text == "done"
+    (process,) = spawned
+    argv = process.args[process.args.index("grok") :]
+    assert argv[:2] == ["grok", "agent"]
+    assert "--always-approve" in argv
+    assert "--tools" not in argv
+
+
+@pytest.mark.parametrize(
+    ("said", "why"),
+    [
+        ({"fence": _WRITES, "web_search": False}, "web search switched off"),
+        ({"web_search": False}, "web search switched off"),
+        ({"fence": Fence(online=False)}, "a fence cut off the network"),
+        ({"fence": Fence(write=("/w",), online=False)}, "a fence cut off the network"),
+        ({"max_turns": 3}, "`--max-turns`"),
+        (
+            {"fence": _READS, "rules": "be brief", "subagents": False},
+            "`--no-subagents`",
+        ),
+    ],
+)
+def test_with_tools_offered_what_only_grok_p_says_is_refused_naming_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, said: dict[str, Any], why: str
+) -> None:
+    spawned = spawning(monkeypatch, answers=_acp())
+    agent = _agent(**said)
+    heard(agent)
+    _offering(monkeypatch, agent)
+
+    with pytest.raises(Unrecoverable) as refused:
+        _turn(agent.new(tmp_path))
+
+    assert why in str(refused.value.stderr)
+    assert "takes no MCP server" in str(refused.value.stderr)
+    assert "lookup" in str(refused.value.stderr)
+    assert not spawned
+
+
+def test_with_tools_offered_a_fork_s_first_turn_is_refused_naming_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_acp())
+    agent = _agent(fence=_WRITES)
+    heard(agent)
+    _offering(monkeypatch, agent)
+    session = agent.new(tmp_path)
+    _turn(session)
+    fork = session.fork()
+    assert isinstance(fork, GrokBuildSession)
+
+    with pytest.raises(Unrecoverable) as refused:
+        _turn(fork)
+
+    assert "first turn of a fork" in str(refused.value.stderr)
+    assert "--fork-session" in str(refused.value.stderr)
+    assert len(spawned) == 1

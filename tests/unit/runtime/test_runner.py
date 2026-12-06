@@ -169,7 +169,11 @@ class AgentRole:
     capabilities: frozenset[type] = frozenset()
     permission: Permission = Permission()
     skills: tuple[str, ...] = ()
-    clis: tuple[object, ...] = ()
+
+    def unserved(self, harness: object) -> str | None:
+        """Takes every harness: no role here declares a reflective tool."""
+        del harness
+        return None
 
 
 @dataclass(frozen=True)
