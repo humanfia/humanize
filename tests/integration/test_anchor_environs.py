@@ -97,6 +97,33 @@ async def _uses(driver: EnvDriver, work: Path) -> None:
     assert out.strip() == str(work / "sub")
     with pytest.raises(EnvFileNotFound):
         await driver.read("missing")
+    await _given_variables(driver)
+
+
+def _variables(out: str) -> dict[str, str]:
+    """What `env -0` wrote, by name."""
+    return dict(one.split("=", 1) for one in out.split("\0") if "=" in one)
+
+
+async def _given_variables(driver: EnvDriver) -> None:
+    """A command is run with variables laid over the machine's, and without those unset."""
+    status, out, _ = await driver.exec(["env", "-0"], timeout=PATIENCE)
+    assert status == 0
+    theirs = _variables(out)
+    gone = next(name for name in sorted(theirs) if name not in {"PATH", "PWD"})
+    status, out, _ = await driver.exec(
+        ["env", "-0"],
+        timeout=PATIENCE,
+        env={"HMZ_GIVEN": "a b=c", gone: None},
+    )
+    assert status == 0
+    given = _variables(out)
+    assert given["HMZ_GIVEN"] == "a b=c"
+    assert gone not in given
+    status, out, _ = await driver.exec(
+        'printf %s "$HMZ_GIVEN"', timeout=PATIENCE, env={"HMZ_GIVEN": "x"}
+    )
+    assert (status, out) == (0, "x")
 
 
 @pytest.fixture

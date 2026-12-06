@@ -19,6 +19,7 @@ from hmz.flows import (
     Env,
     EnvBackendKind,
     EnvCollection,
+    EnvError,
     FakeCli,
     FakeCommand,
     FakeTool,
@@ -86,6 +87,7 @@ class Run:
         self.releases: dict[int, object] = {}
         self.held: list[HeldEnv] = []
         self.forgot: list[tuple[object, str, str]] = []
+        self.variables: dict[int, tuple[object, dict[str, str | None]]] = {}
 
     def holds(self, env: HeldEnv) -> None:
         self.held.append(env)
@@ -155,6 +157,9 @@ async def test_an_env_view_says_what_its_driver_is() -> None:
     ("capabilities", "doing"),
     [
         (frozenset[type](), "exec"),
+        (frozenset({FilesEnvMixin}), "getenv"),
+        (frozenset({FilesEnvMixin}), "environ"),
+        (frozenset({FilesEnvMixin}), "setenv"),
         (frozenset({ShellEnvMixin}), "a script exec"),
         (frozenset({ShellEnvMixin}), "read"),
         (frozenset({ShellEnvMixin}), "write"),
@@ -174,6 +179,9 @@ async def test_what_the_role_did_not_declare_is_not_granted(
     view, node = _env(capabilities)
     calls: dict[str, Any] = {
         "exec": lambda: view.exec(["make"]),
+        "getenv": lambda: view.getenv("A"),
+        "environ": view.environ,
+        "setenv": lambda: view.setenv("A", "1"),
         "a script exec": lambda: view.exec("make"),
         "read": lambda: view.read("x"),
         "write": lambda: view.write("x", b""),
@@ -219,6 +227,92 @@ async def test_exec_takes_one_command(
 
     with pytest.raises(TypeError, match="one command"):
         await view.exec(*args, **named)
+
+
+def _shell(**variables: str) -> tuple[EnvView, FakeEnvDriver, Any]:
+    node = _node()
+    driver = FakeEnvDriver(variables=variables)
+    grant = Grant.of(frozenset({ShellEnvMixin, BashEnvMixin, SubdirEnvMixin}))
+    return EnvView(driver, grant, node, "repo", "repo=local/work"), driver, node
+
+
+async def test_variables_are_the_machines_until_one_is_set() -> None:
+    view, driver, _ = _shell(HOME="/home/me", LANG="C")
+
+    assert await view.environ() == {"HOME": "/home/me", "LANG": "C"}
+    assert await view.getenv("LANG") == "C"
+    assert await view.getenv("NONE") is None
+    # Asked with nothing laid over the machine's, every program is run as it was before.
+    await view.exec(["true"])
+    assert driver.given[-1] == {}
+
+
+async def test_what_is_set_is_laid_over_the_machines_for_every_later_command() -> None:
+    view, driver, node = _shell(HOME="/home/me", LANG="C")
+
+    await view.setenv("LANG", "en_US.UTF-8")
+    await view.setenv("TOKEN", "a=b c")
+    await view.setenv("HOME", None)
+    await view.exec(["true"])
+    await view.shell("echo $LANG")
+
+    assert (
+        driver.given[-2:]
+        == [{"LANG": "en_US.UTF-8", "TOKEN": "a=b c", "HOME": None}] * 2
+    )
+    assert await view.environ() == {"LANG": "en_US.UTF-8", "TOKEN": "a=b c"}
+    assert await view.getenv("HOME") is None
+    assert await view.getenv("TOKEN") == "a=b c"
+    await view.setenv("HOME", "/elsewhere")
+    assert await view.getenv("HOME") == "/elsewhere"
+    assert node.checks == 10
+
+
+async def test_another_view_of_the_same_environment_sees_what_was_set() -> None:
+    view, driver, node = _shell()
+    await view.setenv("A", "1")
+
+    # As a callee handed the environment sees it: another view of the same driver.
+    callee = EnvView(driver, view.grant, node, "callee", "repo=local/work")
+
+    assert await callee.getenv("A") == "1"
+
+
+async def test_a_derived_environment_starts_with_a_copy_of_the_variables() -> None:
+    view, _, _ = _shell()
+    await view.setenv("A", "1")
+
+    sub = await view.derive_subdir(subdir="sub")
+    await sub.setenv("A", "2")
+    await view.setenv("B", "3")
+
+    assert await view.getenv("A") == "1"
+    assert await sub.getenv("A") == "2"
+    assert await sub.getenv("B") is None
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("", "1"), ("A=B", "1"), ("A\0", "1"), ("A", "1\0")],
+)
+async def test_what_is_not_a_variable_is_refused(name: str, value: str) -> None:
+    view, _, node = _shell()
+
+    with pytest.raises(ValueError, match="not a"):
+        await view.setenv(name, value)
+    if value == "1":
+        with pytest.raises(ValueError, match="not a variable"):
+            await view.getenv(name)
+    assert node.run.variables == {}
+
+
+async def test_a_machine_that_cannot_say_its_variables_is_an_env_error() -> None:
+    node = _node()
+    driver = FakeEnvDriver(run={("env", "-0"): (127, "", "env: not found")})
+    view = EnvView(driver, Grant.of(frozenset({ShellEnvMixin})), node, "r", "r=x")
+
+    with pytest.raises(EnvError, match="env: not found"):
+        await view.environ()
 
 
 async def test_what_is_derived_is_a_view_of_the_same_role_named_by_how_it_was_derived() -> (

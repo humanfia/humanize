@@ -891,12 +891,14 @@ class EnvDriver(Protocol):
         argv: Sequence[str] | str,
         *,
         timeout: float,  # noqa: ASYNC109 -- the command's, enforced by killing it
+        env: Mapping[str, str | None] | None = None,
     ) -> tuple[int, str, str]:
         """Runs a program, or a bash script given as a string, in the workdir.
 
         Args:
           argv: The program and its arguments, run with no shell; or a script, run by bash.
           timeout: Seconds it may take, or 0 for no limit.
+          env: Variables laid over the machine's for it: a value, or None to unset one.
 
         Returns:
           The exit status, stdout and stderr, decoded as UTF-8 with errors replaced.

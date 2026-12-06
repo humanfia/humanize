@@ -1553,6 +1553,15 @@ class ExecResult(NamedTuple):
     stderr: str
 
 class ShellEnvMixin(Protocol):
+    """Runs programs, with variables of the environment's own over the machine's.
+
+    Variables set or unset by `setenv` are the environment's alone, overlaid on the
+    machine's for every later `exec` and `shell` through any flow call it is handed to.
+    A derived environment starts with a copy, and neither sees the other's later
+    changes. They are not kept across a resumption, and an agent's turn does not get
+    them.
+    """
+
     async def exec(
         self,
         argv: SequenceNotStr[str],
@@ -1569,6 +1578,28 @@ class ShellEnvMixin(Protocol):
             EnvCommandFailed: With `check`, a non-zero exit status.
             EnvCommandTimeout: The program ran past `timeout` and was killed.
             EnvError: The program cannot be started.
+        """
+
+    async def getenv(self, name: str) -> str | None:
+        """The value `exec` would give `name`, or `None` where it would be unset.
+
+        Raises:
+            ValueError: `name` is empty or holds `=` or NUL.
+            EnvError: The machine cannot be asked.
+        """
+
+    async def environ(self) -> dict[str, str]:
+        """Every variable `exec` would give a program: the machine's, overlaid by its own.
+
+        Raises:
+            EnvError: The machine cannot be asked.
+        """
+
+    async def setenv(self, name: str, value: str | None) -> None:
+        """Give `name` `value` in every later `exec`, or unset it there where `None`.
+
+        Raises:
+            ValueError: `name` is empty or holds `=` or NUL, or `value` holds NUL.
         """
 
 class BashEnvMixin(ShellEnvMixin, Protocol):

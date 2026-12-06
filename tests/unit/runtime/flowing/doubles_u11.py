@@ -157,6 +157,7 @@ class MemoryMachine(Machine):
       files: Every file, by absolute path.
       dirs: Every directory, by absolute path.
       started: Every program started, with where.
+      given: The variables each was started with over the machine's, as `started` has them.
       runs: What each of those became, in the same order.
       answer: What answers a program that is none of the driver's own scripts.
       tools: Whether each program was seen on its PATH; one not in it was never looked for.
@@ -186,6 +187,7 @@ class MemoryMachine(Machine):
         self.files: dict[PurePosixPath, bytes] = {}
         self.dirs: set[PurePosixPath] = {PurePosixPath("/"), *map(PurePosixPath, dirs)}
         self.started: list[tuple[tuple[str, ...], PurePosixPath]] = []
+        self.given: list[dict[str, str | None]] = []
         self.runs: list[ScriptedRun] = []
         self.answer: Callable[[tuple[str, ...], PurePosixPath], Said] = _ok
         self.tools: dict[str, bool] = {}
@@ -224,13 +226,19 @@ class MemoryMachine(Machine):
     async def state(self) -> PurePosixPath:
         return self.where
 
-    async def start(self, argv: Sequence[str], cwd: PurePosixPath) -> ScriptedRun:
+    async def start(
+        self,
+        argv: Sequence[str],
+        cwd: PurePosixPath,
+        env: Mapping[str, str | None] | None = None,
+    ) -> ScriptedRun:
         if self.broken is not None:
             raise self.broken
         if cwd not in self.dirs:
             raise EnvUnavailable(f"the workdir {cwd} is not there")
         command = tuple(argv)
         self.started.append((command, cwd))
+        self.given.append(dict(env or {}))
         run = ScriptedRun(self._scripted(command, cwd))
         self.runs.append(run)
         return run
@@ -441,6 +449,7 @@ class FakeRemote:
       commands: Every command started that was not the probe, with where.
       execs: What each of those became, in the same order.
       envs: The environment each command run on a pty was started with.
+      given: The environment each command run on pipes was started with.
       renamed: Every move it was asked for.
       connects: How many times it was opened.
       closes: How many times it was closed.
@@ -459,6 +468,7 @@ class FakeRemote:
     )
     execs: list[FakeExec] = field(default_factory=list[FakeExec])
     envs: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
+    given: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
     renamed: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     connects: int = 0
     closes: int = 0
@@ -495,6 +505,7 @@ class FakeRemote:
             running = FakeExec(self, ended, wrote, winsize)
             self.execs.append(running)
             return running
+        self.given.append(dict(env))
         said = self.answer(argv, cwd)
         running = FakeExec(self, ended if said is None else None)
         self.execs.append(running)
