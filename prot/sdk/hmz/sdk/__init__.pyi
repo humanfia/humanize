@@ -22,6 +22,7 @@ import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from types import ModuleType
 from typing import Any, NamedTuple, Protocol, type_check_only
 
 import pydantic
@@ -29,6 +30,7 @@ import pydantic
 from hmz.flows import (
     Budget,
     EnvBackendKind,
+    Flow,
     FlowParams,
     HarnessKind,
     Permission,
@@ -131,7 +133,7 @@ class Hmz:
 
     def runner(
         self,
-        flow: str | os.PathLike[str],
+        flow: str | os.PathLike[str] | Flow | ModuleType,
         *,
         agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
@@ -154,7 +156,7 @@ class Hmz:
 
     def run(
         self,
-        flow: str | os.PathLike[str],
+        flow: str | os.PathLike[str] | Flow | ModuleType,
         task: str,
         *,
         agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
@@ -169,20 +171,28 @@ class Hmz:
     ) -> Run:
         """`Run(self.runner(flow, ...), task, outworlder=outworlder)`; starts nothing.
 
-        `flow` is read as `-f` reads it. `agents` and `envs` map role names to specs as
-        `-a` and `-e` take them, or to driver objects, or are iterables of specs; a
-        spec `fake:<key>` names nothing on this machine's daemon. `params` is a mapping
-        (text values read as `-p` reads them), a `FlowParams` instance, or `None` for
-        the defaults. `budget` is a `Budget` or a mapping validated as one, and is
-        required. `resume` is `False`, `True` (the newest epic of the flow here that can
-        be picked up), or an epic directory. `outworlder=None` sets every `Outworlder`
-        role away. `backup=None` means the default targets. Where each harness runs is
-        not a parameter: each turn of the flow decides it.
+        `flow` is read as `-f` reads it, or is a `Flow` or the module of one, which is
+        sent to the daemon as the absolute path it was imported from: `<where>:<name>`
+        for a `Flow`, `<where>` for a module. `<where>` is the directory of a package
+        (its `__init__.py`'s, or the package's a module is in), else the module's file.
+        The object is never sent and nothing is imported here. `agents` and `envs` map
+        role names to specs as `-a` and `-e` take them, or to driver objects, or are
+        iterables of specs; a spec `fake:<key>` names nothing on this machine's daemon.
+        `params` is a mapping (text values read as `-p` reads them), a `FlowParams`
+        instance, or `None` for the defaults. `budget` is a `Budget` or a mapping
+        validated as one, and is required. `resume` is `False`, `True` (the newest epic
+        of the flow here that can be picked up), or an epic directory.
+        `outworlder=None` sets every `Outworlder` role away. `backup=None` means the
+        default targets. Where each harness runs is not a parameter: each turn of the
+        flow decides it.
 
         Raises:
             Refused: Whatever the daemon refuses before an epic starts, with its
                 message; `<flow>: duplicate agent role '<role>'` and `<flow>: duplicate
-                environment role '<role>'`; `the budget is invalid: ...`; and
+                environment role '<role>'`; `the budget is invalid: ...`;
+                `<name> is not imported from a file a daemon can load` for a `Flow`
+                or module of `__main__`, one with no file, and a `Flow` made inside a
+                function; `<repr> is not a flow` for any other object; and
                 `<epic> has no saved progress to resume from`.
         """
 

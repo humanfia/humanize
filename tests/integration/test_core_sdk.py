@@ -14,25 +14,33 @@ spends it.
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import shutil
+import sys
 import time
 from typing import TYPE_CHECKING
 
 import pytest
 
 from hmz.flows import (
+    Agent,
+    AgentCollection,
     BudgetExceeded,
     CostExceeded,
     DurationExceeded,
     HarnessKind,
     OutputTokensExceeded,
+    flow,
+    load,
 )
 from hmz.sdk import Hmz, Refused, fakes
 from tests.integration.conftest import FLOWS
 from tests.integration.doubles_core import MODEL, install
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+    from types import ModuleType
 
 #: An epic of specs is held by this machine's daemon, stood in by one of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")
@@ -72,6 +80,80 @@ def test_goal_refuses_an_agent_whose_harness_has_no_goal_command(project: Path) 
             agents={"worker": fakes.FakeAgentDriver(HarnessKind.OPENCODE)},
             budget={"cost": 1},
         )
+
+
+def test_a_flow_object_runs_as_its_path(project: Path) -> None:
+    worker = _agent(cost=0.0)
+    goal = load(str(project / ".hmz" / "flows" / "goal"))
+
+    Hmz(project).run(goal, "win", agents={"worker": worker}, budget={"cost": 1}).run()
+
+    assert worker.prompts == ["/goal win"]
+
+
+@pytest.fixture
+def imported(project: Path) -> Iterator[ModuleType]:
+    """The `goal` flow's package, imported by the test itself under a name of its own."""
+    at = project / ".hmz" / "flows" / "goal"
+    name = "sdk_test_imported_goal"
+    spec = importlib.util.spec_from_file_location(
+        name, at / "__init__.py", submodule_search_locations=[str(at)]
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+        yield module
+    finally:
+        sys.modules.pop(name, None)
+
+
+def test_a_flow_module_runs_as_its_path(imported: ModuleType, project: Path) -> None:
+    worker = _agent(cost=0.0)
+
+    Hmz(project).run(
+        imported, "win", agents={"worker": worker}, budget={"cost": 1}
+    ).run()
+
+    assert worker.prompts == ["/goal win"]
+
+
+def test_a_flow_of_an_imported_module_runs_as_its_path(
+    imported: ModuleType, project: Path
+) -> None:
+    worker = _agent(cost=0.0)
+
+    Hmz(project).run(
+        imported.goal, "win", agents={"worker": worker}, budget={"cost": 1}
+    ).run()
+
+    assert worker.prompts == ["/goal win"]
+
+
+def test_run_fake_takes_the_flow_a_module_holds(imported: ModuleType) -> None:
+    worker = _agent(cost=0.0)
+
+    asyncio.run(fakes.run_fake(imported, "win", agents={"worker": worker}))
+
+    assert worker.prompts == ["/goal win"]
+
+
+def test_a_flow_made_inside_a_function_is_refused(project: Path) -> None:
+    class Agents(AgentCollection):
+        worker: Agent
+
+    @flow(agents=Agents)
+    async def inner(task: str, *, agents: Agents) -> None: ...
+
+    with pytest.raises(Refused, match="not imported from a file a daemon can load"):
+        Hmz(project).run(inner, "win", budget={"cost": 1})
+
+
+def test_an_object_that_is_no_flow_is_refused(project: Path) -> None:
+    with pytest.raises(Refused, match="is not a flow"):
+        Hmz(project).run(42, "win", budget={"cost": 1})  # pyright: ignore[reportArgumentType]
 
 
 def test_ralph_loop_opens_a_fresh_session_every_round(project: Path) -> None:

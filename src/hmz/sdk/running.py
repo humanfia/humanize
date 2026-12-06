@@ -19,6 +19,7 @@ import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from hmz.runtime import Hmz as Workspace
@@ -28,14 +29,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from pathlib import Path
 
-    from hmz.flows import Budget, FlowParams, Usage
+    from hmz.flows import Budget, Flow, FlowParams, Usage
     from hmz.runtime.flowing import AgentDriver, EnvDriver, OutworlderDriver
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.sdk.client import Client
     from hmz.sdk.families.epics import Frontend
     from hmz.sdk.private import Fakes
 
-__all__ = ["BACKING", "Hmz", "Opened", "Run", "Runner", "backed"]
+__all__ = ["BACKING", "Hmz", "Opened", "Run", "Runner", "backed", "located"]
 
 #: Why a run whose daemon cannot be reached again ended.
 _WENT = "the daemon went away"
@@ -220,6 +221,60 @@ def _params(params: Mapping[str, Any] | FlowParams | None) -> Any:
     return dict(params)
 
 
+def _imported_from(namespace: Mapping[str, Any]) -> str | None:
+    """Where a module was imported from, as a flow is loaded: its package's directory, or file.
+
+    The directory of the package a module is in, where it is in one, since a module of a
+    flow's directory is loaded with the package it is part of; None for a module of
+    `__main__` or with no file, which a daemon cannot load.
+    """
+    import sys
+
+    from hmz.runtime.flowing.finding import ENTRY, placed
+
+    said = namespace.get("__file__")
+    if namespace.get("__name__") == "__main__" or not isinstance(said, str):
+        return None
+    at = placed(said)
+    if at.name == ENTRY:
+        return str(at.parent)
+    package = sys.modules.get(namespace.get("__package__") or "")
+    held = getattr(package, "__file__", None)
+    if isinstance(held, str) and placed(held).name == ENTRY:
+        return str(placed(held).parent)
+    return str(at)
+
+
+def located(flow: object) -> str:
+    """The ref a flow is sent to a daemon as: a ref as it is, a `Flow` or module where it is.
+
+    Raises:
+      Refused: For a `Flow` or module a daemon cannot load from a file, and for anything
+        else that is not a flow.
+    """
+    if isinstance(flow, (str, os.PathLike)):
+        return os.fspath(flow)
+    if isinstance(flow, ModuleType):
+        where = _imported_from(vars(flow))
+        if where is None:
+            raise Refused(
+                f"{flow.__name__} is not imported from a file a daemon can load"
+            )
+        return where
+    from hmz.runtime.flowing.engine import FlowImpl
+    from hmz.runtime.flowing.loading import home_of
+
+    if type(flow) is not FlowImpl:
+        raise Refused(f"{flow!r} is not a flow")
+    home = flow.home or home_of(flow)
+    if home is not None:
+        return f"{home.at}:{flow.name}"
+    where = None if flow.locals is not flow.globals else _imported_from(flow.globals)
+    if where is None:
+        raise Refused(f"{flow.ref} is not imported from a file a daemon can load")
+    return f"{where}:{flow.name}"
+
+
 def checked(
     workspace: str,
     flow: object,
@@ -279,7 +334,7 @@ class Hmz(Workspace):
 
     def runner(
         self,
-        flow: str | os.PathLike[str],
+        flow: str | os.PathLike[str] | Flow | ModuleType,
         *,
         agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
@@ -293,7 +348,8 @@ class Hmz(Workspace):
         """Has the daemon check the epic these make, and holds what it answered.
 
         Args:
-          flow: The flow, by the name it is offered under, a path, or a ref.
+          flow: The flow, by the name it is offered under, a path, or a ref; or a `Flow`
+            or its module, sent as the path it was imported from (see :func:`located`).
           agents: What each agent role runs, by role -- an `-a` spec after `<role>=`, or a
             driver -- or the specs a line read.
           envs: What each environment role is, likewise with `-e`.
@@ -310,14 +366,15 @@ class Hmz(Workspace):
           none runs, and a private one of this program's where any role is a driver.
 
         Raises:
-          Refused: For everything `hmz exec` refuses before an epic starts.
+          Refused: For everything `hmz exec` refuses before an epic starts, and a `Flow`
+            or module a daemon cannot load from a file.
           OSError: If the daemon cannot be reached.
         """
         from hmz.sdk.private import Fakes
 
         return checked(
             str(self.workspace),
-            flow,
+            located(flow),
             agents=agents,
             envs=envs,
             params=params,
@@ -331,7 +388,7 @@ class Hmz(Workspace):
 
     def run(
         self,
-        flow: str | os.PathLike[str],
+        flow: str | os.PathLike[str] | Flow | ModuleType,
         task: str,
         *,
         agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
@@ -347,7 +404,8 @@ class Hmz(Workspace):
         """An epic, checked by the daemon that is to hold it, and not started.
 
         Args:
-          flow: The flow, by the name it is offered under, a path, or a ref.
+          flow: The flow, by the name it is offered under, a path, or a ref; or a `Flow`
+            or its module, as :meth:`runner` takes it.
           task: What it is to do.
           agents: What each agent role runs; see :meth:`runner`.
           envs: What each environment role is; see :meth:`runner`.

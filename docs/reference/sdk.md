@@ -80,7 +80,7 @@ class Hmz:
 ```python
 def run(
     self,
-    flow: str | os.PathLike[str],
+    flow: str | os.PathLike[str] | Flow | ModuleType,
     task: str,
     *,
     agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
@@ -99,7 +99,7 @@ This machine's daemon holds the epic, starting first if needed. If you pass a dr
 
 | Parameter | Accepts |
 | --- | --- |
-| `flow` | A name as `-f` takes it, a path, or a ref. |
+| `flow` | A name as `-f` takes it, a path, or a ref. Or a `Flow` (what `@flow` and `load` return) or the module that holds one, sent to the daemon as the path it was imported from: `<where>:<name>` for a `Flow`, `<where>` for a module, where `<where>` is the package's directory (for a package or a module inside one) or else the module's file. The object itself is never sent, so the epic still outlives your program. |
 | `task` | The task text. |
 | `agents` | Mapping of role to an `-a` spec without `<role>=` (such as `"claude/claude-haiku-4-5:low"`) or to a driver object, or the `AgentSpec` tuple of a `Line`. |
 | `envs` | Mapping of role to `-e` specs or environment drivers, or an `EnvSpec` iterable. |
@@ -118,6 +118,8 @@ Raises `OSError` if the daemon is unreachable. Raises `Refused` with the same me
 | A role given twice | `<flow>: duplicate agent role '<role>'` |
 | A budget mapping that does not validate | `the budget is invalid: <why>` |
 | No budget | `<flow> requires a budget: ...` |
+| A `Flow` or module of `__main__`, one with no file (a notebook, the REPL), or a `Flow` made inside a function | `<name> is not imported from a file a daemon can load` |
+| Any other object as `flow` | `<repr> is not a flow` |
 
 ```python
 from hmz.sdk import Hmz

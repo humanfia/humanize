@@ -85,6 +85,7 @@ __all__ = [
     "forget",
     "load",
     "module_of",
+    "of_module",
     "parse",
     "pick",
 ]
@@ -293,18 +294,50 @@ def pick(module: FlowModule, sub: str, ref: str) -> FlowImpl:
                 + (f"; it holds {', '.join(sorted(flows))}" if flows else "")
             )
         return found
-    named = flows.get(module.stem)
+    return _bare(flows, module.stem, str(module.at), ref)
+
+
+def _bare(flows: Mapping[str, FlowImpl], stem: str, at: str, ref: str) -> FlowImpl:
+    """The flow a bare ref means: the one named after its module, else its one visible flow.
+
+    Raises:
+      FlowNotFound: If there is neither.
+    """
+    named = flows.get(stem)
     if named is not None:
         return named
     visible = [one for one in flows.values() if not one.hidden]
     if len(visible) == 1:
         return visible[0]
     if not flows:
-        raise FlowNotFound(f"{ref}: {module.at} defines no flow")
+        raise FlowNotFound(f"{ref}: {at} defines no flow")
     raise FlowNotFound(
-        f"{ref}: {module.at} holds {', '.join(sorted(flows))} and none is called "
-        f"{module.stem!r}; name one as {module.stem}:<flow>"
+        f"{ref}: {at} holds {', '.join(sorted(flows))} and none is called "
+        f"{stem!r}; name one as {stem}:<flow>"
     )
+
+
+def of_module(module: ModuleType) -> FlowImpl:
+    """The flow a bare ref of a module already imported means, taken out of that module.
+
+    The module is not imported again: a flow module imported as one gives its flows, and
+    any other module those defined in it, or -- for a package -- anywhere inside its
+    directory.
+
+    Raises:
+      FlowNotFound: If it holds no flow a bare ref picks.
+    """
+    said = getattr(module, "__file__", None)
+    held = _within(placed(said)) if isinstance(said, str) else None
+    if held is not None and held.module is module:
+        return pick(held, "", module.__name__)
+    scope = _Scope(vars(module), None)
+    stem = (
+        scope.root.name
+        if scope.root is not None
+        else module.__name__.rpartition(".")[2]
+    )
+    return _bare(scope.flows(), stem, said or module.__name__, module.__name__)
 
 
 #: Every flow module imported, by its directory, and every top-level name one claims.
