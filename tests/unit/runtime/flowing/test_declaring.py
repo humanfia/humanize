@@ -36,6 +36,7 @@ from hmz.flows import (
     LocalEnv,
     MemoryEnvMixin,
     MiMoCodeAgent,
+    MiniMaxCodeAgent,
     OhMyPiAgent,
     OpenCodeAgent,
     Outworlder,
@@ -272,6 +273,7 @@ def test_an_agent_roles_tools_are_split_by_mode_into_its_grant() -> None:
         OhMyPiAgent,
         DeepSeekHarnessAgent,
         GrokBuildAgent,
+        KimiCodeAgent,
     ],
 )
 def test_a_role_typed_as_a_harness_that_takes_mcp_may_declare_mcp_tools(
@@ -288,12 +290,12 @@ def test_a_role_typed_as_a_harness_that_takes_mcp_may_declare_mcp_tools(
     assert role.tools == (TOOL,)
 
 
-class KimiTooled(KimiCodeAgent):
+class MiniMaxTooled(MiniMaxCodeAgent):
     tools = (TOOL,)
 
 
-class WithKimiTools(AgentCollection):
-    one: KimiTooled
+class WithMiniMaxTools(AgentCollection):
+    one: MiniMaxTooled
 
 
 class KimiShelving(KimiCodeAgent):
@@ -352,10 +354,10 @@ def test_a_role_with_mcp_tools_is_served_only_where_mcp_is_taken() -> None:
     (role,) = agent_roles(Agents, HERE, {"Offering": Offering})
 
     assert serves("claude", role)
-    assert not serves("kimi", role)
+    assert not serves("mcode", role)
     assert not serves("litellm", role)
-    assert role.unserved(HarnessKind.KIMI) == (
-        "declares mcp-mode tools, which kimi cannot be handed; declare them mode='cli'"
+    assert role.unserved(HarnessKind.MCODE) == (
+        "declares mcp-mode tools, which mcode cannot be handed; declare them mode='cli'"
     )
 
 
@@ -399,7 +401,7 @@ class WithOlderClis(AgentCollection):
         (WithToolsNotReflectiveTools, "tools is not a tuple of ReflectiveTool"),
         (WithToolNamedTwice, "tools names one tool twice"),
         (WithToolNamedTwiceAcrossModes, "tools names one tool twice"),
-        (WithKimiTools, "mcp-mode tools, which kimi cannot take; it takes cli"),
+        (WithMiniMaxTools, "mcp-mode tools, which mcode cannot take; it takes cli"),
         (WithLiteLLMClis, "cli-mode tools, which litellm cannot take; it takes none"),
         (WithOutworlderClis, "an Outworlder is handed no tools"),
         (WithOldTools, r"_tools is no longer read: name it tools"),

@@ -92,7 +92,7 @@ Three mixins name sets often needed together, and declaring one declares its par
 | `codex` | `mcp`, `cli` | yes |  | yes | yes | yes | yes | yes | anywhere |  |
 | `dsh` | `mcp`, `cli` | yes |  |  |  |  |  |  |  |  |
 | `grok` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
-| `kimi` | `cli` | yes |  | yes | yes |  |  | yes | anywhere |  |
+| `kimi` | `mcp`, `cli` | yes |  | yes | yes |  |  | yes | anywhere |  |
 | `pi` | `mcp`, `cli` |  |  | yes |  |  |  | yes | in place |  |
 | `omp` | `mcp`, `cli` |  |  | yes |  |  |  | yes | in place |  |
 | `qwen` | `mcp`, `cli` |  |  |  |  |  |  |  | in place | yes |

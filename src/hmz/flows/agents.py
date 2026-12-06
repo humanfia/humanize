@@ -1127,6 +1127,7 @@ _MCP_HARNESSES = frozenset(
         HarnessKind.OMP,
         HarnessKind.AGY,
         HarnessKind.DSH,
+        HarnessKind.KIMI,
     }
 )
 

@@ -22,12 +22,14 @@ from hmz.coganchor.agents import (
     KimiCodeCLIAgent,
     KimiCodeCLIAgentConfig,
     KimiCodeCLISession,
+    ReflectiveTool,
     Unrecoverable,
     driver,
 )
 from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
 from hmz.coganchor.agents.kimi import LOG_LEVELS, READABLE
 from hmz.coganchor.agents.skills import Loaded
+from hmz.coganchor.agents.tools import Toolbox
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.providers import Provider
 from tests.conftest import setting
@@ -1012,3 +1014,93 @@ def test_skills_nobody_may_type_are_left_out(
 
     assert [one.name for one in session.natives()] == ["compact"]
     assert session.natives()[0].how == "call"
+
+
+@pytest.fixture
+def toolbox(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
+    """Where the flow's tools are served, as a path and never a socket opened."""
+    at = [str(tmp_path / "tools.sock")]
+
+    def address(_box: Toolbox) -> str:
+        return at[0]
+
+    monkeypatch.setattr(Toolbox, "address", address)
+    return at
+
+
+_SECRET = ReflectiveTool("secret", "Says the secret word.", lambda: "")
+
+
+def test_the_flows_tools_are_a_server_in_the_daemons_mcp_json(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    toolbox: list[str],
+    tmp_path: Path,
+) -> None:
+    del daemon
+    theirs = tmp_path / "home" / ".kimi-code" / "mcp.json"
+    theirs.parent.mkdir(parents=True)
+    mine = {"mcpServers": {"theirs": {"command": "theirs"}}}
+    theirs.write_text(json.dumps(mine), encoding="utf-8")
+    agent = made()
+    session = agent.new(tmp_path)
+    session.offers([_SECRET])
+
+    _turn(session)
+
+    env = server[0].env
+    assert env is not None
+    said = json.loads((Path(env["KIMI_CODE_HOME"]) / "mcp.json").read_text("utf-8"))
+    bridge = said["mcpServers"]["humanize"]
+    assert "type" not in bridge
+    assert [bridge["command"], *bridge["args"]][-2:] == ["--at", toolbox[0]]
+    assert said["mcpServers"]["theirs"] == {"command": "theirs"}
+    assert json.loads(theirs.read_text("utf-8")) == mine
+
+
+def test_a_daemon_is_started_again_when_what_is_offered_changes(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    toolbox: list[str],
+    tmp_path: Path,
+) -> None:
+    del daemon, toolbox
+    agent = made()
+    session = agent.new(tmp_path)
+
+    _turn(session)
+    session.offers([_SECRET])
+    _turn(session)
+    _turn(session)
+    session.offers(None)
+    _turn(session)
+
+    assert len(server) == 3
+    last = server[2].env
+    assert last is not None
+    assert not (Path(last["KIMI_CODE_HOME"]) / "mcp.json").exists()
+
+
+def test_an_unfenced_approval_of_the_flows_own_tool_is_granted(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    toolbox: list[str],
+    tmp_path: Path,
+) -> None:
+    del server, toolbox
+    daemon.approvals = [
+        {"approval_id": "ap1", "tool_name": "mcp__humanize__secret", "action": ""},
+        {"approval_id": "ap2", "tool_name": "mcp__humanize__other", "action": ""},
+    ]
+    session = made().new(tmp_path)
+    session.offers([_SECRET])
+
+    _turn(session)
+
+    (granted,) = daemon.posted(f"/sessions/{_SESSION}/approvals/ap1")
+    (refused,) = daemon.posted(f"/sessions/{_SESSION}/approvals/ap2")
+    assert granted == {"decision": "approved"}
+    assert refused["decision"] == "rejected"
