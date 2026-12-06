@@ -521,7 +521,7 @@ const IN_ORDER: [&str; 9] = [
 ];
 
 /// Every other call.
-const APART: [&str; 23] = [
+const APART: [&str; 25] = [
     "targets.check",
     "fence.able",
     "turns.start",
@@ -544,6 +544,8 @@ const APART: [&str; 23] = [
     "fs.utime",
     "exec.start",
     "tunnel.open",
+    "tunnel.listen",
+    "tunnel.programs",
     "sessions.migrate",
 ];
 
@@ -704,6 +706,8 @@ impl Session {
             "procs.run" => turns::run(self, p).await,
             "exec.start" => proxy::exec(self, p).await,
             "tunnel.open" => proxy::tunnel(self, p).await,
+            "tunnel.listen" => proxy::listen(self, p).await,
+            "tunnel.programs" => proxy::programs(self, p).await,
             "sessions.migrate" => turns::migrate(self, p).await,
             _ => proxy::fs(self, p).await,
         }

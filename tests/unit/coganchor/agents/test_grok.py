@@ -14,10 +14,10 @@ from pydantic import BaseModel
 from hmz.coganchor import gateway, providers
 from hmz.coganchor.agents import (
     Failed,
-    FakeTool,
     GrokBuildAgent,
     GrokBuildAgentConfig,
     GrokBuildSession,
+    ReflectiveTool,
     driver,
 )
 from hmz.coganchor.agents.config import Unfenced, Unserved
@@ -829,7 +829,7 @@ def test_a_tool_call_a_single_run_could_not_have_approved_fails_the_fenced_turn(
 
 
 #: The flow's own tool, and the server a conversation offering it is opened with.
-_LOOKUP = FakeTool(name="lookup", about="Looks up.", call=lambda: "found")
+_LOOKUP = ReflectiveTool(name="lookup", about="Looks up.", call=lambda: "found")
 _BRIDGE = {"humanize": {"type": "stdio", "command": "bridge", "args": ["--to", "x"]}}
 
 

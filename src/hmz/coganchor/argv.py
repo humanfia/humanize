@@ -56,6 +56,7 @@ def cog(config: AnchorConfig) -> dict[str, Any]:
         ("net-allow", config.net_allow),
         ("hush", config.hushes),
         ("private", config.private),
+        ("path", config.paths),
     ):
         if values:
             said[key] = list(values)

@@ -20,10 +20,10 @@ from pydantic import BaseModel
 from hmz.coganchor import providers
 from hmz.coganchor.agents import (
     Failed,
-    FakeTool,
     GrokBuildAgent,
     GrokBuildAgentConfig,
     Moment,
+    ReflectiveTool,
     Unhooked,
     Unrecoverable,
     Unserved,
@@ -402,11 +402,19 @@ def test_a_flow_s_callback_is_a_tool_grok_reaches_over_mcp(grok: Standins) -> No
     session = GrokBuildAgent(CONFIG).new()
     try:
         session.offers(
-            [FakeTool(name="lookup", about="Looks up.", call=looks_up, takes=_Word)]
+            [
+                ReflectiveTool(
+                    name="lookup", about="Looks up.", call=looks_up, takes=_Word
+                )
+            ]
         )
         answered = session('tool lookup {"word": "kiwi"}')
         session.offers(
-            [FakeTool(name="define", about="Defines.", call=looks_up, takes=_Word)]
+            [
+                ReflectiveTool(
+                    name="define", about="Defines.", call=looks_up, takes=_Word
+                )
+            ]
         )
         again = session('tool define {"word": "fig"}')
     finally:
@@ -426,7 +434,11 @@ def test_a_shaped_turn_reaches_the_flow_s_callback_over_acp(grok: Standins) -> N
     session = GrokBuildAgent(CONFIG).new()
     try:
         session.offers(
-            [FakeTool(name="lookup", about="Looks up.", call=looks_up, takes=_Word)]
+            [
+                ReflectiveTool(
+                    name="lookup", about="Looks up.", call=looks_up, takes=_Word
+                )
+            ]
         )
         answered = session("shaped kiwi", schema=_Word)
     finally:
@@ -443,7 +455,9 @@ def test_a_turn_only_grok_p_can_take_is_refused_while_callbacks_are_offered(
         GrokBuildAgentConfig(model="grok-stand-in", effort="high", web_search=False)
     )
     session = agent.new()
-    session.offers([FakeTool(name="lookup", about="Looks up.", call=lambda: "found")])
+    session.offers(
+        [ReflectiveTool(name="lookup", about="Looks up.", call=lambda: "found")]
+    )
 
     with pytest.raises(Unrecoverable, match="web search switched off") as refused:
         session("hello")

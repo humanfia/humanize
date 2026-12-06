@@ -1,16 +1,17 @@
-"""What a flow hands a coding agent of its own: fake tools and fake command lines.
+"""What a flow hands a coding agent of its own: reflective tools.
 
-A fake tool is a tool the agent is told it has, and a fake command line is a program it finds
-on its PATH and runs like any other -- `--help` and all. Neither is what it looks like: each
-call of either is a function of the flow's, running in the flow's process, and what it answers
-is what the agent reads back.
+A reflective tool is a function of the flow's that the agent reaches as a tool of its own, in
+one of two modes. In `mcp` mode the agent is told it has a tool of that name; in `cli` mode it
+finds a program of that name on its PATH and runs it like any other -- `--help` and all.
+Neither is what it looks like: each call is the function running, in the flow's process, and
+what it answers is what the agent reads back.
 
 These are the values a flow writes, and the whole of what both sides know of them: a flow
 declares them on a role (`hmz.flows` hands them on from here), the runtime gives them to the
 agent's sessions, and :mod:`hmz.coganchor.agents.tools` and :mod:`hmz.coganchor.agents.clis`
 put them in front of the CLI. Kept apart from both of those so that a flow importing them
 costs no driver: this is the standard library, with pydantic fetched when a tool is first
-described or a command line first run.
+described or first run.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import io
 import json
 import sys
 import types
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, Union, get_args, get_origin
 
 if TYPE_CHECKING:
@@ -30,82 +31,18 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel, ValidationError
 
-__all__ = ["FakeCli", "FakeCommand", "FakeTool"]
+__all__ = ["ReflectiveCommand", "ReflectiveTool"]
 
 #: What a command line may be called: a file name on PATH, which a shell finds by that name.
 _NAMED = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
 
-
-@dataclass(frozen=True, slots=True)
-class FakeTool:
-    """A function of the flow's, offered to the agent as a tool of its own.
-
-    The agent calling it is the function running, in the flow's process, as the flow::
-
-        async def remember(said: Note) -> str:
-            notes.append(said.text)
-            return "noted"
-
-        class Scribe(Agent, FakeToolAgentMixin):
-            _tools = (FakeTool("remember", "Writes a note down for later.", remember, Note),)
-
-    Attributes:
-      name: What the agent calls it, which is what it must be told to use. A tool named for
-        what it does is a tool a model reaches for at the right moment.
-      about: What it is for, said to the model. This is the whole of what the model knows
-        about when to use it, so it is a sentence rather than a label.
-      takes: The shape of what it is called with, as a pydantic model, or None for a tool
-        that takes nothing. The model is the whole of what the agent is told: its fields,
-        their types, which are required and the description each was declared with are
-        already in it, so nothing about the arguments is said twice.
-      call: What to run when the agent reaches for it. It is given the arguments -- the model
-        where one was declared, and nothing at all where none was -- and what it answers is
-        put in front of the agent as text: a string as it is, None as `done`, anything else as
-        JSON. What it raises is the tool failing, which the agent is told of; the turn goes on.
-        Declared by a flow, it may be sync or async, and the runtime runs it on the flow's loop
-        as the flow; handed to :mod:`hmz.coganchor.agents` directly, it is sync and runs on the
-        thread serving the tool call.
-    """
-
-    name: str
-    about: str
-    call: Callable[..., Any]
-    takes: type[BaseModel] | None = None
-
-    def schema(self) -> dict[str, Any]:
-        """What the agent is told this tool takes, as the JSON Schema the protocol wants.
-
-        Returns:
-          The model's own schema, or the schema of a tool that takes nothing.
-        """
-        if self.takes is None:
-            return {"type": "object", "properties": {}}
-        return self.takes.model_json_schema()
-
-    def called(self, given: Mapping[str, Any]) -> str:
-        """Runs the callback and says what it answered, in words the agent can read.
-
-        Args:
-          given: What the agent called it with.
-
-        Returns:
-          What the callback answered, as text. A callback that answers with nothing is a tool
-          that did something rather than one that failed, and says so.
-
-        Raises:
-          Exception: Whatever the callback raised, which is answered to the agent as the tool
-            having failed rather than as the turn having failed: a flow must not end because
-            a model called one of its tools wrongly.
-        """
-        said = self.call() if self.takes is None else self.call(self.takes(**given))
-        if said is None:
-            return "done"
-        return said if isinstance(said, str) else json.dumps(said, default=str)
+#: The modes a reflective tool can be in.
+_MODES = ("mcp", "cli")
 
 
 @dataclass(frozen=True, slots=True)
-class FakeCommand:
-    """One subcommand of a command line of the flow's, and the function that answers it.
+class ReflectiveCommand:
+    """One subcommand of a `cli`-mode :class:`ReflectiveTool`, and the function answering it.
 
     Attributes:
       name: What the agent types after the program's name to reach it.
@@ -132,11 +69,23 @@ class FakeCommand:
 
 
 @dataclass(frozen=True, slots=True)
-class FakeCli:
-    """A command line of the flow's own, which the agent finds on its PATH and runs.
+class ReflectiveTool:
+    """A function of the flow's, which the agent reaches as a tool of its own.
 
-    It answers `--help`, a misspelt flag and a missing one as any program does, and each run of
-    a command is its function running in the flow::
+    In `mcp` mode -- the default -- the agent is told it has a tool `name`, and calling it is
+    the function running, in the flow's process, as the flow::
+
+        async def remember(said: Note) -> str:
+            notes.append(said.text)
+            return "noted"
+
+        class Scribe(Agent):
+            tools = (ReflectiveTool("remember", "Writes a note down.", remember, Note),)
+
+    In `cli` mode it is a program `name` the agent finds on its PATH and runs, answering
+    `--help`, a misspelt flag and a missing one as any program does. Given `call`, it is a
+    program of one command, its flags the fields of `takes`; given `commands`, it is a
+    program of subcommands, each its own function::
 
         class Ticket(pydantic.BaseModel):
             title: str = pydantic.Field(description="What the ticket says.")
@@ -146,39 +95,144 @@ class FakeCli:
             return f"filed #{len(tickets)}"
 
         class Triager(Agent):
-            _clis = (
-                FakeCli("tix", "Files tickets.", (FakeCommand("file", "Files one", file, Ticket),)),
+            tools = (
+                ReflectiveTool("file-ticket", "Files a ticket.", file, Ticket, mode="cli"),
+                ReflectiveTool(
+                    "tix",
+                    "Files tickets.",
+                    mode="cli",
+                    commands=(ReflectiveCommand("file", "Files one.", file, Ticket),),
+                ),
             )
 
     Attributes:
-      name: The program's name, which is what the agent runs: a file name, with no `/`.
-      about: What it is for, which its `--help` opens with.
-      commands: Its subcommands, at least one, each named once.
+      name: What the agent calls it: the tool's name in `mcp` mode, which a model reaches for
+        at the right moment when it is named for what it does; the program's name in `cli`
+        mode, a file name with no `/`.
+      about: What it is for, said to the model: the whole of what the model knows about when
+        to use it in `mcp` mode, so a sentence rather than a label, and what `--help` opens
+        with in `cli` mode.
+      call: What to run when the agent reaches for it, or None for a `cli`-mode program of
+        `commands`. It is given the arguments -- the model where one was declared, and
+        nothing at all where none was. In `mcp` mode what it answers is put in front of the
+        agent as text: a string as it is, None as `done`, anything else as JSON; what it
+        raises is the tool failing, which the agent is told of, and the turn goes on. In
+        `cli` mode it answers as a :class:`ReflectiveCommand`'s `call` does. Declared by a
+        flow, it may be sync or async, and the runtime runs it on the flow's loop as the
+        flow; handed to :mod:`hmz.coganchor.agents` directly, it is sync and runs on the
+        thread serving the call.
+      takes: The shape of what it is called with, as a pydantic model, or None for a tool
+        that takes nothing. In `mcp` mode the model is the whole of what the agent is told:
+        its fields, their types, which are required and the description each was declared
+        with are already in it. In `cli` mode each field is a flag, as a
+        :class:`ReflectiveCommand`'s are.
+      mode: `mcp` for a tool the agent is told it has, `cli` for a program on its PATH.
+      commands: A `cli`-mode program's subcommands, each named once, in place of `call`.
     """
 
     name: str
     about: str
-    commands: tuple[FakeCommand, ...]
+    call: Callable[..., Any] | None = None
+    takes: type[BaseModel] | None = None
+    _: KW_ONLY
+    mode: Literal["mcp", "cli"] = "mcp"
+    commands: tuple[ReflectiveCommand, ...] = ()
 
     def __post_init__(self) -> None:
-        """Refuses a command line no shell could find, or one whose commands collide.
+        """Refuses a tool no agent could reach, or one whose parts disagree with its mode.
 
         Raises:
-          ValueError: If the name is not a plain file name, there are no commands, or two
-            commands share a name.
+          ValueError: If the mode is neither `mcp` nor `cli`, or `call` is given but is not
+            callable; an `mcp` tool has no name, no `call` or any `commands`; a `cli` tool's
+            name is not a plain file name, it has neither or both of `call` and `commands`,
+            it has `takes` beside `commands`, or two commands share a name.
         """
-        # A tuple whatever it was given as, so that a command line is a value like any other.
+        # A tuple whatever it was given as, so that a tool is a value like any other.
         object.__setattr__(self, "commands", tuple(self.commands))
+        if self.mode not in _MODES:
+            raise ValueError(
+                f"{self.name}: mode is {self.mode!r}, and a reflective tool's mode is "
+                "'mcp' or 'cli'"
+            )
+        if self.call is not None and not callable(self.call):
+            # Most likely a command line's commands where its call goes, as they once went.
+            raise ValueError(
+                f"{self.name}: call is not callable; a program of subcommands is "
+                "ReflectiveTool(name, about, mode='cli', commands=...)"
+            )
+        if self.mode == "mcp":
+            if not self.name:
+                raise ValueError("a reflective tool needs a name")
+            if self.commands:
+                raise ValueError(
+                    f"{self.name}: an mcp-mode tool has no commands; give it a call, or "
+                    "make it mode='cli'"
+                )
+            if self.call is None:
+                raise ValueError(f"{self.name}: an mcp-mode tool needs a call")
+            return
         if not self.name or self.name[0] in ".-" or not set(self.name) <= _NAMED:
             raise ValueError(f"{self.name!r} is not a name a shell can run")
+        if (self.call is None) == (not self.commands):
+            raise ValueError(
+                f"{self.name}: a cli-mode tool takes either a call, for a program of one "
+                "command, or commands, for a program of subcommands -- exactly one of them"
+            )
+        if self.commands and self.takes is not None:
+            raise ValueError(
+                f"{self.name}: takes is a call's; a program of commands takes each "
+                "command's own"
+            )
         names = [one.name for one in self.commands]
-        if not names:
-            raise ValueError(f"{self.name} has no commands")
         if len(set(names)) != len(names):
             raise ValueError(f"{self.name} names a command twice")
 
+    def schema(self) -> dict[str, Any]:
+        """What the agent is told an `mcp`-mode tool takes, as the JSON Schema it wants.
+
+        Returns:
+          The model's own schema, or the schema of a tool that takes nothing.
+
+        Raises:
+          ValueError: If the tool is in `cli` mode, which the agent runs rather than is
+            told of.
+        """
+        if self.mode != "mcp":
+            raise ValueError(
+                f"{self.name} is a cli-mode tool, which has flags rather than a schema"
+            )
+        if self.takes is None:
+            return {"type": "object", "properties": {}}
+        return self.takes.model_json_schema()
+
+    def called(self, given: Mapping[str, Any]) -> str:
+        """Runs the callback and says what it answered, in words the agent can read.
+
+        Args:
+          given: What the agent called it with.
+
+        Returns:
+          What the callback answered, as text. A callback that answers with nothing is a tool
+          that did something rather than one that failed, and says so.
+
+        Raises:
+          ValueError: If the tool is a `cli`-mode program of commands, which has no one
+            callback to run.
+          Exception: Whatever the callback raised, which is answered to the agent as the tool
+            having failed rather than as the turn having failed: a flow must not end because
+            a model called one of its tools wrongly.
+        """
+        if self.call is None:
+            raise ValueError(
+                f"{self.name} is a program of commands, which is run rather than called"
+            )
+        said = self.call() if self.takes is None else self.call(self.takes(**given))
+        if said is None:
+            return "done"
+        return said if isinstance(said, str) else json.dumps(said, default=str)
+
     def run(self, argv: Sequence[str]) -> tuple[int, str, str]:
-        """Answers one run of this program, as a program would have.
+        """Answers one run of a `cli`-mode tool, as a program would have.
 
         Args:
           argv: The words it was run with, after its own name.
@@ -187,26 +241,44 @@ class FakeCli:
           What it exits with, what it prints on stdout and what it prints on stderr: a help
           asked for is the help and 0, a line the parser refuses is the usage, the error and
           2, and a line it takes is whatever the command's function made of it.
+
+        Raises:
+          ValueError: If the tool is in `mcp` mode, which the agent is told of rather than
+            runs.
         """
         from pydantic import ValidationError
 
+        if self.mode != "cli":
+            raise ValueError(f"{self.name} is an mcp-mode tool, which no agent runs")
         out, err = io.StringIO(), io.StringIO()
         said = (out, err)
         parser = _Parser(prog=self.name, description=self.about, said=said)
-        chosen = parser.add_subparsers(
-            dest="_command", metavar="COMMAND", title="commands", required=True
+        parsers: dict[str, argparse.ArgumentParser] = {}
+        # A program of one command, whose flags are the program's own, or None for one of
+        # subcommands.
+        single = (
+            None
+            if self.call is None
+            else ReflectiveCommand(self.name, self.about, self.call, self.takes)
         )
-        parsers: dict[str, _Parser] = {}
-        for one in self.commands:
-            parsers[one.name] = sub = chosen.add_parser(
-                one.name, help=one.about, description=one.about, said=said
+        if single is not None:
+            parsers[single.name] = parser
+            if single.takes is not None:
+                _options(parser, single.takes)
+        else:
+            chosen = parser.add_subparsers(
+                dest="_command", metavar="COMMAND", title="commands", required=True
             )
-            if one.takes is not None:
-                _options(sub, one.takes)
+            for one in self.commands:
+                parsers[one.name] = sub = chosen.add_parser(
+                    one.name, help=one.about, description=one.about, said=said
+                )
+                if one.takes is not None:
+                    _options(sub, one.takes)
         try:
             given = vars(parser.parse_args(list(argv)))
-            named = given.pop("_command")
-            command = next(one for one in self.commands if one.name == named)
+            named = given.pop("_command", None)
+            command = single or next(one for one in self.commands if one.name == named)
             try:
                 taken = (
                     None
@@ -222,7 +294,7 @@ class FakeCli:
 
 def _called(
     name: str,
-    command: FakeCommand,
+    command: ReflectiveCommand,
     taken: BaseModel | None,
     out: io.StringIO,
     err: io.StringIO,

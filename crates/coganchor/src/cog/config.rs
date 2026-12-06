@@ -38,6 +38,8 @@ pub struct AnchorConfig {
     pub tell: String,
     pub installs: String,
     pub fence: Option<Fence>,
+    /// Directories put first on the agent's `PATH`, where it runs.
+    pub paths: Vec<String>,
     pub command: Vec<OsString>,
 }
 
@@ -101,6 +103,7 @@ impl AnchorConfig {
             tell: args.tell.clone(),
             installs: args.installs.clone(),
             fence,
+            paths: args.paths.clone(),
             command: args.command.clone(),
         };
         let harness = config.harnessed().map_err(Refusal::Usage)?;
@@ -201,6 +204,14 @@ pub fn refused(config: &AnchorConfig, harness: &Target, net: &str) -> Result<(),
         && !fence.open()
     {
         fenceable(fence, &harness.scheme, config.net_remote || net == "remote")?;
+    }
+    for dir in &config.paths {
+        if !dir.starts_with('/') || dir.contains(':') {
+            return Err(format!(
+                "unsupported path {}; expected an absolute path without a colon",
+                py_repr(dir)
+            ));
+        }
     }
     if !config.tell.is_empty() && !config.tell.starts_with('/') {
         return Err(format!(
@@ -395,6 +406,7 @@ mod tests {
             tell: String::new(),
             installs: String::new(),
             fence: None,
+            paths: Vec::new(),
             command: Vec::new(),
         }
     }

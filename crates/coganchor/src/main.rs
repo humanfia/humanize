@@ -20,6 +20,8 @@ fn main() {
             println!("{}", coganchor::fence::said(args.policy.as_deref(), asked));
             0
         }
+        Mode::Internal(Internal::Tools(args)) => coganchor::callbacks::tools(args),
+        Mode::Internal(Internal::Cli(args)) => coganchor::callbacks::cli(args),
     };
     std::process::exit(status);
 }

@@ -20,8 +20,8 @@ from hmz.coganchor.agents import (
     AcpAgent,
     AcpAgentConfig,
     Failed,
-    FakeTool,
     Moment,
+    ReflectiveTool,
     Unhooked,
     driver,
 )
@@ -333,11 +333,19 @@ def test_a_flow_s_callback_is_a_tool_the_agent_reaches_over_mcp(acp: Standins) -
     session = _agent().new()
     try:
         session.offers(
-            [FakeTool(name="lookup", about="Looks up.", call=looks_up, takes=_Word)]
+            [
+                ReflectiveTool(
+                    name="lookup", about="Looks up.", call=looks_up, takes=_Word
+                )
+            ]
         )
         answered = session('tool lookup {"word": "kiwi"}')
         session.offers(
-            [FakeTool(name="define", about="Defines.", call=looks_up, takes=_Word)]
+            [
+                ReflectiveTool(
+                    name="define", about="Defines.", call=looks_up, takes=_Word
+                )
+            ]
         )
         again = session('tool define {"word": "fig"}')
     finally:

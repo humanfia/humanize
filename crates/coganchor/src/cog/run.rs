@@ -329,6 +329,16 @@ mod supervised {
         ] {
             overlay(&mut env, name.into(), value.into());
         }
+        if !config.paths.is_empty() {
+            // `--path`: put first, ahead of whatever this machine's `PATH` already says.
+            let rest = env
+                .iter()
+                .find(|(name, _)| name == "PATH")
+                .map(|(_, value)| value.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "/usr/bin:/bin".to_owned());
+            let first = config.paths.join(":");
+            overlay(&mut env, "PATH".into(), format!("{first}:{rest}").into());
+        }
         let walls = config
             .fence
             .as_ref()

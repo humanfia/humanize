@@ -45,7 +45,7 @@ from hmz.coganchor.agents.event import (
 from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.anchor import AnchorConfig
-from hmz.coganchor.faking import FakeCli, FakeCommand, FakeTool
+from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers.store import Provider
@@ -657,7 +657,7 @@ def test_the_book_of_words_put_in() -> None:
 
 
 def test_tools_are_refused_by_a_backend_that_cannot_take_them() -> None:
-    tool = FakeTool(name="t", about="a tool", call=lambda: None)
+    tool = ReflectiveTool(name="t", about="a tool", call=lambda: None)
     session = Scripted().new()
     with pytest.raises(NotImplementedError, match="tool of a flow's own"):
         session.offers([tool])
@@ -667,7 +667,7 @@ def test_tools_are_refused_by_a_backend_that_cannot_take_them() -> None:
 
 
 def test_tools_offered_are_the_agents_until_the_session_closes() -> None:
-    tool = FakeTool(name="t", about="a tool", call=lambda: None)
+    tool = ReflectiveTool(name="t", about="a tool", call=lambda: None)
     agent = Scripted(session=Steered)
     session = agent.new()
     session.offers([tool])
@@ -685,7 +685,12 @@ def test_command_lines_are_refused_by_a_backend_with_no_shell() -> None:
     class Shellless(Turns):
         takes_clis: ClassVar[bool] = False
 
-    cli = FakeCli("tix", "Tickets.", (FakeCommand("go", "Go.", lambda: None),))
+    cli = ReflectiveTool(
+        "tix",
+        "Tickets.",
+        mode="cli",
+        commands=(ReflectiveCommand("go", "Go.", lambda: None),),
+    )
     session = Scripted(session=Shellless).new()
     with pytest.raises(NotImplementedError, match="no shell"):
         session.shelves([cli])
@@ -693,6 +698,17 @@ def test_command_lines_are_refused_by_a_backend_with_no_shell() -> None:
     session.shelves([])
     assert session.clis == ()
     assert Scripted().new().takes_clis
+
+
+def test_a_tool_is_offered_or_shelved_by_its_mode_alone() -> None:
+    tool = ReflectiveTool("t", "A tool.", lambda: None)
+    cli = ReflectiveTool("c", "A program.", lambda: None, mode="cli")
+    session = Scripted(session=Steered).new()
+    with pytest.raises(ValueError, match="cli-mode tools are shelved, not offered"):
+        session.offers([cli])
+    with pytest.raises(ValueError, match="mcp-mode tools are offered, not shelved"):
+        session.shelves([tool])
+    assert (session.tools, session.clis) == ((), ())
 
 
 def test_a_session_carries_the_flows_skills_it_was_told(tmp_path: Path) -> None:
@@ -903,7 +919,7 @@ def test_a_fork_needs_a_conversation_to_carry() -> None:
 
 def test_a_fork_is_a_second_conversation_from_here(tmp_path: Path) -> None:
     agent = Scripted(backend="claude", script=_forking(), session=Steered)
-    tool = FakeTool(name="t", about="a tool", call=lambda: None)
+    tool = ReflectiveTool(name="t", about="a tool", call=lambda: None)
     parent = agent.new(tmp_path)
     parent("read the code")
     parent.effort = "max"
@@ -1701,30 +1717,122 @@ def test_identifying_names_the_cli_only_for_the_protocol_class() -> None:
     assert identifying(AgentConfig, "x") == {}
 
 
-def test_a_turn_on_another_machine_is_offered_tools_only_over_its_own_pipe(
-    tmp_path: Path,
-) -> None:
-    class Piped(Scripted):
-        pipes_tools: ClassVar[bool] = True
+class _Carrying:
+    """What carries the flow's sockets to another machine, carrying nothing; each one made."""
 
-    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
-    machine = AnchoredConfig(anchor=anchor)
-    config = AgentConfig(model="m", effort="", machine=machine)
-    bridged, piped = Scripted(config, backend="claude"), Piped(config, backend="omp")
-    for agent in (bridged, piped):
-        agent.toolbox.offers(
-            1, [FakeTool("shout", "Says a word louder.", lambda: "HI")]
-        )
-    try:
-        with pytest.raises(ValueError, match="cannot be offered the flow's own"):
-            bridged.spawned(["claude"])
-        assert piped.spawned(["omp"])
-        piped.shelf.shelves(
-            1, [FakeCli("tix", "Tickets.", (FakeCommand("go", "Go.", lambda: None),))]
-        )
-        with pytest.raises(ValueError, match="offered the flow's own command lines --"):
-            piped.spawned(["omp"])
-    finally:
-        piped.shelf.close()
-        bridged.toolbox.close()
-        piped.toolbox.close()
+    made: ClassVar[list[_Carrying]] = []
+
+    def __init__(self, target: str, token: str | None = None) -> None:
+        self.target, self.token = target, token
+        self.listened: list[tuple[str, str]] = []
+        self.stocked: dict[str, list[str]] = {}
+        self.closed = False
+        _Carrying.made.append(self)
+
+    def socket(self, name: str, local: str) -> tuple[str, str]:
+        self.listened.append((name, local))
+        return "/there/coganchor", f"/there/hmz.x/{name}"
+
+    def stock(self, programs: dict[str, list[str]]) -> str:
+        self.stocked = dict(programs)
+        return "/there/hmz.x"
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@pytest.fixture
+def carrying(monkeypatch: pytest.MonkeyPatch) -> list[_Carrying]:
+    """Every carrier an agent makes, none reaching anything."""
+    from hmz.coganchor.agents import base
+
+    _Carrying.made = []
+    monkeypatch.setattr(base, "Carried", _Carrying)
+    return _Carrying.made
+
+
+def _offering(agent: AgentBase, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has `agent` offer a tool and shelve a command line, served from sockets of nobody's."""
+    tix = ReflectiveTool(
+        "tix",
+        "Tickets.",
+        mode="cli",
+        commands=(ReflectiveCommand("go", "Go.", lambda: None),),
+    )
+    monkeypatch.setattr(agent.toolbox, "address", lambda: "/here/tools.sock")
+    monkeypatch.setattr(agent.shelf, "address", lambda: "/here/cli.sock")
+    monkeypatch.setattr(agent.shelf, "empty", lambda: False)
+    monkeypatch.setattr(agent.shelf, "shelved", lambda: (tix,))
+    agent.toolbox.offers(
+        1, [ReflectiveTool("shout", "Says a word louder.", lambda: "HI")]
+    )
+
+
+@pytest.mark.parametrize(
+    ("anchor", "there"),
+    [
+        (AnchorConfig(target="ssh://box", native=True, token=None), "ssh://box"),
+        (AnchorConfig(target="ssh://box", harness="same"), "ssh://box"),
+        (AnchorConfig(target="ssh://box", harness="ssh://gpu"), "ssh://gpu"),
+    ],
+    ids=["native", "harness-there", "harness-elsewhere"],
+)
+def test_a_turn_on_another_machine_reaches_the_flow_from_there(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    carrying: list[_Carrying],
+    anchor: AnchorConfig,
+    there: str,
+) -> None:
+    anchor = replace(anchor, workspace=str(tmp_path))
+    config = AgentConfig(model="m", effort="", machine=AnchoredConfig(anchor=anchor))
+    agent = Scripted(config, backend="claude")
+    _offering(agent, monkeypatch)
+
+    told = agent.toolbox.command()
+    launch = agent.spawned(["claude"])
+
+    assert told == [
+        "/there/coganchor",
+        "internal",
+        "tools",
+        "--at",
+        "/there/hmz.x/.tools.sock",
+    ]
+    assert [one.target for one in carrying] == [there], "one carrier, made once"
+    assert carrying[0].listened[0] == (".tools.sock", "/here/tools.sock")
+    assert (".cli.sock", "/here/cli.sock") in carrying[0].listened
+    assert carrying[0].stocked == {
+        "tix": [
+            "/there/coganchor",
+            *("internal", "cli", "--at", "/there/hmz.x/.cli.sock", "--name", "tix"),
+            "--",
+        ]
+    }
+    assert launch.cog is not None
+    assert launch.cog["path"] == ["/there/hmz.x"]
+    if not anchor.native:
+        # Run where the harness is, not on the target its other programs go to.
+        assert {"/there/coganchor", "/there/hmz.x"} <= set(launch.cog["local-exec"])
+        assert "/there/hmz.x" in launch.cog["local-path"]
+    agent.stop()
+    assert carrying[0].closed
+
+
+def test_a_turn_here_reaches_the_flow_as_it_always_did(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, carrying: list[_Carrying]
+) -> None:
+    anchor = AnchorConfig(target=f"local:{tmp_path}", native=True, workspace="/w")
+    config = AgentConfig(model="m", effort="", machine=AnchoredConfig(anchor=anchor))
+    agent = Scripted(config, backend="claude")
+    _offering(agent, monkeypatch)
+    monkeypatch.setattr(agent.shelf, "where", lambda: "/here/shelf")
+
+    told = agent.toolbox.command()
+    launch = agent.spawned(["claude"])
+
+    assert told[-2:] == ["--at", "/here/tools.sock"]
+    assert carrying == []
+    # A native CLI's PATH is the target's to compose, even on this machine.
+    assert launch.cog is not None
+    assert launch.cog["path"] == ["/here/shelf/bin"]

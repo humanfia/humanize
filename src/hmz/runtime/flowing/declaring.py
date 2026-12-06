@@ -29,6 +29,7 @@ from hmz.flows import (
     ENV_BACKENDS,
     ENV_POOL_BACKENDS,
     HARNESS_AGENTS,
+    REFLECTIVE_MODES,
     Agent,
     AgentCollection,
     CPUEnvMixin,
@@ -38,9 +39,6 @@ from hmz.flows import (
     EnvCollection,
     EnvPool,
     EnvPoolCollection,
-    FakeCli,
-    FakeTool,
-    FakeToolAgentMixin,
     FlowDefinitionError,
     FlowParams,
     GPUEnvMixin,
@@ -52,6 +50,7 @@ from hmz.flows import (
     MemoryEnvPoolMixin,
     Outworlder,
     Permission,
+    ReflectiveTool,
 )
 from hmz.flows.collecting import RoleCollection
 
@@ -103,15 +102,15 @@ class Grant:
       capabilities: The mixins it may use.
       permission: What an agent's sessions run under; unused for an environment.
       skills: The skills an agent's sessions are given, as the role names them.
-      tools: The flow's tools an agent's sessions offer, as the role declares them.
-      clis: The flow's command lines an agent's sessions put on its PATH, likewise.
+      tools: The role's `mcp`-mode tools an agent's sessions offer.
+      clis: The role's `cli`-mode tools an agent's sessions put on its PATH.
     """
 
     capabilities: frozenset[type]
     permission: Permission = _NO_PERMISSION
     skills: tuple[str, ...] = ()
-    tools: tuple[FakeTool, ...] = ()
-    clis: tuple[FakeCli, ...] = ()
+    tools: tuple[ReflectiveTool, ...] = ()
+    clis: tuple[ReflectiveTool, ...] = ()
 
     @classmethod
     def of(
@@ -119,8 +118,8 @@ class Grant:
         capabilities: frozenset[type],
         permission: Permission = _NO_PERMISSION,
         skills: tuple[str, ...] = (),
-        tools: tuple[FakeTool, ...] = (),
-        clis: tuple[FakeCli, ...] = (),
+        tools: tuple[ReflectiveTool, ...] = (),
+        clis: tuple[ReflectiveTool, ...] = (),
     ) -> Grant:
         """The one grant of these capabilities, permission, skills, tools and command lines.
 
@@ -141,8 +140,8 @@ _GRANTS: dict[
         frozenset[type],
         Permission,
         tuple[str, ...],
-        tuple[FakeTool, ...],
-        tuple[FakeCli, ...],
+        tuple[ReflectiveTool, ...],
+        tuple[ReflectiveTool, ...],
     ],
     Grant,
 ] = {}
@@ -166,8 +165,9 @@ class AgentRole:
       capabilities: The agent mixins it asks for.
       permission: What its sessions run under, and the least an agent given for it holds.
       skills: The skills its sessions are given, as it names them.
-      tools: The flow's tools its sessions offer, as it declares them.
-      clis: The flow's command lines its sessions put on the agent's PATH, likewise.
+      tools: The `mcp`-mode tools of those it declares, which its sessions offer.
+      clis: The `cli`-mode tools of those it declares, which its sessions put on the
+        agent's PATH.
       grant: What a view of an agent filling it is granted.
     """
 
@@ -179,8 +179,8 @@ class AgentRole:
     capabilities: frozenset[type]
     permission: Permission
     skills: tuple[str, ...]
-    tools: tuple[FakeTool, ...]
-    clis: tuple[FakeCli, ...]
+    tools: tuple[ReflectiveTool, ...]
+    clis: tuple[ReflectiveTool, ...]
     grant: Grant
     #: What a grant offered for this role came to, by the grant: None where it meets the
     #: role, else the refusal -- so that a caller passing the same kind of agent a
@@ -188,6 +188,24 @@ class AgentRole:
     _seen: dict[Grant, Refusal] = field(
         default_factory=dict[Grant, "Refusal"], repr=False
     )
+
+    def unserved(self, harness: HarnessKind) -> str | None:
+        """What of this role's reflective tools a harness cannot take, if any.
+
+        Args:
+          harness: The harness that would fill the role.
+
+        Returns:
+          Why it cannot fill the role, as what follows the role's name in a refusal, or
+          None where it takes every mode the role's tools are in.
+        """
+        takes = REFLECTIVE_MODES[harness]
+        if self.tools and "mcp" not in takes:
+            instead = "; declare them mode='cli'" if "cli" in takes else ""
+            return f"declares mcp-mode tools, which {harness} cannot be handed{instead}"
+        if self.clis and "cli" not in takes:
+            return f"declares cli-mode tools, and {harness} has no shell to run them"
+        return None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -1070,8 +1088,8 @@ _AGENT_TYPES: dict[
         frozenset[type],
         Permission,
         tuple[str, ...],
-        tuple[FakeTool, ...],
-        tuple[FakeCli, ...],
+        tuple[ReflectiveTool, ...],
+        tuple[ReflectiveTool, ...],
         Grant,
     ],
 ] = {}
@@ -1094,8 +1112,8 @@ def _agent_type(
     frozenset[type],
     Permission,
     tuple[str, ...],
-    tuple[FakeTool, ...],
-    tuple[FakeCli, ...],
+    tuple[ReflectiveTool, ...],
+    tuple[ReflectiveTool, ...],
     Grant,
 ]:
     """What one agent type asks for, read off its bases and class attributes."""
@@ -1119,6 +1137,7 @@ def _agent_type(
             f"{where}: an Outworlder is whoever is outside the run, and has no harness "
             "or mixins"
         )
+    _gone(declared, where)
     _known(declared, where)
     permission, said = _field(declared, "permission", Permission(), where)
     if not isinstance(permission, Permission):
@@ -1130,28 +1149,36 @@ def _agent_type(
     ):
         raise FlowDefinitionError(f"{where}.{said} is not a tuple of skill names")
     named = tuple(str(one) for one in skills)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
-    tools, said = _field(declared, "tools", (), where)
+    tools = next(
+        (
+            vars(klass)["tools"]
+            for klass in declared.__mro__
+            if not _ours(klass) and "tools" in vars(klass)
+        ),
+        (),
+    )
     if not isinstance(tools, (tuple, list)) or not all(
-        isinstance(one, FakeTool)
+        isinstance(one, ReflectiveTool)
         for one in tools  # pyright: ignore[reportUnknownVariableType]
     ):
-        raise FlowDefinitionError(f"{where}.{said} is not a tuple of FakeTool")
-    offered = tuple(cast("list[FakeTool]", tools))
-    if len({one.name for one in offered}) < len(offered):
-        raise FlowDefinitionError(f"{where}.{said} names one tool twice")
-    if offered and FakeToolAgentMixin not in capabilities:
-        raise FlowDefinitionError(f"{where}.{said} needs FakeToolAgentMixin")
-    clis, said = _field(declared, "clis", (), where)
-    if not isinstance(clis, (tuple, list)) or not all(
-        isinstance(one, FakeCli)
-        for one in clis  # pyright: ignore[reportUnknownVariableType]
-    ):
-        raise FlowDefinitionError(f"{where}.{said} is not a tuple of FakeCli")
-    shelved = tuple(cast("list[FakeCli]", clis))
-    if len({one.name for one in shelved}) < len(shelved):
-        raise FlowDefinitionError(f"{where}.{said} names one command line twice")
-    if shelved and (auto or HarnessKind.LITELLM in harnesses):
-        raise FlowDefinitionError(f"{where}.{said} needs an agent with a shell")
+        raise FlowDefinitionError(f"{where}.tools is not a tuple of ReflectiveTool")
+    declared_tools = tuple(cast("list[ReflectiveTool]", tools))
+    if len({one.name for one in declared_tools}) < len(declared_tools):
+        raise FlowDefinitionError(f"{where}.tools names one tool twice")
+    offered = tuple(one for one in declared_tools if one.mode == "mcp")
+    shelved = tuple(one for one in declared_tools if one.mode == "cli")
+    if declared_tools and auto:
+        raise FlowDefinitionError(
+            f"{where}.tools needs an agent; an Outworlder is handed no tools"
+        )
+    for harness in harnesses:
+        takes = REFLECTIVE_MODES[harness]
+        for mode, held in (("mcp", offered), ("cli", shelved)):
+            if held and mode not in takes:
+                raise FlowDefinitionError(
+                    f"{where}.tools holds {mode}-mode tools, which {harness} cannot "
+                    f"take; it takes {' and '.join(sorted(takes)) or 'none'}"
+                )
     known = (
         auto,
         harnesses[0] if harnesses else None,
@@ -1264,6 +1291,30 @@ def _ours(klass: type) -> bool:
     return module == "builtins" or module.startswith(("hmz.flows", "typing"))
 
 
+#: The fields a role type once set its tools in, and what to write instead.
+_GONE = {
+    "_tools": "name it tools, each tool a ReflectiveTool",
+    "clis": "put each command line in tools, as a ReflectiveTool(mode='cli')",
+    "_clis": "put each command line in tools, as a ReflectiveTool(mode='cli')",
+}
+
+
+def _gone(declared: type, where: str) -> None:
+    """Refuses a role type setting its tools under a name no longer read.
+
+    Raises:
+      FlowDefinitionError: For one, saying what to write instead.
+    """
+    for klass in declared.__mro__:
+        if _ours(klass):
+            continue
+        for name, instead in _GONE.items():
+            if name in vars(klass):
+                raise FlowDefinitionError(
+                    f"{where}.{name} is no longer read: {instead}"
+                )
+
+
 def _known(declared: type, where: str) -> None:
     """Refuses a role type setting a field no base declares: a misspelt one, said nothing of.
 
@@ -1315,6 +1366,6 @@ def serves(backend: str, role: AgentRole | None) -> bool:
         harness = HarnessKind.ACP
     if role.harness is not None and harness != role.harness:
         return False
-    if role.clis and harness is HarnessKind.LITELLM:
+    if role.unserved(harness) is not None:
         return False
     return role.capabilities <= flowing.HARNESS_CAPABILITIES[harness]

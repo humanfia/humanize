@@ -33,7 +33,7 @@ from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, Self, cast
 from hmz.rpc.errors import Closed, RpcError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from pathlib import Path
 
 __all__ = [
@@ -827,6 +827,24 @@ class Controller:
         """A TCP connection made from where an anchor is, read and written here."""
         said = self.tunnel_open(anchor, host, port)
         return Tunnel(self, str(said["tunnel"]), str(said["sub"]))
+
+    def tunnel_listen(self, anchor: str, name: str, local: str) -> dict[str, Any]:
+        """`tunnel.listen`: a socket where an anchor is, carried to `local` here.
+
+        Returns:
+          `{path, dir, exe}`: the socket there, the directory of the anchor's own it is in,
+          and the `coganchor` serving it there.
+        """
+        return self.call(
+            "tunnel.listen", {"anchor": anchor, "name": name, "local": local}
+        )
+
+    def tunnel_programs(
+        self, anchor: str, programs: Mapping[str, Sequence[str]]
+    ) -> dict[str, Any]:
+        """`tunnel.programs`: the programs in that directory, by name; `{dir}`."""
+        listed = [{"name": name, "argv": list(argv)} for name, argv in programs.items()]
+        return self.call("tunnel.programs", {"anchor": anchor, "programs": listed})
 
     # ------------------------------------------------------------------ turns
 
