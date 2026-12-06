@@ -1,0 +1,34 @@
+---
+title: Where a test goes
+description: Put a Python test in the one directory that decides when it runs.
+---
+
+# Where a test goes
+
+A Python test goes in exactly one of three directories. The directory decides when it runs;
+there is no marker to write.
+
+| Directory | Holds | Rules |
+| --- | --- | --- |
+| `tests/unit/<package>/` | one top-level package of `src/hmz` alone, in the directory named for it | only the package's public names, never a `_private` name or module; every other `hmz` package mocked; no subprocess, no socket. Its tests finish in 3 minutes |
+| `tests/integration/test_<topic>_*.py` | packages wired together against fakes this repository writes | flat; the topic is one of `core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`, and CI runs each alone. A topic finishes in 10 minutes. No browser |
+| `tests/system/` | real agents on real tasks; in `tests/system/web/`, the web page driven in real browsers through Playwright; in `tests/system/docs/`, the scenes that make the docs' pictures | never in CI. 5 to 30 minutes and real tokens a test outside `web/` and `docs/`. Run only the file that covers a path you changed |
+
+- `uv run pytest` runs unit and integration and leaves `tests/system` out. Name a file to run
+  a system test. It skips, saying why, when this machine lacks what it needs.
+- `tests/system/web/` and `tests/system/docs/` need browsers:
+  `uv run playwright install chromium webkit`.
+- The Rust crate's tests are in `crates/coganchor`, in-file `#[cfg(test)]` modules and
+  `crates/coganchor/tests/`, and run with `cargo test`.
+- A new directory under `tests/unit/` needs a `unit-<package>` filter in the `changes` job of
+  `.github/workflows/ci.yml`. A new topic needs a filter there and its name in the `tests`
+  job's list of topics. `tests/integration/test_core_ci_filters.py` fails when a topic's
+  filter leaves out a package its tests import.
+- Every test runs with its own `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
+  `XDG_CACHE_HOME`, `HOME` and `TMPDIR`. A test that writes into your real Humanize directories
+  or `~/.hmz` fails the run. A scratch script outside `tests/` sets them itself.
+- **Never copy a sign-in into a test's home.** Codex's and Claude Code's logins renew
+  themselves, and a renewal cancels every other copy of the token: a copy of
+  `~/.codex/auth.json` or `~/.claude/.credentials.json` in a container or temporary home signs
+  your machine out. Run the CLI as local, or mount its own home where it is. The run fails if
+  a temporary directory holds such a token.

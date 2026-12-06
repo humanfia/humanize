@@ -12,7 +12,8 @@
 //
 // What is not prose is not here, and the check does not see it: the names the page prints as
 // they are. They are the install command; the platforms, macOS, Windows and Linux; the
-// documentation's sections, Tutorials, User Guide, Builder Guide and Reference, which are the
+// documentation's sections, Tutorials, User Guide, Builder Guide, Reference and Maintainer
+// Guide, which are the
 // site's own navigation; and the links out, Flows and GitHub.
 
 export const BANNER = 'The agent flow system for token maxxing.'

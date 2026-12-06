@@ -129,12 +129,10 @@ const MOVED_TO_HUMANFIA = [
   'parallel-flame-chase-git-pr',
 ]
 
-// The four sections of today: Tutorials, a User Guide, a Builder Guide (which was Writing Flows)
-// and Reference. Features became pages of the two guides, and Contributing left the site for
-// DEVELOPMENT.md in the repository. Every path of the layout before has a way on here, and the
+// The five sections of today: Tutorials, a User Guide, a Builder Guide (which was Writing Flows),
+// Reference and a Maintainer Guide (which was Contributing). Features became pages of the two
+// guides. Every path of the layout before has a way on here, and the
 // tables above, which point into that layout, are followed through this one.
-const DEVELOPMENT = 'https://github.com/humanfia/humanize/blob/main/DEVELOPMENT.md'
-const ARCHITECTURE = 'https://github.com/humanfia/humanize/blob/main/ARCHITECTURE.md'
 const MOVED_NOW: Record<string, string> = {
   'user/installation': 'user/install',
   'user/first-run': 'tutorials/first-task-terminal',
@@ -191,13 +189,13 @@ const MOVED_NOW: Record<string, string> = {
   'reference/providers': 'reference/agents',
   'reference/machines': 'reference/environments',
   'reference/remote-execution': 'reference/environments',
-  'contributing/': DEVELOPMENT,
-  'contributing/architecture': ARCHITECTURE,
-  'contributing/ci': DEVELOPMENT,
-  'contributing/docs': DEVELOPMENT,
-  'contributing/releasing': 'https://github.com/humanfia/humanize/blob/main/RELEASING.md',
-  'contributing/tutorials/first-patch': DEVELOPMENT,
-  'contributing/tutorials/a-page-of-docs': DEVELOPMENT,
+  'contributing/': 'maintainer/',
+  'contributing/architecture': 'maintainer/architecture',
+  'contributing/ci': 'maintainer/ci',
+  'contributing/docs': 'maintainer/docs',
+  'contributing/releasing': 'maintainer/releasing',
+  'contributing/tutorials/first-patch': 'maintainer/setup',
+  'contributing/tutorials/a-page-of-docs': 'maintainer/docs',
 }
 
 /** Where a page of an earlier layout is today: each table's answer followed through the next,
@@ -315,8 +313,8 @@ export default defineConfig({
   themeConfig: {
     // humanfia.ai's bar: no logo and no title, because the brand is the animated wordmark the
     // theme puts in the title link (theme/index.ts), and it goes to the organisation's front
-    // page. The links are the organisation's sections. This site's own four -- Tutorials, User
-    // Guide, Builder Guide, Reference -- are tabs at the head of every sidebar
+    // page. The links are the organisation's sections. This site's own five -- Tutorials, User
+    // Guide, Builder Guide, Reference, Maintainer Guide -- are tabs at the head of every sidebar
     // (theme/humanfia/SectionNav.vue) and on the front page.
     siteTitle: false,
     logoLink: { link: CHROME.home, target: '_self', rel: 'home' },

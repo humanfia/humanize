@@ -52,12 +52,13 @@ onBeforeUnmount(() => clearTimeout(clear))
 /** Whether the reader stopped what moves: the stage has the control, and the drawing follows it. */
 const paused = ref(false)
 
-/** The documentation's sections, each with a small drawing: a flag, a person, a wrench, a book. */
+/** The documentation's sections, each with a small drawing: a flag, a person, a wrench, a book, a gear. */
 const DOORS = [
   { name: 'Tutorials', href: '/tutorials/', icon: 'M5 21V4M5 4h11l-2 4 2 4H5' },
   { name: 'User Guide', href: '/user/', icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5a7.5 7.5 0 0 1 15 0' },
   { name: 'Builder Guide', href: '/builder/', icon: 'M14.5 6.5a4 4 0 0 0 5 5L11 20a2.1 2.1 0 0 1-3-3l8.5-8.5M14.5 6.5l3-3' },
   { name: 'Reference', href: '/reference/', icon: 'M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3ZM5 17a3 3 0 0 1 3-3h10M9 8.5h5' },
+  { name: 'Maintainer Guide', href: '/maintainer/', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1' },
 ]
 
 const APPLE =
@@ -676,7 +677,7 @@ const CHECK = 'M3 8.5l3.2 3.2L13 4.8'
 
 .hm .hm-doors {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin-top: clamp(40px, 5vw, 72px);
 }
