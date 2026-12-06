@@ -1,4 +1,5 @@
-//! The command line: `coganchor cog | anchor | host | controller | internal {fence, cred}`.
+//! The command line: `coganchor cog | anchor | host | controller | internal {fence, cred,
+//! able, tools, cli}`.
 //!
 //! `cog` takes every option `hmz internal anchor` takes, with the same defaults; `anchor` is `hmz internal anchor serve`.
 //! `hmz` keeps those older spellings as aliases that run this program.
@@ -46,6 +47,32 @@ pub enum Internal {
     /// Say what this machine can fence, as `{"fs": bool, "net": bool}`; with --policy, also
     /// why it cannot hold what that fence carves out of its grants, as `"unheld"`.
     Able(AbleArgs),
+    /// Relay this process's standard input and output to a flow's tools, line by line.
+    Tools(ToolsArgs),
+    /// Run one of a flow's command lines, by asking the flow what it answers.
+    Cli(CliArgs),
+}
+
+/// `coganchor internal tools`: the options of `hmz internal tools`.
+#[derive(Clone, Debug, Args)]
+pub struct ToolsArgs {
+    /// The socket the flow serves its tools on.
+    #[arg(long, value_name = "SOCKET")]
+    pub at: PathBuf,
+}
+
+/// `coganchor internal cli`: the options of `hmz internal cli`.
+#[derive(Clone, Debug, Args)]
+pub struct CliArgs {
+    /// The socket the flow serves its command lines on.
+    #[arg(long, value_name = "SOCKET")]
+    pub at: PathBuf,
+    /// The name the command line was run as.
+    #[arg(long)]
+    pub name: String,
+    /// The words it was run with, after --.
+    #[arg(last = true, allow_hyphen_values = true, value_name = "WORDS")]
+    pub words: Vec<OsString>,
 }
 
 /// `coganchor cog`: the options of `hmz internal anchor`.
@@ -115,6 +142,9 @@ pub struct CogArgs {
     /// The fence the agent is held to, as JSON.
     #[arg(long, value_name = "JSON")]
     pub fence: Option<String>,
+    /// A directory put first on the agent's PATH, on the machine it runs on; repeatable.
+    #[arg(long = "path", value_name = "DIR")]
+    pub paths: Vec<String>,
     /// The control channel the controller drives this node over: `stdio`.
     #[arg(long, required = true, value_name = "CHANNEL", value_parser = ["stdio"])]
     pub control: Option<String>,

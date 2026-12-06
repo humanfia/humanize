@@ -15,6 +15,7 @@ import pytest
 from hmz.flows import (
     HARNESS_AGENTS,
     PRESETS,
+    REFLECTIVE_MODES,
     Access,
     AcpAgent,
     Agent,
@@ -558,6 +559,18 @@ def test_each_harness_asks_for_what_it_can_do(
 
 def test_every_harness_has_a_protocol() -> None:
     assert set(HARNESS_AGENTS) == set(HarnessKind)
+
+
+def test_every_harness_takes_mcp_tools_and_all_but_litellm_take_cli_ones() -> None:
+    assert set(REFLECTIVE_MODES) == set(HarnessKind)
+    assert REFLECTIVE_MODES[HarnessKind.LITELLM] == frozenset({"mcp"})
+    assert all(
+        modes == {"mcp", "cli"}
+        for kind, modes in REFLECTIVE_MODES.items()
+        if kind is not HarnessKind.LITELLM
+    )
+    with pytest.raises(TypeError):
+        REFLECTIVE_MODES[HarnessKind.KIMI] = frozenset()  # pyright: ignore[reportIndexIssue]
 
 
 def test_the_harness_protocols_cannot_be_changed() -> None:

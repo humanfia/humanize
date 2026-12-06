@@ -12,12 +12,12 @@ import pytest
 from hmz.flows import (
     HARNESS_AGENTS,
     HOOK_TYPES,
+    REFLECTIVE_MODES,
     Agent,
     AskUserHookAgentMixin,
     BashEnvMixin,
     ClaudeCodeAgent,
     EnvBackendKind,
-    FakeToolAgentMixin,
     ForkAgentMixin,
     ForkInPlaceAgentMixin,
     GitWorktreeEnvMixin,
@@ -85,15 +85,13 @@ def test_every_harness_serves_exactly_what_its_protocol_declares() -> None:
         assert HARNESS_CAPABILITIES[kind] <= AGENT_CAPABILITIES
     assert GoalCommandAgentMixin in capabilities_of(ClaudeCodeAgent)
     assert HARNESS_CAPABILITIES[HarnessKind.ACP] == {ForkInPlaceAgentMixin}
-    # A model called directly takes the flow's tools as functions, with no shell for clis.
-    assert HARNESS_CAPABILITIES[HarnessKind.LITELLM] == {
-        ForkInPlaceAgentMixin,
-        ForkAgentMixin,
-        FakeToolAgentMixin,
-    }
+    assert "mcp" in REFLECTIVE_MODES[HarnessKind.MCODE]
+    assert "mcp" in REFLECTIVE_MODES[HarnessKind.ACP]
+    assert REFLECTIVE_MODES[HarnessKind.LITELLM] == {"mcp"}
     assert HARNESS_CAPABILITIES[HarnessKind.CURSOR_AGENT].isdisjoint(
         {ForkInPlaceAgentMixin, ForkAgentMixin}
     )
+    assert "mcp" in REFLECTIVE_MODES[HarnessKind.CURSOR_AGENT]
 
 
 # ------------------------------------------------------------------------------ one turn

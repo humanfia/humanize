@@ -69,8 +69,6 @@ from hmz.flows import (
     EnvCommandFailed,
     EnvError,
     ExecResult,
-    FakeCli,
-    FakeTool,
     FilesEnvMixin,
     FlowCancelled,
     ForkAgentMixin,
@@ -90,6 +88,7 @@ from hmz.flows import (
     PermissionRequestHookParams,
     PreToolUseHookParams,
     PreToolUseHookResult,
+    ReflectiveTool,
     RewindableEnvMixin,
     ScratchDirEnvMixin,
     SessionEndHookParams,
@@ -332,12 +331,9 @@ class AgentView:
     #: What the flow API's protocol declares; a view's own is its `grant`.
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
-    tools: ClassVar[tuple[FakeTool, ...]] = ()
-    clis: ClassVar[tuple[FakeCli, ...]] = ()
+    tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
     _permission: ClassVar[Permission] = Permission()
     _skills: ClassVar[tuple[str, ...]] = ()
-    _tools: ClassVar[tuple[FakeTool, ...]] = ()
-    _clis: ClassVar[tuple[FakeCli, ...]] = ()
 
     __slots__ = ("_driver", "_grant", "_line", "_node", "_role")
 
@@ -677,10 +673,10 @@ class AgentView:
                     "no filesystem, so its turns work in no environment; run it with "
                     "env=None"
                 )
-            if self._grant.clis:
+            if self._grant.clis or self._grant.tools:
                 raise UnsupportedOperation(
-                    f"{self._role}: litellm is a model called directly, with no shell, so "
-                    "it cannot run the role's _clis"
+                    f"{self._role}: litellm is a model called directly, with no shell or "
+                    "tools, so it takes none of the role's reflective tools"
                 )
         placement = self._harnessed(taken, self._placement(env), harness_runtime)
         command = prompt.lstrip()
@@ -790,18 +786,22 @@ class AgentView:
             return ()
         return tuple(skill for said in names for skill in found.get(said, ()))
 
-    def _offered(self) -> tuple[FakeTool, ...]:
+    def _offered(self) -> tuple[ReflectiveTool, ...]:
         """The flow's tools this agent's sessions offer, each made to run as its flow."""
         return tuple(
-            dataclasses.replace(one, call=self._as_flow(one.call))
+            # Each mcp-mode, which always has a call.
+            dataclasses.replace(
+                one, call=self._as_flow(cast("Callable[..., object]", one.call))
+            )
             for one in self._grant.tools
         )
 
-    def _shelved(self) -> tuple[FakeCli, ...]:
+    def _shelved(self) -> tuple[ReflectiveTool, ...]:
         """The flow's command lines this agent's sessions shelve, each run as its flow."""
         return tuple(
             dataclasses.replace(
                 cli,
+                call=None if cli.call is None else self._as_flow(cli.call),
                 commands=tuple(
                     dataclasses.replace(one, call=self._as_flow(one.call))
                     for one in cli.commands
@@ -2070,12 +2070,9 @@ class OutworlderView:
 
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
-    tools: ClassVar[tuple[FakeTool, ...]] = ()
-    clis: ClassVar[tuple[FakeCli, ...]] = ()
+    tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
     _permission: ClassVar[Permission] = Permission()
     _skills: ClassVar[tuple[str, ...]] = ()
-    _tools: ClassVar[tuple[FakeTool, ...]] = ()
-    _clis: ClassVar[tuple[FakeCli, ...]] = ()
 
     __slots__ = ("_asker", "_line", "_node", "_role", "_source")
 

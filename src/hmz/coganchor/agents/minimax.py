@@ -38,6 +38,12 @@ proxy letting the model through lets the search through too, and nothing a drive
 the tool away. A fence that cuts the network would be one it reaches the web around, so it is
 refused, and the permission is to grant network=True.
 
+The flow's own callbacks reach it as one more MCP server of the user's: MiniMax Code takes
+none on its command line, and reads the servers a person adds out of `mcp.json` in its data
+directory, every turn afresh. So the server is merged into the copy of that file in the
+virtual home a turn starts in (:func:`_plugged`) -- the user's own is never written, and a
+turn after the flow changed what it offers is a turn started with what it offers now.
+
 In a chat every line is said as text, with no catalog of native input: `mcode exec` is the
 Runtime without its terminal interface, and the `/` commands, `@` mentions and `!` shell mode
 of that interface are the interface's, with no flag of `exec` to ask for any of them.
@@ -55,10 +61,11 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor import models
 from hmz.coganchor.backends import AUTO
+from hmz.coganchor.homes import merged, merger
 
 from .base import AgentBase, CommandSessionBase
 from .config import AgentConfig, Unfenced, Unserved
-from .event import Event, Failed, Usage
+from .event import Event, Failed, Unrecoverable, Usage
 from .hooks import EVERYWHERE, SUBAGENTS, Moment
 
 if TYPE_CHECKING:
@@ -102,6 +109,9 @@ _KINDS = {
 #: the variable `mcode provider add` reads the key out of -- the gateway ways' own.
 _CUSTOM = "custom_provider:"
 _KEY = "MCODE_PROVIDER_API_KEY"
+
+#: The file in its data directory the MCP servers a person adds are read out of, every turn.
+_SERVERS = "mcp.json"
 
 #: How long `mcode provider` is given to change its configuration, which asks nobody anything.
 _CONFIGURING = 120.0
@@ -176,6 +186,51 @@ def taken(model: str, effort: str, account: str) -> None:
     raise Unserved(f"{_COMMAND} runs {model} {runs}, not at {effort!r}")
 
 
+@merger
+def _plugged(home: Path, given: dict[str, Any]) -> None:
+    """Merges the flow's callbacks into a virtual home's copy of the user's `mcp.json`.
+
+    The server wins for its own name and nothing of the user's is dropped: their servers stay
+    beside it, and so does anything else their file says. Checked against the bundle of
+    MiniMax Code 0.7.9, which reads `mcp.json` in its data directory -- the virtual home, as
+    `MINIMAX_DATA_DIR` names it -- as `mcpServers`, each a stdio server where it names a
+    `command`, merged under a workspace's `.mcp.json` and the servers an ACP client sends.
+
+    Args:
+      home: The virtual home, whose copy is not there for a user with no file of their own.
+      given: `servers`, the entries :meth:`~hmz.coganchor.agents.tools.Toolbox.config`
+        makes.
+
+    Raises:
+      Unrecoverable: If the user's file is there and is not a JSON object whose
+        `mcpServers` is one. Refused rather than written over: MiniMax Code would read
+        none of the servers in it, and a turn run without the tools a flow offered is a
+        flow that does not do what it says.
+    """
+    at = home / _SERVERS
+    try:
+        raw: object = json.loads(at.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raw = {}
+    except (OSError, UnicodeError, ValueError) as unread:
+        said = (
+            f"{_COMMAND}: the user's {_SERVERS} cannot be read as JSON ({unread}), so the "
+            "flow's own tools cannot be added to a copy of it"
+        )
+        raise Unrecoverable(1, [_COMMAND], "", said) from unread
+    held = cast("dict[str, Any]", raw) if isinstance(raw, dict) else None
+    theirs: object = {} if held is None else held.get("mcpServers") or {}
+    if held is None or not isinstance(theirs, dict):
+        said = (
+            f"{_COMMAND}: the user's {_SERVERS} is not a JSON object with an object of "
+            "mcpServers, so the flow's own tools cannot be added to a copy of it"
+        )
+        raise Unrecoverable(1, [_COMMAND], "", said)
+    servers = cast("dict[str, Any]", given["servers"])
+    held["mcpServers"] = {**cast("dict[str, Any]", theirs), **servers}
+    at.write_text(json.dumps(held, indent=2), encoding="utf-8")
+
+
 class MiniMaxCodeSession(CommandSessionBase):
     """A MiniMax Code session, carried on by the id its first turn was given.
 
@@ -189,6 +244,10 @@ class MiniMaxCodeSession(CommandSessionBase):
     #: `--output-schema` holds the answer to a shape, and fails the turn where it does not
     #: fit, rather than asking the model nicely in the prompt.
     shapes: ClassVar[bool] = True
+
+    #: The flow's callbacks reach it as a server of the virtual home's `mcp.json`
+    #: (:func:`_plugged`), read again by every turn, which is a run of its own.
+    takes_tools: ClassVar[bool] = True
 
     def __init__(
         self, agent: AgentBase, cwd: str | os.PathLike[str] | None = None
@@ -271,6 +330,18 @@ class MiniMaxCodeSession(CommandSessionBase):
         if self._id is not None:
             argv += ["--session", self._id]
         return argv, prompt
+
+    def _merges(self) -> tuple[tuple[str, str], ...]:
+        """The flow's callbacks, for the virtual home's copy of `mcp.json`, where any are offered.
+
+        Asked of the agent's toolbox as each turn is started, so a turn after the flow changed
+        what it offers is told what it offers now; nothing, and no file written, while it
+        offers nothing.
+        """
+        box = self._agent.toolbox
+        if not box.offered():
+            return ()
+        return (merged(_plugged, {"servers": box.config()["mcpServers"]}),)
 
     def _reads(self, line: str, *, error: bool) -> Iterator[Event]:
         """Reads one line `mcode exec` wrote, as the things it says the agent did.

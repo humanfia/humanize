@@ -4088,6 +4088,10 @@ PROFILES = (
         # `~/.cursor` -- which is what `config` below covers the middle of.
         home_var="CURSOR_CONFIG_DIR",
         home_dir=".cursor",
+        # Its user-level MCP servers, copied rather than linked -- and only where the agent may
+        # read them -- so that a turn offered the flow's own tools has them merged into a file
+        # of the virtual home's (:mod:`hmz.coganchor.agents.cursor`), never into the user's.
+        rewrites=("mcp.json",),
         # None to read: a chat is kept in the agent store rather than as a file per session,
         # so there is no trajectory here for a trace to gather.
         logs=(),
@@ -4215,9 +4219,10 @@ PROFILES = (
         # links to the user's.
         lodges="skills",
         # What it rewrites: `config.yaml`, where `mcode provider add` puts the provider a
-        # LiteLLM gateway is added as (:mod:`hmz.coganchor.agents.minimax`). A copy in that
-        # virtual home, which goes with the turn.
-        rewrites=("config.yaml",),
+        # LiteLLM gateway is added as (:mod:`hmz.coganchor.agents.minimax`); and `mcp.json`,
+        # where the flow's own callbacks are added as one more MCP server. Copies in that
+        # virtual home, which go with the turn.
+        rewrites=("config.yaml", "mcp.json"),
         # Everything an account is: `config.yaml` holds a key and every provider added to it,
         # and `auth/` what a sign-in leaves -- a directory per build, and the lock two of its
         # processes refresh a token under.

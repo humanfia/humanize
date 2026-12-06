@@ -84,8 +84,8 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.telemetry",
     },
     # What a flow imports: it names the engine only from inside `flow`, `load` and
-    # `Outworlder.new` (see HANDED_THROUGH), and the fake tools and command lines it hands an
-    # agent, which are coganchor's own (see FAKING).
+    # `Outworlder.new` (see HANDED_THROUGH), and the reflective tools it hands an agent, which
+    # are coganchor's own (see FAKING).
     "hmz.flows": {"hmz.runtime.flowing", "hmz.coganchor.faking"},
     "hmz.runtime.doing": {
         "hmz.coganchor",
@@ -176,8 +176,8 @@ HANDED_THROUGH = ("hmz.flows", "hmz.runtime.flowing")
 #: The calls of the flow API that hand their work to the engine.
 HANDING = {"current_env", "flow", "load", "new"}
 
-#: The one module of another layer the flow API imports at import: the values of a fake tool
-#: and a fake command line, one type each for a flow and for the drivers that offer them.
+#: The one module of another layer the flow API imports at import: the values of a reflective
+#: tool, one type each for a flow and for the drivers that offer them.
 FAKING = "hmz.coganchor.faking"
 
 

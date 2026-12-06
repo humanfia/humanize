@@ -16,7 +16,7 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed, LiteLLMAgent, LiteLLMAgentConfig
-from hmz.coganchor.faking import FakeTool
+from hmz.coganchor.faking import ReflectiveTool
 from tests.conftest import setting
 from tests.integration.doubles_agents import Endpoint, kinds, serving
 
@@ -107,7 +107,7 @@ def test_a_tool_of_the_flows_is_called_and_its_answer_sent_back(
         return said.word.upper()
 
     session = LiteLLMAgent(CONFIG).new()
-    session.offers([FakeTool("shout", "Says a word louder.", shout, Word)])
+    session.offers([ReflectiveTool("shout", "Says a word louder.", shout, Word)])
 
     said = list(session.stream('use shout {"word": "hi"}'))
 

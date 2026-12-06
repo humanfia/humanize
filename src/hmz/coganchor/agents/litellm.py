@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.faking import FakeTool
+    from hmz.coganchor.faking import ReflectiveTool
     from hmz.coganchor.fence import Fence
 
 __all__ = ["LiteLLMAgent", "LiteLLMAgentConfig", "LiteLLMSession"]
@@ -208,7 +208,7 @@ class LiteLLMSession(SessionBase):
 
             # This conversation's own, rather than every one the agent holds: there is no
             # CLI here that is told of the agent's tools once for all of them.
-            def offered() -> tuple[FakeTool, ...]:
+            def offered() -> tuple[ReflectiveTool, ...]:
                 return self.tools
 
             if tools := offered():
@@ -688,7 +688,7 @@ def _wire(message: Mapping[str, object]) -> dict[str, object]:
     return {key: message[key] for key in _WIRE if key in message}
 
 
-def _function(tool: FakeTool) -> dict[str, object]:
+def _function(tool: ReflectiveTool) -> dict[str, object]:
     """One of the flow's tools, as a chat completion offers the model a function."""
     return {
         "type": "function",
@@ -802,7 +802,7 @@ def _reaching(text: str, reasoning: str, done: _Round, model: str) -> dict[str, 
 
 
 def _answering(
-    call: dict[str, str], offered: Callable[[], tuple[FakeTool, ...]]
+    call: dict[str, str], offered: Callable[[], tuple[ReflectiveTool, ...]]
 ) -> dict[str, object]:
     """Runs one tool the model called, here, and says what it answered as the model reads it.
 

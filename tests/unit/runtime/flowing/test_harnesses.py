@@ -26,9 +26,6 @@ from hmz.flows import (
     CostExceeded,
     DurationExceeded,
     EnvBackendKind,
-    FakeCli,
-    FakeCommand,
-    FakeTool,
     HarnessDropped,
     HarnessKind,
     HarnessNotInstalled,
@@ -39,6 +36,8 @@ from hmz.flows import (
     OutputTokensExceeded,
     OutworlderAway,
     Permission,
+    ReflectiveCommand,
+    ReflectiveTool,
     SessionError,
     SessionStartHookResult,
     StopHookResult,
@@ -635,16 +634,17 @@ async def _tooled(harness: HarnessKind, asked: Harnessing) -> HarnessSession:
         permission=Permission(),
         skills=(),
         hooks=HookTable(),
-        tools=(FakeTool("note", "Notes.", note),),
+        tools=(ReflectiveTool("note", "Notes.", note),),
     )
 
 
 @pytest.mark.parametrize("asked", [ON_GPU, ENV], ids=["machine", "env"])
-async def test_a_flows_tools_are_refused_to_a_cli_on_another_machine(
+async def test_a_flows_tools_are_offered_to_a_cli_on_another_machine(
     coganchor: type[CLI], answering: None, asked: Harnessing
 ) -> None:
-    with pytest.raises(UnsupportedOperation, match="cannot offer the flow's tools"):
-        await _tooled(HarnessKind.CLAUDE, asked)
+    session = await _tooled(HarnessKind.CLAUDE, asked)
+
+    assert [one.name for one in _talk(session).offered] == ["note"]
 
 
 async def test_a_flows_tools_are_offered_to_a_cli_that_pipes_them_from_another_machine(
@@ -772,14 +772,14 @@ async def test_asking_nothing_carries_a_harness_here_for_a_hook_that_gates_tools
     assert asking.asked == [], "the machine not asked"
 
 
-async def test_asking_nothing_carries_a_harness_here_for_flow_tools_it_cannot_pipe(
+async def test_asking_nothing_runs_the_cli_the_machine_has_for_flow_tools_too(
     coganchor: type[CLI], asking: Asking
 ) -> None:
     session = await _tooled(HarnessKind.CLAUDE, AUTO)
 
-    assert _cli(session).config.machine == SHADOW
+    assert _cli(session).config.machine.anchor.native
     assert [one.name for one in _talk(session).offered] == ["note"]
-    assert asking.asked == []
+    assert len(asking.asked) == 1
 
 
 async def test_asking_nothing_carries_a_harness_here_for_a_kept_conversation(
@@ -1670,7 +1670,10 @@ async def test_a_flows_tools_are_offered_and_called_on_the_engines_loop(
         permission=Permission(),
         skills=(),
         hooks=HookTable(),
-        tools=(FakeTool("note", "Notes.", note), FakeTool("broken", "Fails.", broken)),
+        tools=(
+            ReflectiveTool("note", "Notes.", note),
+            ReflectiveTool("broken", "Fails.", broken),
+        ),
     )
     conversation = session.coganchor
     assert isinstance(conversation, Conversation)
@@ -1681,7 +1684,7 @@ async def test_a_flows_tools_are_offered_and_called_on_the_engines_loop(
     assert ran == [loop]
     with pytest.raises(ValueError, match="no ink"):
         await asyncio.to_thread(breaking.call)
-    assert isinstance(noting, FakeTool)
+    assert isinstance(noting, ReflectiveTool)
 
 
 @pytest.mark.parametrize(
@@ -1716,7 +1719,7 @@ async def test_grok_offering_a_flows_tools_takes_no_turn_whose_fence_writes_noth
         permission=Permission(),
         skills=(),
         hooks=HookTable(),
-        tools=(FakeTool("note", "Notes.", note),),
+        tools=(ReflectiveTool("note", "Notes.", note),),
     )
 
     if refused:
@@ -1739,12 +1742,13 @@ async def test_a_flows_command_lines_are_shelved_and_run_on_the_engines_loop(
     async def leave() -> None:
         raise SystemExit(3)
 
-    cli = FakeCli(
+    cli = ReflectiveTool(
         "tix",
         "Files tickets.",
-        (
-            FakeCommand("file", "Files one.", file),
-            FakeCommand("leave", "Leaves.", leave),
+        mode="cli",
+        commands=(
+            ReflectiveCommand("file", "Files one.", file),
+            ReflectiveCommand("leave", "Leaves.", leave),
         ),
     )
     session = await open_agent(_spec()).open(
@@ -1758,7 +1762,7 @@ async def test_a_flows_command_lines_are_shelved_and_run_on_the_engines_loop(
     assert isinstance(conversation, Conversation)
     (shelved,) = conversation.shelved
 
-    assert isinstance(shelved, FakeCli)
+    assert isinstance(shelved, ReflectiveTool)
     assert (shelved.name, shelved.about) == ("tix", "Files tickets.")
     assert await asyncio.to_thread(shelved.run, ["file"]) == (0, "filed\n", "")
     assert ran == [loop]

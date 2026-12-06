@@ -24,7 +24,7 @@ from hmz.coganchor.agents import (
     Unrecoverable,
 )
 from hmz.coganchor.agents.litellm import LOCAL_MAP
-from hmz.coganchor.faking import FakeCli, FakeCommand, FakeTool
+from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.providers import Provider
 from tests.unit.coganchor.agents.doubles_core import Run
@@ -348,7 +348,7 @@ def test_a_turn_offered_tools_calls_them_until_it_answers(
         noted.append(said.text)
         return "noted"
 
-    tool = FakeTool("remember", "Writes a note down.", remember, _Note)
+    tool = ReflectiveTool("remember", "Writes a note down.", remember, _Note)
     litellm.answers = [
         _calling(
             ("c1", "remember", '{"text": "one"}'),
@@ -434,7 +434,7 @@ def test_a_tool_called_wrongly_is_told_so_and_the_turn_goes_on(
     ]
     litellm.chunks = _answer("gave up")
     session = _agent(tmp_path).new(tmp_path)
-    session.offers([FakeTool("refuse", "Refuses.", refuse)])
+    session.offers([ReflectiveTool("refuse", "Refuses.", refuse)])
 
     assert session("go") == "gave up"
     told = [one["content"] for one in litellm.calls[1]["messages"][2:]]
@@ -447,7 +447,7 @@ def test_a_turn_offered_nothing_sends_no_tools(
     litellm: _LiteLLM, tmp_path: Path
 ) -> None:
     session = _agent(tmp_path).new(tmp_path)
-    session.offers([FakeTool("t", "A tool.", lambda: None)])
+    session.offers([ReflectiveTool("t", "A tool.", lambda: None)])
     session.offers(None)
     session("hi")
     assert "tools" not in litellm.calls[0]
@@ -463,7 +463,7 @@ def test_a_turn_cut_while_its_tools_run_ends_without_asking_again(
         session.cut(why="enough")
         return "stopped"
 
-    session.offers([FakeTool("stop", "Stops.", stop)])
+    session.offers([ReflectiveTool("stop", "Stops.", stop)])
     litellm.answers = [_calling(("c1", "stop", "{}"), completion_tokens=4)]
     assert session("go", suppress=True) == ""
     assert len(litellm.calls) == 1
@@ -489,7 +489,7 @@ def test_calls_numbered_alike_are_calls_of_their_own(
     ]
     litellm.chunks = _answer("ok")
     session = _agent(tmp_path).new(tmp_path)
-    session.offers([FakeTool("echo", "Echoes.", lambda: "said")])
+    session.offers([ReflectiveTool("echo", "Echoes.", lambda: "said")])
 
     assert session("go") == "ok"
     reached = litellm.calls[1]["messages"][1]["tool_calls"]
@@ -516,7 +516,7 @@ def test_signed_thinking_is_sent_back_with_the_calls_it_came_with(
     ]
     litellm.chunks = _answer("seen")
     session = _agent(tmp_path).new(tmp_path)
-    session.offers([FakeTool("look", "Looks.", lambda: "nothing")])
+    session.offers([ReflectiveTool("look", "Looks.", lambda: "nothing")])
 
     assert session("go") == "seen"
     reached = litellm.calls[1]["messages"][1]
@@ -530,7 +530,7 @@ def test_only_the_conversations_own_tools_are_offered(
 ) -> None:
     agent = _agent(tmp_path)
     tooled = agent.new(tmp_path)
-    tooled.offers([FakeTool("deploy", "Deploys.", lambda: None)])
+    tooled.offers([ReflectiveTool("deploy", "Deploys.", lambda: None)])
     agent.new(tmp_path)("judge")
     assert "tools" not in litellm.calls[0]
 
@@ -542,7 +542,7 @@ def test_a_model_that_only_ever_calls_tools_is_given_up_on(
     litellm.chunks = _calling(("c1", "again", "{}"))
     agent = _agent(tmp_path)
     session = agent.new(tmp_path)
-    session.offers([FakeTool("again", "Again.", lambda: ran.append(1))])
+    session.offers([ReflectiveTool("again", "Again.", lambda: ran.append(1))])
 
     with pytest.raises(Failed, match="called tools 100 times in one turn"):
         session("go")
@@ -565,7 +565,7 @@ def test_a_turn_failing_after_its_tools_ran_keeps_them(
 
     agent = _agent(tmp_path)
     session = agent.new(tmp_path)
-    session.offers([FakeTool("commit", "Commits.", commit)])
+    session.offers([ReflectiveTool("commit", "Commits.", commit)])
     with pytest.raises(Failed, match="went away"):
         session("go")
     assert committed == [1]
@@ -585,7 +585,12 @@ def test_a_turn_failing_after_its_tools_ran_keeps_them(
 
 def test_it_takes_no_command_lines(tmp_path: Path) -> None:
     session = _agent(tmp_path).new(tmp_path)
-    cli = FakeCli("notes", "Notes.", (FakeCommand("add", "Adds.", lambda: None),))
+    cli = ReflectiveTool(
+        "notes",
+        "Notes.",
+        mode="cli",
+        commands=(ReflectiveCommand("add", "Adds.", lambda: None),),
+    )
     with pytest.raises(NotImplementedError, match="no shell"):
         session.shelves([cli])
 

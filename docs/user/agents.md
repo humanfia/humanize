@@ -47,8 +47,8 @@ Every agent can chat and fill a standard flow role. When a flow requires extra c
 | `pi`, `omp` | yes | no | yes | yes |
 | `dsh` | no | yes | yes | no |
 | `grok`, `opencode`, `mimo`, `qwen` | no | no | yes | yes |
-| `agy` | no | no | yes | no |
-| `cursor-agent`, `mcode` | no | no | no | no |
+| `agy`, `mcode` | no | no | yes | no |
+| `cursor-agent` | no | no | no | no |
 | `litellm` | no | no | no | yes |
 
 See [Agents and harnesses](/reference/agents) for the full matrix, including hooks and web search.

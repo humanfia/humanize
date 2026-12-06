@@ -1786,6 +1786,148 @@
         }
       ],
       "description": "Writes `data` to the connection, then shuts its writing half where `eof`. An unknown `tunnel` is 404 `There is no tunnel <tunnel>.`"
+    },
+    {
+      "name": "tunnel.listen",
+      "summary": "Listen on a socket of the anchor's own; each connection made to it is a tunnel.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "pattern": "^[^/\\u0000]+$",
+            "not": {
+              "enum": [
+                ".",
+                ".."
+              ]
+            }
+          },
+          "description": "The socket's file name in the anchor's directory."
+        }
+      ],
+      "result": {
+        "name": "listen",
+        "schema": {
+          "type": "object",
+          "required": [
+            "listen",
+            "path",
+            "dir",
+            "exe"
+          ],
+          "properties": {
+            "listen": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/",
+              "description": "The socket the anchor listens on."
+            },
+            "dir": {
+              "type": "string",
+              "pattern": "^/",
+              "description": "The anchor's directory."
+            },
+            "exe": {
+              "type": "string",
+              "description": "The `coganchor` serving the anchor, as its machine names it; empty where it cannot say."
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "Listens on a Unix-domain stream socket called `name` in the anchor's directory, as the controller's `tunnel.listen` says. Each connection made to it is announced as `tunnel.accepted` before any `tunnel.data` of it, then carried as a tunnel: its bytes come as `tunnel.data`, the end of its writing as `tunnel.data` with empty `data` and `eof` true, and `tunnel.send` writes to it, `eof` shutting its writing half."
+    },
+    {
+      "name": "tunnel.programs",
+      "summary": "Put programs in the anchor's directory, taking away those put there before.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "programs",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "argv"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32,
+                  "pattern": "^[^/.\\u0000][^/\\u0000]*$",
+                  "not": {
+                    "enum": [
+                      ".",
+                      ".."
+                    ]
+                  }
+                },
+                "argv": {
+                  "$ref": "#/components/schemas/Argv"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "programs",
+        "schema": {
+          "type": "object",
+          "required": [
+            "dir"
+          ],
+          "properties": {
+            "dir": {
+              "type": "string",
+              "pattern": "^/",
+              "description": "The anchor's directory."
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "Makes each of `programs`, each `name` once and not beginning with `.`, an executable file of mode 0700 in the anchor's directory (`tunnel.listen`) that runs its `argv` with the arguments it was run with after them, and removes every program an earlier call put there that is not among them. Each is replaced whole: a program run while it is replaced runs as it was or as it is. A `name` that is a socket of the anchor's is 409 `<name> is in use.`"
     }
   ],
   "x-notifications": [
@@ -1881,6 +2023,26 @@
           "required": false,
           "schema": {
             "type": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "tunnel.accepted",
+      "summary": "A connection made to a socket `tunnel.listen` listens on, now the tunnel `tunnel`.",
+      "params": [
+        {
+          "name": "listen",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "tunnel",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
           }
         }
       ]

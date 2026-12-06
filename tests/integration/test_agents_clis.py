@@ -22,9 +22,8 @@ from hmz.coganchor.agents import (
     ClaudeCodeAgentConfig,
     CursorAgent,
     CursorAgentConfig,
-    FakeCli,
-    FakeCommand,
-    FakeTool,
+    ReflectiveCommand,
+    ReflectiveTool,
     SessionBase,
 )
 from tests.integration.doubles_agents import standins
@@ -77,7 +76,7 @@ class File(BaseModel):
     points: int = Field(3, description="how big it is")
 
 
-def _tickets(filed: list[File]) -> FakeCli:
+def _tickets(filed: list[File]) -> ReflectiveTool:
     """A command line whose `file` command keeps what it was given in `filed`."""
 
     def files(ticket: File) -> str:
@@ -87,12 +86,13 @@ def _tickets(filed: list[File]) -> FakeCli:
     def full() -> None:
         raise SystemExit(4)
 
-    return FakeCli(
+    return ReflectiveTool(
         "tix",
         "Track the tickets of this flow.",
-        (
-            FakeCommand("file", "File a ticket.", files, File),
-            FakeCommand("full", "Say the queue is full.", full),
+        mode="cli",
+        commands=(
+            ReflectiveCommand("file", "File a ticket.", files, File),
+            ReflectiveCommand("full", "Say the queue is full.", full),
         ),
     )
 
@@ -190,7 +190,9 @@ def test_an_agent_stopped_takes_its_shelf_and_its_toolbox_away(
     standins(tmp_path, monkeypatch)
     agent = CursorAgent(CURSORED)
     agent.shelf.shelves(1, [_tickets([])])
-    agent.toolbox.offers(1, [FakeTool("shout", "Says a word louder.", lambda: "HI")])
+    agent.toolbox.offers(
+        1, [ReflectiveTool("shout", "Says a word louder.", lambda: "HI")]
+    )
     shelf = Path(agent.shelf.where())
     box = Path(agent.toolbox.address()).parent
     assert shelf.is_dir()
@@ -213,7 +215,14 @@ def test_a_command_line_no_parser_can_be_built_for_fails_rather_than_hangs(
     held.install("cursor-agent", CURSOR)
     session = CursorAgent(CURSORED).new()
     session.shelves(
-        [FakeCli("odd", "Odd.", (FakeCommand("go", "Go.", print, Helpless),))]
+        [
+            ReflectiveTool(
+                "odd",
+                "Odd.",
+                mode="cli",
+                commands=(ReflectiveCommand("go", "Go.", print, Helpless),),
+            )
+        ]
     )
 
     ran = _ran(session, "odd go --help")

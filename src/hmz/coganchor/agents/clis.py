@@ -8,8 +8,11 @@ these that has a shell has a PATH, and a program on it is run by whatever the mo
 
 So the program is a stand-in. What sits on PATH under the name the flow chose is a two-line
 shell script that starts `hmz internal cli`, which carries the words it was run with to a socket
-in this process and carries back what to print and what to exit with. The parsing happens in
-this process too, in :meth:`~hmz.coganchor.faking.FakeCli.run`, with :mod:`argparse` and a
+in this process and carries back what to print and what to exit with. For a CLI on another
+machine the script is written there instead and starts the `coganchor` there, as
+`coganchor internal cli`, the socket carried back here by the controller
+(:mod:`hmz.coganchor.agents.carried`). The parsing happens in
+this process too, in :meth:`~hmz.coganchor.faking.ReflectiveTool.run`, with :mod:`argparse` and a
 parser built from the pydantic models the flow declared, so that `--help`, a misspelt flag and
 a missing argument are answered exactly as a real program's would be -- usage on stderr and
 status 2 -- and the call itself is the flow's function, running in the flow's process with the
@@ -38,9 +41,12 @@ from hmz.coganchor.unix import sockets
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from hmz.coganchor.faking import FakeCli
+    from hmz.coganchor.faking import ReflectiveTool
 
-__all__ = ["Shelf"]
+__all__ = ["SOCKET", "Shelf"]
+
+#: What the socket a shelf is carried to on another machine is called there.
+SOCKET = ".cli.sock"
 
 #: How long a socket nothing has connected to is waited on before the thread serving it looks
 #: again at whether it has been closed, as for a toolbox.
@@ -61,13 +67,13 @@ class Shelf:
     def __init__(self) -> None:
         """Initializes a shelf nothing has been put on and nothing is serving."""
         #: What each conversation is shelving, by the id of the conversation.
-        self._held: dict[int, tuple[FakeCli, ...]] = {}
+        self._held: dict[int, tuple[ReflectiveTool, ...]] = {}
         self._lock = threading.RLock()
         self._sock: socket.socket | None = None
         self._closed = threading.Event()
         self._where: tempfile.TemporaryDirectory[str] | None = None
 
-    def shelves(self, whose: int, clis: Iterable[FakeCli]) -> None:
+    def shelves(self, whose: int, clis: Iterable[ReflectiveTool]) -> None:
         """Says which command lines one conversation is putting on the agent's PATH.
 
         Args:
@@ -85,10 +91,10 @@ class Shelf:
             if self._where is not None:
                 self._stock(Path(self._where.name))
 
-    def shelved(self) -> tuple[FakeCli, ...]:
+    def shelved(self) -> tuple[ReflectiveTool, ...]:
         """Every command line on the agent's PATH now, one per name, in the order shelved."""
         with self._lock:
-            found: dict[str, FakeCli] = {}
+            found: dict[str, ReflectiveTool] = {}
             for clis in self._held.values():
                 for one in clis:
                     found.setdefault(one.name, one)
@@ -107,6 +113,26 @@ class Shelf:
         """
         with self._lock:
             return "" if self._where is None else self._where.name
+
+    def address(self) -> str:
+        """The socket the scripts reach this process on, or "" while nothing ever was shelved."""
+        where = self.where()
+        return str(Path(where) / "cli.sock") if where else ""
+
+    def programs(self, exe: str, at: str) -> dict[str, list[str]]:
+        """Every command line on the agent's PATH now, as what runs it on another machine.
+
+        Args:
+          exe: The `coganchor` on that machine.
+          at: The socket there that is carried to :meth:`address`.
+
+        Returns:
+          Each name's argv, the words it is run with to go after it.
+        """
+        return {
+            one.name: [exe, "internal", "cli", "--at", at, "--name", one.name, "--"]
+            for one in self.shelved()
+        }
 
     def environ(self, environ: Mapping[str, str] | None = None) -> dict[str, str]:
         """What a process of the agent's has to be started with to find these on its PATH.
