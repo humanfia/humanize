@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import Failed, FakeTool, PiAgent, PiAgentConfig
+from hmz.coganchor.agents import Failed, PiAgent, PiAgentConfig, ReflectiveTool
 from hmz.coganchor.gateway import gatewayable
 from tests.integration.doubles_agents import (
     CHATTING,
@@ -414,8 +414,8 @@ def test_a_callback_offered_is_run_here_when_the_model_reaches_for_it(
     session = PiAgent(CONFIG).new()
     session.offers(
         [
-            FakeTool("shout", "Says a word louder.", shout, Asked),
-            FakeTool("refuse", "Says no.", refuse),
+            ReflectiveTool("shout", "Says a word louder.", shout, Asked),
+            ReflectiveTool("refuse", "Says no.", refuse),
         ]
     )
 

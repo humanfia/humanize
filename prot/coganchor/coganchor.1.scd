@@ -233,6 +233,13 @@ controller's *turns.start*.
 	fence that is not open needs *drawn* rules and *--harness local*, and
 	*online* true under *--net remote*.
 
+*--path* _dir_
+	Repeatable; absolute, without *:*. A directory put first on the agent's
+	*PATH*, in the order given, on the machine the agent runs on: the
+	harness's, or under *--native* the target's, ahead of the *PATH* a
+	command run there is given. Under *--native* a fenced program may also
+	write it.
+
 # EXIT STATUS
 
 *0*

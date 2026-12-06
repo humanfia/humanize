@@ -18,8 +18,8 @@ from hmz.coganchor.agents import (
     AcpAgentConfig,
     AcpSession,
     Failed,
-    FakeTool,
     McpServer,
+    ReflectiveTool,
     Unfenced,
     Unrecoverable,
 )
@@ -524,7 +524,7 @@ def _secret() -> str:
     return "zanzibar-417"
 
 
-_TOOL = FakeTool("secret", "Says the secret word.", _secret)
+_TOOL = ReflectiveTool("secret", "Says the secret word.", _secret)
 _NO_STDIO = {"mcpCapabilities": {"stdio": False, "http": True}}
 
 

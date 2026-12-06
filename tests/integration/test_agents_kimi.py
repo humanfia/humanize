@@ -10,10 +10,13 @@ for the answer -- a local LiteLLM gateway, run for real, in front of an `Endpoin
 
 from __future__ import annotations
 
+import contextlib
 import json
 from typing import TYPE_CHECKING, Any
 
+import psutil
 import pytest
+from pydantic import BaseModel
 
 from hmz.coganchor import providers
 from hmz.coganchor.agents import (
@@ -21,12 +24,14 @@ from hmz.coganchor.agents import (
     KimiCodeCLIAgent,
     KimiCodeCLIAgentConfig,
     Question,
+    ReflectiveTool,
 )
 from hmz.coganchor.gateway import gatewayable
 from hmz.coganchor.providers import Provider
 from tests.conftest import rehome
 from tests.integration.doubles_agents import (
     CHATTING,
+    MCP,
     Endpoint,
     Standins,
     kinds,
@@ -80,6 +85,14 @@ class Handler(BaseHTTPRequestHandler):
             if said == "refused":
                 self.reply(None, status=400)
                 return
+            if said.startswith("tool "):
+                # As Kimi Code does: the servers its home's `mcp.json` names.
+                _, name, given = said.split(" ", 2)
+                home = os.path.join(os.environ["KIMI_CODE_HOME"], "mcp.json")
+                with open(home, encoding="utf-8") as held:
+                    server = json.load(held)["mcpServers"]["humanize"]
+                listed, text = mcp(server, name, json.loads(given))
+                said = ",".join(listed) + ": " + text
             if os.environ.get("KIMI_MODEL_BASE_URL"):
                 said = chatted(os.environ["KIMI_MODEL_BASE_URL"],
                                os.environ["KIMI_MODEL_API_KEY"],
@@ -142,7 +155,7 @@ server.serve_forever()
 @pytest.fixture
 def kimi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     held = standins(tmp_path, monkeypatch)
-    held.install("kimi", CHATTING + KIMI)
+    held.install("kimi", CHATTING + MCP + KIMI)
     return held
 
 
@@ -178,6 +191,57 @@ def test_one_daemon_holds_the_session_across_turns(kimi: Standins) -> None:
         ("session-1", "two"),
     ]
     assert agent.opened == ["session-1"]
+
+
+class _Word(BaseModel):
+    word: str
+
+
+def test_a_flow_s_callback_is_a_tool_kimi_reaches_over_mcp(
+    kimi: Standins, tmp_path: Path
+) -> None:
+    seen: list[str] = []
+
+    def looks_up(said: _Word) -> str:
+        seen.append(said.word)
+        return f"found {said.word}"
+
+    theirs = tmp_path / "home" / ".kimi-code" / "mcp.json"
+    theirs.parent.mkdir(parents=True)
+    mine = '{"mcpServers": {"theirs": {"command": "theirs"}}}'
+    theirs.write_text(mine, encoding="utf-8")
+    agent = KimiCodeCLIAgent(CONFIG)
+    session = agent.new()
+    try:
+        session.offers(
+            [
+                ReflectiveTool(
+                    name="lookup", about="Looks up.", call=looks_up, takes=_Word
+                )
+            ]
+        )
+        answered = session('tool lookup {"word": "kiwi"}')
+        session.offers(
+            [
+                ReflectiveTool(
+                    name="define", about="Defines.", call=looks_up, takes=_Word
+                )
+            ]
+        )
+        again = session('tool define {"word": "fig"}')
+        # And the daemon it replaced goes, once no turn is running on it.
+        with contextlib.suppress(psutil.NoSuchProcess):
+            psutil.Process(kimi.calls()[0].pid).wait(timeout=30)
+    finally:
+        agent.stop()
+
+    assert seen == ["kiwi", "fig"]
+    assert answered == "lookup: found kiwi"
+    # Told of another list, the daemon was started again in a home naming that one.
+    assert again == "define: found fig"
+    assert len({one.pid for one in kimi.calls()}) == 2
+    # And the server was in a copy of the user's `mcp.json`, never in theirs.
+    assert theirs.read_text(encoding="utf-8") == mine
 
 
 def test_a_question_the_turn_stopped_on_is_put_to_whoever_drives_it(
@@ -239,7 +303,7 @@ def test_the_daemon_under_an_account_a_gateway_holds_is_pointed_at_it(
         "KIMI_MODEL_PROVIDER_TYPE",
         "LITELLM_GATEWAY_KEY",
     )
-    held.install("kimi", CHATTING + KIMI)
+    held.install("kimi", CHATTING + MCP + KIMI)
     rehome(monkeypatch, tmp_path / "hmz")
     monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
     monkeypatch.setenv("KIMI_MODEL_NAME", "lying-about")

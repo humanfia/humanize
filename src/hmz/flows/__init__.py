@@ -34,9 +34,9 @@ What is here is types: the protocols a flow's agents, environments, sessions and
 answer to (:mod:`~hmz.flows.agents`, :mod:`~hmz.flows.envs`, :mod:`~hmz.flows.defining`),
 the moments a hook is hung on (:mod:`~hmz.flows.hooks`), the context an outworlder is shown
 and the face it is asked in (:mod:`~hmz.flows.asking`, :mod:`~hmz.flows.faces`), and
-everything a flow can catch (:mod:`~hmz.flows.errors`), with the fake tools and command
-lines a role hands its agent, which are :mod:`hmz.coganchor.faking`'s own -- one type each,
-whichever side holds it. The objects a flow is handed are the runtime's, and answer to these
+everything a flow can catch (:mod:`~hmz.flows.errors`), with the reflective tools a role
+hands its agent, which are :mod:`hmz.coganchor.faking`'s own -- one type each, whichever side
+holds it. The objects a flow is handed are the runtime's, and answer to these
 structurally. Four things here hand their call to :mod:`hmz.runtime.flowing` when it is
 made: :func:`flow`, :func:`load`, :func:`current_env` and `Outworlder.new` -- so importing
 this costs pydantic and nothing of Humanize's own but that one light module.
@@ -44,11 +44,12 @@ this costs pydantic and nothing of Humanize's own but that one light module.
 
 from __future__ import annotations
 
-from hmz.coganchor.faking import FakeCli, FakeCommand, FakeTool
+from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 
 from .agents import (
     HARNESS_AGENTS,
     PRESETS,
+    REFLECTIVE_MODES,
     Access,
     AcpAgent,
     Agent,
@@ -61,7 +62,6 @@ from .agents import (
     CodexAgent,
     CursorAgent,
     DeepSeekHarnessAgent,
-    FakeToolAgentMixin,
     ForkAgentMixin,
     ForkInPlaceAgentMixin,
     GoalCommandAgentMixin,
@@ -239,6 +239,7 @@ __all__ = [
     "HARNESS_AGENTS",
     "HOOK_TYPES",
     "PRESETS",
+    "REFLECTIVE_MODES",
     "AcceleratedEnvMixin",
     "AcceleratedEnvPoolMixin",
     "Access",
@@ -289,10 +290,6 @@ __all__ = [
     "EnvUnavailable",
     "ExecResult",
     "Face",
-    "FakeCli",
-    "FakeCommand",
-    "FakeTool",
-    "FakeToolAgentMixin",
     "FilesEnvMixin",
     "Flow",
     "FlowCancelled",
@@ -369,6 +366,8 @@ __all__ = [
     "PreToolUseHookParams",
     "PreToolUseHookResult",
     "QwenCodeAgent",
+    "ReflectiveCommand",
+    "ReflectiveTool",
     "RepoEnvMixin",
     "RequirementError",
     "ResourceUnmet",

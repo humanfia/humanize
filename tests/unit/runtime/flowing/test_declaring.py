@@ -22,10 +22,6 @@ from hmz.flows import (
     EnvCollection,
     EnvPool,
     EnvPoolCollection,
-    FakeCli,
-    FakeCommand,
-    FakeTool,
-    FakeToolAgentMixin,
     FilesEnvMixin,
     FlowDefinitionError,
     FlowParams,
@@ -35,6 +31,7 @@ from hmz.flows import (
     GrokBuildAgent,
     HarnessKind,
     ImageEnvMixin,
+    KimiCodeAgent,
     LiteLLMAgent,
     LocalEnv,
     MemoryEnvMixin,
@@ -45,6 +42,8 @@ from hmz.flows import (
     Permission,
     PiAgent,
     QwenCodeAgent,
+    ReflectiveCommand,
+    ReflectiveTool,
     RepoEnvMixin,
     ScratchDirEnvMixin,
     ShellEnvMixin,
@@ -212,51 +211,59 @@ def _nothing() -> None:
     return None
 
 
-TOOL = FakeTool("nothing", "Does nothing.", _nothing)
+TOOL = ReflectiveTool("nothing", "Does nothing.", _nothing)
+CLI = ReflectiveTool(
+    "tix",
+    "Files tickets.",
+    mode="cli",
+    commands=(ReflectiveCommand("file", "Files one.", _nothing),),
+)
 
 
-class ToolsWithoutMixin(Agent):
-    _tools = (TOOL,)
+class ToolsNotReflectiveTools(Agent):
+    tools = ("nothing",)  # pyright: ignore[reportAssignmentType]
 
 
-class WithToolsWithoutMixin(AgentCollection):
-    one: ToolsWithoutMixin
+class WithToolsNotReflectiveTools(AgentCollection):
+    one: ToolsNotReflectiveTools
 
 
-class ToolsNotFakeTools(Agent, FakeToolAgentMixin):
-    _tools = ("nothing",)  # pyright: ignore[reportAssignmentType]
-
-
-class WithToolsNotFakeTools(AgentCollection):
-    one: ToolsNotFakeTools
-
-
-class ToolNamedTwice(Agent, FakeToolAgentMixin):
-    _tools = (TOOL, FakeTool("nothing", "Does nothing again.", _nothing))
+class ToolNamedTwice(Agent):
+    tools = (TOOL, ReflectiveTool("nothing", "Does nothing again.", _nothing))
 
 
 class WithToolNamedTwice(AgentCollection):
     one: ToolNamedTwice
 
 
-class Tooled(Agent, FakeToolAgentMixin):
-    _tools = (TOOL,)
+class ToolNamedTwiceAcrossModes(Agent):
+    tools = (CLI, ReflectiveTool("tix", "Files tickets too.", _nothing))
+
+
+class WithToolNamedTwiceAcrossModes(AgentCollection):
+    one: ToolNamedTwiceAcrossModes
+
+
+class Tooled(Agent):
+    tools = (TOOL, CLI)
 
 
 class WithTools(AgentCollection):
     one: Tooled
 
 
-def test_an_agent_roles_tools_are_read_into_its_grant() -> None:
+def test_an_agent_roles_tools_are_split_by_mode_into_its_grant() -> None:
     (role,) = roles_of(WithTools)
 
-    assert role.tools == (TOOL,)
-    assert role.grant is Grant.of(role.capabilities, tools=(TOOL,))
+    assert (role.tools, role.clis) == ((TOOL,), (CLI,))
+    assert role.grant is Grant.of(role.capabilities, tools=(TOOL,), clis=(CLI,))
 
 
 @pytest.mark.parametrize(
     "protocol",
     [
+        ClaudeCodeAgent,
+        CodexAgent,
         QwenCodeAgent,
         AntigravityAgent,
         OpenCodeAgent,
@@ -265,13 +272,14 @@ def test_an_agent_roles_tools_are_read_into_its_grant() -> None:
         OhMyPiAgent,
         DeepSeekHarnessAgent,
         GrokBuildAgent,
+        KimiCodeAgent,
     ],
 )
-def test_a_role_typed_as_a_harness_that_takes_tools_may_declare_them(
+def test_a_role_typed_as_a_harness_that_takes_mcp_may_declare_mcp_tools(
     protocol: type,
 ) -> None:
     class Tooled(protocol):  # pyright: ignore[reportUntypedBaseClass]
-        _tools = (TOOL,)
+        tools = (TOOL,)
 
     class Agents(AgentCollection):
         one: Tooled
@@ -281,35 +289,38 @@ def test_a_role_typed_as_a_harness_that_takes_tools_may_declare_them(
     assert role.tools == (TOOL,)
 
 
-CLI = FakeCli("tix", "Files tickets.", (FakeCommand("file", "Files one.", _nothing),))
+class LiteLLMTooled(LiteLLMAgent):
+    tools = (TOOL,)
+
+
+class WithLiteLLMTools(AgentCollection):
+    one: LiteLLMTooled
+
+
+class KimiShelving(KimiCodeAgent):
+    tools = (CLI,)
+
+
+class WithKimiClis(AgentCollection):
+    one: KimiShelving
+
+
+def test_a_role_typed_as_a_harness_without_mcp_may_declare_cli_tools() -> None:
+    (role,) = roles_of(WithKimiClis)
+
+    assert role.clis == (CLI,)
 
 
 class Shelving(Agent):
-    _clis = (CLI,)
+    tools = (CLI,)
 
 
 class WithClis(AgentCollection):
     one: Shelving
 
 
-class ClisNotFakeClis(Agent):
-    _clis = ("tix",)  # pyright: ignore[reportAssignmentType]
-
-
-class WithClisNotFakeClis(AgentCollection):
-    one: ClisNotFakeClis
-
-
-class CliNamedTwice(Agent):
-    _clis = (CLI, FakeCli("tix", "Again.", (FakeCommand("go", "Goes.", _nothing),)))
-
-
-class WithCliNamedTwice(AgentCollection):
-    one: CliNamedTwice
-
-
 class LiteLLMShelving(LiteLLMAgent):
-    _clis = (CLI,)
+    tools = (CLI,)
 
 
 class WithLiteLLMClis(AgentCollection):
@@ -317,26 +328,59 @@ class WithLiteLLMClis(AgentCollection):
 
 
 class OutworlderShelving(Outworlder):
-    _clis = (CLI,)
+    tools = (CLI,)
 
 
 class WithOutworlderClis(AgentCollection):
     one: OutworlderShelving
 
 
-def test_an_agent_roles_command_lines_are_read_into_its_grant_with_no_mixin() -> None:
-    (role,) = roles_of(WithClis)
-
-    assert role.clis == (CLI,)
-    assert role.grant is Grant.of(role.capabilities, clis=(CLI,))
-
-
-def test_a_role_with_command_lines_is_served_by_any_harness_but_litellm() -> None:
+def test_a_role_with_cli_tools_is_served_by_any_harness_but_litellm() -> None:
     (role,) = roles_of(WithClis)
 
     assert serves("claude", role)
     assert serves("kimi", role)
     assert not serves("litellm", role)
+
+
+def test_a_role_with_mcp_tools_is_served_only_where_mcp_is_taken() -> None:
+    class Offering(Agent):
+        tools = (TOOL,)
+
+    class Agents(AgentCollection):
+        one: Offering
+
+    (role,) = agent_roles(Agents, HERE, {"Offering": Offering})
+
+    assert serves("claude", role)
+    assert not serves("litellm", role)
+    assert role.unserved(HarnessKind.LITELLM) == (
+        "declares mcp-mode tools, which litellm cannot be handed"
+    )
+
+
+class OldTools(Agent):
+    _tools = (TOOL,)
+
+
+class WithOldTools(AgentCollection):
+    one: OldTools
+
+
+class OldClis(Agent):
+    clis = (CLI,)
+
+
+class WithOldClis(AgentCollection):
+    one: OldClis
+
+
+class OlderClis(Agent):
+    _clis = (CLI,)
+
+
+class WithOlderClis(AgentCollection):
+    one: OlderClis
 
 
 @pytest.mark.parametrize(
@@ -352,13 +396,15 @@ def test_a_role_with_command_lines_is_served_by_any_harness_but_litellm() -> Non
         (WithBadSkills, "_skills is not a tuple"),
         (WithSkillsNotATuple, "_skills is not a tuple"),
         (EnvAsAgent, "is not an Agent"),
-        (WithToolsWithoutMixin, "_tools needs FakeToolAgentMixin"),
-        (WithToolsNotFakeTools, "_tools is not a tuple of FakeTool"),
-        (WithToolNamedTwice, "_tools names one tool twice"),
-        (WithClisNotFakeClis, "_clis is not a tuple of FakeCli"),
-        (WithCliNamedTwice, "_clis names one command line twice"),
-        (WithLiteLLMClis, "_clis needs an agent with a shell"),
-        (WithOutworlderClis, "_clis needs an agent with a shell"),
+        (WithToolsNotReflectiveTools, "tools is not a tuple of ReflectiveTool"),
+        (WithToolNamedTwice, "tools names one tool twice"),
+        (WithToolNamedTwiceAcrossModes, "tools names one tool twice"),
+        (WithLiteLLMTools, "mcp-mode tools, which litellm cannot take; it takes none"),
+        (WithLiteLLMClis, "cli-mode tools, which litellm cannot take; it takes none"),
+        (WithOutworlderClis, "an Outworlder is handed no tools"),
+        (WithOldTools, r"_tools is no longer read: name it tools"),
+        (WithOldClis, r"clis is no longer read: .*ReflectiveTool\(mode='cli'\)"),
+        (WithOlderClis, r"_clis is no longer read: .*ReflectiveTool\(mode='cli'\)"),
     ],
 )
 def test_agent_roles_refuse(collection: type, says: str) -> None:

@@ -6,6 +6,7 @@ driver asked to run is read off it, and what it printed is read back as the turn
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -20,6 +21,7 @@ from hmz.coganchor.agents import (
     CursorAgentConfig,
     CursorSession,
     Failed,
+    ReflectiveTool,
     Unfenced,
     Unrecoverable,
     Unserved,
@@ -67,6 +69,11 @@ def _catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _cursor(**given: Any) -> CursorAgent:
     return CursorAgent(CursorAgentConfig(**_DEFAULTS | given))
+
+
+def _fenced(at: Path) -> Fence:
+    """A fence writing the workspace, which every flow's agent is held to."""
+    return Fence.of(rules=[(".", "write")], online=True, workdir=str(at), home=str(at))
 
 
 def _turn(
@@ -543,3 +550,82 @@ def test_reconfiguring_onto_another_rung_moves_the_id(
     agent.new(tmp_path)("go")
     argv = spawner.last.args
     assert argv[argv.index("--model") + 1] == "gpt-5.2-xhigh"
+
+
+def test_the_flows_tools_are_a_user_level_server_in_the_virtual_home(
+    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "cursor"
+    real.mkdir()
+    theirs = {"mcpServers": {"mine": {"command": "mine"}}}
+    (real / "mcp.json").write_text(json.dumps(theirs), encoding="utf-8")
+    monkeypatch.setenv("CURSOR_CONFIG_DIR", str(real))
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    seen: list[dict[str, Any]] = []
+
+    def script(proc: Process) -> None:
+        at = Path((proc.env or {})["CURSOR_CONFIG_DIR"], "mcp.json")
+        seen.append(json.loads(at.read_text(encoding="utf-8")))
+        proc.say(*_turn())
+        proc.exit(0)
+
+    spawner.script = script
+    session = _cursor(fence=_fenced(tmp_path)).new(tmp_path)
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
+
+    session("go")
+    session.offers(None)
+    session("again")
+
+    servers = seen[0]["mcpServers"]
+    assert sorted(servers) == ["humanize", "mine"]
+    assert "--at" in servers["humanize"]["args"]
+    assert seen[1] == theirs
+    assert json.loads((real / "mcp.json").read_text(encoding="utf-8")) == theirs
+    assert "--approve-mcps" not in spawner.last.args
+
+
+def test_a_user_mcp_json_that_is_not_json_refuses_a_turn_offering_tools(
+    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "cursor"
+    real.mkdir()
+    (real / "mcp.json").write_text("{ // mine\n}", encoding="utf-8")
+    monkeypatch.setenv("CURSOR_CONFIG_DIR", str(real))
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    spawner.answering(_turn())
+    session = _cursor(fence=_fenced(tmp_path)).new(tmp_path)
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
+
+    with pytest.raises(Unrecoverable, match=r"mcp\.json"):
+        session("go")
+
+    assert (real / "mcp.json").read_text(encoding="utf-8") == "{ // mine\n}"
+
+
+def test_an_agent_held_to_no_fence_is_refused_the_flows_tools(
+    spawner: Spawner, tmp_path: Path
+) -> None:
+    spawner.answering(_turn())
+    session = _cursor().new(tmp_path)
+
+    with pytest.raises(Unserved, match="--force"):
+        session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
+    session.offers(None)  # taking back nothing is no tool to refuse
+
+    session("go")
+    assert "--approve-mcps" not in spawner.last.args
+
+
+def test_a_fence_taken_away_after_tools_were_offered_refuses_the_turn(
+    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    spawner.answering(_turn())
+    agent = _cursor(fence=_fenced(tmp_path))
+    session = agent.new(tmp_path)
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
+    agent.reconfigure(replace(agent.config, fence=None))
+
+    with pytest.raises(Unserved, match="--force"):
+        session("go")

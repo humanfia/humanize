@@ -556,3 +556,124 @@ fn a_turns_state_is_migrated_by_cogs_over_an_edge_of_their_own() {
     );
     assert_eq!(std::fs::read(tell.join("told")).unwrap(), b"tell state");
 }
+
+/// A socket of this test's: each connection is answered by `answer` with what it sent.
+fn serving(at: &Path, answer: fn(Vec<u8>) -> Vec<u8>) {
+    let listener = std::os::unix::net::UnixListener::bind(at).unwrap();
+    std::thread::spawn(move || {
+        for held in listener.incoming() {
+            let Ok(mut held) = held else { return };
+            std::thread::spawn(move || {
+                let mut asked = Vec::new();
+                std::io::Read::read_to_end(&mut held, &mut asked).unwrap();
+                held.write_all(&answer(asked)).unwrap();
+            });
+        }
+    });
+}
+
+#[test]
+fn an_anchor_carries_connections_to_its_sockets_back_to_this_machines() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = start(dir.path(), "600", "").unwrap();
+    let here = std::fs::canonicalize(dir.path()).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    // What a flow serves its command lines and its tools on, each answered as they are.
+    let cli_at = here.join("cli.sock");
+    serving(&cli_at, |asked| {
+        let asked: Value = serde_json::from_slice(&asked).unwrap();
+        let out = format!("{} {}\n", asked["name"], asked["argv"]);
+        format!("{}\n", json!({"code": 3, "out": out, "err": "said\n"})).into_bytes()
+    });
+    let tools_at = here.join("tools.sock");
+    serving(&tools_at, |asked| asked);
+
+    let anchor =
+        client.ok("anchors.open", json!({"target": "local", "exports": []}))["anchor"].clone();
+    let listened = client.ok(
+        "tunnel.listen",
+        json!({"anchor": anchor, "name": ".cli.sock", "local": cli_at.to_str().unwrap()}),
+    );
+    let (exe, at) = (
+        listened["exe"].as_str().unwrap().to_owned(),
+        listened["path"].as_str().unwrap().to_owned(),
+    );
+    let forwards = PathBuf::from(listened["dir"].as_str().unwrap());
+    assert_eq!(PathBuf::from(&at), forwards.join(".cli.sock"));
+    let mode = std::os::unix::fs::PermissionsExt::mode(
+        &std::fs::metadata(&forwards).unwrap().permissions(),
+    );
+    assert_eq!(mode & 0o777, 0o700);
+    let again = client.call(
+        "tunnel.listen",
+        json!({"anchor": anchor, "name": ".cli.sock", "local": cli_at.to_str().unwrap()}),
+    );
+    assert_eq!(again["error"]["code"], 409, "{again}");
+    let stocked = client.ok(
+        "tunnel.programs",
+        json!({"anchor": anchor, "programs": [
+            {"name": "tix", "argv": [exe, "internal", "cli", "--at", at, "--name", "tix", "--"]},
+        ]}),
+    );
+    assert_eq!(stocked["dir"], listened["dir"]);
+    let ran = Command::new(forwards.join("tix"))
+        .args(["go", "--help"])
+        .output()
+        .unwrap();
+    assert_eq!(ran.status.code(), Some(3));
+    assert_eq!(ran.stdout, b"\"tix\" [\"go\",\"--help\"]\n");
+    assert_eq!(ran.stderr, b"said\n");
+
+    let tools = client.ok(
+        "tunnel.listen",
+        json!({"anchor": anchor, "name": ".tools.sock", "local": tools_at.to_str().unwrap()}),
+    );
+    let mut relay = Command::new(&exe)
+        .args(["internal", "tools", "--at"])
+        .arg(tools["path"].as_str().unwrap())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    relay
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"{\"id\":1}\n{\"id\":2}\n")
+        .unwrap();
+    let relayed = relay.wait_with_output().unwrap();
+    assert!(relayed.status.success());
+    assert_eq!(relayed.stdout, b"{\"id\":1}\n{\"id\":2}\n");
+
+    // A native turn finds the programs on its PATH.
+    let ws = here.join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    let turn = client.ok(
+        "turns.start",
+        json!({
+            "cog": {"target": format!("local:{}", ws.display()), "workspace": "/w",
+                    "native": true, "path": [forwards.to_str().unwrap()]},
+            "argv": ["sh", "-c", "tix from the turn"],
+        }),
+    );
+    let (output, exited) = client.until("turns.exited", &turn["sub"]);
+    let out: Vec<u8> = output
+        .iter()
+        .filter(|one| one["stream"] == 1)
+        .flat_map(|one| unb64(&one["data"]))
+        .collect();
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        "\"tix\" [\"from\",\"the\",\"turn\"]\n"
+    );
+    assert_eq!(exited["exit_code"], 3, "{exited}");
+
+    // The directory goes with the anchor.
+    client.ok("anchors.close", json!({"anchor": anchor}));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while forwards.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!forwards.exists());
+}

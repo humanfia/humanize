@@ -16,7 +16,9 @@ needed is four methods of a JSON-RPC subset over a pipe, in a process that is th
 than asynchronous, and every library for it is written the other way round. What a backend is
 handed is a command to run -- `hmz internal tools --at <socket>` -- which relays that pipe to this
 process. The callback therefore runs where the flow is, which is the whole point: a tool that
-ran anywhere else would be a subprocess and not a callback.
+ran anywhere else would be a subprocess and not a callback. A CLI on another machine is handed
+`coganchor internal tools --at <socket there>` instead, the socket carried back here by the
+controller (:mod:`hmz.coganchor.agents.carried`).
 
 What is offered is the agent's rather than one conversation's. A CLI is told about its tools
 where it is started, and some of these are started once per agent and hold every conversation
@@ -40,9 +42,13 @@ from hmz.coganchor.unix import sockets
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from hmz.coganchor.faking import FakeTool
+    from hmz.coganchor.agents.carried import Carried
+    from hmz.coganchor.faking import ReflectiveTool
 
-__all__ = ["PROTOCOL", "Toolbox", "serve"]
+__all__ = ["PROTOCOL", "SOCKET", "Toolbox", "serve"]
+
+#: What the socket a toolbox is carried to on another machine is called there.
+SOCKET = ".tools.sock"
 
 #: The version of the protocol this speaks, which is what a client is answered with. The
 #: revision every one of these CLIs shipped against; a client asking for another is answered
@@ -77,15 +83,25 @@ class Toolbox:
         #: What each conversation is offering, by the id of the conversation: a session that
         #: stops offering something takes it away, and one that never offered anything is not
         #: in here at all.
-        self._held: dict[int, tuple[FakeTool, ...]] = {}
+        self._held: dict[int, tuple[ReflectiveTool, ...]] = {}
         self._lock = threading.RLock()
         self._at: str = ""
         self._sock: socket.socket | None = None
         self._serving: threading.Thread | None = None
         self._closed = threading.Event()
         self._where: tempfile.TemporaryDirectory[str] | None = None
+        self._through: Callable[[], Carried | None] | None = None
 
-    def offers(self, whose: int, tools: Iterable[FakeTool]) -> None:
+    def carried(self, through: Callable[[], Carried | None]) -> None:
+        """Says how to find out where the CLI reaching these runs.
+
+        Args:
+          through: Asked each time a command is wanted: what carries the socket to the
+            machine the CLI runs on, or None while it runs on this one.
+        """
+        self._through = through
+
+    def offers(self, whose: int, tools: Iterable[ReflectiveTool]) -> None:
         """Says which callbacks one conversation is putting in front of the agent.
 
         Args:
@@ -99,7 +115,7 @@ class Toolbox:
             else:
                 self._held.pop(whose, None)
 
-    def offered(self) -> tuple[FakeTool, ...]:
+    def offered(self) -> tuple[ReflectiveTool, ...]:
         """Every callback in front of the agent now, one per name.
 
         Returns:
@@ -108,7 +124,7 @@ class Toolbox:
           one list.
         """
         with self._lock:
-            found: dict[str, FakeTool] = {}
+            found: dict[str, ReflectiveTool] = {}
             for tools in self._held.values():
                 for one in tools:
                     found.setdefault(one.name, one)
@@ -168,18 +184,25 @@ class Toolbox:
     def command(self) -> list[str]:
         """What a coding agent is told to run to reach these callbacks.
 
-        Both halves of it are this machine's: the program is the Humanize installed here, and
-        the socket is in this very process, inside a directory nothing off this machine can
-        name. Which is the whole of why it works, and the whole of why a CLI driven on another
-        machine cannot be given it -- that turn is refused where it is spawned rather than
-        taken without the tools it was told it had.
+        For a CLI on this machine both halves of it are this machine's: the program is the
+        Humanize installed here, and the socket is in this very process, inside a directory
+        nothing off this machine can name. For a CLI on another machine neither would be
+        there, so it is the `coganchor` on that machine instead, and a socket there that the
+        controller carries back to this one (:meth:`carried`).
 
         Returns:
           The bridge, as argv: it relays the pipe its CLI speaks the protocol over to the
           socket this is served on, so that the callback runs in this process.
+
+        Raises:
+          Uncarried: If the CLI runs on a machine the socket cannot be carried to.
         """
         import sys
 
+        through = self._through() if self._through is not None else None
+        if through is not None:
+            exe, at = through.socket(SOCKET, self.address())
+            return [exe, "internal", "tools", "--at", at]
         return [
             sys.executable,
             "-Pm",
@@ -258,7 +281,7 @@ class _Refused(Exception):  # noqa: N818  -- what it is, not what went wrong
 
 
 def serve(
-    line: str, offered: Callable[[], tuple[FakeTool, ...]]
+    line: str, offered: Callable[[], tuple[ReflectiveTool, ...]]
 ) -> dict[str, Any] | None:
     """Answers one line of the protocol, which is one JSON-RPC message.
 
@@ -305,7 +328,9 @@ def serve(
 
 
 def _answers(
-    method: str, given: dict[str, Any], offered: Callable[[], tuple[FakeTool, ...]]
+    method: str,
+    given: dict[str, Any],
+    offered: Callable[[], tuple[ReflectiveTool, ...]],
 ) -> dict[str, Any]:
     """What one call is answered with.
 

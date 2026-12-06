@@ -14,10 +14,10 @@ from pydantic import BaseModel
 from hmz.coganchor import fence, gateway, models, providers
 from hmz.coganchor.agents import (
     Failed,
-    FakeTool,
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
     MiniMaxCodeSession,
+    ReflectiveTool,
     Unfenced,
     Unrecoverable,
     Unserved,
@@ -364,7 +364,7 @@ def test_a_tool_the_flow_offers_is_a_server_beside_the_user_s(
     agent = _mcode()
     session = agent.new(tmp_path)
 
-    session.offers([FakeTool("secret", "Says the secret word.", lambda: "x")])
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "x")])
     session("one")
     session.offers(None)
     session("two")
@@ -393,7 +393,7 @@ def test_a_user_s_mcp_json_that_cannot_be_read_refuses_the_tools(
     monkeypatch.setenv("MINIMAX_DATA_DIR", str(real))
     _servers_seen(spawner)
     session = _mcode().new(tmp_path)
-    session.offers([FakeTool("secret", "Says the secret word.", lambda: "x")])
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "x")])
 
     with pytest.raises(Unrecoverable, match=r"mcp\.json is not a JSON object"):
         session("one")

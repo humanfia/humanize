@@ -201,7 +201,7 @@ To script a person, pass `outworlder=fakes.FakeOutworlder(reply={"action": "ship
 - Branch on a `bool` or `Literal` field, and pass `str` fields into the next prompt.
 - Bound retry loops so a failing check does not run until the budget expires.
 - Catch `OutputSchemaError` or `HarnessError` rather than `Exception`, which would also catch a spent budget.
-- A `grok` agent whose role provides a fake tool cannot use `output_schema` and raises `HarnessUnrecoverable`.
+- A `grok` agent whose role provides an `mcp`-mode tool is asked for the schema in the prompt rather than held to it by `--json-schema`, which only `grok -p` takes.
 - `pydantic.EmailStr` needs pydantic's `email` extra (`pydantic[email]`) installed beside the flow.
 - A scripted agent with no `reply` builds the model from its field defaults, or raises `OutputSchemaError` if any field is required.
 - Programs answering for a person through the SDK get three attempts to submit a valid answer. See [The Python SDK](/builder/sdk).

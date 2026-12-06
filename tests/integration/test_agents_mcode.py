@@ -24,11 +24,11 @@ from hmz.coganchor.agents import (
     SUBAGENTS,
     Budget,
     Failed,
-    FakeTool,
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
     Moment,
     Occasion,
+    ReflectiveTool,
     base,
 )
 from hmz.coganchor.agents.watchdog import WATCHDOG
@@ -160,7 +160,7 @@ def test_a_tool_the_flow_offers_is_called_through_the_home_s_mcp_json(
         asked.append("secret")
         return "zanzibar-417"
 
-    session.offers([FakeTool("secret", "Says the secret word.", secret)])
+    session.offers([ReflectiveTool("secret", "Says the secret word.", secret)])
 
     assert session("call secret") == "zanzibar-417"
     assert asked == ["secret"]

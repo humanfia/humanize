@@ -45,6 +45,7 @@ def use(client: mock.Mock, name: str, **given: Any) -> Any:
     tools, _ = aichan.offered(link)
     found = next(one for one in tools if one.name == name)
     taken = () if found.takes is None else (found.takes(**given),)
+    assert found.call is not None
     return asyncio.run(found.call(*taken))
 
 
@@ -120,6 +121,7 @@ def test_a_daemon_scope_names_no_workspace_where_she_names_none(
         played = aichan.role(reach, tmp_path)
         found = next(one for one in played.tools if one.name == "epics_list")
         assert found.takes is not None
+        assert found.call is not None
         asyncio.run(found.call(found.takes()))
         return client.call.call_args.args
 
@@ -169,6 +171,7 @@ def test_her_session_is_opened_once_and_let_go_of(client: mock.Mock) -> None:
     link = aichan.Link("", opens)
     tools, _ = aichan.offered(link)
     nous = next(one for one in tools if one.name == "nous_list")
+    assert nous.call is not None
 
     asyncio.run(nous.call())
     asyncio.run(nous.call())

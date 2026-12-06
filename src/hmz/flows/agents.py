@@ -32,7 +32,7 @@ import itertools
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Protocol, Self, cast, overload
+from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, Self, cast, overload
 
 import pydantic
 
@@ -41,7 +41,7 @@ from .collecting import RoleCollection
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from hmz.coganchor.faking import FakeCli, FakeTool
+    from hmz.coganchor.faking import ReflectiveTool
 
     from .asking import Block
     from .envs import Env, Machine
@@ -75,6 +75,7 @@ if TYPE_CHECKING:
 __all__ = [
     "HARNESS_AGENTS",
     "PRESETS",
+    "REFLECTIVE_MODES",
     "Access",
     "AcpAgent",
     "Agent",
@@ -87,7 +88,6 @@ __all__ = [
     "CodexAgent",
     "CursorAgent",
     "DeepSeekHarnessAgent",
-    "FakeToolAgentMixin",
     "ForkAgentMixin",
     "ForkInPlaceAgentMixin",
     "GoalCommandAgentMixin",
@@ -609,24 +609,19 @@ class Agent(Protocol):
         and the flow's sessions run under exactly this.
       skills: The skills the role's sessions are given: a skill in the flow's own `skills/`
         by name, or one elsewhere as a git URL with `#<skill>`.
-      tools: The flow's own functions the role's sessions offer the agent as tools, each
-        :class:`~hmz.flows.FakeTool` of a name of its own. Declaring any takes
-        :class:`FakeToolAgentMixin`.
-      clis: The flow's own command lines the role's sessions put on the agent's PATH, each
-        :class:`~hmz.flows.FakeCli` of a name of its own. Every harness with a shell runs
-        them, so declaring any takes no mixin; a role declaring any is not litellm's.
+      tools: The flow's own functions the role's sessions hand the agent, each
+        :class:`~hmz.flows.ReflectiveTool` of a name of its own: an `mcp`-mode one offered as
+        a tool, a `cli`-mode one put on its PATH as a program. A role declaring one of a mode
+        is filled only by a harness :data:`REFLECTIVE_MODES` lists that mode for.
     """
 
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
-    tools: ClassVar[tuple[FakeTool, ...]] = ()
-    clis: ClassVar[tuple[FakeCli, ...]] = ()
-    #: The names the four above had before; still read, and refused where both are set to
-    #: different things.
+    tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
+    #: The names the first two above had before; still read, and refused where both are set
+    #: to different things.
     _permission: ClassVar[Permission] = Permission()
     _skills: ClassVar[tuple[str, ...]] = ()
-    _tools: ClassVar[tuple[FakeTool, ...]] = ()
-    _clis: ClassVar[tuple[FakeCli, ...]] = ()
 
     @property
     def effort(self) -> str:
@@ -900,10 +895,6 @@ class BlockingPreToolUseHookAgentMixin(Protocol):
     """Asks for a harness on which a `PRE_TOOL_USE` hook refuses a tool before it runs."""
 
 
-class FakeToolAgentMixin(Protocol):
-    """Lets a role declare `_tools`, which its sessions offer the agent as tools of its own."""
-
-
 class GoalCommandAgentMixin(Protocol):
     """Lets `run` take `/goal <objective>`: the harness keeps going until it decides it is met."""
 
@@ -1003,7 +994,6 @@ class ClaudeCodeAgent(
     Agent,
     BlockingPreToolUseHookAgentMixin,
     ForkAgentMixin,
-    FakeToolAgentMixin,
     GoalCommandAgentMixin,
     LoopCommandAgentMixin,
     SteeringAgentMixin,
@@ -1019,7 +1009,6 @@ class ClaudeCodeAgent(
 class CodexAgent(
     Agent,
     ForkAgentMixin,
-    FakeToolAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
@@ -1032,22 +1021,24 @@ class CodexAgent(
 
 
 class CursorAgent(
-    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+    Agent,
+    SubagentStartHookAgentMixin,
+    SubagentStopHookAgentMixin,
+    Protocol,
 ):
     """Cursor Agent, with everything it can do."""
 
 
-class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
+class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol):
     """opencode, with everything it can do."""
 
 
-class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
+class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol):
     """MiMo Code, with everything it can do."""
 
 
 class MiniMaxCodeAgent(
     Agent,
-    FakeToolAgentMixin,
     SubagentStartHookAgentMixin,
     SubagentStopHookAgentMixin,
     Protocol,
@@ -1059,7 +1050,6 @@ class QwenCodeAgent(
     Agent,
     BlockingPreToolUseHookAgentMixin,
     ForkInPlaceAgentMixin,
-    FakeToolAgentMixin,
     Protocol,
 ):
     """Qwen Code, with everything it can do."""
@@ -1077,20 +1067,21 @@ class KimiCodeAgent(
     """Kimi Code, with everything it can do."""
 
 
-class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
+class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, Protocol):
     """Grok Build, with everything it can do.
 
-    Its `_tools` reach it over ACP, the one way grok is given a tool of the flow's, and a turn
-    that only `grok -p` can take is refused while any are offered: an `output_schema`, the
-    first turn of a fork, web search off, and a permission whose fence writes nothing each
-    raise :class:`~hmz.flows.HarnessUnrecoverable` there.
+    Its `mcp`-mode tools reach it over ACP, the one way grok is given a tool of the flow's.
+    While any are offered, a turn with an `output_schema` stays on ACP with the schema asked
+    for in its prompt, and a permission whose fence writes nothing stays there too, held by
+    the fence around the process. What only `grok -p` can say has no ACP equivalent, so the
+    first turn of a fork and a turn with web search off or the network cut each raise
+    :class:`~hmz.flows.HarnessUnrecoverable`, whose message names which.
     """
 
 
 class PiAgent(
     Agent,
     ForkInPlaceAgentMixin,
-    FakeToolAgentMixin,
     SteeringAgentMixin,
     AskUserHookAgentMixin,
     Protocol,
@@ -1101,7 +1092,6 @@ class PiAgent(
 class OhMyPiAgent(
     Agent,
     ForkInPlaceAgentMixin,
-    FakeToolAgentMixin,
     SteeringAgentMixin,
     AskUserHookAgentMixin,
     Protocol,
@@ -1109,11 +1099,11 @@ class OhMyPiAgent(
     """Oh My Pi, with everything it can do."""
 
 
-class AntigravityAgent(Agent, FakeToolAgentMixin, Protocol):
+class AntigravityAgent(Agent, Protocol):
     """Antigravity, with everything it can do."""
 
 
-class DeepSeekHarnessAgent(Agent, FakeToolAgentMixin, GoalCommandAgentMixin, Protocol):
+class DeepSeekHarnessAgent(Agent, GoalCommandAgentMixin, Protocol):
     """DeepSeek Harness, with everything it can do."""
 
 
@@ -1121,9 +1111,48 @@ class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
     """A model called through litellm, with everything it can do: its turns take no `env`."""
 
 
-class AcpAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
+class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol):
     """A CLI added by hand, known by the protocol it speaks, with everything that serves."""
 
+
+#: The harnesses that can be handed a tool they were not shipped with, which is what an
+#: `mcp`-mode :class:`~hmz.flows.ReflectiveTool` is.
+_MCP_HARNESSES = frozenset(
+    {
+        HarnessKind.CLAUDE,
+        HarnessKind.CODEX,
+        HarnessKind.CURSOR_AGENT,
+        HarnessKind.OPENCODE,
+        HarnessKind.MIMO,
+        HarnessKind.QWEN,
+        HarnessKind.GROK,
+        HarnessKind.PI,
+        HarnessKind.OMP,
+        HarnessKind.AGY,
+        HarnessKind.DSH,
+        HarnessKind.KIMI,
+        HarnessKind.MCODE,
+        HarnessKind.ACP,
+    }
+)
+
+#: The modes of :class:`~hmz.flows.ReflectiveTool` each harness takes: `cli` wherever there is a
+#: shell to run a program in, which is everywhere but litellm, and `mcp` where the harness can
+#: be handed a tool it was not shipped with.
+REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]] = (
+    MappingProxyType(
+        {
+            kind: frozenset[Literal["mcp", "cli"]](
+                ()
+                if kind is HarnessKind.LITELLM
+                else ("cli", "mcp")
+                if kind in _MCP_HARNESSES
+                else ("cli",)
+            )
+            for kind in HarnessKind
+        }
+    )
+)
 
 #: Each harness's own protocol, which is what a role typed as it asks for: that harness, and
 #: every mixin it serves. A CLI added by hand is known by the protocol it speaks and nothing

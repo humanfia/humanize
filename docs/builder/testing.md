@@ -218,8 +218,8 @@ Use the `FakeSession` passed to a reply function to act mid-turn like a real age
 | Call | What it does | Returns |
 | --- | --- | --- |
 | `await session.tool(name, input)` | Fires the pre-tool-use hook, then the permission-request hook if supported | Whether the tool would run |
-| `await session.use(name, input)` | Calls one of the flow's tools | Tool output |
-| `await session.run_cli(argv)` | Runs one of the flow's command lines | `(status, stdout, stderr)` |
+| `await session.use(name, input)` | Calls one of the flow's `mcp`-mode tools | Tool output |
+| `await session.run_cli(argv)` | Runs one of the flow's `cli`-mode tools | `(status, stdout, stderr)` |
 | `await session.ask(question, options)` | Fires the ask-user hook. Raises `UnsupportedOperation` if unsupported by the harness | The answer, or `None` |
 | `await session.notify(message)` | Fires the notification hook | nothing |
 | `await session.subagent(name, task="", said="")` | Fires subagent start and stop hooks if supported | `said`, or the blocking stop hook's reason |
