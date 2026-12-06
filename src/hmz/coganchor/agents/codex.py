@@ -2401,9 +2401,9 @@ class CodexAgentConfig(AgentConfig):
         refuses `danger-full-access`, in the sandbox it is stepped down to -- but for `never`,
         which is read as "" there and everywhere; an agent with no fence is told nothing,
         this included.
-      unsandboxed: The fake command lines (:meth:`~hmz.coganchor.agents.SessionBase.shelves`)
+      unsandboxed: The `cli`-mode reflective tools (:meth:`~hmz.coganchor.agents.SessionBase.shelves`)
         Codex runs outside its own sandbox, each by an execpolicy rule in the virtual home
-        (:func:`_ruled`). Codex's `read-only` sandbox refuses the socket a fake command line
+        (:func:`_ruled`). Codex's `read-only` sandbox refuses the socket a `cli`-mode reflective tool
         reaches this process on, so one that must run there is named here; every other
         command stays in the sandbox, network and all. A name is ruled only while the agent
         shelves a command line of that name, so it never lets out a program of the machine's.
@@ -3312,7 +3312,7 @@ def _stop_all(servers: list[_AppServer]) -> None:
 
 @merger
 def _ruled(home: Path, names: list[str]) -> None:
-    """Lets Codex run the fake command lines named outside its sandbox, and nothing else.
+    """Lets Codex run the `cli`-mode reflective tools named outside its sandbox, and nothing else.
 
     An execpolicy rule allowing a command is one Codex runs without its sandbox -- checked
     against codex-cli 0.160.0 on 2026-10-17, where under `--sandbox read-only` a script ruled
@@ -3323,7 +3323,7 @@ def _ruled(home: Path, names: list[str]) -> None:
 
     Args:
       home: The virtual home, built moments ago and not yet started in.
-      names: The fake command lines to rule, each as the one word that runs it.
+      names: The `cli`-mode reflective tools to rule, each as the one word that runs it.
     """
     into = home / "rules"
     theirs = into.resolve() if into.is_symlink() else None
@@ -3490,7 +3490,7 @@ class CodexAgent(AgentBase):
     ) -> Virtual | None:
         """The virtual home a process of Codex starts in, with :func:`_ruled` merged in.
 
-        As every CLI's (:meth:`AgentBase.virtual`), and ruling which of the fake command lines
+        As every CLI's (:meth:`AgentBase.virtual`), and ruling which of the `cli`-mode reflective tools
         this agent shelves run outside Codex's sandbox: the ones
         :attr:`CodexAgentConfig.unsandboxed` names, and no other.
 

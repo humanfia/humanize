@@ -627,7 +627,7 @@ class HarnessKind(StrEnum):
     """The harnesses, each valued as the command line names it.
 
     `LITELLM` is a model called directly, chat completions over the session's history,
-    with no shell or filesystem and no tools but the flow's fake tools. `ACP` is a
+    with no shell or filesystem and no tools but the flow's `mcp`-mode tools. `ACP` is a
     harness a user added, driven over the Agent Client Protocol.
     """
 

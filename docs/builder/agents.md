@@ -155,7 +155,7 @@ Read these properties on an agent to see what fills its role:
 
 ## Use a bare model
 
-Type a role as `LiteLLMAgent`, or pass `-a judge=litellm/MODEL` to a plain `Agent` role, to call a model directly. Each turn runs a chat completion over the session history without a CLI, shell, or files. Use this for roles that only judge text. Its only tools are the role's fake `tools`, which the model calls as functions; see [Fake tools](/builder/tools).
+Type a role as `LiteLLMAgent`, or pass `-a judge=litellm/MODEL` to a plain `Agent` role, to call a model directly. Each turn runs a chat completion over the session history without a CLI, shell, or files. Use this for roles that only judge text. Its only tools are the role's `mcp`-mode `tools`, which the model calls as functions; see [Tools the agent can call](/builder/tools).
 
 ```python
 class Agents(AgentCollection):

@@ -13,7 +13,7 @@ use super::{owned, refused};
 /// The execpolicy file of Humanize's in a virtual home's `rules/` (`codex._RULES`).
 pub const RULES: &str = "hmz.rules";
 
-/// `_ruled(home, names)`: lets Codex run each fake command line named outside its sandbox.
+/// `_ruled(home, names)`: lets Codex run each `cli`-mode reflective tool named outside its sandbox.
 pub fn ruled(home: &Path, said: &Value) -> io::Result<()> {
     let names = said
         .as_array()
