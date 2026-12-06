@@ -4,10 +4,16 @@
 //! tunnel the anchor runs is a [`Flow`] of the session: what
 //! the session sends it is handed on in the order sent, and what the anchor notifies of it is
 //! sent to the session under the flow's `sub`.
+//!
+//! `tunnel.listen` is the one the other way round: the anchor listens on a socket of its
+//! machine, and each connection made to it is spliced, here, to a socket of this machine's
+//! that the session named -- a connection of the controller's own, never the session's.
 
 use std::sync::Arc;
 
+use base64::Engine as _;
 use serde_json::{Map, Value, json};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::mpsc;
 
 use super::link::Node;
@@ -99,6 +105,156 @@ pub async fn tunnel(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> 
     u16::try_from(p.int("port")?)
         .map_err(|_| Fault::params("tunnel.open takes port as a port."))?;
     started(session, p, "tunnel").await
+}
+
+/// `tunnel.listen {anchor, name, local}` -> `{path, dir, exe}`: a socket called `name` the
+/// anchor listens on in a directory of its own, each connection to which is spliced to the
+/// Unix-domain socket `local` of this machine, for as long as the anchor is open.
+pub async fn listen(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
+    p.only(&["anchor", "name", "local"])?;
+    let name = p.text("name")?;
+    let local = p.text("local")?;
+    if !local.starts_with('/') {
+        return Err(Fault::params(
+            "tunnel.listen takes local as an absolute path.",
+        ));
+    }
+    let anchor = anchor_of(session, p)?;
+    let node = Arc::clone(&anchor.node);
+    let said = node.call("tunnel.listen", json!({"name": name})).await?;
+    let remote = said
+        .get("listen")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Fault::new(502, format!("The node on {} said no listen.", node.target)))?
+        .to_owned();
+    let key = format!("listen:{remote}");
+    let heard = node.listen(&key);
+    tokio::spawn(accepting(node, key, heard, local));
+    let mut answer = Map::new();
+    for one in ["path", "dir", "exe"] {
+        answer.insert(one.into(), said.get(one).cloned().unwrap_or(Value::Null));
+    }
+    Ok(Value::Object(answer))
+}
+
+/// `tunnel.programs {anchor, programs}` -> `{dir}`.
+pub async fn programs(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
+    p.only(&["anchor", "programs"])?;
+    let wrong = || Fault::params("tunnel.programs takes programs as a list of {name, argv}.");
+    let listed = p
+        .get("programs")
+        .and_then(Value::as_array)
+        .ok_or_else(wrong)?;
+    for one in listed {
+        let one = one.as_object().ok_or_else(wrong)?;
+        let named = one.get("name").is_some_and(Value::is_string);
+        let argv = one
+            .get("argv")
+            .and_then(Value::as_array)
+            .is_some_and(|argv| !argv.is_empty() && argv.iter().all(Value::is_string));
+        if !named || !argv || one.len() != 2 {
+            return Err(wrong());
+        }
+    }
+    let anchor = anchor_of(session, p)?;
+    anchor
+        .node
+        .call(&p.method, Value::Object(p.without(&["anchor"])))
+        .await
+}
+
+/// Splices each connection the anchor announces on `key` to `local`, until the anchor ends.
+async fn accepting(node: Arc<Node>, key: String, mut heard: super::link::Heard, local: String) {
+    while let Some((method, params)) = heard.recv().await {
+        if method != "tunnel.accepted" {
+            break;
+        }
+        if let Some(tunnel) = params.get("tunnel").and_then(Value::as_str) {
+            tokio::spawn(spliced(Arc::clone(&node), tunnel.to_owned(), local.clone()));
+        }
+    }
+    node.forget(&key);
+}
+
+/// One connection made on the anchor, spliced to `local`: each half carried until it ends,
+/// and the other half then carried on until it ends too. A socket that cannot be reached ends
+/// the connection at once; an anchor that ends, ends it.
+async fn spliced(node: Arc<Node>, tunnel: String, local: String) {
+    let key = format!("tunnel:{tunnel}");
+    let mut heard = node.listen(&key);
+    let stream = match tokio::net::UnixStream::connect(&local).await {
+        Ok(stream) => stream,
+        Err(error) => {
+            tracing::info!(
+                "cannot reach {local} for {tunnel} on {}: {error}",
+                node.target
+            );
+            node.forget(&key);
+            let _ = node
+                .call(
+                    "tunnel.send",
+                    json!({"tunnel": tunnel, "data": "", "eof": true}),
+                )
+                .await;
+            return;
+        }
+    };
+    let (mut reading, mut writing) = stream.into_split();
+    let up = {
+        let (node, tunnel) = (Arc::clone(&node), tunnel.clone());
+        tokio::spawn(async move {
+            let mut buffer = vec![0u8; crate::proto::CHUNK_SIZE];
+            loop {
+                let data = match reading.read(&mut buffer).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => super::server::b64(&buffer[..n]),
+                };
+                let sent = json!({"tunnel": tunnel, "data": data});
+                if node.call("tunnel.send", sent).await.is_err() {
+                    return;
+                }
+            }
+            let _ = node
+                .call(
+                    "tunnel.send",
+                    json!({"tunnel": tunnel, "data": "", "eof": true}),
+                )
+                .await;
+        })
+    };
+    let mut ended = false;
+    while let Some((method, said)) = heard.recv().await {
+        if method != "tunnel.data" {
+            break;
+        }
+        let data = said
+            .get("data")
+            .and_then(Value::as_str)
+            .and_then(|data| base64::engine::general_purpose::STANDARD.decode(data).ok())
+            .unwrap_or_default();
+        if !data.is_empty() && writing.write_all(&data).await.is_err() {
+            break;
+        }
+        if said.get("eof").and_then(Value::as_bool) == Some(true) {
+            ended = true;
+            break;
+        }
+    }
+    node.forget(&key);
+    let _ = writing.shutdown().await;
+    if ended {
+        let _ = up.await;
+    } else {
+        // The anchor ended, or this side could not be written: nothing more is carried up,
+        // and the program there is told so, where the anchor is there to tell it.
+        up.abort();
+        let _ = node
+            .call(
+                "tunnel.send",
+                json!({"tunnel": tunnel, "data": "", "eof": true}),
+            )
+            .await;
+    }
 }
 
 /// Starts a command or a tunnel on the anchor, and the flow carrying it for the session.

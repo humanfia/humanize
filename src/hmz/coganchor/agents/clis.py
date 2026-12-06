@@ -8,7 +8,10 @@ these that has a shell has a PATH, and a program on it is run by whatever the mo
 
 So the program is a stand-in. What sits on PATH under the name the flow chose is a two-line
 shell script that starts `hmz internal cli`, which carries the words it was run with to a socket
-in this process and carries back what to print and what to exit with. The parsing happens in
+in this process and carries back what to print and what to exit with. For a CLI on another
+machine the script is written there instead and starts the `coganchor` there, as
+`coganchor internal cli`, the socket carried back here by the controller
+(:mod:`hmz.coganchor.agents.carried`). The parsing happens in
 this process too, in :meth:`~hmz.coganchor.faking.FakeCli.run`, with :mod:`argparse` and a
 parser built from the pydantic models the flow declared, so that `--help`, a misspelt flag and
 a missing argument are answered exactly as a real program's would be -- usage on stderr and
@@ -40,7 +43,10 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.faking import FakeCli
 
-__all__ = ["Shelf"]
+__all__ = ["SOCKET", "Shelf"]
+
+#: What the socket a shelf is carried to on another machine is called there.
+SOCKET = ".cli.sock"
 
 #: How long a socket nothing has connected to is waited on before the thread serving it looks
 #: again at whether it has been closed, as for a toolbox.
@@ -107,6 +113,26 @@ class Shelf:
         """
         with self._lock:
             return "" if self._where is None else self._where.name
+
+    def address(self) -> str:
+        """The socket the scripts reach this process on, or "" while nothing ever was shelved."""
+        where = self.where()
+        return str(Path(where) / "cli.sock") if where else ""
+
+    def programs(self, exe: str, at: str) -> dict[str, list[str]]:
+        """Every command line on the agent's PATH now, as what runs it on another machine.
+
+        Args:
+          exe: The `coganchor` on that machine.
+          at: The socket there that is carried to :meth:`address`.
+
+        Returns:
+          Each name's argv, the words it is run with to go after it.
+        """
+        return {
+            one.name: [exe, "internal", "cli", "--at", at, "--name", one.name, "--"]
+            for one in self.shelved()
+        }
 
     def environ(self, environ: Mapping[str, str] | None = None) -> dict[str, str]:
         """What a process of the agent's has to be started with to find these on its PATH.

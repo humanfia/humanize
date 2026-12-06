@@ -424,8 +424,7 @@ class HarnessDriver:
             another machine -- or, forking only in place, here in a mirror of that machine's
             work apart from it; or the CLI runs on another machine than its work, and the
             work's project configuration would have it start programs there (hooks, MCP
-            servers and the like); or it runs on another machine, and `tools` offers any
-            tool it cannot be given there.
+            servers and the like).
           HarnessDropped: If the work's machine cannot be reached to read that configuration.
           HarnessNotInstalled: If the CLI is not installed on the machine its harness runs
             on: this one, or the environment's where `placement.harness` asks for `env`.
@@ -450,7 +449,6 @@ class HarnessDriver:
             hooks=hooks,
             parent=parent,
             carry_on=carry_on,
-            tools=tools,
         )
         handle = HarnessSession(
             self,
@@ -481,7 +479,6 @@ class HarnessDriver:
         hooks: HookTable,
         parent: HarnessSession | None,
         carry_on: Kept | None = None,
-        tools: tuple[FakeTool, ...] = (),
     ) -> tuple[AgentBase, SessionBase]:
         """A session's own coganchor agent at `placement`, and its conversation there.
 
@@ -493,7 +490,6 @@ class HarnessDriver:
           parent: The session whose conversation it carries on, checked by :meth:`cut_from`,
             or None for a fresh one.
           carry_on: A kept conversation it carries on instead, or None.
-          tools: The flow's tools its turns offer the agent.
 
         Returns:
           The agent, and the conversation: a fork of `parent`'s or of the kept one, cut by its
@@ -518,7 +514,6 @@ class HarnessDriver:
             hung=hung,
             parent=parent,
             carrying=carry_on is not None,
-            tools=bool(tools),
         )
         if carry_on is not None and _afar(machine):
             # Kept here, and carried on here: by a CLI here, in its mirror of the work where
@@ -526,13 +521,6 @@ class HarnessDriver:
             raise UnsupportedOperation(
                 f"{self.harness} cannot carry a kept conversation onto another machine"
                 " its CLI runs on"
-            )
-        if tools and _afar(machine) and not self._kind.pipes_tools:
-            # Served by a bridge that is a program on this machine, speaking to a socket in
-            # this process, which a CLI on another machine cannot start.
-            raise UnsupportedOperation(
-                f"{self.harness} cannot offer the flow's tools to a CLI on another"
-                " machine; pass harness_runtime=<a LocalEnv>.machine"
             )
         if machine is None:
             self._check_installed()
@@ -664,7 +652,6 @@ class HarnessDriver:
         hung: frozenset[HookKind] = frozenset(),
         parent: HarnessSession | None = None,
         carrying: bool = False,
-        tools: bool = False,
     ) -> MachineConfig | None:
         """The machine a session's turns land on, told where its harness runs.
 
@@ -683,8 +670,9 @@ class HarnessDriver:
             question the agent asks its user is not one of them: it comes back down the
             CLI's own stream, wherever the CLI runs.
           parent: The session it carries on, or None.
-          carrying: Whether it carries on a kept conversation, which a CLI here holds.
-          tools: Whether its turns offer the flow's tools.
+          carrying: Whether it carries on a kept conversation, which a CLI here holds. The
+            flow's tools and command lines are not among what keeps a CLI here: they reach the
+            flow from wherever it runs, carried back by the controller.
 
         Returns:
           The machine, None for this one with the harness here as well.
@@ -726,9 +714,7 @@ class HarnessDriver:
                 config,
                 hung,
                 was=was,
-                here=bool(hung & _GATES)
-                or carrying
-                or (tools and not self._kind.pipes_tools),
+                here=bool(hung & _GATES) or carrying,
             )
         except (HarnessError, UnsupportedOperation) as why:
             raise self.refusal(placement, why) from why
@@ -770,7 +756,7 @@ class HarnessDriver:
           hung: The hooks among :data:`_STARTING` hung on it.
           was: The machine the session it carries on landed on, or None for none.
           here: Whether, for `auto`, the session needs its CLI here: a gating hook is hung,
-            it carries on a kept conversation, or it offers flow tools its CLI cannot pipe.
+            or it carries on a kept conversation.
 
         Raises:
           As :meth:`landing`, in the words of what refused it.
@@ -2059,7 +2045,6 @@ class HarnessSession:
                     self._agent.config,
                     hung=hung,
                     parent=self,
-                    tools=bool(self._tools),
                 )
             self._placement = placement
             return False
@@ -2074,7 +2059,6 @@ class HarnessSession:
             hooks=self._hooks,
             parent=parent,
             carry_on=self._carry_on,
-            tools=self._tools,
         )
         if self._closed:
             await asyncio.to_thread(_stopped, agent, session)
