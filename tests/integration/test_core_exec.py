@@ -67,7 +67,7 @@ import pathlib
 import pydantic
 
 from hmz.flows import (
-    Agent, AgentCollection, EnvCollection, FakeTool, FakeToolAgentMixin, FlowParams, flow,
+    Agent, AgentCollection, EnvCollection, FlowParams, ReflectiveTool, flow,
 )
 
 
@@ -80,8 +80,8 @@ async def remember(note: Note) -> str:
     return f"noted {note.text}"
 
 
-class Scribe(Agent, FakeToolAgentMixin):
-    _tools = (FakeTool("remember", "Writes a note down.", remember, Note),)
+class Scribe(Agent):
+    tools = (ReflectiveTool("remember", "Writes a note down.", remember, Note),)
 
 
 class Agents(AgentCollection):
@@ -101,7 +101,7 @@ import pathlib
 import pydantic
 
 from hmz.flows import (
-    Agent, AgentCollection, EnvCollection, FakeCli, FakeCommand, FlowParams, flow,
+    Agent, AgentCollection, EnvCollection, FlowParams, ReflectiveCommand, ReflectiveTool, flow,
 )
 
 
@@ -115,8 +115,13 @@ async def file(ticket: Ticket) -> str:
 
 
 class Triager(Agent):
-    _clis = (
-        FakeCli("tix", "Files tickets.", (FakeCommand("file", "Files one.", file, Ticket),)),
+    tools = (
+        ReflectiveTool(
+            "tix",
+            "Files tickets.",
+            mode="cli",
+            commands=(ReflectiveCommand("file", "Files one.", file, Ticket),),
+        ),
     )
 
 

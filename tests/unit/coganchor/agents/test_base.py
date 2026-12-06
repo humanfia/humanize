@@ -45,7 +45,7 @@ from hmz.coganchor.agents.event import (
 from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.anchor import AnchorConfig
-from hmz.coganchor.faking import FakeCli, FakeCommand, FakeTool
+from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers.store import Provider
@@ -657,7 +657,7 @@ def test_the_book_of_words_put_in() -> None:
 
 
 def test_tools_are_refused_by_a_backend_that_cannot_take_them() -> None:
-    tool = FakeTool(name="t", about="a tool", call=lambda: None)
+    tool = ReflectiveTool(name="t", about="a tool", call=lambda: None)
     session = Scripted().new()
     with pytest.raises(NotImplementedError, match="tool of a flow's own"):
         session.offers([tool])
@@ -667,7 +667,7 @@ def test_tools_are_refused_by_a_backend_that_cannot_take_them() -> None:
 
 
 def test_tools_offered_are_the_agents_until_the_session_closes() -> None:
-    tool = FakeTool(name="t", about="a tool", call=lambda: None)
+    tool = ReflectiveTool(name="t", about="a tool", call=lambda: None)
     agent = Scripted(session=Steered)
     session = agent.new()
     session.offers([tool])
@@ -685,7 +685,12 @@ def test_command_lines_are_refused_by_a_backend_with_no_shell() -> None:
     class Shellless(Turns):
         takes_clis: ClassVar[bool] = False
 
-    cli = FakeCli("tix", "Tickets.", (FakeCommand("go", "Go.", lambda: None),))
+    cli = ReflectiveTool(
+        "tix",
+        "Tickets.",
+        mode="cli",
+        commands=(ReflectiveCommand("go", "Go.", lambda: None),),
+    )
     session = Scripted(session=Shellless).new()
     with pytest.raises(NotImplementedError, match="no shell"):
         session.shelves([cli])
@@ -693,6 +698,17 @@ def test_command_lines_are_refused_by_a_backend_with_no_shell() -> None:
     session.shelves([])
     assert session.clis == ()
     assert Scripted().new().takes_clis
+
+
+def test_a_tool_is_offered_or_shelved_by_its_mode_alone() -> None:
+    tool = ReflectiveTool("t", "A tool.", lambda: None)
+    cli = ReflectiveTool("c", "A program.", lambda: None, mode="cli")
+    session = Scripted(session=Steered).new()
+    with pytest.raises(ValueError, match="cli-mode tools are shelved, not offered"):
+        session.offers([cli])
+    with pytest.raises(ValueError, match="mcp-mode tools are offered, not shelved"):
+        session.shelves([tool])
+    assert (session.tools, session.clis) == ((), ())
 
 
 def test_a_session_carries_the_flows_skills_it_was_told(tmp_path: Path) -> None:
@@ -903,7 +919,7 @@ def test_a_fork_needs_a_conversation_to_carry() -> None:
 
 def test_a_fork_is_a_second_conversation_from_here(tmp_path: Path) -> None:
     agent = Scripted(backend="claude", script=_forking(), session=Steered)
-    tool = FakeTool(name="t", about="a tool", call=lambda: None)
+    tool = ReflectiveTool(name="t", about="a tool", call=lambda: None)
     parent = agent.new(tmp_path)
     parent("read the code")
     parent.effort = "max"
@@ -1713,14 +1729,22 @@ def test_a_turn_on_another_machine_is_offered_tools_only_over_its_own_pipe(
     bridged, piped = Scripted(config, backend="claude"), Piped(config, backend="omp")
     for agent in (bridged, piped):
         agent.toolbox.offers(
-            1, [FakeTool("shout", "Says a word louder.", lambda: "HI")]
+            1, [ReflectiveTool("shout", "Says a word louder.", lambda: "HI")]
         )
     try:
         with pytest.raises(ValueError, match="cannot be offered the flow's own"):
             bridged.spawned(["claude"])
         assert piped.spawned(["omp"])
         piped.shelf.shelves(
-            1, [FakeCli("tix", "Tickets.", (FakeCommand("go", "Go.", lambda: None),))]
+            1,
+            [
+                ReflectiveTool(
+                    "tix",
+                    "Tickets.",
+                    mode="cli",
+                    commands=(ReflectiveCommand("go", "Go.", lambda: None),),
+                )
+            ],
         )
         with pytest.raises(ValueError, match="offered the flow's own command lines --"):
             piped.spawned(["omp"])

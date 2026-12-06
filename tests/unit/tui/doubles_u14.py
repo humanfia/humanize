@@ -19,7 +19,11 @@ class _Role:
     harness: HarnessKind | None = None
     capabilities: frozenset[type] = frozenset()
     auto: bool = False
-    clis: tuple[object, ...] = ()
+
+    def unserved(self, harness: object) -> str | None:
+        """Takes every harness: no role here declares a reflective tool."""
+        del harness
+        return None
 
 
 def role(

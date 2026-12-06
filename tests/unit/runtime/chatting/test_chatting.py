@@ -1750,7 +1750,7 @@ def test_an_ai_chan_conversation_keeps_its_nous_and_a_chat_not_begun_takes_none(
 
 
 def _role(workdir: Path, closed: list[int] | None = None) -> Role:
-    from hmz.flows import FakeTool, Permission, allow, deny
+    from hmz.flows import Permission, ReflectiveTool, allow, deny
 
     return Role(
         workdir=workdir,
@@ -1758,7 +1758,7 @@ def _role(workdir: Path, closed: list[int] | None = None) -> Role:
             preset="danger-full-access", network=False, granular=(deny("/"), allow("."))
         ),
         briefing="You are her.",
-        tools=(FakeTool("look", "Looks.", lambda: "seen"),),
+        tools=(ReflectiveTool("look", "Looks.", lambda: "seen"),),
         close=None if closed is None else (lambda: closed.append(1)),
     )
 

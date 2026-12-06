@@ -30,13 +30,11 @@ from hmz.flows import (
     Agent,
     AgentCollection,
     EnvCollection,
-    FakeCli,
-    FakeCommand,
-    FakeTool,
-    FakeToolAgentMixin,
     FlowContext,
     FlowParams,
     LocalEnv,
+    ReflectiveCommand,
+    ReflectiveTool,
     flow,
 )
 
@@ -68,17 +66,16 @@ def listed() -> list[str]:
     return tickets
 
 
-class Triager(Agent, FakeToolAgentMixin):
-    _tools = (
-        FakeTool("owner", "Says which team owns a file of this repository.", owner, File),
-    )
-    _clis = (
-        FakeCli(
+class Triager(Agent):
+    tools = (
+        ReflectiveTool("owner", "Says which team owns a file of this repository.", owner, File),
+        ReflectiveTool(
             "tix",
             "Files and lists the tickets of this run.",
-            (
-                FakeCommand("file", "Files a ticket.", file, Ticket),
-                FakeCommand("list", "Lists the tickets filed so far.", listed),
+            mode="cli",
+            commands=(
+                ReflectiveCommand("file", "Files a ticket.", file, Ticket),
+                ReflectiveCommand("list", "Lists the tickets filed so far.", listed),
             ),
         ),
     )
@@ -108,7 +105,8 @@ async def triage(
 '''
 
 # `tix` as the agent's shell finds it, for a picture of what it prints with no agent in
-# it: the flow's own `FakeCli`, answered by its `run`, which is what answers the agent's.
+# it: the flow's own cli-mode `ReflectiveTool`, answered by its `run`, which is what answers
+# the agent's.
 _TIX = """
 import importlib.util
 import sys
@@ -116,7 +114,7 @@ import sys
 spec = importlib.util.spec_from_file_location("triage", {flow!r})
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-status, out, err = module.Triager._clis[0].run(sys.argv[1:])
+status, out, err = module.Triager.tools[1].run(sys.argv[1:])
 sys.stdout.write(out)
 sys.stderr.write(err)
 sys.exit(status)
