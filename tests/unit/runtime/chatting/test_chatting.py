@@ -1853,3 +1853,28 @@ def test_a_turn_stopped_leaves_the_chat_between_turns(wired: Wired) -> None:
     assert stopped == [True]
     assert person.shown == ["That turn was stopped.", "did: again"]
     assert len(wired.driver.sessions) == 1
+
+
+@pytest.mark.parametrize(
+    ("harness", "tools", "clis"),
+    [(HarnessKind.CLAUDE, ["look"], ["see"]), (HarnessKind.LITELLM, ["look"], [])],
+)
+def test_a_role_hands_the_harness_only_the_tool_modes_it_takes(
+    wired: Wired,
+    tmp_path: Path,
+    harness: HarnessKind,
+    tools: list[str],
+    clis: list[str],
+) -> None:
+    from dataclasses import replace
+
+    from hmz.flows import ReflectiveTool
+
+    wired.driver.harness = harness
+    see = ReflectiveTool("see", "Sees.", lambda: "seen", mode="cli")
+    role = _role(tmp_path)
+    _had(wired, Person(), role=replace(role, clis=(see,)))
+
+    (opened,) = wired.driver.opened
+    assert [one.name for one in opened["tools"]] == tools
+    assert [one.name for one in opened["clis"]] == clis

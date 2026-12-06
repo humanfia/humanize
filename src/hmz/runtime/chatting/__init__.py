@@ -1213,9 +1213,17 @@ class _Talk:
         role = self._chat.spec.role
         self._preset = self._chat.permission
         permission = self._chat.granted()
-        offered: dict[str, Any] = (
-            {} if role is None else {"tools": role.tools, "clis": role.clis}
-        )
+        offered: dict[str, Any] = {}
+        if role is not None:
+            from hmz.flows import REFLECTIVE_MODES
+
+            # Each mode only where the harness takes it: a role offers both, so that a
+            # harness with no shell is still handed the tools as functions.
+            takes = REFLECTIVE_MODES[self._driver.harness]
+            offered = {
+                "tools": role.tools if "mcp" in takes else (),
+                "clis": role.clis if "cli" in takes else (),
+            }
         # Given only where there is one, as the driver's contract has it.
         handle = await (
             self._driver.open(
