@@ -415,7 +415,7 @@ class Installed(BaseModel):
 
     @property
     def called(self) -> str:
-        """What it is offered under: `ralph_loop`, `alice/kernel` for `official`'s, `@<verse>/...` else."""
+        """What it is offered under: `rlar`, `alice/kernel` in `official`, `@<verse>/...` else."""
         return _called(self.verse, self.listed)
 
     @property

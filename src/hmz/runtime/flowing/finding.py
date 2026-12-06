@@ -205,7 +205,7 @@ def offers(one: Flowverse) -> list[Offer]:
 
     Returns:
       One per flow, by directory, alphabetically: `@<flowverse>/<flow>`, except for Humanize's
-      own, which are called as its index lists them, `ralph_loop` and `alice/kernel`. Yours are named
+      own, which are called as its index lists them, `rlar` and `alice/kernel`. Yours are named
       the same way as anybody else's -- `@local/scheduler`,
       `@user/scheduler` -- so that a flow of yours sharing a name with one of Humanize's is
       listed beside it under a name of its own rather than instead of it. One an index listed
