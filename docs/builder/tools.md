@@ -183,10 +183,10 @@ Fake command lines work on every harness except `litellm`, which has no shell. F
 
 | | Harness (`-a`) |
 | --- | --- |
-| Fake tools | `claude`, `codex`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh` |
-| No fake tools | `cursor-agent`, `mcode`, `kimi`, `litellm`, `acp` |
+| Fake tools | `claude`, `codex`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh`, `mcode`, `acp` |
+| No fake tools | `cursor-agent`, `kimi`, `litellm` |
 
-Humanize rejects an unsupported harness before the first turn. See [Agent roles](/builder/agents) for mixins and the capability table.
+Humanize rejects an unsupported harness before the first turn. A custom ACP CLI that says in its handshake that it starts no MCP server over stdio fails the turn with `HarnessUnrecoverable` while the role offers fake tools. See [Agent roles](/builder/agents) for mixins and the capability table.
 
 ## Test without an agent
 

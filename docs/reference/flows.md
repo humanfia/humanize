@@ -280,7 +280,7 @@ Use a harness-typed role to require a specific CLI and all mixins in its row. Pa
 | `CursorAgent` | `CURSOR_AGENT` | `cursor-agent` | `SubagentStartHook`, `SubagentStopHook` |
 | `OpenCodeAgent` | `OPENCODE` | `opencode` | `FakeTool`, `ForkInPlace` |
 | `MiMoCodeAgent` | `MIMO` | `mimo` | `FakeTool`, `ForkInPlace` |
-| `MiniMaxCodeAgent` | `MCODE` | `mcode` | `SubagentStartHook`, `SubagentStopHook` |
+| `MiniMaxCodeAgent` | `MCODE` | `mcode` | `FakeTool`, `SubagentStartHook`, `SubagentStopHook` |
 | `QwenCodeAgent` | `QWEN` | `qwen` | `FakeTool`, `ForkInPlace`, `BlockingPreToolUseHook` |
 | `KimiCodeAgent` | `KIMI` | `kimi` | `GoalCommand`, `Steering`, `PermissionRequestHook`, `AskUserHook`, `Fork` |
 | `GrokBuildAgent` | `GROK` | `grok` | `FakeTool`, `ForkInPlace` |
@@ -289,9 +289,9 @@ Use a harness-typed role to require a specific CLI and all mixins in its row. Pa
 | `AntigravityAgent` | `AGY` | `agy` | `FakeTool` |
 | `DeepSeekHarnessAgent` | `DSH` | `dsh` | `FakeTool`, `GoalCommand` |
 | `LiteLLMAgent` | `LITELLM` | `litellm` | `Fork`. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
-| `AcpAgent` | `ACP` | `acp` | `ForkInPlace`. Custom CLI driven over the Agent Client Protocol; it forks only if it offers forking. |
+| `AcpAgent` | `ACP` | `acp` | `FakeTool`, `ForkInPlace`. Custom CLI driven over the Agent Client Protocol; it forks only if it offers forking. |
 
-When a `GrokBuildAgent` role declares `tools`, using `output_schema`, taking the first turn of a fork, running a turn with `network=False`, or using a permission that cannot write the workdir raises `HarnessUnrecoverable`.
+When a `GrokBuildAgent` role declares `tools`, using `output_schema`, taking the first turn of a fork, running a turn with `network=False`, or using a permission that cannot write the workdir raises `HarnessUnrecoverable`. When an `AcpAgent` role declares `tools` and the CLI says in its handshake that it starts no MCP server over stdio (`"stdio": false` in its `mcpCapabilities`), the turn raises `HarnessUnrecoverable`.
 
 ## Permissions
 

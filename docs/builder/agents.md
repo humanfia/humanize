@@ -108,11 +108,11 @@ Each harness has its own role type and supports specific mixins. The first colum
 | `grok` | `GrokBuildAgent` | | | | | | | ✓ |
 | `agy` | `AntigravityAgent` | | | | | | | ✓ |
 | `cursor-agent` | `CursorAgent` | | | | | ✓ | | |
-| `mcode` | `MiniMaxCodeAgent` | | | | | ✓ | | |
+| `mcode` | `MiniMaxCodeAgent` | | | | | ✓ | | ✓ |
 | `litellm` | `LiteLLMAgent` | | | | | | | |
-| `acp` | `Agent` | | | | | | | |
+| `acp` | `AcpAgent` | | | | | | | ✓ |
 
-`acp` represents any custom CLI added by a user; give it to `-a` by the name it was added under, not as `acp`. It supports no mixins and fills only plain `Agent` roles. See [Coding agents](/user/agents) for the products behind these names, and [Agents and harnesses](/reference/agents) for the full matrix.
+`acp` represents any custom CLI added by a user; give it to `-a` by the name it was added under, not as `acp`. It supports fake tools and forking in place, and nothing else. See [Coding agents](/user/agents) for the products behind these names, and [Agents and harnesses](/reference/agents) for the full matrix.
 
 ## Pin a role to one harness
 

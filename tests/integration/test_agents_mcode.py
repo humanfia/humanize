@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -23,6 +24,7 @@ from hmz.coganchor.agents import (
     SUBAGENTS,
     Budget,
     Failed,
+    FakeTool,
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
     Moment,
@@ -50,8 +52,37 @@ MODEL = "custom_provider:gateway/minimax-stand-in"
 CONFIG = MiniMaxCodeAgentConfig(model=MODEL, effort="")
 
 MCODE = r"""
+import subprocess
+
 prompt = sys.stdin.read()
 note(prompt)
+
+
+def called(name):
+    data = os.environ.get("MINIMAX_DATA_DIR") or os.path.join(os.environ["HOME"], ".minimax")
+    found = pathlib.Path(data, "mcp.json")
+    servers = json.loads(found.read_text())["mcpServers"] if found.is_file() else {}
+    for server in servers.values():
+        if "command" not in server:
+            continue
+        spoken = subprocess.Popen([server["command"], *server.get("args", [])],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        asked = [{"method": "initialize", "params": {}},
+                 {"method": "tools/list"},
+                 {"method": "tools/call", "params": {"name": name, "arguments": {}}}]
+        answers = []
+        for index, one in enumerate(asked):
+            spoken.stdin.write(json.dumps({"jsonrpc": "2.0", "id": index, **one}) + "\n")
+            spoken.stdin.flush()
+            answers.append(json.loads(spoken.stdout.readline())["result"])
+        spoken.stdin.close()
+        spoken.wait()
+        if any(tool["name"] == name for tool in answers[1]["tools"]):
+            return answers[2]["content"][0]["text"]
+    return "no tool " + name
+
+
+answer = called(prompt.removeprefix("call ")) if prompt.startswith("call ") else prompt
 session = flags.get("--session", "mvs_stand_in")
 turn = "turn_1"
 at = [0]
@@ -82,7 +113,7 @@ if prompt == "fleet":
     say("item.completed", item=tool("call_2", "task", 2, input=ask,
                                      output={"content": [{"type": "text", "text": "done"}]}))
 say("item.completed", item={"id": "m1:reasoning", "type": "reasoning", "content": "hmm"})
-say("item.completed", item={"id": "m1:message", "type": "agent_message", "content": prompt})
+say("item.completed", item={"id": "m1:message", "type": "agent_message", "content": answer})
 if prompt == "unfinished":
     error = {"category": "runtime", "message": "it could not finish", "retryable": False}
     say("turn.failed", status="failed", error=error, durationMs=12)
@@ -94,7 +125,7 @@ usage = {"inputTokens": 130, "outputTokens": 12, "cacheReadTokens": 90, "totalTo
 say("turn.completed", model=model, usage=usage, usageIncomplete=False, durationMs=7)
 say("exec.completed", result={"type": "exec.result", "sessionId": session, "turnId": turn,
                               "status": "succeeded", "model": model, "usage": usage,
-                              "output": prompt})
+                              "output": answer})
 """
 
 
@@ -112,6 +143,33 @@ def test_a_turn_says_what_it_did_and_what_it_spent(mcode: Standins) -> None:
     assert "ls src" in said[0].text
     assert said[-1].text == "hello"
     assert said[-1].spent.output == 12
+
+
+def test_a_tool_the_flow_offers_is_called_through_the_home_s_mcp_json(
+    mcode: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MINIMAX_DATA_DIR", raising=False)
+    theirs = Path(os.environ["HOME"], ".minimax", "mcp.json")
+    theirs.parent.mkdir(parents=True, exist_ok=True)
+    said = {"mcpServers": {"mine": {"url": "http://127.0.0.1:9/mcp"}}, "other": 1}
+    theirs.write_text(json.dumps(said))
+    asked: list[str] = []
+    session = MiniMaxCodeAgent(CONFIG).new()
+
+    def secret() -> str:
+        asked.append("secret")
+        return "zanzibar-417"
+
+    session.offers([FakeTool("secret", "Says the secret word.", secret)])
+
+    assert session("call secret") == "zanzibar-417"
+    assert asked == ["secret"]
+    # Each turn is a run of its own, reading what the flow offers as it starts.
+    session.offers(None)
+    assert session("call secret") == "no tool secret"
+    # Added to a copy in the turn's virtual home, the user's own left as it was.
+    assert json.loads(theirs.read_text()) == said
+    assert len(mcode.calls("mcode")) == 2
 
 
 def test_each_turn_is_a_run_of_exec_carrying_the_session_on(mcode: Standins) -> None:

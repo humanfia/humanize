@@ -63,7 +63,7 @@ from hmz.coganchor.launch import popen
 
 from .base import AgentBase, SessionBase, _ended, _programs
 from .config import AgentConfig, Unfenced
-from .event import Event, Failed, Saying
+from .event import Event, Failed, Saying, Unrecoverable
 from .watchdog import Watchdog
 
 if TYPE_CHECKING:
@@ -191,6 +191,10 @@ def _held(real: str, flags: int, *, making: bool = False) -> int:
 
 class _Stopped(Exception):  # noqa: N818 -- not an error of ours: the agent went away
     """The agent went away while something was waiting on it."""
+
+
+class _UntakenError(ValueError):
+    """What the agent said at the handshake it does not take, and no other try would change."""
 
 
 def _counted(said: object) -> int | None:
@@ -488,6 +492,11 @@ class AcpSession(SessionBase):
         #: it serves, read off the handshake. Neither, until it has been asked.
         self._resumes = False
         self._loads = False
+        #: Whether the agent takes an MCP server it is to start over stdio, which is every one
+        #: this client sends. The protocol has every agent take one, so only an agent saying
+        #: at the handshake that it does not -- `"stdio": false` among its `mcpCapabilities`
+        #: -- is held to have said so.
+        self._stdio = True
         #: The commands this client is running for the agent, by the name it knows each by,
         #: and what the next one is to be called.
         self._running: dict[str, _Terminal] = {}
@@ -566,7 +575,8 @@ class AcpSession(SessionBase):
             raise Failed(1, argv, "", str(gone)) from gone
         except ValueError as refused:
             link.stop()
-            raise Failed(1, argv, "", str(refused)) from refused
+            failed = Unrecoverable if isinstance(refused, _UntakenError) else Failed
+            raise failed(1, argv, "", str(refused)) from refused
         self._adopt(str(opened.get("sessionId") or ""))
         self._link = link
         return link
@@ -612,6 +622,10 @@ class AcpSession(SessionBase):
         held = cast("dict[str, Any]", able.get("sessionCapabilities") or {})
         self._resumes = "resume" in held
         self._loads = bool(able.get("loadSession"))
+        mcp = able.get("mcpCapabilities")
+        self._stdio = not (
+            isinstance(mcp, dict) and cast("dict[str, Any]", mcp).get("stdio") is False
+        )
 
     def _opening(self) -> tuple[str, dict[str, Any]]:
         """Which of the protocol's ways into a conversation this one takes, and with what.
@@ -620,11 +634,22 @@ class AcpSession(SessionBase):
           The call and its parameters.
 
         Raises:
-          ValueError: If this conversation has an id to pick back up and the agent said at the
-            handshake that it serves neither of the calls that would. Said here rather than
+          ValueError: If the flow's own callbacks are to be sent, as an MCP server over stdio,
+            and the agent said at the handshake that it starts none that way: a tool the
+            model never sees is a flow that does not do what it says. Or if this conversation
+            has an id to pick back up and the agent said at the handshake that it serves
+            neither of the calls that would. Said here rather than
             quietly opening a new session under the old one's id: a turn taken from nothing is
             a flow going round again on a conversation that has forgotten it.
         """
+        servers = self._servers()
+        if self._telling and not self._stdio:
+            # Only for the flow's own: servers the agent was configured with are sent as
+            # they always were, the person who configured them having chosen to.
+            raise _UntakenError(
+                "this agent says it starts no MCP server over stdio, which is the one way "
+                "the flow's own tools reach it: offer it none, or use a CLI that takes them"
+            )
         params: dict[str, Any] = {
             # Absolute, which the protocol requires, and the one the session works in.
             "cwd": self._workspace(),
@@ -634,7 +659,7 @@ class AcpSession(SessionBase):
             # empty list is the protocol's own default rather than Humanize declining
             # anything: the servers the person who installed the CLI wrote down are the CLI's
             # own and are loaded whatever a client sends.
-            "mcpServers": [one.sent() for one in self._servers()],
+            "mcpServers": [one.sent() for one in servers],
         }
         # `session/fork` for a conversation cut from another and not yet opened: the
         # protocol's own call for it, answering with a session id of its own that holds what

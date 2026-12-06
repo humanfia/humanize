@@ -97,9 +97,9 @@ Three mixins name sets often needed together, and declaring one declares its par
 | `opencode` | yes |  |  |  |  |  |  |  | in place |  |
 | `mimo` | yes |  |  |  |  |  |  |  | in place |  |
 | `cursor-agent` |  |  |  |  |  | yes | yes |  |  |  |
-| `mcode` |  |  |  |  |  | yes | yes |  |  |  |
+| `mcode` | yes |  |  |  |  | yes | yes |  |  |  |
 | `litellm` |  |  |  |  |  |  |  |  | anywhere |  |
-| ACP CLI |  |  |  |  |  |  |  |  | in place |  |
+| ACP CLI | yes |  |  |  |  |  |  |  | in place |  |
 
 ## Other harness facts
 

@@ -18,8 +18,10 @@ from hmz.coganchor.agents import (
     AcpAgentConfig,
     AcpSession,
     Failed,
+    FakeTool,
     McpServer,
     Unfenced,
+    Unrecoverable,
 )
 from hmz.coganchor.agents.acp import UNSAID, AcpConnection
 from hmz.coganchor.fence import Fence
@@ -516,6 +518,50 @@ def test_a_session_that_cannot_be_picked_back_up_is_refused(
     session.close()
     with pytest.raises(Failed, match="offers neither session/resume nor session/load"):
         session("two")
+
+
+def _secret() -> str:
+    return "zanzibar-417"
+
+
+_TOOL = FakeTool("secret", "Says the secret word.", _secret)
+_NO_STDIO = {"mcpCapabilities": {"stdio": False, "http": True}}
+
+
+def test_the_flow_s_tools_for_an_agent_that_starts_no_stdio_server_are_refused(
+    spawner: Spawner, acp: _Agent, tmp_path: Path
+) -> None:
+    acp.hello = {"protocolVersion": 1, "agentCapabilities": _NO_STDIO}
+    session = _agent().new(tmp_path)
+    session.offers([_TOOL])
+    with pytest.raises(Unrecoverable, match="no MCP server over stdio"):
+        session("hi")
+    assert acp.called("session/new") == []
+    assert spawner.last.poll() is not None
+
+
+def test_servers_it_was_configured_with_are_sent_whatever_it_says(
+    acp: _Agent, tmp_path: Path
+) -> None:
+    acp.hello = {"protocolVersion": 1, "agentCapabilities": _NO_STDIO}
+    session = _agent(mcp_servers=(McpServer(name="tools", command="serve"),)).new(
+        tmp_path
+    )
+    assert session("hi") == "done"
+    (opened,) = acp.called("session/new")
+    assert [one["name"] for one in opened["mcpServers"]] == ["tools"]
+
+
+@pytest.mark.parametrize("said", [{}, {"http": True}, {"stdio": True}])
+def test_an_agent_saying_nothing_against_stdio_is_sent_the_flow_s_tools(
+    acp: _Agent, tmp_path: Path, said: dict[str, Any]
+) -> None:
+    acp.hello = {"protocolVersion": 1, "agentCapabilities": {"mcpCapabilities": said}}
+    session = _agent().new(tmp_path)
+    session.offers([_TOOL])
+    assert session("hi") == "done"
+    (opened,) = acp.called("session/new")
+    assert [one["name"] for one in opened["mcpServers"]] == ["humanize"]
 
 
 def test_a_word_put_in_mid_turn_is_refused(tmp_path: Path) -> None:

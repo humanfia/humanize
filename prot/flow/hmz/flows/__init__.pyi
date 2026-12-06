@@ -764,7 +764,11 @@ class CursorAgent(
 class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
 class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
 class MiniMaxCodeAgent(
-    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+    Agent,
+    FakeToolAgentMixin,
+    SubagentStartHookAgentMixin,
+    SubagentStopHookAgentMixin,
+    Protocol,
 ): ...
 class QwenCodeAgent(
     Agent,
@@ -814,7 +818,12 @@ class DeepSeekHarnessAgent(
 class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
     """Takes no `env` or `harness_runtime`, and no fake command lines."""
 
-class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
+class AcpAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
+    """With a fake tool offered, some CLIs raise `HarnessUnrecoverable` on every turn.
+
+    Those are the CLIs that say at the handshake they start no MCP server over stdio
+    (`"stdio": false` in their `mcpCapabilities`).
+    """
 
 # Fake tools and fake command lines
 

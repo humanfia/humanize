@@ -1046,7 +1046,11 @@ class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
 
 
 class MiniMaxCodeAgent(
-    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+    Agent,
+    FakeToolAgentMixin,
+    SubagentStartHookAgentMixin,
+    SubagentStopHookAgentMixin,
+    Protocol,
 ):
     """MiniMax Code, with everything it can do."""
 
@@ -1117,7 +1121,7 @@ class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
     """A model called through litellm, with everything it can do: its turns take no `env`."""
 
 
-class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+class AcpAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
     """A CLI added by hand, known by the protocol it speaks, with everything that serves."""
 
 

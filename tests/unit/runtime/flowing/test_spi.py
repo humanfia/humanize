@@ -17,6 +17,7 @@ from hmz.flows import (
     BashEnvMixin,
     ClaudeCodeAgent,
     EnvBackendKind,
+    FakeToolAgentMixin,
     ForkAgentMixin,
     ForkInPlaceAgentMixin,
     GitWorktreeEnvMixin,
@@ -83,7 +84,11 @@ def test_every_harness_serves_exactly_what_its_protocol_declares() -> None:
         assert HARNESS_CAPABILITIES[kind] == capabilities_of(protocol)
         assert HARNESS_CAPABILITIES[kind] <= AGENT_CAPABILITIES
     assert GoalCommandAgentMixin in capabilities_of(ClaudeCodeAgent)
-    assert HARNESS_CAPABILITIES[HarnessKind.ACP] == {ForkInPlaceAgentMixin}
+    assert HARNESS_CAPABILITIES[HarnessKind.ACP] == {
+        ForkInPlaceAgentMixin,
+        FakeToolAgentMixin,
+    }
+    assert FakeToolAgentMixin in HARNESS_CAPABILITIES[HarnessKind.MCODE]
     assert HARNESS_CAPABILITIES[HarnessKind.CURSOR_AGENT].isdisjoint(
         {ForkInPlaceAgentMixin, ForkAgentMixin}
     )
