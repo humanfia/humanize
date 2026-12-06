@@ -90,7 +90,7 @@ Three mixins name sets often needed together, and declaring one declares its par
 | `codex` | yes | yes |  | yes | yes | yes | yes | yes | anywhere |  |
 | `dsh` | yes | yes |  |  |  |  |  |  |  |  |
 | `grok` | yes |  |  |  |  |  |  |  | in place |  |
-| `kimi` |  | yes |  | yes | yes |  |  | yes | anywhere |  |
+| `kimi` | yes | yes |  | yes | yes |  |  | yes | anywhere |  |
 | `pi` | yes |  |  | yes |  |  |  | yes | in place |  |
 | `omp` | yes |  |  | yes |  |  |  | yes | in place |  |
 | `qwen` | yes |  |  |  |  |  |  |  | in place | yes |

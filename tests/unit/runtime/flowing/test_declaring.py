@@ -35,6 +35,7 @@ from hmz.flows import (
     GrokBuildAgent,
     HarnessKind,
     ImageEnvMixin,
+    KimiCodeAgent,
     LiteLLMAgent,
     LocalEnv,
     MemoryEnvMixin,
@@ -265,6 +266,7 @@ def test_an_agent_roles_tools_are_read_into_its_grant() -> None:
         OhMyPiAgent,
         DeepSeekHarnessAgent,
         GrokBuildAgent,
+        KimiCodeAgent,
     ],
 )
 def test_a_role_typed_as_a_harness_that_takes_tools_may_declare_them(

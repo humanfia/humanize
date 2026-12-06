@@ -183,8 +183,8 @@ Fake command lines work on every harness except `litellm`, which has no shell. F
 
 | | Harness (`-a`) |
 | --- | --- |
-| Fake tools | `claude`, `codex`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh` |
-| No fake tools | `cursor-agent`, `mcode`, `kimi`, `litellm`, `acp` |
+| Fake tools | `claude`, `codex`, `kimi`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh` |
+| No fake tools | `cursor-agent`, `mcode`, `litellm`, `acp` |
 
 Humanize rejects an unsupported harness before the first turn. See [Agent roles](/builder/agents) for mixins and the capability table.
 

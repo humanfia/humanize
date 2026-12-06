@@ -1064,6 +1064,7 @@ class QwenCodeAgent(
 class KimiCodeAgent(
     Agent,
     ForkAgentMixin,
+    FakeToolAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,

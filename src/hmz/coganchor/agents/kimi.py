@@ -65,6 +65,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor.backends import SWARM
+from hmz.coganchor.homes import merged, merger
 from hmz.coganchor.launch import popen, run, signalled
 
 from .base import AgentBase, SessionBase
@@ -76,7 +77,8 @@ from .preload import preloaded
 from .watchdog import Watchdog
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from pathlib import Path
     from types import ModuleType
 
     from pydantic import BaseModel
@@ -84,7 +86,9 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.gateway import Gateway
-    from hmz.coganchor.homes import Home
+    from hmz.coganchor.homes import Home, Virtual
+
+    from .skills import Loaded
 
 #: What to say when the websocket client a session is told about its own turn over is not
 #: in this Python environment. Kimi Code is an extra rather than part of every install, so
@@ -680,6 +684,10 @@ class _AppServer:
         self._argv = argv
         self._stopping = threading.Lock()
         self._stopped = False
+        #: How many turns are running on it, and whether its agent has started another in its
+        #: place: a retired daemon goes once the last turn on it is over.
+        self._turns = 0
+        self._retired = False
         #: The virtual home it was started in, dropped once it is down.
         self.home = home
         self._proc = popen(
@@ -756,6 +764,39 @@ class _AppServer:
                 1, self._argv, "", f"{path}: {said.get('msg') or said['code']}"
             )
         return said.get("data")
+
+    def hold(self) -> bool:
+        """Says a turn is running on it, so that it is not retired out from under the turn.
+
+        Returns:
+          Whether it was held: False for one already retired or down, which a turn is not to
+          start on.
+        """
+        with self._stopping:
+            if self._stopped or self._retired:
+                return False
+            self._turns += 1
+            return True
+
+    def release(self) -> None:
+        """Says a turn :meth:`hold` was said for is over, and takes a retired daemon down."""
+        with self._stopping:
+            self._turns -= 1
+            idle = self._retired and not self._turns
+        if idle:
+            self._down()
+
+    def retire(self) -> None:
+        """Says another daemon has taken its place, so it goes once no turn is running on it."""
+        with self._stopping:
+            self._retired = True
+            idle = not self._turns
+        if idle:
+            self._down()
+
+    def _down(self) -> None:
+        """Takes it down on a thread of its own, so that whoever let go of it is not kept."""
+        threading.Thread(target=self.stop, name="kimi-retired", daemon=True).start()
 
     def stop(self) -> None:
         """Takes the daemon and its children down, leaving its sessions on disk."""
@@ -898,6 +939,11 @@ class KimiCodeCLISession(SessionBase):
     #: its own; steering moves it into the turn that is running, which is what makes it a word
     #: put in rather than one waiting.
     steers: ClassVar[bool] = True
+
+    #: The flow's own callbacks reach it as an MCP server in the `mcp.json` of the virtual home
+    #: its daemon is started in (:func:`_served`), and the daemon is started again whenever
+    #: what is offered changes, since Kimi reads that file as a session opens and not again.
+    takes_tools: ClassVar[bool] = True
 
     #: `kimi fork --cwd` cuts the child where it is told to work, out of the account's own
     #: store rather than one kept beside the directory the parent is in.
@@ -1205,7 +1251,9 @@ class KimiCodeCLISession(SessionBase):
         what it asks about runs with every request granted. Answered no for an agent nobody
         fenced: it was told nothing, so nothing said what it may
         do, and nothing is not a yes -- `manual` is what it bootstraps at, and granting there would
-        be Humanize handing out, one call at a time, what nobody granted.
+        be Humanize handing out, one call at a time, what nobody granted. Except for a tool of
+        the flow's own (:meth:`_flows_own`): offering it is the flow saying the agent may reach
+        for it, so it is granted there too.
 
         Put to `PERMISSION_REQUEST` first, because this is the moment the backend actually
         waits on and so the one place a hook here can stop an agent doing something -- which
@@ -1245,7 +1293,10 @@ class KimiCodeCLISession(SessionBase):
                     "decision": refused,
                     "feedback": asking.because or "refused by a hook",
                 }
-            elif self._agent.config.fence is not None:
+            elif (
+                self._agent.config.fence is not None
+                or str(pending.get("tool_name") or "") in self._flows_own()
+            ):
                 answer = {"decision": allowed}
             else:
                 answer = {
@@ -1255,6 +1306,23 @@ class KimiCodeCLISession(SessionBase):
             (self._running.server or self._agent.server).call(
                 "POST", f"/sessions/{session}/approvals/{named}", answer
             )
+
+    def _flows_own(self) -> frozenset[str]:
+        """The flow's own tools, by the names Kimi Code asks to have them approved under.
+
+        Granted whoever fenced the agent: the flow offered them, so the flow said the agent
+        may reach for them, and a call of one is the flow's own function running in its own
+        process. Asked about at `manual`, the mode an agent nobody fenced bootstraps at.
+        """
+        toolbox = self._agent.toolbox
+        names = toolbox.names()
+        if not names:
+            return frozenset()
+        return frozenset(
+            f"{_MCP_PREFIX}{server}__{name}"
+            for server in _entries(toolbox.config())
+            for name in names
+        )
 
     def _asked(self, session: str) -> None:
         """Answers whatever the turn has stopped to ask, if it has stopped to ask anything.
@@ -1580,8 +1648,16 @@ class KimiCodeCLISession(SessionBase):
         with self._lock:  # a conversation is a sequence: one turn at a time
             # A turn that failed is as over as one that landed: neither leaves
             # anything for a word to be steered into.
+            holding: _AppServer | None = None
             try:
                 server = self._agent.server
+                # Held for the length of the turn, so that a daemon its agent replaces -- for
+                # other tools, another account, another fence -- goes once the turn is over
+                # rather than under it. One retired between being handed out and held is
+                # already replaced, and the agent hands out the one that replaced it.
+                while not server.hold():
+                    server = self._agent.server
+                holding = server
                 # A session of its own per attempt while this one is unopened: an opening turn that
                 # failed leaves the daemon holding a conversation nothing landed in, and resuming
                 # that one would be resuming a turn that never happened.
@@ -1893,6 +1969,8 @@ class KimiCodeCLISession(SessionBase):
                 if updates is not None:
                     updates.close()
                 self._running = _Running()
+                if holding is not None:
+                    holding.release()
 
 
 def _unheld(profile: Mapping[str, Any], said: object, argv: list[str]) -> None:
@@ -1969,6 +2047,65 @@ def _free() -> int:
         return int(probe.getsockname()[1])
 
 
+#: The file a Kimi Code home keeps its user-level MCP servers in, which the flow's own tools
+#: are added to as the server they are bridged through.
+_MCP = "mcp.json"
+
+#: What every MCP tool is called in Kimi Code, before its server's name and the tool's own:
+#: `mcp__<server>__<tool>`, which is the name an approval for one arrives under.
+_MCP_PREFIX = "mcp__"
+
+
+@merger
+def _served(home: Path, servers: dict[str, Any]) -> None:
+    """Puts the flow's tools into a virtual home's copy of the user's `mcp.json`, as a server.
+
+    Kimi Code takes no MCP server on its command line or in a session's body. It reads them
+    out of two files as a session opens: the user's `$KIMI_CODE_HOME/mcp.json` and the
+    workspace's `.kimi-code/mcp.json`, the second of which is the project's and not a driver's
+    to write. The first is in the virtual home a daemon is started in, as a copy of the user's
+    own (:attr:`~hmz.coganchor.backends.Profile.rewrites`), so the bridge is written into that
+    copy and goes with the daemon; every server the user configured is kept beside it.
+
+    Args:
+      home: The virtual home, whose copy is not there for a user with no file of their own.
+      servers: The entries to add, by the name each is to have.
+
+    Raises:
+      Unrecoverable: If the file is there and is not a JSON object holding servers, which
+        Kimi Code would refuse too: it is somebody's to correct.
+    """
+    at = home / _MCP
+    said: Any = {}
+    try:
+        said = json.loads(at.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        pass
+    except (ValueError, UnicodeDecodeError) as error:
+        why = f"{at} cannot be read as JSON ({error}): correct it"
+        raise Unrecoverable(1, ["kimi"], "", why) from error
+    whole = cast("dict[str, Any]", said) if isinstance(said, dict) else None
+    held: object = None if whole is None else whole.get("mcpServers", {})
+    if whole is None or not isinstance(held, dict):
+        why = f"{at} is not an object with `mcpServers` in it: correct it"
+        raise Unrecoverable(1, ["kimi"], "", why)
+    whole["mcpServers"] = {**cast("dict[str, Any]", held), **servers}
+    at.write_text(json.dumps(whole, indent=2), encoding="utf-8")
+
+
+def _entries(config: Mapping[str, Any]) -> dict[str, Any]:
+    """The flow's tools as the stdio entries Kimi Code's `mcp.json` documents.
+
+    What :meth:`~hmz.coganchor.agents.tools.Toolbox.config` hands every CLI, less the `type`
+    Kimi's own format has no key for: a stdio server there is the one with a `command`.
+    """
+    servers = cast("dict[str, dict[str, Any]]", config["mcpServers"])
+    return {
+        name: {key: value for key, value in entry.items() if key != "type"}
+        for name, entry in servers.items()
+    }
+
+
 class KimiCodeCLIAgent(AgentBase):
     """Kimi Code, driven through an app server of its own so a whole session is settable.
 
@@ -2026,11 +2163,25 @@ class KimiCodeCLIAgent(AgentBase):
         #: where the shelf was. And, for an account a local LiteLLM gateway holds, pointed at
         #: which gateway and naming which model (see :meth:`environment`): one started again
         #: is at another port under another key. And the flow's skills its virtual home was
-        #: built carrying: one carrying others is started again in a home carrying those.
+        #: built carrying: one carrying others is started again in a home carrying those. And
+        #: the flow's own tools its `mcp.json` names, which Kimi reads as a session opens: one
+        #: offered others, or served from another socket, is started again naming those.
         self._server_as: (
-            tuple[str, Fence | None, str, Gateway | None, str, tuple[str, ...]] | None
+            tuple[
+                str,
+                Fence | None,
+                str,
+                Gateway | None,
+                str,
+                tuple[str, ...],
+                tuple[object, ...],
+            ]
+            | None
         ) = None
         self._serving = threading.Lock()
+        #: The flow's tools as the daemon starting now is to be told of them, read once where
+        #: it starts and handed to :meth:`virtual` from there; None while none is starting.
+        self._naming: dict[str, Any] | None = None
 
     def environment(self) -> Mapping[str, str]:
         """What this agent's daemon is started with, plus the preload where one is wanted.
@@ -2103,11 +2254,14 @@ class KimiCodeCLIAgent(AgentBase):
                 self.shelf.where(),
                 *self._through(),
                 tuple(one.name for one in self.loaded),
+                self._offered(),
             ):
-                # Started as an account this agent has since left, or inside a fence it has
-                # since been set up with another of. Let go of rather than taken down: a turn
-                # on another thread may still be talking to it, and its own finalizer stops it
-                # when the agent is collected either way.
+                # Started as an account this agent has since left, inside a fence it has since
+                # been set up with another of, or naming tools it no longer offers. Retired
+                # rather than taken down: a turn on another thread may still be talking to it,
+                # and it goes once the last of those is over -- a flow offering other tools
+                # every round would otherwise be a daemon a round, all still up.
+                self._server.retire()
                 self._server, self._server_as = None, None
             if self._server is None:
                 # Read off the config with defaults beside them, because an agent may be
@@ -2140,12 +2294,27 @@ class KimiCodeCLIAgent(AgentBase):
                 account, pathed = self.node().name, self.shelf.where()
                 through = self._through()
                 lodged = tuple(one.name for one in self.loaded)
-                # In a virtual home of its own, carrying every skill this agent was given --
-                # the flow's own beside links to the user's, and none in the workspace -- which
-                # goes once the daemon is down.
-                home = self.homed()
+                # Read once, and what the home is built naming: a session offering others on
+                # another thread in between would otherwise be a daemon recorded as naming
+                # one list while its `mcp.json` names another, and never started again.
+                names = self.toolbox.names()
+                if names and (anchor := self.anchor) is not None and anchor.native:
+                    # The home a native anchor builds on the target is made of the profile
+                    # alone, with nothing merged into it, so the bridge would never be named.
+                    raise ValueError(
+                        f"{self.backend}: a daemon driven by the target's own CLI cannot be "
+                        "offered the flow's own tools -- they reach Kimi Code in the "
+                        "mcp.json of a home this machine builds, and that home is built there"
+                    )
+                offered = (names, self.toolbox.address()) if names else ()
+                self._naming = _entries(self.toolbox.config()) if names else {}
                 self._listening = port or None
+                home: Home | None = None
                 try:
+                    # In a virtual home of its own, carrying every skill this agent was given
+                    # -- the flow's own beside links to the user's, and none in the workspace
+                    # -- and the flow's tools, which goes once the daemon is down.
+                    home = self.homed()
                     spawned = self.spawned(argv, home=home)
                     environ = self._environ()
                     self._server = _AppServer(
@@ -2158,12 +2327,45 @@ class KimiCodeCLIAgent(AgentBase):
                         home.drop()
                     raise
                 finally:
-                    self._listening = None
-                self._server_as = (account, fence, pathed, *through, lodged)
+                    self._listening, self._naming = None, None
+                self._server_as = (account, fence, pathed, *through, lodged, offered)
                 # Held by the finalizer alone, which is what takes the daemon down: when the
                 # agent is collected, and at exit for one held to the end.
                 weakref.finalize(self, self._server.stop)
             return self._server
+
+    def virtual(
+        self,
+        skills: Iterable[Loaded] | None = None,
+        merges: Iterable[tuple[str, str]] = (),
+    ) -> Virtual | None:
+        """The virtual home its daemon is started in, naming the flow's tools where any are.
+
+        Wherever the home is built -- here, or by the anchor supervising the CLI on a
+        harness's machine -- the bridge to the flow's callbacks is merged into its `mcp.json`
+        (:func:`_served`), which is the one place Kimi Code is told about an MCP server. That
+        file is then a copy of the user's rather than a link to it, so the bridge goes with the
+        daemon; a daemon offering nothing links the user's own as it links the rest.
+        """
+        naming = self._naming
+        if naming is None:
+            names = self.toolbox.names()
+            naming = _entries(self.toolbox.config()) if names else {}
+        spec = super().virtual(skills, merges)
+        if spec is None or not naming:
+            return spec
+        from dataclasses import replace
+
+        return replace(
+            spec,
+            rewrites=(*spec.rewrites, _MCP),
+            merges=(*spec.merges, merged(_served, naming)),
+        )
+
+    def _offered(self) -> tuple[object, ...]:
+        """What the flow's callbacks are for the daemon: their names, and where they are."""
+        names = self.toolbox.names()
+        return (names, self.toolbox.address()) if names else ()
 
     def _through(self) -> tuple[Gateway | None, str]:
         """The gateway a daemon is pointed at and the model it names, or neither."""

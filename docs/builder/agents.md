@@ -98,7 +98,7 @@ Each harness has its own role type and supports specific mixins. The first colum
 | --- | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | `claude` | `ClaudeCodeAgent` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `codex` | `CodexAgent` | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `kimi` | `KimiCodeAgent` | ✓ | | ✓ | ✓ | | ✓ | |
+| `kimi` | `KimiCodeAgent` | ✓ | | ✓ | ✓ | | ✓ | ✓ |
 | `pi` | `PiAgent` | | | ✓ | | | ✓ | ✓ |
 | `omp` | `OhMyPiAgent` | | | ✓ | | | ✓ | ✓ |
 | `dsh` | `DeepSeekHarnessAgent` | ✓ | | | | | | ✓ |
