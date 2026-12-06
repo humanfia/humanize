@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The documentation's four sections, as tabs at the head of every sidebar. The bar across the
+// The documentation's five sections, as tabs at the head of every sidebar. The bar across the
 // top is humanfia.ai's and names the organisation's sections, not Humanize's; the project's own
 // page is reached from there (Projects, then Humanize) and by the name above the tabs.
 import { useData, withBase } from 'vitepress'
@@ -9,6 +9,7 @@ const SECTIONS = [
   { text: 'User Guide', link: '/user/' },
   { text: 'Builder Guide', link: '/builder/' },
   { text: 'Reference', link: '/reference/' },
+  { text: 'Maintainer Guide', link: '/maintainer/' },
 ]
 
 const { page } = useData()
@@ -53,6 +54,10 @@ const here = (link: string) => page.value.relativePath.startsWith(link.slice(1))
   margin: 0;
   padding: 0;
   list-style: none;
+}
+/* An odd one out, the last, takes the whole row rather than half of it. */
+.hf-sections li:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 .hf-sections li a {
   display: block;

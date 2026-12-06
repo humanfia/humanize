@@ -1,4 +1,4 @@
-// Every page of the documentation, in the order a sidebar lists it: four sections, each a tab at the
+// Every page of the documentation, in the order a sidebar lists it: five sections, each a tab at the
 // head of the sidebar (theme/humanfia/SectionNav.vue). A new page is one line here.
 import type { DefaultTheme } from 'vitepress'
 
@@ -231,6 +231,28 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'settings.toml', link: '/reference/settings' },
         { text: 'Environment variables', link: '/reference/environment' },
         { text: 'Files on disk', link: '/reference/files' },
+      ],
+    },
+  ],
+  '/maintainer/': [
+    { text: "Maintainer Guide", link: '/maintainer/' },
+    {
+      text: 'Getting started',
+      collapsed: false,
+      items: [
+        { text: 'Set up a checkout', link: '/maintainer/setup' },
+        { text: 'The checks', link: '/maintainer/checks' },
+        { text: 'Where a test goes', link: '/maintainer/tests' },
+      ],
+    },
+    {
+      text: 'The project',
+      collapsed: false,
+      items: [
+        { text: 'Architecture', link: '/maintainer/architecture' },
+        { text: 'CI', link: '/maintainer/ci' },
+        { text: 'Work on the docs', link: '/maintainer/docs' },
+        { text: 'Releasing', link: '/maintainer/releasing' },
       ],
     },
   ],

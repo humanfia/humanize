@@ -36,3 +36,4 @@ Write flows in Python.
 - [User Guide](/user/): one feature per page on using Humanize.
 - [Builder Guide](/builder/): one feature per page on writing flows.
 - [Reference](/reference/): every command, key and setting.
+- [Maintainer Guide](/maintainer/): working on Humanize itself.

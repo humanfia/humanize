@@ -105,7 +105,7 @@ Agents run with approvals bypassed, so start in a scratch repository. The
 
 Pull requests are welcome: the organization's [contributing
 guide](https://github.com/humanfia/.github/blob/main/CONTRIBUTING.md) says how to propose one,
-and [DEVELOPMENT.md](https://github.com/humanfia/humanize/blob/main/DEVELOPMENT.md) how to set
+and the [Maintainer Guide](https://humanfia.ai/humanize/maintainer/) how to set
 up a checkout and run the checks. The code follows
 [`prot/`](https://github.com/humanfia/humanize/tree/main/prot), which states every interface of
 each part of Humanize in the standard spec of its kind, and what each part touches outside

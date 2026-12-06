@@ -1,4 +1,9 @@
-# Releasing Humanize
+---
+title: Releasing
+description: Cut a Humanize release by pushing a v tag, check what was published, and yank a broken one.
+---
+
+# Releasing
 
 For maintainers of [humanfia/humanize](https://github.com/humanfia/humanize). You push a tag
 that starts with `v`, and check what was published. A release is never replaced: a broken one

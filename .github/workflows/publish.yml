@@ -4,7 +4,7 @@
 # and the desktop app -- the macOS disk image, the Windows installer, and the signed updates the
 # installed apps fetch through the release's `latest.json` -- publishes the package to PyPI,
 # then creates the GitHub release, its notes generated from the pull requests since the last.
-# RELEASING.md has the rest.
+# docs/maintainer/releasing.md has the rest.
 #
 # PyPI trusts this file by its name and the `pypi` environment, through trusted publishing:
 # no token is stored anywhere, so renaming this file or the environment stops releases until
