@@ -786,8 +786,9 @@ class KimiCodeAgent(
 class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
     """With a fake tool offered, some turns raise `HarnessUnrecoverable`.
 
-    Those are a turn with an `output_schema`, a fork's first turn, and a turn without
-    network or without write access to the workdir.
+    Those are a fork's first turn, a turn without network, and every turn of an agent set
+    up with web search off or another setting only `grok -p` takes; the message names
+    which. A turn with an `output_schema` or without write access to the workdir runs.
     """
 
 class PiAgent(

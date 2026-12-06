@@ -1076,10 +1076,12 @@ class KimiCodeAgent(
 class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
     """Grok Build, with everything it can do.
 
-    Its `_tools` reach it over ACP, the one way grok is given a tool of the flow's, and a turn
-    that only `grok -p` can take is refused while any are offered: an `output_schema`, the
-    first turn of a fork, web search off, and a permission whose fence writes nothing each
-    raise :class:`~hmz.flows.HarnessUnrecoverable` there.
+    Its `_tools` reach it over ACP, the one way grok is given a tool of the flow's. While any
+    are offered, a turn with an `output_schema` stays on ACP with the schema asked for in its
+    prompt, and a permission whose fence writes nothing stays there too, held by the fence
+    around the process. What only `grok -p` can say has no ACP equivalent, so the first turn
+    of a fork and a turn with web search off or the network cut each raise
+    :class:`~hmz.flows.HarnessUnrecoverable`, whose message names which.
     """
 
 

@@ -206,6 +206,6 @@ Pass one `-a ROLE=CLI/MODEL:EFFORT` flag per role. Omitting a required role refu
 ## Good to know
 
 - A role type cannot inherit from two harnesses, `Outworlder` accepts no harness or mixin, and setting `tools` requires `FakeToolAgentMixin`. Violating any of these raises `FlowDefinitionError` when Humanize loads the flow. So does a class variable of the wrong type, a tool or command line named twice, an environment's mixin on an agent role, or `clis` on an `Outworlder` or `LiteLLMAgent` role.
-- A `grok` agent on a role with `tools` raises `HarnessUnrecoverable` on turns with `output_schema`, on the first turn of a fork, when `network=False`, or when its permission lets it write nowhere.
+- A `grok` agent on a role with `tools` raises `HarnessUnrecoverable` on the first turn of a fork, when `network=False`, and when it is set up with web search off or another setting only `grok -p` takes. Turns with `output_schema` or a read-only permission run with the tools.
 - A `litellm` agent is refused for any role that sets `clis` because it has no shell.
 - In tests, `run_fake` fills any unassigned required role with a scripted agent matching the requested harness, defaulting to Claude Code. Unassigned optional roles remain omitted. See [Test a flow](/builder/testing).

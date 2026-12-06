@@ -112,6 +112,17 @@ if argv[:1] == ["agent"] and "stdio" in argv:
                                                  "text": ",".join(listed) + ": " + text})
             out({"jsonrpc": "2.0", "id": at, "result": {"stopReason": "end_turn"}})
             continue
+        if said.startswith("shaped "):
+            # A shaped turn whose shape came in the prompt: the flow's tool is called, and
+            # what it said is answered as the object the schema under the prompt asks for.
+            assert '"word"' in said
+            word = said.split("\n", 1)[0].split(" ", 1)[1]
+            (server,) = [one for one in servers if one["name"] == "humanize"]
+            _, text = mcp(server, "lookup", {"word": word})
+            told("agent_message_chunk", content={"type": "text",
+                                                 "text": json.dumps({"word": text})})
+            out({"jsonrpc": "2.0", "id": at, "result": {"stopReason": "end_turn"}})
+            continue
         if said == "ask":
             out({"jsonrpc": "2.0", "id": 9001, "method": "session/request_permission",
                  "params": {"sessionId": session,
@@ -408,13 +419,34 @@ def test_a_flow_s_callback_is_a_tool_grok_reaches_over_mcp(grok: Standins) -> No
     assert "load ses-grok" in grok.said()
 
 
+def test_a_shaped_turn_reaches_the_flow_s_callback_over_acp(grok: Standins) -> None:
+    def looks_up(said: _Word) -> str:
+        return f"found {said.word}"
+
+    session = GrokBuildAgent(CONFIG).new()
+    try:
+        session.offers(
+            [FakeTool(name="lookup", about="Looks up.", call=looks_up, takes=_Word)]
+        )
+        answered = session("shaped kiwi", schema=_Word)
+    finally:
+        session.close()
+
+    assert answered == _Word(word="found kiwi")
+    assert {call.argv[0] for call in grok.calls()} == {"agent"}
+
+
 def test_a_turn_only_grok_p_can_take_is_refused_while_callbacks_are_offered(
     grok: Standins,
 ) -> None:
-    session = GrokBuildAgent(CONFIG).new()
+    agent = GrokBuildAgent(
+        GrokBuildAgentConfig(model="grok-stand-in", effort="high", web_search=False)
+    )
+    session = agent.new()
     session.offers([FakeTool(name="lookup", about="Looks up.", call=lambda: "found")])
 
-    with pytest.raises(Unrecoverable, match="takes no MCP server"):
-        session("hello", schema=_Word)
+    with pytest.raises(Unrecoverable, match="web search switched off") as refused:
+        session("hello")
 
+    assert "takes no MCP server" in str(refused.value.stderr)
     assert grok.calls() == []
