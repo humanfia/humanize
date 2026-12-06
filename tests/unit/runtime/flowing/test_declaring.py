@@ -36,7 +36,6 @@ from hmz.flows import (
     LocalEnv,
     MemoryEnvMixin,
     MiMoCodeAgent,
-    MiniMaxCodeAgent,
     OhMyPiAgent,
     OpenCodeAgent,
     Outworlder,
@@ -290,12 +289,12 @@ def test_a_role_typed_as_a_harness_that_takes_mcp_may_declare_mcp_tools(
     assert role.tools == (TOOL,)
 
 
-class MiniMaxTooled(MiniMaxCodeAgent):
+class LiteLLMTooled(LiteLLMAgent):
     tools = (TOOL,)
 
 
-class WithMiniMaxTools(AgentCollection):
-    one: MiniMaxTooled
+class WithLiteLLMTools(AgentCollection):
+    one: LiteLLMTooled
 
 
 class KimiShelving(KimiCodeAgent):
@@ -354,10 +353,9 @@ def test_a_role_with_mcp_tools_is_served_only_where_mcp_is_taken() -> None:
     (role,) = agent_roles(Agents, HERE, {"Offering": Offering})
 
     assert serves("claude", role)
-    assert not serves("mcode", role)
     assert not serves("litellm", role)
-    assert role.unserved(HarnessKind.MCODE) == (
-        "declares mcp-mode tools, which mcode cannot be handed; declare them mode='cli'"
+    assert role.unserved(HarnessKind.LITELLM) == (
+        "declares mcp-mode tools, which litellm cannot be handed"
     )
 
 
@@ -401,7 +399,7 @@ class WithOlderClis(AgentCollection):
         (WithToolsNotReflectiveTools, "tools is not a tuple of ReflectiveTool"),
         (WithToolNamedTwice, "tools names one tool twice"),
         (WithToolNamedTwiceAcrossModes, "tools names one tool twice"),
-        (WithMiniMaxTools, "mcp-mode tools, which mcode cannot take; it takes cli"),
+        (WithLiteLLMTools, "mcp-mode tools, which litellm cannot take; it takes none"),
         (WithLiteLLMClis, "cli-mode tools, which litellm cannot take; it takes none"),
         (WithOutworlderClis, "an Outworlder is handed no tools"),
         (WithOldTools, r"_tools is no longer read: name it tools"),

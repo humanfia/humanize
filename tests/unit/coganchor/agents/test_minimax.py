@@ -17,7 +17,9 @@ from hmz.coganchor.agents import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
     MiniMaxCodeSession,
+    ReflectiveTool,
     Unfenced,
+    Unrecoverable,
     Unserved,
 )
 from hmz.coganchor.agents.minimax import taken
@@ -333,6 +335,69 @@ def test_a_turn_naming_no_session_is_refused(spawner: Spawner, tmp_path: Path) -
     )
     with pytest.raises(ValueError, match="named no session"):
         _mcode().new(tmp_path)("go")
+
+
+def _servers_seen(spawner: Spawner) -> list[dict[str, Any] | None]:
+    """Has every turn answer as one plain turn, noting the `mcp.json` it was started with."""
+    seen: list[dict[str, Any] | None] = []
+    lines = _turn()
+
+    def script(proc: Any) -> None:
+        found = Path(proc.environ["MINIMAX_DATA_DIR"], "mcp.json")
+        seen.append(json.loads(found.read_text()) if found.is_file() else None)
+        proc.say(*lines)
+        proc.exit(0)
+
+    spawner.script = script
+    return seen
+
+
+def test_a_tool_the_flow_offers_is_a_server_beside_the_user_s(
+    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    said = {"mcpServers": {"mine": {"command": "mine"}}, "other": 1}
+    (real / "mcp.json").write_text(json.dumps(said))
+    monkeypatch.setenv("MINIMAX_DATA_DIR", str(real))
+    seen = _servers_seen(spawner)
+    agent = _mcode()
+    session = agent.new(tmp_path)
+
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "x")])
+    session("one")
+    session.offers(None)
+    session("two")
+
+    offered, taken_back = seen
+    assert offered is not None
+    assert offered["other"] == 1
+    assert offered["mcpServers"]["mine"] == {"command": "mine"}
+    bridge = agent.toolbox.command()
+    assert offered["mcpServers"]["humanize"] == {
+        "type": "stdio",
+        "command": bridge[0],
+        "args": bridge[1:],
+    }
+    # Nothing offered, nothing added: the user's servers as they wrote them.
+    assert taken_back == said
+    assert json.loads((real / "mcp.json").read_text()) == said
+
+
+def test_a_user_s_mcp_json_that_cannot_be_read_refuses_the_tools(
+    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "mcp.json").write_text("[1]")
+    monkeypatch.setenv("MINIMAX_DATA_DIR", str(real))
+    _servers_seen(spawner)
+    session = _mcode().new(tmp_path)
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "x")])
+
+    with pytest.raises(Unrecoverable, match=r"mcp\.json is not a JSON object"):
+        session("one")
+    assert not spawner.started
 
 
 def test_new_opens_a_minimax_session(tmp_path: Path) -> None:

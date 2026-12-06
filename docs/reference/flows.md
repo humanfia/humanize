@@ -289,7 +289,7 @@ Use a harness-typed role to require a specific CLI and all mixins in its row. Pa
 | `LiteLLMAgent` | `LITELLM` | `litellm` | `Fork`. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
 | `AcpAgent` | `ACP` | `acp` | `ForkInPlace`. Custom CLI driven over the Agent Client Protocol; it forks only if it offers forking. |
 
-When a `GrokBuildAgent` role declares `mcp`-mode `tools`, taking the first turn of a fork, running a turn with `network=False`, or running an agent set up with web search off or another setting only `grok -p` takes raises `HarnessUnrecoverable` naming which. Turns with `output_schema` or a permission that cannot write the workdir run with the tools.
+When a `GrokBuildAgent` role declares `mcp`-mode `tools`, taking the first turn of a fork, running a turn with `network=False`, or running an agent set up with web search off or another setting only `grok -p` takes raises `HarnessUnrecoverable` naming which. Turns with `output_schema` or a permission that cannot write the workdir run with the tools. When an `AcpAgent` role declares `mcp`-mode `tools` and the CLI says in its handshake that it starts no MCP server over stdio (`"stdio": false` in its `mcpCapabilities`), the turn raises `HarnessUnrecoverable`.
 
 ## Permissions
 

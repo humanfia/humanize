@@ -397,6 +397,7 @@ def test_every_cli_that_takes_skills_at_its_home_is_started_in_one(
     mcode = named("mcode")
     assert mcode is not None
     assert "config.yaml" in mcode.rewrites
+    assert "mcp.json" in mcode.rewrites
     agy = named("agy")
     assert agy is not None
     made = virtual(agy, skills)

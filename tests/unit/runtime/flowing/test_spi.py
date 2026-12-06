@@ -85,6 +85,8 @@ def test_every_harness_serves_exactly_what_its_protocol_declares() -> None:
         assert HARNESS_CAPABILITIES[kind] <= AGENT_CAPABILITIES
     assert GoalCommandAgentMixin in capabilities_of(ClaudeCodeAgent)
     assert HARNESS_CAPABILITIES[HarnessKind.ACP] == {ForkInPlaceAgentMixin}
+    assert "mcp" in REFLECTIVE_MODES[HarnessKind.MCODE]
+    assert "mcp" in REFLECTIVE_MODES[HarnessKind.ACP]
     assert HARNESS_CAPABILITIES[HarnessKind.CURSOR_AGENT].isdisjoint(
         {ForkInPlaceAgentMixin, ForkAgentMixin}
     )

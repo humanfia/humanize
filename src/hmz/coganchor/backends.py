@@ -4219,9 +4219,10 @@ PROFILES = (
         # links to the user's.
         lodges="skills",
         # What it rewrites: `config.yaml`, where `mcode provider add` puts the provider a
-        # LiteLLM gateway is added as (:mod:`hmz.coganchor.agents.minimax`). A copy in that
-        # virtual home, which goes with the turn.
-        rewrites=("config.yaml",),
+        # LiteLLM gateway is added as (:mod:`hmz.coganchor.agents.minimax`); and `mcp.json`,
+        # where the flow's own callbacks are added as one more MCP server. Copies in that
+        # virtual home, which go with the turn.
+        rewrites=("config.yaml", "mcp.json"),
         # Everything an account is: `config.yaml` holds a key and every provider added to it,
         # and `auth/` what a sign-in leaves -- a directory per build, and the lock two of its
         # processes refresh a token under.

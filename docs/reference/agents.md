@@ -99,9 +99,9 @@ Three mixins name sets often needed together, and declaring one declares its par
 | `opencode` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
 | `mimo` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
 | `cursor-agent` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
-| `mcode` | `cli` |  |  |  |  | yes | yes |  |  |  |
+| `mcode` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
 | `litellm` |  |  |  |  |  |  |  |  | anywhere |  |
-| ACP CLI | `cli` |  |  |  |  |  |  |  | in place |  |
+| ACP CLI | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
 
 ## Other harness facts
 

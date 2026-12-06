@@ -650,8 +650,7 @@ class HarnessKind(StrEnum):
 REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]]
 """Read-only: each `HarnessKind` to the `ReflectiveTool` modes its harness takes.
 
-`cli` for every harness but `litellm`; `mcp` for every harness but `mcode`, `litellm`
-and `acp`.
+`cli` for every harness but `litellm`; `mcp` for every harness but `litellm`.
 """
 
 HARNESS_AGENTS: Mapping[HarnessKind, type]
@@ -777,7 +776,10 @@ class CursorAgent(
 class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
 class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
 class MiniMaxCodeAgent(
-    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+    Agent,
+    SubagentStartHookAgentMixin,
+    SubagentStopHookAgentMixin,
+    Protocol,
 ): ...
 class QwenCodeAgent(
     Agent,
@@ -823,7 +825,12 @@ class DeepSeekHarnessAgent(Agent, GoalCommandAgentMixin, Protocol): ...
 class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
     """Takes no `env` or `harness_runtime`, and no reflective tools."""
 
-class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
+class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+    """With a fake tool offered, some CLIs raise `HarnessUnrecoverable` on every turn.
+
+    Those are the CLIs that say at the handshake they start no MCP server over stdio
+    (`"stdio": false` in their `mcpCapabilities`).
+    """
 
 # Reflective tools
 

@@ -577,6 +577,8 @@ def test_every_harness_but_litellm_takes_cli_tools_and_some_take_mcp_ones() -> N
         HarnessKind.AGY,
         HarnessKind.DSH,
         HarnessKind.KIMI,
+        HarnessKind.MCODE,
+        HarnessKind.ACP,
     }
     assert all(
         "cli" in modes

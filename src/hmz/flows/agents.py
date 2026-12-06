@@ -1038,7 +1038,10 @@ class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol):
 
 
 class MiniMaxCodeAgent(
-    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+    Agent,
+    SubagentStartHookAgentMixin,
+    SubagentStopHookAgentMixin,
+    Protocol,
 ):
     """MiniMax Code, with everything it can do."""
 
@@ -1128,6 +1131,8 @@ _MCP_HARNESSES = frozenset(
         HarnessKind.AGY,
         HarnessKind.DSH,
         HarnessKind.KIMI,
+        HarnessKind.MCODE,
+        HarnessKind.ACP,
     }
 )
 
