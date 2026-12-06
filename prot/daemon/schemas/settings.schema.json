@@ -147,6 +147,11 @@
             "flow"
           ],
           "default": "native"
+        },
+        "titles": {
+          "description": "Whether a new chat is given a short title its agent writes.",
+          "type": "boolean",
+          "default": true
         }
       }
     },

@@ -37,7 +37,7 @@ Hover over a chat in the sidebar and click **More options** (`…`), or right-cl
 1. Pick **Rename** in the menu, or click the title on the bar of the open chat.
 2. Type the new title and press <kbd>enter</kbd> or click elsewhere to save it. Press <kbd>esc</kbd> to keep the old title.
 
-A title is at most 240 characters. Until you rename a chat, its title is the first line of its first message.
+A title is at most 240 characters. Until you rename a chat, its title is the short title its agent wrote from the first message, or the first line of that message until one arrives or if none does. A title you set is never replaced by a generated one.
 
 ### Fork a chat
 
