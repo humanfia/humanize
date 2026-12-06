@@ -3786,7 +3786,7 @@ details.fold[open] > summary {
   color: var(--ink-2);
 }
 
-/* The strip of an epic's views, under its bar (Section 3.6.2.6): the same row on its graph, its
+/* The strip of an epic's views, under its bar: the same row on its graph, its
    list, its timeline and each of its sessions and logs, the view shown marked as a tab of the
    row is. A chat has none. */
 .epic-nav {

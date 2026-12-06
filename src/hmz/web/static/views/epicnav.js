@@ -1,4 +1,4 @@
-// The strip of an epic's views, under its bar (Section 3.6.2.6 of protocol/web/web.md): `Graph`,
+// The strip of an epic's views, under its bar: `Graph`,
 // `List` and `Timeline`, then `Sessions`, a menu of every session and every log of the epic. It is
 // the same strip on each of them, so that whichever view of the epic is shown, the way to every
 // other is where it was; the view shown is marked on it, and `Sessions` names the session or log

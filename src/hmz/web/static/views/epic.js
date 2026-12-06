@@ -369,8 +369,7 @@ export function mount(root, { parts, query }) {
   }
 
   /**
-   * What an epic's `More options` offers: what its menu in the sidebar does (Section 3.5.12 of
-   * protocol/web/web.md) but opening it, which it is, and its Exomyth, which its strip opens.
+   * What an epic's `More options` offers: what its menu in the sidebar does but opening it, which it is, and its Exomyth, which its strip opens.
    */
   function epicMore(close) {
     const detail = seen.detail

@@ -229,8 +229,7 @@ export const PANES = [
 ]
 
 /**
- * The panes beside an epic of a flow, in the order their buttons stand on its bar (Section
- * 3.6.3.1 of protocol/web/web.md), each by the tab of its panel it shows: its board where it
+ * The panes beside an epic of a flow, in the order their buttons stand on its bar, each by the tab of its panel it shows: its board where it
  * keeps one and its people where its flow has any.
  */
 export const EPIC_PANES = [
