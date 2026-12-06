@@ -2,7 +2,7 @@
 
 Where a change goes: the parts of the repository, the layers of `src/hmz` and what each may
 import, and the files to visit for the two changes that cross many layers, a backend and a
-command. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks.
+command. [DEVELOPMENT.md](DEVELOPMENT.md) has the setup and the checks.
 
 ## The parts
 
@@ -13,7 +13,7 @@ command. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks.
 | `crates/coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; it also holds the fence and the credential helper ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `src/hmz/web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `docs/` | The documentation site |
-| `tests/` | `unit/`, `integration/` and `system/`: [where a test goes](CONTRIBUTING.md#where-a-test-goes) |
+| `tests/` | `unit/`, `integration/` and `system/`: [where a test goes](DEVELOPMENT.md#where-a-test-goes) |
 
 Humanize ships no flow. Every flow lives in a repository of its own, listed in
 [humanfia/flowverse](https://github.com/humanfia/flowverse); the stand-ins the integration
