@@ -131,9 +131,9 @@ const MOVED_TO_HUMANFIA = [
 
 // The four sections of today: Tutorials, a User Guide, a Builder Guide (which was Writing Flows)
 // and Reference. Features became pages of the two guides, and Contributing left the site for
-// CONTRIBUTING.md in the repository. Every path of the layout before has a way on here, and the
+// DEVELOPMENT.md in the repository. Every path of the layout before has a way on here, and the
 // tables above, which point into that layout, are followed through this one.
-const CONTRIBUTING = 'https://github.com/humanfia/humanize/blob/main/CONTRIBUTING.md'
+const DEVELOPMENT = 'https://github.com/humanfia/humanize/blob/main/DEVELOPMENT.md'
 const ARCHITECTURE = 'https://github.com/humanfia/humanize/blob/main/ARCHITECTURE.md'
 const MOVED_NOW: Record<string, string> = {
   'user/installation': 'user/install',
@@ -191,13 +191,13 @@ const MOVED_NOW: Record<string, string> = {
   'reference/providers': 'reference/agents',
   'reference/machines': 'reference/environments',
   'reference/remote-execution': 'reference/environments',
-  'contributing/': CONTRIBUTING,
+  'contributing/': DEVELOPMENT,
   'contributing/architecture': ARCHITECTURE,
-  'contributing/ci': CONTRIBUTING,
-  'contributing/docs': CONTRIBUTING,
+  'contributing/ci': DEVELOPMENT,
+  'contributing/docs': DEVELOPMENT,
   'contributing/releasing': 'https://github.com/humanfia/humanize/blob/main/RELEASING.md',
-  'contributing/tutorials/first-patch': CONTRIBUTING,
-  'contributing/tutorials/a-page-of-docs': CONTRIBUTING,
+  'contributing/tutorials/first-patch': DEVELOPMENT,
+  'contributing/tutorials/a-page-of-docs': DEVELOPMENT,
 }
 
 /** Where a page of an earlier layout is today: each table's answer followed through the next,

@@ -9,7 +9,7 @@
 # needs, and the merge queue runs it again on each pull request as `main` will be once it
 # merges, so a push to `main`, already tested there, runs none of this. Each run keeps its own
 # caches, which later runs of the same pull request read. `tests/system` runs real agents, and
-# the web page in real browsers, and is never run here. CONTRIBUTING.md has the rest.
+# the web page in real browsers, and is never run here. DEVELOPMENT.md has the rest.
 
 name: ci
 
