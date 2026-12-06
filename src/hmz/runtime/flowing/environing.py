@@ -65,7 +65,7 @@ from .spi import ENV_CAPABILITIES, ENV_TOOLS
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Coroutine, Iterable, Sequence
+    from collections.abc import Coroutine, Iterable, Mapping, Sequence
 
     from hmz.flows import EnvBackendKind
 
@@ -738,8 +738,15 @@ class Machine(ABC):
         """Humanize's home on the machine, absolute: where derived directories live."""
 
     @abstractmethod
-    async def start(self, argv: Sequence[str], cwd: PurePosixPath) -> Running:
+    async def start(
+        self,
+        argv: Sequence[str],
+        cwd: PurePosixPath,
+        env: Mapping[str, str | None] | None = None,
+    ) -> Running:
         """Starts a program, with nothing on its stdin, in a process group of its own.
+
+        `env` is laid over the machine's own variables for it: a value, or None to unset one.
 
         Raises:
           EnvError: The leaf for why it could not be started; `EnvUnavailable` for a `cwd`
@@ -1171,6 +1178,7 @@ class MachineEnvDriver:
         argv: Sequence[str] | str,
         *,
         timeout: float,  # noqa: ASYNC109 -- the command's, enforced by killing it
+        env: Mapping[str, str | None] | None = None,
     ) -> tuple[int, str, str]:
         """Runs a program, or a bash script given as a string, in the workdir.
 
@@ -1180,6 +1188,7 @@ class MachineEnvDriver:
         Args:
           argv: The program and its arguments, run with no shell; or a script, run by bash.
           timeout: Seconds it may take, or 0 for no limit.
+          env: Variables laid over the machine's for it: a value, or None to unset one.
 
         Returns:
           The exit status -- 128 + N for one killed by signal N -- stdout and stderr, decoded
@@ -1200,7 +1209,9 @@ class MachineEnvDriver:
         machine = self._open()
         cwd = await machine.absolute(self._workdir)
         try:
-            running = await machine.start(command, cwd)
+            running = await (
+                machine.start(command, cwd, env) if env else machine.start(command, cwd)
+            )
         except EnvUnavailable:
             self._seen = False
             raise

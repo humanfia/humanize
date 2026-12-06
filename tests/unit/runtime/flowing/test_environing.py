@@ -311,6 +311,16 @@ async def test_what_is_no_command_or_no_timeout_is_refused(
     assert machine.started == []
 
 
+async def test_a_command_is_started_with_the_variables_it_was_given() -> None:
+    machine = MemoryMachine()
+    driver = _driver(machine)
+
+    await driver.exec(["make"], timeout=0, env={"A": "1", "B": None})
+    await driver.exec("make", timeout=0)
+
+    assert machine.given == [{"A": "1", "B": None}, {}]
+
+
 async def test_a_command_past_its_timeout_is_killed_and_says_so() -> None:
     machine = MemoryMachine()
     machine.answer = lambda argv, cwd: None

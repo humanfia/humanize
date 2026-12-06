@@ -920,6 +920,17 @@ class FakeAgentDriver:
 # -------------------------------------------------------------------------- environments
 
 
+def _environ(machine: Mapping[str, str], given: Mapping[str, str | None]) -> str:
+    """What `env -0` writes: the machine's variables with those given laid over them."""
+    variables = dict(machine)
+    for name, value in given.items():
+        if value is None:
+            variables.pop(name, None)
+        else:
+            variables[name] = value
+    return "".join(f"{name}={value}\0" for name, value in variables.items())
+
+
 class _Disk:
     """The files of one fake machine, shared by every environment on it.
 
@@ -931,6 +942,11 @@ class _Disk:
     def __init__(self) -> None:
         self.files: dict[PurePosixPath, bytes] = {}
         self.commands: list[tuple[PurePosixPath, Command]] = []
+        #: The variables each command was given over the machine's, alongside `commands`.
+        self.given: list[dict[str, str | None]] = []
+        #: The machine's own variables, which `env -0` answers with what it was given over
+        #: them.
+        self.variables: dict[str, str] = {}
         self.numbers = itertools.count(1)
         self.clones: dict[tuple[PurePosixPath, str], FakeEnvDriver] = {}
         #: Who holds each copy, until the run that took it closes.
@@ -1038,6 +1054,7 @@ class FakeEnvDriver:
         files the first environment on the fake machine was made with; a snapshot has
         the files it was taken of.
       repo: Whether the workdir is a git repository, as `git rev-parse` answers.
+      variables: The fake machine's own environment variables, as `env -0` answers them.
 
     Closing one lets go of the holds on the temporary copies taken through it, leaving the
     copies where they are, as a real driver does: a copy's own as the run that derived it
@@ -1062,6 +1079,7 @@ class FakeEnvDriver:
         run: Handler = None,
         refs: Iterable[str] = ("HEAD", "main"),
         repo: bool = True,
+        variables: Mapping[str, str] | None = None,
         _disk: _Disk | None = None,
         _clone: tuple[PurePosixPath, str] | None = None,
     ) -> None:
@@ -1092,6 +1110,7 @@ class FakeEnvDriver:
             )
         if self._root:
             self._disk.committed = self._relative()
+            self._disk.variables = dict(variables or {})
 
     def __repr__(self) -> str:
         return f"<fake env {self.backend}@{self.provider}{self.workdir}>"
@@ -1112,6 +1131,17 @@ class FakeEnvDriver:
     def commands(self) -> list[Command]:
         """Every command run in this workdir, in order."""
         return [command for at, command in self._disk.commands if at == self.workdir]
+
+    @property
+    def given(self) -> list[dict[str, str | None]]:
+        """The variables each command run in this workdir was given, as `commands` has them."""
+        return [
+            given
+            for (at, _), given in zip(
+                self._disk.commands, self._disk.given, strict=True
+            )
+            if at == self.workdir
+        ]
 
     def text(self, path: str) -> str:
         """What a file holds, as text."""
@@ -1171,16 +1201,21 @@ class FakeEnvDriver:
         argv: Sequence[str] | str,
         *,
         timeout: float,  # noqa: ASYNC109 -- the driver's to enforce
+        env: Mapping[str, str | None] | None = None,
     ) -> tuple[int, str, str]:
         command: Command = argv if isinstance(argv, str) else tuple(argv)
         self._disk.commands.append((self.workdir, command))
+        given = dict(env or {})
+        self._disk.given.append(given)
         try:
             async with asyncio.timeout(timeout or None):
-                return await self._answer(command)
+                return await self._answer(command, given)
         except TimeoutError:
             raise EnvCommandTimeout(f"{command!r} ran past {timeout}s") from None
 
-    async def _answer(self, command: Command) -> tuple[int, str, str]:
+    async def _answer(
+        self, command: Command, given: Mapping[str, str | None]
+    ) -> tuple[int, str, str]:
         handler: Any = self.handler
         said: Any = None
         if isinstance(handler, Mapping):
@@ -1192,6 +1227,8 @@ class FakeEnvDriver:
                 said = await said
         if said is not None:
             return said
+        if command == ("env", "-0"):
+            return 0, _environ(self._disk.variables, given), ""
         return await self._default(command)
 
     async def _default(self, command: Command) -> tuple[int, str, str]:

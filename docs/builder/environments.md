@@ -133,6 +133,25 @@ code, out, err = await workspace.exec("python3 -m pytest -q 2>&1 | tail -1")
 
 Passing a string to a role that only declares `ShellEnvMixin` raises `CapabilityNotGranted`.
 
+### Set environment variables
+
+`ShellEnvMixin` also reads and sets the environment variables its commands run with. `setenv` sets one for every later `exec` and `shell` on that environment. A value of `None` unsets the variable, even one the machine sets itself:
+
+```python
+await workspace.setenv("PYTHONHASHSEED", "0")
+await workspace.setenv("http_proxy", None)
+code, out, err = await workspace.exec(["python3", "-m", "pytest", "-q"])
+```
+
+`getenv` returns the value a command would get, or `None` if it would be unset. `environ` returns every variable as a `dict`. Both ask the machine, so they include its own variables as well as the ones you set:
+
+```python
+home = await workspace.getenv("HOME")
+variables = await workspace.environ()
+```
+
+Variables you set belong to the environment, not to one flow call. A flow you hand the environment to runs its commands with them too. An environment derived from it, such as a subdirectory or a temporary copy, starts with a copy of them, and after that changes to one do not reach the other. They are not saved: a resumed run starts without them, and an agent's own commands in the environment do not get them.
+
 ## Read and write files
 
 Add `FilesEnvMixin` to get `read` and `write`. Paths can be relative to the workdir or absolute.

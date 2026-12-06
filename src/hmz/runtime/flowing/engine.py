@@ -1546,6 +1546,7 @@ class Run:
         "tasks",
         "thread",
         "turns",
+        "variables",
     )
 
     def __init__(
@@ -1592,6 +1593,9 @@ class Run:
         self.releases: dict[int, Callable[[], Awaitable[None]]] = {}
         #: The `id` of each driver released, which releasing again does nothing to.
         self.released: set[int] = set()
+        #: The variables `setenv` gave each environment, by its driver's `id`, a value or
+        #: None for one unset, with the driver kept so that its `id` is not reused.
+        self.variables: dict[int, tuple[EnvDriver, dict[str, str | None]]] = {}
         #: Every environment the run holds, by its driver's `id`, in the order it was first
         #: held: what the host's env panels list. Read from other threads under `lock`.
         self.held: dict[int, HeldEnv] = {}

@@ -62,6 +62,10 @@ __all__ = ["PROBE_SCRIPT", "SSHMachine", "facts_of"]
 #: than one that could not be reached.
 _NO_SUCH_HOST = ("Could not resolve hostname", "Name or service not known")
 
+#: What `env` exits with where it cannot run the program it was given: found but not
+#: runnable, or not found.
+_ENV_FAILED = frozenset({126, 127})
+
 #: How long the one command that learns what a host has may take.
 _PROBE_WITHIN = 60.0
 
@@ -276,6 +280,7 @@ class _RemoteRun:
         "_argv",
         "_cwd",
         "_done",
+        "_env",
         "_err",
         "_gave_up",
         "_killing",
@@ -283,6 +288,7 @@ class _RemoteRun:
         "_machine",
         "_out",
         "_released",
+        "_unset",
         "handle",
     )
 
@@ -292,11 +298,17 @@ class _RemoteRun:
         machine: SSHMachine,
         argv: Sequence[str],
         cwd: str,
+        env: Mapping[str, str | None] | None = None,
     ) -> None:
         self._loop = loop
         self._machine = machine
         self._argv = argv
         self._cwd = cwd
+        given = env or {}
+        #: What it is given over the target's own variables.
+        self._env = {name: value for name, value in given.items() if value is not None}
+        #: What it is run without, which the target is told by running it under `env -u`.
+        self._unset = sorted(name for name, value in given.items() if value is None)
         self._out: list[bytes] = []
         self._err: list[bytes] = []
         self._done: asyncio.Future[int] = loop.create_future()
@@ -309,9 +321,11 @@ class _RemoteRun:
 
     def start_now(self, client: Opened) -> None:
         """Starts it, with nothing on its stdin, from a thread that may wait to send."""
-        self.handle = client.start(
-            list(self._argv), self._cwd, {}, self.wrote, self.ended
-        )
+        argv = list(self._argv)
+        if self._unset:
+            unsetting = [word for name in self._unset for word in ("-u", name)]
+            argv = ["env", *unsetting, "--", *argv]
+        self.handle = client.start(argv, self._cwd, self._env, self.wrote, self.ended)
         with contextlib.suppress(OSError):
             self.handle.close_stdin()
 
@@ -362,7 +376,15 @@ class _RemoteRun:
             if not reported and isinstance(why, ConnectionError):
                 self._machine.lost()
             raise started_error(why, self._argv, self._cwd, reported=reported) from why
-        return self._done.result(), b"".join(self._out), b"".join(self._err)
+        status, err = self._done.result(), b"".join(self._err)
+        if self._unset and status in _ENV_FAILED and err.startswith(b"env: "):
+            # `env` could not run the program it was to run without some variables: the
+            # program could not be started, as it would have been said run on its own.
+            raise EnvError(
+                f"could not run {self._argv[0]!r} on {self._machine.provider}: "
+                f"{err.decode('utf-8', 'replace').strip()}"
+            )
+        return status, b"".join(self._out), err
 
     async def kill(self) -> None:
         # Once, and waited on by everyone who asks -- and not cancelled with any of them.
@@ -788,9 +810,14 @@ class SSHMachine(Machine):
         _, facts = await self._connected()
         return facts.state
 
-    async def start(self, argv: Sequence[str], cwd: PurePosixPath) -> _RemoteRun:
+    async def start(
+        self,
+        argv: Sequence[str],
+        cwd: PurePosixPath,
+        env: Mapping[str, str | None] | None = None,
+    ) -> _RemoteRun:
         client, _ = await self._connected()
-        running = _RemoteRun(asyncio.get_running_loop(), self, argv, str(cwd))
+        running = _RemoteRun(asyncio.get_running_loop(), self, argv, str(cwd), env)
         # On a thread, since sending waits its turn behind whatever else is being sent -- a
         # file being written is 64 KiB at a time -- and the loop waits for nothing.
         starting = asyncio.ensure_future(asyncio.to_thread(running.start_now, client))

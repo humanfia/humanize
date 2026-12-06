@@ -43,7 +43,7 @@ from .spi import EnvEntry, Placement
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from ptyprocess import PtyProcess  # pyright: ignore[reportMissingTypeStubs]
 
@@ -628,8 +628,22 @@ class LocalMachine(Machine):
     async def state(self) -> PurePosixPath:
         return PurePosixPath(state().absolute())
 
-    async def start(self, argv: Sequence[str], cwd: PurePosixPath) -> _LocalRun:
+    async def start(
+        self,
+        argv: Sequence[str],
+        cwd: PurePosixPath,
+        env: Mapping[str, str | None] | None = None,
+    ) -> _LocalRun:
         loop = asyncio.get_running_loop()
+        variables: dict[str, str] | None = None
+        if env:
+            # What the program would have had, with the environment's own laid over it.
+            variables = dict(os.environ)
+            for name, value in env.items():
+                if value is None:
+                    variables.pop(name, None)
+                else:
+                    variables[name] = value
         # Started apart from whoever waits on it: cancelled while its pipes are still being
         # connected, the command already running, asyncio kills the command alone and leaves
         # what it started. So it finishes starting, and is then killed whole, as a command
@@ -639,6 +653,7 @@ class LocalMachine(Machine):
                 lambda: _Collected(loop),
                 *argv,
                 cwd=str(cwd),
+                env=variables,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

@@ -501,7 +501,14 @@ class ExecResult(NamedTuple):
 
 
 class ShellEnvMixin(Protocol):
-    """Lets a flow run programs in the environment."""
+    """Lets a flow run programs in the environment, with variables of its own.
+
+    What :meth:`setenv` sets or unsets is the environment's alone, laid over the machine's
+    own variables for every later :meth:`exec` and `shell`, through whichever flow call the
+    environment is handed to. An environment derived from it starts with a copy, and
+    neither sees what the other changes after. They are not kept across a resumption, and
+    an agent's turn on the machine does not get them.
+    """
 
     async def exec(
         self,
@@ -524,6 +531,41 @@ class ShellEnvMixin(Protocol):
           EnvCommandFailed: If `check` and it exited with a status other than 0.
           EnvCommandTimeout: If it ran past `timeout`. It has been killed.
           EnvError: If it could not be started at all.
+        """
+        ...
+
+    async def getenv(self, name: str) -> str | None:
+        """The value :meth:`exec` would give a program for a variable.
+
+        Args:
+          name: The variable.
+
+        Returns:
+          Its value, or None where it would be unset.
+
+        Raises:
+          ValueError: If `name` is empty or holds `=` or NUL.
+          EnvError: If the machine could not be asked.
+        """
+        ...
+
+    async def environ(self) -> dict[str, str]:
+        """Every variable :meth:`exec` would give a program, the environment's over the machine's.
+
+        Raises:
+          EnvError: If the machine could not be asked.
+        """
+        ...
+
+    async def setenv(self, name: str, value: str | None) -> None:
+        """Gives a variable a value in every later :meth:`exec`, or unsets it there.
+
+        Args:
+          name: The variable.
+          value: Its value, or None to unset it, the machine's own value included.
+
+        Raises:
+          ValueError: If `name` is empty or holds `=` or NUL, or `value` holds NUL.
         """
         ...
 

@@ -67,6 +67,7 @@ from hmz.flows import (
     DurationExceeded,
     EnvBackendKind,
     EnvCommandFailed,
+    EnvError,
     ExecResult,
     FakeCli,
     FakeTool,
@@ -1475,6 +1476,21 @@ class MachineView:
         return hash(self._key)
 
 
+def _variable(name: str) -> None:
+    """Refuses what is not a variable's name a program can be given.
+
+    Raises:
+      ValueError: If it is empty, or holds `=` or NUL.
+    """
+    if (
+        not isinstance(name, str)  # pyright: ignore[reportUnnecessaryIsInstance]
+        or not name
+        or "=" in name
+        or "\0" in name
+    ):
+        raise ValueError(f"{name!r} is not a variable's name")
+
+
 class EnvView:
     """An environment, as one flow is handed it: a driver, and what the role was granted.
 
@@ -1581,6 +1597,9 @@ class EnvView:
         view._node = self._node
         view._role = self._role
         view._chain = f"{self._chain}#{step}"
+        given = run.variables.get(id(self._driver))
+        if given is not None:
+            run.variables[id(driver)] = (driver, dict(given[1]))
         run.holds(
             HeldEnv(
                 self._role,
@@ -1664,10 +1683,62 @@ class EnvView:
             command = list(command)
         self._node.check()
         return _succeeded(
-            ExecResult(*await self._driver.exec(command, timeout=timeout)),
+            ExecResult(*await self._exec(command, timeout=timeout)),
             check=check,
             command=command,
         )
+
+    async def _exec(
+        self,
+        command: list[str] | str,
+        *,
+        timeout: float,  # noqa: ASYNC109 -- the driver's to enforce
+    ) -> tuple[int, str, str]:
+        """Runs a command on the driver, with the variables `setenv` gave it, if any."""
+        given = self._node.run.variables.get(id(self._driver))
+        if not given or not given[1]:
+            return await self._driver.exec(command, timeout=timeout)
+        return await self._driver.exec(command, timeout=timeout, env=dict(given[1]))
+
+    async def getenv(self, name: str) -> str | None:
+        _variable(name)
+        self._need(ShellEnvMixin, "getenv")
+        return (await self._environ()).get(name)
+
+    async def environ(self) -> dict[str, str]:
+        self._need(ShellEnvMixin, "environ")
+        return await self._environ()
+
+    async def _environ(self) -> dict[str, str]:
+        """Every variable a program run here would be given, as `env -0` says them."""
+        self._node.check()
+        status, out, err = await self._exec(["env", "-0"], timeout=0)
+        if status != 0:
+            raise EnvError(
+                f"{self._role}: `env -0` exited {status} in {self._driver.workdir}: "
+                f"{err.strip() or 'nothing said'}"
+            )
+        variables: dict[str, str] = {}
+        for one in out.split("\0"):
+            name, equals, value = one.partition("=")
+            if equals and name:
+                variables[name] = value
+        return variables
+
+    async def setenv(self, name: str, value: str | None) -> None:
+        _variable(name)
+        if value is not None and (
+            not isinstance(value, str)  # pyright: ignore[reportUnnecessaryIsInstance]
+            or "\0" in value
+        ):
+            raise ValueError(f"the value of {name} is not a string without NUL")
+        self._need(ShellEnvMixin, "setenv")
+        self._node.check()
+        variables = self._node.run.variables
+        given = variables.get(id(self._driver))
+        if given is None:
+            given = variables[id(self._driver)] = (self._driver, {})
+        given[1][name] = value
 
     async def shell(
         self,

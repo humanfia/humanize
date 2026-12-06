@@ -239,6 +239,36 @@ async def test_a_command_runs_there_and_says_what_it_wrote_apart(
     assert driver.available
 
 
+async def test_a_command_is_given_variables_and_run_without_those_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    remote = FakeRemote(answer=lambda argv, cwd: (0, "", ""))
+    driver = await _driver(monkeypatch, remote)
+
+    await driver.exec(["make"], timeout=0, env={"A": "1", "B": None, "C": None})
+    await driver.exec(["make"], timeout=0, env={"A": "1"})
+    await driver.exec(["make"], timeout=0)
+
+    assert [argv for argv, _ in remote.commands] == [
+        ["env", "-u", "B", "-u", "C", "--", "make"],
+        ["make"],
+        ["make"],
+    ]
+    assert remote.given == [{"A": "1"}, {"A": "1"}, {}]
+
+
+async def test_a_program_env_could_not_run_without_a_variable_was_not_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said = (127, "", "env: 'nope': No such file or directory\n")
+    driver = await _driver(monkeypatch, FakeRemote(answer=lambda argv, cwd: said))
+
+    with pytest.raises(EnvError, match=r"could not run 'nope' on .*No such file"):
+        await driver.exec(["nope"], timeout=0, env={"B": None})
+    # Run with nothing unset, what the program itself said is its own.
+    assert await driver.exec(["nope"], timeout=0, env={"A": "1"}) == (127, "", said[2])
+
+
 async def test_a_command_past_its_timeout_is_killed_there(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

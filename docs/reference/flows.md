@@ -444,6 +444,9 @@ class ShellEnvMixin(Protocol):
     async def exec(
         self, argv: SequenceNotStr[str], *, timeout: float = 0, check: bool = False
     ) -> ExecResult
+    async def getenv(self, name: str) -> str | None
+    async def environ(self) -> dict[str, str]
+    async def setenv(self, name: str, value: str | None) -> None
 
 class BashEnvMixin(ShellEnvMixin, Protocol):
     async def exec(self, script: str, *, timeout: float = 0, check: bool = False) -> ExecResult
@@ -483,6 +486,8 @@ A `Deriving` is a coroutine (every method of `collections.abc.Coroutine`) and an
 | Mixin | Method | Meaning |
 | --- | --- | --- |
 | `ShellEnvMixin` | `exec` | Runs one program directly in `workdir` without a shell and returns an `ExecResult`, which unpacks as `(status, stdout, stderr)`. `timeout` is in seconds (`0` means no limit). `check=True` raises `EnvCommandFailed` on a non-zero status. Raises `EnvCommandTimeout` or `EnvError`. |
+| `ShellEnvMixin` | `getenv`, `environ` | The value of one variable (`None` if unset), or every variable, that `exec` would give a program: the machine's own, with the environment's `setenv` values on top. Asks the machine with `env -0`. Raises `ValueError` for a name that is empty or holds `=` or NUL, or `EnvError` if the machine cannot be asked. |
+| `ShellEnvMixin` | `setenv` | Gives a variable `value` in every later `exec` and `shell`, or unsets it there, the machine's own value included, if `value` is `None`. It overrides the machine's value, and a Docker runtime's `exec_env`. Raises `ValueError` for a name that is empty or holds `=` or NUL, or a value that holds NUL. |
 | `BashEnvMixin` | `exec`, `shell` | Run a script string via `bash -c`. Requires `bash` on the machine. A string `exec` on a role without this mixin raises `CapabilityNotGranted`. |
 | `SubdirEnvMixin` | `derive_subdir` | An environment at `subdir` inside `workdir`, creating the directory if needed. Raises `ValueError` if `subdir` is absolute or escapes `workdir`, or `EnvError` if creation fails. |
 | `FilesEnvMixin` | `read` | Reads file bytes at a relative or absolute `path`. Raises `EnvFileNotFound` or `EnvPermissionDenied`. |

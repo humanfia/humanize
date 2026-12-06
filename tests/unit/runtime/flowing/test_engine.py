@@ -48,6 +48,7 @@ from hmz.flows import (
     ScratchDirEnvMixin,
     SessionEndHookResult,
     SessionError,
+    ShellEnvMixin,
     TemporaryClonedDirEnvMixin,
     allow,
     deny,
@@ -125,6 +126,13 @@ class Big(Env, CPUEnvMixin):
 
 class WantsFiles(EnvCollection):
     repo: Files
+
+
+class Shell(Env, ShellEnvMixin): ...
+
+
+class WantsShell(EnvCollection):
+    repo: Shell
 
 
 class WantsBig(EnvCollection):
@@ -238,6 +246,34 @@ async def reads(
 ) -> bytes:
     del agents, params, ctx
     return await envs["repo"].read(task)
+
+
+@flow(agents=AgentCollection, envs=WantsShell, params=Nothing)
+async def says_its_variable(
+    task: str,
+    *,
+    agents: AgentCollection,
+    envs: WantsShell,
+    params: Nothing,
+    ctx: FlowContext,
+) -> str | None:
+    del agents, params, ctx
+    await envs["repo"].exec([task])
+    return await envs["repo"].getenv("GIVEN")
+
+
+@flow(agents=AgentCollection, envs=WantsShell, params=Nothing)
+async def sets_a_variable(
+    task: str,
+    *,
+    agents: AgentCollection,
+    envs: WantsShell,
+    params: Nothing,
+    ctx: FlowContext,
+) -> str | None:
+    del ctx
+    await envs["repo"].setenv("GIVEN", "yes")
+    return await says_its_variable(task, agents=agents, envs=envs, params=params)
 
 
 @flow(agents=AgentCollection, envs=WantsBig, params=Nothing)
@@ -363,6 +399,24 @@ async def test_a_run_hands_the_flow_its_agents_and_returns_what_it_did() -> None
 async def test_a_flow_reads_what_its_environment_holds() -> None:
     repo = FakeEnvDriver({"README.md": "hi"})
     assert await run_fake(reads, "README.md", envs={"repo": repo}) == b"hi"
+
+
+async def test_a_callee_handed_an_environment_runs_with_what_its_caller_set() -> None:
+    repo = FakeEnvDriver()
+
+    said = await run_fake(sets_a_variable, "make", envs={"repo": repo})
+
+    assert said == "yes"
+    assert repo.commands == [("make",), ("env", "-0")]
+    assert repo.given == [{"GIVEN": "yes"}] * 2
+
+
+async def test_what_a_run_set_is_gone_in_the_next() -> None:
+    repo = FakeEnvDriver()
+    await run_fake(sets_a_variable, "make", envs={"repo": repo})
+
+    assert await run_fake(says_its_variable, "make", envs={"repo": repo}) is None
+    assert repo.given[-2:] == [{}, {}]
 
 
 PARAMS: list[tuple[object, tuple[int, list[str]]]] = [
