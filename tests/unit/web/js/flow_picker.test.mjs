@@ -1,4 +1,4 @@
-// The flow a new epic runs, on a picker under its box (Section 3.8.4 of protocol/web/web.md),
+// The flow a new epic runs, on a picker under its box,
 // picked from a menu over the picker.
 
 import assert from 'node:assert/strict'

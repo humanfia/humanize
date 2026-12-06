@@ -143,7 +143,7 @@ function brandMark() {
  * @param {{here: string}} context Where `hmz web` started, which Local offers first.
  * @param {() => {parts: string[], query: URLSearchParams}} where Where the page is.
  */
-/** What an epic is, said by the mark beside `New epic` (Section 3.2.6 of protocol/web/web.md). */
+/** What an epic is, said by the mark beside `New epic`. */
 const EPIC_ABOUT = () => t('An epic runs a flow on a task: the agents in its roles work on it, handing it from one to another as the flow says, until it is done or its budget runs out.')
 
 export function mountSidebar(root, context, where) {

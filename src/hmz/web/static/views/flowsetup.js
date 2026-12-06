@@ -3,8 +3,7 @@
 // picked from a chip -- its params, its budget, where it is backed up and whether its flow and its
 // environment are profiled, set up as the workspace last started that flow, or as the epic picked
 // up was, the way `/flow` in the terminal interface sets one up. All of it is in sight at once:
-// nothing in the panel shows or hides a part of it (Sections 3.8.6 to 3.8.14 and 3.8.24 of
-// protocol/web/web.md).
+// nothing in the panel shows or hides a part of it.
 
 import { h, permitted, secondsOf } from '../dom.js'
 import { t } from '../i18n.js'
