@@ -1,0 +1,331 @@
+asyncapi: 3.0.0
+info:
+  title: Humanize daemon session
+  version: 4.0.0
+  description: |
+    The session transport of an hmz daemon, from the daemon's side. Every hmz interface is a
+    client of a daemon over one session: a carrier (L0), TLS-PSK on an untrusted carrier (L1),
+    lines (L2), JSON-RPC 2.0 (L3). The method set and its schemas are `openrpc.json`; this
+    document states only the transport.
+
+    Carriers are reliable ordered byte streams, never half-closed: a side that stops reading or
+    writing closes both directions, and whatever splices a carrier closes both once either ends.
+    A client gives up a carrier that has not opened, secured and answered `session.hello` within
+    30 seconds (`<route> did not open within 30 seconds.`). A route matches:
+
+        route = "unix:" [abs-path] / "tcp://" host ":" port
+              / "ssh://" [userinfo "@"] host [":" port] ["?" ssh-param *("&" ssh-param)]
+              / "wsl" [":" distro] / "p2p"
+        ssh-param = ("identity=" / "jump=" / "option=") 1*(unreserved / pct-encoded / "=")
+
+    port is 1-65535 and host non-empty; a non-matching text is refused `<route> is not a route.`,
+    and an ssh destination starting with `-` or holding white space or NUL
+    `<route> cannot be reached from here.`. `unix:`, `ssh://` and `wsl` are trusted: lines go
+    directly over them and the session's device is `local`. `tcp://` and `p2p` are untrusted:
+    lines go only inside TLS-PSK, and a client holding no secret for the daemon refuses the route
+    (`<route> needs the secret of the daemon it reaches.`).
+
+    A client that reconnects attaches again to each subscription with `since`.
+
+    Lines: after L1, and on a stdio carrier after the sync line, every byte belongs to a line: one
+    JSON object (RFC 8259, UTF-8, no white space between tokens, non-ASCII unescaped, no NaN or
+    Infinity) followed by LF. A reader accepts lines up to 33554432 bytes and closes the session on
+    a longer one; it hands out each line once, in order. A client refuses to send a longer call
+    itself (413 `That is more than a call here may carry.`); a longer result is replaced by 413
+    `That is more than an answer here may carry.` and a longer notification dropped.
+
+    JSON-RPC: each line is one request, notification or response. The client sends calls and the
+    notification `session.cancel`; the daemon sends responses and notifications, never a call (a
+    call sent to a client is answered -32601). A call's `id` is a string or integer not in use by
+    an unanswered call of the session (else -32600 `That id is in use by another call.` with id
+    null); `params` is an object or absent. A batch is answered -32600 `Send one request a line.`
+    with id null; a non-JSON line -32700 `Send JSON.`. Every call is answered exactly once on its
+    session, possibly out of order, but the calls of one session naming one subscription are
+    carried out in the order sent (except `epic.aside` and calls to an environment). A call of one
+    session never delays another session.
+
+    Backpressure: the daemon never waits on a session that does not read. Where more than 64 MiB
+    of lines wait for it, the daemon drops the notifications among them (keeping every response),
+    ends each epic subscription with `gone` `too far behind; attach again` and each notices
+    subscription with `notices.event` `{sub, gone: "too far behind; subscribe again"}`.
+  license:
+    name: Apache-2.0
+  externalDocs:
+    description: The methods served over the session (OpenRPC 1.3).
+    url: https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json
+
+defaultContentType: application/json
+
+servers:
+  socket:
+    host: localhost
+    pathname: /{mdir}/daemon.sock
+    protocol: unix
+    description: |
+      Route `unix:`: the Unix stream socket of the daemon of this machine, mode 0600, reachable by
+      its user alone; the daemon checks nothing further. `unix:<path>` names another socket. A
+      client reads the daemon as present only where `daemon.json` beside it parses with an integer
+      `pid` of an existing process and `protocol`, and the socket accepts within 1 s; a `protocol`
+      absent or of another major version makes the client refuse without connecting or starting a
+      daemon. Starting a daemon waits at most 10 s; concurrent starts bring up exactly one.
+    variables:
+      mdir:
+        description: The daemon's machine directory.
+  scoped-link:
+    host: localhost
+    pathname: /{mdir}/ai-{hex}.sock
+    protocol: unix
+    description: |
+      The scoped link of one Ai-chan conversation, named to its host alone. Its session is
+      admitted as on a trusted carrier, must say `session.hello` with kind `ai-chan` (else 403
+      `This link is Ai-chan's.`; kind `ai-chan` elsewhere is 403 `Only Ai-chan says hello as
+      ai-chan.`), and is served only what its reach reaches (`x-hmz-reach` of openrpc.json).
+      Closed with its conversation's host.
+    variables:
+      mdir:
+        description: The daemon's machine directory.
+      hex:
+        description: The conversation's slot hex.
+  ssh:
+    host: '{host}'
+    protocol: ssh
+    description: |
+      Route `ssh://[<user>@]<host>[:<port>][?identity=&jump=&option=]`: the stdin/stdout of
+      `hmz daemon connect --stdio` run on that host by `ssh` in batch mode, as
+      `/bin/sh -c 'exec "${SHELL:-/bin/sh}" -lc <q> 3<&0 4>&1 </dev/null >&2'`, `<q>` running
+      `exec hmz daemon connect --stdio <&3 >&4 3<&- 4>&-` with `$HOME/.local/bin` first on `PATH`.
+      Trusted. A stdio carrier starts after the sync line `{"hmz":"stdio/1"}` LF, everything up to
+      it being discarded; none in the first 65536 bytes fails the carrier (`No hmz stdio line came
+      within the first 65536 bytes.`). `hmz daemon connect --stdio [--route R]` reaches R (default
+      the local socket, starting the daemon): for an untrusted R it first reads one line
+      `{"secret": <text>}` from stdin and writes the sync line once TLS-PSK is up.
+    variables:
+      host:
+        description: The host, or an ssh configuration alias.
+  wsl:
+    host: '{distro}'
+    protocol: wsl
+    description: |
+      Route `wsl[:<distro>]`: the stdin/stdout of `wsl.exe [-d <distro>] --exec` running the same
+      command as over ssh, in that distribution (default the default one). Trusted; sync line as
+      over ssh.
+    variables:
+      distro:
+        description: The WSL distribution.
+  tcp:
+    host: '{host}:{port}'
+    protocol: tcp
+    description: |
+      Route `tcp://<host>:<port>`; listener spec `tcp://<addr>:<port>` (port 0 = any free port),
+      open only while the daemon holds at least one secret. Untrusted: TLS-PSK carries the lines.
+      A third party sees the secret's identity, ALPN `hmz`, and the length and timing of traffic.
+    variables:
+      host:
+        description: Host name or address.
+      port:
+        description: Port, 1-65535.
+    security:
+      - $ref: '#/components/securitySchemes/tlsPsk'
+  p2p:
+    host: p2p
+    protocol: webrtc
+    description: |
+      Route and listener spec `p2p`. One WebRTC connection (RFC 8831), client offering, with one
+      data channel labelled `hmz`, ordered and reliable, binary messages of at most 16384 bytes
+      carrying the byte stream (a text message closes it). Untrusted: TLS-PSK carries the lines.
+      Each description carries every ICE candidate. A signal is the UTF-8 JSON
+      `{"v": 1, "type": "offer"|"answer", "sdp": <sdp>}`, sealed as 12 random nonce bytes followed
+      by its ChaCha20-Poly1305 encryption under the secret's signal key, associated data the room's
+      20 bytes (offer) or the offer id (answer); the offer id is the first 16 bytes of SHA-256 of
+      the sealed offer. A blob that does not open as expected is dropped. The client puts its offer
+      in the room of the current hour on every medium at once and keeps the first answer; the
+      daemon watches the rooms of the previous, current and next hour of each secret and answers
+      each distinct offer once, on the medium it came by. Media: `mqtt` (broker.emqx.io:8883,
+      broker.hivemq.com:8883, test.mosquitto.org:8886, broker-cn.emqx.io:8883; topics
+      `hmz/<room>` and `hmz/<room>/<id>`, QoS 1, not retained), `mainline` (BEP 44 mutable items of
+      the key of seed `dht`, salted with room or offer id, seq the Unix ms), `ipfs`
+      (https://delegated-ipfs.dev/routing/v1, IPNS records of seed `ipns <room>` / `ipns <id>`,
+      1 h validity, value `/ipfs/<CIDv1 raw identity of the blob>`), `webtorrent`
+      (wss://tracker.openwebtorrent.com, wss://tracker.webtorrent.dev,
+      wss://tracker.novage.com.ua, wss://tracker.peerweb.site; info_hash the room), `nostr`
+      (wss://relay.damus.io, wss://nos.lol, wss://relay.primal.net, wss://nostr.mom,
+      wss://relay.snort.social, wss://offchain.pub, wss://relay.nostr.net, wss://relay.nos.social,
+      wss://relay.coinos.io; kind 29333, tag `t` the room, answer also `e` the offer event, signed
+      with the key of seed `nostr`). Built-in STUN: stun.l.google.com:19302,
+      stun1.l.google.com:19302, stun.cloudflare.com:3478, global.stun.twilio.com:3478, plus the
+      setting `ice_servers`; hmz runs no signalling, STUN or TURN server. The daemon closes a
+      connection whose channel has not opened 30 s after its answer.
+    security:
+      - $ref: '#/components/securitySchemes/tlsPsk'
+
+channels:
+  session:
+    address: null
+    description: One session between one client and the daemon, carrying lines.
+    messages:
+      call:
+        $ref: '#/components/messages/Call'
+      cancel:
+        $ref: '#/components/messages/Cancel'
+      response:
+        $ref: '#/components/messages/Response'
+      notification:
+        $ref: '#/components/messages/Notification'
+
+operations:
+  serveCall:
+    action: receive
+    channel:
+      $ref: '#/channels/session'
+    summary: A client's call, answered exactly once on the same session.
+    messages:
+      - $ref: '#/channels/session/messages/call'
+    reply:
+      channel:
+        $ref: '#/channels/session'
+      messages:
+        - $ref: '#/channels/session/messages/response'
+  receiveCancel:
+    action: receive
+    channel:
+      $ref: '#/channels/session'
+    summary: session.cancel, never answered.
+    messages:
+      - $ref: '#/channels/session/messages/cancel'
+  sendNotification:
+    action: send
+    channel:
+      $ref: '#/channels/session'
+    summary: A subscription's notification, in the order things happen.
+    messages:
+      - $ref: '#/channels/session/messages/notification'
+
+components:
+  securitySchemes:
+    tlsPsk:
+      type: symmetricEncryption
+      description: |
+        TLS 1.3 only, external PSK (RFC 8446 4.2.11, hash SHA-256), key exchange `psk_dhe_ke`
+        only, cipher suites TLS_AES_128_GCM_SHA256 and TLS_CHACHA20_POLY1305_SHA256 only, no
+        certificate on either side, ALPN `hmz` only; the client is the TLS client. A named secret
+        is a name (`^[a-z0-9][a-z0-9-]{0,31}$`, not `local`) and 20 random bytes; its text is
+        their lowercase base32, 8 groups of 4 joined by `-` (read ignoring spaces, `-` and case).
+        From secret s, with HKDF-SHA256 (IKM s, no salt) and HMAC-SHA256 keyed s: PSK =
+        HKDF(info `hmz psk`, 32); identity = hex of HMAC(`hmz id`)[0:16], sent as 32 ASCII bytes;
+        signal key = HKDF(`hmz signal`, 32); seed of a purpose = HKDF(`hmz <purpose>`, 32); room of
+        hour h (Unix seconds / 3600, floored) = HMAC(`hmz room <h>`)[0:20]. The daemon completes a
+        handshake only under a secret it holds, reads nothing else before, and admits the session
+        with device = the secret's name; a refused client sends no line and reports
+        `<name> did not accept this secret.`. Secrets are made, rotated, revoked and listed only by
+        `secrets.*` over a trusted carrier; rotating or revoking closes the sessions admitted under
+        the old secret. A client never puts a secret's text on a command line.
+
+  messages:
+    Call:
+      name: call
+      title: JSON-RPC call
+      summary: A request carrying `id`; its method and params are those of openrpc.json.
+      description: |
+        The first call of a session is `session.hello` (otherwise -32600 `A client says
+        session.hello first.`; a second one -32600 `This session has already said hello.`). It
+        takes `protocol` (SemVer; the protocol this document defines is 4.0.0) and
+        `client {name, kind}`. The daemon admits the same major version with a minor version no
+        greater than its own, and refuses every other with 426, `data {protocol}`, the message
+        being `` held for frontends by a newer Humanize; `hmz` of it reads it `` for an older
+        client and `the runs on this machine are held by an older Humanize (pid <pid>); stop it
+        with that version` for a newer one; a refused client calls nothing more on the session and
+        starts no daemon beside the one that refused.
+      payload:
+        type: object
+        required: [jsonrpc, id, method]
+        additionalProperties: false
+        properties:
+          jsonrpc:
+            const: '2.0'
+          id:
+            type: [string, integer]
+          method:
+            type: string
+          params:
+            type: object
+    Cancel:
+      name: session.cancel
+      title: session.cancel
+      summary: Asks the daemon to give up call `id` of this session.
+      description: The daemon MAY carry the call on; a call it gives up is answered -32800 `The call was cancelled.`.
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        properties:
+          jsonrpc:
+            const: '2.0'
+          method:
+            const: session.cancel
+          params:
+            type: object
+            required: [id]
+            properties:
+              id:
+                type: [string, integer]
+    Response:
+      name: response
+      title: JSON-RPC response
+      summary: The one answer to a call, a result or an error.
+      payload:
+        type: object
+        required: [jsonrpc, id]
+        properties:
+          jsonrpc:
+            const: '2.0'
+          id:
+            type: [string, integer, 'null']
+          result: {}
+          error:
+            $ref: '#/components/schemas/Error'
+        oneOf:
+          - required: [result]
+          - required: [error]
+    Notification:
+      name: notification
+      title: Subscription notification
+      summary: '`epic.event` {sub, message} or `notices.event` {sub, notice | gone}.'
+      description: |
+        `epic.attach` and `notices.subscribe` each open a subscription named by `sub`, unique in
+        the session; it ends with `epic.detach` / `notices.unsubscribe`, an epic subscription's
+        `gone` message, or the session closing. A call naming a `sub` not open is refused 410.
+        Payloads are `x-notifications` of openrpc.json. A client ignores a notification method and
+        a field it does not know.
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        properties:
+          jsonrpc:
+            const: '2.0'
+          method:
+            enum: [epic.event, notices.event]
+          params:
+            type: object
+            required: [sub]
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      description: |
+        message is one sentence saying why; data, where a method states fields, an object.
+        -32700 the line is not JSON (`Send JSON.`); -32600 not JSON-RPC 2.0, a batch, or a call
+        before session.hello; -32601 no such method (`There is no method <method>.`); -32602
+        parameters not as openrpc.json states; -32603 an unanticipated failure (`Something went
+        wrong here: <why>`, no traceback); -32800 cancelled; 400 a value refused; 403 refused to
+        this session; 404 not found; 409 refused in the current state, a host's refusal with its
+        `why` as message; 410 no such subscription (`There is no subscription <sub>.`); 413 too
+        large; 426 another protocol version; 502 a program or service asked did not answer; 503
+        what the call needs cannot be reached now.
+      properties:
+        code:
+          type: integer
+          enum: [-32700, -32600, -32601, -32602, -32603, -32800, 400, 403, 404, 409, 410, 413, 426, 502, 503]
+        message:
+          type: string
+        data:
+          type: object

@@ -1312,7 +1312,6 @@ dependencies = [
     { name = "textual", extra = ["syntax"] },
     { name = "tomlkit" },
     { name = "typing-extensions" },
-    { name = "vale" },
     { name = "websockets" },
 ]
 
@@ -1486,7 +1485,6 @@ requires-dist = [
     { name = "typing-extensions", specifier = ">=4.13" },
     { name = "uvicorn", marker = "extra == 'litellm'", specifier = ">=0.33,<1" },
     { name = "uvloop", marker = "sys_platform != 'win32' and extra == 'litellm'", specifier = ">=0.22.1,<1" },
-    { name = "vale", specifier = ">=3.29.0.0" },
     { name = "websockets", specifier = ">=15,<18" },
     { name = "websockets", marker = "extra == 'kimi'", specifier = ">=15,<18" },
 ]
@@ -4120,15 +4118,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/9f/83/f421a077712c1e87603bfec62744c3cd3a2f4b47378025db3d740df9af0d/uvloop-0.23.0-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:12634f15e6625f78b3f2922f91404c4d7173487eba11746764153f556e9852dc", size = 4661763, upload-time = "2026-10-01T03:16:38.719Z" },
     { url = "https://files.pythonhosted.org/packages/f5/62/25dcaa6b7e7b48f82ce633854ce96597ab768f9650931f4f86c572de392c/uvloop-0.23.0-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:378188efbb1524f2219d05246a3e1e5907217848d2882144dff59585f1b81d55", size = 4421324, upload-time = "2026-10-01T03:16:40.488Z" },
     { url = "https://files.pythonhosted.org/packages/05/46/04628239b43dcef703af314202a3307d6060918e2d76aa86c5b1188f5551/uvloop-0.23.0-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:4b8e207c67d207a8608fec57e116511030af3495dc0109b8c333cf9cb412b16f", size = 4462501, upload-time = "2026-10-01T03:16:42.359Z" },
-]
-
-[[package]]
-name = "vale"
-version = "3.29.0.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/29/8a/38b19c2aee230427feb2a0d9e0846384a810606bbefb2e9a3db7800f006e/vale-3.29.0.0.tar.gz", hash = "sha256:8456323511bcd45534b173ff1ce3cd7e9670e069b57bfdc40a65db226ddf3271", size = 5926, upload-time = "2026-11-30T08:25:43.818Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/2a/bf/a6af57c28d0873080498c74c8e61584b89e5326c435ab9ef529892612beb/vale-3.29.0.0-py3-none-any.whl", hash = "sha256:a008349c9036a685c38a6c9e5717cb1f23873bb535e545868a81c2193a685619", size = 6384, upload-time = "2026-11-30T08:25:42.835Z" },
 ]
 
 [[package]]

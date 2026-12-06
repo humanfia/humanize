@@ -1,6 +1,6 @@
 // `#/delete/<id>`: deleting a chat, asked first in a dialog over the page, as a chat app asks it:
-// which chat, what goes with it and that it cannot be undone, then `Cancel` and `Delete`
-// (Section 3.6.6.26 of protocol/web/web.md). What the daemon refuses -- a chat still going -- is
+// which chat, what goes with it and that it cannot be undone, then `Cancel` and `Delete`. What the
+// daemon refuses -- a chat still going -- is
 // said in the dialog, in the daemon's words, and the chat stays.
 
 import { call, hash } from '../api.js'

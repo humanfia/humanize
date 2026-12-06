@@ -726,8 +726,8 @@ class Hosts:
 def swept(workspace: str, held: Collection[str]) -> None:
     """Removes a folderless workspace's directory once nothing is left of it.
 
-    Kept while an epic or a chat of it is recorded or a host stands in it (Section 4.17 of
-    [DAEMON-FILES]); a workspace that is somebody's folder is never touched.
+    Kept while an epic or a chat of it is recorded or a host stands in it; a workspace that is
+    somebody's folder is never touched.
 
     Args:
       workspace: The workspace, by its whole path.
@@ -769,7 +769,7 @@ def _follows(following: Any, message: dict[str, Any]) -> None:
 
 
 def _figures(following: Any) -> dict[str, Any]:
-    """What an epic has done and spent, worked out of its history records (7.1.5 of [METHODS])."""
+    """What an epic has done and spent, worked out of its history records."""
     from hmz.runtime.watching.monitor import lasting, tallied, thousands
 
     monitor = following.monitor

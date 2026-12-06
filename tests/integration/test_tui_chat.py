@@ -330,8 +330,7 @@ async def test_a_chat_folded_away_is_carried_on_by_resume_as_the_same_chat(
         await shows(pilot, "Resume chat", "hello")
         await opens(pilot, chat.name)
         await shows(pilot, "Say something to continue")
-        # Drawn with what was said in it, above what carries it on (Section 17.8.2 of
-        # [DAEMON-AGENTS]).
+        # Drawn with what was said in it, above what carries it on.
         drawn = screen(app)
         assert (
             drawn.index("❯ fix the bug")

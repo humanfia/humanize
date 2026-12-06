@@ -1,11 +1,11 @@
 """Signalling over a store of slots: what the `mainline` and `ipfs` media have in common.
 
 A medium of this kind can only write a blob to a slot and read the latest one back, so both ends
-poll (rpc.md Section 3.10.6). An offer is written to the slot of its room's 20 bytes, and its
+poll. An offer is written to the slot of its room's 20 bytes, and its
 answer to the slot of the offer id's 16 bytes, so an answer is only read by the offer it was made
 for. The daemon answers each distinct offer once.
 
-A slot's key comes from a seed of the secret (Section 16 of concepts.md): `seed(purpose)` gives
+A slot's key comes from a seed of the secret: `seed(purpose)` gives
 the 32 bytes of the seed of that purpose. A slot holds whatever was last written to it, by anyone,
 so the asking side keeps reading until what it reads opens as its answer.
 """
@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 #: The seed of a purpose, as `Secret.seed` gives it.
 type Seed = Callable[[str], bytes]
 
-#: How often a daemon reads each room, and a client its answer (rpc.md Section 3.10.6).
+#: How often a daemon reads each room, and a client its answer.
 WATCH = 10.0
 POLL = 2.0
 

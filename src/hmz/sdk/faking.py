@@ -3,7 +3,7 @@
 The drivers are :mod:`hmz.runtime.flowing.fakes`'s, handed through as themselves. Running a
 flow on them is not done here: :func:`run_fake` runs it as every epic is run, through a daemon
 -- a private daemon of this program's own, in this process, which alone can hold the objects
-given (Section 16 of protocol/sdk/sdk.md).
+given.
 """
 
 from __future__ import annotations

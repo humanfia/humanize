@@ -1,5 +1,4 @@
-//! What the app of release 0.3, `ai.humanfia.humanize`, kept, moved to where this one keeps it
-//! (Section 4.8 of [DESKTOP]).
+//! What the app of release 0.3, `ai.humanfia.humanize`, kept, moved to where this one keeps it.
 //!
 //! Each of its directories -- its data, its logs, its web view's storage, its caches, and on
 //! Windows the picture its notifications show -- is renamed to the same name under the same

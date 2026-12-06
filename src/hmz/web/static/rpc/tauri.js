@@ -1,4 +1,4 @@
-// The pipe provider of the desktop application (Section 3.12 of protocol/desktop/desktop.md): the commands
+// The pipe provider of the desktop application: the commands
 // `pipe_open` `{route, secret}`, `pipe_send` `{pipe, data}`, `pipe_answer` `{pipe, install}` and
 // `pipe_close` `{pipe}`, and the events `pipe_state`, `pipe_data` and `pipe_closed`, `data` the
 // base64 of the bytes carried.
@@ -7,7 +7,7 @@ import { t } from '../i18n.js'
 import { Pipe, fromBase64, onAbort, toBase64 } from './pipe.js'
 import { routeKind } from './routes.js'
 
-/** The kinds of route the app opens (Section 3.12.2 of protocol/desktop/desktop.md). */
+/** The kinds of route the app opens. */
 const OPENED = new Set(['unix', 'wsl', 'ssh', 'tcp', 'p2p'])
 
 /**
@@ -90,7 +90,7 @@ export function tauri(internals = /** @type {any} */ (globalThis).__TAURI_INTERN
               resolve(pipe)
             } else if (now === 'connecting' || now === 'installing') state(now, said)
             else if (now === 'asking') {
-              // No hmz is there: the app waits to be told whether to install it (Section 3.12.12).
+              // No hmz is there: the app waits to be told whether to install it.
               state(now, said)
               asked()
                 .then((install) => invoke('pipe_answer', { pipe: name, install }))

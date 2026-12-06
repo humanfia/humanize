@@ -1,6 +1,6 @@
 // What the page last saw of each conversation -- a chat, an epic, one of Ai-chan's -- kept so
-// that one opened again is drawn at once, with nothing said of its being read (Section 3.6.12
-// of protocol/web/web.md): in memory for the page's life, and in this browser's IndexedDB for the
+// that one opened again is drawn at once, with nothing said of its being read: in memory for the
+// page's life, and in this browser's IndexedDB for the
 // next. What is kept is only ever what is drawn first: the daemon is asked again behind it each
 // time, and what it answers is what stands.
 //

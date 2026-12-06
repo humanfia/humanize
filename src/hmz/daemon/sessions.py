@@ -12,8 +12,8 @@ dropped, every response kept, and every subscription of the session ended -- an 
 includes one ended for an earlier fall behind whose end was still waiting and dropped with the
 rest: its client would otherwise follow the subscription on, hearing nothing more of it.
 
-A write that carries `idem` is carried out once per device, a secret's name or `local`
-(Section 5.7 of [RPC]): :class:`Idems` keeps each answer for 600 seconds, the latest 1 024 of
+A write that carries `idem` is carried out once per device, a secret's name or `local`:
+:class:`Idems` keeps each answer for 600 seconds, the latest 1 024 of
 each device.
 """
 

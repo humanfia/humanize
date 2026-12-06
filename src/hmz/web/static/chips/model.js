@@ -2,13 +2,13 @@
 // effort, each by its name (names.js) and told from the next by its colour. Its menu never lists
 // every nous: it offers the virtual nous there are, each by its name, and then a concrete one a
 // level at a time (chips/steps.js) -- the harness, the account it runs as, a model that account
-// runs and an effort that model takes -- each level offering only what the ones before it allow
-// (Section 3.8.19 of protocol/web/web.md). A new chat picks its agent from it under its box; a new
+// runs and an effort that model takes -- each level offering only what the ones before it allow. A
+// new chat picks its agent from it under its box; a new
 // epic the agent of each role of its flow, in the middle of the page, from the harnesses that can
-// fill that role alone (Section 3.8.8); Ai-chan her nous; and a node of a virtual nous the nous
-// it names, as a field of its form (Section 3.11.2.6). On a chat begun it says what the chat
+// fill that role alone; Ai-chan her nous; and a node of a virtual nous the nous
+// it names, as a field of its form. On a chat begun it says what the chat
 // runs, and carries the chat on with another model or effort of the same harness and account,
-// whether or not a host holds it (Section 3.6.6.13).
+// whether or not a host holds it.
 
 import { hash } from '../api.js'
 import { chipNamed } from '../desk.js'
@@ -300,8 +300,8 @@ export function modelChip(role, kept, changed = () => {}, { up = true, align = '
  * line as a new chat's picks them, and offers a new chat, where every part is picked. Its
  * harness and its account are said and not picked: a chat is carried on by the harness that had
  * it, as the account it ran as. Its model and its effort are picked, whether or not a host holds
- * the chat, from the models that account runs and the efforts the model takes (Section 17.4.1 of
- * protocol/daemon/agents.md): one picked is said on the chip at once and asked of the daemon, and
+ * the chat, from the models that account runs and the efforts the model takes: one picked is said
+ * on the chip at once and asked of the daemon, and
  * where the daemon refuses it the chip says what the chat runs again, and why is told.
  *
  * @param {object} made
@@ -311,7 +311,7 @@ export function modelChip(role, kept, changed = () => {}, { up = true, align = '
  *   harness and account; without it, nothing of the chat is picked.
  * @param {(error: Error) => void} [made.failed] Told why an agent picked was refused.
  * @param {() => boolean} [made.sure] Whether what `of` says is the daemon's word: while it is
- *   only what the page kept of the chat (Section 3.6.12.4 of protocol/web/web.md), its parts are
+ *   only what the page kept of the chat, its parts are
  *   said and none is picked, so that nothing is carried on from an agent it no longer runs.
  * @returns {{node: HTMLElement, again: () => void}} The chip, hidden while no agent is known, and
  *   a way to have it read the agent again.

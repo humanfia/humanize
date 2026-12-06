@@ -8,7 +8,7 @@
 // A box of a chat's -- a new chat's, a chat's, a new epic's -- is drawn as a chat app's desk
 // (`desk`): inside it only the Add button, what is typed and the button that sends; every
 // choice beside it is a quiet chip in the row under it, where it runs at the left and how it
-// runs at the right (Section 3.6.6.15 of protocol/web/web.md).
+// runs at the right.
 
 import { added, addsOf } from './desk.js'
 import { fill, h, icon, iconButton, problem } from './dom.js'

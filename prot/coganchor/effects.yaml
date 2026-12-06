@@ -1,0 +1,168 @@
+# ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
+# ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
+# {source:name} is a value known only at run time: {arg:<option>} an option of the command line,
+# {client:...} what a client asks over the control socket, {target:...} a target it names.
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+version: 1
+unit: coganchor
+
+filesystem:
+  read:
+    - ${XDG_STATE_HOME}/hmz/shadows/**
+    - ${HOME}/.cache/humanize/shadows/**  # moved once into ${XDG_STATE_HOME}/hmz/shadows
+    - "{shelf}/*/coganchor"  # the builds beside this program, copied to other machines
+    - "{client:exports}/**"  # an anchor's `fs.*` and S3 objects, within the exports it opens
+    - "{fence:readable}/**"  # what a fence lets its program read
+  write:
+    - ${XDG_STATE_HOME}/hmz/shadows/*.json
+    - ${XDG_STATE_HOME}/hmz/shadows/*.journal
+    - ${XDG_STATE_HOME}/hmz/shadows/*.live
+    - "{arg:record}"  # the controller's or a host's record, and <record>.lock
+    - "{arg:record}.lock"
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/ssh
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/ssh
+    - ${XDG_CACHE_HOME}/hmz/coganchor-*  # on a target, through its carrier program
+    - /tmp/hmz/coganchor-*  # in a container
+    - /tmp/hmz-*/coganchor-*  # in a docker container naming a user
+    - ${XDG_CACHE_HOME}/hmz-mirrors/**  # a mirror on a harness machine
+    - /tmp/hmz-mirrors/**
+    - /tmp/hmz-mirrors-*/**
+    - "{client:exports}/**"  # an anchor's writes, by atomic replacement
+  create:
+    - ${XDG_STATE_HOME}/hmz/shadows/
+    - ${XDG_RUNTIME_DIR}/hmz/
+    - ${TMPDIR}/hmz-{uid}/
+    - ${XDG_RUNTIME_DIR}/hmz/edge-*.sock
+    - ${TMPDIR}/hmz-{uid}/edge-*.sock
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
+    - ${TMPDIR}/hmz-ssh-{uid}/
+    - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
+    - ${TMPDIR}/hmz.*/  # staged credentials, Linux
+    - "{fence:tmp}/"  # mode 0700
+    - ${HOME}/**/  # missing directories of ~ a fence permits writing, mode 0700
+    - "{arg:socket}"
+    - "{file}.hmz-fetch"
+    - "{file}.hmz-*.tmp"
+  delete:
+    - ${HOME}/.cache/humanize/shadows/
+    - ${XDG_CACHE_HOME}/hmz/coganchor-*  # untouched for more than 14 days
+    - /tmp/hmz/coganchor-*
+    - /tmp/hmz-*/coganchor-*
+    - ${XDG_CACHE_HOME}/hmz-mirrors/**
+    - /tmp/hmz-mirrors/**
+    - /tmp/hmz-mirrors-*/**
+    - ${TMPDIR}/hmz.*/
+    - "{arg:socket}"
+    - ${XDG_RUNTIME_DIR}/hmz/edge-*.sock
+    - ${TMPDIR}/hmz-{uid}/edge-*.sock
+    - "{file}.hmz-*.tmp"
+    - "{client:exports}/**"  # an anchor's `fs.*`
+  tmpdir: true
+
+network:
+  outbound:
+    - tcp://{target:host}:{target:port}  # a `tcp://` target, then TLS-PSK
+    - tcp://{client:address}:{client:port}  # `link.dial`, then TLS-PSK
+    - stun:{node:stun}  # the STUN and TURN servers a p2p carrier is given
+    - udp://{ice:candidate}:*  # the other side of an edge, WebRTC
+    - tcp://{client:host}:{client:port}  # a tunnel an anchor opens
+    - tcp://{fence:hosts}:*  # what a fence permits, or the upstream proxy
+    - ssh://{target:host}:*  # through `ssh`
+    - docker+{target:endpoint}  # through `docker`
+    - http://127.0.0.1:*  # the fence's proxy, as a fenced program reaches it
+  listen:
+    - unix://{arg:socket}  # the controller's or a host's
+    - tcp://127.0.0.1:*  # `anchor --control tcp:…`, TLS-PSK; the fence's HTTP proxy; a cog under `--net remote`
+    - tcp://*:*  # `link.listen`, one port per edge, TLS-PSK
+    - unix://${XDG_RUNTIME_DIR}/hmz/edge-*.sock
+    - unix://${TMPDIR}/hmz-{uid}/edge-*.sock
+    - udp://*:*  # a p2p carrier's ICE host candidates
+    - unix://{fence:relay}/out-*.sock  # a fence under bubblewrap that cuts the network
+    - unix://{fence:relay}/in-*.sock
+
+env:
+  read:
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_STATE_HOME
+    - XDG_CACHE_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR
+    - TEMP
+    - TMP
+    - HOME
+    - PATH
+    - DOCKER_HOST
+    - HTTPS_PROXY
+    - HTTP_PROXY
+    - ALL_PROXY
+    - https_proxy
+    - http_proxy
+    - all_proxy
+    - "*_proxy"  # every other name ending in _proxy, in any case
+    - NO_PROXY
+    - no_proxy
+    - REQUEST_METHOD
+    - UV_CACHE_DIR
+    - npm_config_cache
+    - PIP_CACHE_DIR
+    - GOCACHE
+  write:
+    - TMPDIR
+    - TMP
+    - TEMP
+    - XDG_CACHE_HOME
+    - UV_CACHE_DIR
+    - npm_config_cache
+    - PIP_CACHE_DIR
+    - GOCACHE
+    - HTTPS_PROXY
+    - HTTP_PROXY
+    - ALL_PROXY
+    - https_proxy
+    - http_proxy
+    - all_proxy
+    - NO_PROXY
+    - no_proxy
+    - NODE_USE_ENV_PROXY
+    - PWD
+    - TERM
+    - HUMANIZE
+    - HUMANIZE_TARGET
+    - HUMANIZE_WORKSPACE
+    - "{client:env}"  # a client's `env`, on the program of `turns.start`, `procs.run` or `exec.start`
+    - "{arg:home-variable}"  # the variable `--home` names, on an agent with a virtual home
+    - DOCKER_HOST  # removed, for an endpoint other than `local`
+    - DOCKER_CONTEXT
+    - DOCKER_TLS
+    - DOCKER_TLS_VERIFY
+    - DOCKER_CERT_PATH
+
+subprocess:
+  exec:
+    - "{client:argv}"  # a cog's, an anchor's, `procs.run`'s or `turns.start`'s program
+    - "{arg:program}"  # a host's worker and its settle run; `internal fence` and `internal cred`
+    - coganchor
+    - /usr/bin/sandbox-exec
+    - bwrap
+    - ssh
+    - env
+    - docker
+    - container
+    - srun
+    - /bin/sh
+  ipc:
+    - unix://{arg:socket}
+    - stdio:{ssh,docker,container,srun}  # `coganchor cog|anchor --control stdio` on a target
+    - fd:3  # a host hands its worker its end of a socket pair
+    - fd:{info-fd}  # bubblewrap's --info-fd
+
+system:
+  clock: true
+  random: true
+  hardware: []
+
+observability:
+  stdout: false  # stdout is a control channel or a host's `listening <pid>`
+  stderr: true
+  endpoints: []

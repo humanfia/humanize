@@ -2,7 +2,7 @@
 
 :class:`Far` is the target: files and directories in dictionaries, what it says of itself, and
 what each command run there says. :class:`FakePeer` is a session to the controller answering
-its methods (`protocol/coganchor/controller.json`) from it, by name and with the params the
+its methods (`prot/coganchor/openrpc.json`) from it, by name and with the params the
 document gives them -- base64 for bytes, 409 carrying `data.errno` for what the target refused
 -- and :func:`controlled` has :func:`hmz.coganchor.controller.connect` open one, under the real
 :class:`hmz.coganchor.controller.Controller`.

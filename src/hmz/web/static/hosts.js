@@ -1,7 +1,7 @@
 // The hosts of a folder, as `hosts.list` lists them -- every host whose workspace it is, but an
 // Ai-chan conversation's, which is hers and no folder's -- what each says of itself
-// (`hosts.status`), letting their clients go (`hosts.detach`) and stopping them (`hosts.stop`)
-// (Sections 3.5.7.2 and 3.11.4.5 of protocol/web/web.md). Nothing here starts a host.
+// (`hosts.status`), letting their clients go (`hosts.detach`) and stopping them (`hosts.stop`).
+// Nothing here starts a host.
 
 import { call } from './api.js'
 import { t } from './i18n.js'

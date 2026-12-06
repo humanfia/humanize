@@ -4,7 +4,7 @@
 // chat is of and where it works, a chip each: `Folder`, and `Environment` -- this computer, a
 // new worktree of the folder, or a runtime saved here and the directory there -- and at its
 // right how -- the model that answers it, starting from the chat agent that workspace
-// remembers, and what it may touch (Sections 3.8.18 and 3.8.21 to 3.8.23 of protocol/web/web.md).
+// remembers, and what it may touch.
 // Which hmz serves it, the daemon, is the whole page's, picked at the foot of the sidebar and
 // never here. A new epic of a flow is a form of its own
 // (views/new.js), which the sidebar opens beside this one.
@@ -64,7 +64,7 @@ export function mount(root, { query }) {
   // Before a chat there is no catalogue to complete from: `@` names a file of the folder.
   // A chat of no folder works in a directory made as it starts, which holds nothing to name yet.
   const files = folderFiles(() => (scratch ? '' : workspace))
-  // What the folder has used, where a chat begun says what it has (Section 3.8.22 of protocol/web/web.md).
+  // What the folder has used, where a chat begun says what it has.
   const usage = usageChip({ hmz: 'new-usage', tip: t('What this folder has used'), workspace: () => (scratch ? '' : workspace || '') })
   const box = composer({
     placeholder: t('Message'),

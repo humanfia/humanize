@@ -1,4 +1,4 @@
-//! A node's control channel (protocol/coganchor/coganchor.md §5.1–5.3).
+//! A node's control channel.
 //!
 //! The controller speaks JSON-RPC 2.0 to the node, one object a line, as its client; the node
 //! answers calls and sends notifications, and never calls. `coganchor cog|anchor --control
@@ -36,20 +36,20 @@ use crate::node::edges::{
 };
 use crate::node::relay;
 
-/// The node protocol (coganchor.md §2.11).
+/// The node protocol.
 pub const PROTOCOL: &str = "1.1.0";
 
-/// The longest line read (§5.2.2).
+/// The longest line read.
 const MAX_LINE: usize = 32 * 1024 * 1024;
 
-/// How long one TCP address is given to connect (§5.3.5).
+/// How long one TCP address is given to connect.
 const CONNECTING: Duration = Duration::from_secs(10);
-/// How long TLS-PSK is given to complete (§5.6.5), and then HTTP/2 to start.
+/// How long TLS-PSK is given to complete, and then HTTP/2 to start.
 const HANDSHAKE: Duration = Duration::from_secs(30);
 /// How long a p2p data channel is given to open.
 const P2P: Duration = Duration::from_secs(60);
 
-/// The longest path of an edge socket (§5.3.4).
+/// The longest path of an edge socket.
 const SOCKET_PATH: usize = 103;
 
 /// A refusal, as a JSON-RPC error.
@@ -82,7 +82,7 @@ pub struct Context {
 }
 
 /// The operations served on a control channel beside the node's own methods: an anchor's
-/// `fs.*`, `exec.*` and `tunnel.*` (§5.4), a cog's `turn.*` (§5.5).
+/// `fs.*`, `exec.*` and `tunnel.*`, a cog's `turn.*`.
 pub trait Ops: Send + Sync {
     /// Answers one call; `notify` sends the notifications it gives rise to.
     fn call(
@@ -97,7 +97,7 @@ pub trait Ops: Send + Sync {
     fn at_once(&self, _method: &str, _params: &Map<String, Value>) -> Option<Answer> {
         None
     }
-    /// The control channel has ended: end every program and tunnel it started (§5.3.9).
+    /// The control channel has ended: end every program and tunnel it started.
     fn end(&self) {}
 }
 
@@ -113,7 +113,7 @@ pub struct Start {
     pub ops: Option<Arc<dyn Ops>>,
 }
 
-/// How far the channel has come: `node.hello` and `node.configure` come first (§5.3.2).
+/// How far the channel has come: `node.hello` and `node.configure` come first.
 const NEW: u8 = 0;
 const GREETED: u8 = 1;
 const CONFIGURED: u8 = 2;
@@ -305,7 +305,7 @@ impl Node {
         self.inner().role.unwrap_or(self.start.kind)
     }
 
-    /// Takes one line from the controller (§5.2); false where it ends the channel.
+    /// Takes one line from the controller; false where it ends the channel.
     fn take(self: &Arc<Self>, line: &str) -> bool {
         let Ok(message) = serde_json::from_str::<Value>(line) else {
             return false;
@@ -414,7 +414,7 @@ impl Node {
         }
     }
 
-    /// Whether this node's role serves `method` on its operations (§5.4, §5.5).
+    /// Whether this node's role serves `method` on its operations.
     fn served(&self, method: &str) -> bool {
         match self.role() {
             Role::Anchor => ["fs.", "exec.", "tunnel."]
@@ -426,7 +426,7 @@ impl Node {
     }
 
     fn notified(self: &Arc<Self>, method: &str, params: &Map<String, Value>) {
-        // A notification whose method this node does not know is ignored (§5.2.6).
+        // A notification whose method this node does not know is ignored.
         if method == "link.signal" && self.stage.load(Ordering::SeqCst) == CONFIGURED {
             self.signalled(params);
         }
@@ -598,7 +598,7 @@ impl Node {
         Ok(json!({}))
     }
 
-    /// The edge named `edge` in `params`, which must be keyed (§5.3.6), with its side.
+    /// The edge named `edge` in `params`, which must be keyed, with its side.
     fn edge(&self, method: &str, params: &Map<String, Value>) -> Result<(String, Side), Refusal> {
         let edge = text(method, params, "edge")?;
         let side = text(method, params, "side")?;
@@ -1266,7 +1266,7 @@ fn buckets(table: &ExportTable) -> Value {
 }
 
 /// `<mdir>/edge-<16 hex>.sock`, the digits the first of the SHA-256 of the edge name, this
-/// process's id and how many edge sockets it made before (coganchor runtime.md §5.10.1): the
+/// process's id and how many edge sockets it made before: the
 /// control channels of one process never share one.
 fn socket_path(edge: &str) -> io::Result<PathBuf> {
     static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

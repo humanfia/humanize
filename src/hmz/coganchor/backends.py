@@ -4570,7 +4570,7 @@ _declared: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
 #: Why each entry written down that is not an added CLI is not one, read in the same pass.
 _broken: dict[str, str] = {}
 
-#: The keys a mapping entry may have (Section 8.1 of [DAEMON-SETTINGS]).
+#: The keys a mapping entry may have.
 _KEYS = ("command", "hosts", "state")
 
 
@@ -4607,7 +4607,7 @@ def _mend(entries: dict[str, object]) -> list[str]:
 
     A key one typo away from one of :data:`_KEYS`, such as `host`, and a `hosts` or `state`
     written as one string rather than a list of them. A command is never mended: an entry
-    whose command is not a non-empty list is ignored when read (Section 8.5 of [DAEMON-SETTINGS]).
+    whose command is not a non-empty list is ignored when read.
 
     Args:
       entries: The `clis` mapping, as the file holds it.
@@ -4732,7 +4732,7 @@ def speaking() -> dict[str, tuple[str, ...]]:
     for name, entry in cast("dict[str, object]", held).items():
         fault = _fault(entry)
         if fault is not None:
-            # Ignored, as the protocol has it, and said why: wherever it is named it is
+            # Ignored, and said why: wherever it is named it is
             # refused with this rather than taken for a CLI nobody added.
             faults[str(name)] = fault
             log.error("clis.%s in %s: %s; ignored", name, at, fault)

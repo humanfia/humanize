@@ -1,4 +1,4 @@
-//! Humanize Desktop, for macOS and Windows (Section 3 of [DESKTOP]): one window on the page the
+//! Humanize Desktop, for macOS and Windows: one window on the page the
 //! app carries -- the files of `src/hmz/web/static`, built into it -- and the pipes that page
 //! reaches every daemon through. No server runs: the app serves the page itself.
 //! The window opens on the splash at once, and goes on to the page -- on Windows once hmz is
@@ -69,7 +69,7 @@ const PAPER: (Color, Color) = (Color(0xf4, 0xf8, 0xf9, 0xff), Color(0x0f, 0x14, 
 /// What an epic's archive is named with.
 const EPIC: &str = "hmzepic";
 
-/// The most `file_read` reads at once (Section 3.12.7 of [DESKTOP]).
+/// The most `file_read` reads at once.
 const READING: u64 = 1 << 20;
 
 /// How often an update waiting for epics to end looks whether they have.
@@ -146,7 +146,7 @@ struct Chunk {
 }
 
 /// Reads up to `length` bytes, at most [`READING`], from `offset` of an epic's archive opened
-/// with the app, and nothing else (Section 3.12.7 of [DESKTOP]).
+/// with the app, and nothing else.
 #[tauri::command]
 async fn file_read(
     path: String,
@@ -228,14 +228,14 @@ fn again(app: AppHandle, shell: &Shell, how: How, from: impl Fn(&Status) -> bool
 }
 
 /// On macOS, shows the page at once: it reaches Local over `unix:`, and says so where no
-/// `hmz` is found (Section 3.5.5 of [DESKTOP]).
+/// `hmz` is found.
 #[cfg(not(windows))]
 fn start(app: &AppHandle) {
     shown(app);
 }
 
 /// On Windows, installs the app's `hmz` in WSL where it must, in the background, then shows the
-/// page, or on the splash why it cannot (Section 3.4 and Section 3.5.6 of [DESKTOP]).
+/// page, or on the splash why it cannot.
 #[cfg(windows)]
 fn start(app: AppHandle, how: How) {
     thread::spawn(move || {
@@ -337,7 +337,7 @@ fn epic(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
         .last()
 }
 
-/// The page's import address (Section 3.6.8 of [WEB]), naming an epic's archive by its path, on
+/// The page's import address, naming an epic's archive by its path, on
 /// the daemon the address the page is at names: Local where it names none.
 fn importing(page: &Url, path: &Path) -> Option<Url> {
     let path: String = url::form_urlencoded::byte_serialize(path.to_str()?.as_bytes()).collect();
@@ -455,7 +455,7 @@ fn paper(theme: Theme) -> Color {
     }
 }
 
-/// Lets a face import the page's files under `vendor/` (Section 4.5.9 of [WEB]): its frame is
+/// Lets a face import the page's files under `vendor/`: its frame is
 /// sandboxed, so it asks with `Origin: null`, which the origin the web view stamps on every
 /// answer would refuse.
 fn share(request: &Request<Vec<u8>>, response: &mut Response<Cow<'static, [u8]>>) {
@@ -792,7 +792,7 @@ mod tests {
         let read: Vec<_> = hash.query_pairs().collect();
         assert_eq!(read, [("path".into(), path.to_str().unwrap().into())]);
         assert!(allowed(&url, Some(&page)));
-        // A Windows path as it is: the page reads the file by it (Section 3.8.6 of [DESKTOP]).
+        // A Windows path as it is: the page reads the file by it.
         let url = importing(&page, Path::new(r"C:\Users\me\a b.hmzepic")).unwrap();
         assert_eq!(
             url.fragment(),

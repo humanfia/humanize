@@ -22,8 +22,8 @@ comes back to it.
 The editor means several things at once: a line starting with `/` is a command, a line starting
 with `$` names a flow to start and what to start it on, and any other line is said -- to the
 chat, or to the conversation of a flow being read. In a chat, a line starting with `/`, `$`, `!`
-or `@` is first what the chat's harness makes of it at its own prompt (Section 17.10 of
-[DAEMON-AGENTS]): one of its commands or skills, a shell command, a file.
+or `@` is first what the chat's harness makes of it at its own prompt: one of its commands or
+skills, a shell command, a file.
 
 Drawn in the terminal's own colours: every surface is the terminal's background and every
 colour is one of the sixteen it already has a setting for, so nothing is read from it and
@@ -202,7 +202,7 @@ class _RunSeen:
 
         Its kind as the host says it, and, where an older host says none, a chat where it
         is held on a chat's own host or is of the flow a chat was before chats were a kind
-        of their own (Section 3.2.2 of [CONCEPTS]), and a flow otherwise.
+        of their own, and a flow otherwise.
 
         Args:
           said: The record or the snapshot.
@@ -283,7 +283,7 @@ _AGAIN = 3.0
 #: What stands for this interface's own person where somebody is named: no frontend's name.
 _YOU = "\x00"
 
-#: What the one agent of a chat is called as a role: the assistant (Section 8.1.2 of [CONCEPTS]).
+#: What the one agent of a chat is called as a role: the assistant.
 _ASSISTANT = "assistant"
 
 #: What `/prefer` takes, in the order it names them.
@@ -316,7 +316,7 @@ def _first(because: str) -> str:
 
 
 #: What the flow a chat was before chats were a kind of their own is called, as a record of
-#: one that gives no kind names it (Section 3.2.2 of [CONCEPTS]), and as this workspace's flow was
+#: one that gives no kind names it, and as this workspace's flow was
 #: written down while a chat was had in it.
 _OLD_CHAT = "chat"
 
@@ -325,7 +325,7 @@ def _a_chat(ran: Ran) -> bool:
     """Whether an epic as it was written down is a chat: of kind `chat`, or of the old flow.
 
     Read off what was written: a record that gives no kind is a chat where its flow is the
-    one a chat was (Section 3.2.2 of [CONCEPTS]), and a record that gives one is believed.
+    one a chat was, and a record that gives one is believed.
     """
     kind = str(getattr(ran, "kind", "") or "")
     return kind == "chat" if kind else _old_chat(ran.flow)
@@ -339,8 +339,8 @@ def _old_chat(flow: str) -> bool:
 #: The calls of the chats that write nothing, which carry no `idem`.
 _CHAT_READS = frozenset({"chat.commands", "chat.list", "chat.harness.list"})
 
-#: What marks, in the list of chats, a session a harness had of its own (Section 7.12.5.4
-#: of [TUI]): its id there is this, its harness and its session id.
+#: What marks, in the list of chats, a session a harness had of its own: its id there is this, its
+#: harness and its session id.
 _HARNESS = "harness:"
 
 #: The calls of the sessions each harness had of its own, which are this machine's.
@@ -1168,7 +1168,7 @@ class Humanize(App[None]):
         #: beside the flows and beside every other conversation.
         self._slot = ""
         #: The Ai-chan conversation the log screen follows, as `aichan.list` answers one, or
-        #: None while it follows a workspace's own host or a chat's (Section 7.19 of tui/tui.md).
+        #: None while it follows a workspace's own host or a chat's.
         self._ai: dict[str, Any] | None = None
         #: A new Ai-chan conversation set up on `/ai` and waiting for the first line said,
         #: which is its task and makes it, or None.
@@ -1185,7 +1185,7 @@ class Humanize(App[None]):
         self._env_wanted: tuple[str, str] | None = None
         #: Whether a flow is on the screen rather than this interface's chat: from the moment
         #: one is started or found running on the host attached to, until the chat is put
-        #: back on it. The chat is what this opens on (Section 3.1 of [TUI]).
+        #: back on it. The chat is what this opens on.
         self._flow_shown = False
         #: This interface's chat, once it has started: the host holding it, and its id. It
         #: goes on there while a flow is on the screen, and `/chat` comes back to it.
@@ -1194,7 +1194,7 @@ class Humanize(App[None]):
         #: Where the chat on the screen is in its turn, as its host says it: `running`,
         #: `done`, or "" where the host attached to holds no chat.
         self._turn = ""
-        #: What the chat's harness takes at its own prompt (Section 17.10 of [DAEMON-AGENTS]), as
+        #: What the chat's harness takes at its own prompt, as
         #: the host last said it, and of which host: asked as the chat starts and again after each
         #: turn, since a turn may have given it a skill or a command.
         self._natives: list[NativeCommand] = []
@@ -1382,13 +1382,13 @@ class Humanize(App[None]):
         self.settings = self.hmz.settings
         self._details = self.settings.details
         #: The agent a chat started here talks to: the one this workspace remembers, or the
-        #: first agent there is to talk to (Section 3.1 of [TUI]). So the first thing you say
+        #: first agent there is to talk to. So the first thing you say
         #: starts something rather than being told to pick a flow first: a flow is what you
         #: reach for once talking to one agent is not the shape of the work, and nobody knows
         #: that before they have said anything. Asked of the daemon as this is mounted.
         self._chat_runs: Runs | None = None
         #: What `$<name>` means in this chat where it names both a skill and a flow, and
-        #: whether that is the settings file's or this chat's own (Section 7.22 of [TUI]);
+        #: whether that is the settings file's or this chat's own;
         #: and this chat's own where it was set before the chat had started. The settings'
         #: is asked of the daemon as this is mounted.
         self._prefer: Prefer = "native"
@@ -1499,10 +1499,10 @@ class Humanize(App[None]):
 
         Returns:
           The one this workspace remembers for its chats, else the first agent there is to
-          open on (Section 16.5.4 of [TUI]).
+          open on.
         """
         # As the daemon says now, not as it said when this opened: `/settings`, another
-        # frontend and the last chat here all write it (Section 17.1.5 of [DAEMON-AGENTS]).
+        # frontend and the last chat here all write it.
         if kept is None:
             kept = self._kept_here()
         remembered = read_back(kept.get("chat") or None)
@@ -2179,7 +2179,7 @@ class Humanize(App[None]):
         self._keeping(whose or None).packed = False
         if text.startswith("!") and not by and self.chatting():
             # A shell command run for the chat, drawn as a shell draws one: dim, behind its
-            # sigil rather than the prompt (Section 11.11 of [TUI]).
+            # sigil rather than the prompt.
             for line in ("", *(f"[dim]{one}[/]" for one in _escaped(text))):
                 self._into(whose or None, line, shared=shared)
             return
@@ -2675,7 +2675,7 @@ class Humanize(App[None]):
         # A flow is the other thing offered here, and it says nothing about itself: only a
         # `/` names a command, so a flow that happens to be called `monitor` is not one. In
         # a chat, what the harness's own input is and whether a `$` name is a skill or a flow
-        # is said beside it instead (Section 11.10 of [TUI]).
+        # is said beside it instead.
         command = _BY_NAME.get(offer[1:]) if offer.startswith("/") else None
         takes = command.takes if command else ""
         about = (
@@ -2720,7 +2720,7 @@ class Humanize(App[None]):
             left = f"[$secondary]◉[/] {t('Done')}"
         elif chat and not self._turn and self._run is None:
             # No chat going here yet, or none any more: the agent the next line talks to,
-            # and the directory it would talk to it in (Section 13.2 of [TUI]).
+            # and the directory it would talk to it in.
             agent = (
                 self._chat_runs.spec if self._chat_runs is not None else t("No agent")
             )
@@ -3205,7 +3205,7 @@ class Humanize(App[None]):
         that is about a flow of several agents is left out of it. Told by the run's kind,
         never by what its flow is called: a flow named `chat` is a flow like any other.
         """
-        # And an Ai-chan conversation, which is drawn as one (Section 7.19.6 of tui/tui.md).
+        # And an Ai-chan conversation, which is drawn as one.
         if self._ai is not None:
             return True
         # And the one stopping, where one is: what is unwinding is that epic.
@@ -3290,7 +3290,7 @@ class Humanize(App[None]):
         """
         if self._ai is not None:
             # Her open turn, which stopping interrupts and leaves the conversation between
-            # turns (Section 7.19.7 of tui/tui.md).
+            # turns.
             return (
                 ""
                 if self._working
@@ -3340,8 +3340,8 @@ class Humanize(App[None]):
     def action_env(self, named: str = "") -> None:
         """Opens the environments of the run in front of us, or one's panels where named.
 
-        A chat to be carried on, which no host holds, is carried on with nothing said
-        (Section 17.8.2 of [DAEMON-AGENTS]), and its environments open once its host lists them.
+        A chat to be carried on, which no host holds, is carried on with nothing said, and its
+        environments open once its host lists them.
 
         Args:
           named: A role, a chain of roles or an environment's id, or "" for all of them.
@@ -3655,7 +3655,7 @@ class Humanize(App[None]):
     def _sent(self, event: Editor.Sent) -> None:
         """Takes what was typed as a command, a flow to start, the chat's own input, or words.
 
-        In the order Section 6.1 of [TUI] reads a line in: a side question in btw mode; one
+        In the order a line is read in: a side question in btw mode; one
         of Humanize's own commands; in a chat, a line starting with a sigil read as the
         chat's harness reads it at its own prompt; a `$` line starting a flow; any other
         command; and words, said.
@@ -3678,12 +3678,12 @@ class Humanize(App[None]):
             return
         # Humanize's own commands come first, wherever they are typed: in a chat those the
         # harnesses have too -- `/clear`, `/resume`, `/exit` -- do there what the harness's
-        # own would (Section 11.15 of [TUI]), and none of them is the harness's to serve.
+        # own would, and none of them is the harness's to serve.
         if line.startswith("/") and line[1:].partition(" ")[0] in _BY_NAME:
             self._commands(line)
             return
         # Not over an Ai-chan conversation, which is drawn as a chat but has no harness's
-        # input to read a line as (Section 20 of [DAEMON-AGENTS]).
+        # input to read a line as.
         if (
             self.chatting()
             and self._ai is None
@@ -3715,11 +3715,11 @@ class Humanize(App[None]):
     def _natively(self, line: str) -> bool:
         """Serves a line of the chat that starts with a sigil as its harness would, if it is one.
 
-        Read as Section 17.10 of [DAEMON-AGENTS] reads it, against the chat's catalogue, the flows
+        Read against the chat's catalogue, the flows
         here and the chat's preference: a flow is started, the harness's own input and words are
         said to the chat, and what only the harness's own interface serves is refused saying
         so. A `/` naming nothing of a catalogue that holds no `/` entry, or of one not yet
-        listed, is said as text (Section 11.16 of [TUI]).
+        listed, is said as text.
 
         Args:
           line: The line, as it was typed.
@@ -3866,8 +3866,8 @@ class Humanize(App[None]):
         A side question must never become a steer. It is asked of the session read -- the
         newest of an agent's where the view is the agent's own -- and goes to a read-only fork
         of that session where its CLI can fork one, and otherwise to a read-only, skill-free
-        copy of the same agent seeded from a snapshot, ended sessions included (Section 12.11 of
-        tui/tui.md). The flow's own sessions carry on untouched on their own threads. About an
+        copy of the same agent seeded from a snapshot, ended sessions included. The flow's own
+        sessions carry on untouched on their own threads. About an
         epic as a whole, Ai-chan answers: `/ai`.
 
         Once in, every line typed is one more turn of the same side conversation, until
@@ -3924,14 +3924,14 @@ class Humanize(App[None]):
 
         Returns:
           Why there is no session to ask: an Ai-chan conversation followed, whose questions
-          are its own turns, or the session on the screen gone (Section 7.10 of tui/tui.md).
+          are its own turns, or the session on the screen gone.
         """
         if self._btw is not None:
             return ""
         kind = self._view_kind()
         if self._ai is not None or kind != "session":
             # As a command is refused off the views it works in, and pointing at Ai-chan:
-            # the epic as a whole is hers to answer (Section 7.10.3 of tui/tui.md).
+            # the epic as a whole is hers to answer.
             here = (
                 t("an Ai-chan conversation") if self._ai is not None else _viewed(kind)
             )
@@ -4038,8 +4038,7 @@ class Humanize(App[None]):
     def _btw_snapshot(self) -> FlowSnapshot:
         """Copies the current run into a prompt-sized, immutable observation."""
         return self._following.snapshot(
-            # A chat has no flow to name, and says what it is instead (Section 18.2.2 of
-            # [DAEMON-AGENTS]).
+            # A chat has no flow to name, and says what it is instead.
             flow="chat" if self.chatting() else self._flowing(),
             task=self._flow_task,
             workspace=_where(),
@@ -4095,7 +4094,7 @@ class Humanize(App[None]):
 
         A conversation chosen is followed in the log screen; New asks for a conversation's
         scope, nous and preset, and leaves the log screen waiting for the first line said,
-        which makes it (Section 7.19 of tui/tui.md).
+        which makes it.
         """
         try:
             listed = await asyncio.to_thread(ai_chan, "list")
@@ -4193,7 +4192,7 @@ class Humanize(App[None]):
     ) -> None:
         """Starts a new chat of this directory on its first message, and follows it.
 
-        On a host of its own (Section 7.14.2 of [TUI]), reached before it is started on, and
+        On a host of its own, reached before it is started on, and
         with nothing of the chat that was on the screen.
 
         Args:
@@ -4277,7 +4276,7 @@ class Humanize(App[None]):
         """
         if self._ai is not None:
             # Left to its host, which folds it away in its own time: this interface follows
-            # this directory's own host again (Section 7.19.8 of tui/tui.md).
+            # this directory's own host again.
             self._moves("", None)
             self._draw()
             return
@@ -4285,7 +4284,7 @@ class Humanize(App[None]):
         if self.chatting():
             self._continuing = None
             # A new chat, with nothing of the last one's: its own host, its own catalogue,
-            # its own preference, once the next line starts it (Section 7.14.2 of [TUI]).
+            # its own preference, once the next line starts it.
             self._chat_slot = self._chat_id = ""
             self._natives, self._natives_of, self._listed = [], "", False
             kept = self._kept_here()
@@ -4458,8 +4457,8 @@ class Humanize(App[None]):
         flow that is going, that being where somebody halfway through a run finds out that an
         agent is thinking too little or is allowed too much.
 
-        With a flow and a task, it is a `$` line spelled as a command (Section 7.9.5 of
-        [TUI]): the flow starts on the task at once where it is set up here, and the menu
+        With a flow and a task, it is a `$` line spelled as a command: the flow starts on the task
+        at once where it is set up here, and the menu
         opens on it holding the task where it is not.
 
         Args:
@@ -4511,8 +4510,8 @@ class Humanize(App[None]):
         # What is in hand is what is in hand for the flow the interface is set up on. A menu
         # opened straight into another flow is handed none, and reads what that one was last
         # set up with here -- which is what turning to it would have read.
-        # And a menu opened under an epic is on the flow that epic runs (Section 7.9.3 of
-        # [TUI]), which another frontend may have started and is then not the one in hand.
+        # And a menu opened under an epic is on the flow that epic runs, which another frontend may
+        # have started and is then not the one in hand.
         going = self._run.flow if running and self._run is not None else ""
         flow = named or going or self._flow_named
         holding = flow == self._flow_named
@@ -4673,7 +4672,7 @@ class Humanize(App[None]):
             return None
         budget = budget_of(flow)
         if budget is None:
-            # Every flow is given one to be set up (Section 8.8 of [TUI]): the one that ran
+            # Every flow is given one to be set up: the one that ran
             # without was the chat, which is no flow now.
             return None
         return Chosen(
@@ -4763,7 +4762,7 @@ class Humanize(App[None]):
     def _task_wanted(flow: str) -> str:
         """What is said of a flow set up and given nothing to do: how to give it a task.
 
-        A line said is the chat's (Section 9.4 of [TUI]), so the task is given the flow by
+        A line said is the chat's, so the task is given the flow by
         name, as a `$` line or `/flow` spells it.
 
         Args:
@@ -4790,7 +4789,7 @@ class Humanize(App[None]):
         """Asks whether to install hmz where a daemon asks it, over whatever is on the screen.
 
         One daemon at a time, and the question goes, unanswered, once its daemon no longer
-        asks (Section 19.5.4 of tui/tui.md).
+        asks.
         """
         names = asking()
         shown = self._installing
@@ -5203,7 +5202,7 @@ class Humanize(App[None]):
             return
         if self.chatting():
             # What the harness's own `/resume` is in a chat: one of the chats had here, picked
-            # and carried on (Section 7.12.5 of [TUI]).
+            # and carried on.
             self._resumes_chat()
             return
         # Looked for again rather than taken from what the list was drawn from: that is as
@@ -5573,7 +5572,7 @@ class Humanize(App[None]):
         """Draws what was said in a chat that has folded away, above what carries it on.
 
         Read back out of the log its last session kept, which holds the conversation whole:
-        carrying a chat on forks the session before it (Section 17.8.2 of [DAEMON-AGENTS]). Slow, so
+        carrying a chat on forks the session before it. Slow, so
         read off the screen's thread, and drawn only while the chat is still the one to be
         carried on -- not once a line has carried it on, or another has been gone to -- and
         by the last reading asked for alone, so that one opened twice over is drawn once.
@@ -5618,7 +5617,7 @@ class Humanize(App[None]):
     def _forgets_prefer(self, kept: Mapping[str, Any] | None = None) -> None:
         """Drops the preference of the chat left, which is that chat's and no other's.
 
-        The settings' again, until the chat gone to says its own (Section 7.22 of [TUI]).
+        The settings' again, until the chat gone to says its own.
 
         Args:
           kept: What the daemon answered `settings.get` with just now, or None to ask it.
@@ -5631,8 +5630,8 @@ class Humanize(App[None]):
         """Puts this interface's chat back on the screen, which went on while a flow was on it.
 
         Where its host still holds it, as it stands, read from the top; where it has folded
-        away meanwhile, as it was left, the next line said carrying it on (Section 7.19 of
-        [TUI]); and where it never started, as a new chat the next line starts.
+        away meanwhile, as it was left, the next line said carrying it on; and where it never
+        started, as a new chat the next line starts.
 
         Args:
           argv: Whatever was typed after the command, which is nothing.
@@ -5654,8 +5653,7 @@ class Humanize(App[None]):
         """Says or sets what `$<name>` means in this chat where it names a skill and a flow.
 
         Alone, the preference and where it comes from; with `native` or `flow`, this chat's
-        own from now on, recorded in the chat so that it outlives carrying the chat on
-        (Section 7.20 of [TUI]).
+        own from now on, recorded in the chat so that it outlives carrying the chat on.
 
         Args:
           argv: What was typed after the command: nothing, `native` or `flow`.
@@ -5775,7 +5773,7 @@ class Humanize(App[None]):
             )
             return
         # On the workspace's own host, where its flows run one at a time: a chat on the
-        # screen goes on on its own, and `/chat` comes back to it (Section 11.9 of [TUI]).
+        # screen goes on on its own, and `/chat` comes back to it.
         self._flow_shown = True
         if self._slot:
             self._relinks("")
@@ -6372,7 +6370,7 @@ class Humanize(App[None]):
             )
         elif kind == "tool" and (self._details or self._ai is not None):
             # Every tool Ai-chan calls is shown, whatever the details say: what she did to
-            # hmz is the conversation (Section 7.19.6 of tui/tui.md).
+            # hmz is the conversation.
             # The tool on the bullet, what it came back with under it -- Claude Code's shape.
             named, _, about = text.partition(" ")
             self._on_screen(
@@ -6482,7 +6480,7 @@ class Humanize(App[None]):
 
         In a chat, and wherever no flow is going, it is said to this interface's chat --
         the way a first message to Claude Code is the thing it is asked to do -- which puts
-        the chat on the screen (Section 9.4 of [TUI]). With a flow running, it is the answer
+        the chat on the screen. With a flow running, it is the answer
         to whatever the flow stopped to ask that is this interface's to answer, or it goes
         to the agent taking its turn -- into the turn under way, or to the flow waiting to be
         told the next one.
@@ -6887,7 +6885,7 @@ class Humanize(App[None]):
 
         from hmz import state
 
-        # `<state>/web-port`, as the last `hmz web` here wrote it (Section 4.6.3 of [TUI-RUNTIME]).
+        # `<state>/web-port`, as the last `hmz web` here wrote it.
         try:
             said = (state() / "web-port").read_text(encoding="ascii").strip()
         except (OSError, UnicodeDecodeError):

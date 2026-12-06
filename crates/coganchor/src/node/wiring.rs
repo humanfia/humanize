@@ -11,7 +11,7 @@ use crate::net::p2p::{self, IceServer, IceServers, Signal};
 use crate::net::{Secret, psk};
 use crate::node::edges::{BoxFuture, Carrier, Lookup, P2p, Psk, Signals};
 
-/// TLS-PSK as concepts §16.5 states it, under an edge secret.
+/// TLS-PSK under an edge secret.
 pub fn psk() -> Arc<dyn Psk> {
     Arc::new(Tls)
 }

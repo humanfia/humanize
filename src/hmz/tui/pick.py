@@ -13150,7 +13150,7 @@ _GRAPH = "graph"
 #: still ran one as.
 _CHAT = "chat"
 
-#: The kinds an epic can be (Section 3.2.2 of [CONCEPTS]).
+#: The kinds an epic can be.
 _EPIC_KINDS = ("flow", _CHAT)
 
 #: How much of a task a row of the runs shows, before it is what a run is rather than a line.
@@ -13254,11 +13254,10 @@ def chatting(epic: Ran | Mapping[str, Any] | str) -> bool:
     """Whether an epic is of a chat: a conversation, which has no timeline and nothing to stop.
 
     The host of a chat going, as its status says it, or an epic an earlier hmz kept a chat
-    as, which is read and never carried on: a chat is written down as no epic now (Section
-    17 of [DAEMON-AGENTS]). Read off the kind, which every record, row and status written now
-    carries (Section 3.2.2 of [CONCEPTS]). Where none is said, the epic was written by an hmz that
-    ran a chat as the flow `chat`, and it is a chat where that is its flow (Section 6.5.20 of
-    [DAEMON-FILES]).
+    as, which is read and never carried on: a chat is written down as no epic now. Read off the
+    kind, which every record, row and status written now
+    carries. Where none is said, the epic was written by an hmz that
+    ran a chat as the flow `chat`, and it is a chat where that is its flow.
 
     Args:
       epic: The epic as a run read back off its record; as a row or a status says it, its kind
@@ -13781,7 +13780,7 @@ class Epics(Sheet[Doing]):
 
         Returns:
           Every one `runs.list` answers -- which leaves out an Ai-chan conversation's, listed
-          among her conversations and not here (Section 7.19.12 of tui/tui.md) -- and how many
+          among her conversations and not here -- and how many
           sessions each opened, by name.
         """
         rows = runs_of(self._daemon, "" if every else self._here)
@@ -14209,8 +14208,8 @@ class Epics(Sheet[Doing]):
                 {"name": ran.name},
             )
         except (LookupError, OSError, RuntimeError, ValueError) as why:
-            # Refused so where it was started with no target and none is a default (Section
-            # 13.5.2 of [METHODS]); else a target it was started with has since gone.
+            # Refused so where it was started with no target and none is a default; else a target it
+            # was started with has since gone.
             self._said = (
                 iffy(
                     t(
@@ -14527,7 +14526,7 @@ def reached() -> list[str]:
 
 
 class Installs(Popup):
-    """Whether to install hmz on the machine of a daemon that has none (Section 19.5.4)."""
+    """Whether to install hmz on the machine of a daemon that has none."""
 
     CSS = _popup("Installs")
 
@@ -14666,8 +14665,8 @@ class Starting(Form[tuple[str, str, str, dict[str, str]]]):
     def __init__(self, daemon: str, workspace: str) -> None:
         """Initializes the form on the directory that daemon last ran an epic in.
 
-        With no flow guessed: a chat, which this form once opened on, is no flow (Section 17 of
-        [DAEMON-AGENTS]), and a flow guessed for somebody is an epic of the wrong flow started
+        With no flow guessed: a chat, which this form once opened on, is no flow, and a flow guessed
+        for somebody is an epic of the wrong flow started
         there.
 
         Args:
@@ -15011,7 +15010,7 @@ class RemoteEpics(Sheet[Doing]):
                         f"{_when(str(one.get('began', '')))}{_DOT}{_named(one)}",
                         _DOT.join(
                             [
-                                # Made for it alone, and nobody's folder (Section 17.3.1.1).
+                                # Made for it alone, and nobody's folder.
                                 t("No folder")
                                 if one.get("folderless")
                                 else _homed(str(one.get("workspace") or "")),
@@ -15496,13 +15495,11 @@ def ran_of(said: Mapping[str, Any]) -> Ran:
 #: The first row of `/ai`, which makes a conversation rather than carrying one on.
 AI_NEW = "new"
 
-#: What an Ai-chan conversation may reach, widest first, and what it may change there
-#: (Section 13.3 and Section 13.4 of concepts.md).
+#: What an Ai-chan conversation may reach, widest first, and what it may change there.
 _AI_SCOPES = ("daemon", "workspace", "epic")
 _AI_PRESETS = ("read-only", "danger-full-access")
 
-#: The rows of the form a new conversation is asked on, in the order Section 7.19.3 of
-#: tui/tui.md asks them.
+#: The rows of the form a new conversation is asked on, in the order they are asked.
 _AI_SCOPE, _AI_NOUS, _AI_PRESET = "scope", "nous", "preset"
 
 #: How each state of a conversation is said on its row.
@@ -15963,8 +15960,7 @@ class AiAsked(NamedTuple):
 class AiChanNew(Form[AiAsked]):
     """A new Ai-chan conversation: its scope, its nous and its preset.
 
-    Asked as Section 7.19.3 of tui/tui.md orders them, each defaulting as Section 7.19.3 of
-    tui/tui.md says; the task is the first line said once the form is done.
+    Asked in order, each with its default; the task is the first line said once the form is done.
     """
 
     def __init__(

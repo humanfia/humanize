@@ -3,7 +3,7 @@
 Each is a WebSocket that carries bytes and nothing else: every binary message the page sends
 goes to the daemon's end as bytes, and every byte from there goes back to the page in binary
 messages, unchanged and in order; what the bytes are -- lines of JSON-RPC -- is the page's and
-the daemon's (Sections 4.7 and 4.8 of web/web.md). Over `/dial` the page's first message names the
+the daemon's. Over `/dial` the page's first message names the
 secret an untrusted route is opened with, never the address, and until the carrier is open the
 page is told how it goes in text messages.
 
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 __all__ = ["Dials", "WebSocket", "dials", "rpc"]
 
-#: The most a reason a WebSocket is closed with may be, in bytes (Section 4.7.4 of web/web.md).
+#: The most a reason a WebSocket is closed with may be, in bytes.
 _REASON = 120
 
 #: How much is read from either end at a time.
@@ -47,12 +47,10 @@ _CHUNK = 1 << 16
 #: Normal closure, a policy refused, and a failure on the server's side (RFC 6455, 7.4.1).
 _DONE, _POLICY, _FAILED = 1000, 1008, 1011
 
-#: The text of a secret, as it is read: spaces and `-` dropped, any case (Section 16.4.3 of
-#: concepts.md).
+#: The text of a secret, as it is read: spaces and `-` dropped, any case.
 _SECRET = re.compile(r"[a-z2-7]{32}")
 
-#: The route kinds `/dial` does not open: `/rpc` covers this machine's daemon (Section 4.8.2 of
-#: web/web.md).
+#: The route kinds `/dial` does not open: `/rpc` covers this machine's daemon.
 _UNDIALED = frozenset({"unix"})
 
 
@@ -96,7 +94,7 @@ class WebSocket:
         for data in handshake.data_to_send():
             handler.connection.sendall(data)
         opened = cls(handler, ServerProtocol(state=State.OPEN, max_size=LONGEST + 1))
-        # A WebSocket may be quiet for as long as it likes (Section 4.3.5 of web/web.md).
+        # A WebSocket may be quiet for as long as it likes.
         handler.connection.settimeout(None)
         return opened
 
@@ -185,7 +183,7 @@ class Dials:
             self._open.discard(dialing)
 
     def close(self) -> None:
-        """Closes every one, stopping what was started for each (Section 4.8.6 of web/web.md)."""
+        """Closes every one, stopping what was started for each."""
         with self._lock:
             self._closed = True
             held, self._open = list(self._open), set()
@@ -235,9 +233,9 @@ def _forth(
 ) -> None:
     """Carries every binary message of the page to a daemon's end, until either closes.
 
-    A text message closes both (Sections 4.7.2 and 4.8.5 of web/web.md), as does a binary one
+    A text message closes both, as does a binary one
     before the end is open; but `{"install": <boolean>}` before it is open is given to
-    `answer` (Section 4.8.8 of web/web.md).
+    `answer`.
     """
     for said in messages:
         held = pipe()
@@ -255,7 +253,7 @@ def _forth(
 
 
 def rpc(socket_: WebSocket) -> None:
-    """`/rpc`: the WebSocket carried to this machine's daemon's socket (Section 4.7 of web/web.md).
+    """`/rpc`: the WebSocket carried to this machine's daemon's socket.
 
     The daemon is started where none runs.
     """
@@ -277,7 +275,7 @@ def rpc(socket_: WebSocket) -> None:
 
 
 def dials(socket_: WebSocket, route: str, held: Dials) -> None:
-    """`/dial`: the WebSocket carried to the daemon a route reaches (Section 4.8 of web/web.md).
+    """`/dial`: the WebSocket carried to the daemon a route reaches.
 
     An untrusted route is opened with the secret the page's first message names,
     `{"secret": "…"}`; the page is told how opening it goes until it is open.
@@ -316,7 +314,7 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
         except Exception as why:  # noqa: BLE001 -- whatever it was is what the page is told
             said = str(why) or type(why).__name__
             told("failed", said)
-            # A secret the daemon refused is the page's to change (Section 4.8.3 of web/web.md).
+            # A secret the daemon refused is the page's to change.
             refused = said == f"{parsed} did not accept this secret."
             socket_.close(_POLICY if refused else _FAILED, said)
             return
@@ -328,7 +326,7 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
     try:
         _forth(messages, lambda: opened[0] if opened else None, dialing.answer)
     finally:
-        # However it ended, what was started for it is stopped (Section 4.8.6 of web/web.md).
+        # However it ended, what was started for it is stopped.
         for pipe in opened:
             with contextlib.suppress(OSError):
                 pipe.close()

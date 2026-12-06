@@ -1,0 +1,35 @@
+# {source:name} is a value known only at run time: {flow:dir} the directory of the flow's own
+# files. A flow runs inside the daemon's process; what its envs, agents and sessions do is done
+# by the daemon and is in prot/daemon/effects.yaml.
+version: 1
+unit: flow
+
+filesystem:
+  read:
+    - "{flow:dir}/**"  # `Face.file`, a relative path from the flow's own directory; its skills
+  write: []
+  create: []
+  delete: []
+  tmpdir: false
+
+network:
+  outbound: []
+  listen: []
+
+env:
+  read: []
+  write: []
+
+subprocess:
+  exec: []
+  ipc: []
+
+system:
+  clock: true  # timeouts, and the duration of an epic's budget
+  random: false
+  hardware: []
+
+observability:
+  stdout: false
+  stderr: false
+  endpoints: []
