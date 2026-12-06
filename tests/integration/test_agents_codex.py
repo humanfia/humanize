@@ -30,7 +30,7 @@ from hmz.coganchor.agents import (
     Question,
     Verdict,
 )
-from hmz.coganchor.faking import FakeCli, FakeCommand
+from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.gateway import gatewayable
 from hmz.coganchor.providers import Provider
@@ -546,7 +546,14 @@ def test_a_command_line_named_unsandboxed_is_ruled_out_of_the_sandbox(
     )
     session = CodexAgent(config).new()
     session.shelves(
-        [FakeCli("tix", "Files tickets.", (FakeCommand("ls", "Lists", str),))]
+        [
+            ReflectiveTool(
+                "tix",
+                "Files tickets.",
+                mode="cli",
+                commands=(ReflectiveCommand("ls", "Lists", str),),
+            )
+        ]
     )
 
     said = list(session.stream("rules"))

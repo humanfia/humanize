@@ -384,7 +384,6 @@ class Runner:
         Raises:
           Refused: For a role that cannot be given this.
         """
-        from hmz.flows import HarnessKind
         from hmz.runtime.flowing.specs import AgentSpec, SpecError, parse_agents
         from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES
 
@@ -429,10 +428,8 @@ class Runner:
                     f"{', '.join(sorted(one.__name__ for one in lacking))}, "
                     f"which {harness} does not support"
                 )
-            if role.clis and harness is HarnessKind.LITELLM:
-                raise Refused(
-                    f"{named}: {name!r} declares _clis, and litellm has no shell to run them"
-                )
+            if (unserved := role.unserved(harness)) is not None:
+                raise Refused(f"{named}: {name!r} {unserved}")
             if isinstance(said, AgentSpec):
                 saved(said, f"{named}: {name!r}")
             drivers[name] = said

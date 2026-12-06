@@ -133,10 +133,9 @@ if TYPE_CHECKING:
     from hmz.coganchor.machines import AnchoredConfig, MachineConfig
     from hmz.flows import (
         BudgetExceeded,
-        FakeCli,
-        FakeTool,
         HookResult,
         Permission,
+        ReflectiveTool,
     )
 
     from .specs import AgentSpec
@@ -396,8 +395,8 @@ class HarnessDriver:
         hooks: HookTable,
         fork_of: SessionHandle | None = None,
         carry_on: Kept | None = None,
-        tools: tuple[FakeTool, ...] = (),
-        clis: tuple[FakeCli, ...] = (),
+        tools: tuple[ReflectiveTool, ...] = (),
+        clis: tuple[ReflectiveTool, ...] = (),
     ) -> HarnessSession:
         """Opens a session, which starts no CLI until its first turn.
 
@@ -1289,8 +1288,8 @@ class HarnessSession:
         skills: tuple[Skill, ...],
         bridge: HookBridge,
         carry_on: Kept | None = None,
-        tools: tuple[FakeTool, ...] = (),
-        clis: tuple[FakeCli, ...] = (),
+        tools: tuple[ReflectiveTool, ...] = (),
+        clis: tuple[ReflectiveTool, ...] = (),
     ) -> None:
         """Initializes a session that has taken no turn.
 
@@ -1461,9 +1460,10 @@ class HarnessSession:
         if self._clis:
             self._session.shelves(self._clis)
 
-    def _tool(self, tool: FakeTool) -> FakeTool:
+    def _tool(self, tool: ReflectiveTool) -> ReflectiveTool:
         """A flow's tool as coganchor offers it: its call carried onto the engine's loop."""
-        call = self._carried(tool.call)
+        # An mcp-mode tool, which always has a call.
+        call = self._carried(cast("Callable[..., object]", tool.call))
 
         def answered(*given: Any) -> object:
             try:
@@ -1474,10 +1474,11 @@ class HarnessSession:
 
         return dataclasses.replace(tool, call=answered)
 
-    def _cli(self, cli: FakeCli) -> FakeCli:
-        """A flow's command line as coganchor shelves it, each command's call carried likewise."""
+    def _cli(self, cli: ReflectiveTool) -> ReflectiveTool:
+        """A flow's command line as coganchor shelves it, each of its calls carried likewise."""
         return dataclasses.replace(
             cli,
+            call=None if cli.call is None else self._carried(cli.call),
             commands=tuple(
                 dataclasses.replace(one, call=self._carried(one.call))
                 for one in cli.commands

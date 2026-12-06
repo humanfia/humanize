@@ -20,7 +20,7 @@ from hmz.coganchor.agents import (
     AntigravityCLIAgentConfig,
     AntigravityCLISession,
     Failed,
-    FakeTool,
+    ReflectiveTool,
     Toolbox,
     driver,
 )
@@ -435,7 +435,7 @@ def test_the_plugin_carrying_the_flow_s_callbacks_is_let_through_its_fence(
     agent = _agent()
     heard(agent)
     session = agent.new(tmp_path / "a")
-    session.offers([FakeTool("secret", "Says the secret word.", lambda: "")])
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
 
     _turn(session)
 
@@ -706,7 +706,7 @@ def test_settings_turning_plugins_off_refuse_the_flow_s_tools_where_offered(
     session = agent.new(tmp_path)
 
     with pytest.raises(Unserved, match=named):
-        session.offers([FakeTool("secret", "Says the secret word.", lambda: "")])
+        session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
 
     session.offers(None)  # taking back nothing is no tool to refuse
     _turn(session)

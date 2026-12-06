@@ -101,14 +101,13 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.flows import (
         AskUserHookResult,
-        FakeCli,
-        FakeTool,
         Flow,
         FlowParams,
         HookResult,
         Permission,
         PermissionRequestHookResult,
         PreToolUseHookResult,
+        ReflectiveTool,
         SessionStartHookResult,
         StopHookResult,
         SubagentStartHookResult,
@@ -320,8 +319,8 @@ class FakeSession:
         hooks: HookTable,
         forked_from: FakeSession | None,
         carried_on: Kept | None = None,
-        offered: tuple[FakeTool, ...] = (),
-        shelved: tuple[FakeCli, ...] = (),
+        offered: tuple[ReflectiveTool, ...] = (),
+        shelved: tuple[ReflectiveTool, ...] = (),
     ) -> None:
         self.driver = driver
         self.offered = offered
@@ -685,6 +684,7 @@ class FakeSession:
         # Run as the shelf runs it: parsed and answered off the loop, each call back on it.
         real = dataclasses.replace(
             cli,
+            call=None if cli.call is None else carried(cli.call),
             commands=tuple(
                 dataclasses.replace(one, call=carried(one.call)) for one in cli.commands
             ),
@@ -821,8 +821,8 @@ class FakeAgentDriver:
         hooks: HookTable,
         fork_of: Any = None,
         carry_on: Kept | None = None,
-        tools: tuple[FakeTool, ...] = (),
-        clis: tuple[FakeCli, ...] = (),
+        tools: tuple[ReflectiveTool, ...] = (),
+        clis: tuple[ReflectiveTool, ...] = (),
     ) -> FakeSession:
         forked: FakeSession | None = None
         told = None if carry_on is None else self.recalled(carry_on, placement)

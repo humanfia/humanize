@@ -16,7 +16,12 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor import providers
-from hmz.coganchor.agents import Failed, FakeTool, QwenCodeAgent, QwenCodeAgentConfig
+from hmz.coganchor.agents import (
+    Failed,
+    QwenCodeAgent,
+    QwenCodeAgentConfig,
+    ReflectiveTool,
+)
 from hmz.coganchor.agents.hooks import Moment
 from hmz.coganchor.gateway import gatewayable
 from tests.conftest import rehome, setting
@@ -277,12 +282,12 @@ def test_a_tool_of_the_flows_own_is_reached_through_the_settings_file(
         return said.word.lower()
 
     session = QwenCodeAgent(CONFIG).new()
-    session.offers([FakeTool("shout", "Shouts a word.", shout, Word)])
+    session.offers([ReflectiveTool("shout", "Shouts a word.", shout, Word)])
 
     assert session("tool shout hello") == "shout:HELLO"
     assert heard == ["hello"]
 
-    session.offers([FakeTool("whisper", "Whispers a word.", whisper, Word)])
+    session.offers([ReflectiveTool("whisper", "Whispers a word.", whisper, Word)])
     assert session("tool whisper HI") == "whisper:hi"
     assert len({one.pid for one in qwen.calls()}) == 2
 

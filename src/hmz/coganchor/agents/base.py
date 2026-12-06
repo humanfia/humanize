@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
     from hmz.coganchor import AnchorConfig
     from hmz.coganchor.backends import Profile
-    from hmz.coganchor.faking import FakeCli, FakeTool
+    from hmz.coganchor.faking import ReflectiveTool
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.gateway import Gateway
     from hmz.coganchor.homes import Home, Virtual
@@ -696,10 +696,10 @@ class SessionBase(ABC):
         #: it may say again between any two turns. Held here as well as in the agent's
         #: toolbox so that a session can say what it is offering without asking the agent
         #: what everything else is offering too.
-        self._tools: tuple[FakeTool, ...] = ()
+        self._tools: tuple[ReflectiveTool, ...] = ()
         #: The flow's own command lines this conversation is putting on the agent's PATH, held
         #: here as well as on the agent's shelf for the reason its tools are.
-        self._clis: tuple[FakeCli, ...] = ()
+        self._clis: tuple[ReflectiveTool, ...] = ()
         #: The conversation on the agent this one falls back to, once a turn of this one has
         #: had to be taken there. Held for as long as this session is rather than opened per
         #: turn: what this conversation was is lost at the move, and losing a second one
@@ -906,11 +906,11 @@ class SessionBase(ABC):
         self._skills = None if skills is None else tuple(dict.fromkeys(skills))
 
     @property
-    def tools(self) -> tuple[FakeTool, ...]:
+    def tools(self) -> tuple[ReflectiveTool, ...]:
         """The flow's own callbacks this conversation is putting in front of the agent."""
         return self._tools
 
-    def offers(self, tools: Iterable[FakeTool] | None) -> None:
+    def offers(self, tools: Iterable[ReflectiveTool] | None) -> None:
         """Says which callbacks of the flow's the agent may reach for, from the next turn on.
 
         A callback is a function of the flow's own, and the agent reaching for it is that
@@ -929,15 +929,22 @@ class SessionBase(ABC):
           tools: The callbacks, or None to take back whatever this conversation was offering.
 
         Raises:
+          ValueError: If one of them is a `cli`-mode tool, which :meth:`shelves` puts on the
+            agent's PATH instead.
           NotImplementedError: If this backend has no way of being given a tool it was not
             shipped with. A callback quietly never offered is a flow that quietly does not do
             what it says, so it is refused where it is said.
         """
-        if tools and not type(self).takes_tools:
+        held = () if tools is None else tuple(tools)
+        if wrong := [one.name for one in held if one.mode != "mcp"]:
+            raise ValueError(
+                f"{', '.join(wrong)}: cli-mode tools are shelved, not offered"
+            )
+        if held and not type(self).takes_tools:
             raise NotImplementedError(
                 f"{self._agent.backend} has no way of being given a tool of a flow's own"
             )
-        self._tools = () if tools is None else tuple(tools)
+        self._tools = held
         box = self._agent.toolbox
         if self._tools and self._unoffering is None:
             # Registered the first time anything is said and not before: the toolbox is keyed
@@ -951,11 +958,11 @@ class SessionBase(ABC):
         box.offers(id(self), self._tools)
 
     @property
-    def clis(self) -> tuple[FakeCli, ...]:
+    def clis(self) -> tuple[ReflectiveTool, ...]:
         """The flow's own command lines this conversation is putting on the agent's PATH."""
         return self._clis
 
-    def shelves(self, clis: Iterable[FakeCli] | None) -> None:
+    def shelves(self, clis: Iterable[ReflectiveTool] | None) -> None:
         """Says which command lines of the flow's the agent may run, from the next turn on.
 
         A command line is a program on the agent's PATH whose every run -- `--help` and usage
@@ -972,13 +979,20 @@ class SessionBase(ABC):
             shelving.
 
         Raises:
+          ValueError: If one of them is an `mcp`-mode tool, which :meth:`offers` offers
+            instead.
           NotImplementedError: If this backend has no shell to run one in.
         """
-        if clis and not type(self).takes_clis:
+        held = () if clis is None else tuple(clis)
+        if wrong := [one.name for one in held if one.mode != "cli"]:
+            raise ValueError(
+                f"{', '.join(wrong)}: mcp-mode tools are offered, not shelved"
+            )
+        if held and not type(self).takes_clis:
             raise NotImplementedError(
                 f"{self._agent.backend} has no shell to run a command line of a flow's own in"
             )
-        self._clis = () if clis is None else tuple(clis)
+        self._clis = held
         shelf = self._agent.shelf
         if self._clis and self._unshelving is None:
             # Registered the first time anything is said, for the reason `offers` says.
@@ -5398,7 +5412,7 @@ class AgentBase(ABC):
         """The agent that takes this one's turns at another concrete nous.
 
         This agent itself at its own nous, and at one that is its own without an effort.
-        Elsewhere an agent configured as this one -- effort, grant, skills, fake tools --
+        Elsewhere an agent configured as this one -- effort, grant, skills, reflective tools --
         at that nous's harness, account and model, and at its effort where it names one.
         Made at most once and kept, since a stand-in made afresh every turn would be a new
         conversation and a new set of skills lodged every turn; held only for as long as this

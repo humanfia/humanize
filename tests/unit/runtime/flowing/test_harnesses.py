@@ -26,9 +26,6 @@ from hmz.flows import (
     CostExceeded,
     DurationExceeded,
     EnvBackendKind,
-    FakeCli,
-    FakeCommand,
-    FakeTool,
     HarnessDropped,
     HarnessKind,
     HarnessNotInstalled,
@@ -39,6 +36,8 @@ from hmz.flows import (
     OutputTokensExceeded,
     OutworlderAway,
     Permission,
+    ReflectiveCommand,
+    ReflectiveTool,
     SessionError,
     SessionStartHookResult,
     StopHookResult,
@@ -635,7 +634,7 @@ async def _tooled(harness: HarnessKind, asked: Harnessing) -> HarnessSession:
         permission=Permission(),
         skills=(),
         hooks=HookTable(),
-        tools=(FakeTool("note", "Notes.", note),),
+        tools=(ReflectiveTool("note", "Notes.", note),),
     )
 
 
@@ -1662,7 +1661,10 @@ async def test_a_flows_tools_are_offered_and_called_on_the_engines_loop(
         permission=Permission(),
         skills=(),
         hooks=HookTable(),
-        tools=(FakeTool("note", "Notes.", note), FakeTool("broken", "Fails.", broken)),
+        tools=(
+            ReflectiveTool("note", "Notes.", note),
+            ReflectiveTool("broken", "Fails.", broken),
+        ),
     )
     conversation = session.coganchor
     assert isinstance(conversation, Conversation)
@@ -1673,7 +1675,7 @@ async def test_a_flows_tools_are_offered_and_called_on_the_engines_loop(
     assert ran == [loop]
     with pytest.raises(ValueError, match="no ink"):
         await asyncio.to_thread(breaking.call)
-    assert isinstance(noting, FakeTool)
+    assert isinstance(noting, ReflectiveTool)
 
 
 @pytest.mark.parametrize(
@@ -1708,7 +1710,7 @@ async def test_grok_offering_a_flows_tools_takes_no_turn_whose_fence_writes_noth
         permission=Permission(),
         skills=(),
         hooks=HookTable(),
-        tools=(FakeTool("note", "Notes.", note),),
+        tools=(ReflectiveTool("note", "Notes.", note),),
     )
 
     if refused:
@@ -1731,12 +1733,13 @@ async def test_a_flows_command_lines_are_shelved_and_run_on_the_engines_loop(
     async def leave() -> None:
         raise SystemExit(3)
 
-    cli = FakeCli(
+    cli = ReflectiveTool(
         "tix",
         "Files tickets.",
-        (
-            FakeCommand("file", "Files one.", file),
-            FakeCommand("leave", "Leaves.", leave),
+        mode="cli",
+        commands=(
+            ReflectiveCommand("file", "Files one.", file),
+            ReflectiveCommand("leave", "Leaves.", leave),
         ),
     )
     session = await open_agent(_spec()).open(
@@ -1750,7 +1753,7 @@ async def test_a_flows_command_lines_are_shelved_and_run_on_the_engines_loop(
     assert isinstance(conversation, Conversation)
     (shelved,) = conversation.shelved
 
-    assert isinstance(shelved, FakeCli)
+    assert isinstance(shelved, ReflectiveTool)
     assert (shelved.name, shelved.about) == ("tix", "Files tickets.")
     assert await asyncio.to_thread(shelved.run, ["file"]) == (0, "filed\n", "")
     assert ran == [loop]

@@ -25,7 +25,7 @@ from hmz.coganchor.agents.carried import Carried
 from hmz.coganchor.agents.clis import SOCKET as CLI_SOCKET
 from hmz.coganchor.agents.clis import Shelf
 from hmz.coganchor.agents.tools import Toolbox
-from hmz.coganchor.faking import FakeCli, FakeCommand, FakeTool
+from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -57,7 +57,15 @@ def shelf() -> Iterator[Shelf]:
 
     held = Shelf()
     held.shelves(
-        1, [FakeCli("tix", "Tickets.", (FakeCommand("go", "Go.", go, Ticket),))]
+        1,
+        [
+            ReflectiveTool(
+                "tix",
+                "Tickets.",
+                mode="cli",
+                commands=(ReflectiveCommand("go", "Go.", go, Ticket),),
+            )
+        ],
     )
     yield held
     held.close()
@@ -73,7 +81,7 @@ def test_a_tool_is_called_through_the_coganchor_where_the_cli_runs(
         return "HI"
 
     toolbox = Toolbox()
-    toolbox.offers(1, [FakeTool("shout", "Says a word louder.", shout)])
+    toolbox.offers(1, [ReflectiveTool("shout", "Says a word louder.", shout)])
     toolbox.carried(lambda: carried)
     try:
         argv = toolbox.command()

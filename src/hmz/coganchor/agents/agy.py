@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.homes import Virtual
 
     from .skills import Loaded
-    from .tools import FakeTool, Toolbox
+    from .tools import ReflectiveTool, Toolbox
 
 #: What the CLI is installed as. The tarball calls the file `antigravity` and the installer
 #: puts it down under this name, which is what a command line reaches for.
@@ -893,7 +893,7 @@ class AntigravityCLISession(StreamSessionBase):
         # opening with a dash is still a prompt.
         return [*argv, "--print", prompt], None
 
-    def offers(self, tools: Iterable[FakeTool] | None) -> None:
+    def offers(self, tools: Iterable[ReflectiveTool] | None) -> None:
         """Says which of the flow's callbacks the agent may reach for, as every session does.
 
         Raises:
