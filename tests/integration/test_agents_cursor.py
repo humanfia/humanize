@@ -19,9 +19,9 @@ from hmz.coganchor.agents import (
     CursorAgent,
     CursorAgentConfig,
     Failed,
-    FakeTool,
     Moment,
     Occasion,
+    ReflectiveTool,
 )
 from hmz.coganchor.fence import Fence
 from tests.conftest import setting
@@ -194,12 +194,12 @@ def test_the_flows_tools_are_a_server_of_the_user_level_beside_theirs(
         return given.word.lower()
 
     session = CursorAgent(replace(CONFIG, fence=held)).new(tmp_path)
-    session.offers([FakeTool("shout", "Shouts a word.", shout, Word)])
+    session.offers([ReflectiveTool("shout", "Shouts a word.", shout, Word)])
 
     assert session("tool shout hello") == "humanize,mine:shout:HELLO"
     assert heard == ["hello"]
 
-    session.offers([FakeTool("whisper", "Whispers a word.", whisper, Word)])
+    session.offers([ReflectiveTool("whisper", "Whispers a word.", whisper, Word)])
     assert session("tool whisper HI") == "humanize,mine:whisper:hi"
 
     session.offers(None)

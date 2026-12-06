@@ -94,12 +94,12 @@ The harness is the agent's CLI process. When a turn works in an environment on t
 | `harness_runtime=` | The harness | Limits |
 | --- | --- | --- |
 | `None`, the default | The CLI installed in the turn's environment, where it is installed and the turn can be held there; otherwise Humanize's own, on this machine. | A missing CLI does not fail the turn. Humanize's own harness on this machine works in a mirror, which needs Linux here: on a Mac, such a turn fails. |
-| An `Env` on the turn's machine | The CLI installed in that environment, running there, with no mirror. | Needs the CLI installed and signed in there. Raises `HarnessNotInstalled` where it is not installed, `HarnessSandboxed` where that machine cannot fence the role's permission, `HarnessUnrecoverable` where the machine cannot be asked, and `UnsupportedOperation` with an `on_pre_tool_use` or `on_permission_request` hook attached, with flow tools, or for a session carried on from a [resumable epic](/builder/resumable). |
+| An `Env` on the turn's machine | The CLI installed in that environment, running there, with no mirror. | Needs the CLI installed and signed in there. Raises `HarnessNotInstalled` where it is not installed, `HarnessSandboxed` where that machine cannot fence the role's permission, `HarnessUnrecoverable` where the machine cannot be asked, and `UnsupportedOperation` with an `on_pre_tool_use` or `on_permission_request` hook attached, or for a session carried on from a [resumable epic](/builder/resumable). |
 | A `Machine`, such as `envs["box"].machine` | Humanize carries its own harness to that machine and runs it there. It works in a mirror of the environment when the environment is on another machine. | On a machine other than this one: that machine's own sign-in, and no fence, so `HarnessSandboxed` if the role's permission fences anything. |
 
-A turn can be held in its environment when that machine can fence the role's permission, no `on_pre_tool_use` or `on_permission_request` hook is attached, the role has no flow tools, and the session is not carried on from a resumable epic.
+A turn can be held in its environment when that machine can fence the role's permission, no `on_pre_tool_use` or `on_permission_request` hook is attached, and the session is not carried on from a resumable epic. Reflective tools of both modes work wherever the harness runs; see [Tools the agent can call](/builder/tools).
 
-`env.machine` is the machine an environment is on, without its directory. `envs["workspace"].machine` is this machine, where the harness gets every feature: the fence, hooks, flow tools and resumable sessions.
+`env.machine` is the machine an environment is on, without its directory. `envs["workspace"].machine` is this machine, where the harness gets every feature: the fence, hooks and resumable sessions.
 
 ```python
 # .hmz/flows/review/__init__.py

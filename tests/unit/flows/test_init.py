@@ -7,8 +7,8 @@ from hmz.flows import agents, asking, defining, envs, errors, faces, hooks
 
 MODULES = (agents, asking, defining, envs, errors, faces, hooks)
 
-#: What it hands on from coganchor rather than writes: the fake tool and command line types.
-FAKES = {"FakeCli", "FakeCommand", "FakeTool"}
+#: What it hands on from coganchor rather than writes: the reflective tool types.
+FAKES = {"ReflectiveTool", "ReflectiveCommand"}
 
 
 def test_the_package_offers_exactly_what_its_modules_do() -> None:

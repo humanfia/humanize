@@ -21,7 +21,7 @@ from hmz.coganchor.agents import (
     CursorAgentConfig,
     CursorSession,
     Failed,
-    FakeTool,
+    ReflectiveTool,
     Unfenced,
     Unrecoverable,
     Unserved,
@@ -571,7 +571,7 @@ def test_the_flows_tools_are_a_user_level_server_in_the_virtual_home(
 
     spawner.script = script
     session = _cursor(fence=_fenced(tmp_path)).new(tmp_path)
-    session.offers([FakeTool("secret", "Says the secret word.", lambda: "")])
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
 
     session("go")
     session.offers(None)
@@ -595,7 +595,7 @@ def test_a_user_mcp_json_that_is_not_json_refuses_a_turn_offering_tools(
     monkeypatch.setattr(fence, "enforceable", fenceable)
     spawner.answering(_turn())
     session = _cursor(fence=_fenced(tmp_path)).new(tmp_path)
-    session.offers([FakeTool("secret", "Says the secret word.", lambda: "")])
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
 
     with pytest.raises(Unrecoverable, match=r"mcp\.json"):
         session("go")
@@ -610,7 +610,7 @@ def test_an_agent_held_to_no_fence_is_refused_the_flows_tools(
     session = _cursor().new(tmp_path)
 
     with pytest.raises(Unserved, match="--force"):
-        session.offers([FakeTool("secret", "Says the secret word.", lambda: "")])
+        session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
     session.offers(None)  # taking back nothing is no tool to refuse
 
     session("go")
@@ -624,7 +624,7 @@ def test_a_fence_taken_away_after_tools_were_offered_refuses_the_turn(
     spawner.answering(_turn())
     agent = _cursor(fence=_fenced(tmp_path))
     session = agent.new(tmp_path)
-    session.offers([FakeTool("secret", "Says the secret word.", lambda: "")])
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
     agent.reconfigure(replace(agent.config, fence=None))
 
     with pytest.raises(Unserved, match="--force"):

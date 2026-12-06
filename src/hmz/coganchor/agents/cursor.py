@@ -80,9 +80,8 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
+    from hmz.coganchor.faking import ReflectiveTool
     from hmz.coganchor.fence import Fence
-
-    from .tools import FakeTool
 
 #: What the CLI is installed as. Its installer writes two names and this is the one that can
 #: only be this CLI: `agent` is a name anything on a machine could have taken.
@@ -458,7 +457,7 @@ class CursorSession(CommandSessionBase):
         # After `--`, so that a prompt opening with a dash is a prompt rather than a flag.
         return [*argv, "--", prompt], None
 
-    def offers(self, tools: Iterable[FakeTool] | None) -> None:
+    def offers(self, tools: Iterable[ReflectiveTool] | None) -> None:
         """Says which of the flow's callbacks the agent may reach for, as every session does.
 
         Raises:

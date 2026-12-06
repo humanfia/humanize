@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents.base import AgentBase, SessionBase
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.coganchor.launch import Launch
-    from hmz.flows import AskUserHookResult, FakeCli, FakeTool, Permission, Usage
+    from hmz.flows import AskUserHookResult, Permission, ReflectiveTool, Usage
     from hmz.runtime.backing import Keeping
     from hmz.runtime.epic import Drove, Epic, Ran
     from hmz.runtime.flowing import AgentDriver, EnvDriver, SessionHandle
@@ -169,16 +169,16 @@ class Role:
       workdir: Where its harness works, in place of the workspace.
       permission: What it may touch, in place of the workspace and the web.
       briefing: What it is told ahead of the first message of each new conversation.
-      tools: The tools it is offered.
-      clis: The command lines put on its PATH.
+      tools: The `mcp`-mode tools it is offered.
+      clis: The `cli`-mode tools put on its PATH.
       close: What is done once the chat has ended.
     """
 
     workdir: Path
     permission: Permission
     briefing: str
-    tools: tuple[FakeTool, ...] = ()
-    clis: tuple[FakeCli, ...] = ()
+    tools: tuple[ReflectiveTool, ...] = ()
+    clis: tuple[ReflectiveTool, ...] = ()
     close: Callable[[], object] | None = None
 
 

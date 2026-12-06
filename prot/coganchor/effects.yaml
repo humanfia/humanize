@@ -28,6 +28,8 @@ filesystem:
     - /tmp/hmz-mirrors/**
     - /tmp/hmz-mirrors-*/**
     - "{client:exports}/**"  # an anchor's writes, by atomic replacement
+    - "${TMPDIR}/hmz.*/.{client:name}.tmp"  # a program `tunnel.programs` names
+    - "/tmp/hmz.*/.{client:name}.tmp"
   create:
     - ${XDG_STATE_HOME}/hmz/shadows/
     - ${XDG_RUNTIME_DIR}/hmz/
@@ -37,7 +39,12 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
-    - ${TMPDIR}/hmz.*/  # staged credentials, Linux
+    - ${TMPDIR}/hmz.*/  # staged credentials, Linux; an anchor's own directory (`tunnel.listen`), mode 0700
+    - /tmp/hmz.*/  # an anchor's own directory, where ${TMPDIR} leaves no room for a socket
+    - "${TMPDIR}/hmz.*/{client:name}"  # a socket `tunnel.listen` names, a program `tunnel.programs` names
+    - "/tmp/hmz.*/{client:name}"
+    - "${TMPDIR}/hmz.*/.{client:name}.tmp"  # a program written whole, then renamed
+    - "/tmp/hmz.*/.{client:name}.tmp"
     - "{fence:tmp}/"  # mode 0700
     - ${HOME}/**/  # missing directories of ~ a fence permits writing, mode 0700
     - "{arg:socket}"
@@ -52,6 +59,9 @@ filesystem:
     - /tmp/hmz-mirrors/**
     - /tmp/hmz-mirrors-*/**
     - ${TMPDIR}/hmz.*/
+    - /tmp/hmz.*/  # an anchor's own directory, with everything in it, as the anchor ends
+    - "${TMPDIR}/hmz.*/{client:name}"  # a program `tunnel.programs` no longer names
+    - "/tmp/hmz.*/{client:name}"
     - "{arg:socket}"
     - ${XDG_RUNTIME_DIR}/hmz/edge-*.sock
     - ${TMPDIR}/hmz-{uid}/edge-*.sock
@@ -79,6 +89,8 @@ network:
     - udp://*:*  # a p2p carrier's ICE host candidates
     - unix://{fence:relay}/out-*.sock  # a fence under bubblewrap that cuts the network
     - unix://{fence:relay}/in-*.sock
+    - unix://${TMPDIR}/hmz.*/{client:name}  # `tunnel.listen`, on an anchor's machine
+    - unix:///tmp/hmz.*/{client:name}
 
 env:
   read:
@@ -109,6 +121,7 @@ env:
     - GOCACHE
   write:
     - TMPDIR
+    - PATH  # `--path`, ahead of the PATH the agent would otherwise have
     - TMP
     - TEMP
     - XDG_CACHE_HOME
@@ -153,6 +166,8 @@ subprocess:
     - /bin/sh
   ipc:
     - unix://{arg:socket}
+    - unix://{client:local}  # the controller, splicing a connection `tunnel.listen` accepted
+    - unix://{arg:at}  # `internal tools` and `internal cli`, reaching a flow
     - stdio:{ssh,docker,container,srun}  # `coganchor cog|anchor --control stdio` on a target
     - fd:3  # a host hands its worker its end of a socket pair
     - fd:{info-fd}  # bubblewrap's --info-fd

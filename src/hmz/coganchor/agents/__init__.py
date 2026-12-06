@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from hmz.coganchor.backends import SWARM
-from hmz.coganchor.faking import FakeCli, FakeCommand, FakeTool
+from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 
 from .acp import AcpAgent, AcpAgentConfig, AcpSession, McpServer
 from .agy import (
@@ -170,9 +170,6 @@ __all__ = [
     "DshSession",
     "Event",
     "Failed",
-    "FakeCli",
-    "FakeCommand",
-    "FakeTool",
     "Gate",
     "GrokBuildAgent",
     "GrokBuildAgentConfig",
@@ -214,6 +211,8 @@ __all__ = [
     "QwenCodeAgentConfig",
     "QwenCodeSession",
     "Reading",
+    "ReflectiveCommand",
+    "ReflectiveTool",
     "Refused",
     "Saying",
     "SessionBase",
