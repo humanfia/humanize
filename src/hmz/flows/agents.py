@@ -1032,7 +1032,11 @@ class CodexAgent(
 
 
 class CursorAgent(
-    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+    Agent,
+    SubagentStartHookAgentMixin,
+    SubagentStopHookAgentMixin,
+    FakeToolAgentMixin,
+    Protocol,
 ):
     """Cursor Agent, with everything it can do."""
 

@@ -183,8 +183,10 @@ Fake command lines work on every harness except `litellm`, which has no shell. F
 
 | | Harness (`-a`) |
 | --- | --- |
-| Fake tools | `claude`, `codex`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh` |
-| No fake tools | `cursor-agent`, `mcode`, `kimi`, `litellm`, `acp` |
+| Fake tools | `claude`, `codex`, `cursor-agent`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh` |
+| No fake tools | `mcode`, `kimi`, `litellm`, `acp` |
+
+On `cursor-agent`, the tools reach the agent as an MCP server in its user-level `mcp.json`, written into a private copy of its home for each turn, so Cursor runs it without a per-project approval and does not approve the workspace's own `.cursor/mcp.json` servers with it. A turn in a fence runs with `--force`, so the model calls the tools without asking. An agent with no permission runs without `--force`, where Cursor's print mode declines each tool call, so offering it tools raises `Unserved`.
 
 Humanize rejects an unsupported harness before the first turn. See [Agent roles](/builder/agents) for mixins and the capability table.
 

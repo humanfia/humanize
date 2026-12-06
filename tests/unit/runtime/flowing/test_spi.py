@@ -17,6 +17,7 @@ from hmz.flows import (
     BashEnvMixin,
     ClaudeCodeAgent,
     EnvBackendKind,
+    FakeToolAgentMixin,
     ForkAgentMixin,
     ForkInPlaceAgentMixin,
     GitWorktreeEnvMixin,
@@ -87,6 +88,7 @@ def test_every_harness_serves_exactly_what_its_protocol_declares() -> None:
     assert HARNESS_CAPABILITIES[HarnessKind.CURSOR_AGENT].isdisjoint(
         {ForkInPlaceAgentMixin, ForkAgentMixin}
     )
+    assert FakeToolAgentMixin in HARNESS_CAPABILITIES[HarnessKind.CURSOR_AGENT]
 
 
 # ------------------------------------------------------------------------------ one turn

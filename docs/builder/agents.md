@@ -107,7 +107,7 @@ Each harness has its own role type and supports specific mixins. The first colum
 | `qwen` | `QwenCodeAgent` | | | | | | | ✓ |
 | `grok` | `GrokBuildAgent` | | | | | | | ✓ |
 | `agy` | `AntigravityAgent` | | | | | | | ✓ |
-| `cursor-agent` | `CursorAgent` | | | | | ✓ | | |
+| `cursor-agent` | `CursorAgent` | | | | | ✓ | | ✓ |
 | `mcode` | `MiniMaxCodeAgent` | | | | | ✓ | | |
 | `litellm` | `LiteLLMAgent` | | | | | | | |
 | `acp` | `Agent` | | | | | | | |
