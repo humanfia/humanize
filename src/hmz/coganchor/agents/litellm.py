@@ -1,10 +1,15 @@
-"""A model called directly through litellm: one chat completion a turn, over the history.
+"""A model called directly through litellm: a chat completion a turn, over the history.
 
-Not a coding agent. There is no CLI, no tool, no filesystem and no hook of the model's own: a
-turn is the conversation so far and the prompt, sent as one chat completion, and the answer is
+Not a coding agent. There is no CLI, no shell, no filesystem and no hook of the model's own: a
+turn is the conversation so far and the prompt, sent as a chat completion, and the answer is
 what came back. Which is what a flow wants where the work is the model's judgement rather than
 an agent's hands -- a reviewer that reads what it is shown, a classifier, a judge -- and it costs
 one request rather than a CLI starting up.
+
+The one tool a model here may have is a flow's own (:meth:`SessionBase.offers`), offered as a
+function the completion may call. A completion that calls some has each run here, in this
+process, and is sent again with what they answered, until one comes back calling none -- which
+is the turn's answer. A command line of the flow's is refused: there is no shell to run one in.
 
 The conversation is a file of Humanize's own, one JSON line per message under the directory
 this agent keeps its sessions in, so a turn after the first is the file read back and the
@@ -37,7 +42,7 @@ import sys
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Protocol, cast
 
 from hmz.coganchor import backends, gateway
@@ -45,14 +50,16 @@ from hmz.coganchor import backends, gateway
 from .base import _IN_SHAPE, AgentBase, SessionBase
 from .config import AgentConfig
 from .event import Event, Failed, Saying, Unrecoverable, Usage, say
+from .tools import serve
 from .watchdog import Watchdog
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
     from pathlib import Path
 
     from pydantic import BaseModel
 
+    from hmz.coganchor.faking import ReflectiveTool
     from hmz.coganchor.fence import Fence
 
 __all__ = ["LiteLLMAgent", "LiteLLMAgentConfig", "LiteLLMSession"]
@@ -96,7 +103,11 @@ class LiteLLMAgentConfig(AgentConfig):
 
 
 class LiteLLMAgent(AgentBase):
-    """A model called through litellm, with no tools: see the module docstring."""
+    """A model called through litellm, with only the flow's tools: see the module docstring."""
+
+    #: The flow's tools are called by the model in its completions, which this process sends
+    #: and reads: nothing bridges them, and they reach the model wherever the flow is.
+    pipes_tools: ClassVar[bool] = True
 
     #: What it counts: the four kinds a chat completion's usage names.
     counts: ClassVar[frozenset[str]] = frozenset(
@@ -109,9 +120,10 @@ class LiteLLMAgent(AgentBase):
     def natively(self, fence: Fence) -> Fence:
         """The whole of it: a turn runs nothing, reads nothing and writes nothing.
 
-        A turn is one request from this process to the model's endpoint, and the model has no
-        tool to reach anything with. So there is nothing to put a fence around: what a flow's
-        permission keeps an agent from is what this one cannot do at all.
+        A turn is requests from this process to the model's endpoint, and the model has no
+        tool to reach anything with but the flow's own, which run as the flow. So there is
+        nothing to put a fence around: what a flow's permission keeps an agent from is what
+        this one cannot do at all.
 
         Args:
           fence: The fence this agent is held to.
@@ -135,6 +147,9 @@ class LiteLLMSession(SessionBase):
     #: The history is a file rather than a directory's, so a fork goes wherever it is asked.
     forks_elsewhere: ClassVar[bool] = True
 
+    #: Offered the flow's tools as functions its completions may call, run in this process.
+    takes_tools: ClassVar[bool] = True
+
     #: A model and nothing else: there is no shell for a command line to be run in.
     takes_clis: ClassVar[bool] = False
 
@@ -150,21 +165,28 @@ class LiteLLMSession(SessionBase):
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
     ) -> Iterator[Event]:
-        """Sends the history and the prompt as one chat completion, and reads the answer."""
+        """Sends the history and the prompt as a chat completion, and reads the answer.
+
+        With the flow's tools offered, one turn is as many completions as the model asks for:
+        each that comes back with calls has them run here and their results sent with the
+        next, until one comes back with none -- which is the answer.
+        """
         # Named here and kept here, as the history the turn adds to: a session no answer was
         # kept for is no session at all, and is named to nobody -- the run among them.
         session_id = self._id or f"session-{uuid.uuid4().hex}"
         model = self._model()
         saying = Saying()
         usage = Usage()
-        history: list[dict[str, str]] = []
-        asked = {"role": "user", "content": prompt}
+        spent = Usage()
+        history: list[dict[str, object]] = []
+        added: list[tuple[float, dict[str, object]]] = []
+        asked: dict[str, object] = {"role": "user", "content": prompt}
+        text = reasoning = ""
         try:
             module = _litellm()
             history = self._history()
             call: dict[str, object] = {
                 "model": model,
-                "messages": [*history, self._held_to(module, model, asked, schema)],
                 "stream": True,
                 "stream_options": {"include_usage": True},
                 "timeout": _SILENCE,
@@ -183,38 +205,56 @@ class LiteLLMSession(SessionBase):
                         "schema": schema.model_json_schema(),
                     },
                 }
-            # Under a clock, as every read a turn blocks on is: an endpoint that has stopped
-            # sending without closing is put down by the watchdog through `_lets_go`.
-            with Watchdog(self) as watch:
-                for chunk in self._answered(module, call):
-                    watch.saw()
-                    for choice in _listed(_field(chunk, "choices")):
-                        delta = _field(choice, "delta")
-                        for kind, name in (
-                            ("reasoning", "reasoning_content"),
-                            ("text", "content"),
-                        ):
-                            piece = _field(delta, name)
-                            if isinstance(piece, str) and piece:
-                                saying.delta(kind, piece)
-                    spent = _usage(_field(chunk, "usage"))
-                    if spent.total:
-                        usage = spent
-                    if self._cut:
-                        break
-                # Cut, the chunks end as cleanly as a finished answer's do: a turn the
-                # watchdog gave up on is not one that finished, and is raised here for the
-                # watchdog to say what it failed with.
-                _unless_wedged(self, model)
-            if usage.total:
-                self._spends(usage)
-            said = list(saying.rest())
-            text = "".join(one.text for one in said if one.kind == "text")
-            reasoning = "".join(one.text for one in said if one.kind == "reasoning")
-            self._keep(session_id, history, asked, text, reasoning, usage, model)
+
+            # This conversation's own, rather than every one the agent holds: there is no
+            # CLI here that is told of the agent's tools once for all of them.
+            def offered() -> tuple[ReflectiveTool, ...]:
+                return self.tools
+
+            if tools := offered():
+                call["tools"] = [_function(one) for one in tools]
+            sent = self._held_to(module, model, asked, schema)
+            answered = False
+            for _ in range(_ROUNDS):
+                saying, spent = Saying(), Usage()
+                call["messages"] = [*history, sent, *(_wire(one) for _, one in added)]
+                done = self._round(module, call, saying, model)
+                spent = done.spent
+                usage += spent
+                said = saying.rest()
+                text = "".join(one.text for one in said if one.kind == "text")
+                reasoning = "".join(one.text for one in said if one.kind == "reasoning")
+                for event in said:
+                    yield self._shows(event)
+                if not done.calls or self._cut:
+                    answered = True
+                    break
+                added.append((time.time(), _reaching(text, reasoning, done, model)))
+                for one in done.calls:
+                    yield self._shows(Event(kind="tool", text=_about(one)))
+                    added.append((time.time(), _answering(one, offered)))
+                text = reasoning = ""
+                if self._cut:
+                    break
+            else:
+                # Kept all the same: its tools have run, and a turn taken again is to know.
+                self._keep(session_id, history, asked, added, None, model)
+                self._adopt(session_id)
+                said = (
+                    f"litellm: {model} called tools {_ROUNDS} times in one turn without "
+                    "answering"
+                )
+                yield self._shows(Event(kind="failed", text=said))
+                raise Unrecoverable(1, ["litellm", model], output="", stderr=said)  # noqa: TRY301 -- re-raised as it is below
+            self._keep(
+                session_id,
+                history,
+                asked,
+                added,
+                (text, reasoning, spent) if answered else None,
+                model,
+            )
             self._adopt(session_id)
-            for event in said:
-                yield self._shows(event)
             tokens = int(usage.total)
             result = Event(
                 kind="result",
@@ -238,22 +278,84 @@ class LiteLLMSession(SessionBase):
                 # failure of the turn's own: the turn answers with what had been said, and
                 # the conversation goes on from it.
                 text = "".join(one.text for one in rest if one.kind == "text")
-                self._keep(session_id, history, asked, text, "", usage, model)
+                self._keep(session_id, history, asked, added, (text, "", spent), model)
                 self._adopt(session_id)
                 raise OSError(said) from why
+            if added:
+                # Failed after tools of the flow's had run, which a turn taken again must
+                # not take for never having happened: they are kept, with no answer.
+                self._keep(session_id, history, asked, added, None, model)
+                self._adopt(session_id)
             yield self._shows(Event(kind="failed", text=said))
             raise kind(1, ["litellm", model], output="", stderr=said) from why
         finally:
             self._live = None
             self._chunks = None
 
+    def _round(
+        self,
+        module: _LiteLLM,
+        call: dict[str, object],
+        saying: Saying,
+        model: str,
+    ) -> _Round:
+        """Sends one completion of the turn and reads it to its end.
+
+        Under a clock of its own, as every read a turn blocks on is: an endpoint that has
+        stopped sending without closing is put down by the watchdog through `_lets_go`. One
+        per completion rather than one for the turn, since what runs between two of them is
+        a tool of the flow's, which may take as long as the flow it starts and is not the
+        endpoint going quiet.
+
+        Args:
+          module: litellm.
+          call: What the completion is sent with.
+          saying: Where its words are gathered.
+          model: The model it is sent to, for what a turn the watchdog gave up on says.
+
+        Returns:
+          What the completion cost, called and thought.
+        """
+        done = _Round()
+        with Watchdog(self) as watch:
+            for chunk in self._answered(module, call):
+                watch.saw()
+                for choice in _listed(_field(chunk, "choices")):
+                    delta = _field(choice, "delta")
+                    for kind, name in (
+                        ("reasoning", "reasoning_content"),
+                        ("text", "content"),
+                    ):
+                        piece = _field(delta, name)
+                        if isinstance(piece, str) and piece:
+                            saying.delta(kind, piece)
+                    for piece in _listed(_field(delta, "tool_calls")):
+                        done.gathers(piece)
+                    for piece in _listed(_field(delta, "thinking_blocks")):
+                        done.thinks(piece)
+                counted = _usage(_field(chunk, "usage"))
+                if counted.total:
+                    done.spent = counted
+                if self._cut:
+                    break
+            # Cut, the chunks end as cleanly as a finished answer's do: a turn the watchdog
+            # gave up on is not one that finished, and is raised here for the watchdog to say
+            # what it failed with.
+            _unless_wedged(self, model)
+        if done.spent.total:
+            self._spends(done.spent)
+        for one in done.calls:
+            one["id"] = one["id"] or f"call-{uuid.uuid4().hex}"
+        done.calls = [one for one in done.calls if one["name"]]
+        return done
+
     @staticmethod
     def _held_to(
         module: _LiteLLM,
         model: str,
-        asked: dict[str, str],
+        asked: dict[str, object],
         schema: type[BaseModel] | None,
-    ) -> dict[str, str]:
+    ) -> dict[str, object]:
         """The prompt as it is sent: with the schema under it, where the model may not hold one.
 
         `response_format` is a parameter `drop_params` leaves off for a model that does not
@@ -271,7 +373,10 @@ class LiteLLMSession(SessionBase):
         if held:
             return asked
         shape = json.dumps(schema.model_json_schema(), indent=2)
-        return {**asked, "content": asked["content"] + _IN_SHAPE.format(schema=shape)}
+        return {
+            **asked,
+            "content": f"{asked['content']}{_IN_SHAPE.format(schema=shape)}",
+        }
 
     def _answered(self, module: _LiteLLM, call: dict[str, object]) -> Iterator[object]:
         """The answer's chunks, read on a thread of their own so that a cut ends the turn.
@@ -366,11 +471,13 @@ class LiteLLMSession(SessionBase):
         assert kept is not None  # noqa: S101 -- litellm's home is always known
         return kept / "sessions" / f"{session_id}.jsonl"
 
-    def _history(self) -> list[dict[str, str]]:
+    def _history(self) -> list[dict[str, object]]:
         """The conversation so far, as the messages a chat completion is sent.
 
         Read off this conversation's own file once it has one, and off the one it was forked
-        from for a fork's first turn, which is where the fork is cut.
+        from for a fork's first turn, which is where the fork is cut. The tools a turn called
+        and what they answered are in it as the model was sent them, so that the next turn's
+        model knows what it did.
 
         Raises:
           RuntimeError: If a conversation that has turns has no file to read them from.
@@ -383,30 +490,43 @@ class LiteLLMSession(SessionBase):
             lines = path.read_text(encoding="utf-8").splitlines()
         except FileNotFoundError:
             raise RuntimeError(f"litellm: no conversation kept at {path}") from None
-        held: list[dict[str, str]] = []
+        held: list[dict[str, object]] = []
         for line in lines:
             row = _mapping(_loaded(line))
             message = _mapping(row.get("message"))
             role, content = message.get("role"), message.get("content")
-            if isinstance(role, str) and isinstance(content, str):
-                held.append({"role": role, "content": content})
+            if isinstance(role, str) and (
+                isinstance(content, str) or _listed(message.get("tool_calls"))
+            ):
+                held.append(_wire(message))
         return held
 
     def _keep(
         self,
         session_id: str,
-        history: list[dict[str, str]],
-        asked: dict[str, str],
-        text: str,
-        reasoning: str,
-        usage: Usage,
+        history: list[dict[str, object]],
+        asked: dict[str, object],
+        added: list[tuple[float, dict[str, object]]],
+        answer: tuple[str, str, Usage] | None,
         model: str,
     ) -> None:
         """Writes the turn down, where the next turn reads the conversation back from.
 
         The whole file for the turn that opens a conversation -- a fork's included, which is
-        where the history it was cut from is copied -- and the two new lines for every turn
-        after it.
+        where the history it was cut from is copied -- and the new lines for every turn after
+        it: the prompt, each completion that called tools and what they answered, each when
+        it was, and the answer. Each completion's line carries what that one cost, so that
+        the lines of a turn add up to the turn.
+
+        Args:
+          session_id: The conversation.
+          history: What it was before this turn.
+          asked: The prompt, as the flow wrote it.
+          added: The completions that called tools and what the tools answered, as they
+            came, each with when.
+          answer: What the completion ending the turn said, thought and cost; or None for a
+            turn that ended on its tools, with no completion after them.
+          model: The model it was sent to.
         """
         path = self._file(session_id)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -430,15 +550,21 @@ class LiteLLMSession(SessionBase):
                 for one in history
             )
         rows.append({"type": "message", "timestamp": now, "message": asked})
-        answer: dict[str, object] = {
-            "role": "assistant",
-            "content": text,
-            "model": model,
-            "usage": dict(usage),
-        }
-        if reasoning:
-            answer["reasoning"] = reasoning
-        rows.append({"type": "message", "timestamp": time.time(), "message": answer})
+        rows.extend(
+            dict[str, object](type="message", timestamp=at, message=one)
+            for at, one in added
+        )
+        if answer is not None:
+            text, reasoning, usage = answer
+            said: dict[str, object] = {
+                "role": "assistant",
+                "content": text,
+                "model": model,
+                "usage": dict(usage),
+            }
+            if reasoning:
+                said["reasoning"] = reasoning
+            rows.append({"type": "message", "timestamp": time.time(), "message": said})
         with path.open("a" if self._id is not None else "w", encoding="utf-8") as kept:
             kept.writelines(json.dumps(row) + "\n" for row in rows)
 
@@ -543,3 +669,169 @@ def _usage(held: object) -> Usage:
     if written:
         kinds["cache_write"] = written
     return Usage(kinds)
+
+
+#: What of a message a chat completion is sent: what Humanize writes beside it on the line
+#: kept -- the model that answered, what it cost, what it thought -- is the trace's.
+_WIRE = ("role", "content", "tool_calls", "tool_call_id", "name", "thinking_blocks")
+
+#: How much of a call's arguments the line saying it carries.
+_ROOM = 120
+
+#: How many completions one turn may take before a model that only ever calls tools is
+#: given up on: far more than any answer needs, and a bound on one that never comes.
+_ROUNDS = 100
+
+
+def _wire(message: Mapping[str, object]) -> dict[str, object]:
+    """One message as a chat completion is sent it."""
+    return {key: message[key] for key in _WIRE if key in message}
+
+
+def _function(tool: ReflectiveTool) -> dict[str, object]:
+    """One of the flow's tools, as a chat completion offers the model a function."""
+    return {
+        "type": "function",
+        "function": {
+            "name": tool.name,
+            "description": tool.about,
+            "parameters": tool.schema(),
+        },
+    }
+
+
+@dataclass
+class _Round:
+    """One completion of a turn, as it came back: what it cost, called and thought.
+
+    Attributes:
+      spent: What it cost.
+      calls: The tools it called, each an id, a name and the arguments as the JSON text the
+        model wrote, in the order it called them.
+      thinking: Its thinking as the provider signs it, where one does -- Anthropic's, which
+        a completion that called tools must be sent back with for the next to be answered.
+    """
+
+    spent: Usage = field(default_factory=Usage)
+    calls: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
+    thinking: list[dict[str, object]] = field(default_factory=list[dict[str, object]])
+    #: Which of `calls` each number the provider streams them under is now.
+    _numbered: dict[int, int] = field(default_factory=dict[int, int])
+
+    def gathers(self, piece: object) -> None:
+        """Takes one streamed fragment of a tool call into the call it is a piece of.
+
+        A call is streamed as its id and name first and its arguments a fragment at a time
+        after them, each fragment numbered by which of the completion's calls it is of. Some
+        providers number every call alike, so a fragment opening with an id of its own is a
+        call of its own whatever its number; one with neither is of the call last opened.
+        """
+        at = _field(piece, "index")
+        number = at if isinstance(at, int) and not isinstance(at, bool) else None
+        marked = _field(piece, "id")
+        marked = marked if isinstance(marked, str) else ""
+        held: dict[str, str] | None = None
+        if number is not None and number in self._numbered:
+            held = self.calls[self._numbered[number]]
+        elif number is None and marked:
+            held = next((one for one in self.calls if one["id"] == marked), None)
+        elif number is None and not marked and self.calls:
+            held = self.calls[-1]
+        if held is None or (marked and held["id"] and held["id"] != marked):
+            held = {"id": "", "name": "", "arguments": ""}
+            self.calls.append(held)
+            if number is not None:
+                self._numbered[number] = len(self.calls) - 1
+        if marked:
+            held["id"] = marked
+        function = _field(piece, "function")
+        named = _field(function, "name")
+        if isinstance(named, str) and named:
+            held["name"] = named
+        arguments = _field(function, "arguments")
+        if isinstance(arguments, str):
+            held["arguments"] += arguments
+
+    def thinks(self, piece: object) -> None:
+        """Takes one streamed fragment of signed thinking into the block it is a piece of.
+
+        A block's thinking comes a fragment at a time and its signature at its end, so the
+        fragments of one kind are put together; a redacted block comes whole.
+        """
+        block = _mapping(piece)
+        kind = block.get("type")
+        last = self.thinking[-1] if self.thinking else None
+        if (
+            kind != "thinking"
+            or last is None
+            or last.get("type") != "thinking"
+            or (last.get("signature") and block.get("thinking"))
+        ):
+            self.thinking.append(dict(block))
+            return
+        for key in ("thinking", "signature"):
+            more = block.get(key)
+            if isinstance(more, str) and more:
+                last[key] = f"{last.get(key) or ''}{more}"
+
+
+def _reaching(text: str, reasoning: str, done: _Round, model: str) -> dict[str, object]:
+    """A completion that called tools, as the conversation holds it and the file keeps it."""
+    message: dict[str, object] = {
+        "role": "assistant",
+        "content": text or None,
+        "tool_calls": [
+            {
+                "id": one["id"],
+                "type": "function",
+                "function": {
+                    "name": one["name"],
+                    "arguments": one["arguments"] or "{}",
+                },
+            }
+            for one in done.calls
+        ],
+        "model": model,
+        "usage": dict(done.spent),
+    }
+    if done.thinking:
+        message["thinking_blocks"] = done.thinking
+    if reasoning:
+        message["reasoning"] = reasoning
+    return message
+
+
+def _answering(
+    call: dict[str, str], offered: Callable[[], tuple[ReflectiveTool, ...]]
+) -> dict[str, object]:
+    """Runs one tool the model called, here, and says what it answered as the model reads it.
+
+    Served as every backend's call of a flow's tool is (:func:`tools.serve`), in this process
+    and on the thread taking the turn: there is no CLI between the model and the flow, so
+    there is no bridge either, and the tool runs wherever the flow does. A call the tool
+    refuses, or one that names no tool, is answered to the model as what went wrong, for it
+    to call again: a flow must not end because a model called one of its tools wrongly.
+    """
+    try:
+        given: object = json.loads(call["arguments"] or "{}")
+    except json.JSONDecodeError as why:
+        said = f"the arguments are not JSON: {why}"
+    else:
+        asking = {
+            "jsonrpc": "2.0",
+            "id": 0,
+            "method": "tools/call",
+            "params": {"name": call["name"], "arguments": given},
+        }
+        answer = _mapping(serve(json.dumps(asking), offered))
+        if error := _mapping(answer.get("error")):
+            said = str(error.get("message") or "")
+        else:
+            content = _listed(_mapping(answer.get("result")).get("content"))
+            said = "".join(str(_mapping(one).get("text") or "") for one in content)
+    return {"role": "tool", "tool_call_id": call["id"], "content": said}
+
+
+def _about(call: dict[str, str]) -> str:
+    """The line saying a tool was called: its name, and what it was called with."""
+    return f"{call['name']} {call['arguments']}".strip()[:_ROOM]

@@ -75,7 +75,7 @@ Each harness name matches its installed command; `dsh` and `litellm` are Python 
 | `litellm` | LiteLLM |  | `LiteLLMAgent` | `pip install 'litellm>=1.105'` |
 | any name | A CLI added over ACP | | `AcpAgent` | Added by its command. See [Gateways, LiteLLM and custom CLIs](/user/gateways). |
 
-Install the matching Humanize extra for `dsh` (`hmz[dsh]`), `kimi` (`hmz[kimi]`), and `litellm` (`hmz[litellm]`). `litellm` is a bare model rather than a coding agent: it runs one chat completion per turn with no tools or files.
+Install the matching Humanize extra for `dsh` (`hmz[dsh]`), `kimi` (`hmz[kimi]`), and `litellm` (`hmz[litellm]`). `litellm` is a bare model rather than a coding agent: it runs a chat completion per turn with no shell or files. A flow's `mcp`-mode reflective tools are its only tools: the model calls them as functions, Humanize runs each in the flow and sends back the answers, and the turn ends on the first completion that calls none.
 
 ## Capabilities
 
@@ -100,7 +100,7 @@ Three mixins name sets often needed together, and declaring one declares its par
 | `mimo` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
 | `cursor-agent` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
 | `mcode` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
-| `litellm` |  |  |  |  |  |  |  |  | anywhere |  |
+| `litellm` | `mcp` |  |  |  |  |  |  |  | anywhere |  |
 | ACP CLI | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
 
 ## Other harness facts

@@ -2,7 +2,8 @@
 
 One JSONL file a conversation, written by Humanize's own driver: a `session` header naming
 the conversation it was forked from, then one `message` row a message, an answer carrying the
-model and what its request spent.
+model and what its request spent. An answer calling the flow's tools is followed by a `tool`
+message for each, saying what it answered, before the next answer of the turn.
 """
 
 from __future__ import annotations
@@ -91,9 +92,12 @@ def _header(path: pathlib.Path) -> dict[str, Any]:
 
 
 def _parse(path: pathlib.Path, window: tuple[float, float]) -> list[Action]:
-    """Turns one conversation into a turn per prompt, with its thinking and its answer."""
+    """Turns one conversation into a turn per prompt, with its thinking, tools and answer."""
     actions: list[Action] = []
     turn: Action | None = None
+    # The calls of the turn not yet answered, by the id each was made under, oldest first.
+    calling: list[tuple[str, Action]] = []
+    since = 0.0
     for record in records(path):
         moment = record.get("timestamp")
         if not isinstance(moment, (int, float)) or isinstance(moment, bool):
@@ -110,10 +114,25 @@ def _parse(path: pathlib.Path, window: tuple[float, float]) -> list[Action]:
             turn = Action(
                 f"turn: {summarize(body)}", "turn", at, at, {"prompt": truncate(body)}
             )
+            since = at
+            continue
+        if message.get("role") == "tool":
+            # What one of the flow's tools answered, onto the call it answers.
+            marked = str(message.get("tool_call_id") or "")
+            found = next(
+                (n for n, (one, _) in enumerate(calling) if one == marked), None
+            )
+            if found is not None:
+                called = calling.pop(found)[1]
+                called.end = max(called.end, at)
+                called.args["output"] = truncate(body)
+            if turn is not None:
+                turn.end = max(turn.end, at)
+            since = at
             continue
         if message.get("role") != "assistant":
             continue
-        start = turn.start if turn is not None else at
+        start = since if turn is not None else at
         think = Action("think", "llm", start, at, {"model": message.get("model")})
         if message.get("usage") is not None:
             think.args["usage"] = truncate(message["usage"])
@@ -122,6 +141,26 @@ def _parse(path: pathlib.Path, window: tuple[float, float]) -> list[Action]:
             think.name = f"think: {summarize(reasoning)}"
             think.args["thinking"] = truncate(reasoning)
         actions.append(think)
+        calls = message.get("tool_calls")
+        if isinstance(calls, list) and calls:
+            # A completion that called tools, which the turn goes on past.
+            for one in cast("list[object]", calls):
+                function = mapping(mapping(one).get("function"))
+                named = str(function.get("name") or "tool")
+                arguments = function.get("arguments")
+                action = Action(
+                    f"tool: {named}",
+                    "tool",
+                    at,
+                    at,
+                    {"tool": named, "input": truncate(arguments)},
+                )
+                calling.append((str(mapping(one).get("id") or ""), action))
+                actions.append(action)
+            if turn is not None:
+                turn.end = max(turn.end, at)
+            since = at
+            continue
         actions.append(
             Action(
                 f"say: {summarize(body)}", "message", at, at, {"text": truncate(body)}

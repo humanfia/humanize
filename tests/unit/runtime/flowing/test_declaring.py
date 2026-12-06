@@ -257,6 +257,8 @@ def test_an_agent_roles_tools_are_split_by_mode_into_its_grant() -> None:
 
     assert (role.tools, role.clis) == ((TOOL,), (CLI,))
     assert role.grant is Grant.of(role.capabilities, tools=(TOOL,), clis=(CLI,))
+    # Served as functions its completions call, by the one harness with no shell too.
+    assert serves("litellm", role) is False  # it also holds a cli-mode tool
 
 
 @pytest.mark.parametrize(
@@ -273,6 +275,7 @@ def test_an_agent_roles_tools_are_split_by_mode_into_its_grant() -> None:
         DeepSeekHarnessAgent,
         GrokBuildAgent,
         KimiCodeAgent,
+        LiteLLMAgent,
     ],
 )
 def test_a_role_typed_as_a_harness_that_takes_mcp_may_declare_mcp_tools(
@@ -343,7 +346,7 @@ def test_a_role_with_cli_tools_is_served_by_any_harness_but_litellm() -> None:
     assert not serves("litellm", role)
 
 
-def test_a_role_with_mcp_tools_is_served_only_where_mcp_is_taken() -> None:
+def test_a_role_with_mcp_tools_is_served_by_every_harness() -> None:
     class Offering(Agent):
         tools = (TOOL,)
 
@@ -352,11 +355,8 @@ def test_a_role_with_mcp_tools_is_served_only_where_mcp_is_taken() -> None:
 
     (role,) = agent_roles(Agents, HERE, {"Offering": Offering})
 
-    assert serves("claude", role)
-    assert not serves("litellm", role)
-    assert role.unserved(HarnessKind.LITELLM) == (
-        "declares mcp-mode tools, which litellm cannot be handed"
-    )
+    assert all(serves(kind.value, role) for kind in HarnessKind)
+    assert role.unserved(HarnessKind.LITELLM) is None
 
 
 class OldTools(Agent):
@@ -399,8 +399,10 @@ class WithOlderClis(AgentCollection):
         (WithToolsNotReflectiveTools, "tools is not a tuple of ReflectiveTool"),
         (WithToolNamedTwice, "tools names one tool twice"),
         (WithToolNamedTwiceAcrossModes, "tools names one tool twice"),
-        (WithLiteLLMTools, "mcp-mode tools, which litellm cannot take; it takes none"),
-        (WithLiteLLMClis, "cli-mode tools, which litellm cannot take; it takes none"),
+        (
+            WithLiteLLMClis,
+            "cli-mode tools, which need an agent with a shell, and litellm is a model",
+        ),
         (WithOutworlderClis, "an Outworlder is handed no tools"),
         (WithOldTools, r"_tools is no longer read: name it tools"),
         (WithOldClis, r"clis is no longer read: .*ReflectiveTool\(mode='cli'\)"),

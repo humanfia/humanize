@@ -669,7 +669,7 @@ class AgentView:
                 )
             if env is not None:
                 raise UnsupportedOperation(
-                    f"{self._role}: litellm is a model called directly, with no tools and "
+                    f"{self._role}: litellm is a model called directly, with no shell and "
                     "no filesystem, so its turns work in no environment; run it with "
                     "env=None"
                 )

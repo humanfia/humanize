@@ -1175,6 +1175,14 @@ def _agent_type(
         takes = REFLECTIVE_MODES[harness]
         for mode, held in (("mcp", offered), ("cli", shelved)):
             if held and mode not in takes:
+                if mode == "cli" and harness is HarnessKind.LITELLM:
+                    # A command line is a program the agent runs, and litellm, a model
+                    # called directly, has nowhere to run one.
+                    raise FlowDefinitionError(
+                        f"{where}.tools holds cli-mode tools, which need an agent with a "
+                        "shell, and litellm is a model called directly; declare them "
+                        "mode='mcp' instead"
+                    )
                 raise FlowDefinitionError(
                     f"{where}.tools holds {mode}-mode tools, which {harness} cannot "
                     f"take; it takes {' and '.join(sorted(takes)) or 'none'}"

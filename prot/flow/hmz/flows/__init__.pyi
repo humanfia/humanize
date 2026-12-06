@@ -626,9 +626,9 @@ class Agent(Protocol):
 class HarnessKind(StrEnum):
     """The harnesses, each valued as the command line names it.
 
-    `LITELLM` is a model called directly, one chat completion per turn over the
-    session's history, with no tools, shell or filesystem. `ACP` is a harness a user
-    added, driven over the Agent Client Protocol.
+    `LITELLM` is a model called directly, chat completions over the session's history,
+    with no shell or filesystem and no tools but the flow's `mcp`-mode tools. `ACP` is a
+    harness a user added, driven over the Agent Client Protocol.
     """
 
     CLAUDE = "claude"
@@ -650,7 +650,7 @@ class HarnessKind(StrEnum):
 REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]]
 """Read-only: each `HarnessKind` to the `ReflectiveTool` modes its harness takes.
 
-`cli` for every harness but `litellm`; `mcp` for every harness but `litellm`.
+`cli` for every harness but `litellm`, which has no shell; `mcp` for every harness.
 """
 
 HARNESS_AGENTS: Mapping[HarnessKind, type]
@@ -823,10 +823,17 @@ class AntigravityAgent(Agent, Protocol): ...
 class DeepSeekHarnessAgent(Agent, GoalCommandAgentMixin, Protocol): ...
 
 class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
-    """Takes no `env` or `harness_runtime`, and no reflective tools."""
+    """Takes no `env` or `harness_runtime`, and no `cli`-mode tools.
+
+    Its `mcp`-mode tools are offered as functions the model's chat completions may call: a
+    completion calling any has each one run, and the model is sent their answers and asked
+    again, all within the one turn, until a completion calls none; that one is the turn's
+    answer. Every completion counts toward the turn's tokens and budget. A turn whose
+    100th completion still calls tools fails with `HarnessUnrecoverable`.
+    """
 
 class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol):
-    """With a fake tool offered, some CLIs raise `HarnessUnrecoverable` on every turn.
+    """With an `mcp`-mode tool offered, some CLIs raise `HarnessUnrecoverable` on every turn.
 
     Those are the CLIs that say at the handshake they start no MCP server over stdio
     (`"stdio": false` in their `mcpCapabilities`).

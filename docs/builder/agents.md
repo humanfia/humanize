@@ -108,7 +108,7 @@ Each harness has its own role type and supports specific mixins. The first colum
 | `agy` | `AntigravityAgent` | | | | | | | ✓ |
 | `cursor-agent` | `CursorAgent` | | | | | ✓ | | ✓ |
 | `mcode` | `MiniMaxCodeAgent` | | | | | ✓ | | ✓ |
-| `litellm` | `LiteLLMAgent` | | | | | | | |
+| `litellm` | `LiteLLMAgent` | | | | | | | ✓ |
 | `acp` | `AcpAgent` | | | | | | | ✓ |
 
 `acp` represents any custom CLI added by a user; give it to `-a` by the name it was added under, not as `acp`. It supports forking in place and nothing else, and takes `mcp`-mode tools.
@@ -155,7 +155,7 @@ Read these properties on an agent to see what fills its role:
 
 ## Use a bare model
 
-Type a role as `LiteLLMAgent`, or pass `-a judge=litellm/MODEL` to a plain `Agent` role, to call a model directly. Each turn runs one chat completion over the session history without a CLI, tools, shell, or files. Use this for roles that only judge text.
+Type a role as `LiteLLMAgent`, or pass `-a judge=litellm/MODEL` to a plain `Agent` role, to call a model directly. Each turn runs a chat completion over the session history without a CLI, shell, or files. Use this for roles that only judge text. Its only tools are the role's `mcp`-mode `tools`, which the model calls as functions; see [Tools the agent can call](/builder/tools).
 
 ```python
 class Agents(AgentCollection):

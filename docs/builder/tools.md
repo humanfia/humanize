@@ -188,12 +188,14 @@ Non-zero exits do not fail the turn. The agent reads the output and exit status 
 
 ## Check which harnesses work
 
-`hmz.flows.REFLECTIVE_MODES` maps each harness to the modes it takes. `cli` mode works on every harness except `litellm`, which has no shell. `mcp` mode needs a harness that can be given a tool it was not shipped with:
+`hmz.flows.REFLECTIVE_MODES` maps each harness to the modes it takes. `mcp` mode works on every harness. `cli` mode works on every harness except `litellm`, which has no shell: a `LiteLLMAgent` role with a `cli`-mode tool fails to load, and `-a` refuses `litellm` for any other role with one.
 
 | | Harness (`-a`) |
 | --- | --- |
 | `mcp` and `cli` | `claude`, `codex`, `cursor-agent`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh`, `kimi`, `mcode`, `acp` |
-| neither | `litellm` |
+| `mcp` only | `litellm` |
+
+On `litellm`, `mcp`-mode tools are offered as functions in the chat completion. When the model calls one, Humanize runs it in the flow, sends the answer back, and asks again; the turn ends on the first completion that calls no tool. Every completion counts toward the turn's tokens and budget. A turn whose 100th completion still calls tools fails.
 
 On `cursor-agent`, `mcp`-mode tools reach the agent as an MCP server in its user-level `mcp.json`, written into a private copy of its home for each turn, so Cursor runs it without a per-project approval and does not approve the workspace's own `.cursor/mcp.json` servers with it. A turn in a fence runs with `--force`, so the model calls the tools without asking. An agent with no permission runs without `--force`, where Cursor's print mode declines each tool call, so offering it tools raises `Unserved`.
 

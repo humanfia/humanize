@@ -32,7 +32,7 @@ Humanize names an agent by its installed command and offers it when that command
 
 `dsh` and `litellm` are Python packages, not standalone programs. `dsh`, `kimi` and `litellm` require an `hmz` package extra; if an extra is missing, the terminal agent list shows the exact command to install it.
 
-`litellm` is a bare model with no tools, not a coding agent. See [Gateways, LiteLLM and custom CLIs](/user/gateways) to use it or to add any other CLI that speaks the Agent Client Protocol.
+`litellm` is a bare model with no shell or files, not a coding agent. See [Gateways, LiteLLM and custom CLIs](/user/gateways) to use it or to add any other CLI that speaks the Agent Client Protocol.
 
 After installing an agent, sign in once in its own CLI or add an account in Humanize. See [Accounts](/user/accounts).
 

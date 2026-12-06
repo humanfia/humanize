@@ -1108,46 +1108,26 @@ class DeepSeekHarnessAgent(Agent, GoalCommandAgentMixin, Protocol):
 
 
 class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
-    """A model called through litellm, with everything it can do: its turns take no `env`."""
+    """A model called through litellm, with everything it can do: its turns take no `env`.
+
+    Its tools are the flow's own alone, offered as functions its completions call and run in
+    the flow's process; it has no shell, so no `clis`.
+    """
 
 
 class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol):
     """A CLI added by hand, known by the protocol it speaks, with everything that serves."""
 
 
-#: The harnesses that can be handed a tool they were not shipped with, which is what an
-#: `mcp`-mode :class:`~hmz.flows.ReflectiveTool` is.
-_MCP_HARNESSES = frozenset(
-    {
-        HarnessKind.CLAUDE,
-        HarnessKind.CODEX,
-        HarnessKind.CURSOR_AGENT,
-        HarnessKind.OPENCODE,
-        HarnessKind.MIMO,
-        HarnessKind.QWEN,
-        HarnessKind.GROK,
-        HarnessKind.PI,
-        HarnessKind.OMP,
-        HarnessKind.AGY,
-        HarnessKind.DSH,
-        HarnessKind.KIMI,
-        HarnessKind.MCODE,
-        HarnessKind.ACP,
-    }
-)
-
-#: The modes of :class:`~hmz.flows.ReflectiveTool` each harness takes: `cli` wherever there is a
-#: shell to run a program in, which is everywhere but litellm, and `mcp` where the harness can
-#: be handed a tool it was not shipped with.
+#: The modes of :class:`~hmz.flows.ReflectiveTool` each harness takes: `mcp` everywhere, each
+#: harness being handed the flow's tools as MCP servers or, on litellm, as functions its chat
+#: completions call; and `cli` wherever there is a shell to run a program in, which is
+#: everywhere but litellm.
 REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]] = (
     MappingProxyType(
         {
             kind: frozenset[Literal["mcp", "cli"]](
-                ()
-                if kind is HarnessKind.LITELLM
-                else ("cli", "mcp")
-                if kind in _MCP_HARNESSES
-                else ("cli",)
+                ("mcp",) if kind is HarnessKind.LITELLM else ("cli", "mcp")
             )
             for kind in HarnessKind
         }

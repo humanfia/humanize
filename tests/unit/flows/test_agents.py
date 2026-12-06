@@ -561,27 +561,11 @@ def test_every_harness_has_a_protocol() -> None:
     assert set(HARNESS_AGENTS) == set(HarnessKind)
 
 
-def test_every_harness_but_litellm_takes_cli_tools_and_some_take_mcp_ones() -> None:
+def test_every_harness_takes_mcp_tools_and_all_but_litellm_take_cli_ones() -> None:
     assert set(REFLECTIVE_MODES) == set(HarnessKind)
-    assert REFLECTIVE_MODES[HarnessKind.LITELLM] == frozenset()
-    assert {kind for kind, modes in REFLECTIVE_MODES.items() if "mcp" in modes} == {
-        HarnessKind.CLAUDE,
-        HarnessKind.CODEX,
-        HarnessKind.CURSOR_AGENT,
-        HarnessKind.OPENCODE,
-        HarnessKind.MIMO,
-        HarnessKind.QWEN,
-        HarnessKind.GROK,
-        HarnessKind.PI,
-        HarnessKind.OMP,
-        HarnessKind.AGY,
-        HarnessKind.DSH,
-        HarnessKind.KIMI,
-        HarnessKind.MCODE,
-        HarnessKind.ACP,
-    }
+    assert REFLECTIVE_MODES[HarnessKind.LITELLM] == frozenset({"mcp"})
     assert all(
-        "cli" in modes
+        modes == {"mcp", "cli"}
         for kind, modes in REFLECTIVE_MODES.items()
         if kind is not HarnessKind.LITELLM
     )

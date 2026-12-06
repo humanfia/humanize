@@ -658,6 +658,15 @@ async def test_a_flows_tools_are_offered_to_a_cli_that_pipes_them_from_another_m
     assert [one.name for one in _talk(session).offered] == ["note"]
 
 
+async def test_a_flows_tools_are_offered_to_a_model_called_directly(
+    coganchor: type[CLI],
+) -> None:
+    session = await _tooled(HarnessKind.LITELLM, AUTO)
+
+    assert _cli(session).config.machine is None
+    assert [one.name for one in _talk(session).offered] == ["note"]
+
+
 async def test_a_flows_tools_are_offered_to_a_cli_run_here_for_another_machine(
     coganchor: type[CLI],
 ) -> None:
