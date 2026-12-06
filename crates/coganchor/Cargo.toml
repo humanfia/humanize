@@ -24,8 +24,8 @@ anyhow = "1"
 caseless = "0.2"
 clap = { version = "4", features = ["derive", "env"] }
 libc = "0.2"
-nix = { version = "0.31", features = ["fs", "ioctl", "mman", "net", "poll", "process", "ptrace", "pthread", "resource", "signal", "socket", "term", "uio", "user", "dir", "hostname", "sched"] }
-rusqlite = { version = "0.41", features = ["bundled"] }
+nix = { version = "0.32", features = ["fs", "ioctl", "mman", "net", "poll", "process", "ptrace", "pthread", "resource", "signal", "socket", "term", "uio", "user", "dir", "hostname", "sched"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
@@ -71,7 +71,7 @@ tower-service = "0.3"
 # The cog's S3 client: requests signed by nobody, sent on the edge's HTTP/2 connection.
 rusty-s3 = "0.12"
 url = "2"
-base64 = "0.22"
+base64 = "0.23"
 # A `p2p` edge is one WebRTC data channel (webrtc-rs: pure Rust, ring, so the static musl
 # builds need nothing more), its signals carried by the controller.
 webrtc = "0.21"
