@@ -727,9 +727,11 @@ def test_a_list_by_folder_with_nothing_to_show_keeps_a_heading(engine: str) -> N
         expect(page.locator("[data-hmz=epics] .side-quiet")).to_have_text(
             "Nothing here yet"
         )
-        # Where its rows would be, what starts a chat in it.
-        fresh = page.locator("[data-hmz=epics] [data-hmz=group-empty-new]")
-        expect(fresh).to_have_text("New chat")
+        # Said alone: no button stands under it, the `+` of its heading starts a chat.
+        expect(
+            page.locator("[data-hmz=epics] [data-hmz=group-empty-new]")
+        ).to_have_count(0)
+        expect(page.locator("[data-hmz=epics] [data-hmz=group-add]")).to_have_count(1)
         # What brings the chat back is on that heading, and so are the settings of
         # `No folder`: its archived chats.
         menu = _group_and_sort(page)
@@ -740,14 +742,13 @@ def test_a_list_by_folder_with_nothing_to_show_keeps_a_heading(engine: str) -> N
         page.get_by_role("menuitemcheckbox", name="Chats").click()
         expect(epics).to_have_count(1)
         _named(page, "No folder")
-        expect(fresh).to_have_count(0)
         page.keyboard.press("Escape")
         menu = _group_and_sort(page)
         menu.get_by_role("menuitem", name="Show").hover()
         page.get_by_role("menuitemcheckbox", name="Chats").click()
         page.keyboard.press("Escape")
-        fresh.click()
-        # In no folder, as the heading it stands under says.
+        page.locator("[data-hmz=epics] [data-hmz=group-add]").click()
+        # In no folder, as the heading it stands on says.
         expect(page).to_have_url(re.compile(r"#/new/chat\?scratch=1$"))
 
 
