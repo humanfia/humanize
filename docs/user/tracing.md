@@ -60,9 +60,9 @@ The terminal output does not change. The profiles are saved in the epic for you 
 
 ## Read a trace in the app {#in-the-app}
 
-Open an epic and click the **Exomyth** icon in the top bar, or open the epic's menu in the sidebar and choose **Exomyth**. If the epic is still running, the page refreshes every 2 seconds.
+Open an epic and press **Timeline** in the strip under its top bar, or open the epic's menu in the sidebar and choose **Exomyth**. If the epic is still running, the page refreshes every 2 seconds. The strip stays above the timeline, so **Graph**, **List** and **Sessions** take you back to the epic's other views, and **Details** on the top bar shows or hides the panel.
 
-![An ended epic in Humanize Desktop with the pointer on the Exomyth icon of its top bar](/shots/user-tracing-open.svg)
+![An ended epic in Humanize Desktop with the pointer on Timeline in the strip under its top bar](/shots/user-tracing-open.svg)
 
 The top bar shows the epic's state, process count, span count and duration. Below it are the **Timeline** and **Flame** tabs. Click **Copy link** to copy the address of the current view.
 

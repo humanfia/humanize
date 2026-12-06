@@ -38,17 +38,48 @@
     grid-area: 2 / 2 / 4 / 3;
   }
 
+  /* An epic's bar runs over its panel the same way, with the strip of its views under it at the
+     left, over the graph, the session or the log shown and the box that says a line to it. */
+  .view-epic.flow-view {
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+
+  .flow-view > .work {
+    display: contents;
+  }
+
+  .flow-view > .work > .bar-holder {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+
+  .flow-view > .work > .epic-nav {
+    grid-area: 2 / 1;
+  }
+
+  .flow-view > .work > .epic-main {
+    grid-area: 3 / 1;
+  }
+
+  .flow-view > .work > .dock {
+    grid-area: 4 / 1;
+  }
+
+  .flow-view > .inspector {
+    grid-area: 2 / 2 / 5 / 3;
+  }
+
   /* In Humanize Desktop's window on Windows the bar, not the pane, is under the window's own
-     buttons then -- a chat's, and a new epic's beside its flow's set-up -- unless Ai-chan's drawer, open beside the view, is. */
-  :root[data-shell='windows']:not([data-fullscreen]) .view:is(.chat-view, .view-epic-new):has(> .inspector:not([hidden])) .bar {
+     buttons then -- a chat's, an epic's, and a new epic's beside its flow's set-up -- unless
+     Ai-chan's drawer, open beside the view, is. */
+  :root[data-shell='windows']:not([data-fullscreen]) .view:is(.chat-view, .flow-view, .view-epic-new):has(> .inspector:not([hidden])) .bar {
     padding-right: calc(var(--space-8) + var(--captions));
   }
 
-  :root[data-shell='windows']:not([data-fullscreen]) .app.aichan-open .view:is(.chat-view, .view-epic-new):has(> .inspector:not([hidden])) .bar {
+  :root[data-shell='windows']:not([data-fullscreen]) .app.aichan-open .view:is(.chat-view, .flow-view, .view-epic-new):has(> .inspector:not([hidden])) .bar {
     padding-right: var(--space-8);
   }
 
-  :root[data-shell='windows']:not([data-fullscreen]) :is(.chat-view, .view-epic-new) .panel-close {
+  :root[data-shell='windows']:not([data-fullscreen]) :is(.chat-view, .flow-view, .view-epic-new) .panel-close {
     right: var(--space-8);
   }
 
@@ -164,9 +195,8 @@
   }
 }
 
-/* The pane beside a chat is picked on the chat's bar, as a session's is: it is headed by its
-   name, in a row as high as the bar an epic's panel keeps its tabs in, and its environment by no
-   tabs of its own. */
+/* The pane beside a chat or an epic is picked on its bar, as a session's is: it is headed by its
+   name, in a row as high as the bar, and a chat's environment by no tabs of its own. */
 .pane-title {
   position: sticky;
   top: 0;

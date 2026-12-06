@@ -24,14 +24,14 @@
 
 import { asides, board, outworlders, question, saying } from '../acting.js'
 import { settle } from '../asking/card.js'
-import { call, daemon, exported, given, hash, idOf, refresh } from '../api.js'
+import { call, daemon, given, hash, idOf, refresh } from '../api.js'
 import { go, renamed } from '../app.js'
 import { confirming } from '../confirm.js'
-import { acting, ago, badge, flowName, pathText, copier, empty, fill, h, headline, icon, lasting, patched, problem, secondsOf, when } from '../dom.js'
+import { acting, ago, badge, flowName, pathText, empty, fill, h, headline, icon, lasting, patched, problem, secondsOf, when } from '../dom.js'
 import { agentLabel } from '../chips/agent.js'
 import { envSaid, environmentChip } from '../chips/environment.js'
 import { modelFact } from '../chips/model.js'
-import { PANES, paneOf, standing as standingSaid, stoppable, thousands, toggled, usageRows } from '../desk.js'
+import { EPIC_PANES, PANES, paneOf, standing as standingSaid, stoppable, thousands, toggled, usageRows } from '../desk.js'
 import { ask, chatAsk, follow } from '../held.js'
 import { pieces, t } from '../i18n.js'
 import { fronted, logKey, logs } from '../logged.js'
@@ -45,12 +45,13 @@ import { archiving, retitling } from '../chat-actions.js'
 import { pathOf, worksIn } from '../chats.js'
 import { chatting as isChat, going as runOf, live, lookedAt, markOf, over, read as markRead, sessionsOf, took, watch, written } from '../epic.js'
 import { graph } from '../graph.js'
-import { bar, choice, dragged, keep, kept, menu, section as heading, sidePanel, submenu, tabbed } from '../shell.js'
-import { backedSaid, epicMenu, upload } from '../sidebar.js'
+import { bar, choice, dragged, keep, kept, menu, section as heading, sidePanel, submenu } from '../shell.js'
+import { epicMenu } from '../sidebar.js'
 import { copy, menuOn, toast } from '../ui.js'
 import { saidTraced, sayer, tracedLines, walked } from '../transcript.js'
 import { completions, pathItems, pathParts, preferSaid, RESERVED, route, typing } from '../natives.js'
 import { barButton, paneButtons } from './chatbar.js'
+import { strip } from './epicnav.js'
 import { panelsOf, usedLine } from './envs/tree.js'
 
 /** The most lines of a run going drawn at once: past it, the oldest go. */
@@ -77,15 +78,25 @@ export function mount(root, { parts, query }) {
   let left = false
   /** The buttons of the panes beside a chat, once its bar is drawn. */
   let panes = null
-  // A chat's bar says which pane is open, each time its panel opens or shuts.
-  const panel = sidePanel(t('the epic'), { told: () => panes && sayPanes() })
+  /** The buttons of the panes beside an epic of a flow, made once its bar is first drawn. */
+  let epicPanes = null
+  /** Which of those panes the epic has: its board and its people only where it keeps them. */
+  let epicHas = new Set(['epic', 'aside'])
+  /** The strip of the epic's views, under its bar, made once the epic is known not to be a chat. */
+  let views = null
+  /** The agents and people the epic was last drawn with, which `Sessions` lists as it opens. */
+  let viewAgents = []
+  // A chat's bar, or an epic's, says which pane is open, each time its panel opens or shuts.
+  const panel = sidePanel(t('the epic'), { told: () => (panes ? sayPanes() : epicPanes && sayEpicPanes()) })
   // Not drawn until what is in front is known: a chat's is shut where an epic's is open, and
   // neither is opened only to be shut, nor with nothing in it where nothing is going.
   panel.node.classList.add('unsettled')
   const head = h('div', { class: 'bar-holder' })
+  /** Where the strip of the epic's views stands, under its bar: empty for a chat. */
+  const nav = h('div', { class: 'epic-nav' })
   const main = h('div', { class: 'epic-main' })
   const dock = h('div', { class: 'dock', 'data-hmz': 'dock' })
-  const view = h('div', { class: 'view view-epic' }, h('div', { class: 'work' }, head, main, dock), panel.node)
+  const view = h('div', { class: 'view view-epic' }, h('div', { class: 'work' }, head, nav, main, dock), panel.node)
   fill(root, view)
 
   // A person is read by their log, as the terminal interface's monitor reads one; an agent is
@@ -218,10 +229,13 @@ export function mount(root, { parts, query }) {
       panel.keptAs('hmz-chat-panel', false)
     }
     panel.node.classList.remove('unsettled')
-    // A chat's bar runs over its panel too, so a pane's button stays where it was pressed.
+    // A chat's bar, and an epic's, runs over its panel too, so a pane's button stays where it
+    // was pressed.
     view.classList.toggle('chat-view', chat)
+    view.classList.toggle('flow-view', !chat)
     if (chat) followCatalogue(detail, run)
     drawHead(detail, run, chat)
+    if (!chat) drawViews(detail, model)
     if (chat || reading(mode)) drawThread(detail, said)
     else drawGraph(detail, run, model)
     drawDock(detail, run)
@@ -242,32 +256,32 @@ export function mount(root, { parts, query }) {
     const spent = run && held().figures && held().figures.tally && held().figures.tally[1] ? held().figures.tally[1].split(' · ')[0] : detail.spent ? detail.spent.money : ''
     const stopWaits = Date.now() - (stopsAsked.get(detail.name) || 0) < STOP_WAITS
     if (chat) return drawChatHead(detail, going)
-    region('head', [mode, detail.name, detail.task, detail.flow, detail.picks_up, state, going, run && run.state, detail.backed, stopWaits], () => {
+    region('head', [detail.name, detail.task, detail.flow, detail.picks_up, state, going, run && run.state, stopWaits], () => {
       const actions = []
-      if (!chat && going && run.state === 'running') actions.push(stopWaits ? h('button', { class: 'btn danger', type: 'button', disabled: true }, t('Stopping…')) : confirming({ label: t('Stop'), ask: t('Stop this epic?'), yes: t('Stop'), no: t('Cancel'), busy: t('Stopping…'), held: true, act: () => stopping(detail.name) }))
-      else if (!chat && going && run.state === 'stopping') actions.push(confirming({ label: t('Force stop'), ask: t('Close every session now?'), yes: t('Force stop'), no: t('Cancel'), busy: t('Stopping…'), act: () => ask(here, 'force') }))
-      if (!going && detail.picks_up && !chat) actions.push(h('a', { class: 'btn primary', href: hash(`/new?flow=${encodeURIComponent(detail.flow)}&resume=${encodeURIComponent(detail.name)}`) }, icon('resume'), t('Resume')))
-      if (!chat) actions.push(h('a', { class: 'icon-btn', href: hash(`/epics/${encodeURIComponent(detail.name)}/exomyth`), 'aria-label': t('Exomyth'), title: t('Exomyth'), 'data-hmz': 'exomyth-open' }, icon('chart')))
-      if (!going) actions.push(h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Export'), title: t('Export'), onclick: () => exported(detail.name).catch((error) => toast(error.message)) }, icon('download')))
-      // How each target last took it, said on hover; read again as the epic is.
-      actions.push(h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Upload'), title: backedSaid(detail.backed) || t('Upload'), 'data-hmz': 'upload', onclick: uploading }, icon('up')))
-      actions.push(copier(t('Copy link'), () => location.href))
-      actions.push(panel.toggle)
-      const base = hash(`/epics/${encodeURIComponent(detail.name)}`)
+      if (going && run.state === 'running') actions.push(stopWaits ? h('button', { class: 'btn danger', type: 'button', disabled: true }, t('Stopping…')) : confirming({ label: t('Stop'), ask: t('Stop this epic?'), yes: t('Stop'), no: t('Cancel'), busy: t('Stopping…'), held: true, act: () => stopping(detail.name) }))
+      else if (going && run.state === 'stopping') actions.push(confirming({ label: t('Force stop'), ask: t('Close every session now?'), yes: t('Force stop'), no: t('Cancel'), busy: t('Stopping…'), act: () => ask(here, 'force') }))
+      if (!going && detail.picks_up) actions.push(h('a', { class: 'btn primary', href: hash(`/new?flow=${encodeURIComponent(detail.flow)}&resume=${encodeURIComponent(detail.name)}`) }, icon('resume'), t('Resume')))
+      // A button for each pane beside the epic, made once and moved into each bar drawn, so that
+      // which is pressed is said of the same buttons whatever drew the bar again.
+      epicPanes ||= paneButtons(pressEpicPane, { panes: EPIC_PANES, hide: true })
+      actions.push(epicPanes.nodes)
       const sub = [
         badge(state),
         h('span', { class: 'mono', title: detail.flow }, flowName(detail.flow)),
         h('span', { title: when(detail.began) }, t('began {ago}', { ago: ago(detail.began) })),
         h('span', { class: 'mono', 'data-hmz': 'clock' }),
       ]
-      const where = mode.session || t('{name} log', { name: mode.log })
-      const title = reading(mode) && !chat
-        ? h('span', { class: 'crumbs' }, h('a', { href: base }, headline(detail.task)), h('span', { 'aria-hidden': 'true' }, ' / '), h('span', { class: 'mono' }, where))
-        : headline(detail.task)
-      fill(head, bar({ title, sub, actions }))
-      const named = head.querySelector('.bar-title')
+      const top = bar({ title: headline(detail.task), sub, actions })
+      top.classList.add('flow-bar')
+      // Its one menu right after its title, as a chat's: what else there is to do with the epic.
+      const more = barButton('more', t('More options'), { 'data-hmz': 'epic-menu' })
+      menu(more, epicMore, { label: t('Epic menu') })
+      const named = top.querySelector('.bar-title')
+      named.querySelector('h1').after(h('div', { class: 'menu-holder' }, more))
+      fill(head, top)
       named.title = detail.task
-      menuOn(named, () => epicMenu({ ...detail, task: detail.task, held: going }))
+      menuOn(named, () => epicMenu({ ...seen.detail, held: Boolean(seen.going && seen.going.live) }))
+      sayEpicPanes()
     })
     // What moves on its own is said again in place, never drawing over a question being asked.
     const clock = head.querySelector('[data-hmz=clock]')
@@ -354,6 +368,71 @@ export function mount(root, { parts, query }) {
     sayPanes()
   }
 
+  /**
+   * What an epic's `More options` offers: what its menu in the sidebar does but opening it, which it is, and its Exomyth, which its strip opens.
+   */
+  function epicMore(close) {
+    const detail = seen.detail
+    const base = hash(pathOf(detail))
+    const made = []
+    // Going as its host says, as the bar's own buttons are: the record says `running` a while
+    // after the run has ended, and what is done to an ended epic is offered from that moment.
+    const run = seen.going && seen.going.started ? seen.going : null
+    const live = Boolean(run && run.live)
+    const how = live ? 'running' : run && run.ended ? run.ended.how : detail.how === 'running' ? 'stopped' : detail.how
+    for (const one of epicMenu({ ...detail, held: live, how })) {
+      // Resume is the bar's own button, so the menu leaves it out with opening and the Exomyth.
+      if (!one || one.head || one.href === base || one.href === `${base}/exomyth` || one.glyph === 'resume') continue
+      if (one === '-') {
+        if (made.length && made.at(-1).tagName !== 'HR') made.push(h('hr'))
+        continue
+      }
+      const item = choice({ ...one, close })
+      if (one.title) item.title = one.title
+      if (one.danger) item.classList.add('danger')
+      made.push(item)
+    }
+    if (made.length && made.at(-1).tagName === 'HR') made.pop()
+    return made
+  }
+
+  /** What pressing a pane's button on an epic's bar does: opens that pane, or shuts the panel where it is the one open. */
+  function pressEpicPane(key) {
+    const pane = EPIC_PANES.find((one) => one.key === key)
+    if (!panel.node.hidden && tab === pane.tab) return panel.set(false)
+    showPane(pane.tab)
+  }
+
+  /** Says, on an epic's bar, which pane is open and which panes the epic has, and heads the panel by the one shown. */
+  function sayEpicPanes() {
+    if (!epicPanes) return
+    const open = panel.node.hidden ? '' : (EPIC_PANES.find((one) => one.tab === tab) || { key: '' }).key
+    epicPanes.said(open, (key) => epicHas.has(EPIC_PANES.find((one) => one.key === key).tab))
+    const title = panel.body.querySelector('.pane-title')
+    if (title) title.textContent = paneTitle()
+  }
+
+  /** The strip of the epic's views under its bar, the view shown marked on it. */
+  function drawViews(detail, model) {
+    viewAgents = model.agents
+    if (!views) {
+      views = strip({ epic: detail.name, agents: () => viewAgents, picked: pickView })
+      fill(nav, views.node)
+    }
+    const log = mode.log ? t('{name} log', { name: mode.log }) : ''
+    views.said(reading(mode) ? { read: mode.session ? `session:${mode.session}` : `log:${mode.log}`, label: mode.session || log } : { view: shape })
+  }
+
+  /** Opens one of the epic's views from its strip: its graph or its list, here, or its timeline. */
+  function pickView(key) {
+    const base = `/epics/${encodeURIComponent(seen.detail.name)}`
+    if (key === 'timeline') return go(`${base}/exomyth`)
+    shape = key
+    keep('hmz-shape', key === 'graph' ? null : key)
+    if (reading(mode)) return go(base)
+    draw()
+  }
+
   /** Renames the chat in front where its title stands on its bar. */
   function retitle() {
     retitling(head.querySelector('.chat-title'), chatNow.detail)
@@ -377,7 +456,7 @@ export function mount(root, { parts, query }) {
   /** What the pane open beside a chat is headed by: the tab it is on, and for its environment the panel shown. */
   function paneTitle() {
     if (tab === 'env') return (PANES.find((one) => one.env === envTab) || { label: t('Environment') }).label
-    return { epic: t('Details'), aside: t('Side questions'), board: t('Board') }[tab] || ''
+    return { epic: t('Details'), aside: t('Side questions'), board: t('Board'), people: t('People') }[tab] || ''
   }
 
   /**
@@ -394,30 +473,13 @@ export function mount(root, { parts, query }) {
     }
   }
 
-  /** Uploads the epic, the button busy until the daemon takes it. */
-  async function uploading(event) {
-    const button = event.currentTarget
-    button.disabled = true
-    button.setAttribute('aria-busy', 'true')
-    try {
-      await upload(seen.detail, { noticed: false })
-    } finally {
-      button.disabled = false
-      button.removeAttribute('aria-busy')
-    }
-  }
-
   // ------------------------------------------------------------------ the graph
 
   function drawGraph(detail, run, model) {
     region('main-kind', ['graph', shape], () => {
-      const switching = h('div', { class: 'segmented shape-switch', role: 'group', 'aria-label': t('Shape') }, [['graph', t('Graph')], ['list', t('List')]].map(([key, label]) => h('button', { type: 'button', 'aria-pressed': String(shape === key), onclick: () => {
-        shape = key
-        keep('hmz-shape', key === 'graph' ? null : key)
-        draw()
-      } }, label)))
+      // Which shape it is drawn in is picked on the strip of its views, never over it.
       listed = h('div', { class: 'shape-list', 'data-hmz': 'agent-list' })
-      fill(main, shape === 'graph' ? drawn_.node : h('div', { class: 'list-scroll' }, listed), switching)
+      fill(main, shape === 'graph' ? drawn_.node : h('div', { class: 'list-scroll' }, listed))
       for (const one of ['thread', 'thread-head', 'thread-ask', 'agent-list', 'graph-note']) drawn[one] = undefined
     })
     // An ended epic's turns are read off its logs once, in either shape: its list and its panel
@@ -815,8 +877,9 @@ export function mount(root, { parts, query }) {
     const env = chat && going ? chatEnv() : null
     // A chat's panel says what it is in a chat's words: nothing in it is called an epic. Its
     // environment is always one of its panes, whether or not a host holds it now.
-    const tabs = [['epic', chat ? t('Details') : t('Epic')], ['aside', chat ? t('Side questions') : t('Aside')], items ? ['board', t('Board')] : null, people.length ? ['people', t('People')] : null, chat ? ['env', t('Environment')] : null].filter(Boolean)
+    const tabs = [['epic', t('Details')], ['aside', t('Side questions')], items ? ['board', t('Board')] : null, people.length ? ['people', t('People')] : null, chat ? ['env', t('Environment')] : null].filter(Boolean)
     if (!tabs.some(([key]) => key === tab)) tab = 'epic'
+    epicHas = new Set(tabs.map(([key]) => key))
     panel.node.setAttribute('aria-label', chat ? t('the chat') : t('the epic'))
     // The environment is worked in, which wants the room an editor does.
     panel.node.classList.toggle('envs-wide', tab === 'env')
@@ -827,18 +890,8 @@ export function mount(root, { parts, query }) {
       fill(
         panel.body,
         // The top row of a wide window, beside the view; on a narrow one, a sheet's head inside it.
-        // A chat's pane is picked on its bar, as a session's is: it is headed by its name alone.
-        dragged(
-          chat
-            ? h('h2', { class: 'pane-title', 'data-hmz': 'pane-title' }, paneTitle())
-            : tabbed(tabs, tab, (key) => {
-                tab = key
-                for (const one of Object.keys(drawn)) if (one.startsWith('panel')) drawn[one] = undefined
-                draw()
-              }),
-          'deep',
-          'wide',
-        ),
+        // A pane is picked on the bar, as a session's is: it is headed by its name alone.
+        dragged(h('h2', { class: 'pane-title', 'data-hmz': 'pane-title' }, paneTitle()), 'deep', 'wide'),
         h('div', { class: 'panel-pane' }),
       )
       for (const one of Object.keys(drawn)) if (one.startsWith('panel-') && one !== 'panel-tabs') drawn[one] = undefined
@@ -906,6 +959,8 @@ export function mount(root, { parts, query }) {
         fill(pane, outworlders(here, people, { claims: (standing.claims && standing.claims.claims) || {}, away: standing.away, me: held().me, clients })),
       )
     }
+    // Its board and its people come and go as the epic does, and their buttons with them.
+    if (!chat) sayEpicPanes()
   }
 
   function overview(detail, run, model, focus, going, figures, standing, chat) {

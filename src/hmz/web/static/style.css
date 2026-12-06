@@ -1345,10 +1345,10 @@ code {
 }
 
 /* Under a second row too, where one stands under the bar at that corner: the head of a pane
-   beside a chat, with the button that shuts it; what switches an epic between its shapes, and
-   Exomyth's tools, where no panel is open beside them. */
+   beside a chat, with the button that shuts it; the strip of an epic's views, and Exomyth's
+   tools, where no panel is open beside them. */
 .app:not(.aichan-open):has(.chat-pane:not([hidden])) ~ .toasts,
-.app:not(.aichan-open):has(.view > .inspector[hidden]):has(.shape-switch, .exo-tools) ~ .toasts {
+.app:not(.aichan-open):has(.view > .inspector[hidden]):has(.epic-views, .exo-tools) ~ .toasts {
   --under: var(--bar-h);
 }
 
@@ -3786,19 +3786,123 @@ details.fold[open] > summary {
   color: var(--ink-2);
 }
 
-.shape-switch {
-  position: absolute;
-  top: var(--space-12);
-  right: var(--space-12);
-  z-index: var(--z-float);
-  /* Its track is a wash: over the paper's grid it stands on the paper's own colour. */
-  background: linear-gradient(var(--selected), var(--selected)) var(--paper);
+/* The strip of an epic's views, under its bar: the same row on its graph, its
+   list, its timeline and each of its sessions and logs, the view shown marked as a tab of the
+   row is. A chat has none. */
+.epic-nav {
+  flex: none;
 }
 
-/* Under what picks the shape, however narrow the canvas. */
+.epic-nav:empty {
+  display: none;
+}
+
+.epic-views {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--bar-h);
+  padding: 0 var(--space-8);
+  border-bottom: var(--border);
+  background: var(--paper);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.epic-view {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--control-h-sm);
+  padding: 0 var(--space-12);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-2);
+  font: 500 var(--text-md)/20px var(--sans);
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.epic-view:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.epic-view[aria-current='page'] {
+  background: var(--selected);
+  color: var(--ink);
+}
+
+.epic-view:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* A rule between the three views and the sessions and logs. */
+.epic-views-gap {
+  flex: none;
+  width: var(--border-w);
+  height: 16px;
+  margin: 0 var(--space-4);
+  background: var(--line);
+}
+
+.epic-sessions {
+  min-width: 0;
+  max-width: 280px;
+  flex: 0 1 auto;
+}
+
+.epic-sessions[aria-current='page'] .epic-view-label {
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+}
+
+.epic-view-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.epic-sessions .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* An epic's bar, as a chat's: one row whatever the room, the title giving way, with its menu
+   right after it. */
+.bar.flow-bar {
+  flex-wrap: nowrap;
+}
+
+.bar.flow-bar .bar-title {
+  display: grid;
+  grid-template-columns: minmax(0, auto) auto;
+  justify-content: start;
+  align-items: center;
+  align-content: center;
+  column-gap: var(--space-4);
+}
+
+.bar.flow-bar .bar-title .icon-btn {
+  width: var(--control-h-xs);
+  height: var(--control-h-xs);
+}
+
+.bar.flow-bar .bar-title > .bar-sub {
+  grid-column: 1 / -1;
+}
+
+/* Under what the graph is drawn with, however narrow the canvas. */
 .graph-note {
   position: absolute;
-  top: calc(2 * var(--space-12) + var(--control-h-sm));
+  top: var(--space-12);
   left: 50%;
   translate: -50% 0;
   z-index: var(--z-float);

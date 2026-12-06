@@ -39,7 +39,7 @@ The graph opens fitted to the view. Zoom ranges from 20% to 300%.
 
 ### Pick out an agent
 
-Click the head of a node to centre the graph on that agent. A section for it opens at the top of the Epic panel with its role, what it runs, status, turns, tokens, a link to each session, and the subagents it started.
+Click the head of a node to centre the graph on that agent. A section for it opens at the top of the **Details** pane with its role, what it runs, status, turns, tokens, a link to each session, and the subagents it started.
 
 ![The epic view with one agent picked out: its node is centred and the panel opens on a section about that agent](/shots/user-watch-a-run-pick.svg)
 
@@ -49,21 +49,29 @@ You cannot pick out a person's node. Click it to see what that person was asked 
 
 ### Read what an agent said
 
-Click a session row to read that session as a thread, or click `≡ log` to read all sessions of one agent in one thread. The top bar becomes a breadcrumb; click the task to return to the graph.
+Click a session row to read that session as a thread, or click `≡ log` to read all sessions of one agent in one thread. You can also open **Sessions** in the strip under the top bar: it lists each agent with its sessions, newest first and `●` while working, then that agent's log, then each person's log. While you read one, **Sessions** shows its name. Press **Graph** in the strip to return to the graph.
 
 ![A session's thread in Humanize Desktop: the agent's tool calls, its answer and how long the turn took](/shots/user-watch-a-run-thread.svg)
 
 A thread shows when a turn starts, each tool call, the agent's answer, and the turn duration. A thread scrolled to the bottom stays pinned there as new lines arrive. Opening a session marks it read. A thread also dimly shows any action a person took in the epic's environments, inline where it happened.
 
-### Switch to a list
+### Switch between views
 
-Press **List** in the corner of the view to show agents as a list. Working agents appear first, each with its `≡ log` link and sessions. Press **Graph** to switch back. The browser remembers your choice.
+The strip under the top bar holds every view of the epic, in the same place on each of them: **Graph**, **List**, **Timeline**, and **Sessions**. The view you are on is highlighted.
+
+Press **List** to show agents as a list. Working agents appear first, each with its `≡ log` link and sessions. Press **Graph** to switch back. The browser remembers your choice. Press **Timeline** to open the epic in Exomyth (see [Trace a run with Exomyth](/user/tracing)).
 
 ![The same epic as a list: one card per agent, the working one first](/shots/user-watch-a-run-list.svg)
 
-### Read the figures in the Epic panel
+### Open a pane beside the epic
 
-Click the panel button on the right of the top bar to open or close the summary panel. Its **Epic** tab has these sections:
+The right of the top bar has a button for each pane the epic has: **Details**, **Side questions**, **Board** (when the epic has a board), and **People** (when its flow has a person). Click one to open its pane beside the view, and click it again to close the panel. The panel opens on **Details** until you close it, and then the browser remembers whether you left it open.
+
+The **⋯** button right after the task opens the epic's menu: pin it, mark it read or unread, resume it, start one like it, copy its link, task or name, **Export** and **Upload**.
+
+### Read the figures in Details
+
+The **Details** pane has these sections:
 
 | Section | What it shows |
 | --- | --- |
@@ -77,13 +85,13 @@ Click the panel button on the right of the top bar to open or close the summary 
 | **Running flows** | The flows running now, as a tree, with their time |
 | **Setup** | The epic's name, where it is written, workdir, agents, environments, params, budget and sessions |
 
-![The Epic panel: time, tokens and budget meters, the handovers, and spending by model](/shots/user-watch-a-run-panel.svg)
+![The Details pane: time, tokens and budget meters, the handovers, and spending by model](/shots/user-watch-a-run-panel.svg)
 
-When an epic ends, the Epic panel updates. **Figures** shows money spent, output tokens, duration, and session count. **Called flows** replaces **Running flows** and shows the tree of every flow the epic called. When they apply, **Setup** also shows `resumed from` (a link to the epic this one picked up from) and `profiled` (flow, environment, or both).
+When an epic ends, the **Details** pane updates. **Figures** shows money spent, output tokens, duration, and session count. **Called flows** replaces **Running flows** and shows the tree of every flow the epic called. When they apply, **Setup** also shows `resumed from` (a link to the epic this one picked up from) and `profiled` (flow, environment, or both).
 
 Click a task longer than 400 characters to unfold it. Right-click a path in the panel and select **Copy path**.
 
-See [Ask a side question](/user/side-questions) for **Aside**, [Talk to a running flow](/user/steering) for **Board**, and [Answer a flow's questions](/user/questions) for **People**.
+See [Ask a side question](/user/side-questions) for **Side questions**, [Talk to a running flow](/user/steering) for **Board**, and [Answer a flow's questions](/user/questions) for **People**.
 
 ## In the terminal
 
