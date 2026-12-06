@@ -1,5 +1,5 @@
 // Ai-chan's conversations as the drawer says and makes them, nothing drawn: the scope a new one
-// defaults to from what the page shows (Section 3.16.3 of protocol/web/web.md), the presets and the
+// defaults to from what the page shows, the presets and the
 // scopes its chip offers, what `aichan.create` is sent, how each conversation stands in the list -- its face, the line under its
 // title, whether it is pinned or unread in this browser, and where it stands among the others --
 // and what a line typed to her does: answer what she waits on, or say it into her turn.
@@ -78,7 +78,7 @@ export function created({ scope, workspace, epic, nous, preset, task }) {
 
 /**
  * Why a conversation cannot be made yet, or "" where it can: the daemon refuses the rest, but
- * a nous not picked is asked for here (Section 3.16.3 of protocol/web/web.md).
+ * a nous not picked is asked for here.
  *
  * @param {{nous: string, task: string}} picked As `created` takes it.
  */
@@ -209,7 +209,7 @@ export function actionsOf(row, marks) {
 
 /**
  * How the conversation drawn stands, off what its host says and recorded: `failed`, with what
- * the harness said, where its chat ended so (Section 17.6.1 of protocol/daemon/agents.md), else her
+ * the harness said, where its chat ended so, else her
  * turn open, between turns, or folded away.
  *
  * @param {{connected: boolean, turn: string, records: object[]}} held Whether her host holds it,

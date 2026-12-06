@@ -1,4 +1,4 @@
-//! The nodes the controller starts, and their control channels (coganchor.md §5.1–5.3).
+//! The nodes the controller starts, and their control channels.
 //!
 //! A node is `coganchor cog|anchor --control stdio`, started on its machine down that
 //! machine's road (the binary shipped there first), whose standard input and output are its

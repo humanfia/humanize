@@ -1051,7 +1051,6 @@ def test_a_chat_is_deleted_with_what_it_kept_and_never_while_its_turn_is_open(
 def test_a_chat_started_in_no_folder_works_in_a_directory_kept_as_long_as_it_is(
     project: Path, user: Peer
 ) -> None:
-    # Section 2.3.4 of concepts.md, Section 4.17 of [DAEMON-FILES].
     def listed() -> list[str]:
         return [
             one["path"]

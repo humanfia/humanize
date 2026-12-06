@@ -1,7 +1,7 @@
 """The BitTorrent Mainline DHT as a signalling medium: BEP 44 mutable items over KRPC.
 
 Every item is under the ed25519 key of the seed `dht`, salted with the slot: an offer with its
-room's 20 bytes, an answer with its offer id's 16 bytes (rpc.md Section 3.10.2). An item carries
+room's 20 bytes, an answer with its offer id's 16 bytes. An item carries
 the Unix millisecond it was put as its `seq`, and a blob whose bencoding exceeds the 1000 bytes
 BEP 44 allows is not put at all: that offer or answer goes by the other media alone.
 
@@ -38,7 +38,7 @@ __all__ = ["BOOTSTRAP", "LONGEST", "Mainline", "Query"]
 
 log = logging.getLogger(__name__)
 
-#: The nodes a lookup starts from (rpc.md Section 3.10.1).
+#: The nodes a lookup starts from.
 BOOTSTRAP: tuple[tuple[str, int], ...] = (
     ("router.bittorrent.com", 6881),
     ("dht.transmissionbt.com", 6881),

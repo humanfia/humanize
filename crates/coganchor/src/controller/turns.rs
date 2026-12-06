@@ -65,11 +65,12 @@ enum How {
         /// its.
         reaped: Arc<AtomicBool>,
     },
-    /// Beside a cog, joined to an anchor on its target, through a relay where it had to be.
+    /// Beside a cog, joined to an anchor on its target by an edge kept up while it runs.
     Cog {
         cog: Arc<Node>,
         anchor: Arc<Node>,
-        relay: Option<Arc<Node>>,
+        kept: super::edges::Kept,
+        again: Again,
         /// What the session sends the turn, in order: a method of the cog's and its params.
         orders: mpsc::UnboundedSender<(String, Map<String, Value>)>,
     },
@@ -81,13 +82,11 @@ impl Turn {
     pub fn stop(&self, now: bool) {
         let (group, reaped) = match &self.how {
             How::Cog {
-                cog, anchor, relay, ..
+                cog, anchor, kept, ..
             } => {
+                kept.end();
                 cog.end();
                 anchor.end();
-                if let Some(relay) = relay {
-                    relay.end();
-                }
                 return;
             }
             How::Here { group, reaped, .. } => (Pid::from_raw(*group), reaped),
@@ -108,6 +107,14 @@ impl Turn {
             }
         });
     }
+}
+
+/// What starts a turn's cog again, for `sessions.migrate`: its harness machine, its command
+/// line there (`cog --control stdio <options> -- <argv>`), and whether the turn has ended.
+struct Again {
+    harness: Target,
+    line: Vec<OsString>,
+    ended: Arc<AtomicBool>,
 }
 
 /// What starts one program: its command line.
@@ -505,7 +512,7 @@ async fn planned(p: &Params) -> Result<Line, Fault> {
     Ok(Line { argv: line })
 }
 
-/// A turn beside a cog (§5.3.1): an anchor on the cog's target serving its workspace, the cog
+/// A turn beside a cog: an anchor on the cog's target serving its workspace, the cog
 /// on its harness machine, the edge between them up, and then the cog's `turn.start`.
 async fn start_cog(
     session: &Arc<Session>,
@@ -566,6 +573,12 @@ async fn start_cog(
     inner.extend(options.written.iter().map(OsString::from));
     inner.push("--".into());
     inner.extend(argv.iter().map(OsString::from));
+    let again = Again {
+        harness: harnessed.clone(),
+        line: inner.clone(),
+        ended: Arc::new(AtomicBool::new(false)),
+    };
+    let ended = Arc::clone(&again.ended);
     let local = harnessed.scheme == "local";
     let reach = if local {
         let wrappers = wrappers(p)?;
@@ -610,7 +623,7 @@ async fn start_cog(
         said.insert("target_edge".into(), Value::from(edge.clone()));
         said.insert("ice_servers".into(), serde_json::json!(ice));
         cog_node.configure(Some("cog"), said).await?;
-        super::edges::join(&cog_node, &anchor, &edge, &spelled, &ice).await
+        super::edges::join(&cog_node, &anchor, &edge, &spelled, &ice, 0).await
     };
     let joined = match joined.await {
         Ok(joined) => joined,
@@ -619,6 +632,24 @@ async fn start_cog(
             anchor.end();
             return Err(fault);
         }
+    };
+    // A target edge that cannot be brought up again ends the turn, as its cog ending would.
+    let kept = {
+        let cog = Arc::downgrade(&cog_node);
+        super::edges::keep(
+            Arc::clone(&cog_node),
+            Arc::clone(&anchor),
+            edge.clone(),
+            spelled.clone(),
+            ice.clone(),
+            joined,
+            move |fault| {
+                tracing::warn!("{}", fault.message);
+                if let Some(cog) = cog.upgrade() {
+                    cog.end();
+                }
+            },
+        )
     };
     let heard = cog_node.listen("turn");
     let mut asked = Map::new();
@@ -630,11 +661,9 @@ async fn start_cog(
         );
     }
     if let Err(fault) = cog_node.call("turn.start", Value::Object(asked)).await {
+        kept.end();
         cog_node.end();
         anchor.end();
-        if let Some(relay) = &joined.relay {
-            relay.end();
-        }
         return Err(fault);
     }
     let controller = &session.controller;
@@ -645,7 +674,8 @@ async fn start_cog(
         how: How::Cog {
             cog: Arc::clone(&cog_node),
             anchor: Arc::clone(&anchor),
-            relay: joined.relay,
+            kept,
+            again,
             orders,
         },
     });
@@ -653,7 +683,13 @@ async fn start_cog(
     if session.is_closed() {
         held.stop(true);
     }
-    tokio::spawn(relayed(Arc::clone(session), held, heard, sub.clone()));
+    tokio::spawn(relayed(
+        Arc::clone(session),
+        held,
+        heard,
+        sub.clone(),
+        ended,
+    ));
     let mut answer = serde_json::json!({"turn": turn, "sub": sub});
     if let Some(pid) = cog_node.pid() {
         answer["pid"] = Value::from(pid);
@@ -680,6 +716,7 @@ async fn relayed(
     turn: Arc<Turn>,
     mut heard: super::link::Heard,
     sub: String,
+    ended: Arc<AtomicBool>,
 ) {
     let mut exited = None;
     while let Some((method, params)) = heard.recv().await {
@@ -703,8 +740,88 @@ async fn relayed(
         said.insert("exit_code".into(), Value::from(255));
         said
     });
+    ended.store(true, Ordering::SeqCst);
     session.notify("turns.exited", Value::Object(said));
     turn.stop(false);
+}
+
+/// `sessions.migrate {turn, to_harness}` -> `{files}`: the state the turn's cog kept
+/// on its harness machine, copied to `to_harness` by a cog started there, over an edge to the
+/// turn's cog started again; both started with the turn's own options.
+pub async fn migrate(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
+    p.only(&["turn", "to_harness"])?;
+    let name = p.text("turn")?;
+    let spelled = p.text("to_harness")?;
+    let to = Target::parse(&spelled).map_err(Fault::refused)?;
+    let turn = locked(&session.turns)
+        .get(&name)
+        .cloned()
+        .ok_or_else(|| Fault::missing(format!("There is no turn {name}.")))?;
+    let again = match &turn.how {
+        How::Cog { again, .. } => again,
+        How::Here { reaped, .. } => {
+            if !reaped.load(Ordering::SeqCst) {
+                return Err(Fault::new(409, format!("The turn {name} still runs.")));
+            }
+            // A program of this machine alone keeps no state of a cog's.
+            return Ok(serde_json::json!({"files": 0}));
+        }
+    };
+    if !again.ended.load(Ordering::SeqCst) {
+        return Err(Fault::new(409, format!("The turn {name} still runs.")));
+    }
+    let ice = session.controller.ice_servers().to_vec();
+    let started = |harness: Target| {
+        let line = again.line.clone();
+        let ice = ice.clone();
+        async move {
+            let local = harness.scheme == "local";
+            let argv = super::nodes::line(&harness, line).await?;
+            let node = Node::open(
+                harness.describe(),
+                local,
+                Reach::Started {
+                    argv,
+                    cwd: None,
+                    env: None,
+                },
+            )
+            .await?;
+            let mut said = Map::new();
+            said.insert("ice_servers".into(), serde_json::json!(ice));
+            node.configure(Some("cog"), said).await?;
+            Ok::<_, Fault>(node)
+        }
+    };
+    let unreachable =
+        |fault: Fault| Fault::unreachable(format!("The cog cannot be started: {}", fault.message));
+    let from = started(again.harness.clone()).await.map_err(unreachable)?;
+    let into = match started(to).await {
+        Ok(node) => node,
+        Err(fault) => {
+            from.end();
+            return Err(unreachable(fault));
+        }
+    };
+    let edge = session.controller.next("edge");
+    let copied = async {
+        let joined = super::edges::join(&into, &from, &edge, &spelled, &ice, 0).await?;
+        let pulled = into
+            .call("state.pull", serde_json::json!({"edge": edge}))
+            .await;
+        if let Some(relay) = joined.relay {
+            relay.end();
+        }
+        pulled
+    }
+    .await;
+    into.end();
+    from.end();
+    let files = copied?
+        .get("files")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| Fault::new(502, "The cog said no files."))?;
+    Ok(serde_json::json!({"files": files}))
 }
 
 /// `cred`'s `map` and `keep`, as `--map=FROM=TO` and `--keep=FROM=TO`; each pair either

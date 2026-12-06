@@ -78,7 +78,7 @@ _RENAMED = (("stdio:ssh://", "ssh://"), ("stdio:wsl", "wsl"), ("stdio:local", "u
 #: The kinds of route 0.3 wrote that there are no longer, by what each began with.
 _GONE = ("ws:", "wss:", "easytier:", "relay:", "webrtc:")
 
-#: What an entry 0.2 or 0.3 wrote holds beside its name (Section 5.6.8 of [DAEMON-SETTINGS]).
+#: What an entry 0.2 or 0.3 wrote holds beside its name.
 _EARLIER = frozenset(
     {
         "host",
@@ -1327,7 +1327,7 @@ class _Remote:
 
 
 class Dialing(_Remote):
-    """One route opened for a client of its own, `hmz web`'s `/dial` (Section 4.8 of web/web.md).
+    """One route opened for a client of its own, `hmz web`'s `/dial`.
 
     Opened as a remote daemon's route is -- hmz installed over `ssh`, TLS keyed by the secret
     given on an untrusted carrier -- with each state told as it goes. Closing it closes the
@@ -1484,7 +1484,7 @@ class Remotes:
     def answer(
         self,
         name: str,
-        install: bool,  # noqa: FBT001 -- as Section 14 of protocol/sdk/sdk.md has it
+        install: bool,  # noqa: FBT001 -- as the SDK has it
     ) -> dict[str, str]:
         """Answers a daemon that is `asking` whether to install `hmz` on its machine.
 

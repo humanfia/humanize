@@ -198,8 +198,7 @@ FLOW = "flow"
 #: :func:`migrated` moves among the chats.
 CHAT = "chat"
 
-#: The file a chat's record is written to, inside the chat's directory (Section 17 of
-#: [DAEMON-AGENTS]).
+#: The file a chat's record is written to, inside the chat's directory.
 CHATTED = "chat.jsonl"
 
 #: The key of a chat record's `set` that gives the title generated for the chat, which any
@@ -384,16 +383,16 @@ class Ran(NamedTuple):
       kind: :data:`FLOW`, or :data:`CHAT` for a chat's record, and for the record of an epic
         an earlier Humanize wrote for a chat -- one that says so, or one of the flow `chat` --
         wherever it is.
-      prefer: A chat's own preference (Section 17.10.8 of [DAEMON-AGENTS]), as it was last set, or
+      prefer: A chat's own preference, as it was last set, or
         "" where it goes by the person's.
-      permission: A chat's permission (Section 17.2.1 of [DAEMON-AGENTS]), as it was last set, or ""
+      permission: A chat's permission, as it was last set, or ""
         where its record gives none: `workspace-write`, for a chat that has one.
       title: A chat's title, as it was last set, else the one generated for it, else the first
         line of its first message (Section 17.11.1 of [DAEMON-AGENTS]).
       archived: Whether a chat was last set archived.
       workdir: Where a chat's assistant works, where that is not its workspace, or "".
-      env: The env a chat was last moved to, as `-e` spells one after `<role>=` (Section
-        17.3.2 of [DAEMON-AGENTS]), or "" for a chat that works where it began.
+      env: The env a chat was last moved to, as `-e` spells one after `<role>=`, or "" for a chat
+      that works where it began.
       forked: The chat a chat was forked from, by its name, or "".
       adopted: The session of a harness's own a chat was made from, as `<harness>:<id>`, or
         "".
@@ -872,7 +871,7 @@ class Epic:
             new one -- a chat carried on, which is one conversation and so one record --
             saying it was opened again where it said it began.
           kind: `flow`, or `chat` for a chat, whose record says nothing of a flow, its envs,
-            params or budget, nor of profiling (Section 6.12 of [DAEMON-FILES]).
+            params or budget, nor of profiling.
           prefer: A chat's own preference, where it has one, or None.
           permission: A chat's permission, where it is not `workspace-write`, or None.
           workdir: Where a chat's assistant works, where that is not its workspace, or "".
@@ -1353,7 +1352,7 @@ def chatted(at: Path) -> bool:
 
     Returns:
       True for one whose record is :data:`CHATTED`, and for one whose record is an epic's
-      that an earlier Humanize began for a chat (Section 6.5.19 of [DAEMON-FILES]).
+      that an earlier Humanize began for a chat.
     """
     record = journal(at)
     if record.name == CHATTED:
@@ -1376,7 +1375,7 @@ def chatted(at: Path) -> bool:
 
 
 def migrated() -> tuple[list[str], dict[str, str]]:
-    """Moves every chat an earlier Humanize wrote as an epic to the chats ([DAEMON-FILES] 6.12.14).
+    """Moves every chat an earlier Humanize wrote as an epic to the chats.
 
     Each is the directory it was, under `chats/` of the same workspace and by the same name,
     and its record the file it was, named :data:`CHATTED`: nothing in it is rewritten. One a
@@ -1397,7 +1396,7 @@ def migrated() -> tuple[list[str], dict[str, str]]:
         return moved, left
     for workspace in workspaces:
         try:
-            # Not what is staged there (Section 6.11.4 of [DAEMON-FILES]), which is dotted.
+            # Not what is staged there, which is dotted.
             found = sorted(
                 one
                 for one in workspace.iterdir()
@@ -1818,8 +1817,7 @@ def read(epic: Path) -> Ran | None:
     )
     usages = [one for one in events if one.get("event") == "usage"]
     # A chat's agent, its own preference and its permission are what the last line to say
-    # each says, its `began` among them: any is `set` again as the chat goes (Section 6.12.6
-    # of [DAEMON-FILES]).
+    # each says, its `began` among them: any is `set` again as the chat goes.
     kind = CHAT if journal(epic).name == CHATTED else _kind(began)
     said_so = [began, *(one for one in events if one.get("event") == "set")]
     driven = next((one["agents"] for one in reversed(said_so) if "agents" in one), None)
@@ -1938,8 +1936,7 @@ def read(epic: Path) -> Ran | None:
 def _kind(began: Mapping[str, Any]) -> str:
     """The kind of an epic, off its `began`: as it says, or as one that says none is read.
 
-    One that says none was written before an epic had a kind, when a chat was the flow `chat`
-    (Section 6.5.20 of [DAEMON-FILES]).
+    One that says none was written before an epic had a kind, when a chat was the flow `chat`.
     """
     kind = began.get("kind")
     if kind in (FLOW, CHAT):

@@ -14,6 +14,7 @@ import errno
 import hashlib
 import os
 import signal
+import socket
 import stat
 import sys
 from typing import TYPE_CHECKING, Any, cast
@@ -42,8 +43,8 @@ VIRTUAL = "/project"
 #: How long anything here may take before it is a hang.
 PATIENCE = 60
 
-#: A mirrored session's agent is supervised by ptrace, which only Linux has
-#: (protocol/coganchor/coganchor.md 8.1.1); elsewhere a cog drives the target's own program.
+#: A mirrored session's agent is supervised by ptrace, which only Linux has, so a mirrored
+#: session needs a Linux harness machine; elsewhere a cog drives the target's own program.
 SUPERVISED = pytest.mark.skipif(
     sys.platform != "linux", reason="a mirrored session needs Linux"
 )
@@ -414,6 +415,20 @@ def test_a_tunnel_opened_from_the_target_carries_bytes_both_ways(
         assert b"".join(control.said("tunnel.data", opened["sub"]).values()) == (
             b"echo:ping"
         )
+
+
+def test_a_tunnel_to_a_port_nobody_listens_on_fails_when_it_is_opened(
+    control: Controlled, anchor: str
+) -> None:
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", 0))
+        port = held.getsockname()[1]
+
+    with pytest.raises(RpcError) as refused:
+        control.call("tunnel.open", anchor=anchor, host="127.0.0.1", port=port)
+
+    assert refused.value.code == 409
+    assert _is(refused.value, errno.ECONNREFUSED)
 
 
 # --- turns -----------------------------------------------------------------------------------

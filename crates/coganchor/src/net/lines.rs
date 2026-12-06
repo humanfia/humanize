@@ -1,5 +1,5 @@
-//! NDJSON lines and JSON-RPC 2.0 on them, as transport 4.0.0 carries a session (daemon rpc.md
-//! §5.3 to §5.6): what the controller speaks on its Unix socket, and to each node.
+//! NDJSON lines and JSON-RPC 2.0 on them, as transport 4.0.0 carries a session: what the controller
+//! speaks on its Unix socket, and to each node.
 //!
 //! Every byte belongs to a line: one compact JSON object in UTF-8, then a line feed, at most
 //! [`LONGEST`] bytes before it. Each line carries one JSON-RPC 2.0 call, notification or
@@ -40,7 +40,7 @@ pub const HELLO: &str = "session.hello";
 /// A JSON-RPC error object: `code`, `message`, and `data` where a method states more.
 pub type RpcError = ErrorObjectOwned;
 
-/// The error codes of rpc.md §5.6.2.
+/// The JSON-RPC error codes a session answers with.
 pub mod code {
     /// The line does not hold JSON.
     pub const PARSE: i32 = -32700;
@@ -426,7 +426,7 @@ where
 /// Opens a session from the client's end: `session.hello {protocol, client: {name, kind}}`.
 ///
 /// A 426 answer means nothing more may be called on the session, and its message is what to
-/// report (rpc.md §5.5.7).
+/// report.
 pub async fn hello(
     peer: &Peer,
     protocol: &str,
@@ -440,7 +440,7 @@ pub async fn hello(
 
 /// Checks a client's protocol version `theirs` from the server's end, the server speaking
 /// `ours` as process `pid`: one of its own major version and no greater minor version is
-/// admitted, every other refused 426 with `data.protocol` (rpc.md §5.5.5 and §5.5.6), and one
+/// admitted, every other refused 426 with `data.protocol`, and one
 /// that is not a version at all -32602.
 pub fn admit(theirs: &str, ours: &str, pid: u32) -> Result<(), RpcError> {
     let Ok(client) = semver::Version::parse(theirs) else {
@@ -466,7 +466,7 @@ pub fn admit(theirs: &str, ours: &str, pid: u32) -> Result<(), RpcError> {
     ))
 }
 
-/// Holds a served session to `session.hello` first and only once (rpc.md §5.5.2).
+/// Holds a served session to `session.hello` first and only once.
 #[derive(Debug, Default)]
 pub struct Gate {
     greeted: bool,

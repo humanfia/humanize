@@ -1,14 +1,14 @@
 """Ai-chan's reach: what the session of one Ai-chan conversation may call, and see.
 
 Every Ai-chan conversation is fixed, when it is made, to a scope -- the daemon, one workspace or
-one epic -- and a permission: a preset, `read-only` or `danger-full-access` (Section 20 of
-daemon/agents.md). Its host is told the socket of a link of its own, its scoped link, and
+one epic -- and a permission: a preset, `read-only` or `danger-full-access`. Its host is told the
+socket of a link of its own, its scoped link, and
 every session over it carries the conversation's reach: each call is
 held to it by the method's `x-hmz-reach` and `x-hmz-writes` in the OpenRPC document, refused 403
 by the first of four rules that holds, and the lists it is answered are cut to what it reaches.
 
-The conversations themselves are kept here too, in `<data>/ai/<machine>/conversations.yaml`
-(Section 4.16 of [DAEMON-FILES]), together with what starts the host of an `ai:` slot and listens on
+The conversations themselves are kept here too, in `<data>/ai/<machine>/conversations.yaml`,
+together with what starts the host of an `ai:` slot and listens on
 its scoped link while that host is up.
 """
 
@@ -56,7 +56,7 @@ __all__ = [
     "ran_in",
 ]
 
-#: A flow an `ai:` slot runs in place of her chat (Section 20.2 of daemon/agents.md), by the name it
+#: A flow an `ai:` slot runs in place of her chat, by the name it
 #: is offered under -- a test's stand-in -- or "" for her chat.
 FLOW = ""
 
@@ -66,8 +66,7 @@ ROLE = "ai_chan"
 #: What Ai-chan's session says it is in `session.hello`.
 KIND = "ai-chan"
 
-#: The variable that names the scoped link to the host of an `ai:` slot (Section 4.3.1 of
-#: [DAEMON-ENVIRONMENT]).
+#: The variable that names the scoped link to the host of an `ai:` slot.
 LINK = "HUMANIZE_AICHAN_LINK"
 
 #: What a conversation may reach, widest first.
@@ -393,8 +392,8 @@ def epic_at(name: str) -> Path | None:
     """The directory of a chat or an epic, by its name, or None where there is none.
 
     An Ai-chan conversation is kept as a chat is, one an earlier hmz began as an epic among
-    them once the daemon has moved it (Section 6.12.14 of [DAEMON-FILES]): until then it is
-    neither, and is not read or carried on (Section 17.9.1 of daemon/agents.md).
+    them once the daemon has moved it: until then it is
+    neither, and is not read or carried on.
     """
     from hmz.runtime.epic import chats, chatted, every
 
@@ -575,7 +574,7 @@ class Links:
 
     @staticmethod
     def path(slot: str) -> Path:
-        """The socket of the scoped link of a slot (Section 7.6.9 of [DAEMON-FILES])."""
+        """The socket of the scoped link of a slot."""
         return where.at() / f"ai-{slot.removeprefix('ai:')}.sock"
 
     def before(self, workspace: str, slot: str) -> dict[str, str]:
@@ -627,7 +626,7 @@ class Links:
             self._admit(SocketPipe(one, trusted=True), reach)
 
     def after(self, hosted: Hosted) -> None:
-        """Starts the chat of a conversation's host, which has just come up (18.5 of [METHODS]).
+        """Starts the chat of a conversation's host, which has just come up.
 
         Anew, its task the first message, the first time; carrying it on every later time.
         Its name is written down once the host has named it, and what she last answered as
@@ -670,7 +669,7 @@ class Links:
                 }
             )
         else:
-            # Her chat, its assistant playing her role (Section 20.2 of daemon/agents.md).
+            # Her chat, its assistant playing her role.
             answer = hosted.chat(
                 {
                     "do": "start",
@@ -717,7 +716,7 @@ class Links:
         """Writes down what a conversation's host says of it, until that host goes.
 
         What it writes it in, once it has named it, and what Ai-chan last answered with when
-        she did, each time she has (Section 4.16.2 of [DAEMON-FILES]): what `aichan.list` says of a
+        she did, each time she has: what `aichan.list` says of a
         conversation no host holds.
 
         Args:

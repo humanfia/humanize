@@ -33,11 +33,25 @@ use crate::proto::{CHUNK_SIZE, Frame, Meta, RemoteError, Stream};
 /// How long one address is given to accept the connection, as `create_connection` gives it.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Told once the tunnel's connection is made, or why it could not be.
+pub type Opened = Box<dyn FnOnce(Result<(), RemoteError>) + Send>;
+
 /// Opens the tunnel `request` asks for, as exchange `id`.
 pub fn connect(
     id: u64,
     request: &Meta,
     outbox: Arc<dyn Outbox>,
+) -> Result<Box<dyn Sink>, RemoteError> {
+    connect_telling(id, request, outbox, None)
+}
+
+/// Opens the tunnel as [`connect`] does, telling `opened` once its connection is made or has
+/// failed; a failure told there is not sent to `outbox` as well.
+pub fn connect_telling(
+    id: u64,
+    request: &Meta,
+    outbox: Arc<dyn Outbox>,
+    opened: Option<Opened>,
 ) -> Result<Box<dyn Sink>, RemoteError> {
     let invalid = |what: &str| RemoteError::new(libc::EINVAL, what.to_owned());
     let host = request
@@ -71,11 +85,14 @@ pub fn connect(
         thread::Builder::new()
             .name(format!("tunnel-{id}"))
             .spawn(move || {
-                let reply = relay(id, &host, port, &shared, &*outbox);
-                let _ = outbox.send(match reply {
-                    Ok(()) => Frame::reply(id, Meta::new(), Vec::new()),
-                    Err(error) => Frame::error(id, &error),
-                });
+                let reply = match relay(id, &host, port, &shared, &*outbox, opened) {
+                    Ok(()) => Some(Frame::reply(id, Meta::new(), Vec::new())),
+                    Err(Some(error)) => Some(Frame::error(id, &error)),
+                    Err(None) => None,
+                };
+                if let Some(reply) = reply {
+                    let _ = outbox.send(reply);
+                }
                 shared.done.store(true, Ordering::SeqCst);
             })
             .map_err(|e| RemoteError::from_io(&e, None))?;
@@ -110,21 +127,31 @@ impl Shared {
 }
 
 /// Connects, has what was queued meanwhile sent, and relays the remote side's bytes until it
-/// ends.
+/// ends. A failure to connect told to `opened` fails with `None`.
 fn relay(
     id: u64,
     host: &str,
     port: u16,
     shared: &Arc<Shared>,
     outbox: &dyn Outbox,
-) -> Result<(), RemoteError> {
+    opened: Option<Opened>,
+) -> Result<(), Option<RemoteError>> {
     let socket = match open(host, port, shared) {
         Ok(socket) => Arc::new(socket),
         Err(error) => {
             *shared.state() = State::Closed;
-            return Err(error);
+            return Err(match opened {
+                Some(tell) => {
+                    tell(Err(error));
+                    None
+                }
+                None => Some(error),
+            });
         }
     };
+    if let Some(tell) = opened {
+        tell(Ok(()));
+    }
     // The queue is sent from a thread of its own, so that the remote side's answer is read
     // meanwhile: a peer that answers before it reads on would otherwise wait on this thread
     // as it waits on the peer.

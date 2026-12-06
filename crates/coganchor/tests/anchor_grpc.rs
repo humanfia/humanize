@@ -63,7 +63,7 @@ async fn hello_names_the_node_and_its_exports() {
     assert!(hello.version.starts_with("coganchor "));
     assert_eq!(
         (hello.protocol.as_str(), hello.role.as_str()),
-        ("1.0.0", "anchor")
+        (coganchor::node::control::PROTOCOL, "anchor")
     );
     assert!(["linux", "darwin"].contains(&hello.platform.as_str()));
     assert_eq!(hello.exports.len(), 1);

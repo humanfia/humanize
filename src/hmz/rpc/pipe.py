@@ -1,8 +1,8 @@
 """What a session's lines are carried over: a byte pipe, shaped like a connected socket.
 
 A carrier is an ordered, reliable stream of bytes in each direction
-which either side may close, and the mutual TLS of Section 4.4 of [RPC] over an untrusted one is
-another such stream. Lines go over whichever is the top of the two (Section 3.5.3 of [RPC]), so
+which either side may close, and the mutual TLS over an untrusted one is
+another such stream. Lines go over whichever is the top of the two, so
 both are a :class:`Pipe`: each carrier of `hmz.reach`, the TLS session of `hmz.trust`, and a WebRTC
 data channel of `hmz.p2p` implement these three methods, and a :class:`hmz.rpc.Peer` runs over any
 of them. This is the one definition of it; the others import it from here.

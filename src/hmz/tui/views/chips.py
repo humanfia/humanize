@@ -312,7 +312,7 @@ def nous_offered(
       clis: The CLIs here, as `flows.backends` answers them.
       chosen: What is picked.
       only: Whether only the harness and account picked are offered: a chat that is open
-        keeps both (Section 17.4.1 of [DAEMON-AGENTS]).
+        keeps both.
 
     Returns:
       A value a model, answering with its spec without an effort; and, for a harness that
@@ -371,7 +371,7 @@ def efforts_offered(clis: Mapping[str, Any], chosen: Nous) -> list[Value]:
 
 
 class Mode(NamedTuple):
-    """One permission a chat's assistant can be held to (Section 17.2.1 of [DAEMON-AGENTS])."""
+    """One permission a chat's assistant can be held to."""
 
     value: str
     label: str
@@ -413,7 +413,7 @@ def modes_offered() -> list[Value]:
 
 
 def _prefers_offered() -> list[Value]:
-    """What `$<name>` means where it names a skill and a flow (Section 7.22 of [TUI])."""
+    """What `$<name>` means where it names a skill and a flow."""
     return [
         Value("native", t("Use the skill"), t("The skill your CLI has by that name")),
         Value("flow", t("Start the flow"), t("The flow by that name")),
@@ -907,8 +907,7 @@ class Chips(OptionList):
                 else f"[$text-muted]{escape(str(row.get('id') or ''))}[/]"
             ),
             self._line(),
-            # Its harness and its account are the chat's for good (Section 17.4.1 of
-            # [DAEMON-AGENTS]).
+            # Its harness and its account are the chat's for good.
             self._figure("Harness", harness_name(nous.cli)),
             self._figure("Account", nous.account or t("Local")),
             self._chip(_MODEL, "Model", nous.model),

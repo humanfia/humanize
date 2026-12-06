@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:humanize:releases",
+  "title": "releases.json",
+  "description": "`releases.json` in the machine directory: the newest release of hmz the source the setting `releases` names, written by atomic replacement by whichever process of hmz (the daemon, `hmz update`, the terminal interface) learns it, and read by each of them.",
+  "type": "object",
+  "required": ["latest"],
+  "properties": {
+    "latest": {"type": "string", "description": "The newest release of hmz."}
+  },
+  "additionalProperties": false
+}

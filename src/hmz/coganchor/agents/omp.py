@@ -45,7 +45,7 @@ _COMMAND = "omp"
 #: keeps an edit inside the workspace or a command off the network, and it has no way to be
 #: started without a tool: every tool it runs, extensions' and MCP servers' included, says which
 #: tier of its gate it is -- a read, a write, or something it executes -- and the gate only asks.
-#: Asking is not a grant hmz may hold (protocol/daemon/agents.md, Section 6.2.2), and a turn waiting
+#: Asking is not a grant hmz may hold, and a turn waiting
 #: on an approval nobody is there to give is a flow that has stopped. So whatever the fence writes,
 #: omp is asked nothing and the fence holds the grant; an agent with no fence, one driven by
 #: hand, is told no mode at all, leaving omp wherever its own configuration leaves it.

@@ -133,7 +133,7 @@ class Settings:
     def ai_chan(self) -> str:
         """The nous the last Ai-chan conversation was made with, a nous's name or an agent spec.
 
-        This machine's rather than a workspace's (Section 5.3 of [DAEMON-SETTINGS]), and what a new
+        This machine's rather than a workspace's, and what a new
         conversation is offered: "" while none was made, and a frontend asks for one instead.
         """
         said = self._held.get("ai_chan")
@@ -163,8 +163,8 @@ class Settings:
     def harness_sessions(self) -> bool:
         """Whether the interfaces list the sessions each harness had of its own in a workspace.
 
-        This machine's rather than a workspace's, as `details` is (Section 5.14 of
-        [DAEMON-SETTINGS]). Off unless somebody says otherwise: what is listed is what Humanize ran.
+        This machine's rather than a workspace's, as `details` is. Off unless somebody says
+        otherwise: what is listed is what Humanize ran.
         """
         return self._held.get("harness_sessions") is True
 
@@ -299,8 +299,8 @@ class Settings:
     def chat_agent(self) -> Runs | None:
         """The agent a new chat here talks to, or None where none was chosen.
 
-        A workspace's, as a flow's agents are, and read from `chat.agent` alone (Section 6.1.9
-        of [DAEMON-SETTINGS]): a flow called `chat` is a flow, whose agents are no chat's.
+        A workspace's, as a flow's agents are, and read from `chat.agent` alone: a flow called
+        `chat` is a flow, whose agents are no chat's.
         """
         raw = self._here().get("chat")
         return (
@@ -326,7 +326,7 @@ class Settings:
         """What `$<name>` in a chat means where it names both a native skill and a flow.
 
         This machine's rather than a workspace's, as `details` is, and overridden for one chat
-        by that chat's own preference (Section 17.10 of [DAEMON-AGENTS]). `native` unless somebody
+        by that chat's own preference. `native` unless somebody
         says otherwise: a chat is meant to take what its harness takes, as its harness takes it.
         """
         raw = self._held.get("chat")

@@ -2,8 +2,8 @@
 
 Both ends sign with the secp256k1 key of the seed `nostr` and take only events that key signed.
 An offer is an event of kind :data:`KIND` tagged `["t", <room text>]`; its answer is tagged the
-same and `["e", <the offer event's id>]`, so an answer is only taken by the offer it was made for
-(rpc.md Section 3.10.2). The content is the blob in base64.
+same and `["e", <the offer event's id>]`, so an answer is only taken by the offer it was made for.
+The content is the blob in base64.
 
 An ephemeral event reaches only those subscribed when it is published, so the asking side
 subscribes for its answer before it publishes its offer, and sends it again every few seconds
@@ -37,7 +37,7 @@ __all__ = ["KIND", "RELAYS", "Connection", "Nostr"]
 
 log = logging.getLogger(__name__)
 
-#: The relays an event is published on and subscribed for (rpc.md Section 3.10.1).
+#: The relays an event is published on and subscribed for.
 RELAYS: tuple[str, ...] = (
     "wss://relay.damus.io",
     "wss://nos.lol",

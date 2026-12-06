@@ -10,8 +10,7 @@
 // (`flows.check`), asked a moment after each change. Picking a run up again is the same box, on
 // that run. The flow's menu copies one into the folder's own flows, to be edited there. A new
 // epic is of a flow: a new chat is a form of its own (views/newchat.js), which the sidebar opens
-// beside this one (Sections 3.8.6, 3.8.12.1, 3.8.14.1, 3.8.17, 3.8.24 and 3.8.25 of
-// protocol/web/web.md).
+// beside this one.
 
 import { call, given, hash } from '../api.js'
 import { covered, focusing, go, stays } from '../app.js'

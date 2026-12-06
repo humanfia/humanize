@@ -1,7 +1,7 @@
-// What the daemon says of a new epic before it starts (`flows.check`, Section 14.8 of
-// protocol/daemon/methods.md), asked a moment after the form last changed: only the answer to
-// the last asking is told, and what the daemon cannot be asked says nothing (Section 3.8.14.1 of
-// protocol/web/web.md). Nothing here draws: the form says what it is told.
+// What the daemon says of a new epic before it starts (`flows.check`), asked a moment after the
+// form last changed: only the answer to
+// the last asking is told, and what the daemon cannot be asked says nothing. Nothing here draws:
+// the form says what it is told.
 
 /** How long the form is left unchanged before the daemon is asked, in milliseconds. */
 export const SETTLES = 400

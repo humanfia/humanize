@@ -101,6 +101,11 @@ impl Edge {
         Ok((edge, driving))
     }
 
+    /// Whether the connection has closed: nothing more can be sent on it.
+    pub fn is_closed(&self) -> bool {
+        self.h2.0.is_closed()
+    }
+
     /// The connection, for the S3 client sharing it.
     pub fn h2(&self) -> &H2 {
         &self.h2

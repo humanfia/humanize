@@ -29,8 +29,10 @@ Say so on an issue before you start on it, so that two people do not do the same
 - **Anything larger** (a feature, a backend, a new flag, a change to the flow API, anything
   that breaks what works today): open an issue first, and agree the approach with a maintainer
   before you build it. A large pull request nobody asked for may be closed, however good it is.
-- **`protocol/` is the contract.** Change the code to match it. A pull request that changes a
-  protocol document links the issue where a maintainer asked for that change.
+- **`prot/` is the contract.** Each unit's interfaces are stated there in the standard spec of
+  their kind, and its effects on the outside in `effects.yaml`, as the `prot-coding` skill in
+  `.claude/skills/prot-coding/` says. Change the code to match it. A pull request that changes a
+  file of `prot/` links the issue where a maintainer asked for that change.
 
 ## Set up a checkout
 

@@ -63,7 +63,7 @@ jobs:
           # daemon and tui topics run the packages they import, and `hmz`, which loads the
           # rest lazily; core, anchor and web run `hmz` whole. runtime, flows and coganchor
           # import each other, so each is the three. A double counts for every topic whose
-          # tests import it, and a document of protocol/ for every suite whose tests read it,
+          # tests import it, and a document of prot/ for every suite whose tests read it,
           # which tests/integration/test_core_ci_filters.py holds these to.
           filters: |
             shared: &shared
@@ -114,9 +114,6 @@ jobs:
               - *kernel
               - src/hmz/{cli,daemon,reach,rpc,trust,tui}/**
               - tests/integration/*_tui*.py
-              # The interface's keys and the widgets of its screens are held to keys.yaml and
-              # tree/.
-              - protocol/tui/**
               - tests/integration/doubles_daemon.py
               - tests/integration/doubles_ssh.py
             integration-core:
@@ -126,31 +123,24 @@ jobs:
               - tests/integration/doubles_daemon.py
               # tests/integration/test_core_cli_reference.py holds the reference to what the
               # script writes from the commands, and test_core_cli_pages.py every command to its
-              # page of protocol/cli/.
-              - protocol/cli/**
-              - protocol/daemon/settings.schema.json # test_core_settings_schema.py reads it
+              # page of prot/cli/.
+              - prot/cli/**
+              - prot/daemon/schemas/settings.schema.json # test_core_settings_schema.py reads it
               # test_core_protocol_openrpc.py holds the packaged OpenRPC document to it.
-              - protocol/daemon/openrpc.json
-              # test_core_runtime_coverage.py holds every component's documents to the
-              # variables and hosts the code names, which it reads in the crate and the desktop
-              # app as well as in src/hmz.
-              - protocol/**/*.md
+              - prot/daemon/openrpc.json
+              # test_core_runtime_coverage.py holds every unit's effects.yaml to the variables
+              # and hosts the code names, which it reads in the crate and the desktop app as
+              # well as in src/hmz.
+              - prot/*/effects.yaml
               # test_core_stubs.py holds hmz.flows and hmz.sdk to their stubs, less what
               # each allowlist names.
-              - protocol/flow/**
-              - protocol/sdk/**
+              - prot/flow/**
+              - prot/sdk/**
               - tests/integration/stubtest_allowlist_*.txt
               - crates/coganchor/src/**
-              # test_core_protocol_desktop.py holds protocol/desktop/ to the app's source and
-              # its Tauri configuration.
-              - protocol/desktop/**
-              - desktop/src-tauri/**
+              - desktop/src-tauri/src/**
               - scripts/cli_reference.py
               - docs/reference/cli.md
-              # test_core_protocol_texts.py holds each interface's catalog to what the script
-              # writes.
-              - protocol/{cli,tui,web}/texts/**
-              - scripts/protocol_texts.py
               # tests/integration/test_core_ci_caches.py holds it to what the jobs here restore.
               - .github/workflows/cache.yml
             integration-anchor:
@@ -158,16 +148,15 @@ jobs:
               - src/hmz/**
               - crates/coganchor/**
               # The controller's methods, as test_anchor_controller.py calls them.
-              - protocol/coganchor/controller.json
+              - prot/coganchor/openrpc.json
               - tests/integration/*_anchor*.py
               - tests/integration/doubles_core.py
             integration-web:
               - *shared
               - src/hmz/**
               - tests/integration/*_web*.py
-              # The policy a page is served with is read out of web/web.md, and the page's
-              # addresses and keys are held to routes.yaml and keys.yaml.
-              - protocol/web/**
+              # The headers and the policy a page is served with are read out of openapi.yaml.
+              - prot/web/**
               - tests/integration/doubles_core.py
               - tests/integration/doubles_daemon.py
               - tests/integration/doubles_ssh.py
@@ -192,7 +181,7 @@ jobs:
             coganchor:
               - crates/coganchor/**
               # What two nodes say to each other: the crate's copy is held to it.
-              - protocol/coganchor/node.proto
+              - prot/coganchor/node.proto
               - release-please-config.json
             # The app, and the page it carries.
             desktop:
@@ -271,6 +260,19 @@ jobs:
           # zizmor asks GitHub whether each pinned commit is the tag it says.
           GH_TOKEN: ${{ github.token }}
         run: uv run --frozen --all-extras pre-commit run --all-files --show-diff-on-failure
+
+      # Every spec of prot/ passes its standard's own validator: the man pages scdoc, the HTTP
+      # server's OpenAPI and the daemon's AsyncAPI their CLIs. The OpenRPC documents, the JSON
+      # Schemas and the stubs are held by the tests that read them.
+      - name: prot/ validates
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends scdoc
+          for page in prot/*/*.1.scd; do scdoc < "$page" > /dev/null; done
+          npx --yes @redocly/cli@2.82.0 lint prot/web/openapi.yaml
+          npx --yes @asyncapi/cli@6.3.1 validate prot/daemon/asyncapi.yaml
 
       - name: Build the wheel and the sdist
         if: ${{ !cancelled() }}

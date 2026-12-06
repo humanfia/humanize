@@ -4,7 +4,7 @@ A command is a :class:`Command` in a module of `hmz.cli.commands`, found there b
 is written in it is everything anybody is told about it: the line it parses, its `--help`, the
 fields of its `--json`, the entry `hmz help --json` gives an agent, and the skill `hmz skills
 add` installs are all read off the one declaration, so that none of them can say something the
-others do not (Section 3.9.4 of [HMZ]).
+others do not.
 
 Every command here is a client of a daemon (:class:`hmz.sdk.client.Client`) and takes the
 same three options: `--json` for one JSON document instead of text, `--daemon` for a daemon
@@ -574,7 +574,7 @@ class Page:
 
     Every help of `hmz` is set by one of these, so that they read as one: text is wrapped to
     the terminal, or to eighty columns where none is reading; the right of two columns wraps
-    under itself; and a heading is bold where escapes may be written (Section 3.6 of [HMZ])
+    under itself; and a heading is bold where escapes may be written
     and `--no-color` was not given. A line to type is never wrapped: it is there to be copied.
     """
 

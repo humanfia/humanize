@@ -1,0 +1,109 @@
+# ${NAME} is an environment variable, read from the app's own environment or, where marked, the
+# login environment its login shell gives. {source:name} is a value known only at run time:
+# {route:...} a route the page opens a pipe over, {arch} WSL's architecture.
+# The data directory is ~/Library/Application Support/ai.humanfia.hmz on macOS and
+# ${APPDATA}\ai.humanfia.hmz on Windows; the log directory ~/Library/Logs/ai.humanfia.hmz and
+# ${LOCALAPPDATA}\ai.humanfia.hmz\logs.
+# The connections of a `tcp` or `p2p` pipe are opened by the `hmz` the app runs for it: prot/cli/effects.yaml.
+version: 1
+unit: desktop
+
+filesystem:
+  read:
+    - ${HOME}/Library/Application Support/ai.humanfia.hmz/**
+    - ${APPDATA}\ai.humanfia.hmz\**
+    - ${ProgramData}\ai.humanfia.hmz\logo.png
+    - "{file:hmzepic}"  # a .hmzepic opened with the app
+    - wsl:${HOME}/.local/share/uv/tools/hmz/uv-receipt.toml
+    - wsl:${XDG_RUNTIME_DIR}/hmz/daemon.json
+    - wsl:${TMPDIR}/hmz-{uid}/daemon.json
+    - wsl:${TMPDIR}/humanize-{uid}/daemon.json
+    - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, through `ssh`
+    - ssh:${TMPDIR}/hmz-{uid}/daemon.json
+    - ssh:${TMPDIR}/humanize-{uid}/daemon.json
+  write:
+    - ${HOME}/Library/Application Support/ai.humanfia.hmz/.window-state.json
+    - ${APPDATA}\ai.humanfia.hmz\.window-state.json
+    - ${HOME}/Library/Logs/ai.humanfia.hmz/Humanize Desktop.log  # appended; emptied past 40,000 bytes
+    - ${LOCALAPPDATA}\ai.humanfia.hmz\logs\Humanize Desktop.log
+    - ${HOME}/Downloads/*  # a file the page downloads
+    - ${ProgramData}\ai.humanfia.hmz\logo.png
+    - "{webview:data}/**"  # the web view's data stores
+    - wsl:${HOME}/.local/bin/uv
+  create:
+    - ${HOME}/Library/Application Support/ai.humanfia.hmz/
+    - ${APPDATA}\ai.humanfia.hmz\
+    - ${HOME}/Library/Logs/ai.humanfia.hmz/
+    - ${LOCALAPPDATA}\ai.humanfia.hmz\logs\
+    - /tmp/ai_humanfia_hmz_si.sock
+    - ${HOME}/Library/WebKit/ai.humanfia.hmz/  # renamed from a former directory
+    - ${HOME}/Library/Caches/ai.humanfia.hmz/
+    - ${LOCALAPPDATA}\ai.humanfia.hmz\
+    - ${ProgramData}\ai.humanfia.hmz\
+    - ${TMPDIR}/tauri_current_app*  # an update installed, macOS
+    - ${TMPDIR}/tauri_updated_app*
+    - ${TEMP}\*  # an update's installer, Windows
+    - wsl:${HOME}/.local/bin/uv
+  delete:
+    # The former directories of release 0.3, renamed to ai.humanfia.hmz before any other file is touched:
+    - ${HOME}/Library/Application Support/ai.humanfia.humanize/
+    - ${HOME}/Library/Logs/ai.humanfia.humanize/
+    - ${HOME}/Library/WebKit/ai.humanfia.humanize/
+    - ${HOME}/Library/Caches/ai.humanfia.humanize/
+    - ${APPDATA}\ai.humanfia.humanize\
+    - ${LOCALAPPDATA}\ai.humanfia.humanize\
+    - ${ProgramData}\ai.humanfia.humanize\
+    - /tmp/ai_humanfia_hmz_si.sock
+    - ${TMPDIR}/tauri_current_app*
+    - ${TMPDIR}/tauri_updated_app*
+  tmpdir: true
+
+network:
+  outbound:
+    - https://api.github.com:443/repos/humanfia/humanize/releases?per_page=30
+    - https://github.com:443/humanfia/humanize/releases/download/*  # latest.json and the update it names, and where GitHub redirects them
+    - https://github.com:443/astral-sh/uv/releases/download/0.12.24/uv-{arch}-unknown-linux-gnu.tar.gz
+    - ssh://{route:host}:*  # through `ssh`
+    - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host, installing hmz there
+  listen:
+    - unix:///tmp/ai_humanfia_hmz_si.sock  # macOS: a second copy hands over to the first
+
+env:
+  read:
+    - SHELL
+    - HOME  # the login environment
+    - PATH  # the login environment
+    - UV_TOOL_BIN_DIR  # the login environment
+    - ProgramData
+    - APPDATA
+    - LOCALAPPDATA
+    - TMPDIR
+  write:
+    - WSL_UTF8  # on `wsl.exe` asked whether WSL is there
+    - UV_NO_MODIFY_PATH  # on the script installing hmz on an ssh host
+    - PATH  # $HOME/.local/bin and $HOME/.cargo/bin in front, on that script
+
+subprocess:
+  exec:
+    - ${SHELL}  # -ilc once per launch; -lc for `hmz daemon connect --stdio`
+    - /bin/sh
+    - wsl.exe
+    - /usr/bin/env  # `env -i`, in WSL
+    - hmz
+    - uv
+    - ssh
+    - /usr/bin/open
+    - "{update:installer}"  # Windows
+  ipc:
+    - stdio:hmz  # `hmz daemon connect --stdio [--route <route>]`
+    - stdio:{ssh,wsl.exe}
+
+system:
+  clock: true
+  random: false
+  hardware: []
+
+observability:
+  stdout: false
+  stderr: true  # a start that fails
+  endpoints: []

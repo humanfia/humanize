@@ -1,5 +1,5 @@
 //! `coganchor anchor --control stdio|tcp:[HOST:]PORT`: a node of role `anchor` (or `relay`)
-//! the controller drives (protocol/coganchor/coganchor.md §3.4).
+//! the controller drives.
 //!
 //! `stdio` serves one control channel on standard input and output (which are then pointed at
 //! `/dev/null`): a pipe whoever started this already trusts. `tcp:` serves one per connection,
@@ -47,8 +47,8 @@ pub(crate) fn stdio_fds() -> io::Result<(OwnedFd, OwnedFd)> {
     Ok((reader, writer))
 }
 
-/// `coganchor anchor --control stdio|tcp:[HOST:]PORT`: a node the controller drives
-/// (protocol/coganchor/coganchor.md §3.4), serving the exports it is started with or, without
+/// `coganchor anchor --control stdio|tcp:[HOST:]PORT`: a node the controller drives, serving the
+/// exports it is started with or, without
 /// any, those its control channel names.
 fn control(args: &AnchorArgs, control: &str) -> i32 {
     let exports = if args.exports.is_empty() {

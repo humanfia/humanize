@@ -214,8 +214,7 @@ def _executes(argv: list[str]) -> int:
             out.aside(str(why) or type(why).__name__)
             return 1
         finally:
-            # Not after a signal, on which it exits as soon as the epic has ended (Section
-            # 3.13.1 of [HMZ-EXEC]).
+            # Not after a signal, on which it exits as soon as the epic has ended.
             if not ended:
                 _backs_up(running, out.aside)
     if ended:
@@ -227,7 +226,7 @@ def _backs_up(running: Run, say: Callable[[str], object]) -> None:
     """Waits for the backups of an epic that has ended, for so long, and lets go of it.
 
     Attached all the while, as the run stays until its backups are done, so that its host
-    waits for them too (Section 3.11.4 and Section 3.11.5 of [HMZ-EXEC]). Asked of the daemon that
+    waits for them too. Asked of the daemon that
     held it, over a session of its own, and never of one started to answer.
 
     Args:

@@ -62,7 +62,7 @@ _PATIENCE = 120
 
 
 class EnvRefusal(Exception):  # noqa: N818 -- a refusal, said as the protocol says it
-    """A call of Section 19 of [METHODS] refused, with the code and the words it is refused with."""
+    """A `hosts.env.*` call refused, with the code and the words it is refused with."""
 
     def __init__(self, code: int, why: str) -> None:
         super().__init__(why)
@@ -326,7 +326,7 @@ _DOES = {
 async def carried(
     method: str, envs: Mapping[str, EnvDriver], said: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Carries out one call of Section 19 of [METHODS] on the env it names, and answers its result.
+    """Carries out one `hosts.env.*` call on the env it names, and answers its result.
 
     Args:
       method: Which: `hosts.env.read`, `hosts.env.write`, `hosts.env.exec` or
@@ -335,7 +335,7 @@ async def carried(
       said: The call's params.
 
     Raises:
-      EnvRefusal: As Section 19 of [METHODS] refuses it.
+      EnvRefusal: Where the call is refused.
       EnvError: What the env could not do, as its driver raised it.
     """
     env = str(said.get("env") or "")
@@ -360,14 +360,14 @@ class Holds(Protocol):
 
 
 def answered(holds: Holds, said: Mapping[str, Any]) -> dict[str, Any]:
-    """Carries out one call of [METHODS] 19 on what a run going holds, from any other thread.
+    """Carries out one `hosts.env.*` call on what a run going holds, from any other thread.
 
     Args:
       holds: The run, as its engine holds it: its envs, and the loop their drivers live on.
       said: The call: `do`, the method's whole name, and its params.
 
     Raises:
-      EnvRefusal: As Section 19 of [METHODS] refuses it; 409 where the run's loop has ended.
+      EnvRefusal: Where the call is refused; 409 where the run's loop has ended.
       EnvError: What the env could not do, as its driver raised it.
     """
     envs = holds.env_roles()

@@ -1,0 +1,109 @@
+# ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
+# ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
+# {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
+# {route:...} a route the page dials, {arg:...} what `hmz web` is given.
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+version: 1
+unit: web
+
+filesystem:
+  read:
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `ssh_reuse` and `ice_servers` alone
+    - ${XDG_STATE_HOME}/hmz/web-port
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.json
+    - ${TMPDIR}/hmz-{uid}/daemon.json
+  write:
+    - ${XDG_STATE_HOME}/hmz/web-port
+    - ${XDG_RUNTIME_DIR}/hmz/web-*.html
+    - ${TMPDIR}/hmz-{uid}/web-*.html
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
+    - ${TMPDIR}/hmz-{uid}/daemon.log
+  create:
+    - ${XDG_STATE_HOME}/hmz/
+    - ${XDG_RUNTIME_DIR}/hmz/
+    - ${TMPDIR}/hmz-{uid}/
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
+    - ${TMPDIR}/hmz-ssh-{uid}/
+  delete:
+    - ${XDG_RUNTIME_DIR}/hmz/web-*.html
+    - ${TMPDIR}/hmz-{uid}/web-*.html
+  tmpdir: false
+
+network:
+  outbound:
+    - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
+    - ssh://{route:host}:*
+    - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host, installing hmz there
+    - stun:stun.l.google.com:19302
+    - stun:stun1.l.google.com:19302
+    - stun:stun.cloudflare.com:3478
+    - stun:global.stun.twilio.com:3478
+    - "{settings:ice_servers}"  # STUN and TURN
+    - udp://{ice:candidate}:*  # the daemon's ICE candidates, WebRTC data channel
+    - mqtts://broker.emqx.io:8883
+    - mqtts://broker.hivemq.com:8883
+    - mqtts://test.mosquitto.org:8886
+    - mqtts://broker-cn.emqx.io:8883
+    - udp://router.bittorrent.com:6881
+    - udp://dht.transmissionbt.com:6881
+    - udp://router.utorrent.com:6881
+    - udp://dht.libtorrent.org:25401
+    - udp://{dht:node}:*
+    - https://delegated-ipfs.dev:443/routing/v1
+    - wss://tracker.openwebtorrent.com:443
+    - wss://tracker.webtorrent.dev:443
+    - wss://tracker.novage.com.ua:443
+    - wss://tracker.peerweb.site:443
+    - wss://relay.damus.io:443
+    - wss://nos.lol:443
+    - wss://relay.primal.net:443
+    - wss://nostr.mom:443
+    - wss://relay.snort.social:443
+    - wss://offchain.pub:443
+    - wss://relay.nostr.net:443
+    - wss://relay.nos.social:443
+    - wss://relay.coinos.io:443
+  listen:
+    - tcp://127.0.0.1:{arg:port}  # HTTP/1.1 and WebSocket, no TLS; else the kept port, else any
+    - tcp://[::1]:{arg:port}  # where this machine has IPv6
+
+env:
+  read:
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_STATE_HOME
+    - XDG_CACHE_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR
+    - TEMP
+    - TMP
+    - HOME
+    - PATH
+    - DISPLAY
+    - WAYLAND_DISPLAY
+    - BROWSER  # by Python's webbrowser module
+  write:
+    - TMPDIR  # on the daemon it starts
+    - UV_NO_MODIFY_PATH  # on the install of hmz on an ssh host
+
+subprocess:
+  exec:
+    - "{python}"  # this machine's daemon, where none is present
+    - "{browser}"  # the one Python's webbrowser module chooses
+    - ssh
+    - wsl.exe
+    - /bin/sh  # on an ssh host: probing it, installing hmz with curl or wget and uv
+  ipc:
+    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock
+    - stdio:{ssh,wsl.exe}  # `hmz daemon connect --stdio` on the far side
+
+system:
+  clock: true
+  random: true
+  hardware: []
+
+observability:
+  stdout: false  # the address it serves, its output
+  stderr: true
+  endpoints: []
