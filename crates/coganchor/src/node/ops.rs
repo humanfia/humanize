@@ -372,13 +372,30 @@ impl AnchorOps {
         let os = |error: std::io::Error| failed(&RemoteError::from_io(&error, None));
         let dir = held.dir().map_err(os)?;
         let path = dir.join(&name);
-        let listener = tokio::net::UnixListener::bind(&path).map_err(os)?;
+        // Waited on through the runtime, but accepted as a plain socket that the runtime's
+        // reactor never holds: on macOS a Unix-domain stream registered with kqueue may have
+        // its `shutdown` of writing never reach the peer (see `controller::proxy`).
+        let listener = std::os::unix::net::UnixListener::bind(&path)
+            .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
+            .and_then(|listener| {
+                // SAFETY: the listener is owned by the `AsyncFd`, so its descriptor stays open
+                // and the same for as long as it is registered.
+                unsafe { tokio::io::unix::AsyncFd::register(listener) }
+                    .map_err(|refused| refused.into_parts().1)
+            })
+            .map_err(os)?;
         let listen = self.next("listen");
         let ops = Arc::downgrade(self);
         let named = listen.clone();
         let accepting = tokio::spawn(async move {
             loop {
-                let accepted = listener.accept().await;
+                let Ok(mut ready) = listener.readable().await else {
+                    return;
+                };
+                let accepted = match ready.try_io(|listener| listener.get_ref().accept()) {
+                    Ok(accepted) => accepted,
+                    Err(_would_block) => continue,
+                };
                 let Some(ops) = ops.upgrade() else {
                     return;
                 };
@@ -400,12 +417,11 @@ impl AnchorOps {
     fn accepted(
         self: &Arc<Self>,
         listen: &str,
-        stream: tokio::net::UnixStream,
+        stream: std::os::unix::net::UnixStream,
         notify: Notify,
     ) -> Result<(), RemoteError> {
-        let stream = stream
-            .into_std()
-            .and_then(|stream| stream.set_nonblocking(false).map(|()| stream))
+        stream
+            .set_nonblocking(false)
             .map_err(|e| RemoteError::from_io(&e, None))?;
         let name = self.next("tunnel");
         let ops = Arc::downgrade(self);

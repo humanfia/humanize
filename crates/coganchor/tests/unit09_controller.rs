@@ -557,16 +557,54 @@ fn a_turns_state_is_migrated_by_cogs_over_an_edge_of_their_own() {
     assert_eq!(std::fs::read(tell.join("told")).unwrap(), b"tell state");
 }
 
-/// A socket of this test's: each connection is answered by `answer` with what it sent.
-fn serving(at: &Path, answer: fn(Vec<u8>) -> Vec<u8>) {
+/// `command` run to its end with `input` on its standard input, or a failure once it has run
+/// longer than `PATIENCE`: a program that never ends is a hang this test reports, not one it
+/// waits out.
+fn ran_within(mut command: Command, input: &[u8]) -> std::process::Output {
+    const PATIENCE: Duration = Duration::from_secs(30);
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    let pid = child.id();
+    let (done, waited) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(child.wait_with_output());
+    });
+    match waited.recv_timeout(PATIENCE) {
+        Ok(output) => output.unwrap(),
+        Err(_) => {
+            let _ = nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(pid as i32),
+                nix::sys::signal::Signal::SIGKILL,
+            );
+            panic!("{command:?} did not end within {PATIENCE:?}");
+        }
+    }
+}
+
+/// A socket of this test's, served as the flow's are: each connection is read a line at a
+/// time, each line answered by `answer`, until `lines` lines have been, and then closed. Not
+/// to the end of what it is sent: the end a peer's `shutdown` of writing marks is not always
+/// seen across the splice on macOS, and a flow's own servers answer each line as it comes.
+fn serving(at: &Path, lines: usize, answer: fn(&str) -> String) {
     let listener = std::os::unix::net::UnixListener::bind(at).unwrap();
     std::thread::spawn(move || {
         for held in listener.incoming() {
-            let Ok(mut held) = held else { return };
+            let Ok(held) = held else { return };
             std::thread::spawn(move || {
-                let mut asked = Vec::new();
-                std::io::Read::read_to_end(&mut held, &mut asked).unwrap();
-                held.write_all(&answer(asked)).unwrap();
+                let mut reading = BufReader::new(held.try_clone().unwrap());
+                let mut writing = held;
+                for _ in 0..lines {
+                    let mut line = String::new();
+                    if reading.read_line(&mut line).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    writing.write_all(answer(&line).as_bytes()).unwrap();
+                }
             });
         }
     });
@@ -581,13 +619,13 @@ fn an_anchor_carries_connections_to_its_sockets_back_to_this_machines() {
     client.hello();
     // What a flow serves its command lines and its tools on, each answered as they are.
     let cli_at = here.join("cli.sock");
-    serving(&cli_at, |asked| {
-        let asked: Value = serde_json::from_slice(&asked).unwrap();
+    serving(&cli_at, 1, |asked| {
+        let asked: Value = serde_json::from_str(asked).unwrap();
         let out = format!("{} {}\n", asked["name"], asked["argv"]);
-        format!("{}\n", json!({"code": 3, "out": out, "err": "said\n"})).into_bytes()
+        format!("{}\n", json!({"code": 3, "out": out, "err": "said\n"}))
     });
     let tools_at = here.join("tools.sock");
-    serving(&tools_at, |asked| asked);
+    serving(&tools_at, 2, str::to_owned);
 
     let anchor =
         client.ok("anchors.open", json!({"target": "local", "exports": []}))["anchor"].clone();
@@ -617,10 +655,9 @@ fn an_anchor_carries_connections_to_its_sockets_back_to_this_machines() {
         ]}),
     );
     assert_eq!(stocked["dir"], listened["dir"]);
-    let ran = Command::new(forwards.join("tix"))
-        .args(["go", "--help"])
-        .output()
-        .unwrap();
+    let mut tix = Command::new(forwards.join("tix"));
+    tix.args(["go", "--help"]);
+    let ran = ran_within(tix, b"");
     assert_eq!(ran.status.code(), Some(3));
     assert_eq!(ran.stdout, b"\"tix\" [\"go\",\"--help\"]\n");
     assert_eq!(ran.stderr, b"said\n");
@@ -629,20 +666,11 @@ fn an_anchor_carries_connections_to_its_sockets_back_to_this_machines() {
         "tunnel.listen",
         json!({"anchor": anchor, "name": ".tools.sock", "local": tools_at.to_str().unwrap()}),
     );
-    let mut relay = Command::new(&exe)
-        .args(["internal", "tools", "--at"])
-        .arg(tools["path"].as_str().unwrap())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut relay = Command::new(&exe);
     relay
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"{\"id\":1}\n{\"id\":2}\n")
-        .unwrap();
-    let relayed = relay.wait_with_output().unwrap();
+        .args(["internal", "tools", "--at"])
+        .arg(tools["path"].as_str().unwrap());
+    let relayed = ran_within(relay, b"{\"id\":1}\n{\"id\":2}\n");
     assert!(relayed.status.success());
     assert_eq!(relayed.stdout, b"{\"id\":1}\n{\"id\":2}\n");
 
