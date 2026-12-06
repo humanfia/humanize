@@ -122,20 +122,17 @@ there is no marker to write.
 
 A pull request's title is a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/)
 whose scope is the package it changes, such as `agents`, `tui` or `flows`, or `desktop` for the
-app. The `title` check fails until it is one; edit the title and it checks again. Commits follow
-the same form, and a change and its tests go in one commit.
+app. Commits follow the same form, and a change and its tests go in one commit.
 
-A pull request is squashed into one commit titled with it, and a release's changelog is
-written from those titles, so the title is what somebody upgrading reads about your change, and
-its `feat` or `!` is what puts it under Features or Breaking changes. A maintainer adds an
+A pull request is squashed into one commit titled with it, and a release's notes list those
+titles, so the title is what somebody upgrading reads about your change. A maintainer adds an
 approved pull request to the merge queue, which merges it once CI passes again on it as `main`
 will be.
 
 ## CI
 
 `.github/workflows/ci.yml` runs on every push to a pull request and again in the merge queue.
-Two checks gate a merge: **`ci-ok`**, green when every job of the run passed or was skipped,
-and **`title`**.
+One check gates a merge: **`ci-ok`**, green when every job of the run passed or was skipped.
 
 | Job | Runs | When the change touched |
 | --- | --- | --- |
@@ -162,8 +159,7 @@ nothing.
 - `gh pr checks --watch` follows a run, and `gh run view --log-failed` prints what failed. In
   a `tests` log each package and topic is a group of its own, `unit tui` or `integration core`.
 - `build-docs.yml` builds the site on a change to `docs/`, runs its `check:` scripts, and
-  deploys it from `main`. `cache.yml` saves the caches `ci.yml` restores. Neither reports to
-  `ci-ok`.
+  deploys it from `main`. It does not report to `ci-ok`.
 
 ## Working on the docs
 
@@ -248,5 +244,4 @@ what `world` can stage.
 
 ## Releasing
 
-Releases are cut by maintainers from `release/X.Y` branches, never from `main`:
-[RELEASING.md](RELEASING.md).
+A maintainer releases by pushing a `v` tag: [RELEASING.md](RELEASING.md).
