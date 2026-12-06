@@ -392,7 +392,7 @@ class Holding(Hmz):
     ) -> Chatting:
         """A chat in this workspace, in this process, set up and ready to be had.
 
-        A chat is no flow (Section 17 of daemon/agents.md): one assistant, one conversation, and the
+        A chat is no flow: one assistant, one conversation, and the
         person it is had with, who is whatever holds it -- a host, whose every frontend is
         that person.
 

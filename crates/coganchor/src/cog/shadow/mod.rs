@@ -877,7 +877,7 @@ fn normpath(path: &str) -> String {
 }
 
 /// Guards and records a mirror directory: refuses one holding files that was never a mirror,
-/// or was one of another target, unless `force` (protocol/coganchor/coganchor.md 8.6), with the
+/// or was one of another target, unless `force`, with the
 /// kind [`io::ErrorKind::AlreadyExists`] (Python's `FileExistsError`). A mirror path that is not a
 /// directory, or cannot be made or recorded, is refused with a message beginning
 /// [`UNMIRRORED`]. Records live in `$XDG_STATE_HOME/hmz/shadows`,

@@ -147,7 +147,7 @@ impl RemoteClient {
     }
 
     /// A client of the edge `edge`, as [`RemoteClient::over`], that calls over the connection
-    /// `follow` finds once `edge`'s has closed: the edge brought up again (coganchor.md §5.7).
+    /// `follow` finds once `edge`'s has closed: the edge brought up again.
     pub fn following(handle: Handle, edge: Edge, follow: Follow) -> RemoteClient {
         RemoteClient::of(Source::Edge(handle, edge, Some(follow)), DEFAULT_TIMEOUT)
     }
@@ -903,7 +903,7 @@ fn exec_start(meta: &Meta) -> Result<pb::ExecStart, RemoteError> {
     })
 }
 
-/// Copies every file a cog serves its state in on `edge` (coganchor.md §5.5.6) into `into`,
+/// Copies every file a cog serves its state in on `edge` into `into`,
 /// the directory of the same index here: each key of bucket `e<i>` lands at that path below
 /// `into[i]`, written whole beside it and renamed over it, with the mode and modification
 /// time the server gives it. Answers how many files were copied.

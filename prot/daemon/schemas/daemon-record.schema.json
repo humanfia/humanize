@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:humanize:daemon-record",
+  "title": "daemon.json",
+  "description": "`daemon.json` in the machine directory (`$XDG_RUNTIME_DIR/hmz`, or `<tmp>/hmz-<uid>`), mode 0600, written by atomic replacement as the daemon starts and removed as it closes. Every client of this machine reads it to find the daemon: one is present only where `pid` names a running process and `daemon.sock` beside it accepts a connection.",
+  "type": "object",
+  "required": ["pid", "protocol"],
+  "properties": {
+    "pid": {"type": "integer", "minimum": 1, "description": "The daemon's process id."},
+    "protocol": {"type": "string", "description": "The protocol version the daemon speaks."}
+  },
+  "additionalProperties": true
+}

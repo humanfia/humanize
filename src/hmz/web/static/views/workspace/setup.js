@@ -2,8 +2,7 @@
 // directory is said over the page, by the dialog -- and
 // forgetting all of it -- which also stops it being offered, where no epic ran there -- and,
 // under it, `Host status`: each host the daemon holds for it, as it says of itself, or that none
-// runs, which starts none. The workspace is the one the dialog is of (views/workspace.js, Section
-// 3.11.2.11 of protocol/web/web.md).
+// runs, which starts none. The workspace is the one the dialog is of (views/workspace.js).
 
 import { confirming } from '../../confirm.js'
 import { fill, h, problem, when } from '../../dom.js'

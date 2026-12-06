@@ -72,8 +72,7 @@ _PATCH = "humanize.patch.yml"
 #: past the sandbox, and nobody here can answer: the SDK's JSON-RPC surface is `initialize`,
 #: `session/prompt` and `shutdown`, and an approval nobody answers fails closed. So a runtime
 #: is started at `danger-full-access`, where the policy is `never` and the sandbox confines
-#: nothing: every request granted, whatever its fence says (protocol/daemon/agents.md Section
-#: 6.2.3).
+#: nothing: every request granted, whatever its fence says.
 #:
 #: None of which leaves a flow's grant unenforced, because the grant is held by the fence
 #: (:attr:`AgentConfig.fence`), and dsh enforces none of a fence itself:
@@ -100,7 +99,7 @@ _UNCONFINED = "danger-full-access"
 #: `settings.yaml` picks, which its schema holds to these names, a fresh session is pinned at
 #: the one preset this driver can start a runtime at, and asks nothing nobody would answer.
 #: An agent no fence holds keeps the row as `dsh-base` writes it, and so the person's own
-#: default (protocol/daemon/agents.md Section 6.2.1).
+#: default.
 _PINNED = {
     "id": "permission",
     "config": {

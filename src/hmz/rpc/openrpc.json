@@ -3,7 +3,7 @@
   "info": {
     "title": "Humanize daemon",
     "version": "4.0.0",
-    "description": "The methods an hmz daemon serves over a JSON-RPC session, as the Humanize Protocol states them in protocol/daemon/openrpc.json. Parameters are by name; a parameter a method does not list is refused. Server-to-client notifications are listed under x-notifications.",
+    "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method; list answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -12,6 +12,7 @@
     {
       "name": "session.hello",
       "summary": "Open the session: say the client's protocol and name.",
+      "description": "MUST be the first call of a session (else -32600 `A client says session.hello first.`); a second one is refused -32600. `protocol` is a SemVer; the daemon admits the same major and a minor no greater than its own, else 426 with data {protocol}; a refused client calls nothing more and starts no daemon beside it. kind `ai-chan` only on a scoped link, which admits no other kind (403). Result: version, protocol, machine (host name to its first `.`), wsl (distro or null), newer (a newer hmz release or ``), device (`local` on a trusted carrier, else the secret's name).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -118,6 +119,7 @@
     {
       "name": "session.cancel",
       "summary": "Ask the daemon to give up a call (a notification; never answered).",
+      "description": "Notification. Asks the daemon to give up the call `id` of this session; the daemon MAY carry it on, and answers a call it gives up -32800. Calls still running when the session closes are cancelled.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -140,6 +142,7 @@
     {
       "name": "rpc.discover",
       "summary": "This document.",
+      "description": "Answers this document as the daemon serves it.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -178,6 +181,7 @@
     {
       "name": "secrets.list",
       "summary": "The daemon's secrets, by name, without their values.",
+      "description": "Served only on a trusted carrier with no reach, else 403 `Secrets are managed over a trusted route.` (all secrets.*). Each secret in the order made: name, created (made or last rotated), used (last session admitted, or null); never its value.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -236,6 +240,7 @@
     {
       "name": "secrets.generate",
       "summary": "Make a secret under a new name; its value is answered this once.",
+      "description": "name matches ^[a-z0-9][a-z0-9-]{0,31}$ and is not `local` (else 400); a name held already is 409. `secret` is the text of 20 random bytes: lowercase base32, 8 groups of 4 joined by `-`; it is answered only here and to a repeat under the same idem.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -304,6 +309,7 @@
     {
       "name": "secrets.rotate",
       "summary": "Give a secret a new value and close the sessions it authenticated.",
+      "description": "Answers the new text, then closes every session admitted under the old one without waiting; other sessions stay open. Unknown name 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -372,6 +378,7 @@
     {
       "name": "secrets.revoke",
       "summary": "Remove a secret and close the sessions it authenticated.",
+      "description": "Answers {}, then closes every session admitted under it without waiting. Unknown name 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -429,6 +436,7 @@
     {
       "name": "hosts.list",
       "summary": "Every host taken on.",
+      "description": "Result {held: [{pid, workspace, started, slot}]} in the order taken on. Starts no host and does not attach.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -493,6 +501,7 @@
     {
       "name": "hosts.running",
       "summary": "Every host whose epic or chat is going or stopping.",
+      "description": "Result {running: [...]}: per host whose epic or chat is going or stopping, its state, run, kind, flow, epic, chat, task, turn (chat/Ai-chan only), workspace, slot and asking (`<run>:<question>`).",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -532,6 +541,7 @@
     {
       "name": "hosts.open",
       "summary": "Start the host of a workspace and slot, without attaching.",
+      "description": "Starts the host where none is (as epic.attach), without attaching; answers pid, workspace, started, kind, protocol and slot.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -610,6 +620,7 @@
     {
       "name": "hosts.status",
       "summary": "One host's status.",
+      "description": "pid, workspace, slot, started, kind (`host`), protocol and every key of Status. A slot no host holds is 404 `no runs are held in <workspace>[ for <slot>]`. Does not count as an attached client.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -665,6 +676,7 @@
     {
       "name": "hosts.detach",
       "summary": "Let every frontend of a host go.",
+      "description": "Lets every attached client go (`gone` `let go`), leaving every epic running; result {let_go: n}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -728,6 +740,7 @@
     {
       "name": "hosts.stop",
       "summary": "Close a host.",
+      "description": "Answers {} first, then the host closes: waiting questions withdrawn, lines dropped, epics stopped, clients sent `gone` `the host was closed`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -789,6 +802,7 @@
     {
       "name": "epic.attach",
       "summary": "Attach to a host as one frontend; opens an epic subscription.",
+      "description": "Attaches this session as one client of the host (starting the workspace's own host, or a new `chat:`/`exec:` one, where needed; `scratch` true makes a new folderless workspace). The subscription then receives, in order and uninterrupted: welcome; the history records kept (none if replay is false; only those after since.seq where since.epoch is the host's epoch and they are all kept); every snapshot (clients, claims, away, run, sessions, calls, waiting, pending, usage, board, envs); live; then each record and changed snapshot as it happens, and `figures` (at most 1/s) when figures is true. A folded chat slot is 409 `This chat has folded away.`, an ended exec slot 409 `This epic has ended.`. One session MAY hold any number of subscriptions. A reconnecting client attaches again with since.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -894,6 +908,7 @@
     {
       "name": "epic.start",
       "summary": "Start an epic on the host.",
+      "description": "Checks as flows.check does, then starts the epic; answers run (epic number), slot, workspace. Refused 409 while an epic is going or starting (a stopping one does not prevent it), on a chat, exec (after its one epic) or Ai-chan host, and with flows.check's refusal. remember true writes the set-up only once the host took the start.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1051,6 +1066,7 @@
     {
       "name": "epic.say",
       "summary": "Say a line.",
+      "description": "text not empty. to ``: answers a waiting listen question this client may answer, else goes into the first session with a turn open; to `<agent>` its newest open session; `<agent>/<n>` that session; `outworlder:<role>` only that role's listen question. A line waits until a turn is open and is recorded said/refused/unheld/dropped. Refused while no epic is going, and on a chat host (use chat.say).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1117,6 +1133,7 @@
     {
       "name": "epic.answer",
       "summary": "Answer a question, in words or as a value of its schema.",
+      "description": "Takes question and exactly one of text and value (value null = not sent). With options, text `n` (1..count, not itself an option) picks the n-th option. With a schema the answer is value or text as JSON and is taken only where it fits; answered.text is it as JSON with `hmz:widget: secret` fields as `***`. One that does not fit is refused 400 DoesNotFit, data {errors: [{path, message}]}; the question stays waiting. First answer wins; a role claimed by another client is refused.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1185,12 +1202,12 @@
         "scope": "epic",
         "sub": "sub"
       },
-      "x-hmz-writes": true,
-      "description": "Takes question and exactly one of text and value. An answer that does not fit the question's schema is refused with DoesNotFit, its data holding errors, one {path, message} per error; the question stays waiting."
+      "x-hmz-writes": true
     },
     {
       "name": "epic.face",
       "summary": "Read a face the flow made known, by its hash.",
+      "description": "Result {html, title} of a face of the epic going or the last, by SHA-256 hash; 404 `no face <hash>`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1262,6 +1279,7 @@
     {
       "name": "epic.stop",
       "summary": "Stop the epic going.",
+      "description": "Interrupts the turn under way and lets the flow unwind. Refused while stopping or with no epic going. On a chat host it does what chat.stop does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1316,6 +1334,7 @@
     {
       "name": "epic.force",
       "summary": "Force a stopping epic.",
+      "description": "Stops the epic and closes every session of it with a turn open; result {closed: n}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1378,6 +1397,7 @@
     {
       "name": "epic.afk",
       "summary": "Set a role, or every role, away or back.",
+      "description": "on (boolean), role (`` = every role). Away is held per role by the host and outlives the client; questions of an away role are withdrawn (`away`).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1442,6 +1462,7 @@
     {
       "name": "epic.claim",
       "summary": "Claim a role for this frontend.",
+      "description": "Claims role for this client; take true moves another client's claim. A claimed role's questions are answered, and it is spoken to and set away, only by its claimant.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1508,6 +1529,7 @@
     {
       "name": "epic.release",
       "summary": "Release a role.",
+      "description": "Releases a role this client claims; a claim is also released when its client leaves.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1568,6 +1590,7 @@
     {
       "name": "epic.board",
       "summary": "Write or remove a line of the board.",
+      "description": "Writes line key of the last epic's board as the user, or removes it where value is ``.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1634,6 +1657,7 @@
     {
       "name": "epic.aside",
       "summary": "Open or ask a side conversation of this frontend.",
+      "description": "Without side: opens a side conversation (on session key, forked where fork and the harness can; or a new session of agent runs) and answers {side: `s<n>`, forked}. With side and prompt: one turn, answering {answer}. A side conversation writes nothing, is seen by no epic, is answered only to this client, and closes with epic.unaside, its client leaving, a new epic starting, or the host closing. Carried out apart from this client's call order.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1730,6 +1754,7 @@
     {
       "name": "epic.unaside",
       "summary": "Close a side conversation.",
+      "description": "Closes side conversation side; `no aside <side> is open` otherwise.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1784,6 +1809,7 @@
     {
       "name": "epic.status",
       "summary": "The host's status.",
+      "description": "The host's Status.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1832,6 +1858,7 @@
     {
       "name": "epic.detach",
       "summary": "Let this frontend go.",
+      "description": "Lets this client go (`gone` `let go`), releasing its claims and closing its asides; stops no epic. Answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1876,6 +1903,7 @@
     {
       "name": "epic.quit",
       "summary": "Close the host.",
+      "description": "Closes the host, as hosts.stop does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1930,6 +1958,7 @@
     {
       "name": "env.list",
       "summary": "List a directory of an environment.",
+      "description": "Calls to an environment (env.*) take an `id` of the envs snapshot, are carried out apart from the call order, and a write is recorded as env_used. Paths are relative to the env's workdir or absolute POSIX; bytes are base64. Result: path (absolute) and entries (directories first, then by name), each name, kind (file|dir|link|other), size, mtime and, of a link, target.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2007,6 +2036,7 @@
     {
       "name": "env.stat",
       "summary": "Say what one path of an environment is.",
+      "description": "One path, as an entry of env.list, with path absolute.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2069,6 +2099,7 @@
     {
       "name": "env.read",
       "summary": "Read a file of an environment.",
+      "description": "At most length (default and max 1048576) bytes from offset: data, size, mtime, etag (SHA-256 hex of the whole file), eof.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2171,6 +2202,7 @@
     {
       "name": "env.find",
       "summary": "List the files of an environment, to open one by its name.",
+      "description": "Result {paths, truncated}: at most limit (default 20000) files of the workdir; in a git repository those of `git ls-files -co --exclude-standard`, else all but under `.git` and `node_modules`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2248,6 +2280,7 @@
     {
       "name": "env.search",
       "summary": "Search the files of an environment for text.",
+      "description": "Searches the files env.find lists, skipping binaries; matches (path, line, column from 1, text) at most limit (default 2000), and truncated.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2373,6 +2406,7 @@
     {
       "name": "env.write",
       "summary": "Write a file of an environment.",
+      "description": "Makes the file hold exactly data; answers etag, size, mtime. if_match null writes anyway, `` only where no file exists, else only where the etag matches; otherwise refused `<path> changed since you read it.` and the file is unchanged.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2474,6 +2508,7 @@
     {
       "name": "env.mkdir",
       "summary": "Make a directory of an environment, with its parents.",
+      "description": "Makes the directory and its parents; answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2542,6 +2577,7 @@
     {
       "name": "env.rename",
       "summary": "Move a path of an environment.",
+      "description": "Moves path to to; answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2617,6 +2653,7 @@
     {
       "name": "env.remove",
       "summary": "Remove a path of an environment, and everything under it.",
+      "description": "Removes path and everything under it; answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2685,6 +2722,7 @@
     {
       "name": "env.term.open",
       "summary": "Open a terminal in an environment, or attach to one again.",
+      "description": "Without term: starts a terminal in the workdir, answering term, shell (argv or null for the login shell) and replay ``. With term: resizes that terminal and answers its kept output as replay. Output goes to each viewing client as `term` {term, data} (<= 64 KiB each, in order) and its end as `term_exit` {term, status}; neither is kept or replayed. At most 1 MiB unacknowledged per client per terminal. Over a secret-admitted session refused unless settings envs.paired_terminals is true. A terminal outlives its viewers.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2784,6 +2822,7 @@
     {
       "name": "env.term.input",
       "summary": "Type into a terminal.",
+      "description": "Types data into the terminal; answers {}. Same secret-session rule as env.term.open.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2846,6 +2885,7 @@
     {
       "name": "env.term.resize",
       "summary": "Resize a terminal.",
+      "description": "Answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2917,6 +2957,7 @@
     {
       "name": "env.term.ack",
       "summary": "Say how many more bytes of a terminal's output this frontend drew.",
+      "description": "bytes: of this terminal's data this client has drawn since its last ack; answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2980,6 +3021,7 @@
     {
       "name": "env.term.close",
       "summary": "Kill a terminal.",
+      "description": "Kills the terminal; answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3035,6 +3077,7 @@
     {
       "name": "env.term.list",
       "summary": "The terminals of an environment.",
+      "description": "Result {terms}: each terminal of the env alive or still viewed: term, env, title, cols, rows, alive.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3131,6 +3174,7 @@
     {
       "name": "env.git.status",
       "summary": "The git status of an environment.",
+      "description": "root, branch|null, head|null, upstream|null, ahead, behind, files (path, orig where renamed, index and worktree as porcelain v2 X/Y, state conflict|untracked|changed). Refused `<role>: this environment has no git.` outside a repository (all env.git.*).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3259,6 +3303,7 @@
     {
       "name": "env.git.diff",
       "summary": "Both sides of one file's change.",
+      "description": "old and new sides (index vs worktree, or with staged HEAD vs index), each null where absent, and binary.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3357,6 +3402,7 @@
     {
       "name": "env.git.log",
       "summary": "The latest commits of an environment.",
+      "description": "commits, at most limit (default 50) from HEAD, newest first: hash, parents, author, date (ISO 8601), subject.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3457,6 +3503,7 @@
     {
       "name": "env.git.stage",
       "summary": "Stage paths.",
+      "description": "Adds paths (removals included) to the index; answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3529,6 +3576,7 @@
     {
       "name": "env.git.unstage",
       "summary": "Unstage paths.",
+      "description": "Resets the index of paths to HEAD; answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3601,6 +3649,7 @@
     {
       "name": "env.git.discard",
       "summary": "Throw away the worktree's changes to paths.",
+      "description": "Resets the worktree of paths to the index and removes untracked ones; answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3673,6 +3722,7 @@
     {
       "name": "env.git.commit",
       "summary": "Commit what is staged.",
+      "description": "Commits the index (amending HEAD where amend); answers {head}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3756,6 +3806,7 @@
     {
       "name": "env.git.snapshots",
       "summary": "The snapshots of an environment.",
+      "description": "The refs refs/hmz/snapshots/<name>, oldest first.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3822,6 +3873,7 @@
     {
       "name": "env.git.rewind",
       "summary": "Rewind an environment to a snapshot.",
+      "description": "Restores commit, index and files to the snapshot, removing files neither in it nor ignored, leaving ignored files and `.hmz/`. Refused while a session working there has a turn open.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3891,6 +3943,7 @@
     {
       "name": "btw.list",
       "summary": "The side conversations about an epic.",
+      "description": "Side conversations about epic (`` = the epic in view on the workspace host) or chat, in the order opened: aside, to, question, said (latest 200). Attaches to no host.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3958,6 +4011,7 @@
     {
       "name": "btw.ask",
       "summary": "Ask a side question.",
+      "description": "The first question to aside opens a side conversation on to (`<agent>/<n>`, else 400) about epic/chat; later ones go on in it. Never reaches the epic or chat. Answers aside, to, question, answer. 409 while it is still answering or after a new epic closed it; 502 for an empty answer; 404 for a session the epic did not open.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4058,6 +4112,7 @@
     {
       "name": "btw.leave",
       "summary": "Close side conversations.",
+      "description": "Closes aside, or every one where absent; answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4112,6 +4167,7 @@
     {
       "name": "aichan.create",
       "summary": "Make an Ai-chan conversation and start its host.",
+      "description": "scope daemon|workspace|epic, with workspace (not for daemon) and epic (scope epic only); preset read-only (default) or danger-full-access; nous `` = the ai_chan setting; task not empty. Answers id (one more than the greatest recorded), workspace and slot `ai:<hex>`; title is task's first line cut at 80. Writes ai_chan only once the host took the start. Its host's session comes over a scoped link held to that reach.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4219,6 +4275,7 @@
     {
       "name": "aichan.list",
       "summary": "Every Ai-chan conversation, newest first.",
+      "description": "conversations, newest first: id, title, scope, workspace, epic, nous, preset, slot, state (running|waiting|folded), created (UTC `YYYY-MM-DDTHH:MM:SSZ`), latest (last thing said, whitespace collapsed, cut at 120) and updated. Starts no host.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -4266,6 +4323,7 @@
     {
       "name": "aichan.rename",
       "summary": "Change an Ai-chan conversation's title.",
+      "description": "title (1-240, whitespace runs collapsed, not blank); answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4332,6 +4390,7 @@
     {
       "name": "aichan.forget",
       "summary": "Forget an Ai-chan conversation, closing its host.",
+      "description": "Closes its host where one holds it and forgets it; answers {}. Unknown id 404 `There is no Ai-chan #<id>.`",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4386,6 +4445,7 @@
     {
       "name": "runs.list",
       "summary": "The epics written down.",
+      "description": "status is an ending (done|failed|stopped|running|unfinished); q matches task, flow or epic name; limit default 50, max 200. Answers runs (EpicRow, newest first), total, offset, limit, counts {ending: n}, flows (sorted). Leaves out chats and Ai-chan epics.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4481,6 +4541,7 @@
     {
       "name": "runs.get",
       "summary": "One epic.",
+      "description": "The EpicRow plus at, whole task, ref, agents (name, role, runs, backend, model, effort, provider), sessions, envs, used, params, budget, picked_up, profile_flow, profile_environment, picks_up, foreign, calls (tree). A backup counts as finished once backed holds the target with at >= ended. Unknown name 404 `There is no epic <name>.`",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4526,6 +4587,7 @@
     {
       "name": "runs.trace",
       "summary": "An epic's transcripts.",
+      "description": "sessions that did anything, in first-action order: key (`<cli>:<id>`), agent, actions (category, name, at, start, seconds, args), oldest first. Writes nothing.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4577,6 +4639,7 @@
     {
       "name": "runs.timeline",
       "summary": "An epic's Exomyth timeline.",
+      "description": "The epic's Exomyth timeline, laid out afresh on each call while it is going.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4646,6 +4709,7 @@
     {
       "name": "runs.span",
       "summary": "One span of the last timeline laid out.",
+      "description": "One span of the last timeline laid out; unknown id 404, a stale layout 409.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4714,6 +4778,7 @@
     {
       "name": "runs.bundle",
       "summary": "Write an epic's .hmzepic and give a read handle of it.",
+      "description": "Writes the epic's .hmzepic and answers handle (a read handle for files.read), filename `<name>.hmzepic`, size, type `application/vnd.hmz.epic+gzip`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4779,6 +4844,7 @@
     {
       "name": "runs.backup",
       "summary": "Back an epic up.",
+      "description": "Queues a backup to to, else the targets it was started with, else the defaults; answers queued without waiting. No target at all is 409.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4859,6 +4925,7 @@
     {
       "name": "runs.import",
       "summary": "Import an archive from a write handle or a path.",
+      "description": "Exactly one of handle (a complete write handle, taken once answered) or path (absolute .hmzepic on the daemon's machine; a Windows path under WSL is translated). Answers name, workspace, resumable, why. An epic already present is 409 with data {name}; an incomplete handle 409; a bad archive 400.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4940,6 +5007,7 @@
     {
       "name": "runs.usage",
       "summary": "What epics spent.",
+      "description": "days 1-365 (default 30). Answers days_back, days (per UTC day, oldest first), flows (costliest first), ended, whole; each but ended holds runs, cost, output_tokens, seconds, money, tokens, worked. A chat counts under flow `chat`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5009,6 +5077,7 @@
     {
       "name": "backups.epics",
       "summary": "The epics and chats a backup target holds.",
+      "description": "Fetches the target afresh: epics newest first, each key `<machine>/<workspace>/<epic>`, machine, workspace, epic, flow, task, began, ended, how, head, chat, here. Unknown target 400, unreachable 502; no error carries URL credentials.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5062,6 +5131,7 @@
     {
       "name": "backups.pull",
       "summary": "Download an epic or a chat from a backup target.",
+      "description": "Downloads an epic (or chat) into this machine as an import does; answers name.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5128,6 +5198,7 @@
     {
       "name": "files.create",
       "summary": "Make a write handle.",
+      "description": "A write handle for a file of name and size (at most 2147483648 bytes). A handle belongs to its session and ends with it, with files.close, after 600 s unused, or once taken by the method given it.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5189,6 +5260,7 @@
     {
       "name": "files.write",
       "summary": "Append a chunk to a write handle.",
+      "description": "Appends base64 data (at most 1048576 bytes) where offset equals the size written so far, else 409 `Write at <size>.`; bytes past the declared size 413. Answers size.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5259,6 +5331,7 @@
     {
       "name": "files.read",
       "summary": "Read a chunk of a read handle.",
+      "description": "data: base64 of at most min(length, 1048576) bytes from offset; eof.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5332,6 +5405,7 @@
     {
       "name": "files.close",
       "summary": "End a handle.",
+      "description": "Ends the handle; an unknown handle is 404 `There is no file <handle>.` (all files.*).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5376,6 +5450,7 @@
     {
       "name": "flows.list",
       "summary": "The flows on offer, with those of a workspace where one is named.",
+      "description": "workspace may be absent or not exist. Answers flows [{whose, name, about}], flow (last set up there, ``) and running [{ref, name, depth, since, task}]; absent, project flows are left out.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5433,6 +5508,7 @@
     {
       "name": "flows.get",
       "summary": "What a flow declares.",
+      "description": "What the flow declares: name, ref, description, resumable, resumes, agents, envs (environment roles, then pool roles), params (JSON Schema) and remembered. A name not on offer is 404; never loads a flow by path or repository.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5487,6 +5563,7 @@
     {
       "name": "flows.backends",
       "summary": "The CLIs installed, their accounts and models.",
+      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}]}} with this machine's own sign-in first as ``, installable, and envs (env kinds, `local` first).",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -5530,6 +5607,7 @@
     {
       "name": "flows.setup",
       "summary": "Write what a workspace runs a flow with.",
+      "description": "Writes what the workspace runs the flow with and answers as flows.get. 404 for a flow not on offer; 400 for a bad agent spec, a role without agent, no budget limit, an unknown backup target.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5660,6 +5738,7 @@
     {
       "name": "flows.check",
       "summary": "Check the epic a flow and its set-up make, without starting it.",
+      "description": "Checks everything a start checks but env reachability, starting nothing and reaching no other machine. Answers flow, ref, declared, names {role: agent}, budget, backup, unreadable (budget limits nothing can enforce, ``). Refused 400 with the one sentence a start would be refused with.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5825,6 +5904,7 @@
     {
       "name": "flows.fork",
       "summary": "Copy a flow into the workspace.",
+      "description": "Copies the flow, its imported files and skills into the workspace's `.hmz/flows/`; answers said and at. 400 for no such flow, one already there, or a failed copy.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5894,6 +5974,7 @@
     {
       "name": "workspaces.list",
       "summary": "Every workspace.",
+      "description": "workspaces: path, name, epics, chats, last, running, here, there; here first, then running, then by latest use, then those only in settings. Folderless workspaces and Ai-chan epics are not listed or counted.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5934,6 +6015,7 @@
     {
       "name": "workspaces.add",
       "summary": "Write a workspace in the settings.",
+      "description": "Writes the workspace into the settings; answers kept (absolute path) and what workspaces.list answers.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6007,6 +6089,7 @@
     {
       "name": "workspaces.forget",
       "summary": "Forget what a workspace was set up with.",
+      "description": "Forgets what the workspace was set up with; answers as workspaces.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6064,6 +6147,7 @@
     {
       "name": "flowverses.list",
       "summary": "Every flowverse and installed flow.",
+      "description": "verses (name, url without credentials, fetched, fixed, edited, installed), installed (flow, verse, listed, version, repo, ref), updates (flow, from, to).",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -6097,6 +6181,7 @@
     {
       "name": "flowverses.get",
       "summary": "One flowverse.",
+      "description": "name, url, fetched, fixed, edited, flows (listed, flow, installed, releases newest first), skipped. Unknown name 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6159,6 +6244,7 @@
     {
       "name": "flowverses.add",
       "summary": "Add a flowverse.",
+      "description": "Clones the index at url (URL, path or GitHub owner/repo) under name (`` = the repository's name); installs nothing. Answers said and what flowverses.list answers. 400 for a taken or reserved name (official, local, user).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6228,6 +6314,7 @@
     {
       "name": "flowverses.fetch",
       "summary": "Fetch a flowverse's index.",
+      "description": "Fetches the index again, discarding local changes; changes no installed flow.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6291,6 +6378,7 @@
     {
       "name": "flowverses.remove",
       "summary": "Remove a flowverse and what was installed from it.",
+      "description": "Deletes the index and every flow installed from it. 409 while an epic is going on this machine.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6357,6 +6445,7 @@
     {
       "name": "flowverses.install",
       "summary": "Install a release of a flow.",
+      "description": "Installs the release (version `` = newest non-prerelease, else newest prerelease) and its dependencies. 409 while an epic is going; 400 for unknown, unfetched, cyclic or unsatisfiable.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6429,6 +6518,7 @@
     {
       "name": "flowverses.uninstall",
       "summary": "Uninstall a flow.",
+      "description": "Removes an installed flow; 400 where another depends on it; 409 while an epic is going.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6495,6 +6585,7 @@
     {
       "name": "paths.list",
       "summary": "List one directory.",
+      "description": "at (`~` expanded, home by default), files, hidden; answers at (from `~` under home), whole, up, entries (name, dir; directories first; at most 500) and more. With env (`ssh@<name>` etc.) lists that runtime's machine; unreadable 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6571,6 +6662,7 @@
     {
       "name": "paths.complete",
       "summary": "Complete a typed path to directories.",
+      "description": "At most 50 directories typed can become, sorted, spelled as typed, each ending `/`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6618,6 +6710,7 @@
     {
       "name": "settings.get",
       "summary": "The settings of the daemon's machine, and of a workspace.",
+      "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, reports (null where never answered), flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6662,6 +6755,7 @@
     {
       "name": "settings.set",
       "summary": "Write settings.",
+      "description": "Writes the given keys (reports as enable_sentry, chat as the workspace's chat.agent, prefer as chat.prefer); listen changes open and close listeners without restart. A credential of true, or a backup url equal to the credential-free one answered, keeps what is written; a url still holding `***@` otherwise is 400. A bad value is 400 and nothing is written. Answers as settings.get.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6771,6 +6865,7 @@
     {
       "name": "settings.forget",
       "summary": "Forget what a workspace was set up with.",
+      "description": "Forgets what the workspace was set up with; answers forgot beside what settings.get answers.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6838,6 +6933,7 @@
     {
       "name": "accounts.list",
       "summary": "Every account, by its names.",
+      "description": "gateway (`LiteLLM`), accounts (cli, name, way, sets, made, models, asked, serves) and backends. No answer carries the value of an account's variable.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -6871,6 +6967,7 @@
     {
       "name": "accounts.create",
       "summary": "Make an account.",
+      "description": "answers {variable: value}. 400 for an unknown or terminal way, an unanswered variable, an invalid name; 409 for a name taken. Answers as accounts.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6947,6 +7044,7 @@
     {
       "name": "accounts.correct",
       "summary": "Write an account again.",
+      "description": "Rewrites the account keeping unanswered variables; answers as accounts.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7016,6 +7114,7 @@
     {
       "name": "accounts.remove",
       "summary": "Remove an account.",
+      "description": "Answers as accounts.list; unknown account 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7076,6 +7175,7 @@
     {
       "name": "accounts.models",
       "summary": "Ask a CLI what it runs as an account.",
+      "description": "Asks the CLI what it runs as the account (`` = this machine's own sign-in) and keeps the answer; 502 where the CLI does not answer.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7139,6 +7239,7 @@
     {
       "name": "accounts.copy",
       "summary": "Copy an account to another CLI.",
+      "description": "Copies the account to the CLI into; answers as accounts.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7209,6 +7310,7 @@
     {
       "name": "nous.list",
       "summary": "Every nous.",
+      "description": "nous (name, virtual, tries, policy, timeout, graph, then), policies, default, strategies, faults, concrete, scanning. concrete is from the kept answers; no harness is asked.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -7242,6 +7344,7 @@
     {
       "name": "nous.scan",
       "summary": "Ask every installed harness what it runs, as each of its accounts.",
+      "description": "Asks every installed harness, as each account, what it runs; answers as nous.list with failed (cli, account, why). A harness that does not answer does not fail the call; concurrent scans wait for the one going.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7282,6 +7385,7 @@
     {
       "name": "nous.set",
       "summary": "Write a nous, whole.",
+      "description": "Writes the nous whole (tries default 0, policy default exponential-jitter, timeout 0 = none); answers as nous.list. An invalid nous, a graph naming an unknown virtual nous, or a cycle is 400.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7396,6 +7500,7 @@
     {
       "name": "nous.rename",
       "summary": "Rename a virtual nous.",
+      "description": "Renames a virtual nous everywhere it is named; answers as nous.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7453,6 +7558,7 @@
     {
       "name": "nous.clear",
       "summary": "Remove a nous.",
+      "description": "Removes the nous; 404 where nothing is written, 400 where another nous names it.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7506,6 +7612,7 @@
     {
       "name": "runtimes.list",
       "summary": "Every runtime.",
+      "description": "runtimes (fields with backend and name), blanks (each backend's new-runtime fields) and local (host, system, machine, cpus, memory of the daemon's machine, never a runtime).",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -7539,6 +7646,7 @@
     {
       "name": "runtimes.set",
       "summary": "Write a runtime.",
+      "description": "Writes the runtime; backend or name inside fields, or an invalid runtime, is 400. Answers as runtimes.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7612,6 +7720,7 @@
     {
       "name": "runtimes.remove",
       "summary": "Remove a runtime.",
+      "description": "Answers as runtimes.list; unknown runtime 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7669,6 +7778,7 @@
     {
       "name": "runtimes.check",
       "summary": "Reach a runtime and say what it has.",
+      "description": "Reaches the runtime without a password prompt and answers reached, said, home, cpus, memory, gpus, usable, gpu_memory, runtimes, version, short, nodes; an unreachable runtime is reached false, not an error.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7748,6 +7858,7 @@
     {
       "name": "runtimes.hosts",
       "summary": "The hosts of the ssh configuration.",
+      "description": "hosts: every Host of the ssh configuration (alias, host, user, port, identity_files, proxy_jump, saved); unreadable config 503.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -7790,6 +7901,7 @@
     {
       "name": "runtimes.import",
       "summary": "Save an ssh runtime per host.",
+      "description": "Saves an ssh runtime per name (update true overwrites); empty or unknown 400. Answers as runtimes.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7849,6 +7961,7 @@
     {
       "name": "notices.list",
       "summary": "The notices kept after an id.",
+      "description": "notices kept after after (default 0), oldest first, the latest 200, and last (newest id, 0 for none).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7908,6 +8021,7 @@
     {
       "name": "notices.subscribe",
       "summary": "Open a notices subscription.",
+      "description": "Opens a notices subscription (after absent = from now; given, every kept notice after it first); answers sub and last. Notices: done, failed, stopped, asked, listening; ids increase across daemon restarts; none for what stood when the daemon started; not filtered by kind.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7964,6 +8078,7 @@
     {
       "name": "notices.unsubscribe",
       "summary": "End a notices subscription.",
+      "description": "Ends the subscription; answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8008,6 +8123,7 @@
     {
       "name": "hosts.env.list",
       "summary": "The envs of the epic going on a host.",
+      "description": "envs of the epic going on the host: name (role), kind, workdir, can (read|write|exec|grep). Does not attach or tell the epic. No epic going 409.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8108,6 +8224,7 @@
     {
       "name": "hosts.env.read",
       "summary": "Read a file of an env.",
+      "description": "text (UTF-8, invalid bytes U+FFFD) of at most length (default and max 1048576) bytes from offset, size, eof. A path leaving the workdir is 400; no file 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8215,6 +8332,7 @@
     {
       "name": "hosts.env.write",
       "summary": "Write a file of an env, whole.",
+      "description": "Writes text as the whole file, making its directories; answers size.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8312,6 +8430,7 @@
     {
       "name": "hosts.env.exec",
       "summary": "Run a command in an env's workdir.",
+      "description": "Runs argv (not empty, else 400) in the workdir for at most seconds (1-3600, default 120); answers code (null if killed), stdout, stderr (each the last 1048576 bytes).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8423,6 +8542,7 @@
     {
       "name": "hosts.env.grep",
       "summary": "Search the files of an env.",
+      "description": "POSIX ERE pattern under path (default `.`); matches (path, line from 1, text cut at 400) at most limit (1-2000, default 200), and more.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8544,6 +8664,7 @@
     {
       "name": "chat.start",
       "summary": "Start a chat on a chat host, or carry one on.",
+      "description": "Starts the host of slot (`chat:` alone = new) without attaching and starts a chat with agent and task as its first message; answers slot and chat (its name). permission defaults to workspace-write (or the recorded one with resume). With resume (a chat name): carries that chat on, task its next turn, or with task `` holds it open waiting; where a host already holds it, that host's slot is answered and nothing is started. Concurrent calls with one resume are serialised. 400 for empty task without resume, no agent, bad permission, worktree with resume; 404 unknown resume; 409 slot already holding a chat.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8687,6 +8808,7 @@
     {
       "name": "chat.say",
       "summary": "Say the next line of a chat.",
+      "description": "Says text: the next turn between turns, into the open turn where the harness accepts it, else held for the next; empty text ends the chat. Answers {}. A folded chat is 409 `this chat has folded away; carry it on with chat.start` (a chat folds after 60 s between turns with no client attached).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8759,6 +8881,7 @@
     {
       "name": "chat.commands",
       "summary": "The native entries, hmz names and flows a chat's lines can start with, and its preference.",
+      "description": "entries (native catalogue, then hmz names, then `$` flows; each sigil, name, about, how, source), prefer, prefer_from (chat|settings), permission (null for Ai-chan), listed.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8896,6 +9019,7 @@
     {
       "name": "chat.set",
       "summary": "Override a chat's preference for $ names, or set its permission.",
+      "description": "Sets prefer and/or permission (from the next turn); neither is 400; permission on an Ai-chan host 409. Answers {}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8980,6 +9104,7 @@
     {
       "name": "chat.move",
       "summary": "Move a chat to another env, between turns.",
+      "description": "Moves the chat, between turns only, to env; answers env once reached. 409 while a turn is open, when the env cannot be reached (120 s), and on an Ai-chan host; a refused move leaves the chat as it was.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9061,6 +9186,7 @@
     {
       "name": "chat.stop",
       "summary": "Stop a chat's open turn, leaving the chat between turns.",
+      "description": "Interrupts the open turn, leaving the chat between turns; does not end it. 409 with no turn open.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9126,6 +9252,7 @@
     {
       "name": "chat.list",
       "summary": "The chats written down.",
+      "description": "archived false lists unarchived only, true archived only; limit default 50, max 200. Answers chats (newest begun first: id, title, workspace, folderless, workdir, env, agent, model, began, updated, state asking|turn|going|failed|resting, slot, asking, permission, archived, spent), total, offset, limit. Ai-chan conversations are left out.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9226,6 +9353,7 @@
     {
       "name": "chat.get",
       "summary": "One chat, whole, and what was said in it where asked.",
+      "description": "The chat row plus at, task, prefer, forked, adopted, agents, sessions, earlier, backup, backed; with trace true, trace as runs.trace. Unknown chat 404 `There is no chat <name>.`",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9282,6 +9410,7 @@
     {
       "name": "chat.rename",
       "summary": "Change a chat's title.",
+      "description": "title 1-240, whitespace collapsed, not blank; answers the chat row.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9347,6 +9476,7 @@
     {
       "name": "chat.agent",
       "summary": "Carry a chat on with another model or effort, of its own harness and account.",
+      "description": "Gives the chat another model or effort of its own harness and account; answers the chat row. 409 for another harness/account, on an Ai-chan host, or while a non-host process holds it.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9412,6 +9542,7 @@
     {
       "name": "chat.fork",
       "summary": "A new chat that goes on from a copy of a chat's conversation so far.",
+      "description": "A new chat continuing from a copy of the conversation; answers chat. 409 while its turn is open.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9476,6 +9607,7 @@
     {
       "name": "chat.archive",
       "summary": "Archive a chat, which hides it from the list.",
+      "description": "Answers the chat row.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9532,6 +9664,7 @@
     {
       "name": "chat.unarchive",
       "summary": "Put an archived chat back in the list.",
+      "description": "Answers the chat row.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9588,6 +9721,7 @@
     {
       "name": "chat.backup",
       "summary": "Back a chat up to its targets, or to those named.",
+      "description": "As runs.backup, for a chat.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9659,6 +9793,7 @@
     {
       "name": "chat.delete",
       "summary": "Remove a chat and the sessions it kept, for good.",
+      "description": "Removes the chat for good (ending it first where a host holds it between turns); answers {}. 409 while a turn is open.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9715,6 +9850,7 @@
     {
       "name": "chat.harness.list",
       "summary": "The sessions each harness had of its own in a workspace.",
+      "description": "sessions each installed harness keeps of its own for the workspace and that no chat or epic opened, last written first: id, harness, title, workspace, model, began, updated, continuable; total, offset, limit (default 50, max 200). Independent of the harness_sessions setting.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9803,6 +9939,7 @@
     {
       "name": "chat.harness.get",
       "summary": "One harness session, and what was said in it where asked.",
+      "description": "The harness session row, with trace where asked; unknown session 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9873,6 +10010,7 @@
     {
       "name": "chat.harness.adopt",
       "summary": "A new chat that goes on from a copy of a harness session.",
+      "description": "A new chat continuing from a copy of the harness session; answers chat. 409 for a harness whose sessions are not continuable.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9969,7 +10107,8 @@
       "Idem": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 64
+        "maxLength": 64,
+        "description": "Idempotency key of a write, chosen afresh by the client for each write it means once."
       },
       "Sub": {
         "type": "string",
@@ -10000,7 +10139,8 @@
             "type": "integer"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Resume point {epoch, seq} of an earlier attach to the same host life."
       },
       "Message": {
         "type": "object",
@@ -10018,7 +10158,7 @@
             "type": "integer"
           }
         },
-        "description": "A message a host sends."
+        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event, asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how done|stopped|budget|refused|failed|crashed, why, mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls, waiting, pending, usage (at most 1/s), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
       },
       "Notice": {
         "type": "object",
@@ -10075,7 +10215,8 @@
           "at": {
             "type": "number"
           }
-        }
+        },
+        "description": "A notice: id greater than every earlier one across daemon restarts; of a chat, epic is `` and chat its name, else chat is ``; at in Unix seconds."
       },
       "Status": {
         "type": "object",
@@ -10114,7 +10255,8 @@
           "usage": {},
           "flows": {},
           "calls": {}
-        }
+        },
+        "description": "A host's status. state running|stopping|idle; run the epic number (0 for none); epic_kind flow|chat|``; pending [{question, role, text, mode}]; ended {how, why, epic, chat, at, run, flow, task} or null; budget and usage JSON (infinite limit as `Infinity`) or null; calls [{ref, name, depth, seconds, id, parent}]; turn and env only of a chat or Ai-chan host."
       },
       "EpicRow": {
         "type": "object",
@@ -10163,7 +10305,8 @@
           "asking": {},
           "backup": {},
           "backed": {}
-        }
+        },
+        "description": "An epic as written down: how is done|failed|stopped, running while going, unfinished where its process went before it ended; task is its first line cut at 240; held and slot name the host going with it; asking `<run>:<question>`; backed {target: {at, ok, error, why}}."
       },
       "Declared": {
         "type": "object",

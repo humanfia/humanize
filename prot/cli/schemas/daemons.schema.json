@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://humanfia.ai/hmz/cli/daemons.schema.json",
+  "title": "hmz --json document for --daemon given more than once",
+  "description": "One entry per daemon, in the order --daemon named them.",
+  "type": "object",
+  "required": ["daemons"],
+  "additionalProperties": false,
+  "properties": {
+    "daemons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["daemon", "ok"],
+        "properties": {
+          "daemon": { "type": "string", "description": "The daemon, as --daemon named it." },
+          "ok": { "type": "boolean" },
+          "error": { "$ref": "error.schema.json#/properties/error" }
+        },
+        "if": { "properties": { "ok": { "const": false } } },
+        "then": { "required": ["error"] },
+        "else": { "not": { "required": ["error"] } }
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-//! Pipes the app opens for the page (Section 3.12 of [DESKTOP]): one carrier to one daemon per
+//! Pipes the app opens for the page: one carrier to one daemon per
 //! pipe, opened as its route says -- always the standard input and output of an `hmz daemon
 //! connect --stdio`, here, in WSL or over `ssh`, which for `tcp` and `p2p` is handed the
 //! daemon's secret first and holds the TLS itself -- and its bytes carried both ways unchanged
@@ -71,8 +71,7 @@ pub struct Context {
     /// found in it.
     #[cfg(unix)]
     pub local: Option<crate::shell_env::Env>,
-    /// The `hmz` in WSL `wsl`, `tcp` and `p2p` run, as the app chose it (Section 3.4 of
-    /// [DESKTOP]).
+    /// The `hmz` in WSL `wsl`, `tcp` and `p2p` run, as the app chose it.
     #[cfg(windows)]
     pub wsl: Option<String>,
 }
@@ -81,8 +80,8 @@ pub struct Context {
 struct Pipe {
     /// Where what the page sends goes, once the carrier is up; dropped to close it.
     sending: Option<mpsc::UnboundedSender<Vec<u8>>>,
-    /// Where the page's answer goes, while the pipe is `asking` (Section 3.12.12 of
-    /// [DESKTOP]); dropped with the pipe, which is a no.
+    /// Where the page's answer goes, while the pipe is `asking`; dropped with the pipe, which is a
+    /// no.
     asking: Option<std::sync::mpsc::Sender<bool>>,
     /// Dropped to close it before then.
     _closing: mpsc::UnboundedSender<Vec<u8>>,
@@ -190,7 +189,7 @@ pub fn answer(pipe: &str, install: bool) {
     }
 }
 
-/// Closes every pipe: the page went, or is loaded again (Section 3.12.8 of [DESKTOP]).
+/// Closes every pipe: the page went, or is loaded again.
 pub fn close_all() {
     let mut pipes = lock(&PIPES);
     PAGE.fetch_add(1, Ordering::SeqCst);

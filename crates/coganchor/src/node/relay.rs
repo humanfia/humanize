@@ -1,4 +1,4 @@
-//! Relaying: a relay node splicing two hops byte for byte (coganchor.md §5.9).
+//! Relaying: a relay node splicing two hops byte for byte.
 //!
 //! The bytes are opaque here: the relayed edge's own TLS-PSK runs end to end inside. Nothing
 //! closes half-way: once either direction ends, by end of stream or by error, both hops are

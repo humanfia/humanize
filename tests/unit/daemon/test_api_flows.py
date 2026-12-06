@@ -487,11 +487,11 @@ def test_a_folderless_workspace_is_never_listed_and_is_made_again_where_it_went(
         SimpleNamespace(workspace=str(mine), began="2026-01-01"),
     ]
 
-    # Section 14.5.6 of [METHODS]: whatever ran or goes in it, or wrote it down.
+    # Whatever ran or goes in it, or wrote it down.
     rows = workspaces.listed("", epics, [str(made.resolve())], [str(made.resolve())])
     assert [one["path"] for one in rows] == [str(mine.resolve())]
 
-    # Section 3.2 of [METHODS]: the machine cleans its temporary directory, and it is made again.
+    # The machine cleans its temporary directory, and it is made again.
     gone = tmp_path / "nofolder" / "tmp2"
     assert workspaces.place(str(gone)) == gone.resolve()
     assert gone.is_dir()

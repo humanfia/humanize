@@ -5,8 +5,8 @@
 // only says which of them it opens on.
 //
 // `#/envs/live?workspace=…&slot=…&env=<id>&tab=<panel>` is the envs of whichever epic a host
-// holds, at the address of that host, `#/live`, with `envs/` before it (Section 3.16 of
-// protocol/web/web.md). A chat's says the chat too (`chat=<id>`): where the host it names has gone,
+// holds, at the address of that host, `#/live`, with `envs/` before it. A chat's says the chat too
+// (`chat=<id>`): where the host it names has gone,
 // the chat is brought up again with nothing said, and its address goes on to the host it is on
 // now. The same frame, without its list, stands in a chat's side panel (`frame`).
 //

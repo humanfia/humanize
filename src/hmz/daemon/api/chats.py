@@ -1,15 +1,15 @@
 """Every chat on this machine as it wrote itself down: `chat.*` by name.
 
-A chat is no epic (Section 17 of daemon/agents.md): it is listed, read, renamed, forked, archived,
+A chat is no epic: it is listed, read, renamed, forked, archived,
 backed up and deleted here, by its name, off its own record. What is said to a chat going on
 a host -- `chat.start`, `chat.say`, `chat.commands`, `chat.set` and `chat.stop` -- is the
 daemon's own to carry to that host (:mod:`hmz.daemon.methods`).
 
 A session a harness had of its own, which no chat or epic wrote down, is listed, read and
-adopted as a chat by `chat.harness.*` (Section 21.8 of [METHODS]): its harness's files are only
+adopted as a chat by `chat.harness.*`: its harness's files are only
 read.
 
-Nothing of Ai-chan's is a chat here (Section 21.5.6 of [METHODS]): her conversations are kept as
+Nothing of Ai-chan's is a chat here: her conversations are kept as
 chats are, are listed by `aichan.list` alone, and are only read here, by `chat.get`.
 """
 
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 __all__ = ["CHATS", "METHODS", "detail", "hosted", "listed", "row", "state"]
 
-#: The permission of a chat whose record gives none (Section 17.2.1 of daemon/agents.md).
+#: The permission of a chat whose record gives none.
 _PERMISSION = "workspace-write"
 
 #: How long a title is, at most.
@@ -95,7 +95,7 @@ def row(
     workspace = runs.resolved(ran.workspace)
     workdir = ran.workdir or workspace
     # Where the host holding it says it works, which is ahead of its record while it is
-    # carried on with nothing said (Section 4.4.1 of [METHODS]): moved there, it is there.
+    # carried on with nothing said: moved there, it is there.
     placed = str((status or {}).get("env") or "") or ran.env
     env = placed or f"local/{workdir.lstrip('/')}"
     if placed:
@@ -341,8 +341,7 @@ def _delete(call: Call) -> dict[str, Any]:
 def _harnessed(call: Call) -> tuple[Path, list[Found]]:
     """The workspace a call names, and the sessions each harness had of its own there.
 
-    Those no chat and no epic of this machine opened, last written first (Section 21.8.2 of
-    [METHODS]).
+    Those no chat and no epic of this machine opened, last written first.
     """
     from hmz.runtime.doing import adopting
 

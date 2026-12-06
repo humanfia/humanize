@@ -96,8 +96,7 @@ def at() -> Path:
     return machine()
 
 
-#: The directory, in the state directory, that holds every folderless workspace (Section 4.17
-#: of [DAEMON-FILES]).
+#: The directory, in the state directory, that holds every folderless workspace.
 _NOFOLDER = "nofolder"
 
 #: The directory 0.2 made for an epic or a chat of no folder, straight in the system's

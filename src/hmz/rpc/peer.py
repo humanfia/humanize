@@ -1,18 +1,17 @@
 """One end of a JSON-RPC 2.0 session, over any :class:`Pipe`.
 
 Either end may make calls and send notifications, and either answers what the other makes:
-the protocol has the daemon make no calls (Section 5.4.2 of [RPC]), which is the daemon's to keep
+the daemon makes no calls, which is the daemon's to keep
 to, and a peer is the same object at both ends. A call carries an integer `id` this end has not
-used before on the session, so no `id` is ever in use twice (Section 5.4.3 of [RPC]), and is
-answered by the response bearing it, in whatever order the other end answers (Section 5.4.4 of
-[RPC]).
+used before on the session, so no `id` is ever in use twice, and is
+answered by the response bearing it, in whatever order the other end answers.
 
 A peer reads its pipe on a thread of its own, and hands each call and notification that
 arrives to the `serve` it was made with, on that thread and in the order they arrived; what
 `serve` does with a call -- answer it at once, or on another thread later -- is its own, and
 :class:`hmz.rpc.Dispatcher` is the one this package offers. `session.cancel` is the peer's
 own: it marks the call it names cancelled, which the code carrying that call out reads and
-gives up on by answering -32800, or carries on regardless (Section 5.4.7 of [RPC]).
+gives up on by answering -32800, or carries on regardless.
 
 The session ends when either end closes its pipe, when a line arrives longer than any line
 may be, or when :meth:`Peer.close` is called; each call still waiting for an
@@ -49,7 +48,7 @@ _READ = 1 << 16
 
 
 def _is_id(value: object) -> TypeIs[str | int]:
-    """Whether a value is an `id` a call may carry: a text or an integer (5.4.3 of [RPC])."""
+    """Whether a value is an `id` a call may carry: a text or an integer."""
     return isinstance(value, str) or (
         isinstance(value, int) and not isinstance(value, bool)
     )
@@ -125,7 +124,7 @@ class Pending:
         return self._future.result(timeout)
 
     def cancel(self) -> None:
-        """Asks the other end to give the call up, with `session.cancel` (Section 5.4.7 of [RPC]).
+        """Asks the other end to give the call up, with `session.cancel`.
 
         The call is still waiting afterwards: the other end answers it either way, with -32800
         where it gave it up.
@@ -266,8 +265,7 @@ class Peer:
     def notify(self, method: str, params: dict[str, Any] | None = None) -> None:
         """Sends a notification, which is never answered.
 
-        One more than a line may carry is dropped and logged rather than sent (Section
-        5.10.2 of [RPC]).
+        One more than a line may carry is dropped and logged rather than sent.
 
         Args:
           method: The notification's method.
@@ -337,7 +335,7 @@ class Peer:
         self._respond(call.id, answer)
 
     def _respond(self, ident: str | int | None, answer: dict[str, Any]) -> None:
-        """Sends a response, swapping a result too large to carry for 413 (Section 5.10.2 of [RPC]).
+        """Sends a response, swapping a result too large to carry for 413.
 
         A result JSON cannot hold is answered -32603, so that the call is still answered once.
         """

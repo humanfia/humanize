@@ -1,5 +1,5 @@
 //! Running a cog: a node of role `cog` the controller drives over its standard input and
-//! output (coganchor.md §3.3, §5.5), whose one turn [`turn`] runs end to end.
+//! output, whose one turn [`turn`] runs end to end.
 //!
 //! `--native` hands over to [`drive`]; otherwise: build the virtual home, resolve the agent and
 //! its state paths, prepare the mirror, and run the agent under the supervisor inside the lent
@@ -22,8 +22,7 @@ use crate::exit;
 /// also what a turn that failed for one is known by (`hmz.coganchor.backends.SIGNS`).
 pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 
-/// What a harness on a machine other than Linux on x86-64 or aarch64 is refused with
-/// (protocol/coganchor/coganchor.md 8.1.1).
+/// What a harness on a machine other than Linux on x86-64 or aarch64 is refused with.
 pub const UNSUPERVISABLE: &str = "a mirrored session needs Linux on x86-64 or aarch64";
 
 /// Runs `coganchor cog`.
@@ -32,7 +31,7 @@ pub fn main(args: CogArgs) -> i32 {
     if args.command.is_empty() {
         return usage("no agent given; try `coganchor cog --control stdio claude`");
     }
-    // Settings no turn could run under are refused as the node starts (§3.3.3).
+    // Settings no turn could run under are refused as the node starts.
     match AnchorConfig::settle(&args) {
         Ok(_) => {}
         Err(Refusal::Usage(said)) => return usage(&said),

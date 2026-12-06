@@ -1,7 +1,6 @@
 // What the page's shared parts say in Simplified and in Traditional Chinese: an effort by the
-// page's own word while a harness and a model keep their vendor's name (Section 3.4.4.11 and
-// 3.4.4.14 of protocol/web/web.md), a notification's title, a folder that is gone, a nous that
-// balances, and why a daemon is not kept. A table made as a module loads is made in the language
+// page's own word while a harness and a model keep their vendor's name, a notification's title,
+// a folder that is gone, a nous that balances, and why a daemon is not kept. A table made as a module loads is made in the language
 // the document names then, so each module is loaded once per language.
 
 import assert from 'node:assert/strict'

@@ -2,7 +2,7 @@
 
 A command's help is the only thing a person or an agent is given to use it by, so each
 declaration is held to what makes one usable: a summary that reads in a listing, texts short
-enough to read (Section 3.4.2 of [HMZ]), a line to type that its own parser takes, what it
+enough to read, a line to type that its own parser takes, what it
 prints and every field of its JSON, and nothing named that does not exist -- no command to
 see, no method of the daemon. These are asked of every command there is, whoever wrote it,
 and of the top of the command line that lists them.
@@ -32,10 +32,9 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: The most words a summary, an argument, an example, a field or a status may be said in
-#: (Section 3.4.2 of [HMZ]), and the most a command's own account of itself and of what it
-#: prints may run to (Section 3.4.4): help has to be enough to use a command by, and a
-#: sentence is not always enough.
+#: The most words a summary, an argument, an example, a field or a status may be said in,
+#: and the most a command's own account of itself and of what it prints may run to: help has
+#: to be enough to use a command by, and a sentence is not always enough.
 WORDS = 30
 ACCOUNT = 100
 

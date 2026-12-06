@@ -7,8 +7,8 @@
 // Starting saves it, and so does `Save setup` at the panel's foot, which starts nothing; over the
 // box, what the daemon says of the epic as it is set up (`flows.check`), asked a moment after each
 // change. Picking a run up again is the same box, on that run. A new epic is of a flow: a new chat
-// is a form of its own (views/newchat.js), which the sidebar opens beside this one (Section 3.8 of
-// protocol/web/web.md). Which hmz serves it, the daemon, is the whole page's, picked at the foot
+// is a form of its own (views/newchat.js), which the sidebar opens beside this one. Which hmz
+// serves it, the daemon, is the whole page's, picked at the foot
 // of the sidebar and never here.
 
 import { call, given, hash } from '../api.js'

@@ -43,8 +43,8 @@ VIRTUAL = "/project"
 #: How long anything here may take before it is a hang.
 PATIENCE = 60
 
-#: A mirrored session's agent is supervised by ptrace, which only Linux has
-#: (protocol/coganchor/coganchor.md 8.1.1); elsewhere a cog drives the target's own program.
+#: A mirrored session's agent is supervised by ptrace, which only Linux has, so a mirrored
+#: session needs a Linux harness machine; elsewhere a cog drives the target's own program.
 SUPERVISED = pytest.mark.skipif(
     sys.platform != "linux", reason="a mirrored session needs Linux"
 )

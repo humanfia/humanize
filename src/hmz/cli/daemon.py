@@ -1,4 +1,4 @@
-"""``hmz daemon`` -- this machine's daemon: run, reached, installed ([HMZ-DAEMON]).
+"""``hmz daemon`` -- this machine's daemon: run, reached, installed.
 
 - `serve [--listen <spec>]...`: runs the daemon in the foreground, until interrupted.
 - `connect --stdio [--route <route>]`: carries this process's standard streams to the daemon's

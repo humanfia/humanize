@@ -7,8 +7,7 @@
 // yours, which are no index -- the first open with no press, showing every flow it lists, every
 // release of each, installing, switching and uninstalling one; with adding, fetching and
 // removing one. What a card or a tab opens stands under them, so that none moves. Where there
-// is nothing to list, the page says so and offers what gets something there (Section 3.4.6 of
-// protocol/web/web.md).
+// is nothing to list, the page says so and offers what gets something there.
 
 import { call, given, hash, poll, refresh } from '../api.js'
 import { stays } from '../app.js'
