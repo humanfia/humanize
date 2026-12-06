@@ -45,7 +45,7 @@ def test_an_address_naming_local_draws_every_view_and_keeps_naming_it(
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         go(page, "/@local/new")
-        expect(page.locator("[data-hmz=flow-picker] b")).to_be_visible()
+        expect(page.locator("[data-hmz=flow] b")).to_be_visible()
         nav = page.locator(".side-nav a")
         expect(page.locator(".side-nav a > span:not(.side-badge)")).to_have_text(
             ["New chat", "New epic", "Search", "Flows"]
@@ -145,7 +145,7 @@ def test_another_daemon_is_switched_to_and_back(project: Path, engine: str) -> N
         expect(page.locator("[data-hmz=workspace]").first).to_be_visible()
         since = len(wire.calls)
         page.locator(".side-nav a[data-nav=new]").click()
-        expect(page.locator("[data-hmz=flow-picker] b")).to_be_visible()
+        expect(page.locator("[data-hmz=flow] b")).to_be_visible()
         page.wait_for_url(re.compile(r"#/@other/new\?"))
         # Asked of `other` over a session of its own, not over Local's.
         local = wire.over[0]

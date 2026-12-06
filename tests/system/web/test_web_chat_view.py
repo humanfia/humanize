@@ -1082,14 +1082,14 @@ def test_a_form_read_late_leaves_the_focus_where_it_was_put(
         expect(box).to_have_attribute("placeholder", "What should goal do?")
         assert page.evaluate(_FOCUSED) == "composer-text"
         reads("/new?flow=goal", "flows.get")
-        picker = page.locator("[data-hmz=flow-picker]")
+        picker = page.locator("[data-hmz=flow]")
         picker.click()
-        expect(page.get_by_role("menu", name="Flows")).to_be_visible()
+        expect(page.get_by_role("menu", name="Flow")).to_be_visible()
         page.keyboard.press("Escape")
         expect(picker).to_be_focused()
         wire.lets_through()
         expect(box).to_have_attribute("placeholder", "What should goal do?")
-        assert page.evaluate(_FOCUSED) == "flow-picker"
+        assert page.evaluate(_FOCUSED) == "flow"
 
 
 @pytest.mark.parametrize("width", [1296, 390])
@@ -1115,21 +1115,17 @@ def test_a_new_epic_with_no_flow_says_so_where_it_is_read(
         # Flows is of no folder: where one is installed, its flowverses.
         expect(opens).to_have_attribute("href", re.compile(r"#/flows\?tab=verses$"))
         # What picks the flow says there is none, and offers the same.
-        picker = page.locator("[data-hmz=flow-picker]")
-        expect(picker.locator("b")).to_have_text("None")
+        picker = page.locator("[data-hmz=flow]")
+        expect(picker).to_have_text("Flow: None")
         picker.click()
         expect(
-            page.get_by_role("menu", name="Flows").get_by_role("menuitem")
+            page.get_by_role("menu", name="Flow").get_by_role("menuitem")
         ).to_have_text(["Open Flows"])
         page.keyboard.press("Escape")
-        # Of what a flow is set up with there is where it runs alone -- no daemon, which
-        # the foot of the sidebar says -- and no Options.
+        # With no flow there is nothing to set up: no panel, no Setup, and no Options.
         expect(page.get_by_role("button", name="Options", exact=True)).to_have_count(0)
-        expect(page.locator("[data-hmz=options] > *:visible")).to_have_count(1)
-        expect(
-            page.locator("[data-hmz=options] [data-hmz=setup-environment]")
-        ).to_be_visible()
-        expect(page.locator("[data-hmz=options] [data-hmz=role-row]")).to_have_count(0)
+        expect(page.locator("[data-hmz=flow-setup]")).to_be_hidden()
+        expect(page.locator("[data-hmz=setup]")).to_be_hidden()
         # Started all the same, it is refused with what to do first.
         text = page.locator("[data-hmz=composer-text]")
         text.fill("do it")

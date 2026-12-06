@@ -1,5 +1,5 @@
 //! The menu bar: what a Mac app has, and nothing that takes a shortcut the page binds --
-//! Cmd+K, Cmd+Shift+O and Cmd+. are its own. On Windows, no menu bar but the tray icon's menu.
+//! Cmd+K, Cmd+Shift+O, Cmd+Shift+E and Cmd+. are its own. On Windows, no menu bar but the tray icon's menu.
 
 #[cfg(target_os = "macos")]
 use tauri::menu::{AboutMetadata, Submenu};

@@ -84,7 +84,9 @@ def test_a_workdir_says_its_whole_path_on_hover_and_offers_it_on_a_right_click(
         )
         menu.get_by_role("menuitem", name="New epic here").click()
         expect(page.locator(".popover.context")).to_have_count(0)
-        expect(page.locator("[data-hmz=workspace-picker] b")).to_have_text(project.name)
+        expect(page.locator("[data-hmz=start] [data-hmz=folder] b")).to_have_text(
+            project.name
+        )
 
 
 def test_the_page_keeps_the_browsers_menu_to_what_is_there_to_read_or_write(
@@ -106,10 +108,10 @@ def test_the_page_keeps_the_browsers_menu_to_what_is_there_to_read_or_write(
 def test_a_folder_is_browsed_for_a_step_at_a_time(project: Path, engine: str) -> None:
     with served() as site, opened(site, engine=engine) as page:
         go(page, "/new?flow=chat")
-        page.locator("[data-hmz=workspace-picker]").click()
+        page.locator("[data-hmz=start] [data-hmz=folder]").click()
         page.get_by_role("menuitem", name="Open folder…").click()
-        page.locator("[data-hmz=path-browse]").click()
-        panel = page.locator("[data-hmz=path-panel]")
+        page.get_by_role("button", name="Browse for Folder").click()
+        panel = page.get_by_role("dialog", name="Choose Folder")
         expect(panel.locator(".crumb").last).to_have_text("~")
         panel.locator(".path-entry", has_text="work").click()
         expect(panel.locator(".crumb").last).to_have_text("work")
@@ -118,7 +120,7 @@ def test_a_folder_is_browsed_for_a_step_at_a_time(project: Path, engine: str) ->
         panel.locator("[data-hmz=path-choose]").click()
         expect(page.locator("[data-hmz=workspace-path]")).to_have_value("~/work/app")
         page.get_by_role("button", name="Open", exact=True).click()
-        expect(page.locator("[data-hmz=workspace-picker] b")).to_have_text("app")
+        expect(page.locator("[data-hmz=start] [data-hmz=folder] b")).to_have_text("app")
 
 
 def test_a_runtime_is_set_up_field_by_field(project: Path, engine: str) -> None:
@@ -306,12 +308,12 @@ def test_every_popup_opens_whole_within_the_window(project: Path, engine: str) -
 
         # A path browsed for from the folder a new epic opens, in a window too short for it.
         go(page, "/new?flow=chat")
-        page.locator("[data-hmz=workspace-picker]").click()
-        _whole(page, page.get_by_role("menu", name="Folders"))
+        page.locator("[data-hmz=start] [data-hmz=folder]").click()
+        _whole(page, page.get_by_role("menu", name="Folder"))
         page.get_by_role("menuitem", name="Open folder…").click()
-        _whole(page, page.locator(".workdir-open"))
-        page.locator("[data-hmz=path-browse]").click()
-        panel = page.locator("[data-hmz=path-panel]")
+        _whole(page, page.locator(".workdir-open:not(.env-dir-open)"))
+        page.get_by_role("button", name="Browse for Folder").click()
+        panel = page.get_by_role("dialog", name="Choose Folder")
         expect(panel.locator(".crumb").last).to_have_text("~")
         _whole(page, panel)
 
@@ -347,18 +349,18 @@ def test_one_popup_is_open_at_a_time_and_goes_with_what_it_was_opened_on(
 ) -> None:
     """Opening one popup closes the others; a press outside, Escape or leaving closes it."""
     with served() as site, opened(site, engine=engine, width=1296, height=792) as page:
-        # A new epic keeps the flow and the folder a control each.
+        # A new epic keeps the folder and the flow a picker each.
         go(page, "/new")
-        folders = page.locator("[data-hmz=workspace-picker]")
-        where = page.locator("[data-hmz=flow-picker]")
+        folders = page.locator("[data-hmz=start] [data-hmz=folder]")
+        where = page.locator("[data-hmz=start] [data-hmz=flow]")
         folders.click()
-        expect(page.get_by_role("menu", name="Folders")).to_be_visible()
-        assert _popups(page) == ["Folders"]
+        expect(page.get_by_role("menu", name="Folder")).to_be_visible()
+        assert _popups(page) == ["Folder"]
         assert _flat(page)
 
         # A press on another's button is not swallowed: one click closes this and opens that.
         where.click()
-        expect(page.get_by_role("menu", name="Folders")).to_have_count(0)
+        expect(page.get_by_role("menu", name="Folder")).to_have_count(0)
         expect(where).to_have_attribute("aria-expanded", "true")
         expect(folders).to_have_attribute("aria-expanded", "false")
         assert len(_popups(page)) == 1
@@ -371,11 +373,11 @@ def test_one_popup_is_open_at_a_time_and_goes_with_what_it_was_opened_on(
         # Escape closes the topmost alone, and a menu opened elsewhere closes the whole of it.
         folders.click()
         page.get_by_role("menuitem", name="Open folder…").click()
-        form = page.locator(".workdir-open")
+        form = page.locator(".workdir-open:not(.env-dir-open)")
         expect(form).to_be_visible()
-        expect(page.get_by_role("menu", name="Folders")).to_have_count(0)
-        page.locator("[data-hmz=path-browse]").click()
-        panel = page.locator("[data-hmz=path-panel]")
+        expect(page.get_by_role("menu", name="Folder")).to_have_count(0)
+        page.get_by_role("button", name="Browse for Folder").click()
+        panel = page.get_by_role("dialog", name="Choose Folder")
         expect(panel).to_be_visible()
         assert _flat(page)
         page.keyboard.press("Escape")
@@ -398,7 +400,7 @@ def test_one_popup_is_open_at_a_time_and_goes_with_what_it_was_opened_on(
         folders.click()
         page.get_by_role("menuitem", name="Open folder…").click()
         expect(form).to_be_visible()
-        page.locator("[data-hmz=path-browse]").click()
+        page.get_by_role("button", name="Browse for Folder").click()
         expect(panel).to_be_visible()
         go(page, "/settings/themes")
         expect(page.locator("[data-hmz=theme]").first).to_be_visible()

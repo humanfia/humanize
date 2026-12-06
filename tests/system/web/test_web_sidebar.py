@@ -1005,7 +1005,7 @@ def test_the_drawer_on_a_phone_holds_the_focus_and_closes_by_escape(
                 "reset": ["恢复默认", "工作区设置"],
                 "row": ["打开", "置顶", "标为未读", "重命名"],
                 "date": ["今天", "更早", "文件夹"],
-                "add": "在 w 中新建聊天",
+                "add": "在 w 中新建聊天或史诗",
             },
         ),
         (
@@ -1018,7 +1018,7 @@ def test_the_drawer_on_a_phone_holds_the_focus_and_closes_by_escape(
                 "reset": ["重設為預設值", "工作區設定"],
                 "row": ["開啟", "置頂", "標示為未讀", "重新命名"],
                 "date": ["今天", "更早", "資料夾"],
-                "add": "在 w 中新增聊天",
+                "add": "在 w 中新增聊天或史詩",
             },
         ),
     ],
@@ -1081,3 +1081,67 @@ def test_the_sidebar_is_written_in_the_language_chosen(
         opened(site, engine=engine, routed=wire.routes, init=by_date) as page,
     ):
         _named(page, *said["date"])
+
+
+def test_new_epic_says_what_an_epic_is_where_its_mark_is_pointed_at(
+    engine: str,
+) -> None:
+    about = (
+        "An epic runs a flow on a task: the agents in its roles work on it, handing it"
+        " from one to another as the flow says, until it is done or its budget runs out."
+    )
+    with served() as site, opened(site, engine=engine) as page:
+        entry = page.locator(".side-nav a[data-nav=new]")
+        mark = entry.locator("[data-hmz=epic-about]")
+        # A quiet mark at the entry's end, which leaves the entry named `New epic`.
+        expect(mark).to_be_visible()
+        expect(entry).to_have_accessible_name("New epic")
+        # Said to whoever cannot see it, as the entry's description.
+        expect(entry).to_have_accessible_description(about)
+        inside = mark.bounding_box()
+        assert inside
+        tip = page.locator(".tip")
+        # Just at the mark's right, level with its middle, wherever on it the pointer is:
+        # not beside the sidebar, and not following the pointer.
+        for x in (inside["x"] + 2, inside["x"] + inside["width"] - 2):
+            page.mouse.move(400, 600)
+            expect(tip).to_have_count(0)
+            page.mouse.move(x, inside["y"] + inside["height"] / 2)
+            expect(tip).to_have_text(about)
+            said = tip.bounding_box()
+            assert said
+            assert 0 <= said["x"] - (inside["x"] + inside["width"]) <= 12
+            middle = said["y"] + said["height"] / 2
+            assert abs(middle - (inside["y"] + inside["height"] / 2)) <= 1
+        # Right after the name, the keys still at the entry's end.
+        name = entry.locator("span").first.bounding_box()
+        keys = entry.locator(".side-keys").bounding_box()
+        assert name
+        assert inside
+        assert keys
+        assert 0 <= inside["x"] - (name["x"] + name["width"]) <= 8
+        assert inside["x"] + inside["width"] <= keys["x"]
+
+
+def test_a_folders_plus_asks_whether_to_start_a_chat_or_an_epic_there(
+    engine: str,
+) -> None:
+    wire = _wire(_MIXED)
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        add = page.locator("[data-hmz=group-add]").first
+        expect(add).to_have_attribute("aria-label", "New chat or epic in w")
+        add.click()
+        menu = page.get_by_role("menu", name="New")
+        expect(menu.get_by_role("menuitem")).to_have_text(["New chat", "New epic"])
+        # It opens at the button's right, from its left edge.
+        button, opened_ = add.bounding_box(), menu.bounding_box()
+        assert button
+        assert opened_
+        assert abs(opened_["x"] - button["x"]) <= 1
+        assert opened_["x"] + opened_["width"] > button["x"] + button["width"]
+        expect(menu.get_by_role("menuitem", name="New chat")).to_have_attribute(
+            "href", re.compile(r"#/new/chat\?workspace=")
+        )
+        menu.get_by_role("menuitem", name="New epic").click()
+        page.wait_for_url(re.compile(r"#/new\?workspace="))
+        expect(page.locator("[data-hmz=new-epic]")).to_be_visible()

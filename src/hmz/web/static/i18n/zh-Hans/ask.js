@@ -1,12 +1,15 @@
-// Simplified Chinese, `ask`: the texts of views/new, views/flows, views/harness, asking/*, natives.
+// Simplified Chinese, `ask`: the texts of views/new, views/flowsetup, flow-picker, views/flows, views/harness, asking/*, natives.
 
 export default {
-  // views/new.js
+  // views/new.js, views/flowsetup.js, flow-picker.js
   'Copy here': '复制到此处',
   'copies the flow into this workspace to edit it': '将流程复制到此工作区以便编辑',
   'Copied to {path}; edit it there, and {name} now names the copy.': '已复制到 {path}；请在那里编辑，{name} 现在指向这份副本。',
   'Describe the task': '描述任务',
   'Resume epic': '继续史诗',
+  'Flow@@picker': 'Flow',
+  'Flow setup': '流程配置',
+  'Reading flows…': '正在读取流程…',
   'Open Flows': '前往流程页',
   'No flow installed yet.': '尚未安装流程。',
   ' A new epic runs a flow. Install one from Flows, then start it here.': '史诗须依流程运行。请先在“流程”页安装，再回到这里启动。',
@@ -22,7 +25,7 @@ export default {
   'Profile flow': '分析流程性能',
   'Profile environment': '分析环境性能',
   'Install a flow first, from Flows.': '请先在“流程”页安装一个流程。',
-  'Pick a flow first.': '请先选择一个流程。',
+  'Pick a flow to run first: open Flow under the box and choose one.': '请先选择要运行的流程：打开输入框下方的 Flow，选择一个。',
   'Save setup': '保存配置',
   'Setup saved.': '配置已保存。',
   'dollars': '美元',
