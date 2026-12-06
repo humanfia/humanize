@@ -1067,8 +1067,8 @@ class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, Protocol):
     Its `mcp`-mode tools reach it over ACP, the one way grok is given a tool of the flow's.
     While any are offered, a turn with an `output_schema` stays on ACP with the schema asked
     for in its prompt, and a permission whose fence writes nothing stays there too, held by
-    the fence around the process. What only `grok -p` can say has no ACP equivalent, so the first turn
-    of a fork and a turn with web search off or the network cut each raise
+    the fence around the process. What only `grok -p` can say has no ACP equivalent, so the
+    first turn of a fork and a turn with web search off or the network cut each raise
     :class:`~hmz.flows.HarnessUnrecoverable`, whose message names which.
     """
 
