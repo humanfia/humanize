@@ -84,6 +84,20 @@
   padding-left: var(--space-8);
 }
 
+/* The mark beside `New epic` that says what an epic is where it is pointed at: quiet, right after
+   the name, the keys still at the row's end. */
+.side-about {
+  display: flex;
+  flex: none;
+  margin-left: calc(var(--space-4) - var(--space-8));
+  color: var(--ink-3);
+}
+
+.side-about .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
 @container (max-width: 200px) {
   .side-keys[data-os='pc'] {
     display: none;

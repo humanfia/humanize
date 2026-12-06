@@ -291,7 +291,10 @@ function show(el, text) {
   }
   const by = (chain().findLast((one) => one.node.contains(el))?.node ?? (el.closest('.sidebar a, .side-scroll') ? el.closest('.sidebar') : null))?.getBoundingClientRect()
   const beside = by && [by.right + GAP, by.left - GAP - width].find((left) => left >= EDGE && left + width + EDGE <= innerWidth)
-  if (beside) put(beside, box.top)
+  // A mark that asks to be said by itself is, just at its right and level with its middle --
+  // wherever on it the pointer is -- or at its left where the window has no room at its right.
+  if (el.dataset.tipAt === 'mark') put(box.right + GAP + width + EDGE <= innerWidth ? box.right + GAP : box.left - GAP - width, box.top + box.height / 2 - height / 2)
+  else if (beside) put(beside, box.top)
   else if (box.width > width && !el.closest('.composer-desk')) put(px + BY[0], py + BY[1] + height + EDGE <= innerHeight ? py + BY[1] : Math.min(py, box.top) - GAP - height)
   else {
     // Over the whole box typed into, by a control of it or a chip of the row under it: a menu
@@ -353,7 +356,7 @@ document.addEventListener('pointerover', (event) => {
   while (at && at !== document.body) {
     text = said(at)
     if (text) break
-    if (at.matches('.side-label, .bar-title h1, [data-hmz=flow-picker] b, .result-task, .card-about, .node-spec, .chip, .crumbs, .side-folder-name, .path, .path-entry span, .choice-about, .ask-closed-asked, .ask-block-title, .ask-block-sum') && cut(at)) {
+    if (at.matches('.side-label, .bar-title h1, [data-hmz=flow] b, .result-task, .card-about, .node-spec, .chip, .crumbs, .side-folder-name, .path, .path-entry span, .choice-about, .ask-closed-asked, .ask-block-title, .ask-block-sum') && cut(at)) {
       // A row of the sidebar says one thing wherever on it the pointer is: what the row was
       // given to say, which says what is cut short as well.
       const row = at.closest('.sidebar a')

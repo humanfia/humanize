@@ -189,7 +189,7 @@ The derived agent shares sessions and hooks with the original, and retains the r
 
 ### In the app
 
-Open **New epic** and pick the flow in the **Flow** menu at the top to see one row per role under **Agents**. Optional roles are marked **Optional**. Each row lists only the harnesses that can fill the role. See [Start an epic](/user/epics).
+Open **New epic** and pick the flow in the **Flow** menu under the message box to see one row per role under **Agents**, in the **Flow setup** panel. Optional roles are marked **Optional**. Each row lists only the harnesses that can fill the role. See [Start an epic](/user/epics).
 
 ![Humanize Desktop's New epic page for @local/careful: under Agents, a row for coder and a row for reviewer marked Optional](/shots/builder-agents-app.svg)
 

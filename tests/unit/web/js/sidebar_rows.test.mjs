@@ -47,6 +47,8 @@ test('a row stands in the same words in every list: a chat only where there is s
 test('a shortcut is written a key apiece, as the system writes it', () => {
   assert.deepEqual(shortcut('chat', true), ['⇧', '⌘', 'O'])
   assert.deepEqual(shortcut('chat', false), ['Ctrl', 'Shift', 'O'])
+  assert.deepEqual(shortcut('epic', true), ['⇧', '⌘', 'E'])
+  assert.deepEqual(shortcut('epic', false), ['Ctrl', 'Shift', 'E'])
   assert.deepEqual(shortcut('search', true), ['⌘', 'K'])
   assert.deepEqual(shortcut('search', false), ['Ctrl', 'K'])
 })

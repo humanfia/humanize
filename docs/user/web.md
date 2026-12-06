@@ -79,7 +79,7 @@ See [Page addresses and shortcuts](/reference/web) for the full list.
 From top to bottom, the sidebar contains:
 
 - The top row: the Humanize mark (opens a new chat), **Hide sidebar**, **Back**, and **Forward**.
-- Action links: **New chat**, **New epic**, **Search**, and **Flows**. **Flows** shows a badge count when installed flows have a newer release.
+- Action links: **New chat**, **New epic**, **Search**, and **Flows**. Point at the question mark on **New epic** to see what an epic is. **Flows** shows a badge count when installed flows have a newer release.
 - Your chats and epics. Click a row to open it, or point at it to see its full task, state, and start time. An epic row displays its state, flow, and age; click its arrow to list its agents and their sessions. An idle chat row shows only its title. It adds `Running` during an open turn, `Failed` when a turn failed, was refused, or crashed, and a dot when waiting for you. Point at a dot to see `Awaiting input` for a waiting chat or `Unread` for a row updated since you last opened it. See [Organise chats](/user/manage-chats) and [History and search](/user/history) for row actions.
 - The active daemon at the foot: its name, machine, and state. An online daemon shows `idle` or the count of running epics, such as `2 live`. Otherwise it shows `connecting`, `asking`, `installing`, `failed`, or `not connected`. Click it to switch daemons or open **Settings** or **Usage**. When a newer `hmz` is out, it shows an arrow badge and its menu adds **Update**, which copies `hmz update`. Click the gear beside it to open [Settings](/user/settings). To add daemons, see [Connect to other machines](/user/daemons).
 
@@ -113,7 +113,7 @@ When grouped by folder, each folder is a heading, and chats without a folder app
 
 | Item | What it does |
 | --- | --- |
-| **New chat here**, **New epic here** | Start a chat or epic in this folder |
+| **New chat here**, **New epic here** | Start a chat or epic in this folder. The **+** beside the folder's name offers the same two. |
 | **Search here** | Open Search filtered to this folder |
 | **Copy path** | Copy the folder path |
 | **Collapse** / **Expand** | Fold or unfold the group's rows |

@@ -17,7 +17,7 @@ Humanize Desktop and the web page work the same way.
 
 ### Pick the folder
 
-Click the folder chip under the message box on the **New chat** page, or use the **Folder** row on the **New epic** page, to assign a chat or epic to a folder.
+Click the folder chip under the message box on the **New chat** page, or on the **New epic** page, to assign a chat or epic to a folder.
 
 ![The folder chip is clicked, Open folder… is chosen, and the browse panel lists the directories of the home directory](/shots/user-environments-folder.svg)
 
@@ -77,7 +77,7 @@ Humanize connects to the new environment and verifies the agent's CLI before mov
 
 ### Choose environments for an epic
 
-On the **New epic** page, the **Environment** group holds the **Folder** row and one row for each environment role declared by the flow. The role for the epic's starting folder has no row. The daemon has its own **Daemon** group above it.
+On the **New epic** page, the **Folder** chip under the message box picks the starting folder. The **Environment** group of the **Flow setup** panel holds one row for each environment role declared by the flow, and is hidden when the flow declares none. The role for the epic's starting folder has no row.
 
 ![The Environment group of a new epic: the Folder row, and a row for the role box with Backend SSH host, Runtime gpu-box and Directory ~/shop](/shots/user-environments-epic.svg)
 

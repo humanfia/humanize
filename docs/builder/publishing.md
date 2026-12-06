@@ -155,7 +155,7 @@ Run `/flow`, move to the flow under **Installed**, press <kbd>tab</kbd>, and cho
 
 ### In the app
 
-Open **New epic**, pick the folder under **Environment** and the flow next to **New epic**, then choose **Copy here** from the flow menu.
+Open **New epic**, pick the folder and the flow with the **Folder** and **Flow** chips under the message box, then choose **Copy here** from the **Flow** menu.
 
 ### From Python
 

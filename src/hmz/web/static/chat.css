@@ -69,16 +69,17 @@
   }
 
   /* In Humanize Desktop's window on Windows the bar, not the pane, is under the window's own
-     buttons then -- unless Ai-chan's drawer, open beside the view, is. */
-  :root[data-shell='windows']:not([data-fullscreen]) .view:is(.chat-view, .flow-view):has(> .inspector:not([hidden])) .bar {
+     buttons then -- a chat's, an epic's, and a new epic's beside its flow's set-up -- unless
+     Ai-chan's drawer, open beside the view, is. */
+  :root[data-shell='windows']:not([data-fullscreen]) .view:is(.chat-view, .flow-view, .view-epic-new):has(> .inspector:not([hidden])) .bar {
     padding-right: calc(var(--space-8) + var(--captions));
   }
 
-  :root[data-shell='windows']:not([data-fullscreen]) .app.aichan-open .view:is(.chat-view, .flow-view):has(> .inspector:not([hidden])) .bar {
+  :root[data-shell='windows']:not([data-fullscreen]) .app.aichan-open .view:is(.chat-view, .flow-view, .view-epic-new):has(> .inspector:not([hidden])) .bar {
     padding-right: var(--space-8);
   }
 
-  :root[data-shell='windows']:not([data-fullscreen]) :is(.chat-view, .flow-view) .panel-close {
+  :root[data-shell='windows']:not([data-fullscreen]) :is(.chat-view, .flow-view, .view-epic-new) .panel-close {
     right: var(--space-8);
   }
 
