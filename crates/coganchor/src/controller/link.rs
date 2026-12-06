@@ -37,6 +37,7 @@ fn key_of(method: &str, params: &Value) -> Option<String> {
     match method {
         "exec.output" | "exec.exited" => named("exec").map(|exec| format!("exec:{exec}")),
         "tunnel.data" => named("tunnel").map(|tunnel| format!("tunnel:{tunnel}")),
+        "tunnel.accepted" => named("listen").map(|listen| format!("listen:{listen}")),
         "turn.output" | "turn.exited" => Some("turn".into()),
         "node.status" => named("edge").map(|edge| format!("status:{edge}")),
         "link.signal" => named("edge").map(|edge| format!("signal:{edge}")),
@@ -214,8 +215,9 @@ impl Node {
         let _ = self.peer.notify(method, params);
     }
 
-    /// Hears what the node notifies about `key` (`exec:<exec>`, `tunnel:<tunnel>`, `turn`,
-    /// `status:<edge>` or `signal:<edge>`), until [`Node::forget`] or the node's end.
+    /// Hears what the node notifies about `key` (`exec:<exec>`, `tunnel:<tunnel>`,
+    /// `listen:<listen>`, `turn`, `status:<edge>` or `signal:<edge>`), until [`Node::forget`]
+    /// or the node's end.
     pub fn listen(&self, key: &str) -> Heard {
         let (told, heard) = mpsc::unbounded_channel();
         let mut routes = locked(&self.routes);
@@ -298,6 +300,7 @@ async fn route(
                     }
                     None if key.starts_with("exec:")
                         || key.starts_with("tunnel:")
+                        || key.starts_with("listen:")
                         || key == "turn" =>
                     {
                         let early = routes.early.entry(key).or_default();

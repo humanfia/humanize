@@ -639,11 +639,12 @@ async def _tooled(harness: HarnessKind, asked: Harnessing) -> HarnessSession:
 
 
 @pytest.mark.parametrize("asked", [ON_GPU, ENV], ids=["machine", "env"])
-async def test_a_flows_tools_are_refused_to_a_cli_on_another_machine(
+async def test_a_flows_tools_are_offered_to_a_cli_on_another_machine(
     coganchor: type[CLI], answering: None, asked: Harnessing
 ) -> None:
-    with pytest.raises(UnsupportedOperation, match="cannot offer the flow's tools"):
-        await _tooled(HarnessKind.CLAUDE, asked)
+    session = await _tooled(HarnessKind.CLAUDE, asked)
+
+    assert [one.name for one in _talk(session).offered] == ["note"]
 
 
 async def test_a_flows_tools_are_offered_to_a_cli_that_pipes_them_from_another_machine(
@@ -762,14 +763,14 @@ async def test_asking_nothing_carries_a_harness_here_for_a_hook_that_gates_tools
     assert asking.asked == [], "the machine not asked"
 
 
-async def test_asking_nothing_carries_a_harness_here_for_flow_tools_it_cannot_pipe(
+async def test_asking_nothing_runs_the_cli_the_machine_has_for_flow_tools_too(
     coganchor: type[CLI], asking: Asking
 ) -> None:
     session = await _tooled(HarnessKind.CLAUDE, AUTO)
 
-    assert _cli(session).config.machine == SHADOW
+    assert _cli(session).config.machine.anchor.native
     assert [one.name for one in _talk(session).offered] == ["note"]
-    assert asking.asked == []
+    assert len(asking.asked) == 1
 
 
 async def test_asking_nothing_carries_a_harness_here_for_a_kept_conversation(

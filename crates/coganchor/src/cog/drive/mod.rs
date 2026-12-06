@@ -44,7 +44,7 @@ use crate::proto::{Meta, RemoteError, hello_fences, json};
 
 use local::{join, joined, normpath};
 use remote::{Interrupted, Io, Remote, SETTLING, Signals, Watched, drives, exchanged, ran};
-use scripts::{BACK, FIND_PROGRAM, MAKE_SESSION, PACK, READ_BACK, SCRIPT, SWEEP, Spec};
+use scripts::{BACK, FIND_PROGRAM, MAKE_SESSION, PACK, PATH_OF, READ_BACK, SCRIPT, SWEEP, Spec};
 use scripts::{WRITE_PRIVATELY, WRITE_WHOLE, sh};
 
 /// How long the end of a turn may spend bringing back what it wrote in a projected directory
@@ -283,11 +283,33 @@ fn turn(
     {
         write.push(Value::from(left.session.clone()));
     }
+    if !config.paths.is_empty() {
+        // Put ahead of the target's own `PATH`, which is only known there; and let past the
+        // fence, as the turn's own directory is.
+        said.insert("PATH".into(), path_first(remote, &config.paths, workspace)?);
+        if let Some(Value::Array(write)) = fence.as_mut().and_then(|told| told.get_mut("write")) {
+            write.extend(config.paths.iter().cloned().map(Value::from));
+        }
+    }
     info!("driving {program} on {whence}");
     let mut argv = wrapping(&config.hushes, &said);
     argv.push(program);
     argv.extend(command[1..].iter().map(|word| json::from_os(word)));
     drives(remote, &argv, started_in, environ, fence.as_ref(), io)
+}
+
+/// `PATH` on the target with `paths` put ahead of it: what a command run there is given now.
+fn path_first(remote: &dyn Remote, paths: &[String], workspace: &str) -> anyhow::Result<String> {
+    let (status, said) = ran(remote, &sh(PATH_OF, &[]), workspace, b"")?;
+    if status != 0 {
+        anyhow::bail!("cannot read the target's PATH: {}", said.trim());
+    }
+    let rest = if said.is_empty() {
+        "/usr/bin:/bin"
+    } else {
+        said.as_str()
+    };
+    Ok(format!("{}:{rest}", paths.join(":")))
 }
 
 /// What the target is told to hold a native CLI to, having said it can (`_fenced`): None for

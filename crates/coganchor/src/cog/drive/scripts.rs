@@ -97,6 +97,9 @@ pub(super) const WRITE_WHOLE: &str = r##"umask 077; mkdir -p "$(dirname -- "$1")
 /// Taking one of them away again, whatever it turned out to be (`_SWEEP`).
 pub(super) const SWEEP: &str = r##"rm -rf -- "$1""##;
 
+/// The `PATH` a command run on the target is given, which is the one `--path` is put ahead of.
+pub(super) const PATH_OF: &str = r##"printf %s "$PATH""##;
+
 /// Reading one of them back once the CLI is done with it (`_READ_BACK`).
 pub(super) const READ_BACK: &str = r##"cat -- "$1""##;
 

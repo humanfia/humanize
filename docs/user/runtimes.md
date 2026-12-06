@@ -163,7 +163,7 @@ Unless the flow chooses, and in every chat:
 
 | The CLI runs | When | Needs |
 | --- | --- | --- |
-| On the runtime's machine | The CLI is installed there, and the turn can be held there: the machine can fence the role's permission, and the turn has no hook that gates tools, no flow tools, and does not carry on a kept session. | The CLI signed in there, or an account sent per turn. |
+| On the runtime's machine | The CLI is installed there, and the turn can be held there: the machine can fence the role's permission, and the turn has no hook that gates tools and does not carry on a kept session. | The CLI signed in there, or an account sent per turn. |
 | On this machine | Otherwise. Humanize runs its own CLI with your local sign-in, while the runtime handles its file reads and commands. | Linux on this machine. |
 
 So a CLI missing on the runtime does not fail the turn: the CLI runs on this machine instead, except on a Mac (see [Good to know](#good-to-know)). A flow can also ask for the CLI installed on the runtime, or for Humanize's CLI on another machine; such a turn fails rather than moving elsewhere.
