@@ -93,7 +93,7 @@ Refs that `load` takes:
 | `<user>/<flow>`, `<user>/<flow>:<subflow>` | A flow under that GitHub user in the official flowverse (or in an installed flow's own flowverse). |
 | `@<flowverse>/<flow>`, `@<flowverse>/<user>/<flow>`, each with an optional `:<subflow>` | A flow of that flowverse only. `@local` and `@user` take a single name, as in `@local/shipped`. |
 | `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<subflow>` | A path. The first that exists of `<path>/__init__.py`, `<path>` and `<path>.py` is used. |
-| `<pip-style-vcs-url>[#<subdir>][:<subflow>]` | A flow in a repository, at its root or in the directory after `#`. Example: `git+https://github.com/humanfia/humanize1-flow@v0.1.0#humanize1:rlcr`. |
+| `<pip-style-vcs-url>[#<subdir>][:<subflow>]` | A flow in a repository, at its root or in the directory after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr`. |
 
 ### Flow
 

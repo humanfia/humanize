@@ -9,7 +9,7 @@ no code: what runs is what somebody chose to install out of it, which is kept be
 be installed, and never what runs.
 
 What a flow is called says which flowverse it is of. Humanize's own are said as `official`
-lists them -- `aot`, `alice/kernel` -- and every other place's after an `@` and its name:
+lists them -- `ralph_loop`, `alice/kernel` -- and every other place's after an `@` and its name:
 `@theirs/review`, `@theirs/alice/kernel`, `@local/scheduler`. Anything starting with `.`, `/`
 or `~` is a path instead, and nothing else is.
 

@@ -31,7 +31,7 @@ Save this command as `ci/nightly.sh`. Because a CI runner starts empty and `hmz 
 #!/bin/sh
 # What the nightly job runs. More options of `hmz exec` go after it: a budget is required.
 hmz exec \
-  -f 'git+https://github.com/humanfia/ralph-loop-flow@v0.1.0#ralph_loop' \
+  -f 'git+https://github.com/humanfia/flows@ralph_loop-v0.1.0#ralph_loop' \
   -a agent=claude/claude-opus-4-1:high \
   "$@" "$(cat TASK.md)"
 ```

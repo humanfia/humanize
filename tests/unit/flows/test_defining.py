@@ -158,7 +158,7 @@ def test_flow_lets_a_definition_error_through(engine: mock.Mock) -> None:
         "humanize1",
         "humanize1:rlcr",
         "humanfia/humanize1:rlcr",
-        "git+https://github.com/humanfia/humanize1-flow@v0.1.0#humanize1:rlcr",
+        "git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr",
     ],
 )
 def test_load_hands_the_ref_and_the_caller_to_the_runtime(
