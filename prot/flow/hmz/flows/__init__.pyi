@@ -1,0 +1,2066 @@
+# ruff: noqa: N818 -- the exceptions are named as the protocol names them
+# ruff: noqa: PYI021 -- the docstrings are the protocol's statement of behaviour
+"""The flow API: the module a flow is written against.
+
+A flow is an async function decorated with `flow`. hmz calls it with handed objects --
+agents, environments, sessions, a context and a state -- that satisfy the protocols of
+this module structurally and are not instances of them. Every class declared here as a
+`typing.Protocol` is one at run time.
+
+A handed agent or environment allows exactly its grant: the mixins, `Permission`,
+skills, fake tools and fake command lines its role type declares. An operation outside
+the grant raises `CapabilityNotGranted`, whatever the harness or machine underneath
+supports. A role type declares a mixin by deriving from it, directly or through a
+common set (a mixin whose only bases are other mixins).
+
+`hmz.flows.__all__` lists exactly the names below, each importable from `hmz.flows`.
+Importing `hmz.flows` imports no other hmz module, save those defining `FakeTool`,
+`FakeCli` and `FakeCommand`. The message of an exception hmz raises is informative
+unless a docstring here quotes it.
+"""
+
+import dataclasses
+import datetime
+import os
+import pathlib
+from collections.abc import Callable, Coroutine, Generator, Iterator, Mapping, Sequence
+from enum import StrEnum
+from types import TracebackType
+from typing import Any, ClassVar, NamedTuple, Protocol, Self, SupportsIndex, overload
+
+import pydantic
+
+__all__ = [
+    "ENV_BACKENDS",
+    "ENV_POOL_BACKENDS",
+    "FACE_GUIDE",
+    "HARNESS_AGENTS",
+    "HOOK_TYPES",
+    "PRESETS",
+    "AcceleratedEnvMixin",
+    "AcceleratedEnvPoolMixin",
+    "Access",
+    "AcpAgent",
+    "Acquiring",
+    "Agent",
+    "AgentCollection",
+    "AntigravityAgent",
+    "AppleContainerEnv",
+    "AppleContainerEnvPool",
+    "AskUserHookAgentMixin",
+    "AskUserHookParams",
+    "AskUserHookResult",
+    "BashEnvMixin",
+    "Block",
+    "BlockingPreToolUseHookAgentMixin",
+    "Budget",
+    "BudgetExceeded",
+    "CPUEnvMixin",
+    "CPUEnvPoolMixin",
+    "CapabilityMissing",
+    "CapabilityNotGranted",
+    "Chart",
+    "ClaudeCodeAgent",
+    "Code",
+    "CodexAgent",
+    "ComputeEnvMixin",
+    "ComputeEnvPoolMixin",
+    "CostExceeded",
+    "CursorAgent",
+    "DeepSeekHarnessAgent",
+    "Deriving",
+    "Diff",
+    "DockerEnv",
+    "DockerEnvPool",
+    "DurationExceeded",
+    "Env",
+    "EnvBackendKind",
+    "EnvCollection",
+    "EnvCommandFailed",
+    "EnvCommandTimeout",
+    "EnvConnectionError",
+    "EnvError",
+    "EnvFileNotFound",
+    "EnvPermissionDenied",
+    "EnvPool",
+    "EnvPoolCollection",
+    "EnvUnavailable",
+    "ExecResult",
+    "Face",
+    "FakeCli",
+    "FakeCommand",
+    "FakeTool",
+    "FakeToolAgentMixin",
+    "FilesEnvMixin",
+    "Flow",
+    "FlowCancelled",
+    "FlowContext",
+    "FlowDefinitionError",
+    "FlowDepthExceeded",
+    "FlowException",
+    "FlowFn",
+    "FlowLoadConflict",
+    "FlowNotFound",
+    "FlowParams",
+    "FlowRefError",
+    "FlowRuntimeError",
+    "FlowState",
+    "ForkAgentMixin",
+    "ForkInPlaceAgentMixin",
+    "GPUEnvMixin",
+    "GPUEnvPoolMixin",
+    "GitEnvMixin",
+    "GitWorktreeEnvMixin",
+    "GoalCommandAgentMixin",
+    "Graceful",
+    "GrokBuildAgent",
+    "HarnessContended",
+    "HarnessDropped",
+    "HarnessError",
+    "HarnessKilled",
+    "HarnessKind",
+    "HarnessMismatch",
+    "HarnessMissing",
+    "HarnessNotInstalled",
+    "HarnessRefused",
+    "HarnessSandboxed",
+    "HarnessThrottled",
+    "HarnessUnrecoverable",
+    "HookFn",
+    "HookKind",
+    "HookParams",
+    "HookResult",
+    "Image",
+    "ImageEnvMixin",
+    "InteractiveAgentMixin",
+    "Json",
+    "KimiCodeAgent",
+    "LiteLLMAgent",
+    "LocalEnv",
+    "LoopCommandAgentMixin",
+    "Machine",
+    "Markdown",
+    "MemoryEnvMixin",
+    "MemoryEnvPoolMixin",
+    "MiMoCodeAgent",
+    "MiniMaxCodeAgent",
+    "MissingRole",
+    "ModelUnavailable",
+    "NotificationHookParams",
+    "NotificationHookResult",
+    "OhMyPiAgent",
+    "OpenCodeAgent",
+    "OutputSchemaError",
+    "OutputTokensExceeded",
+    "Outworlder",
+    "OutworlderAway",
+    "OutworlderRunHookParams",
+    "OutworlderRunHookResult",
+    "ParamsError",
+    "Permission",
+    "PermissionRequestHookAgentMixin",
+    "PermissionRequestHookParams",
+    "PermissionRequestHookResult",
+    "PermissionTooNarrow",
+    "PiAgent",
+    "PooledFlowFn",
+    "PreToolUseHookParams",
+    "PreToolUseHookResult",
+    "QwenCodeAgent",
+    "RepoEnvMixin",
+    "RequirementError",
+    "ResourceUnmet",
+    "RewindError",
+    "RewindableEnvMixin",
+    "Rule",
+    "ScratchDirEnvMixin",
+    "ScratchError",
+    "SequenceNotStr",
+    "Session",
+    "SessionEndHookParams",
+    "SessionEndHookResult",
+    "SessionError",
+    "SessionStartHookParams",
+    "SessionStartHookResult",
+    "ShellEnvMixin",
+    "SlurmEnv",
+    "SlurmEnvPool",
+    "SshEnv",
+    "SshEnvPool",
+    "StateNotSerializable",
+    "SteeringAgentMixin",
+    "StopHookParams",
+    "StopHookResult",
+    "SubagentHookAgentMixin",
+    "SubagentStartHookAgentMixin",
+    "SubagentStartHookParams",
+    "SubagentStartHookResult",
+    "SubagentStopHookAgentMixin",
+    "SubagentStopHookParams",
+    "SubagentStopHookResult",
+    "SubdirEnvMixin",
+    "SupervisedAgentMixin",
+    "SwarmEnv",
+    "SwarmEnvPool",
+    "Table",
+    "TempCloneBusy",
+    "TemporaryClonedDirEnvMixin",
+    "UnsupportedOperation",
+    "Usage",
+    "UserPromptSubmitHookParams",
+    "UserPromptSubmitHookResult",
+    "WorkspaceEnvMixin",
+    "WorktreeError",
+    "allow",
+    "current_env",
+    "deny",
+    "flow",
+    "load",
+    "read_only",
+]
+
+# Defining a flow
+
+@overload
+def flow(fn: Callable[..., Coroutine[Any, Any, Any]], /) -> Flow:
+    """Make a flow of an async function: `@flow`, or `@flow(...)` with keywords only.
+
+    A flow declares agent roles, environment roles, pool roles and a params model, each
+    by `flow`'s keyword of that name or by a parameter of the function (other than the
+    first, the task) annotated as: an `AgentCollection`, `EnvCollection` or
+    `EnvPoolCollection` subclass (every role of that kind); a `FlowParams` subclass;
+    `FlowContext`; or an `Agent`, `Env` or `EnvPool[E]` subclass (one required role
+    named as the parameter, optional where annotated `T | None = None`). An unannotated
+    parameter named `agents`, `envs`, `pools`, `params` or `ctx` is read by its name.
+    Undeclared kinds default to no roles and `FlowParams`.
+
+    The flow's name is `name`, else the function's `__name__`, and matches
+    `[A-Za-z0-9_][A-Za-z0-9_.-]*`; its description is `description`, else the first
+    line of the docstring, else `None`. A `hidden` flow is listed nowhere but loads and
+    runs by its ref. Only a `resumable` flow gets a `FlowState` and can be resumed.
+
+    Raises:
+        FlowDefinitionError: As decorated, where the function is not a coroutine
+            function, a parameter declares nothing and has no default, a keyword is not
+            taken by the function, a keyword is of the wrong class or disagrees with an
+            annotation, a thing is declared twice, `params` has a field `budget`, or the
+            name is invalid. When the flow is first called or described, where a role
+            annotation does not resolve or is not a fitting role type: an agent role
+            type deriving from two harness protocols or holding an environment mixin
+            (and the reverse), an `Outworlder` with a harness or mixin, an invalid
+            `permission`, `skills`, `tools` or `clis`, a negative or `bool` resource,
+            an `image` with whitespace, a pool `E` that is `LocalEnv` or bound to
+            another backend, a role named `get`, `items`, `keys` or `values`, an
+            environment and a pool role of one name, or a class attribute that no
+            `hmz.flows` base declares. Where one module defines two flows of one name,
+            when its flows are enumerated.
+    """
+
+@overload
+def flow(
+    fn: None = None,
+    /,
+    *,
+    agents: type[AgentCollection] | None = None,
+    envs: type[EnvCollection] | None = None,
+    params: type[FlowParams] | None = None,
+    name: str | None = None,
+    description: str | None = None,
+    hidden: bool = False,
+    resumable: bool = False,
+    pools: type[EnvPoolCollection] | None = None,
+) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Flow]: ...
+
+class FlowFn[A: AgentCollection, E: EnvCollection, P: FlowParams](Protocol):
+    """A flow function: called with the task first and every declaration by keyword.
+
+    Each declaring parameter receives its collection, params, context or role (`None`
+    for an optional role left out); a function taking `**kwargs` also receives each of
+    `agents`, `envs`, `params`, `ctx` (and `pools`, where declared) it names no
+    parameter for. What it returns is the value of the flow call.
+    """
+
+    async def __call__(
+        self, task: str, *, agents: A, envs: E, params: P, ctx: FlowContext
+    ) -> Any: ...
+
+class PooledFlowFn[
+    A: AgentCollection,
+    E: EnvCollection,
+    P: FlowParams,
+    Q: EnvPoolCollection,
+](Protocol):
+    """A flow function that also declares pools."""
+
+    async def __call__(
+        self, task: str, *, agents: A, envs: E, params: P, pools: Q, ctx: FlowContext
+    ) -> Any: ...
+
+class Flow(Protocol):
+    """A flow, as `flow` or `load` returns it.
+
+    `description` is the flow's description; `expected_*` and `resumable` are what was
+    passed to `flow`.
+    """
+
+    @property
+    def description(self) -> str | None: ...
+    @property
+    def expected_agents(self) -> type[AgentCollection]: ...
+    @property
+    def expected_envs(self) -> type[EnvCollection]: ...
+    @property
+    def expected_params(self) -> type[FlowParams]: ...
+    @property
+    def expected_pools(self) -> type[EnvPoolCollection] | None: ...
+    @property
+    def resumable(self) -> bool: ...
+    async def __call__(
+        self,
+        task: str,
+        *,
+        agents: Mapping[str, Agent],
+        envs: Mapping[str, Env],
+        params: FlowParams,
+        budget: Budget | None = None,
+        pools: Mapping[str, EnvPool[Any]] | None = None,
+    ) -> Any:
+        """Run the flow as a nested call of the calling flow and return its value.
+
+        `agents`, `envs` and `pools` are keyed by the callee's role names, holding
+        objects handed out in this epic; `params` is read as `FlowParams` describes;
+        `budget` applies on top of what remains of the caller's. The callee is granted
+        exactly what its own roles declare, and its hooks and sessions are its own. An
+        exception the callee raises reaches the caller unwrapped.
+
+        Raises:
+            TypeError: `budget` is neither `None` nor a `Budget`.
+            FlowRuntimeError: Awaited outside every epic.
+            FlowCancelled: The caller, a call above it, or the epic has ended.
+            FlowDepthExceeded: Flow calls would nest more than 64 deep.
+            RequirementError: Before anything of the callee runs or is spent, as the
+                subclass that applies -- `MissingRole` (a required role not given),
+                `CapabilityMissing` (a declared mixin missing, or an agent given for an
+                `Outworlder` role), `PermissionTooNarrow`, `HarnessMismatch`,
+                `ResourceUnmet` -- or itself for a value not handed out in this epic, a
+                pool not handed to the caller, or a role the callee does not declare.
+        """
+
+class FlowParams(pydantic.BaseModel):
+    """The base of a flow's params model; declare a flow's params as its fields.
+
+    Validation refuses undeclared keys; serialization writes infinite and NaN floats as
+    `"Infinity"`, `"-Infinity"` and `"NaN"`. Params given for a flow call are read as:
+    an instance of the flow's own model, as it is; another `pydantic.BaseModel`, dumped
+    and validated; a mapping, validated, and validated once more with each failing `str`
+    value parsed as JSON where it is JSON. Anything else, or a failed validation,
+    raises `ParamsError`.
+    """
+
+    model_config: ClassVar[pydantic.ConfigDict]
+
+# Flow context and state
+
+class FlowContext(Protocol):
+    """The context of one flow call; each call has its own."""
+
+    @property
+    def budget(self) -> Budget:
+        """The call's effective budget now: see `Budget`."""
+
+    @property
+    def flow(self) -> Flow:
+        """The flow being called."""
+
+    @property
+    def resumed(self) -> bool:
+        """Whether this call picks up a call of an earlier epic.
+
+        A resumed epic is a new epic whose top call resumes the earlier top call. A
+        nested call under a resumed call resumes the earliest unclaimed earlier call
+        with the same caller, callee ref, task, agents, environments and params, and
+        otherwise starts afresh. Agents are the same where harness, account, model,
+        effort, permission and skills are; environments where derived the same way
+        from the same backend, provider and workdir.
+        """
+
+    @property
+    def state(self) -> FlowState | None:
+        """The call's `FlowState` for a resumable flow, `None` otherwise."""
+
+    @property
+    def usage(self) -> Usage:
+        """What this call and every call under it have spent so far."""
+
+class FlowState(Protocol):
+    """The durable key-value state of a resumable flow call.
+
+    A value reads back as its JSON round trip, and a resumed call sees the state its
+    earlier call had when that epic ended. Every write and deletion is durable before
+    it returns. Mutating a value read does not change the state; assign it again.
+    A resumable flow called under a non-resumable top call gets a state held for the
+    epic only.
+
+    A `Session` may be kept in the state, anywhere inside a value: the write keeps its
+    conversation as it stands then. Each read returns a new session of the reading
+    call's agent of that role whose first turn carries the kept conversation on as a
+    fork, in this epic and in every epic resuming it. That first turn raises
+    `UnsupportedOperation` for another harness or a harness off this machine, and
+    `SessionError` where the kept conversation is gone.
+    """
+
+    def __getitem__(self, key: str) -> Any:
+        """The value kept under `key`.
+
+        Raises:
+            KeyError: Nothing is kept under `key`.
+        """
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        """Keep `value` under `key`.
+
+        Raises:
+            StateNotSerializable: Writing nothing, where `key` is not a `str`, `value`
+                is not JSON (infinities and NaN allowed), or it holds a session that has
+                taken no turn, is mid-turn, is closed, is another call's agent's or an
+                outworlder's, whose harness does not fork or is `opencode` or `mimo`,
+                or whose last turn's harness ran off this machine.
+        """
+
+    def __delitem__(self, key: str) -> None:
+        """Delete what is kept under `key`.
+
+        Raises:
+            KeyError: Nothing is kept under `key`.
+        """
+
+    def __contains__(self, key: str) -> bool: ...
+
+# Agents
+
+class AgentCollection(Mapping[str, Agent]):
+    """The agent roles of a flow, as annotated attributes of a subclass.
+
+    Each annotation is the role's type; base classes' annotations count too. A role
+    annotated `T | None = None` or `NotRequired[...]` may be left out; every other role
+    must be given, except `Outworlder` roles, which hmz fills. An instance maps each
+    role given or filled to its agent and exposes it as an attribute; a role left out
+    is absent and reads `None`. It cannot be changed.
+    """
+
+    def __init__(
+        self, roles: Mapping[str, Agent] | None = None, /, **named: Agent
+    ) -> None: ...
+    def __getitem__(self, key: str) -> Any: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __len__(self) -> int: ...
+
+class Agent(Protocol):
+    """An agent of a flow: a model behind a harness, filling one role.
+
+    A role type sets `permission` (default `Permission()`), `skills`, `tools` and `clis`
+    (default empty) as class attributes, or under their earlier names with a leading
+    `_`; the first non-`hmz.flows` class of the MRO that sets either name wins. Every
+    session of the agent runs under exactly that permission and those skills, offers
+    exactly those fake tools and puts exactly those fake command lines on `PATH`.
+
+    Each `skills` entry is a directory under the flow's `skills/` holding `SKILL.md`,
+    or a git URL (holding `#` or `://`): `<url>#<skill>` selects one skill of the
+    repository's `skills/`, `<url>` all of them; the flow's own skill wins a name
+    clash. Skills are resolved before the role's first turn, missing ones raising
+    `FlowDefinitionError`, and are given only to the session, never installed into a
+    harness's user configuration.
+
+    Every harness runs with approvals bypassed and no model reviewing actions: only the
+    permission and the flow's hooks limit an agent.
+    """
+
+    permission: ClassVar[Permission] = ...
+    skills: ClassVar[tuple[str, ...]] = ()
+    tools: ClassVar[tuple[FakeTool, ...]] = ()
+    clis: ClassVar[tuple[FakeCli, ...]] = ()
+    _permission: ClassVar[Permission] = ...
+    _skills: ClassVar[tuple[str, ...]] = ()
+    _tools: ClassVar[tuple[FakeTool, ...]] = ()
+    _clis: ClassVar[tuple[FakeCli, ...]] = ()
+    @property
+    def effort(self) -> str:
+        """The effort in the harness's own words; `""` where none or `auto` was given."""
+
+    @property
+    def harness(self) -> HarnessKind: ...
+    @property
+    def model(self) -> str:
+        """The model as it was given."""
+
+    @property
+    def role(self) -> str:
+        """The role the agent fills."""
+
+    @property
+    def provider(self) -> str:
+        """The account turns run as; `""` for the harness's own sign-in."""
+
+    def derive(
+        self,
+        *,
+        permission: Permission | None = None,
+        skills: tuple[str, ...] | None = None,
+    ) -> Self:
+        """A narrower handle on the same agent; this one is unchanged.
+
+        `None` keeps this agent's permission or skills. The two share hooks and
+        sessions, and the derived one keeps the fake tools and command lines.
+
+        Raises:
+            TypeError: `permission` is neither `None` nor a `Permission`.
+            CapabilityNotGranted: This permission does not cover `permission`, or
+                `skills` names a skill this agent was not granted.
+        """
+
+    async def spawn(self) -> Session:
+        """A new session that has taken no turn; its first turn settles where it runs.
+
+        Raises:
+            FlowCancelled: The caller or the epic has ended.
+        """
+
+    @overload
+    async def run(
+        self,
+        prompt: str,
+        *,
+        session: Session,
+        env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
+        budget: Budget | None = None,
+    ) -> str:
+        """Take one turn in `session` and return the agent's last message.
+
+        With `output_schema`, return an instance of it, validated from the final text
+        stripped, else each fenced code block, else the span from the first `{` to the
+        last `}`. `env=None` is the default environment (see `current_env`); `budget`
+        limits this turn alone, on top of every budget above it. A session takes one
+        turn at a time; sessions of one agent may run concurrently.
+
+        `harness_runtime` places the harness: an `Env` runs the harness installed on
+        that environment's machine (which must be the turn's); a `Machine` runs hmz's
+        own harness there; `None` runs the installed one where the turn can be held
+        there (permission fenceable, no unservable hook, no fake tools or CLIs, no kept
+        conversation) and hmz's own on this machine otherwise. The first turn fixes the
+        session's placement; a later turn in another workdir on the same machine forks
+        the conversation there.
+
+        On the first turn a `SESSION_START` context is prepended; a
+        `USER_PROMPT_SUBMIT` context is appended; queued steers are appended; a `STOP`
+        result with `block=True` and a `reason` sends `reason` as the next prompt of the
+        same turn. A prompt `/goal ...` or `/loop ...` needs `GoalCommandAgentMixin` or
+        `LoopCommandAgentMixin`; every other prompt reaches the harness unchanged.
+
+        Raises:
+            CapabilityNotGranted: A `/goal` or `/loop` prompt, or a later turn in another
+                workdir, without its mixin; nothing is sent.
+            BudgetExceeded: The subclass for a limit spent before or during the turn.
+            TypeError: `env` or `harness_runtime` was not handed out in this epic.
+            SessionError: `session` is not this agent's (or a derived one's), is busy,
+                closed or interrupted, is a fork whose parent moved on, `env`'s workdir
+                is not a directory, or a `USER_PROMPT_SUBMIT` hook blocked.
+            UnsupportedOperation: `env` or `harness_runtime` on a `litellm` agent; a
+                `harness_runtime` off the turn's machine; a later turn on another
+                machine, another placement, or another workdir on a harness that cannot
+                fork there; a fake tool on a harness off this machine; or what the
+                harness has no means to do.
+            HarnessNotInstalled: A native harness absent from the env machine.
+            HarnessSandboxed: The session cannot be held to its permission.
+            OutputSchemaError: No candidate validates as `output_schema`.
+            HarnessError: The subclass the harness's failure maps to.
+            FlowCancelled: The caller or the epic has ended.
+            asyncio.CancelledError: The awaiting task was cancelled; the harness is
+                interrupted.
+        """
+
+    @overload
+    async def run[T: pydantic.BaseModel](
+        self,
+        prompt: str,
+        *,
+        session: Session,
+        env: Env | None = None,
+        harness_runtime: Env | Machine | None = None,
+        output_schema: type[T],
+        budget: Budget | None = None,
+    ) -> T: ...
+    def on_session_start(
+        self, fn: HookFn[SessionStartHookParams, SessionStartHookResult] | None
+    ) -> None:
+        """Hang `fn` on this moment of every session of this agent; `None` removes it.
+
+        Each `on_*` method replaces the hook hung on its moment. See `HookFn`.
+        """
+
+    def on_user_prompt_submit(
+        self, fn: HookFn[UserPromptSubmitHookParams, UserPromptSubmitHookResult] | None
+    ) -> None: ...
+    def on_pre_tool_use(
+        self, fn: HookFn[PreToolUseHookParams, PreToolUseHookResult] | None
+    ) -> None: ...
+    def on_notification(
+        self, fn: HookFn[NotificationHookParams, NotificationHookResult] | None
+    ) -> None: ...
+    def on_stop(self, fn: HookFn[StopHookParams, StopHookResult] | None) -> None: ...
+    def on_session_end(
+        self, fn: HookFn[SessionEndHookParams, SessionEndHookResult] | None
+    ) -> None: ...
+
+class HarnessKind(StrEnum):
+    """The harnesses, each valued as the command line names it.
+
+    `LITELLM` is a model called directly, one chat completion per turn over the
+    session's history, with no tools, shell or filesystem. `ACP` is a harness a user
+    added, driven over the Agent Client Protocol.
+    """
+
+    CLAUDE = "claude"
+    CODEX = "codex"
+    CURSOR_AGENT = "cursor-agent"
+    OPENCODE = "opencode"
+    MIMO = "mimo"
+    MCODE = "mcode"
+    QWEN = "qwen"
+    KIMI = "kimi"
+    GROK = "grok"
+    PI = "pi"
+    OMP = "omp"
+    AGY = "agy"
+    DSH = "dsh"
+    LITELLM = "litellm"
+    ACP = "acp"
+
+HARNESS_AGENTS: Mapping[HarnessKind, type]
+"""Read-only: each `HarnessKind` to its harness protocol below.
+
+A harness protocol's bases are exactly the mixins its harness serves. A role typed as
+one asks for that harness: another harness is refused before the epic starts, and with
+`HarnessMismatch` in a nested call. A role typed `Agent` plus mixins takes any harness
+serving them all.
+"""
+
+# Agent mixins
+
+class ForkInPlaceAgentMixin(Protocol):
+    """Grants `fork`, with the fork's first turn in its parent's last workdir."""
+
+    async def fork(self, session: Session) -> Session:
+        """A new session continuing `session`'s conversation, which is unchanged.
+
+        The fork is cut by its first turn, in that turn's `env`; `session` stays open
+        until then.
+
+        Raises:
+            CapabilityNotGranted: The grant lacks this mixin.
+            SessionError: `session` is not this agent's, is closed, or has taken no
+                turn; and, on the fork's first turn, where `session` took a turn since
+                or the harness failed to cut the fork.
+        """
+
+class ForkAgentMixin(ForkInPlaceAgentMixin, Protocol):
+    """Further grants a fork's first turn, and later turns, in another workdir of the machine."""
+
+class BlockingPreToolUseHookAgentMixin(Protocol):
+    """A harness on which a `PRE_TOOL_USE` result with `block=True` refuses the tool."""
+
+class FakeToolAgentMixin(Protocol):
+    """Permits a role type a non-empty `tools`."""
+
+class GoalCommandAgentMixin(Protocol):
+    """Grants prompts `/goal ...`, handed to the harness's own goal command."""
+
+class LoopCommandAgentMixin(Protocol):
+    """Grants prompts starting `/loop`, passed to the harness as written."""
+
+class SteeringAgentMixin(Protocol):
+    async def steer(
+        self, prompt: str, *, session: Session, queued: bool = True
+    ) -> None:
+        """Put `prompt` into the turn `session` is taking, as typing at the agent would.
+
+        Queued, the agent reads it at its next opportunity; otherwise the current step
+        is interrupted and the turn continues from it.
+
+        Raises:
+            CapabilityNotGranted: The grant lacks this mixin.
+            SessionError: `session` is another agent's, closed, or has no turn under way.
+        """
+
+class PermissionRequestHookAgentMixin(Protocol):
+    def on_permission_request(
+        self,
+        fn: HookFn[PermissionRequestHookParams, PermissionRequestHookResult] | None,
+    ) -> None:
+        """As `Agent.on_session_start`; `CapabilityNotGranted` without this mixin."""
+
+class SubagentStartHookAgentMixin(Protocol):
+    def on_subagent_start(
+        self, fn: HookFn[SubagentStartHookParams, SubagentStartHookResult] | None
+    ) -> None:
+        """As `Agent.on_session_start`; `CapabilityNotGranted` without this mixin."""
+
+class SubagentStopHookAgentMixin(Protocol):
+    def on_subagent_stop(
+        self, fn: HookFn[SubagentStopHookParams, SubagentStopHookResult] | None
+    ) -> None:
+        """As `Agent.on_session_start`; `CapabilityNotGranted` without this mixin."""
+
+class AskUserHookAgentMixin(Protocol):
+    def on_ask_user(
+        self, fn: HookFn[AskUserHookParams, AskUserHookResult] | None
+    ) -> None:
+        """As `Agent.on_session_start`; `CapabilityNotGranted` without this mixin."""
+
+# Common sets of agent mixins
+
+class SubagentHookAgentMixin(
+    SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+): ...
+class InteractiveAgentMixin(SteeringAgentMixin, AskUserHookAgentMixin, Protocol): ...
+class SupervisedAgentMixin(
+    InteractiveAgentMixin,
+    GoalCommandAgentMixin,
+    PermissionRequestHookAgentMixin,
+    Protocol,
+): ...
+
+# Harness protocols
+
+class ClaudeCodeAgent(
+    Agent,
+    BlockingPreToolUseHookAgentMixin,
+    ForkAgentMixin,
+    FakeToolAgentMixin,
+    GoalCommandAgentMixin,
+    LoopCommandAgentMixin,
+    SteeringAgentMixin,
+    PermissionRequestHookAgentMixin,
+    SubagentStartHookAgentMixin,
+    SubagentStopHookAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
+): ...
+class CodexAgent(
+    Agent,
+    ForkAgentMixin,
+    FakeToolAgentMixin,
+    GoalCommandAgentMixin,
+    SteeringAgentMixin,
+    PermissionRequestHookAgentMixin,
+    SubagentStartHookAgentMixin,
+    SubagentStopHookAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
+): ...
+class CursorAgent(
+    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+): ...
+class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
+class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol): ...
+class MiniMaxCodeAgent(
+    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+): ...
+class QwenCodeAgent(
+    Agent,
+    BlockingPreToolUseHookAgentMixin,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    Protocol,
+): ...
+class KimiCodeAgent(
+    Agent,
+    ForkAgentMixin,
+    GoalCommandAgentMixin,
+    SteeringAgentMixin,
+    PermissionRequestHookAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
+): ...
+
+class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, FakeToolAgentMixin, Protocol):
+    """With a fake tool offered, some turns raise `HarnessUnrecoverable`.
+
+    Those are a turn with an `output_schema`, a fork's first turn, and a turn without
+    network or without write access to the workdir.
+    """
+
+class PiAgent(
+    Agent,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
+): ...
+class OhMyPiAgent(
+    Agent,
+    ForkInPlaceAgentMixin,
+    FakeToolAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
+): ...
+class AntigravityAgent(Agent, FakeToolAgentMixin, Protocol): ...
+class DeepSeekHarnessAgent(
+    Agent, FakeToolAgentMixin, GoalCommandAgentMixin, Protocol
+): ...
+
+class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
+    """Takes no `env` or `harness_runtime`, and no fake command lines."""
+
+class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
+
+# Fake tools and fake command lines
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class FakeTool:
+    """A tool every session of the role offers, implemented by the flow.
+
+    Offered as `name`, described by `about`, taking the JSON Schema of `takes` (or no
+    arguments). A call runs `call` -- sync or async -- on the flow's event loop with a
+    `takes` instance (or nothing), and the turn waits. The agent reads a `str` back as
+    it is, `None` as `done`, anything else as JSON; an exception is reported to the
+    agent as the tool failing and fails neither the turn nor the flow. Served only by a
+    harness with `FakeToolAgentMixin` running on this machine.
+    """
+
+    name: str
+    about: str
+    call: Callable[..., Any]
+    takes: type[pydantic.BaseModel] | None = None
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class FakeCommand:
+    """One subcommand of a `FakeCli`, called as a `FakeTool` is.
+
+    It takes one `--<field>` option per field of `takes`, required where the field has
+    no default and helped by its description: a `bool` as `--<field>`/`--no-<field>`,
+    a list as one or more words, a `Literal` or `Enum` as one of its values.
+    """
+
+    name: str
+    about: str
+    call: Callable[..., Any]
+    takes: type[pydantic.BaseModel] | None = None
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class FakeCli:
+    """A program `name` on the `PATH` of every process of the role's harness.
+
+    Its first argument names one of `commands`. `--help` prints help, exit 0. Arguments
+    refused print usage and an error to stderr, exit 2. Otherwise it calls the command:
+    a returned `str` is printed (newline added where missing), `None` prints nothing,
+    anything else is printed as JSON indented 2, exit 0; `SystemExit(n)` exits `n`;
+    another exception writes `<name>: <type>: <message>` to stderr, exit 1. Run after
+    its session stops offering it: `<name>: command not found`, exit 127. Every harness
+    but `litellm` serves it.
+
+    Raises:
+        ValueError: `name` is empty, starts with `.` or `-`, or holds a character other
+            than ASCII letters, digits, `.`, `_` and `-`; `commands` is empty; or two
+            commands share a name.
+    """
+
+    name: str
+    about: str
+    commands: tuple[FakeCommand, ...]
+    def run(self, argv: Sequence[str]) -> tuple[int, str, str]:
+        """The exit status, stdout and stderr of the program for `argv`, sans its name."""
+
+# Permissions
+
+class Access(StrEnum):
+    """Access to a path, ordered `NONE < READ < WRITE`.
+
+    Comparing with a value that is none of the three raises `TypeError`.
+    """
+
+    NONE = "none"
+    READ = "read"
+    WRITE = "write"
+    def __lt__(self, other: str, /) -> bool: ...
+    def __le__(self, other: str, /) -> bool: ...
+    def __gt__(self, other: str, /) -> bool: ...
+    def __ge__(self, other: str, /) -> bool: ...
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Rule:
+    """An access for a path and every path beneath it, by component (`/a` not `/ab`).
+
+    `path` is absolute, `~[/...]` (the harness user's home) or `.[/...]` (the workdir),
+    stored normalised (`~/a//b/` is `~/a/b`, `./` is `.`); `access` is coerced by
+    `Access(value)`.
+
+    Raises:
+        ValueError: `path` is of none of these forms, has a `..` component or holds
+            `*`, `?`, `[` or NUL; or `access` is not an `Access` value.
+    """
+
+    path: str
+    access: Access
+
+def allow(path: str) -> Rule:
+    """`Rule(path, Access.WRITE)`."""
+
+def read_only(path: str) -> Rule:
+    """`Rule(path, Access.READ)`."""
+
+def deny(path: str) -> Rule:
+    """`Rule(path, Access.NONE)`."""
+
+PRESETS: tuple[str, str, str]
+"""`("read-only", "workspace-write", "danger-full-access")`."""
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Permission:
+    """What a session may read, write and reach.
+
+    `preset` expands to `read_only("/")`; `read_only("/"), allow(".")`; or
+    `allow("/")`. `network` governs all network access, the harness's own web tools
+    included, independently of the rules. On top of the rules, hmz always grants the
+    harness its own state, sign-in and temporary files, and where `.` is writable also
+    `/tmp`, `/var/tmp` and `$TMPDIR`; between such a grant and a rule the deeper path
+    decides, and for one path the more permissive. A session never runs wider than
+    its permission: one that cannot be held to it raises `HarnessSandboxed`.
+
+    Raises:
+        ValueError: `preset` is not in `PRESETS`.
+        TypeError: `network` is not a `bool`, or an item of `granular` is not a `Rule`.
+    """
+
+    preset: str = "workspace-write"
+    network: bool = True
+    granular: tuple[Rule, ...] = ()
+    @property
+    def rules(self) -> tuple[Rule, ...]:
+        """The expansion of `preset`, then `granular`."""
+
+    def access(self, path: str) -> Access:
+        """The access the last matching rule gives `path`, `NONE` where none matches.
+
+        `path` is read as a rule's is, and `~` and `.` are not resolved, except that `/`
+        matches every path.
+
+        Raises:
+            ValueError: As `Rule` would for `path`.
+        """
+
+    def covers(self, other: Permission) -> bool:
+        """Whether this gives every path at least `other`'s access, and network too.
+
+        Decided once both are resolved, wherever the home, the workdir and `$TMPDIR`
+        lie.
+        """
+
+# Sessions
+
+class Session(Protocol):
+    """One conversation of an agent; each turn works in one environment.
+
+    A session closes exactly once, at the end of the flow call that opened it (and
+    every call that call started) or when unreferenced, whichever is first, firing
+    `SESSION_END`. It offers no method to close it.
+    """
+
+    @property
+    def agent(self) -> Agent: ...
+    @property
+    def usage(self) -> Usage:
+        """What the session's turns have spent so far."""
+
+# Hooks
+
+class HookKind(StrEnum):
+    """The moments a hook is called at; `HOOK_TYPES` gives each its classes."""
+
+    SESSION_START = "session_start"
+    USER_PROMPT_SUBMIT = "user_prompt_submit"
+    PRE_TOOL_USE = "pre_tool_use"
+    PERMISSION_REQUEST = "permission_request"
+    NOTIFICATION = "notification"
+    STOP = "stop"
+    SESSION_END = "session_end"
+    SUBAGENT_START = "subagent_start"
+    SUBAGENT_STOP = "subagent_stop"
+    ASK_USER = "ask_user"
+    OUTWORLDER_RUN = "outworlder_run"
+
+class HookFn[P: HookParams, R](Protocol):
+    """A hook: called at one moment of every session of its agent, and of agents derived from it.
+
+    It covers sessions opened later too, but not a caller's or callee's sessions. It
+    runs on the flow's event loop; an exception it raises fails the turn and `run`
+    raises it. Hung mid-turn, it applies to the turn's later moments, or from the next
+    turn where it changes how the harness starts. A moment from inside the harness not
+    answered within 900 seconds is answered as if no hook were hung, except `ASK_USER`.
+    """
+
+    async def __call__(self, params: P, /) -> R: ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class HookParams:
+    """`ctx`: the context of the call the agent was handed to; `session`: the session."""
+
+    ctx: FlowContext
+    session: Session
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class HookResult:
+    """A result built with no arguments changes nothing."""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SessionStartHookParams(HookParams): ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SessionStartHookResult(HookResult):
+    """A non-empty `context` is prepended to the first prompt, after a blank line."""
+
+    context: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class UserPromptSubmitHookParams(HookParams):
+    prompt: str
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class UserPromptSubmitHookResult(HookResult):
+    """`block=True` fails the turn with `SessionError`; `context` is appended to the prompt."""
+
+    block: bool = False
+    reason: str = ""
+    context: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class PreToolUseHookParams(HookParams):
+    """`tool` as the harness names it; `input` its arguments, or empty."""
+
+    tool: str
+    input: Mapping[str, Any] = ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class PreToolUseHookResult(HookResult):
+    """`block=True` refuses the tool and tells the agent `reason`.
+
+    Only on a harness serving `BlockingPreToolUseHookAgentMixin`; elsewhere the hook is
+    fired for a tool already reached for, and refuses nothing.
+    """
+
+    block: bool = False
+    reason: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class PermissionRequestHookParams(HookParams):
+    """`tool` as the harness names it; `input` its arguments, or empty."""
+
+    tool: str
+    input: Mapping[str, Any] = ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class PermissionRequestHookResult(HookResult):
+    """Decides the request: `allow=False` refuses the tool and tells the agent `reason`."""
+
+    allow: bool = True
+    reason: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class NotificationHookParams(HookParams):
+    message: str
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class NotificationHookResult(HookResult): ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class StopHookParams(HookParams):
+    """`said`: the agent's last text; `again`: how often `STOP` already kept this turn going."""
+
+    said: str
+    again: int = 0
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class StopHookResult(HookResult):
+    """`block=True` with a non-empty `reason` sends `reason` as the turn's next prompt."""
+
+    block: bool = False
+    reason: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SessionEndHookParams(HookParams): ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SessionEndHookResult(HookResult): ...
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SubagentStartHookParams(HookParams):
+    subagent: str
+    task: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SubagentStartHookResult(HookResult):
+    """Fired on every harness serving the mixin; `context` reaches no harness."""
+
+    context: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SubagentStopHookParams(HookParams):
+    subagent: str
+    said: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class SubagentStopHookResult(HookResult):
+    """Fired on every harness serving the mixin; no field reaches any harness."""
+
+    block: bool = False
+    reason: str = ""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class AskUserHookParams(HookParams):
+    question: str
+    options: tuple[str, ...] = ()
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class AskUserHookResult(HookResult):
+    """`answer` is told to the agent, even one not among `options`; `None` leaves it unanswered."""
+
+    answer: str | None = None
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class OutworlderRunHookParams(HookParams):
+    """What a person would be asked: `run`'s arguments, and the session's face or `None`."""
+
+    prompt: str
+    output_schema: type[pydantic.BaseModel] | None = None
+    context: tuple[Block, ...] = ()
+    face: Face | None = None
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class OutworlderRunHookResult(HookResult):
+    """`output` is what the outworlder's `run` returns."""
+
+    output: str | pydantic.BaseModel
+
+HOOK_TYPES: Mapping[HookKind, tuple[type[HookParams], type[HookResult]]]
+"""Read-only: each `HookKind` to its `<Moment>HookParams` and `<Moment>HookResult`."""
+
+# The outworlder
+
+class Outworlder(Agent, Protocol):
+    """A person taking turns as an agent of the flow.
+
+    In the top call hmz fills every `Outworlder` role with the epic's outworlder: the
+    person who started it, through their interface. A caller may pass a callee its own
+    outworlder, one from `Outworlder.new()`, or nothing (the epic's); it may also pass
+    one for a role typed bare `Agent`, but for a role with a mixin or harness that
+    raises `CapabilityMissing`. An outworlder has no `fork`; `derive` with `skills`
+    raises `CapabilityNotGranted`.
+    """
+
+    @classmethod
+    def new(cls) -> Self:
+        """A new outworlder answered by its `on_outworlder_run` hook, away until one is hung."""
+
+    @property
+    def away(self) -> bool:
+        """Whether nobody answers: set by the daemon's `epic.afk`, or started so."""
+
+    async def spawn(self, *, face: Face | None = None) -> Session:
+        """A new session, with `face` mounted for its whole life.
+
+        Raises:
+            TypeError: `face` lacks `html`, `title` or `hash`.
+        """
+
+    async def run(  # type: ignore[override]
+        self,
+        prompt: str,
+        *,
+        session: Session,
+        env: Env | None = None,
+        output_schema: type[pydantic.BaseModel] | None = None,
+        budget: Budget | None = None,
+        context: Sequence[Block] = (),
+    ) -> str | pydantic.BaseModel:
+        """Ask `prompt`, with `context` beneath it, as one question, and return the answer.
+
+        The answer is text, or, with `output_schema`, the instance validated from one
+        JSON value of its whole schema. An answer that does not validate is refused to
+        whoever gave it with `{"path": loc, "message": msg}` per error, and the ask stays
+        open. Everyone answering is given the same prompt, context and schema. `env` is
+        accepted and ignored. Away, it returns `""` for text, or the schema built from
+        its defaults.
+
+        Raises:
+            OutworlderAway: Away, and `output_schema` has a field without a default.
+            ValueError: An `Image` over 4 MiB, or `context` over 16 MiB as JSON.
+        """
+
+    async def show(self, context: Sequence[Block], *, session: Session) -> None:
+        """Put `context` before whoever answers `session`, asking and awaiting nothing.
+
+        Kept in the epic's history. Does nothing while away or on `Outworlder.new()`.
+        Raises `ValueError` past the limits of `run`.
+        """
+
+    def on_outworlder_run(
+        self, fn: HookFn[OutworlderRunHookParams, OutworlderRunHookResult] | None
+    ) -> None:
+        """Answer every `run` by `fn`.
+
+        Raises:
+            CapabilityNotGranted: The outworlder was not made with `Outworlder.new()`.
+        """
+
+# Context blocks
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Markdown:
+    """CommonMark `text`.
+
+    For every block, `as_json()` returns `{"kind": ..., <fields>}`, adding `title` where
+    it is not `""`; interfaces receive blocks only so, and one that cannot draw a block
+    still shows its title.
+    """
+
+    text: str
+    title: str = ""
+    def as_json(self) -> dict[str, Any]:
+        """`{"kind": "markdown", "text"}`."""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Code:
+    """`text` in `language`, `""` for unknown."""
+
+    text: str
+    language: str = ""
+    title: str = ""
+    def as_json(self) -> dict[str, Any]:
+        """`{"kind": "code", "text", "language"}`."""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Diff:
+    """`patch`: a unified diff, which may span files."""
+
+    patch: str
+    title: str = ""
+    def as_json(self) -> dict[str, Any]:
+        """`{"kind": "diff", "patch"}`."""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Table:
+    """`columns`, and `rows` of cells."""
+
+    columns: tuple[str, ...]
+    rows: tuple[tuple[Any, ...], ...]
+    title: str = ""
+    def as_json(self) -> dict[str, Any]:
+        """`{"kind": "table", "columns", "rows"}`."""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Image:
+    """`data`: the bytes of an image of media type `mime`, at most 4 MiB; `alt`: its words."""
+
+    data: bytes
+    mime: str
+    alt: str = ""
+    title: str = ""
+    def as_json(self) -> dict[str, Any]:
+        """`{"kind": "image", "mime", "data", "alt"}`, `data` as base64."""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Json:
+    """`value`: any JSON value."""
+
+    value: Any
+    title: str = ""
+    def as_json(self) -> dict[str, Any]:
+        """`{"kind": "json", "value"}`."""
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Chart:
+    """`spec`: a Vega-Lite 5 specification."""
+
+    spec: Mapping[str, Any]
+    title: str = ""
+    def as_json(self) -> dict[str, Any]:
+        """`{"kind": "chart", "spec"}`."""
+
+type Block = Markdown | Code | Diff | Table | Image | Json | Chart
+
+# Faces
+
+class _MakesFace(Protocol):
+    def __call__(self, text: str, /, *, title: str = "") -> Face: ...
+
+class _Html:
+    @overload
+    def __get__(self, instance: None, owner: type[Face], /) -> _MakesFace: ...
+    @overload
+    def __get__(self, instance: Face, owner: type[Face], /) -> str: ...
+
+class Face:
+    """One self-contained HTML document drawing an outworlder's asks for a person.
+
+    It changes only how an ask is drawn: what it submits is validated as any answer,
+    and it reaches nothing but the bridge `window.hmz` its interface gives it. Every
+    interface, hook and SDK outworlder can answer without it, from the schema alone.
+    A face is frozen (setting or deleting an attribute raises
+    `dataclasses.FrozenInstanceError`), and faces are equal, and hash equal, where
+    `hash` and `title` are. `Face.html(text)` on the class makes a face; `.html` on a
+    face is its HTML.
+    """
+
+    __slots__ = ("_hash", "_text", "_title")
+    html: _Html
+    def __init__(self, html: str, title: str = "") -> None: ...
+    @property
+    def title(self) -> str: ...
+    @property
+    def hash(self) -> str:
+        """The lowercase hex SHA-256 of the HTML encoded as UTF-8."""
+
+    @classmethod
+    def file(cls, path: str | os.PathLike[str], *, title: str = "") -> Face:
+        """A face of the UTF-8 file at `path`, relative to the calling module's directory."""
+
+    @classmethod
+    async def design(
+        cls,
+        agent: Agent,
+        *,
+        session: Session,
+        about: str,
+        output_schema: type[pydantic.BaseModel] | None = None,
+        env: Env | None = None,
+    ) -> Face:
+        """Have `agent` write a face in one turn of `session`, in `env`.
+
+        Prompted with `FACE_GUIDE`, `about` and `output_schema`'s JSON Schema; the face
+        is the answer's first `html` fenced block, else the whole answer, titled by its
+        `<title>` (`""` for none).
+
+        Raises:
+            ValueError: What it would make a face of does not start with `<` and a
+                letter or `!`.
+        """
+
+FACE_GUIDE: str
+"""Tells an agent writing a face: one self-contained HTML file reaching no network, the
+bridge `window.hmz`, and the theme's CSS variables."""
+
+# Environments
+
+class EnvCollection(Mapping[str, Env]):
+    """The environment roles of a flow, as `AgentCollection` is for agent roles.
+
+    `LocalEnv` roles are filled by hmz with the epic's workspace environment.
+    """
+
+    def __init__(
+        self, roles: Mapping[str, Env] | None = None, /, **named: Env
+    ) -> None: ...
+    def __getitem__(self, key: str) -> Any: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __len__(self) -> int: ...
+
+class Machine(Protocol):
+    """An env machine, opaque: equal and hash-equal exactly where one machine.
+
+    Usable only as a turn's `harness_runtime`. An environment derived from another has
+    its machine; each container is a machine of its own; the epic's workspace
+    environment's is this machine.
+    """
+
+    def __eq__(self, other: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
+
+class Env(Protocol):
+    """A workdir on a machine.
+
+    Used as `with env:`, it is the default environment of the flow call it was handed
+    to (see `current_env`) until the block is left; blocks nest, follow
+    `contextvars` across tasks, and restore the previous default when left.
+    """
+
+    @property
+    def available(self) -> bool:
+        """Whether the machine was reachable and the workdir existed when last checked."""
+
+    @property
+    def machine(self) -> Machine: ...
+    @property
+    def workdir(self) -> pathlib.PurePosixPath:
+        """Where commands run and relative paths resolve.
+
+        Absolute, or `~/...` under the home of an ssh login.
+        """
+
+    async def release(self) -> None:
+        """Let go of an environment the flow acquired or derived; again, it does nothing.
+
+        An acquired one as `EnvPool.acquire` says; a temporary copy or scratch directory
+        is destroyed; a subdirectory or worktree is kept.
+
+        Raises:
+            CapabilityNotGranted: The environment was handed to the flow.
+        """
+
+    def __enter__(self) -> Self: ...
+    def __exit__(self, *exc: object) -> None: ...
+
+class Acquiring[E: Env](Protocol):
+    """A lazy acquire: an awaitable coroutine and an async context manager.
+
+    Nothing is acquired until it is awaited, sent to, thrown into or entered; closing
+    it first acquires nothing. Awaiting yields the environment; entering yields it and
+    leaving releases it, however the block is left.
+    """
+
+    def __await__(self) -> Generator[Any, Any, E]: ...
+    def send(self, value: Any, /) -> Any: ...
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any: ...
+    def close(self) -> None: ...
+    async def __aenter__(self) -> E: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+class Deriving[E](Protocol):
+    """A lazy derivation, as `Acquiring` is; its exceptions are raised when first driven."""
+
+    def __await__(self) -> Generator[Any, Any, E]: ...
+    def send(self, value: Any, /) -> Any: ...
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+        /,
+    ) -> Any: ...
+    def close(self) -> None: ...
+    async def __aenter__(self) -> E: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+class EnvPool[E: Env](Protocol):
+    """Environments of type `E`, brought up on demand where the pool role was filled.
+
+    A pool role type is `EnvPool[E]` or derives from it and from pool mixins. Every
+    pool a callee is handed shares what is held, and the `total_` caps, with the top
+    call's pool. A flow must not keep an acquired environment in its state.
+    """
+
+    def acquire(
+        self,
+        *,
+        cpu_count: int | None = None,
+        memory: int | None = None,
+        gpu_count: int | None = None,
+        gpu_memory: int | None = None,
+    ) -> Acquiring[E]:
+        """Request an environment, each amount left out being `E`'s.
+
+        The request waits, counting against duration budgets, until every `total_` cap
+        holds with it. The environment has at least the amounts, `E`'s image, exactly
+        `E`'s mixins, and an empty workdir of its own; releasing it removes the workdir
+        and frees the request, and it is released when the acquiring call ends.
+
+        Raises:
+            ValueError: An amount below `E`'s or above a `max_` or `total_` cap.
+            TypeError: An amount is not an `int`, or is a `bool`.
+            CapabilityMissing: A mixin `E` declares cannot be served.
+            ResourceUnmet: No runtime tried has the amounts.
+            EnvError: Every runtime tried failed to bring one up.
+        """
+
+class EnvPoolCollection(Mapping[str, EnvPool[Any]]):
+    """The pool roles of a flow, as `AgentCollection` is for agent roles."""
+
+    def __init__(
+        self, roles: Mapping[str, EnvPool[Any]] | None = None, /, **named: EnvPool[Any]
+    ) -> None: ...
+    def __getitem__(self, key: str) -> Any: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __len__(self) -> int: ...
+
+def current_env() -> Env:
+    """The default environment: that of the innermost open `with env:` block of this call.
+
+    Otherwise the call's inherited environment: the epic's workspace environment for
+    the top call, and the caller's default at the moment of the call for a callee,
+    granted no environment mixin.
+
+    Raises:
+        FlowRuntimeError: Outside every flow call.
+    """
+
+class EnvBackendKind(StrEnum):
+    LOCAL = "local"
+    SSH = "ssh"
+    DOCKER = "docker"
+    SWARM = "swarm"
+    APPLE_CONTAINER = "apple-container"
+    SLURM = "slurm"
+
+class SequenceNotStr[T](Protocol):
+    """Satisfied by lists and tuples of `T`, never by `str`."""
+
+    @overload
+    def __getitem__(self, index: SupportsIndex, /) -> T: ...
+    @overload
+    def __getitem__(self, index: slice, /) -> Sequence[T]: ...
+    def __contains__(self, value: object, /) -> bool: ...
+    def __len__(self) -> int: ...
+    def __iter__(self) -> Iterator[T]: ...
+    def index(self, value: Any, start: int = 0, stop: int = ..., /) -> int: ...
+    def count(self, value: Any, /) -> int: ...
+    def __reversed__(self) -> Iterator[T]: ...
+
+# Environment mixins
+#
+# Every method below raises `CapabilityNotGranted` on an environment whose grant lacks
+# its mixin. A derived environment is on the same machine, fills the same role and
+# carries the same grant as its parent.
+
+class SubdirEnvMixin(Protocol):
+    def derive_subdir(self, *, subdir: pathlib.PurePosixPath | str) -> Deriving[Self]:
+        """An environment at `subdir` under this workdir, made where missing.
+
+        Raises:
+            ValueError: `subdir` is absolute or climbs out of the workdir.
+            EnvError: The directory cannot be made.
+        """
+
+class ExecResult(NamedTuple):
+    returncode: int
+    stdout: str
+    stderr: str
+
+class ShellEnvMixin(Protocol):
+    async def exec(
+        self,
+        argv: SequenceNotStr[str],
+        *,
+        timeout: float = 0,  # noqa: ASYNC109
+        check: bool = False,
+    ) -> ExecResult:
+        """Run one program with `argv` and no shell, in the workdir; output decoded as UTF-8.
+
+        `timeout` is in seconds, `0` for none.
+
+        Raises:
+            TypeError: Not exactly one command was given.
+            EnvCommandFailed: With `check`, a non-zero exit status.
+            EnvCommandTimeout: The program ran past `timeout` and was killed.
+            EnvError: The program cannot be started.
+        """
+
+class BashEnvMixin(ShellEnvMixin, Protocol):
+    """Further grants `exec` of a `str`, run as `bash -c`; `shell` is the same."""
+
+    @overload
+    async def exec(
+        self,
+        argv: SequenceNotStr[str],
+        *,
+        timeout: float = 0,  # noqa: ASYNC109
+        check: bool = False,
+    ) -> ExecResult: ...
+    @overload
+    async def exec(
+        self,
+        script: str,
+        *,
+        timeout: float = 0,  # noqa: ASYNC109
+        check: bool = False,
+    ) -> ExecResult: ...
+    async def shell(
+        self,
+        script: str,
+        *,
+        timeout: float = 0,  # noqa: ASYNC109
+        check: bool = False,
+    ) -> ExecResult: ...
+
+class FilesEnvMixin(Protocol):
+    async def read(self, path: str) -> bytes:
+        """The bytes of the file at `path`, relative to the workdir or absolute.
+
+        Raises:
+            EnvFileNotFound: The file is missing.
+            EnvPermissionDenied: It cannot be read.
+        """
+
+    async def write(self, path: str, data: bytes) -> None:
+        """Replace the file at `path` whole with `data`, making the directories above it.
+
+        Raises:
+            EnvPermissionDenied: It cannot be written.
+        """
+
+class RewindableEnvMixin(Protocol):
+    """An interface only: granted through `GitEnvMixin`, and refused without it.
+
+    Ignored files and a top-level `.hmz/` are neither recorded nor removed. Every
+    method raises `RewindError` outside a git worktree, for a ref or name git refuses,
+    and where git fails.
+    """
+
+    async def snapshot(self, name: str | None = None) -> str:
+        """Record the whole worktree and return the ref `refs/hmz/snapshots/<name>`.
+
+        Records the commit checked out, the index and every non-ignored file,
+        untracked included, changing none of them. A kept `name` is replaced; `None`
+        picks `<UTC timestamp>-<4 hex digits>`, ordered as taken. hmz never removes a
+        snapshot otherwise.
+        """
+
+    async def rewind(self, ref: str) -> None:
+        """Restore the worktree to a snapshot or any commit git resolves `ref` to.
+
+        A snapshot restores its commit, index and files (untracked as untracked);
+        another commit is checked out with a matching index. The branch checked out
+        moves to it, non-ignored files not in it are removed, and a merge, cherry-pick
+        or revert in progress is abandoned. A rewind git refuses part way leaves
+        `HEAD` where it was. A `ref` empty or starting with `-` is refused.
+        """
+
+    async def snapshots(self) -> list[str]:
+        """The snapshot refs of the repository, oldest first, by name within a second.
+
+        Every worktree of one repository shares them.
+        """
+
+class GitEnvMixin(RewindableEnvMixin, Protocol):
+    """Grants the methods of `RewindableEnvMixin`; needs `git` on the env machine."""
+
+class GitWorktreeEnvMixin(GitEnvMixin, SubdirEnvMixin, Protocol):
+    def derive_worktree(
+        self,
+        *,
+        ref: str | None = None,
+        dir: pathlib.PurePosixPath | str | None = None,  # noqa: A002
+    ) -> Deriving[Self]:
+        """A new git worktree of the workdir's repository, never removed by hmz.
+
+        `ref` is checked out detached, or the workdir's checkout where `None`; `dir` is
+        relative to the workdir or absolute, or fresh where `None`.
+
+        Raises:
+            WorktreeError: No repository, an unknown `ref`, or `dir` taken.
+        """
+
+class TemporaryClonedDirEnvMixin(SubdirEnvMixin, Protocol):
+    def derive_temp_clone(self, id: str) -> Deriving[Self]:  # noqa: A002
+        """An environment at a copy of the workdir; one `id` is one copy, made once.
+
+        Removed when the making call and its callees end, unless the epic is of a
+        resumable flow, whose resumption gets the same copy back. Needs only `sh` and
+        `cp`, and `git` to copy a linked git worktree.
+
+        Raises:
+            TempCloneBusy: Another environment holds the copy under `id`.
+            EnvError: The copy fails.
+        """
+
+    async def destroy_temp_clone(self, id: str) -> None:  # noqa: A002
+        """Remove the copy and free `id`; nothing to remove is not an error."""
+
+class ScratchDirEnvMixin(SubdirEnvMixin, Protocol):
+    @overload
+    def derive_scratch(self, id: str, *, as_: None = None) -> Deriving[Self]:
+        """An environment at an empty directory beside the workdir; one `id`, one directory.
+
+        Kept and removed as a temporary copy is. With `as_`, an `Env` subclass, it is
+        granted exactly the mixins `as_` declares.
+
+        Raises:
+            ScratchError: The directory cannot be made.
+            CapabilityMissing: `as_` declares a mixin this environment lacks, or a git
+                or rewind mixin.
+        """
+
+    @overload
+    def derive_scratch[T: Env](self, id: str, *, as_: type[T]) -> Deriving[T]: ...
+    async def destroy_scratch(self, id: str) -> None:  # noqa: A002
+        """Remove the directory and free `id`; nothing to remove is not an error.
+
+        Raises:
+            ScratchError: The directory cannot be removed.
+        """
+
+class CPUEnvMixin(Protocol):
+    """`cpu_count`: the fewest logical CPUs the env machine must have.
+
+    Resource attributes, here and below, may be set under their `_` names, are read
+    only where their mixin is declared, and an environment that does not meet them is
+    refused with `ResourceUnmet` before any agent starts.
+    """
+
+    cpu_count: ClassVar[int] = 1
+    _cpu_count: ClassVar[int] = 1
+
+class MemoryEnvMixin(Protocol):
+    """`memory`: the fewest bytes of memory."""
+
+    memory: ClassVar[int] = 0
+    _memory: ClassVar[int] = 0
+
+class GPUEnvMixin(Protocol):
+    """`gpu_count`: the fewest GPUs; `gpu_memory`: the fewest bytes per GPU."""
+
+    gpu_count: ClassVar[int] = 1
+    _gpu_count: ClassVar[int] = 1
+    gpu_memory: ClassVar[int] = 0
+    _gpu_memory: ClassVar[int] = 0
+
+class ImageEnvMixin(Protocol):
+    """`image`: what a container is started from, as `docker run` takes it.
+
+    `""` means the provider's own image, or `python:3.12-slim` where it names none.
+    """
+
+    image: ClassVar[str] = ""
+    _image: ClassVar[str] = ""
+
+# Pool mixins
+
+class CPUEnvPoolMixin(Protocol):
+    """Caps: `max_` on one request's amount, `total_` on the sum held; `None` for none."""
+
+    max_cpu_count: ClassVar[int | None] = None
+    total_cpu_count: ClassVar[int | None] = None
+
+class MemoryEnvPoolMixin(Protocol):
+    max_memory: ClassVar[int | None] = None
+    total_memory: ClassVar[int | None] = None
+
+class GPUEnvPoolMixin(Protocol):
+    max_gpu_count: ClassVar[int | None] = None
+    total_gpu_count: ClassVar[int | None] = None
+    max_gpu_memory: ClassVar[int | None] = None
+
+# Common sets of environment and pool mixins
+
+class WorkspaceEnvMixin(ShellEnvMixin, FilesEnvMixin, Protocol): ...
+class RepoEnvMixin(WorkspaceEnvMixin, GitEnvMixin, Protocol): ...
+class ComputeEnvMixin(CPUEnvMixin, MemoryEnvMixin, Protocol): ...
+class AcceleratedEnvMixin(ComputeEnvMixin, GPUEnvMixin, Protocol): ...
+class ComputeEnvPoolMixin(CPUEnvPoolMixin, MemoryEnvPoolMixin, Protocol): ...
+class AcceleratedEnvPoolMixin(ComputeEnvPoolMixin, GPUEnvPoolMixin, Protocol): ...
+
+# Backend environment and pool types
+#
+# A role type deriving from one is bound to that backend: hmz refuses another backend's
+# environment before the epic starts, never falls back to another backend, and raises
+# `CapabilityMissing` where a caller passes one.
+
+class LocalEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+):
+    """Filled by hmz with the epic's workspace environment, never on the command line.
+
+    A caller may pass a callee nothing (the epic's) or an environment on this machine.
+    """
+
+class SshEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+): ...
+class DockerEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+): ...
+class SwarmEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+): ...
+class AppleContainerEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    ImageEnvMixin,
+    Protocol,
+): ...
+class SlurmEnv(
+    Env,
+    ShellEnvMixin,
+    FilesEnvMixin,
+    TemporaryClonedDirEnvMixin,
+    ScratchDirEnvMixin,
+    Protocol,
+): ...
+class SshEnvPool[E: SshEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+class DockerEnvPool[E: DockerEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+class SwarmEnvPool[E: SwarmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+class AppleContainerEnvPool[E: AppleContainerEnv](
+    EnvPool[E], ComputeEnvPoolMixin, Protocol
+): ...
+class SlurmEnvPool[E: SlurmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+
+ENV_BACKENDS: Mapping[EnvBackendKind, type]
+"""Read-only: each `EnvBackendKind` to its environment type above."""
+
+ENV_POOL_BACKENDS: Mapping[EnvBackendKind, type]
+"""Read-only: each `EnvBackendKind` but `LOCAL` to its pool type above."""
+
+# Budgets and usage
+
+class Graceful(pydantic.BaseModel):
+    """Per limit, whether reaching it lets a turn under way finish."""
+
+    model_config: ClassVar[pydantic.ConfigDict]
+    duration: bool = True
+    cost: bool = True
+    output_tokens: bool = True
+
+class Budget(pydantic.BaseModel):
+    """Limits on a flow call or turn.
+
+    `duration` is wall-clock time, `cost` US dollars, and `output_tokens` the tokens
+    agents write.
+
+    A graceful limit reached lets the turn under way finish and the next turn raise; a
+    limit that is not graceful stops the harness and the turn raises. A spent budget
+    stays spent. Cost and tokens count against a call and every call above it;
+    `duration` is a deadline, the earliest over the chain of calls, past which the call
+    is cancelled and raises `DurationExceeded`. A turn is held to the least remaining
+    of each limit, the not-graceful one winning a tie. `cost=math.inf` is unlimited and
+    survives JSON as `"Infinity"`. Models absent from hmz's price table cost 0.
+
+    Frozen; refuses undeclared keys; a `Graceful` whose fields agree reads as that
+    `bool`.
+
+    Raises:
+        pydantic.ValidationError: No limit is set, or one is negative.
+    """
+
+    model_config: ClassVar[pydantic.ConfigDict]
+    duration: datetime.timedelta | None = None
+    cost: float | None = None
+    output_tokens: int | None = None
+    graceful: bool | Graceful = True
+    @property
+    def graces(self) -> Graceful:
+        """Whether each limit is graceful."""
+
+class Usage(pydantic.BaseModel):
+    """Spending: summed turn durations (concurrent turns each count), US dollars and tokens written.
+
+    Frozen; refuses undeclared keys.
+    """
+
+    model_config: ClassVar[pydantic.ConfigDict]
+    duration: datetime.timedelta = ...
+    cost: float = 0.0
+    output_tokens: int = 0
+
+def load(ref: str) -> Flow:
+    """The flow `ref` names, resolved relative to the calling module.
+
+    One ref from one module resolves to the same flow throughout an epic, which loads
+    flows as their files were when it started. A `git+` ref is fetched lazily, once per
+    URL and rev per epic, and pinned to that commit. A ref, stripped of surrounding
+    whitespace, is one of:
+
+    - `:NAME` -- flow `NAME` of the calling module.
+    - `[@verse/][user/]flow[:NAME]` -- a bare `flow` is looked up in the calling flow's
+      directory or flowverse, else in `local` (`.hmz/flows/`), `user`, `official`,
+      then other flowverses alphabetically; `user/flow` in the calling flow's
+      flowverse, else `official`; `@verse/` in that flowverse alone (`@local/` and
+      `@user/` take no `user/`). Only installed or local flows are found.
+    - `.../`, `/...` or `~...` `[:NAME]` -- the first of `<path>/__init__.py`, `<path>`,
+      `<path>.py`.
+    - `git+URL[@rev][#subdir][:NAME]` -- `<subdir>/__init__.py` of the repository at
+      `rev` (default branch where absent); URL scheme `https`, `http`, `ssh`, `file` or
+      `git`.
+
+    Without `:NAME` the flow is the one named as the module's directory or file stem,
+    else the module's only non-hidden flow. A module's flows are those defined in its
+    files; files beside its `__init__.py` import by plain module name. A flow module is
+    a directory with `__init__.py` or a `.py` file (the directory wins), not named
+    `_...`.
+
+    Raises:
+        FlowRefError: `ref` is malformed, or `:NAME` with no calling flow.
+        FlowNotFound: Nothing is found, or a repository cannot be fetched.
+        FlowLoadConflict: Importing would replace a module a running epic uses.
+        FlowDefinitionError: The flow is written wrong or its module raises.
+    """
+
+# Exceptions
+#
+# Every exception class is constructed with its message alone and pickles and copies as
+# itself. hmz never wraps a flow's own exceptions.
+
+class FlowException(Exception):
+    """The base of every exception of `hmz.flows`; raised only as a subclass."""
+
+    def __init__(self, message: str, /) -> None: ...
+
+class FlowRuntimeError(FlowException):
+    """What hmz refused or what ran out; itself where a flow runs outside every epic."""
+
+class FlowNotFound(FlowRuntimeError): ...
+class FlowRefError(FlowRuntimeError, ValueError): ...
+
+class FlowDefinitionError(FlowRuntimeError):
+    """A flow written wrong, a flow module that raises on import, or a skill not found."""
+
+class FlowLoadConflict(FlowRuntimeError): ...
+
+class RequirementError(FlowRuntimeError):
+    """What a flow call is given does not meet its declaration; nothing of it ran."""
+
+class MissingRole(RequirementError): ...
+
+class CapabilityMissing(RequirementError):
+    """A declared mixin is missing, or a role is given what it cannot take.
+
+    Includes a mixin whose program (`git`, `bash`) the env machine lacks, a `LocalEnv`
+    role given another machine, and an outworlder given for a role it cannot fill.
+    """
+
+class PermissionTooNarrow(RequirementError): ...
+class ResourceUnmet(RequirementError): ...
+class HarnessMismatch(RequirementError): ...
+
+class CapabilityNotGranted(FlowRuntimeError):
+    """An operation outside the handed object's grant, or a widening `derive`."""
+
+class ParamsError(FlowRuntimeError, ValueError): ...
+class FlowDepthExceeded(FlowRuntimeError, RecursionError): ...
+
+class BudgetExceeded(FlowRuntimeError):
+    """A budget is spent; raised only as the subclass for the limit.
+
+    `own` is `True` where `run` raises because its own `budget` is spent and no budget
+    above it is; where one above is spent too, `run` raises for that one.
+    """
+
+    own: bool
+
+class DurationExceeded(BudgetExceeded, TimeoutError): ...
+class CostExceeded(BudgetExceeded): ...
+class OutputTokensExceeded(BudgetExceeded): ...
+
+class FlowCancelled(FlowRuntimeError):
+    """An operation of a flow call after its caller, a call above it, or the epic ended."""
+
+class StateNotSerializable(FlowRuntimeError, TypeError): ...
+class OutworlderAway(FlowRuntimeError): ...
+
+class HarnessError(FlowException):
+    """A harness failed a turn; raised only as exactly one subclass.
+
+    The message carries what the harness said and, where classified, what to do.
+    """
+
+class HarnessNotInstalled(HarnessError):
+    """The harness or its SDK is not installed where it runs (including exit status 127)."""
+
+class HarnessContended(HarnessError):
+    """Another turn won a race for the harness's local store."""
+
+class HarnessThrottled(HarnessError):
+    """The provider refused for its rate limit or a spent quota."""
+
+class HarnessRefused(HarnessError):
+    """The provider refused the credential: expired, revoked or not signed in."""
+
+class ModelUnavailable(HarnessError):
+    """The model is not served to the account, retired, or does not exist."""
+
+class HarnessMissing(HarnessError):
+    """The harness would not start, for a reason other than not being installed."""
+
+class HarnessSandboxed(HarnessError):
+    """The session cannot be held to its permission there."""
+
+class HarnessKilled(HarnessError):
+    """The harness died mid-turn, by a signal or out of memory."""
+
+class HarnessDropped(HarnessError):
+    """The connection to the harness or provider broke mid-turn.
+
+    A `codex` turn whose stream breaks is retried at least once first.
+    """
+
+class HarnessUnrecoverable(HarnessError):
+    """A failure no retry changes and no other subclass names."""
+
+class OutputSchemaError(HarnessError, ValueError): ...
+
+class SessionError(HarnessError):
+    """A session used in a way it cannot be: closed, another agent's, busy, interrupted."""
+
+class UnsupportedOperation(HarnessError):
+    """The harness cannot do what was asked at all.
+
+    Includes a mirrored session whose harness is off its env machine where
+    program-running project configuration is present; the message names each file and
+    key responsible.
+    """
+
+class EnvError(FlowException):
+    """An environment failed; itself for any failure no subclass names.
+
+    The message names an environment on a saved runtime `<backend>@<runtime>`, and one
+    on a default provider `<backend>`.
+    """
+
+class EnvCommandFailed(EnvError):
+    """A command run with `check=True` exited non-zero; the fields are the command's."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+
+class EnvUnavailable(EnvError):
+    """The env machine is gone or the workdir does not exist."""
+
+class EnvConnectionError(EnvError, ConnectionError): ...
+class EnvCommandTimeout(EnvError, TimeoutError): ...
+class EnvFileNotFound(EnvError, FileNotFoundError): ...
+class EnvPermissionDenied(EnvError, PermissionError): ...
+class WorktreeError(EnvError): ...
+class TempCloneBusy(EnvError): ...
+class ScratchError(EnvError): ...
+class RewindError(EnvError): ...

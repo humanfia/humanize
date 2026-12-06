@@ -16,8 +16,8 @@
 // was set up, the flows it called -- with its board, its people and the side questions asked
 // beside it.
 //
-// One opened before is drawn at once as the page last saw it (logs.js; Section 3.6.12 of
-// protocol/web/web.md), with nothing said of its being read: the daemon is asked behind it, and what
+// One opened before is drawn at once as the page last saw it (logs.js), with nothing said of its
+// being read: the daemon is asked behind it, and what
 // it answers is drawn over what was kept in place -- the lines it had stay the lines they were,
 // what is new is added, and how it stands, what it waits on and what its box does are only ever
 // the daemon's word.
@@ -1187,7 +1187,7 @@ export function mount(root, { parts, query }) {
       carryingOn = started.slot
       stop()
       // What is drawn of it stands until the daemon says how it is now: nothing of it is emptied
-      // to be read again (Section 3.6.12.2 of protocol/web/web.md).
+      // to be read again.
       stop = watch(name, { workspace: detail.workspace, slot: started.slot }, told, { chat: true, had: seen && seen.detail })
       // No host holds it: the permission picked is kept for the chat to be carried on with.
     }, () => null)
@@ -1376,7 +1376,7 @@ export function mount(root, { parts, query }) {
       set: (agent) =>
         call('chat.agent', { chat: name, agent }).then((row) => {
           // The row the daemon answers says what the chat runs from now: were the view left
-          // before its record is read again, what is kept of it (Section 3.6.12) says that agent.
+          // before its record is read again, what is kept of it says that agent.
           if (row && row.agent && seen && seen.detail && !seen.kept && seen.detail.name === name && seen.detail.agents?.length === 1)
             seen.detail = { ...seen.detail, agent: row.agent, model: row.model, agents: seen.detail.agents.map((one, at) => (at ? one : { ...one, runs: row.agent })) }
           refresh('chat.get')
@@ -1388,7 +1388,7 @@ export function mount(root, { parts, query }) {
     const permission = chatPermission(first, sets)
     if (catalogue && catalogue.slot === here.slot) permission.host(catalogue)
     // What the chat has used, as a chat app keeps a ring there: the ring alone, and its popup
-    // says what was used (Section 3.6.6.17 of protocol/web/web.md).
+    // says what was used.
     const usage = usageChip({
       hmz: 'chat-usage',
       tip: t('What this chat has used'),
@@ -1399,8 +1399,8 @@ export function mount(root, { parts, query }) {
     usages.add(usage)
     /** Where a chat no host holds is carried on, picked before it is: null for where it worked. */
     let movingTo = null
-    // Where the chat works, which it may be moved from between turns (Section 3.6.6.28 of
-    // protocol/web/web.md): a chat a host holds is moved at once, and one no host holds as it is
+    // Where the chat works, which it may be moved from between turns: a chat a host holds is moved
+    // at once, and one no host holds as it is
     // carried on.
     const environment = environmentChip({
       now: () => movingTo || envOf(now().env || ''),
@@ -1463,8 +1463,7 @@ export function mount(root, { parts, query }) {
   }
 
   /**
-   * What the page does for a name hmz keeps, as Section 17.10.6 of protocol/daemon/agents.md has
-   * it done.
+   * What the page does for a name hmz keeps.
    */
   async function hmzServes(detail, named, rest) {
     const at = given({ workspace: detail.workspace })
@@ -1580,7 +1579,7 @@ export function mount(root, { parts, query }) {
     }
     if (now.detail) known = true
     // A chat an earlier hmz kept as an epic is a chat now, by the name it had: an address
-    // kept of that epic -- a pin, a notice, a bookmark -- opens the chat (Section 3.5.20.3).
+    // kept of that epic -- a pin, a notice, a bookmark -- opens the chat.
     if (parts[0] === 'epics' && name && !now.detail && now.error && !looked) {
       looked = true
       call('chat.get', { chat: name }).then(

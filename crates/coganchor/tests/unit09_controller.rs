@@ -219,7 +219,8 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
         "sessions.migrate",
         json!({"turn": "turn-0", "to_harness": "local"}),
     );
-    assert_eq!(migrate["error"]["code"], 501);
+    assert_eq!(migrate["error"]["code"], 404);
+    assert_eq!(migrate["error"]["message"], "There is no turn turn-0.");
 }
 
 #[test]
@@ -503,4 +504,55 @@ fn ice_servers_come_on_a_line_or_not_at_all() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn a_turns_state_is_migrated_by_cogs_over_an_edge_of_their_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = start(dir.path(), "600", "").unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let (ws, project, tell) = (root.join("ws"), root.join("project"), root.join("tell"));
+    for one in [&ws, &project, &tell] {
+        std::fs::create_dir(one).unwrap();
+    }
+    // What the turn's program kept on its harness machine.
+    std::fs::create_dir(project.join("deep")).unwrap();
+    std::fs::write(project.join("deep").join("kept"), b"project state").unwrap();
+    std::fs::write(tell.join("told"), b"tell state").unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let turn = client.ok(
+        "turns.start",
+        json!({
+            "cog": {
+                "target": format!("local:{}", ws.display()),
+                "workspace": ws.display().to_string(),
+                "native": true,
+                "project": [format!("p={}", project.display())],
+                "tell": tell.display().to_string(),
+            },
+            "argv": ["sh", "-c", "cat >/dev/null"],
+        }),
+    );
+    let running = client.call(
+        "sessions.migrate",
+        json!({"turn": turn["turn"], "to_harness": "local"}),
+    );
+    assert_eq!(running["error"]["code"], 409, "{running}");
+    client.ok(
+        "turns.stdin",
+        json!({"turn": turn["turn"], "data": "", "eof": true}),
+    );
+    let (_, exited) = client.until("turns.exited", &turn["sub"]);
+    assert_eq!(exited["exit_code"], 0, "{exited}");
+    let migrated = client.ok(
+        "sessions.migrate",
+        json!({"turn": turn["turn"], "to_harness": "local"}),
+    );
+    assert_eq!(migrated["files"], 2, "{migrated}");
+    assert_eq!(
+        std::fs::read(project.join("deep").join("kept")).unwrap(),
+        b"project state"
+    );
+    assert_eq!(std::fs::read(tell.join("told")).unwrap(), b"tell state");
 }

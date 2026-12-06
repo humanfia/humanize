@@ -1,4 +1,4 @@
-//! A cog on an edge whose server side it is (coganchor.md §4.1.3, §5.5.6): `Node`, and S3 on
+//! A cog on an edge whose server side it is: `Node`, and S3 on
 //! the directories its program keeps its state in under `--native`, each a bucket of its own in
 //! the order its options give them.
 

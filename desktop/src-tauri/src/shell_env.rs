@@ -1,5 +1,5 @@
-//! The environment `hmz` is run in: the one a login shell gives this account (Section 3.5.2 of
-//! [DESKTOP]). An app opened from the Finder is handed launchd's bare `PATH`, which misses the
+//! The environment `hmz` is run in: the one a login shell gives this account. An app opened from
+//! the Finder is handed launchd's bare `PATH`, which misses the
 //! directories a shell profile adds -- where `hmz` is, and node, nvm or volta, and the coding
 //! agents the daemon goes on to run. On Windows, where hmz lives in WSL, it is the one a login
 //! shell gives this account there.

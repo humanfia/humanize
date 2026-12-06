@@ -1,4 +1,4 @@
-//! A cog's turn as its control channel runs it (coganchor.md §5.5): `turn.start` runs the
+//! A cog's turn as its control channel runs it: `turn.start` runs the
 //! program once, against the target edge the node brought up, its streams pipes (or a
 //! terminal) of its own whose bytes go back as `turn.output`, and its end as `turn.exited`.
 //!
@@ -42,21 +42,11 @@ fn edges() -> MutexGuard<'static, HashMap<String, Edge>> {
 }
 
 /// The directories a cog's program keeps its state in under `--native`, as the exports S3
-/// serves them from on an edge whose server side the cog is (coganchor.md §5.5.6): each
+/// serves them from on an edge whose server side the cog is: each
 /// `--project` directory in the order given, then `--tell`, each its own bucket `e<index>`.
 /// `None` where there are none.
 pub fn state_dirs(args: &CogArgs) -> Result<Option<Arc<ExportTable>>, String> {
-    if !args.native {
-        return Ok(None);
-    }
-    let mut dirs: Vec<&str> = args
-        .projects
-        .iter()
-        .filter_map(|project| project.split_once('=').map(|(_, dir)| dir))
-        .collect();
-    if !args.tell.is_empty() {
-        dirs.push(&args.tell);
-    }
+    let dirs = dirs_of(args);
     if dirs.is_empty() {
         return Ok(None);
     }
@@ -66,7 +56,7 @@ pub fn state_dirs(args: &CogArgs) -> Result<Option<Arc<ExportTable>>, String> {
 
 /// Serves an edge this cog established: as its client side, HTTP/2 is opened on it at once
 /// and the edge kept for the turn, `ready` sent once it is up; as its server side, the cog's
-/// `Node` is served, and S3 on `state`, its state directories (coganchor.md §4.1.3).
+/// `Node` is served, and S3 on `state`, its state directories.
 pub fn deliver(edge: Delivered, state: Option<Arc<ExportTable>>) -> BoxFuture<()> {
     Box::pin(async move {
         if edge.side == Side::Server {
@@ -114,6 +104,23 @@ struct Running {
     agent: Arc<AtomicI32>,
 }
 
+/// The directories a cog's program keeps its state in under `--native`, in order: each
+/// `--project` directory as given, then `--tell`.
+fn dirs_of(args: &CogArgs) -> Vec<&str> {
+    if !args.native {
+        return Vec::new();
+    }
+    let mut dirs: Vec<&str> = args
+        .projects
+        .iter()
+        .filter_map(|project| project.split_once('=').map(|(_, dir)| dir))
+        .collect();
+    if !args.tell.is_empty() {
+        dirs.push(&args.tell);
+    }
+    dirs
+}
+
 /// A cog's turn, run once.
 pub struct CogOps {
     args: CogArgs,
@@ -127,6 +134,34 @@ impl CogOps {
             args,
             started: AtomicBool::new(false),
             running: Mutex::new(None),
+        })
+    }
+
+    /// `state.pull {edge}` -> `{files}`: every file the cog at the server
+    /// side of `edge` keeps its state in, copied into this cog's own directory of the same
+    /// index.
+    fn pull(&self, params: &Map<String, Value>) -> BoxFuture<Answer> {
+        let named = match params.get("edge") {
+            Some(Value::String(edge)) if params.len() == 1 => edge.clone(),
+            Some(_) if params.len() == 1 => {
+                return Box::pin(async { Err(refuse(-32602, "state.pull takes edge as a text.")) });
+            }
+            Some(_) => {
+                return Box::pin(async { Err(refuse(-32602, "state.pull takes only edge.")) });
+            }
+            None => return Box::pin(async { Err(refuse(-32602, "state.pull needs edge.")) }),
+        };
+        let edge = edges().get(&named).cloned();
+        let dirs: Vec<std::path::PathBuf> = dirs_of(&self.args)
+            .into_iter()
+            .map(std::path::PathBuf::from)
+            .collect();
+        Box::pin(async move {
+            let edge = edge.ok_or_else(|| refuse(503, format!("The edge {named} is not up.")))?;
+            crate::client::pull_state(&edge, &dirs)
+                .await
+                .map(|files| json!({"files": files}))
+                .map_err(|error| crate::node::ops::failed(&error))
         })
     }
 
@@ -374,6 +409,7 @@ impl Ops for Arc<CogOps> {
     ) -> BoxFuture<Answer> {
         let answer = match method {
             "turn.start" => self.start(&params, notify, context),
+            "state.pull" => return self.pull(&params),
             _ => self
                 .handed_on(method, &params)
                 .unwrap_or_else(|| Err(refuse(-32601, format!("There is no method {method}.")))),

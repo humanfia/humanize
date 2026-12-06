@@ -1,9 +1,9 @@
 // A chat and an epic as the page's lists and views read them, apart from how they are drawn. A
 // chat is no epic: it is listed and read by `chat.*`, by its id, and an epic by `runs.*`, by its
-// name (Section 3.5.20 of protocol/web/web.md). Each is read here into one shape of row, marked by
+// name. Each is read here into one shape of row, marked by
 // its `kind`, so that the sidebar, Search and the view of a conversation draw the two alike
 // where they are alike. A chat an earlier hmz recorded as an epic is a chat as any other: the
-// daemon moves it among the chats as it starts (Section 3.5.20.3). Nothing here touches the
+// daemon moves it among the chats as it starts. Nothing here touches the
 // page, so it is read the same by the views and by their tests.
 
 import { t } from './i18n.js'
@@ -101,8 +101,7 @@ export function worksIn(chat) {
 }
 
 /**
- * What deleting a chat does, as it is said before it is done (Section 17.11.4 of
- * protocol/daemon/agents.md).
+ * What deleting a chat does, as it is said before it is done.
  */
 export const DELETING = t('This permanently removes the chat’s record and the sessions kept with it, and cannot be undone. A worktree it worked in is left on disk.')
 

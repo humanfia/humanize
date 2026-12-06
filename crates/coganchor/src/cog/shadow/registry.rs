@@ -29,7 +29,7 @@ pub const REGISTRY_DIR: &str = "~/.local/state/hmz/shadows";
 /// it is asked for (see [`settle`]).
 pub const FORMERLY: &str = "~/.cache/humanize/shadows";
 
-/// The words protocol/coganchor/coganchor.md 8.6.2 has a mirror that cannot be kept refused with
+/// The words a mirror that cannot be kept is refused with
 /// (`UNMIRRORED` in `hmz.coganchor.anchor`, whose caller added them in Python).
 pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 

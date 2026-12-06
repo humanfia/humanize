@@ -460,7 +460,7 @@ def _read(call: Call) -> tuple[Any, bool]:
     """Humanize for a call that only reads the flows on offer, and whether a workspace was named.
 
     One that names no workspace reads the user's home, and one naming a directory since
-    removed reads a workspace holding no flows of its own (Section 14.1.1 of [METHODS]).
+    removed reads a workspace holding no flows of its own.
     """
     from pathlib import Path
 

@@ -18,7 +18,7 @@ export function mount(root, { query }) {
   let left = false
   const go = () => {
     fill(body, h('p', { class: 'loading', role: 'status' }, t('Importing…')))
-    // In the app, read from it with `file_read` (Section 3.8.2 of protocol/desktop/desktop.md); in a
+    // In the app, read from it with `file_read`; in a
     // browser, by Local from its own disk.
     const importing = globalThis.__TAURI_INTERNALS__ ? opened(path).then((file) => imported(file)) : call('runs.import', { path })
     importing.then(
@@ -28,8 +28,7 @@ export function mount(root, { query }) {
         refresh('chat.list')
         const name = encodeURIComponent(answer.name)
         // In place of this address, so that going back never imports it again. A chat an
-        // earlier hmz kept as an epic is imported as a chat, which has no Exomyth (Section
-        // 3.5.20.3 of protocol/web/web.md).
+        // earlier hmz kept as an epic is imported as a chat, which has no Exomyth.
         call('chat.get', { chat: answer.name }).then(
           () => left || location.replace(hash(`/chats/${name}`)),
           () => left || location.replace(hash(`/epics/${name}/exomyth`)),

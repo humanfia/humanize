@@ -1,6 +1,6 @@
 """Search: finding a chat or an epic, by what was said in it, its kind, and how it went.
 
-What the page's Search is (Section 3.10 of web/web.md), as a page of the terminal interface:
+What the page's Search is, as a page of the terminal interface:
 one field at its top, under it the tabs -- everything, the chats, the epics -- and the
 filters by how it went, by folder and by flow, then what was found, newest first, a line
 apiece. The keys stay in the field: what is typed narrows the list as it is typed, the

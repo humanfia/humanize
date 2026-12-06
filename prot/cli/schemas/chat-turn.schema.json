@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://humanfia.ai/hmz/cli/chat-turn.schema.json",
+  "title": "hmz chat start/say --json document",
+  "description": "The document of a turn; a failed turn is the error document beside chat, workspace and slot.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["chat", "workspace", "slot", "answer", "notes", "detached"],
+      "additionalProperties": false,
+      "properties": {
+        "chat": { "type": "string", "description": "The chat's id." },
+        "workspace": { "type": "string", "description": "The chat's folder, as an absolute path." },
+        "slot": { "type": "string", "description": "The slot of the host that held the chat." },
+        "answer": { "type": "string", "description": "What the last result of the turn said; empty with --detach." },
+        "notes": { "type": "array", "items": { "type": "string" }, "description": "What the chat said beside the answer." },
+        "detached": { "type": "boolean" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["error", "chat", "workspace", "slot"],
+      "additionalProperties": false,
+      "properties": {
+        "error": { "$ref": "error.schema.json#/properties/error" },
+        "chat": { "type": "string" },
+        "workspace": { "type": "string" },
+        "slot": { "type": "string" }
+      }
+    }
+  ]
+}

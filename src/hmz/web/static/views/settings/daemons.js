@@ -5,7 +5,7 @@
 // secret the other daemon made. Beside the form, what the one chosen is and what the other machine
 // needs for it. One is reached again, changed, or taken away, asked first. Under Local's line are
 // its secrets: those another machine reaches it with over TCP and P2P, each made, rotated and
-// revoked here (Section 3.13.20 of protocol/web/web.md).
+// revoked here.
 
 import { call, daemon, daemons, forget, hello, kindOf, known, onState, providers, reconnect, stateOf } from '../../api.js'
 import { onto } from '../../app.js'
@@ -208,7 +208,7 @@ export function draw(holder) {
         read() {
           const typed = input.value.trim()
           if (!typed) return {}
-          // Read as a secret is read (Section 16.4.3 of protocol/concepts.md), and kept as one is written.
+          // Read as a secret is read, and kept as one is written.
           const read = typed.replace(/[\s-]/g, '').toLowerCase()
           if (!/^[a-z2-7]{32}$/.test(read)) throw new Error(t('That is not a secret.'))
           return { secret: read.match(/.{4}/g).join('-') }

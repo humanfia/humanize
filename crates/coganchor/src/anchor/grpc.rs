@@ -46,7 +46,7 @@ pub const ERRNO_KEY: &str = "x-errno";
 /// The binary metadata entry carrying the path an error concerns.
 pub const FILENAME_KEY: &str = "x-filename-bin";
 
-/// The node protocol this build speaks (coganchor.md §2.11), which `Node.Hello` checks.
+/// The node protocol this build speaks, which `Node.Hello` checks.
 pub const PROTOCOL: &str = crate::node::control::PROTOCOL;
 
 /// How many frames of one exchange wait for the client to take them before its producer
@@ -67,7 +67,7 @@ pub fn services(exports: Arc<ExportTable>, able: Able) -> Routes {
         .add_service(TunnelServer::new(anchor))
 }
 
-/// What a cog serves on an edge whose server side it is: `Node` alone (coganchor.md §4.1.3),
+/// What a cog serves on an edge whose server side it is: `Node` alone,
 /// beside S3 on its state directories, which `exports` names where it has any.
 pub fn cog_services(exports: Option<Arc<ExportTable>>, able: Able) -> Routes {
     Routes::new(NodeServer::new(Anchor {
@@ -88,7 +88,7 @@ where
         .await
 }
 
-/// `error` as a gRPC status (coganchor.md §4.5): its message the error's text, its errno in
+/// `error` as a gRPC status: its message the error's text, its errno in
 /// `x-errno`, and the path it concerns, if any, in `x-filename-bin`.
 pub fn status(error: &RemoteError) -> Status {
     let code = match error.errno {
@@ -151,7 +151,7 @@ fn malformed(method: &str, why: impl std::fmt::Display) -> Status {
     ))
 }
 
-/// Whether a client speaking `theirs` may be served by this node (coganchor.md §4.2.2): the
+/// Whether a client speaking `theirs` may be served by this node: the
 /// same major version, a minor version no greater than ours.
 pub fn admits(theirs: &str) -> bool {
     let parsed = |text: &str| semver::Version::parse(text).ok();
@@ -610,7 +610,7 @@ where
         loop {
             let (said, last) = match inbound.message().await {
                 Ok(Some(request)) => (Some(request), false),
-                // The client's end of its stream: a tunnel's writing half is shut (§4.7.2).
+                // The client's end of its stream: a tunnel's writing half is shut.
                 Ok(None) => (None, true),
                 Err(_) => break,
             };
@@ -708,7 +708,7 @@ fn exec_exited(said: Option<Meta>) -> Option<Result<pb::ExecOut, Status>> {
 fn exec_control(request: Option<pb::ExecIn>) -> Vec<Control> {
     use pb::exec_in::Msg;
     match request.and_then(|request| request.msg) {
-        // A later `start` is not one this call takes (§4.6.1); it is dropped here, the command
+        // A later `start` is not one this call takes; it is dropped here, the command
         // running on.
         None | Some(Msg::Start(_)) => Vec::new(),
         Some(Msg::Stdin(stdin)) => {

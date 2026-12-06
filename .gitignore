@@ -224,8 +224,10 @@ __marimo__/
 .hmz/
 
 # Scratch the agent harness keeps here: worktrees of this repository, which git would
-# otherwise record as gitlinks to commits no clone of this one can resolve.
-.claude/
+# otherwise record as gitlinks to commits no clone of this one can resolve. The skills agents
+# load are the repository's own.
+.claude/*
+!.claude/skills/
 
 # The macOS app: what pnpm installs, and the schemas and the permissions of its own commands
 # tauri-build writes on every build.

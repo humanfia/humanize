@@ -1,4 +1,4 @@
-//! Bringing up the edge between two nodes (coganchor.md §5.7): the states `unix`, `tcp`,
+//! Bringing up the edge between two nodes: the states `unix`, `tcp`,
 //! `tcp-back`, `p2p` and `relay`, entered in that order and never gone back to, each under a
 //! fresh edge secret both nodes are given first and made to forget once the state is left.
 
@@ -15,7 +15,7 @@ use crate::transport::Target;
 /// The carrier an edge came up on, as `node.status` names it.
 pub type Carrier = &'static str;
 
-/// The states of §5.7.1 a direct edge passes through, in order.
+/// The states a direct edge passes through, in order.
 pub const STATES: [&str; 5] = ["unix", "tcp", "tcp-back", "p2p", "relay"];
 
 /// The index of `relay` in [`STATES`].
@@ -170,7 +170,7 @@ pub async fn direct(
     Err(failures)
 }
 
-/// Brings `edge` up between `client` and `server` (§5.7.1), entering the states from the index
+/// Brings `edge` up between `client` and `server`, entering the states from the index
 /// `from` on, through a relay of this machine where no direct carrier serves; fails with 503
 /// naming `target` where none does.
 pub async fn join(
@@ -279,7 +279,7 @@ impl Kept {
 
 /// Keeps `edge`, up as `joined` says, up between `client` and `server`: once either says it
 /// closed (`node.status`), the edge enters the state after the one it was up in, never going
-/// back (§5.7.1). `failed` is called once no state is left that brings it up again.
+/// back. `failed` is called once no state is left that brings it up again.
 pub fn keep(
     client: Arc<Node>,
     server: Arc<Node>,

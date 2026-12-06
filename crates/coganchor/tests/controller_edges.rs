@@ -1,4 +1,4 @@
-//! The controller keeping an edge up (coganchor.md §5.7.1): a cog and an anchor of this machine,
+//! The controller keeping an edge up: a cog and an anchor of this machine,
 //! joined by an edge that is closed under them again and again, which comes up each time in the state
 //! after the one it was up in, through a relay last, and fails once the relay's closes too; and
 //! a turn run over an edge brought up by p2p, and through a relay.

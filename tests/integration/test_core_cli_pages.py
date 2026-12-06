@@ -1,21 +1,25 @@
-"""Every command has its page of protocol/cli/, and every page says the line its parser takes.
+"""Every command has its man page in prot/cli/, and every page names the options its parser takes.
 
-A command's page is where what it does is stated, so a command with none is one the protocol
-says nothing of, and a page with no command is about something that is not there. Each page is
-cut as Section 3.1 of protocol/cli/hmz.1.md has every page cut, opens with the summary
-`hmz --help` lists the command by, and heads exactly the options its parser takes: an option
-the parser takes and no page names is one nobody was told of, and one a page names that the
-parser refuses is a line that page says works and does not.
+A command's page is its inbound contract, so a command with none is one the protocol says
+nothing of, and a page with no command is about something that is not there. Each page is an
+scdoc page of section 1 with the sections every page has, in order; it is named by the summary
+`hmz --help` lists its command by, and its OPTIONS section names exactly the options the
+command's parser takes: an option the parser takes that no page names is one nobody was told
+of, and one a page names that the parser refuses is a line the page says works and does not.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from hmz import cli
 from hmz.cli import tree
@@ -27,9 +31,13 @@ if TYPE_CHECKING:
     from hmz.cli.tree import Command
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGES = ROOT / "protocol" / "cli"
+PAGES = ROOT / "prot" / "cli"
+SCHEMAS = PAGES / "schemas"
 
-#: The sections of every page, in order (Section 3.1.4 of hmz.1.md).
+#: scdoc, found before a test can change `PATH`; the pages are checked with it where it is.
+SCDOC = shutil.which("scdoc")
+
+#: The sections of every page, in order.
 SECTIONS = (
     "NAME",
     "SYNOPSIS",
@@ -38,17 +46,14 @@ SECTIONS = (
     "EXIT STATUS",
     "ENVIRONMENT",
     "FILES",
-    "STANDARD STREAMS",
     "EXAMPLES",
-    "SEE ALSO",
-    "REFERENCES",
 )
 
 #: `hmz internal` is hmz calling itself, and so no interface of the protocol's.
 UNPAGED = frozenset({"internal"})
 
-#: A code span holding one option, as an OPTIONS heading spells it.
-_OPTION = re.compile(r"`(-{1,2}[A-Za-z0-9][\w-]*)`")
+#: An option at the start of a term line of OPTIONS, as scdoc sets it in bold.
+_OPTION = re.compile(r"\*(-{1,2}[A-Za-z0-9][\w-]*)\*")
 
 
 def _commands() -> list[str]:
@@ -56,36 +61,34 @@ def _commands() -> list[str]:
 
 
 def _page(name: str) -> Path:
-    return PAGES / ("hmz.1.md" if name == "hmz" else f"hmz-{name}.1.md")
+    return PAGES / ("hmz.1.scd" if name == "hmz" else f"hmz-{name}.1.scd")
 
 
 def _paged() -> list[str]:
     return sorted(
         "hmz"
-        if path.name == "hmz.1.md"
-        else path.name.removeprefix("hmz-")[: -len(".1.md")]
-        for path in PAGES.glob("*.1.md")
+        if path.name == "hmz.1.scd"
+        else path.name.removeprefix("hmz-")[: -len(".1.scd")]
+        for path in PAGES.glob("*.1.scd")
     )
 
 
 def _section(text: str, title: str) -> str:
-    """What stands under one `## N. TITLE` of a page, up to the next."""
+    """What stands under one `# TITLE` of a page, up to the next."""
     found = re.search(
-        rf"^## \d+\. {re.escape(title)}\n(.*?)(?=^## |\Z)",
-        text,
-        re.MULTILINE | re.DOTALL,
+        rf"^# {re.escape(title)}\n(.*?)(?=^# |\Z)", text, re.MULTILINE | re.DOTALL
     )
     assert found is not None, f"no section {title}"
     return found[1]
 
 
-def _headed(name: str) -> set[str]:
-    """Every option the OPTIONS section of a page heads."""
+def _named(name: str) -> set[str]:
+    """Every option a term line of the OPTIONS section of a page names."""
     options = _section(_page(name).read_text("utf-8"), "OPTIONS")
     return {
         option
-        for heading in re.findall(r"^#{3,4} .*$", options, re.MULTILINE)
-        for option in _OPTION.findall(heading)
+        for term in re.findall(r"^\*-.*$", options, re.MULTILINE)
+        for option in _OPTION.findall(term)
     }
 
 
@@ -154,10 +157,8 @@ def test_every_command_has_its_page_and_every_page_a_command() -> None:
 def test_a_page_has_the_sections_of_every_page_in_order(name: str) -> None:
     text = _page(name).read_text("utf-8")
 
-    assert re.findall(r"^## .*$", text, re.MULTILINE) == [
-        f"## {number}. {title}" for number, title in enumerate(SECTIONS, 1)
-    ]
-    assert text.startswith(f"# {'hmz' if name == 'hmz' else f'hmz-{name}'}(1)\n")
+    assert re.findall(r"^# (.*)$", text, re.MULTILINE) == list(SECTIONS)
+    assert text.startswith(f"{'hmz' if name == 'hmz' else f'hmz-{name}'}(1)\n")
 
 
 @pytest.mark.parametrize("name", _commands())
@@ -168,11 +169,37 @@ def test_a_page_is_named_with_the_summary_its_command_is_listed_by(name: str) ->
 
 
 @pytest.mark.parametrize("name", ["hmz", *_commands()])
-def test_a_page_heads_exactly_the_options_its_parser_takes(
+def test_a_page_names_exactly_the_options_its_parser_takes(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     taken = _accepted(name, monkeypatch)
-    headed = _headed(name)
+    named = _named(name)
 
-    assert not taken - headed, "options the parser takes that the page does not head"
-    assert not headed - taken, "options the page heads that the parser does not take"
+    assert not taken - named, "options the parser takes that the page does not name"
+    assert not named - taken, "options the page names that the parser does not take"
+
+
+@pytest.mark.skipif(SCDOC is None, reason="scdoc is not installed")
+@pytest.mark.parametrize("name", ["hmz", *_commands()])
+def test_a_page_is_read_by_scdoc(name: str) -> None:
+    assert SCDOC is not None
+    with _page(name).open("rb") as page:
+        done = subprocess.run([SCDOC], stdin=page, capture_output=True, check=False)
+
+    assert done.returncode == 0, done.stderr.decode()
+
+
+@pytest.mark.parametrize(
+    "path", sorted(SCHEMAS.glob("*.schema.json")), ids=lambda p: p.name
+)
+def test_a_schema_is_json_schema(path: Path) -> None:
+    Draft202012Validator.check_schema(json.loads(path.read_text("utf-8")))
+
+
+@pytest.mark.parametrize("name", ["hmz", *_commands()])
+def test_a_schema_a_page_names_is_there(name: str) -> None:
+    named = re.findall(
+        r"prot/cli/schemas/([\w.-]+\.schema\.json)", _page(name).read_text("utf-8")
+    )
+
+    assert all((SCHEMAS / one).is_file() for one in named), named

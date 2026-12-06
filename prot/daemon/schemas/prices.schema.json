@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:humanize:prices",
+  "title": "prices.json",
+  "description": "`prices.json` in the machine directory: the price list, written by atomic replacement by a process of hmz (the daemon, the terminal interface) asking for prices when it is older than 24 hours, from the source the setting `prices` names, and read by each of them. Never written from a source giving a price that is not a finite number.",
+  "type": "object",
+  "required": ["source", "etag", "fetched", "date", "models"],
+  "properties": {
+    "source": {"type": "string", "description": "The URL or path fetched."},
+    "etag": {"type": "string", "description": "The entity tag of the response."},
+    "fetched": {"type": "number", "description": "When it was fetched, in seconds since the Unix epoch."},
+    "date": {"type": "string", "description": "The date of the price list."},
+    "models": {
+      "type": "object",
+      "description": "Maps a model identifier to its price.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["provider", "name", "per_million"],
+        "properties": {
+          "provider": {"type": "string"},
+          "name": {"type": "string"},
+          "per_million": {
+            "type": "object",
+            "description": "US dollars per million tokens.",
+            "required": ["input", "output", "cache_read", "cache_write"],
+            "properties": {
+              "input": {"type": "number"},
+              "output": {"type": "number"},
+              "cache_read": {"type": "number"},
+              "cache_write": {"type": "number"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

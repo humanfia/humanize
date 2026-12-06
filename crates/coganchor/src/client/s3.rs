@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
-use rusty_s3::actions::{CreateMultipartUpload, S3Action};
+use rusty_s3::actions::{CreateMultipartUpload, ListObjectsV2, S3Action};
 use rusty_s3::{Bucket, UrlStyle};
 use tonic::body::Body;
 
@@ -85,10 +85,72 @@ impl Objects {
         }
     }
 
+    /// How many exports there are: buckets `e0` up to this.
+    pub fn len(&self) -> usize {
+        self.exports.len()
+    }
+
+    /// Whether there is no export at all.
+    pub fn is_empty(&self) -> bool {
+        self.exports.is_empty()
+    }
+
+    /// Every key of the bucket of export `index`, in byte order, as `ListObjectsV2` lists
+    /// them page after page.
+    pub async fn keys(&self, index: usize) -> Result<Vec<String>, RemoteError> {
+        let (root, bucket) = self.exports.get(index).ok_or_else(|| {
+            RemoteError::new(libc::ENOENT, format!("there is no bucket e{index}"))
+        })?;
+        let mut keys = Vec::new();
+        let mut token: Option<String> = None;
+        loop {
+            let mut listing = ListObjectsV2::new(bucket, None);
+            if let Some(token) = &token {
+                listing.with_continuation_token(token.clone());
+            }
+            let url = listing.sign(VALID);
+            let answer = self
+                .send(http::Method::GET, &url, &[], Bytes::new(), root)
+                .await?;
+            let body = answer
+                .into_body()
+                .collect()
+                .await
+                .map_err(|error| lost(&error))?
+                .to_bytes();
+            let text = std::str::from_utf8(&body)
+                .map_err(|error| RemoteError::new(libc::EPROTO, error.to_string()))?;
+            let listed = ListObjectsV2::parse_response(text)
+                .map_err(|error| RemoteError::new(libc::EPROTO, error.to_string()))?;
+            keys.extend(listed.contents.into_iter().map(|object| object.key));
+            match listed.next_continuation_token {
+                Some(next) => token = Some(next),
+                None => return Ok(keys),
+            }
+        }
+    }
+
+    /// The file `key` of the bucket of export `index`, as [`Objects::get`] gives it.
+    pub async fn get_key(&self, index: usize, key: &str) -> Result<(Vec<u8>, Meta), RemoteError> {
+        let (root, bucket) = self.exports.get(index).ok_or_else(|| {
+            RemoteError::new(libc::ENOENT, format!("there is no bucket e{index}"))
+        })?;
+        self.fetch(bucket, key, &format!("{root}/{key}")).await
+    }
+
     /// A whole file and `{size, mode, mtime_ns}` as it was when the anchor opened it.
     pub async fn get(&self, path: &str) -> Result<(Vec<u8>, Meta), RemoteError> {
         let (bucket, key) = self.locate(path)?;
-        let url = bucket.get_object(None, &key).sign(VALID);
+        self.fetch(bucket, &key, path).await
+    }
+
+    async fn fetch(
+        &self,
+        bucket: &Bucket,
+        key: &str,
+        path: &str,
+    ) -> Result<(Vec<u8>, Meta), RemoteError> {
+        let url = bucket.get_object(None, key).sign(VALID);
         let answer = self
             .send(http::Method::GET, &url, &[], Bytes::new(), path)
             .await?;

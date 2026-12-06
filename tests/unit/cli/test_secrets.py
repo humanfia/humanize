@@ -137,7 +137,7 @@ def test_a_line_it_does_not_take_is_a_usage_error(
 
 
 def test_no_text_of_its_help_is_longer_than_thirty_words() -> None:
-    """Section 3.4.2 of [HMZ], which Section 3.4.4 holds a declared command to."""
+    """A declared command's help is short enough to read."""
     for text in SECRETS.texts():
         assert len(t(text).split()) <= 30, text
 
