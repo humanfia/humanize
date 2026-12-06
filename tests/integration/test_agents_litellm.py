@@ -16,6 +16,7 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed, LiteLLMAgent, LiteLLMAgentConfig
+from hmz.coganchor.faking import FakeTool
 from tests.conftest import setting
 from tests.integration.doubles_agents import Endpoint, kinds, serving
 
@@ -27,6 +28,10 @@ CONFIG = LiteLLMAgentConfig(model="openai/stand-in", effort="")
 
 class Shape(BaseModel):
     value: str
+
+
+class Word(BaseModel):
+    word: str
 
 
 @pytest.fixture
@@ -90,6 +95,42 @@ def test_a_turn_held_to_a_shape_answers_with_the_object(endpoint: Endpoint) -> N
 
     assert session("shaped", schema=Shape) == Shape(value="shaped")
     assert endpoint.asked[0]["response_format"]["type"] == "json_schema"
+
+
+def test_a_tool_of_the_flows_is_called_and_its_answer_sent_back(
+    endpoint: Endpoint,
+) -> None:
+    heard: list[str] = []
+
+    def shout(said: Word) -> str:
+        heard.append(said.word)
+        return said.word.upper()
+
+    session = LiteLLMAgent(CONFIG).new()
+    session.offers([FakeTool("shout", "Says a word louder.", shout, Word)])
+
+    said = list(session.stream('use shout {"word": "hi"}'))
+
+    assert heard == ["hi"]
+    assert kinds(said)[0] == "tool"
+    assert said[-1].text == "the tool said HI"
+    assert dict(said[-1].tokens) == {"openai/stand-in": 36}
+    first, second = endpoint.asked
+    assert first["tools"][0]["function"]["name"] == "shout"
+    assert second["messages"][-1] == {
+        "role": "tool",
+        "tool_call_id": "call-1",
+        "content": "HI",
+    }
+    # The next turn carries the call and its answer: the model knows what it did.
+    assert session("again") == "again"
+    assert [one["role"] for one in endpoint.asked[2]["messages"]] == [
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+    ]
 
 
 def test_a_refused_request_is_a_failed_turn_leaving_nothing_open(

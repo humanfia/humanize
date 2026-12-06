@@ -61,6 +61,40 @@ def test_reads_a_conversation(tmp_path: Path) -> None:
     assert first.args == {"model": "gpt-x", "usage": {"in": 1}, "thinking": "greet"}
 
 
+def test_reads_the_tools_a_turn_called(tmp_path: Path) -> None:
+    called: dict[str, Any] = {
+        "id": "c1",
+        "type": "function",
+        "function": {"name": "remember", "arguments": '{"text": "x"}'},
+    }
+    jsonl(
+        tmp_path / "sessions" / "a.jsonl",
+        [
+            header("s"),
+            msg(1, "user", "note"),
+            msg(2, "assistant", None, tool_calls=[called], usage={"output": 5}),
+            msg(3, "tool", "noted", tool_call_id="c1"),
+            msg(4, "tool", "nobody asked", tool_call_id="c9"),
+            msg(5, "assistant", "done", usage={"output": 3}),
+        ],
+    )
+    [session] = litellm.collect(tmp_path, None, None, ALL)
+    shape = [(a.category, a.name, a.start - T0, a.end - T0) for a in session.actions]
+    assert shape == [
+        ("llm", "think", 1, 2),
+        ("tool", "tool: remember", 2, 3),
+        ("llm", "think", 4, 5),
+        ("message", "say: done", 5, 5),
+        ("turn", "turn: note", 1, 5),
+    ]
+    tool = session.actions[1]
+    assert tool.args == {
+        "tool": "remember",
+        "input": '{"text": "x"}',
+        "output": "noted",
+    }
+
+
 def test_answer_without_a_prompt(tmp_path: Path) -> None:
     jsonl(tmp_path / "sessions" / "a.jsonl", [header("s"), msg(1, "assistant", "x")])
     [session] = litellm.collect(tmp_path, None, None, ALL)

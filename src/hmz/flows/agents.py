@@ -1113,8 +1113,12 @@ class DeepSeekHarnessAgent(Agent, FakeToolAgentMixin, GoalCommandAgentMixin, Pro
     """DeepSeek Harness, with everything it can do."""
 
 
-class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
-    """A model called through litellm, with everything it can do: its turns take no `env`."""
+class LiteLLMAgent(Agent, ForkAgentMixin, FakeToolAgentMixin, Protocol):
+    """A model called through litellm, with everything it can do: its turns take no `env`.
+
+    Its tools are the flow's own alone, offered as functions its completions call and run in
+    the flow's process; it has no shell, so no `clis`.
+    """
 
 
 class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol):

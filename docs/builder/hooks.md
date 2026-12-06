@@ -96,7 +96,7 @@ Every hook follows these rules:
 
 `tool` is the harness's name for the tool, and `input` holds its arguments (or is empty if the harness provides none). `said` is the agent's final text. `again` counts how many times a stop hook has already extended this turn; use it to cap retries, as `until_tested` does.
 
-On harnesses other than `claude` and `qwen`, `on_pre_tool_use` is observation-only: the harness has already announced the tool, and `block` does not stop it. To require a harness where `block` works, declare `BlockingPreToolUseHookAgentMixin` on the role: only `claude` and `qwen` can fill it. On `litellm`, which uses no tools, it never fires.
+On harnesses other than `claude` and `qwen`, `on_pre_tool_use` is observation-only: the harness has already announced the tool, and `block` does not stop it. To require a harness where `block` works, declare `BlockingPreToolUseHookAgentMixin` on the role: only `claude` and `qwen` can fill it. On `litellm`, it fires only for the role's fake `tools`, as the model calls each one.
 
 ## Moments that need a mixin
 

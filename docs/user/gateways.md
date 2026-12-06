@@ -83,7 +83,7 @@ Pick **LiteLLM** as the harness in the agent chip, or pass `litellm` on the comm
 hmz chat start -a litellm/anthropic/claude-haiku-4-5:low "Summarise this plan in one line."
 ```
 
-The `litellm` harness runs a bare model without a coding CLI. Each turn sends the conversation history in a single request. The model has no tools, reads no files, and runs no commands, which fits roles like a reviewer. It needs the `litellm` extra too.
+The `litellm` harness runs a bare model without a coding CLI. Each turn sends the conversation history as a chat completion. The model reads no files and runs no commands, which fits roles like a reviewer; its only tools are a flow's fake tools, each answered by a request of its own. It needs the `litellm` extra too.
 
 Supported efforts are `high`, `medium`, `low`, `minimal` and `none`. Without an account, it reads the vendor's standard environment variable, such as `ANTHROPIC_API_KEY`. With an account, write `litellm@NAME/MODEL`. In chat, every line is sent as plain text, so `/`, `!` and `@` have no special meaning. Humanize never picks `litellm` as the default agent.
 

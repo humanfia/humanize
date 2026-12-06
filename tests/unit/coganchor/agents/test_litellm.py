@@ -24,6 +24,7 @@ from hmz.coganchor.agents import (
     Unrecoverable,
 )
 from hmz.coganchor.agents.litellm import LOCAL_MAP
+from hmz.coganchor.faking import FakeCli, FakeCommand, FakeTool
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.providers import Provider
 from tests.unit.coganchor.agents.doubles_core import Run
@@ -44,14 +45,17 @@ class _LiteLLM(types.ModuleType):
         super().__init__("litellm")
         self.calls: list[dict[str, Any]] = []
         self.chunks: list[Any] = []
+        #: Answers to give before `chunks`, one a completion, the first first.
+        self.answers: list[list[Any]] = []
         self.raising: Exception | None = None
         self.schemas = True
 
     def completion(self, **kwargs: Any) -> Iterator[Any]:
-        self.calls.append(kwargs)
+        # The messages as they were sent, not the list the turn goes on adding to.
+        self.calls.append({**kwargs, "messages": list(kwargs.get("messages") or [])})
         if self.raising is not None:
             raise self.raising
-        return iter(self.chunks)
+        return iter(self.answers.pop(0) if self.answers else self.chunks)
 
     def supports_response_schema(self, model: str) -> bool:
         del model
@@ -309,6 +313,281 @@ def test_a_fork_starts_from_the_conversation_it_was_cut_from(
         {"role": "assistant", "content": "Hello there"},
     ]
     assert _kept(agent, child)[0]["parent"] == parent.id
+
+
+class _Note(BaseModel):
+    text: str
+
+
+def _calling(*calls: tuple[str, str, str], **usage: Any) -> list[Any]:
+    """The chunks of a completion calling tools, each `(id, name, arguments)`.
+
+    The arguments come in two fragments, the second numbered but nameless, as they stream.
+    """
+    chunks: list[Any] = []
+    for at, (marked, name, arguments) in enumerate(calls):
+        half = len(arguments) // 2
+        opening = {
+            "index": at,
+            "id": marked,
+            "function": {"name": name, "arguments": arguments[:half]},
+        }
+        rest = {"index": at, "function": {"arguments": arguments[half:]}}
+        chunks.append({"choices": [{"delta": {"tool_calls": [opening]}}]})
+        chunks.append({"choices": [{"delta": {"tool_calls": [rest]}}]})
+    chunks.append({"choices": [], "usage": usage or None})
+    return chunks
+
+
+def test_a_turn_offered_tools_calls_them_until_it_answers(
+    litellm: _LiteLLM, tmp_path: Path
+) -> None:
+    noted: list[str] = []
+
+    def remember(said: _Note) -> str:
+        noted.append(said.text)
+        return "noted"
+
+    tool = FakeTool("remember", "Writes a note down.", remember, _Note)
+    litellm.answers = [
+        _calling(
+            ("c1", "remember", '{"text": "one"}'),
+            ("c2", "remember", '{"text": "two"}'),
+            prompt_tokens=10,
+            completion_tokens=5,
+        ),
+        _answer("done", prompt_tokens=20, completion_tokens=3),
+    ]
+    agent = _agent(tmp_path)
+    session = agent.new(tmp_path)
+    assert LiteLLMSession.takes_tools
+    session.offers([tool])
+    events = list(session.stream("note"))
+
+    assert noted == ["one", "two"]
+    assert [(one.kind, one.text) for one in events] == [
+        ("tool", 'remember {"text": "one"}'),
+        ("tool", 'remember {"text": "two"}'),
+        ("text", "done"),
+        ("result", "done"),
+    ]
+    assert events[-1].tokens == {"openai/gpt-x": 38}
+    first, second = litellm.calls
+    assert first["tools"] == [
+        {
+            "type": "function",
+            "function": {
+                "name": "remember",
+                "description": "Writes a note down.",
+                "parameters": _Note.model_json_schema(),
+            },
+        }
+    ]
+    assert first["messages"] == [{"role": "user", "content": "note"}]
+    reached, *answered = second["messages"][1:]
+    assert reached["role"] == "assistant"
+    assert [one["id"] for one in reached["tool_calls"]] == ["c1", "c2"]
+    assert reached["tool_calls"][0]["function"] == {
+        "name": "remember",
+        "arguments": '{"text": "one"}',
+    }
+    assert "usage" not in reached
+    assert answered == [
+        {"role": "tool", "tool_call_id": "c1", "content": "noted"},
+        {"role": "tool", "tool_call_id": "c2", "content": "noted"},
+    ]
+    # Each completion's line carries what that one cost, so the turn's lines add up to it.
+    rows = [row["message"] for row in _kept(agent, session)[1:]]
+    assert [one["role"] for one in rows] == [
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+    ]
+    assert [one["usage"]["output"] for one in rows if one["role"] == "assistant"] == [
+        5,
+        3,
+    ]
+
+    # The next turn is sent what the tools were called with and answered.
+    litellm.chunks = _answer("again")
+    assert session("more") == "again"
+    assert litellm.calls[-1]["messages"][:-1] == [
+        *second["messages"],
+        {"role": "assistant", "content": "done"},
+    ]
+
+
+def test_a_tool_called_wrongly_is_told_so_and_the_turn_goes_on(
+    litellm: _LiteLLM, tmp_path: Path
+) -> None:
+    def refuse() -> str:
+        raise ValueError("not now")
+
+    litellm.answers = [
+        _calling(
+            ("c1", "refuse", "{}"),
+            ("c2", "missing", "{}"),
+            ("c3", "refuse", "{not json"),
+        ),
+    ]
+    litellm.chunks = _answer("gave up")
+    session = _agent(tmp_path).new(tmp_path)
+    session.offers([FakeTool("refuse", "Refuses.", refuse)])
+
+    assert session("go") == "gave up"
+    told = [one["content"] for one in litellm.calls[1]["messages"][2:]]
+    assert told[0] == "ValueError: not now"
+    assert "no tool called 'missing'" in told[1]
+    assert told[2].startswith("the arguments are not JSON")
+
+
+def test_a_turn_offered_nothing_sends_no_tools(
+    litellm: _LiteLLM, tmp_path: Path
+) -> None:
+    session = _agent(tmp_path).new(tmp_path)
+    session.offers([FakeTool("t", "A tool.", lambda: None)])
+    session.offers(None)
+    session("hi")
+    assert "tools" not in litellm.calls[0]
+
+
+def test_a_turn_cut_while_its_tools_run_ends_without_asking_again(
+    litellm: _LiteLLM, tmp_path: Path
+) -> None:
+    agent = _agent(tmp_path)
+    session = agent.new(tmp_path)
+
+    def stop() -> str:
+        session.cut(why="enough")
+        return "stopped"
+
+    session.offers([FakeTool("stop", "Stops.", stop)])
+    litellm.answers = [_calling(("c1", "stop", "{}"), completion_tokens=4)]
+    assert session("go", suppress=True) == ""
+    assert len(litellm.calls) == 1
+    # No completion came after the tools, so no answer is kept to count it twice.
+    rows = [row["message"] for row in _kept(agent, session)[1:]]
+    assert [one["role"] for one in rows] == ["user", "assistant", "tool"]
+
+
+def test_calls_numbered_alike_are_calls_of_their_own(
+    litellm: _LiteLLM, tmp_path: Path
+) -> None:
+    def fragment(**piece: Any) -> dict[str, Any]:
+        return {"choices": [{"delta": {"tool_calls": [piece]}}]}
+
+    litellm.answers = [
+        [
+            fragment(index=0, id="a", function={"name": "echo", "arguments": '{"w"'}),
+            fragment(index=0, function={"arguments": ': "1"}'}),
+            fragment(index=0, id="b", function={"name": "echo", "arguments": "{}"}),
+            fragment(id="c", function={"name": "echo", "arguments": ""}),
+            fragment(function={"arguments": "{}"}),
+        ]
+    ]
+    litellm.chunks = _answer("ok")
+    session = _agent(tmp_path).new(tmp_path)
+    session.offers([FakeTool("echo", "Echoes.", lambda: "said")])
+
+    assert session("go") == "ok"
+    reached = litellm.calls[1]["messages"][1]["tool_calls"]
+    assert [(one["id"], one["function"]["arguments"]) for one in reached] == [
+        ("a", '{"w": "1"}'),
+        ("b", "{}"),
+        ("c", "{}"),
+    ]
+
+
+def test_signed_thinking_is_sent_back_with_the_calls_it_came_with(
+    litellm: _LiteLLM, tmp_path: Path
+) -> None:
+    def thinking(**piece: Any) -> dict[str, Any]:
+        return {"choices": [{"delta": {"thinking_blocks": [piece]}}]}
+
+    litellm.answers = [
+        [
+            thinking(type="thinking", thinking="let me "),
+            thinking(type="thinking", thinking="look"),
+            thinking(type="thinking", signature="sig"),
+            *_calling(("c1", "look", "{}")),
+        ]
+    ]
+    litellm.chunks = _answer("seen")
+    session = _agent(tmp_path).new(tmp_path)
+    session.offers([FakeTool("look", "Looks.", lambda: "nothing")])
+
+    assert session("go") == "seen"
+    reached = litellm.calls[1]["messages"][1]
+    assert reached["thinking_blocks"] == [
+        {"type": "thinking", "thinking": "let me look", "signature": "sig"}
+    ]
+
+
+def test_only_the_conversations_own_tools_are_offered(
+    litellm: _LiteLLM, tmp_path: Path
+) -> None:
+    agent = _agent(tmp_path)
+    tooled = agent.new(tmp_path)
+    tooled.offers([FakeTool("deploy", "Deploys.", lambda: None)])
+    agent.new(tmp_path)("judge")
+    assert "tools" not in litellm.calls[0]
+
+
+def test_a_model_that_only_ever_calls_tools_is_given_up_on(
+    litellm: _LiteLLM, tmp_path: Path
+) -> None:
+    ran: list[int] = []
+    litellm.chunks = _calling(("c1", "again", "{}"))
+    agent = _agent(tmp_path)
+    session = agent.new(tmp_path)
+    session.offers([FakeTool("again", "Again.", lambda: ran.append(1))])
+
+    with pytest.raises(Failed, match="called tools 100 times in one turn"):
+        session("go")
+    assert len(ran) == 100
+    # What its tools did is kept, for a turn taken again to know.
+    assert session.id is not None
+    assert _kept(agent, session)[-1]["message"]["role"] == "tool"
+
+
+def test_a_turn_failing_after_its_tools_ran_keeps_them(
+    litellm: _LiteLLM, tmp_path: Path
+) -> None:
+    litellm.answers = [_calling(("c1", "commit", "{}"))]
+    committed: list[int] = []
+
+    def commit() -> str:
+        committed.append(1)
+        litellm.raising = KeyError("the endpoint went away")
+        return "committed"
+
+    agent = _agent(tmp_path)
+    session = agent.new(tmp_path)
+    session.offers([FakeTool("commit", "Commits.", commit)])
+    with pytest.raises(Failed, match="went away"):
+        session("go")
+    assert committed == [1]
+    roles = [row["message"]["role"] for row in _kept(agent, session)[1:]]
+    assert roles == ["user", "assistant", "tool"]
+
+    litellm.raising = None
+    litellm.chunks = _answer("again")
+    assert session("go on") == "again"
+    assert [one["role"] for one in litellm.calls[-1]["messages"]] == [
+        "user",
+        "assistant",
+        "tool",
+        "user",
+    ]
+
+
+def test_it_takes_no_command_lines(tmp_path: Path) -> None:
+    session = _agent(tmp_path).new(tmp_path)
+    cli = FakeCli("notes", "Notes.", (FakeCommand("add", "Adds.", lambda: None),))
+    with pytest.raises(NotImplementedError, match="no shell"):
+        session.shelves([cli])
 
 
 def test_it_fences_nothing_from_outside(tmp_path: Path) -> None:

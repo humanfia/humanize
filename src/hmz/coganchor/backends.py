@@ -4391,9 +4391,9 @@ PROFILES = (
     ),
     Profile(
         name="litellm",
-        # Not a CLI: a model called from this process through litellm, one chat completion a
-        # turn over the conversation so far, with no tool, no filesystem and no hook of the
-        # model's own. So nothing here is about a program -- there is none to find, start,
+        # Not a CLI: a model called from this process through litellm, chat completions over
+        # the conversation so far, with no tool but the flow's, no filesystem and no hook of
+        # the model's own. So nothing here is about a program -- there is none to find, start,
         # put down or fence -- and everything is about the account and the conversation.
         aliases=("litellm",),
         installs=f"pip install '{LITELLM_SDK}'",

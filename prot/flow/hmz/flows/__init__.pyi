@@ -615,9 +615,9 @@ class Agent(Protocol):
 class HarnessKind(StrEnum):
     """The harnesses, each valued as the command line names it.
 
-    `LITELLM` is a model called directly, one chat completion per turn over the
-    session's history, with no tools, shell or filesystem. `ACP` is a harness a user
-    added, driven over the Agent Client Protocol.
+    `LITELLM` is a model called directly, chat completions over the session's history,
+    with no shell or filesystem and no tools but the flow's fake tools. `ACP` is a
+    harness a user added, driven over the Agent Client Protocol.
     """
 
     CLAUDE = "claude"
@@ -811,8 +811,15 @@ class DeepSeekHarnessAgent(
     Agent, FakeToolAgentMixin, GoalCommandAgentMixin, Protocol
 ): ...
 
-class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
-    """Takes no `env` or `harness_runtime`, and no fake command lines."""
+class LiteLLMAgent(Agent, ForkAgentMixin, FakeToolAgentMixin, Protocol):
+    """Takes no `env` or `harness_runtime`, and no fake command lines.
+
+    Its fake tools are offered as functions the model's chat completions may call: a
+    completion calling any has each one run, and the model is sent their answers and asked
+    again, all within the one turn, until a completion calls none; that one is the turn's
+    answer. Every completion counts toward the turn's tokens and budget. A turn whose
+    100th completion still calls tools fails with `HarnessUnrecoverable`.
+    """
 
 class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
 

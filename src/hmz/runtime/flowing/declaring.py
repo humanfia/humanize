@@ -1151,7 +1151,17 @@ def _agent_type(
     if len({one.name for one in shelved}) < len(shelved):
         raise FlowDefinitionError(f"{where}.{said} names one command line twice")
     if shelved and (auto or HarnessKind.LITELLM in harnesses):
-        raise FlowDefinitionError(f"{where}.{said} needs an agent with a shell")
+        # A command line is a program the agent runs, and these have nowhere to run one: a
+        # person answers in words, and litellm is a model called directly. Its tools are
+        # what reach a litellm agent instead, as functions its completions call.
+        lacking = (
+            "an Outworlder is a person"
+            if auto
+            else "litellm is a model called directly; offer them as tools instead"
+        )
+        raise FlowDefinitionError(
+            f"{where}.{said} needs an agent with a shell, and {lacking}"
+        )
     known = (
         auto,
         harnesses[0] if harnesses else None,

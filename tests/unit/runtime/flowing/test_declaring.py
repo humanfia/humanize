@@ -252,6 +252,8 @@ def test_an_agent_roles_tools_are_read_into_its_grant() -> None:
 
     assert role.tools == (TOOL,)
     assert role.grant is Grant.of(role.capabilities, tools=(TOOL,))
+    # Served as functions its completions call, by the one harness with no shell too.
+    assert serves("litellm", role)
 
 
 @pytest.mark.parametrize(
@@ -265,6 +267,7 @@ def test_an_agent_roles_tools_are_read_into_its_grant() -> None:
         OhMyPiAgent,
         DeepSeekHarnessAgent,
         GrokBuildAgent,
+        LiteLLMAgent,
     ],
 )
 def test_a_role_typed_as_a_harness_that_takes_tools_may_declare_them(
@@ -357,8 +360,8 @@ def test_a_role_with_command_lines_is_served_by_any_harness_but_litellm() -> Non
         (WithToolNamedTwice, "_tools names one tool twice"),
         (WithClisNotFakeClis, "_clis is not a tuple of FakeCli"),
         (WithCliNamedTwice, "_clis names one command line twice"),
-        (WithLiteLLMClis, "_clis needs an agent with a shell"),
-        (WithOutworlderClis, "_clis needs an agent with a shell"),
+        (WithLiteLLMClis, "_clis needs an agent with a shell, and litellm is a model"),
+        (WithOutworlderClis, "_clis needs an agent with a shell, and an Outworlder"),
     ],
 )
 def test_agent_roles_refuse(collection: type, says: str) -> None:

@@ -179,12 +179,14 @@ Non-zero exits do not fail the turn. The agent reads the output and exit status 
 
 ## Check which harnesses work
 
-Fake command lines work on every harness except `litellm`, which has no shell. Fake tools require a harness that supports `FakeToolAgentMixin`:
+Fake command lines work on every harness except `litellm`, which has no shell. A `LiteLLMAgent` role that declares `clis` fails to load with `needs an agent with a shell`, and `-a` refuses `litellm` for any other role with `clis`. Fake tools require a harness that supports `FakeToolAgentMixin`:
 
 | | Harness (`-a`) |
 | --- | --- |
-| Fake tools | `claude`, `codex`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh` |
-| No fake tools | `cursor-agent`, `mcode`, `kimi`, `litellm`, `acp` |
+| Fake tools | `claude`, `codex`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh`, `litellm` |
+| No fake tools | `cursor-agent`, `mcode`, `kimi`, `acp` |
+
+On `litellm`, fake tools are offered as functions in the chat completion. When the model calls one, Humanize runs it in the flow, sends the answer back, and asks again; the turn ends on the first completion that calls no tool. Every completion counts toward the turn's tokens and budget. A turn whose 100th completion still calls tools fails.
 
 Humanize rejects an unsupported harness before the first turn. See [Agent roles](/builder/agents) for mixins and the capability table.
 
