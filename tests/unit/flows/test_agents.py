@@ -567,6 +567,7 @@ def test_every_harness_but_litellm_takes_cli_tools_and_some_take_mcp_ones() -> N
     assert {kind for kind, modes in REFLECTIVE_MODES.items() if "mcp" in modes} == {
         HarnessKind.CLAUDE,
         HarnessKind.CODEX,
+        HarnessKind.CURSOR_AGENT,
         HarnessKind.OPENCODE,
         HarnessKind.MIMO,
         HarnessKind.QWEN,

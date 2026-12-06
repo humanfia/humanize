@@ -98,7 +98,7 @@ Three mixins name sets often needed together, and declaring one declares its par
 | `qwen` | `mcp`, `cli` |  |  |  |  |  |  |  | in place | yes |
 | `opencode` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
 | `mimo` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
-| `cursor-agent` | `cli` |  |  |  |  | yes | yes |  |  |  |
+| `cursor-agent` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
 | `mcode` | `cli` |  |  |  |  | yes | yes |  |  |  |
 | `litellm` |  |  |  |  |  |  |  |  | anywhere |  |
 | ACP CLI | `cli` |  |  |  |  |  |  |  | in place |  |

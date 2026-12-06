@@ -650,8 +650,8 @@ class HarnessKind(StrEnum):
 REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]]
 """Read-only: each `HarnessKind` to the `ReflectiveTool` modes its harness takes.
 
-`cli` for every harness but `litellm`; `mcp` for `claude`, `codex`, `opencode`, `mimo`,
-`qwen`, `grok`, `pi`, `omp`, `agy` and `dsh`.
+`cli` for every harness but `litellm`; `mcp` for every harness but `mcode`, `kimi`,
+`litellm` and `acp`.
 """
 
 HARNESS_AGENTS: Mapping[HarnessKind, type]

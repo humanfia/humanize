@@ -12,6 +12,7 @@ import pytest
 from hmz.flows import (
     HARNESS_AGENTS,
     HOOK_TYPES,
+    REFLECTIVE_MODES,
     Agent,
     AskUserHookAgentMixin,
     BashEnvMixin,
@@ -87,6 +88,7 @@ def test_every_harness_serves_exactly_what_its_protocol_declares() -> None:
     assert HARNESS_CAPABILITIES[HarnessKind.CURSOR_AGENT].isdisjoint(
         {ForkInPlaceAgentMixin, ForkAgentMixin}
     )
+    assert "mcp" in REFLECTIVE_MODES[HarnessKind.CURSOR_AGENT]
 
 
 # ------------------------------------------------------------------------------ one turn

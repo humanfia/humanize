@@ -7,9 +7,12 @@ on a `result`. A turn resumes its chat with `--resume=<id>`.
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
+from pydantic import BaseModel
 
 from hmz.coganchor.agents import (
     SUBAGENTS,
@@ -18,9 +21,11 @@ from hmz.coganchor.agents import (
     Failed,
     Moment,
     Occasion,
+    ReflectiveTool,
 )
+from hmz.coganchor.fence import Fence
 from tests.conftest import setting
-from tests.integration.doubles_agents import Standins, kinds, standins
+from tests.integration.doubles_agents import MCP, Standins, kinds, standins
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -40,6 +45,17 @@ if prompt == "crash":
     sys.exit(3)
 if prompt == "hang":
     time.sleep(600)
+answer = prompt
+servers_at = os.path.join(os.environ["CURSOR_CONFIG_DIR"], "mcp.json")
+if prompt.startswith("tool "):
+    _, name, word = prompt.split()
+    with open(servers_at) as held:
+        servers = json.load(held)["mcpServers"]
+    listed, said = mcp(servers["humanize"], name, {"word": word})
+    answer = ",".join(sorted(servers)) + ":" + ",".join(listed) + ":" + said
+elif prompt == "servers":
+    with open(servers_at) as held:
+        answer = ",".join(sorted(json.load(held)["mcpServers"]))
 out({"type": "system", "subtype": "init", "session_id": chat, "cwd": ".",
      "model": flags.get("--model", ""), "permissionMode": "default"})
 out({"type": "tool_call", "subtype": "started", "call_id": "call-1",
@@ -59,7 +75,7 @@ if prompt == "unfinished":
          "result": "it could not finish", "session_id": chat})
 else:
     out({"type": "result", "subtype": "success", "is_error": False, "duration_ms": 12,
-         "result": prompt, "session_id": chat,
+         "result": answer, "session_id": chat,
          "usage": {"inputTokens": 100, "outputTokens": 20, "cacheReadTokens": 5,
                    "cacheWriteTokens": 3}})
 """
@@ -68,7 +84,7 @@ else:
 @pytest.fixture
 def cursor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     held = standins(tmp_path, monkeypatch)
-    held.install("cursor-agent", CURSOR)
+    held.install("cursor-agent", MCP + CURSOR)
     return held
 
 
@@ -140,3 +156,53 @@ def test_a_hung_run_is_ended_by_the_watchdog(
 
     with pytest.raises(Failed):
         CursorAgent(CONFIG).new()("hang")
+
+
+class Word(BaseModel):
+    word: str
+
+
+def test_the_flows_tools_are_a_server_of_the_user_level_beside_theirs(
+    cursor: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    # Taken to be put up here though nothing is: what is checked is what Cursor is given.
+    def enforceable(*, net: bool) -> bool:
+        del net
+        return True
+
+    def inside(argv: list[str], fence: Fence) -> list[str]:
+        del fence
+        return argv
+
+    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
+    held = Fence.of(
+        rules=[(".", "write")], online=True, workdir=tmp_path, home=tmp_path / "home"
+    )
+    theirs = tmp_path / "home/.cursor/mcp.json"
+    theirs.parent.mkdir(parents=True)
+    said = {"mcpServers": {"mine": {"command": "mine"}}}
+    theirs.write_text(json.dumps(said))
+    heard: list[str] = []
+
+    def shout(given: Word) -> str:
+        heard.append(given.word)
+        return given.word.upper()
+
+    def whisper(given: Word) -> str:
+        return given.word.lower()
+
+    session = CursorAgent(replace(CONFIG, fence=held)).new(tmp_path)
+    session.offers([ReflectiveTool("shout", "Shouts a word.", shout, Word)])
+
+    assert session("tool shout hello") == "humanize,mine:shout:HELLO"
+    assert heard == ["hello"]
+
+    session.offers([ReflectiveTool("whisper", "Whispers a word.", whisper, Word)])
+    assert session("tool whisper HI") == "humanize,mine:whisper:hi"
+
+    session.offers(None)
+    assert session("servers") == "mine"
+    assert json.loads(theirs.read_text()) == said
+    assert all("--approve-mcps" not in one.argv for one in cursor.calls())

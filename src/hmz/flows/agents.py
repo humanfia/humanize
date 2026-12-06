@@ -1021,7 +1021,10 @@ class CodexAgent(
 
 
 class CursorAgent(
-    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+    Agent,
+    SubagentStartHookAgentMixin,
+    SubagentStopHookAgentMixin,
+    Protocol,
 ):
     """Cursor Agent, with everything it can do."""
 
@@ -1115,6 +1118,7 @@ _MCP_HARNESSES = frozenset(
     {
         HarnessKind.CLAUDE,
         HarnessKind.CODEX,
+        HarnessKind.CURSOR_AGENT,
         HarnessKind.OPENCODE,
         HarnessKind.MIMO,
         HarnessKind.QWEN,

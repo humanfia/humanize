@@ -192,9 +192,11 @@ Non-zero exits do not fail the turn. The agent reads the output and exit status 
 
 | | Harness (`-a`) |
 | --- | --- |
-| `mcp` and `cli` | `claude`, `codex`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh` |
-| `cli` only | `cursor-agent`, `mcode`, `kimi`, `acp` |
+| `mcp` and `cli` | `claude`, `codex`, `cursor-agent`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh` |
+| `cli` only | `mcode`, `kimi`, `acp` |
 | neither | `litellm` |
+
+On `cursor-agent`, `mcp`-mode tools reach the agent as an MCP server in its user-level `mcp.json`, written into a private copy of its home for each turn, so Cursor runs it without a per-project approval and does not approve the workspace's own `.cursor/mcp.json` servers with it. A turn in a fence runs with `--force`, so the model calls the tools without asking. An agent with no permission runs without `--force`, where Cursor's print mode declines each tool call, so offering it tools raises `Unserved`.
 
 A role typed as one harness's protocol with a mode that harness lacks raises `FlowDefinitionError` when the flow loads. Any other unsupported harness is rejected before the first turn. See [Agent roles](/builder/agents) for the harness protocols.
 

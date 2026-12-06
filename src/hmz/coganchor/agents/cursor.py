@@ -49,6 +49,14 @@ In a chat every line is said as text, with no catalog of native input: a turn is
 `cursor-agent --print`, whose prompt is the words of the turn. Its `/` commands, `@` file picker
 and `!` shell mode are its interactive interface's, and print mode has no flag for any of them
 nor documents reading them out of the prompt, so none is reachable from a run.
+
+The flow's own callbacks reach it as an MCP server in the `mcp.json` of the virtual home each
+turn is started in: the user-level file, which Cursor reads under the directory
+`CURSOR_CONFIG_DIR` names and which goes through none of the per-project approval a
+workspace's own `.cursor/mcp.json` does. So Humanize's server is the one let through, and a
+workspace's servers are approved or not exactly as they were -- `--approve-mcps`, which
+approves every one of them at once, is the only flag Cursor has for it and is left to
+:attr:`CursorAgentConfig.approve_mcps`.
 """
 
 from __future__ import annotations
@@ -59,6 +67,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor import backends, models
+from hmz.coganchor.homes import merged, merger
 
 from .base import AgentBase, CommandSessionBase
 from .config import AgentConfig, Unfenced, Unserved
@@ -66,10 +75,12 @@ from .event import Event, Failed, Unrecoverable, Usage
 from .hooks import EVERYWHERE, SUBAGENTS, Moment
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
+    from pathlib import Path
 
     from pydantic import BaseModel
 
+    from hmz.coganchor.faking import ReflectiveTool
     from hmz.coganchor.fence import Fence
 
 #: What the CLI is installed as. Its installer writes two names and this is the one that can
@@ -113,6 +124,10 @@ _FORBIDDEN = {
 #: that reaches for one of these is a turn with agents under it, which is worth showing as
 #: what it is rather than as another tool call.
 _SUBAGENTS = ("task", "subagent", "explore", "agent")
+
+#: The file under its home it reads the user's own MCP servers out of, which the virtual home
+#: holds a copy of and a turn offering callbacks adds Humanize's server to.
+_SERVERS = "mcp.json"
 
 #: How much of a tool call fits on a row of a transcript.
 _ROOM = 120
@@ -279,6 +294,71 @@ def spelled(model: str, effort: str, *, fast: bool, listed: tuple[str, ...]) -> 
     raise Unserved(f"{_COMMAND} lists no {wanted}: this account runs {model} as {runs}")
 
 
+@merger
+def _served(home: Path, given: dict[str, Any]) -> None:
+    """Puts the flow's callbacks among the user's MCP servers, in a virtual home's `mcp.json`.
+
+    The home's `mcp.json` is a copy of the user's own (:attr:`~hmz.coganchor.backends.Profile.
+    rewrites`), made only where the agent may read theirs, and theirs is never written. Their
+    servers stay, bar one of the same name as Humanize's, which this one stands in for while the
+    run lasts. A server here is the user's level, which Cursor runs with no per-project
+    approval, so nothing of a workspace's own is approved by it.
+
+    Args:
+      home: The virtual home, whose copy is not there for a user with no file of their own or
+        one the agent may not read.
+      given: The servers to add, by name, as :meth:`~hmz.coganchor.agents.tools.Toolbox.config`
+        says them under `mcpServers`.
+
+    Raises:
+      Unrecoverable: If the user's `mcp.json` is there and is not a JSON object whose
+        `mcpServers` is one. Refused rather than written over: Cursor reads a file it cannot
+        parse as no servers at all, so a turn run against it would be run without theirs.
+    """
+    at = home / _SERVERS
+    try:
+        raw: object = json.loads(at.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raw = {}
+    except (OSError, UnicodeError, ValueError) as unread:
+        said = (
+            f"{_COMMAND}: the user's {_SERVERS} cannot be read as JSON ({unread}), so the "
+            "flow's own tools cannot be added to a copy of it"
+        )
+        raise Unrecoverable(1, [_COMMAND], "", said) from unread
+    held = cast("dict[str, Any]", raw) if isinstance(raw, dict) else None
+    theirs: object = {} if held is None else held.get("mcpServers") or {}
+    if held is None or not isinstance(theirs, dict):
+        said = f"{_COMMAND}: the user's {_SERVERS} is not a JSON object of mcpServers"
+        raise Unrecoverable(1, [_COMMAND], "", said)
+    held["mcpServers"] = cast("dict[str, Any]", theirs) | given
+    # Unlinked first all the same, so that whatever is there, what is written is the home's.
+    at.unlink(missing_ok=True)
+    at.write_text(json.dumps(held, indent=2) + "\n", encoding="utf-8")
+
+
+def _unasked(config: AgentConfig) -> None:
+    """Refuses the flow's callbacks to an agent whose turns are not run asking nothing.
+
+    A turn nobody fenced is given none of :data:`_UNASKED`, and a print run without `--force`
+    declines whatever it would have asked about -- an MCP tool among them, unless the user's
+    own permission rules happen to allow it. So the model would be shown the flow's tools and
+    refused each call of them, which is a flow quietly not doing what it says.
+
+    Args:
+      config: What the agent is configured with.
+
+    Raises:
+      Unserved: If it is held to no fence.
+    """
+    if config.fence is None:
+        raise Unserved(
+            f"{_COMMAND}: a turn held to no permission is not run with --force, and a print "
+            "run without it declines every MCP tool call it would have asked about, the "
+            "flow's own tools among them; give this agent a permission to offer it tools"
+        )
+
+
 class CursorSession(CommandSessionBase):
     """A Cursor chat, resumed by the id its first turn reported.
 
@@ -289,6 +369,10 @@ class CursorSession(CommandSessionBase):
 
     #: What it writes on stdout is the turn as events rather than the agent talking.
     protocol: ClassVar[bool] = True
+
+    #: The flow's callbacks reach it as an MCP server of the user level, in the virtual home
+    #: every turn is started in (:func:`_served`).
+    takes_tools: ClassVar[bool] = True
 
     def __init__(
         self, agent: AgentBase, cwd: str | os.PathLike[str] | None = None
@@ -372,6 +456,33 @@ class CursorSession(CommandSessionBase):
             argv.append(f"--resume={self._id}")
         # After `--`, so that a prompt opening with a dash is a prompt rather than a flag.
         return [*argv, "--", prompt], None
+
+    def offers(self, tools: Iterable[ReflectiveTool] | None) -> None:
+        """Says which of the flow's callbacks the agent may reach for, as every session does.
+
+        Raises:
+          Unserved: If the agent is held to no fence (:func:`_unasked`).
+        """
+        if tools:
+            _unasked(self._agent.config)
+        super().offers(tools)
+
+    def _merges(self) -> tuple[tuple[str, str], ...]:
+        """The flow's callbacks, for the `mcp.json` of the home this turn is started in.
+
+        Asked every turn, each being a process of its own in a home built for it: so a tool
+        offered or taken back between two turns is in front of the next one, and a turn with
+        nothing offered adds nothing to the copy of the user's file.
+
+        Raises:
+          Unserved: If callbacks are offered and the agent has since been configured with no
+            fence (:func:`_unasked`).
+        """
+        box = self._agent.toolbox
+        if not box.offered():
+            return ()
+        _unasked(self._agent.config)
+        return (merged(_served, box.config()["mcpServers"]),)
 
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
@@ -601,7 +712,9 @@ class CursorAgentConfig(AgentConfig):
         anything.
       approve_mcps: Whether every MCP server this workspace names is approved without being
         asked about. Off, as Cursor has it: which servers a turn may reach is the person at
-        this machine's to decide, and a flow that means to decide it instead says so.
+        this machine's to decide, and a flow that means to decide it instead says so. The
+        flow's own callbacks need none of it, being a server of the user level rather than
+        the workspace's.
       add_dirs: Workspace roots beside the one the session was opened at, for a turn whose
         work is in more than one place. Empty, as Cursor has it.
     """
