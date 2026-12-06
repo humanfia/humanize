@@ -163,7 +163,7 @@ class Flowverses:
         """Installs one release of a flow out of its index, and what it needs.
 
         Args:
-          flow: The name it is offered under once installed: `aot` or `alice/kernel` for
+          flow: The name it is offered under once installed: `ralph_loop` or `alice/kernel` for
             one of `official`'s, `@<flowverse>/<flow>` or `@<flowverse>/<user>/<flow>`
             for one of another index's.
           version: The release, or "" for the newest that is not a prerelease. Naming another

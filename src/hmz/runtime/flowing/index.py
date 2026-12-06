@@ -14,7 +14,7 @@ What runs is a copy of the release somebody chose, kept beside the clone of its 
 `flowverses/<flowverse>/installed/<flow>/` -- `installed/<user>/<flow>/` there for one listed
 under a user -- and read from there by everything that looks a flow up. The place is what the
 index calls the flow, so that what a flow loads by that name -- `humanize1`, from inside
-`recursive_lean_prover` -- is found among the flows installed out of the same index: they are
+another flow that calls it -- is found among the flows installed out of the same index: they are
 each other's neighbours. A flow and a user of one name are refused rather than installed one
 inside the other. Each carries a record of what it was installed from, written into it before
 it is moved into place, so that what is there and what it says it is arrive in one move rather
@@ -415,7 +415,7 @@ class Installed(BaseModel):
 
     @property
     def called(self) -> str:
-        """What it is offered under: `aot`, `alice/kernel` for `official`'s, `@<verse>/...` else."""
+        """What it is offered under: `ralph_loop`, `alice/kernel` for `official`'s, `@<verse>/...` else."""
         return _called(self.verse, self.listed)
 
     @property

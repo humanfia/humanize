@@ -10,7 +10,7 @@ last two are `local` and `user`, and are flowverses like the rest of them. A flo
 and nobody installed is not among them: it is a flow to install (:mod:`index`), and a name that
 only an index answers to says so.
 
-Humanize's own are called as its index lists them, `aot` and `alice/kernel`, and every other
+Humanize's own are called as its index lists them, `ralph_loop` and `alice/kernel`, and every other
 place's after an `@`: `@theirs/review`, `@local/goal`. Which flow a bare name means is nearest
 first -- yours, then everybody else's -- so a flow of your own may stand in for one of
 Humanize's by taking its name, and `@local/goal` is the spelling that says which one it is.
@@ -100,7 +100,7 @@ class Offer(NamedTuple):
     Attributes:
       whose: Where it came from: a flowverse by name, or `local` and `user` for the flows of
         this project and of yours.
-      name: What to call it, which is what `-f` takes: `aot`, `alice/kernel`, `@local/x`.
+      name: What to call it, which is what `-f` takes: `ralph_loop`, `alice/kernel`, `@local/x`.
       about: The line it says about itself, or "" for one that says nothing.
     """
 
@@ -121,7 +121,7 @@ def found() -> list[Offer]:
 
     Returns:
       One per flow there is to run, which is never one an index merely lists. One of
-      Humanize's is called as its index lists it -- `aot`, `alice/kernel` -- and every other
+      Humanize's is called as its index lists it -- `ralph_loop`, `alice/kernel` -- and every other
       by `@<where it came from>/<name>` -- `@local/scheduler`, `@theirs/loop` -- so a flow of
       yours that happens to share a name with one of Humanize's is a different flow here
       rather than the same one, and is written down, offered and remembered under a name of
@@ -205,7 +205,7 @@ def offers(one: Flowverse) -> list[Offer]:
 
     Returns:
       One per flow, by directory, alphabetically: `@<flowverse>/<flow>`, except for Humanize's
-      own, which are called as its index lists them, `aot` and `alice/kernel`. Yours are named
+      own, which are called as its index lists them, `ralph_loop` and `alice/kernel`. Yours are named
       the same way as anybody else's -- `@local/scheduler`,
       `@user/scheduler` -- so that a flow of yours sharing a name with one of Humanize's is
       listed beside it under a name of its own rather than instead of it. One an index listed

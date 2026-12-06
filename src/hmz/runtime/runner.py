@@ -149,7 +149,7 @@ def read_line(argv: list[str]) -> Line:
         "--flow",
         required=True,
         metavar="FLOW",
-        help="the flow to run: a name (aot, alice/kernel, @VERSE/FLOW, @local/FLOW), a path "
+        help="the flow to run: a name (ralph_loop, alice/kernel, @VERSE/FLOW, @local/FLOW), a path "
         "starting with ., / or ~, or git+URL#subdir; NAME:OTHER for another flow of its "
         "module",
     )

@@ -125,10 +125,8 @@ const MOVED_TO_HUMANFIA = [
   'flame-chase-agent-cleanup',
   'rlar',
   'humanize1',
-  'aot',
   'parallel-flame-chase',
   'parallel-flame-chase-git-pr',
-  'recursive-lean-prover',
 ]
 
 // The four sections of today: Tutorials, a User Guide, a Builder Guide (which was Writing Flows)
@@ -232,6 +230,10 @@ const MOVED_BEFORE: Record<string, string> = {
   // One page here once held both cleanup flows; each has its own now, and the first is where
   // it went.
   'flows/agent-cleanup': `${HUMANFIA_FLOWS}ralph-loop-agent-cleanup`,
+  // aot and recursive_lean_prover were withdrawn from the flowverse; the catalogue is where
+  // their pages were.
+  'flows/aot': HUMANFIA_FLOWS,
+  'flows/recursive-lean-prover': HUMANFIA_FLOWS,
   // The regression matrix is gone; the system tests, run a file at a time, took its place.
   'contributing/regression-matrix': 'contributing/',
   ...MOVED_AGAIN,

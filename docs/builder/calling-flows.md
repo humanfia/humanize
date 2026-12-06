@@ -120,7 +120,7 @@ Pass a flow ref to `load`. `hmz exec -f` accepts the same forms, except `:review
 | `alice/kernel` | A flow the official flowverse lists under a user. |
 | `@local/shipped` | A flow of one flowverse only: `@local`, `@user` or `@<flowverse>`. |
 | `./flows/mine`, `/abs/path`, `~/flows/mine` | A path. The first that exists of `<path>/__init__.py`, `<path>` and `<path>.py` is used. A relative path starts from the workspace directory. |
-| `git+https://github.com/humanfia/humanize1-flow@v0.1.0#humanize1:rlcr` | A repository, at the revision after `@`, in the directory after `#`. `:<name>` picks a flow there, with or without `#<subdir>`. |
+| `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr` | A repository, at the revision after `@`, in the directory after `#`. `:<name>` picks a flow there, with or without `#<subdir>`. |
 
 Humanize resolves a flow name beside the calling flow first: among the flows in the same directory as the calling flow, or among flows from the same flowverse if it was installed from one. Next, it checks `@local`, `@user`, official, and other flowverses alphabetically.
 

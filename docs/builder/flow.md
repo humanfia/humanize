@@ -140,7 +140,7 @@ Qualify the name to target a specific source:
 | `@theirs/review` | A flow installed from the `theirs` flowverse. One that flowverse lists under a user is `@theirs/alice/kernel`. |
 | `alice/kernel` | A flow under user `alice` in the official flowverse. |
 | `./drafts/tidy` | A file path starting with `.`, `/`, or `~` pointing to a flow directory or `.py` file (with or without the extension). |
-| `git+https://github.com/humanfia/humanize1-flow@v0.1.0#humanize1:rlcr` | A flow in a git repository, run directly without installing. |
+| `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr` | A flow in a git repository, run directly without installing. |
 
 Pickers list flows in a different order: official, other flowverses alphabetically, project, then user. A name finds only your own flows and installed flows. If you name an uninstalled flow from a known flowverse, the run is refused with a message that says where to install it. See [Find and install flows](/user/flows) and the [catalogue of official flows](https://humanfia.ai/flows/).
 
