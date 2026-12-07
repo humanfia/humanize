@@ -7076,6 +7076,19 @@ _NAMED, _URL, _BRANCH, _DEFAULT = "name", "url", "branch", "default"
 _ONE_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 
 
+#: Whatever was signed into a URL, between `//` and `@`.
+_SIGNED_IN = re.compile(r"(?<=//)[^/@]+@")
+
+
+def _struck(url: str) -> str:
+    """A backup target's URL as a row may show it, with whatever was signed into it struck.
+
+    The daemon answers each struck already; one typed here since is held whole until the
+    settings are saved, and is drawn no less struck for it.
+    """
+    return _SIGNED_IN.sub("***@", url, count=1)
+
+
 def _minutes(every: int) -> str:
     """How many minutes apart, as the Every N minutes row says it."""
     return t("{n} minutes", n=every)
@@ -7254,17 +7267,16 @@ class Backing(Form["Repo | str"]):
 class Targets(Form[tuple[str, ...]]):
     """Which backup targets one epic goes to: a switch per target, on for each it goes to."""
 
-    def __init__(self, chosen: Sequence[str]) -> None:
+    def __init__(self, chosen: Sequence[str], targets: Mapping[str, str]) -> None:
         """Initializes the form on the targets switched on now.
 
         Args:
           chosen: The targets switched on, by name.
+          targets: Every target there is, each where it is with nothing signed into it, by
+            name in the order settings lists them -- as `settings.get` answers them.
         """
         super().__init__()
-        verses = _hmz().verses
-        self._targets = {
-            one.name: verses.plain(one.url) for one in _hmz().backups.targets()
-        }
+        self._targets = dict(targets)
         self._typed_in = {one: _YES if one in chosen else _NO for one in self._targets}
 
     def asked(self) -> list[Question]:
@@ -7405,9 +7417,8 @@ class Backups(Pages):
         """Puts the targets up, each saying where it is and when it is used."""
         listing = self.query_one("#choices", OptionList)
         self._follows(listing)
-        plain = _hmz().verses.plain
         rows = [
-            (one, f"{plain(one.url)}{_DOT}{one.branch}{_DOT}{_when_backed(one)}")
+            (one, f"{_struck(one.url)}{_DOT}{one.branch}{_DOT}{_when_backed(one)}")
             for one in self._repos
         ]
         rows = [row for row in rows if self.fits(row[0].name, row[1])]
