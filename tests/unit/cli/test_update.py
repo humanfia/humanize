@@ -18,7 +18,7 @@ import pytest
 import hmz.cli.output
 import hmz.cli.update
 import hmz.coganchor
-import hmz.daemon.where
+import hmz.where
 from hmz.cli import main
 from hmz.coganchor import releases
 
@@ -79,9 +79,9 @@ class _World:
         monkeypatch.setattr(sys, "prefix", str(prefix))
         monkeypatch.setattr(hmz.coganchor, "__version__", "0.2.0", raising=False)
         monkeypatch.setattr(releases, "fetch", lambda: "0.3.0")
-        monkeypatch.setattr(hmz.daemon.where, "at", lambda: prefix / "daemon")
-        monkeypatch.setattr(hmz.daemon.where, "held", self._held)
-        monkeypatch.setattr(hmz.daemon.where, "connects", self._connects)
+        monkeypatch.setattr(hmz.where, "at", lambda: prefix / "daemon")
+        monkeypatch.setattr(hmz.where, "held", self._held)
+        monkeypatch.setattr(hmz.where, "connects", self._connects)
         monkeypatch.setattr(hmz.cli.update, "distribution", self._distribution)
         monkeypatch.setattr(subprocess, "run", self._run)
         monkeypatch.setattr(shutil, "which", _on_path)

@@ -15,8 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import daemon
-from hmz.daemon import where
+from hmz import daemon, where
 from hmz.reach import SocketPipe, dial
 from hmz.rpc import PROTOCOL, Code, Peer, RpcError, hello
 from hmz.trust import psk

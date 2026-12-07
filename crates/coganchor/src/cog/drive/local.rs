@@ -2,7 +2,7 @@
 //! that refreshes itself, and writing one back whole.
 //!
 //! `refreshes`/`refreshing` are `hmz.coganchor._lending`'s, `writes` is
-//! `hmz.coganchor.atomic.writes`, and `normpath`/`join` are `posixpath`'s. Unit 12's
+//! `hmz.atomic.writes`, and `normpath`/`join` are `posixpath`'s. Unit 12's
 //! `lending` declares only `lent`, so the rest of `_lending` lives here until it says more.
 
 use std::collections::BTreeSet;

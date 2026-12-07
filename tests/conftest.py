@@ -2,8 +2,9 @@
 
 Three trees, one rule each:
 
-- `tests/unit/<package>/` -- one directory per `hmz` top-level package. Only the public names
-  of what is tested; every other `hmz` package mocked. No subprocess, socket or network.
+- `tests/unit/<package>/` -- one directory per `hmz` top-level package, and `tests/unit/hmz/`
+  for the modules at the top of `src/hmz/`. Only the public names of what is tested; every
+  other `hmz` package mocked. No subprocess, socket or network.
 - `tests/integration/test_<topic>_*.py` -- packages wired together against fakes this repo
   writes. CI runs each topic alone.
 - `tests/system/` -- real agents on real tasks, and the web page in real browsers. Never in
@@ -582,7 +583,7 @@ def daemon(_machine_temp: None, _humanize_home: None) -> Iterator[Private]:
     """
     import socket
 
-    from hmz.daemon import where
+    from hmz import where
     from hmz.daemon.private import Private
     from hmz.rpc import PROTOCOL
     from hmz.runtime import Holding

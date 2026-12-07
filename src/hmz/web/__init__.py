@@ -78,7 +78,7 @@ def _keeps(port: int) -> None:
     """Writes the port listened on, by atomic replacement, where it has changed."""
     if kept_port() == port:
         return
-    from hmz.coganchor import atomic
+    from hmz import atomic
 
     at = _port_file()
     with contextlib.suppress(OSError):

@@ -142,7 +142,7 @@ class Link:
             for key, value in (params or {}).items()
             if whole or value is not None
         }
-        from hmz.runtime.runner import Refused
+        from hmz.model import Refused
 
         client = await asyncio.to_thread(self._held)
         try:

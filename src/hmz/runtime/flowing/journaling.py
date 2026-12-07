@@ -286,7 +286,7 @@ class Journal:
         past = _read(path) if resume and path.is_file() else None
         if past is not None and past.root is None:
             past = None
-        from hmz.coganchor import atomic
+        from hmz import atomic
 
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic.writes(

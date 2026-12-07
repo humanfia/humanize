@@ -23,10 +23,10 @@ import pytest
 
 from hmz import data, state
 from hmz.flows import HarnessError
+from hmz.model import Refused
 from hmz.runtime.chatting import Chat, ChatEnd, ChatSpec
 from hmz.runtime.epic import CHATTED, SESSIONS, epics, forked, note, read, under
 from hmz.runtime.epic import chats as held_in
-from hmz.runtime.runner import Refused
 from hmz.sdk import Hmz
 from tests.conftest import setting
 from tests.integration.doubles_core import (

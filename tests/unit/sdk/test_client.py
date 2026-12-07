@@ -9,7 +9,7 @@ import pytest
 import hmz.daemon
 import hmz.rpc.pipe
 import hmz.runtime.doing.daemons
-from hmz.daemon import where
+from hmz import where
 from hmz.sdk.client import Client
 
 

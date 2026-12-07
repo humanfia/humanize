@@ -17,9 +17,7 @@ why no flow may have a param called `budget`.
 
 from __future__ import annotations
 
-import datetime
 import decimal
-import functools
 import math
 import re
 from dataclasses import dataclass
@@ -29,47 +27,29 @@ from typing import TYPE_CHECKING, Any
 import pydantic
 
 from hmz.flows import Budget, EnvBackendKind, Graceful, HarnessKind
+from hmz.model import (
+    AgentSpecError,
+    BudgetSpecError,
+    EnvSpecError,
+    ParamSpecError,
+    SpecError,
+    parse_duration,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
 __all__ = [
     "AgentSpec",
-    "AgentSpecError",
-    "BudgetSpecError",
     "EnvSpec",
-    "EnvSpecError",
-    "ParamSpecError",
-    "SpecError",
     "fallbacks",
     "parse_agents",
     "parse_budget",
-    "parse_duration",
     "parse_envs",
     "parse_params",
     "spelled",
     "where",
 ]
-
-
-class SpecError(ValueError):
-    """A flag's value that cannot be read. The message says which flag and what is wrong."""
-
-
-class AgentSpecError(SpecError):
-    """An `-a` that is not `<role>=<harness>[@<provider>]/<model>[:<effort>]`."""
-
-
-class EnvSpecError(SpecError):
-    """An `-e` that is not `<role>=<backend>[@<provider>][/<workdir>]`."""
-
-
-class ParamSpecError(SpecError):
-    """A `-p` that is not `<key>=<value>`."""
-
-
-class BudgetSpecError(ParamSpecError):
-    """A `-p budget.<limit>=` that is not a budget."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -541,73 +521,11 @@ _LIMITS = ("duration", "cost", "output_tokens")
 #: every limit is graceful, and whether one limit is, which overrides that.
 _BUDGET = (*_LIMITS, "graceful", *(f"graceful.{one}" for one in _LIMITS))
 
-#: What each unit of a written duration is, in seconds.
-_UNITS = {"w": 604800, "d": 86400, "h": 3600, "m": 60, "s": 1}
-
-#: A duration written in units, as `1h30m` or `2d` or `1.5h`.
-_UNITED = re.compile(r"(?:\d+(?:\.\d+)?[wdhms])+")
-_UNIT = re.compile(r"(\d+(?:\.\d+)?)([wdhms])")
-
 #: A count of tokens, as `200000`, `200_000`, `200k` or `1.5m`.
 _TOKENS = re.compile(r"(\d+(?:\.\d+)?)([km]?)")
 
 _YES = frozenset({"1", "true", "yes", "on"})
 _NO = frozenset({"0", "false", "no", "off"})
-
-
-@functools.cache
-def _iso() -> pydantic.TypeAdapter[datetime.timedelta]:
-    """What reads the ISO 8601 and `HH:MM:SS` forms of a duration."""
-    return pydantic.TypeAdapter(datetime.timedelta)
-
-
-def parse_duration(text: str) -> datetime.timedelta:
-    """Reads a duration as a person writes one.
-
-    Args:
-      text: Seconds (`90`, `1.5`); units of weeks, days, hours, minutes and seconds, each at
-        most once (`1h30m`, `2d`, `90s`); ISO 8601 (`PT1H30M`); or `HH:MM:SS`.
-
-    Returns:
-      The duration.
-
-    Raises:
-      ValueError: If it is none of those, or is negative or not finite.
-    """
-    said = text.strip()
-    try:
-        seconds = float(said)
-    except ValueError:
-        pass
-    else:
-        return _seconds(seconds, text)
-    if _UNITED.fullmatch(said.lower()):
-        parts = _UNIT.findall(said.lower())
-        units = [unit for _, unit in parts]
-        if len(set(units)) != len(units):
-            raise ValueError(f"{text!r} names a unit twice")
-        return _seconds(sum(float(n) * _UNITS[unit] for n, unit in parts), text)
-    try:
-        read = _iso().validate_python(said)
-    except pydantic.ValidationError:
-        raise ValueError(
-            f"{text!r} is not a duration: use seconds, 1h30m, or ISO 8601 like PT1H30M"
-        ) from None
-    if read < datetime.timedelta(0):
-        raise ValueError(f"{text!r} is negative")
-    return read
-
-
-def _seconds(seconds: float, text: str) -> datetime.timedelta:
-    """A number of seconds as a duration, refusing what no duration is."""
-    if not math.isfinite(seconds) or seconds < 0:
-        raise ValueError(
-            f"{text!r} is not a valid duration: must be finite and not negative"
-        )
-    try:
-        return datetime.timedelta(seconds=seconds)
-    except OverflowError:
-        raise ValueError(f"duration {text!r} is too long") from None
 
 
 def _cost(text: str) -> float:

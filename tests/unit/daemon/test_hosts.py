@@ -219,7 +219,7 @@ def test_a_folderless_workspace_is_removed_once_nothing_is_left_of_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import hmz.runtime.epic
-    from hmz.daemon import where
+    from hmz import where
 
     recorded: dict[str, list[str]] = {"epics": [], "chats": []}
 

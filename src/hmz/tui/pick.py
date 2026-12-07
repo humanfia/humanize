@@ -2503,7 +2503,8 @@ def placed(role: str, spec: str) -> str:
     Returns:
       Why it is not one, in words, or "" for a spec that reads.
     """
-    from hmz.runtime.flowing import SpecError, parse_envs
+    from hmz.model import SpecError
+    from hmz.runtime.flowing import parse_envs
 
     try:
         parse_envs([f"{role}={spec}"])
@@ -3323,7 +3324,7 @@ class Budgeted(BaseModel):
     @classmethod
     def _reads(cls, said: str) -> str:
         """Refuses a duration that is not one, where it is typed."""
-        from hmz.runtime.flowing import parse_duration
+        from hmz.model import parse_duration
 
         if said.strip():
             parse_duration(said)
@@ -3361,7 +3362,7 @@ class Budgeted(BaseModel):
 
     def budget(self) -> Budget:
         """What the sheet was answered with, as a run's budget."""
-        from hmz.runtime.flowing import parse_duration
+        from hmz.model import parse_duration
 
         return Budget(
             duration=parse_duration(self.duration) if self.duration else None,
@@ -11051,7 +11052,8 @@ def _spelled(role: str, spec: str) -> tuple[str, str, str] | None:
     Returns:
       The three, or None for a spec that does not read.
     """
-    from hmz.runtime.flowing import SpecError, parse_envs
+    from hmz.model import SpecError
+    from hmz.runtime.flowing import parse_envs
 
     try:
         (one,) = parse_envs([f"{role}={spec}"])
@@ -12637,7 +12639,7 @@ def _session(daemon: str) -> Generator[Any]:
             yield client
         return
     from hmz import daemon as here
-    from hmz.daemon import where
+    from hmz import where
     from hmz.daemon.link import dialed
 
     here.start()

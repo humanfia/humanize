@@ -28,7 +28,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
-from hmz.runtime.runner import Refused
+from hmz.model import Refused
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence

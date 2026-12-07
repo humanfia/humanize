@@ -92,7 +92,7 @@ def _daemon() -> int | None:
 
     The daemon itself, whether or not it holds a host: it is what runs the old release.
     """
-    from hmz.daemon import where
+    from hmz import where
 
     try:
         at = where.at()

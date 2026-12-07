@@ -1,7 +1,7 @@
 """What the trust tests stand in for: a pipe held in memory, and the files they keep.
 
 Nothing here opens a socket: a pipe is two queues of bytes, one each way, and
-`hmz.coganchor.atomic` is replaced by a plain write.
+`hmz.atomic` is replaced by a plain write.
 """
 
 from __future__ import annotations
@@ -64,8 +64,8 @@ def pipe() -> tuple[End, End]:
 
 
 def plain_writes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Puts a plain write where `hmz.coganchor.atomic.writes` is."""
-    from hmz.coganchor import atomic
+    """Puts a plain write where `hmz.atomic.writes` is."""
+    from hmz import atomic
 
     def writes(
         at: Path, said: str | bytes | Iterable[bytes], *, mode: int | None = None

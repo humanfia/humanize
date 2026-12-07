@@ -15,6 +15,7 @@ import hmz.daemon
 import hmz.daemon.detaching
 import hmz.daemon.routing
 import hmz.reach
+import hmz.where
 from hmz.cli.daemon import daemon
 
 
@@ -104,7 +105,7 @@ def test_serve_says_a_daemon_is_already_running(
         "serves",
         mock.Mock(side_effect=BlockingIOError(errno.EAGAIN, "locked")),
     )
-    monkeypatch.setattr(hmz.daemon.where, "held", mock.Mock(return_value={"pid": 77}))
+    monkeypatch.setattr(hmz.where, "held", mock.Mock(return_value={"pid": 77}))
     monkeypatch.setattr("signal.signal", mock.Mock())
 
     assert daemon(["serve"]) == 1

@@ -5,7 +5,8 @@ loads: a module imports only what its layer may, no two layers name each other b
 pair `hmz.flows` hands its calls through, and a layer's front door costs no other layer.
 
 `ALLOWED` is the table `docs/maintainer/architecture.md` lists; change both at
-once.
+once. Under every layer is `BOTTOM`: the modules at the top of `src/hmz/`, which any layer may
+import and which import nothing of Humanize's but `hmz` itself.
 """
 
 from __future__ import annotations
@@ -26,9 +27,15 @@ if TYPE_CHECKING:
 #: The tree being read: `src/` beside `tests/`.
 SRC = Path(__file__).resolve().parents[2] / "src"
 
-#: What each layer may import besides its own subtree and `hmz` itself. The longest layer a
-#: module is under is its layer, and naming a layer covers every module inside it.
+#: The modules at the top of `src/hmz/`, beside `hmz` itself: what every layer reads and none
+#: of them owns -- a file written whole, where this machine's daemon is, the types and pure
+#: functions every layer names -- each under every layer, and naming no layer.
+BOTTOM = ("hmz.atomic", "hmz.model", "hmz.where")
+
+#: What each layer may import besides its own subtree, `hmz` itself and `BOTTOM`. The longest
+#: layer a module is under is its layer, and naming a layer covers every module inside it.
 ALLOWED: dict[str, set[str]] = {
+    **{one: set() for one in BOTTOM},
     # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing.
     "hmz.coganchor": {"hmz.rpc", "hmz.runtime.telemetry"},
     "hmz.runtime": set(),
@@ -115,8 +122,6 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime",
         "hmz.trust",
     },
-    # Where this machine's daemon is, which the carriers to it look up too.
-    "hmz.daemon.where": set(),
     # The methods a daemon serves beyond epics and sessions, each family through what keeps it.
     "hmz.daemon.api": {
         "hmz.coganchor",
@@ -127,8 +132,8 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime",
     },
     # The carriers to a daemon: ssh as the anchor reaches it, the socket of this machine's
-    # daemon where `where` says it is, and the one pipe each of them is.
-    "hmz.reach": {"hmz.coganchor", "hmz.daemon.where", "hmz.rpc.pipe"},
+    # daemon where `hmz.where` says it is, and the one pipe each of them is.
+    "hmz.reach": {"hmz.coganchor", "hmz.rpc.pipe"},
     # NDJSON and JSON-RPC over any pipe, which every end of a session speaks: it names nothing.
     "hmz.rpc": set(),
     # The p2p carrier: a WebRTC data channel signalled over public media, in rooms a named
@@ -136,7 +141,7 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.p2p": {"hmz.rpc", "hmz.trust"},
     # Who is at the other end of a carrier: the named secrets a daemon accepts, and TLS 1.3
     # with a PSK one of them derives, over the one pipe a carrier is.
-    "hmz.trust": {"hmz.coganchor.atomic", "hmz.coganchor.settings", "hmz.rpc.pipe"},
+    "hmz.trust": {"hmz.rpc.pipe"},
     "hmz.tui": {
         "hmz.coganchor",
         "hmz.flows",
@@ -161,13 +166,7 @@ ALLOWED: dict[str, set[str]] = {
     # A client of a daemon: its socket and JSON-RPC, the flow API's budget, the settings.
     "hmz.sdk": {"hmz.daemon", "hmz.flows", "hmz.reach", "hmz.rpc", "hmz.runtime"},
     # The page's server: its files, and bridges to daemons over `daemon`'s socket and routes.
-    "hmz.web": {
-        "hmz.coganchor",
-        "hmz.daemon",
-        "hmz.reach",
-        "hmz.rpc",
-        "hmz.runtime.doing",
-    },
+    "hmz.web": {"hmz.daemon", "hmz.reach", "hmz.rpc", "hmz.runtime.doing"},
 }
 
 #: The one pair allowed to name each other, and only lazily.
@@ -270,7 +269,7 @@ def test_every_module_imports_only_what_its_layer_may() -> None:
     for module, named in _imports().items():
         if not (layer := _layer(module)):
             continue
-        may = (layer, *ALLOWED[layer])
+        may = (layer, *ALLOWED[layer], *(() if layer in BOTTOM else BOTTOM))
         bad = {
             one
             for one in named
@@ -382,7 +381,7 @@ def test_importing_a_layer_loads_no_other_layer(front: str) -> None:
     assert front in loaded, "the probe imported nothing, so this checks nothing"
     # The flow API's one module of coganchor, and the front door it is reached through.
     faking: set[str] = {"hmz.coganchor", FAKING} if front == "hmz.flows" else set()
-    assert loaded <= {"hmz", *faking} | {
+    assert loaded <= {"hmz", *BOTTOM, *faking} | {
         one for one in loaded if _covers(front, one)
     }, loaded
 

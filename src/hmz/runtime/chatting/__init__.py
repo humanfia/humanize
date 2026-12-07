@@ -697,10 +697,11 @@ class Chat:
             the harness said; the chat is ended failed first.
         """
         from hmz.flows import FlowException
+        from hmz.model import Refused
         from hmz.runtime.backing import Keeping, chosen
         from hmz.runtime.epic import Epic
         from hmz.runtime.flowing import local_env
-        from hmz.runtime.runner import Refused, agent_drivers, closed, spent
+        from hmz.runtime.runner import agent_drivers, closed, spent
 
         spec = self.spec
         workspace = spec.workspace.resolve()
@@ -1523,8 +1524,9 @@ def _assistant(agent: str) -> AgentSpec:
     Raises:
       Refused: For a spec that cannot be read, or that names an account nobody saved.
     """
-    from hmz.runtime.flowing.specs import SpecError, parse_agents
-    from hmz.runtime.runner import Refused, saved
+    from hmz.model import Refused, SpecError
+    from hmz.runtime.flowing.specs import parse_agents
+    from hmz.runtime.runner import saved
 
     try:
         said = parse_agents([f"{ASSISTANT}={agent}"])[0]
@@ -1615,8 +1617,8 @@ def _carried(resume: Path | None, workspace: Path) -> tuple[Path | None, Ran | N
       Refused: For one that is not a chat or is going on already, and for one that cannot be
         continued here: another workspace's.
     """
+    from hmz.model import Refused
     from hmz.runtime.epic import CHATTED, going, journal, read
-    from hmz.runtime.runner import Refused
 
     if resume is None:
         return None, None

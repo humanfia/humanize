@@ -1219,7 +1219,7 @@ def _write(at: Path, models: list[Model]) -> None:
       at: Where it goes.
       models: What the backend said it runs.
     """
-    from hmz.coganchor import atomic
+    from hmz import atomic
 
     at.parent.mkdir(parents=True, exist_ok=True)
     atomic.writes(

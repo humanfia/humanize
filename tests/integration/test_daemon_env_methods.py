@@ -13,8 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import daemon
-from hmz.daemon import where
+from hmz import daemon, where
 from hmz.rpc import PROTOCOL, Lines, encode
 from tests.integration.doubles_daemon import WAITS, hosting, project, until, written
 

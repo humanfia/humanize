@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self
 
-from hmz.runtime import Refused
+from hmz.model import Refused
 
 from . import Family
 

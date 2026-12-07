@@ -335,7 +335,7 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
       RpcError: 400 with the sentence `hmz exec` prints after `hmz exec: error: `.
     """
     from hmz import working_in
-    from hmz.runtime import Refused
+    from hmz.model import Refused
 
     flow: str = said["flow"]
     if flow.startswith("git+"):

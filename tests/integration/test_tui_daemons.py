@@ -25,9 +25,9 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 from textual.widgets import OptionList
 
-from hmz import config
+from hmz import config, where
 from hmz.coganchor.machines import sshconfig
-from hmz.daemon import link, where
+from hmz.daemon import link
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic
 from hmz.tui import Humanize, pick

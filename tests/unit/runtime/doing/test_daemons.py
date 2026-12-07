@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 
-from hmz.runtime import Refused
+from hmz.model import Refused
 from hmz.runtime.doing.daemons import (
     ASKING,
     CARRIED,

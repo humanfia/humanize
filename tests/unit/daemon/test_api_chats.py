@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.daemon import hosts, reach, where
+from hmz import where
+from hmz.daemon import hosts, reach
 from hmz.daemon.api import chats, runs, workspaces
 from hmz.rpc import RpcError
 

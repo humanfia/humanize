@@ -17,7 +17,6 @@ WRITTEN = {
     "Holding": "hmz.runtime.doing.core",
     "Host": "hmz.runtime.doing.hosting",
     "NousBook": "hmz.runtime.doing.nous",
-    "Refused": "hmz.runtime.runner",
     "Run": "hmz.runtime.doing.running",
     "Runtimes": "hmz.runtime.doing.runtimes",
 }
@@ -42,9 +41,3 @@ def test_a_module_beside_it_is_still_that_module() -> None:
 
     assert telemetry.__name__ == "hmz.runtime.telemetry"
     assert settings.__name__ == "hmz.runtime.settings"
-
-
-def test_refused_is_a_value_error() -> None:
-    from hmz.runtime import Refused
-
-    assert issubclass(Refused, ValueError)

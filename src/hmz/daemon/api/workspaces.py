@@ -12,7 +12,7 @@ import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hmz.daemon import where
+from hmz import where
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:

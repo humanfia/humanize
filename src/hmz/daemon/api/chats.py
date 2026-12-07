@@ -19,7 +19,8 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hmz.daemon import hosts, reach, where
+from hmz import where
+from hmz.daemon import hosts, reach
 from hmz.daemon.api import runs, workspaces
 from hmz.rpc import Code, RpcError
 

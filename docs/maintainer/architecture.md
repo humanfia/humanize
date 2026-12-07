@@ -82,11 +82,14 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 
 | Layer | Holds | May import |
 | --- | --- | --- |
+| `atomic` | a file written whole, beside itself and then moved over itself | nothing |
+| `where` | where this machine's daemon is, and what is written down beside it | nothing |
+| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors, `parse_duration` -- types and pure functions only | nothing |
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
-| `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `coganchor.atomic`, `coganchor.settings`, `rpc.pipe` |
+| `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
 | `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller | `rpc`, `runtime.telemetry` |
-| `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `daemon.where`, `rpc.pipe` |
+| `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `rpc.pipe` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports | `runtime.flowing`, `coganchor.faking` |
 | `runtime` | the rest of `runtime/` not named below | nothing |
 | `runtime.kept` | | `coganchor.nous`, `coganchor.spelling` |
@@ -102,20 +105,23 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
 | `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `p2p`, `reach`, `rpc`, `trust`, `flows`, and `runtime.backing`, `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
 | `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `p2p`, `reach`, `rpc`, `runtime`, `trust` |
-| `daemon.where` | where this machine's daemon is | nothing |
 | `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.routes`, `rpc`, `runtime` |
 | `sdk` | the Python API another program calls: a client of a daemon | `daemon`, `flows`, `reach`, `rpc`, `runtime` |
 | `tui` | the terminal interface | `coganchor`, `flows`, `daemon`, `reach.routes`, `rpc`, and `runtime.flowing`, `.chatting`, `.epic`, `.exporting`, `.kept`, `.telemetry`, `.watching` |
-| `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `coganchor`, `daemon`, `reach`, `rpc`, `runtime.doing` |
+| `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `daemon`, `reach`, `rpc`, `runtime.doing` |
 | `cli` | every command | anything: it is the one package the table leaves out |
 
 Naming a layer covers every module inside it, and a module's layer is the longest one it is
-under. The test also holds that:
+under. `atomic`, `where` and `model`, the modules at the top of `src/hmz/`, are under every
+layer: any layer may import them, as it may `hmz` itself, and they import nothing of Humanize's
+but `hmz`. A type or a pure function two layers would each name goes in `model` rather than in
+the higher of them; anything that keeps state or reaches a file beyond its own stays in its
+layer. The test also holds that:
 
 - **No two layers name each other**, but one pair: `flows` calls into `runtime.flowing` from
   inside `flow`, `load` and `Outworlder.new`, and never at import.
 - **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking`.
-- **A layer's front door loads no other layer**, and reading an `hmz exec` line loads neither
+- **A layer's front door loads no other layer** but `atomic`, `where` and `model`, and reading an `hmz exec` line loads neither
   the interface nor the daemon.
 - **Every top-level package but `cli` is in the table.**
 
@@ -123,8 +129,9 @@ One rule no test checks: import another layer inside the function that needs it,
 top of the module, so that `hmz exec` pays only for what it uses. Ruff's `PLC0415` is off for
 this.
 
-Nothing sits at the top of `src/hmz/` but `__init__.py` and `__main__.py`. Name a module for
-what it holds, in the words `hmz` and the docs use.
+Nothing sits at the top of `src/hmz/` but `__init__.py`, `__main__.py` and the three modules
+under every layer, `atomic.py`, `where.py` and `model.py`. Name a module for what it holds, in
+the words `hmz` and the docs use.
 
 ## Where a change goes
 

@@ -245,7 +245,7 @@ class _Local:
     """A session of this interface's own with this machine's daemon, over its socket."""
 
     def __init__(self) -> None:
-        from hmz.daemon import where
+        from hmz import where
         from hmz.daemon.link import dialed
 
         self._listener: Callable[[str, dict[str, Any]], None] | None = None

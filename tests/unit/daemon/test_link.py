@@ -12,7 +12,7 @@ import pytest
 
 import hmz.daemon.link
 from hmz.daemon.link import Link, linked, reached, remote
-from hmz.runtime import Refused
+from hmz.model import Refused
 from tests.conftest import setting
 
 if TYPE_CHECKING:
