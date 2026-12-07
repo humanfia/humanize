@@ -109,17 +109,17 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `sdk` | the Python API another program calls: a client of a daemon | `daemon`, `flows`, `reach`, `rpc`, `runtime` |
 | `tui` | the terminal interface | `coganchor`, `flows`, `daemon`, `reach.routes`, `rpc`, and `runtime.flowing`, `.chatting`, `.epic`, `.exporting`, `.kept`, `.telemetry`, `.watching` |
 | `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `coganchor`, `daemon`, `reach`, `rpc` |
-| `cli` | every command | anything: it is the one package the table leaves out |
+| `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry | `sdk`, `tui`, `web`, `words`, and exactly these modules, each an edge still to be taken away but the first (`CLI_EDGES`): `daemon.serving`, `daemon`, `daemon.where`, `reach`, `reach.daemons`, `runtime`, `runtime.flowing.specs`, `trust.secrets`, `flows`, `coganchor`, `coganchor.agents`, `.atomic`, `.backends`, `.prices`, `.releases` |
 
-Naming a layer covers every module inside it, and a module's layer is the longest one it is
-under. The test also holds that:
+Naming a layer covers every module inside it, but in `cli`'s `CLI_EDGES`, which name each
+module alone, and a module's layer is the longest one it is under. The test also holds that:
 
 - **No two layers name each other**, but one pair: `flows` calls into `runtime.flowing` from
   inside `flow`, `load` and `Outworlder.new`, and never at import.
 - **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking`.
 - **A layer's front door loads no other layer**, and reading an `hmz exec` line loads neither
   the interface nor the daemon.
-- **Every top-level package but `cli` is in the table.**
+- **Every top-level package is in the table.**
 
 One rule no test checks: import another layer inside the function that needs it, not at the
 top of the module, so that `hmz exec` pays only for what it uses. Ruff's `PLC0415` is off for

@@ -1,6 +1,7 @@
 """``hmz daemon`` -- this machine's daemon: run, reached, installed.
 
-- `serve [--listen <spec>]...`: runs the daemon in the foreground, until interrupted.
+- `serve [--listen <spec>]...`: runs the daemon in the foreground, until interrupted
+  (:func:`hmz.daemon.serving.serve`).
 - `connect --stdio [--route <route>]`: carries this process's standard streams to the daemon's
   socket, which is what an `ssh` or `wsl` route runs on the far machine, or to the daemon a
   route reaches, inside TLS keyed by the secret said on the first line of standard input where
@@ -34,13 +35,12 @@ _LINE = 4096
 def _listener(said: str) -> str:
     import argparse
 
-    from hmz.daemon.listening import spec
+    from hmz.daemon.serving import listener
 
     try:
-        spec(said)
+        return listener(said)
     except ValueError as why:
         raise argparse.ArgumentTypeError(str(why)) from None
-    return said
 
 
 def _route(said: str) -> str:
@@ -116,45 +116,12 @@ def daemon(argv: list[str]) -> int:
     parser = _parser()
     line = parser.parse_args(argv)
     if line.doing == "serve":
-        return _serve(line.listen)
+        from hmz.daemon.serving import serve
+
+        return serve(line.listen)
     if line.doing == "connect":
         return _connect(line.route)
     return _service(install=line.doing == "install")
-
-
-def _serve(listen: list[str]) -> int:
-    """`hmz daemon serve`: the daemon in this process, until `SIGINT` or `SIGTERM`."""
-    import contextlib
-    import errno
-    import signal
-
-    from hmz.daemon import routing, where
-    from hmz.daemon.detaching import settles
-
-    def stops(_signal: int, _frame: object) -> None:
-        raise KeyboardInterrupt
-
-    signal.signal(signal.SIGTERM, stops)
-    with contextlib.suppress(OSError, ValueError):
-        signal.signal(signal.SIGHUP, signal.SIG_IGN)
-    try:
-        # Once, before anything is started: every host takes the daemon's environment.
-        settles()
-        routing.serves(
-            listen=listen,
-            kept=True,
-            opened=lambda route: print(f"hmz daemon: listening on {route}", flush=True),
-        )
-    except KeyboardInterrupt:
-        return 0
-    except OSError as why:
-        if why.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
-            pid = where.held(where.at()).get("pid")
-            print(f"hmz: a daemon is already running (pid {pid})", file=sys.stderr)
-        else:
-            print(f"hmz: the daemon cannot be reached: {why}", file=sys.stderr)
-        return 1
-    return 0
 
 
 def _unreached(why: OSError) -> int:
