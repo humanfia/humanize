@@ -67,12 +67,10 @@ class Hmz:
 | `runner(flow, *, ...)` | `Runner` | Runs the same check without `task` and `outworlder`. Returns a `Runner`, whose contents are internal. |
 | `read(argv)` | `Line` | Parses an `hmz exec` argument list (without `exec`). Loads no flow. Raises `SystemExit(2)` if argparse rejects the line or an `-a`, `-e` or `-p` value cannot be read. |
 | `exec(argv)` | what the flow returned | Calls `read(argv)`, `run(...)`, then `Run.run()`. Draws nothing and installs no signal handlers. |
-| `backends()` | tuple of `Profile` | Every coding agent CLI Humanize drives, installed or not. |
-| `installed()` | dict of name to tuple of `Model` | Installed backends mapped to their last reported models: an empty tuple for a backend never queried. |
-| `installable()` | dict of name to tuple of `Model` | Optional backends with an installed binary but missing Python extra. |
-| `adding(backend)` | `str` | What is missing for an optional backend and the command to add it. |
-| `serves(backend, role)` | `bool` | Whether a backend can fill an agent role in a flow declaration. `role=None` checks a flowless agent. |
-| `ready_to_open(backend)` | `bool` | Whether an installed backend can be auto-selected here. |
+| `installed()` | dict of name to tuple of `Model` | Backends installed on the daemon's machine, mapped to the models they last reported for its own sign-in: an empty tuple for a backend never queried. |
+| `installable()` | dict of name to tuple of `Model` | Optional backends with an installed binary but a missing Python extra on the daemon's machine. |
+| `adding(backend)` | `str` | What the daemon's machine is missing for a backend and the command to add it. Raises `ValueError` for a backend Humanize does not drive. |
+| `ready_to_open(backend)` | `bool` | Whether a backend installed on the daemon's machine can be auto-selected: never `litellm`, and `dsh` only once its account there is configured. |
 | `reports()` | `bool` | Starts error reporting if previously enabled. Returns whether reporting is active. Never prompts. |
 
 ### Hmz.run {#hmz-run}
@@ -309,51 +307,46 @@ Access via `Hmz().verses`. Pass flow names as offered: `<flow>` or `<user>/<flow
 
 ## Accounts {#accounts}
 
-Access via `Hmz().accounts`. `cli` accepts any backend name or alias. The account name `""` refers to the machine's default login.
+Access via `Hmz().accounts`. Every member asks this machine's daemon, starting it if none runs, except `asks` and `env`, which compute locally. `cli` is a backend's name. The account name `""` refers to the default login of the daemon's machine. No member returns the value of an account's variable: a `Provider` names the variables it sets.
 
 | Member | Returns | What it does |
 | --- | --- | --- |
-| `all(cli="")` | list of `Provider` | All accounts, or those for one backend. |
-| `find(cli, name)` | `Provider` or `None` | Looks up one account. |
+| `all(cli="")` | list of `Provider` | All accounts, or those for one backend, sorted by backend then name. |
+| `find(cli, name)` | `Provider` or `None` | Looks up one account. `name=""` finds the default login of any backend the daemon drives. |
 | `ways(cli)` | tuple of `Way` | Sign-in methods for the backend, in offer order. |
 | `way(cli, name)` | `Way` or `None` | Looks up one sign-in method. |
 | `asks(way, given)` | list of `str` | Variables still required by `way`. |
-| `make(cli, name, way, answers=None)` | `Provider` | Creates an account from `way` answers. Raises `ValueError` for invalid backend or name, or `OSError`. |
-| `sign_in(provider, way, answers=None)` | `int` | Runs the backend's sign-in command using the account's paths and returns its exit code. |
-| `write(cli, name, way="", env=None, args=())` | `Provider` | Overwrites an account's configuration while keeping its credentials. Runs nothing. |
-| `where(cli, name)` | `Path` | Credentials directory. Raises `ValueError` for unknown backend or invalid name. |
+| `make(cli, name, way, answers=None)` | `Provider` | Creates an account from a sign-in method, or its name, and its answers. Raises `Refused` (code 400) for an unknown method, one with `terminal` set, an unanswered variable or an invalid name, and (code 409) for a name taken. |
+| `correct(cli, name, answers=None)` | `Provider` | Rewrites an account with new answers; variables not answered keep their values. Raises `Refused` (code 404) for no such account. |
 | `serves(one)` | tuple of `str` | Other backends compatible with this account's credentials. |
-| `copies(one, cli, name="")` | `Provider` | Copies the account to another compatible backend. Raises `ValueError` if incompatible. |
-| `remove(cli, name)` | `bool` | Deletes an account and its credentials. Raises `ValueError` for `""`. |
+| `copies(one, cli)` | `Provider` | Copies the account, under the same name, to another compatible backend. Raises `Refused` if incompatible. |
+| `remove(cli, name)` | `bool` | Deletes an account and its credentials. Raises `Refused` for `""`. |
 | `env(said)` | `dict` | Parses `NAME=VALUE` lines. |
-| `environ(provider)` | `dict` | Environment variables for a turn under this account, or `{}` for `None`. |
 | `models(cli, provider="")` | tuple of `Model` | Models last reported for this account, or empty if never queried. |
 | `asked(cli, provider="")` | `str` | Timestamp of the last model query, or `""`. |
 | `stale(cli, provider="")` | `bool` | True if never queried or queried over seven days ago. |
-| `ask(cli, provider="", seconds=None)` | tuple of `Model` | Queries the backend for available models and caches the result. |
+| `ask(cli, provider="", seconds=None)` | tuple of `Model` | Has the daemon query the backend for its models and keep the result. Empty if the backend does not answer within `seconds`. |
 | `wants(cli)` | `str` | Command that installs the LiteLLM extra for a backend that would gain sign-in ways from it, else `""`. |
 | `GATEWAY` | `str` | `"LiteLLM"`. |
 
-See [Agents and harnesses](/reference/agents) for each CLI's sign-in methods.
+A sign-in method with `terminal` set runs the backend's own sign-in, which needs a terminal: use `/settings` in `hmz` for it. See [Agents and harnesses](/reference/agents) for each CLI's sign-in methods.
 
 ## Runtimes {#runtimes}
 
-Access via `Hmz().runtimes`. `backend` is `ssh`, `docker`, `swarm`, `apple-container`, or `slurm`. See [Environments and runtimes](/reference/environments) for runtime fields.
+Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting it if none runs: the SSH config read and every runtime reached are the daemon machine's. `backend` is `ssh`, `docker`, `swarm`, `apple-container`, or `slurm`. See [Environments and runtimes](/reference/environments) for runtime fields.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
 | `kinds()` | list of `str` | Environment backends as spelled in `-e`, with `local` first. |
 | `all(backend="")` | list of `Runtime` | Saved runtimes, sorted by backend then name. |
 | `find(backend, name)` | `Runtime` or `None` | Looks up one runtime. |
-| `saved(backend, name)` | `bool` | Whether a runtime with that name exists. Raises `ValueError` for invalid backend or name. |
-| `new(backend, name, **fields)` | `Runtime` | Validates and constructs a runtime without saving. Raises `ValueError` for unknown fields or invalid values. |
-| `add(runtime)` | `Runtime` | Saves a new runtime. Raises `ValueError` if the name is taken. |
+| `new(backend, name, **fields)` | `Runtime` | Constructs a runtime without saving; fields not given take the backend's defaults. Raises `ValueError` for an unknown backend or field. The daemon checks values when the runtime is saved or checked. |
+| `add(runtime)` | `Runtime` | Saves a new runtime. Raises `Refused` (code 409) if the name is taken, (code 400) for an invalid value. |
 | `write(runtime)` | `Runtime` | Saves a runtime, overwriting any existing entry with the same name. |
 | `remove(backend, name)` | `bool` | Deletes a runtime and returns whether it existed. |
-| `hosts(config=None)` | list of `SSHHost` | Hosts resolved from an SSH config via `ssh -G`. Raises `OSError` if `ssh` is missing or the config is unreadable. |
-| `import_ssh(config=None, names=None, *, update=False)` | list of `SSHRuntime` | Saves an SSH runtime for each host, skipping existing ones unless `update` is true. Raises `ValueError` if a requested name is not in the config. |
-| `resolve(runtime)` | `SSHHost` | Resolves an SSH runtime locally via `ssh` without connecting. |
-| `check(runtime, seconds=30.0)` | `Checked` | Connects to the runtime and probes its resources. Never raises. |
+| `hosts()` | list of `SSHHost` | Hosts of the daemon machine's `~/.ssh/config`, resolved via `ssh -G`. Raises `OSError` if the config is unreadable. |
+| `import_ssh(names=None, *, update=False)` | list of `Runtime` | Saves an SSH runtime for each host, or each named host, skipping existing ones unless `update` is true. Raises `Refused` if a requested name is not in the config. |
+| `check(runtime, seconds=30.0)` | `Checked` | Has the daemon connect to the runtime as given, saved or not, and probe its resources. Reports a runtime that does not answer, or is invalid, as unreached rather than raising. |
 
 ## NousBook {#nousbook}
 
@@ -502,11 +495,13 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `Release` | `name`, `version`, `description`, `repo`, `ref`, `commit`, `subdir`, `license`, `dependencies`, `owner`; properties `listed`, `owned`, `semver`, `url` |
 | `Installed` | `verse`, `name`, `version`, `commit`, `repo`, `ref`, `subdir`, `dependencies`, `skills`, `owner`; properties `listed`, `called`, `at` |
 | `Update` | `installed`, `version` |
-| `Provider` | `cli`, `name`, `way`, `env`, `args`, `made`; property `at`; methods `held()`, `command(argv)`, `swaps()` |
-| `Way` | `name`, `about`, `argv`, `asks`, `sets`, `args`, `stdin` |
-| `Model` | `name`, `efforts`, `swarms` |
+| `Provider` | `cli`, `name`, `way`, `sets` (variable names, never values), `made`, `models` (model names), `asked`, `serves` |
+| `Way` | `name`, `about`, `group` (`"LiteLLM"` or `""`), `terminal`, `asks` |
+| `Asked` | `env`, `about`, `secret`, `fixed` |
+| `Model` | `name`, `efforts` |
+| `Runtime` | `backend`, `name`, `made`, `fields` |
 | `Checked` | `reached`, `said`, `home`, `cpus`, `memory`, `gpus`, `usable`, `gpu_memory`, `runtimes`, `version`, `short`, `nodes` |
-| `SSHHost` | `alias`, `host`, `user`, `port`, `identity_files`, `proxy_jump` |
+| `SSHHost` | `alias`, `host`, `user`, `port`, `saved` |
 | `Nous` | `name`, `tries`, `policy`, `timeout`, `graph`, `then`; property `virtual` |
 | `Graph` | `start`, `nodes`; methods `node(id)`, `names()`, `chained()` |
 | `Node` | `id`, `use`, `balance`, `among`, `spread`, `on` |

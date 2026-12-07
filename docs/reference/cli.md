@@ -3049,7 +3049,9 @@ Under Installed, one line per harness, account and model, written as `-a` takes 
 | `clis.&lt;harness>.accounts[].name` | `string` | The account's name; empty for this machine's own sign-in. |
 | `clis.&lt;harness>.accounts[].models` | `list` | The models the harness runs as that account, each `name` and `efforts`. |
 | `clis.&lt;harness>.accounts[].asked` | `string` | When the harness was last asked for its models, or empty if never. |
+| `clis.&lt;harness>.ready` | `boolean` | Whether the harness may be picked as the agent to fall back on without anyone picking it: never `litellm`, and `dsh` only once its account is configured. |
 | `installable` | `object` | The harnesses that can be installed, by name, each a list of models with `name` and `efforts`. |
+| `adding` | `object` | Every harness Humanize drives, by name, to what is missing for it and the command that adds it. |
 | `envs` | `list` | The backends an environment can be put on, as `-e` writes each. |
 
 ### hmz flows check
