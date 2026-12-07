@@ -15,12 +15,9 @@ filesystem:
     - ${XDG_DATA_HOME}/hmz/providers/**
     - ${XDG_DATA_HOME}/hmz/flowverses/**
     - ${XDG_DATA_HOME}/hmz/flows/**
-    - ${XDG_DATA_HOME}/hmz/epics/**
-    - ${XDG_DATA_HOME}/hmz/chats/**
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
     - ${HOME}/.ssh/config  # and the files it includes
-    - "{harness:home}/**"  # the harness homes an epic's sessions were kept in
     - "{workspace}/.hmz/flows/**"
     - "{arg:archive}"  # a .hmzepic to import
   write:
@@ -28,14 +25,10 @@ filesystem:
     - ${XDG_DATA_HOME}/hmz/providers/**
     - ${XDG_DATA_HOME}/hmz/flowverses/**
     - ${XDG_DATA_HOME}/hmz/flows/**
-    - ${XDG_DATA_HOME}/hmz/epics/**  # traced, bundled, imported, pulled from a backup
-    - ${XDG_DATA_HOME}/hmz/chats/**
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
     - ${TMPDIR}/hmz-{uid}/daemon.log
-    - ${XDG_RUNTIME_DIR}/hmz/backup/**  # `Backups`
-    - ${TMPDIR}/hmz-{uid}/backup/**
     - "{workspace}/.hmz/flows/**"  # `Flows.fork`
-    - "{arg:destination}"
+    - "{arg:destination}"  # what a member is told to write, as the `output` of `Epics.bundled` and `Epics.traced`
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_DATA_HOME}/hmz/
@@ -43,6 +36,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/
     - ${TMPDIR}/hmz.*/  # a private daemon's home and machine directory
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
+    - "{arg:destination}/"  # the directories an `output` of `Epics.bundled` or `Epics.traced` is in
   delete:
     - ${XDG_DATA_HOME}/hmz/providers/**  # an account removed
     - ${XDG_DATA_HOME}/hmz/flowverses/**
@@ -56,7 +50,6 @@ network:
     - https://github.com:443/humanfia/flowverse  # by git
     - https://github.com:443/{owner}/{repo}  # a flow's repository, or a skill a flow names, by git
     - git+{settings:flowverses}
-    - git+{settings:backup}  # each backup target
     - ssh://{settings:runtimes}:*  # `Runtimes.check`
     - docker+{settings:runtimes}
   listen: []
@@ -74,13 +67,9 @@ env:
     - TMP
     - HOME
     - PATH
-    - GIT_SSH_COMMAND
-    - GIT_SSH
   write:
     - TMPDIR  # on the daemon it starts
     - SSH_ASKPASS_REQUIRE  # `Runtimes.check`
-    - GIT_TERMINAL_PROMPT  # `Backups`
-    - GIT_SSH_COMMAND  # `Backups`, where neither it nor GIT_SSH is set
 
 subprocess:
   exec:

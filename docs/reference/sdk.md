@@ -107,7 +107,7 @@ This machine's daemon holds the epic, starting first if needed. If you pass a dr
 | `budget` | `Budget` or valid mapping: `{"cost": 5}`, `{"output_tokens": 20000}`, `{"duration": 3600}`, `{"duration": "PT1H"}`. `"1h"` is rejected. `None` is refused because every epic requires a budget. |
 | `profile_flow` | Sample the flow's Python code while running, like `--profile-flow`. |
 | `profile_environment` | Profile programs started by agents, like `--profile-environment`. |
-| `resume` | `False` starts fresh. `True` resumes the newest resumable epic of this flow here. A path resumes that specific epic. |
+| `resume` | `False` starts fresh. `True` resumes the newest resumable epic of this flow here. An epic's name, or its directory, resumes that specific epic. |
 | `outworlder` | [Driver](#ask) that answers `Outworlder` roles. `None` marks all such roles away, as in `hmz exec`. |
 | `backup` | Backup target names for the epic. Empty means none. `None` uses the settings defaults. |
 
@@ -155,7 +155,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `usage` | `Usage` | Spend so far (`duration`, `cost`, `output_tokens`). Live during the run. |
 | `agents` | tuple of `Opened` | Open sessions, oldest first. |
 | `names` | `dict` | Agent name filling each role, keyed by role. |
-| `epic` | `Path` or `None` | Epic directory once assigned by the daemon. |
+| `epic` | `str` or `None` | The epic's name once the daemon assigns one. |
 | `running` | `bool` | True from `start()` until the epic ends. |
 | `raised` | exception or `None` | Exception set when the epic ends. See the endings table below. |
 | `result` | any | JSON return value of the flow once ended. |
@@ -385,48 +385,45 @@ Access via `Hmz().nous`. A nous is either concrete (`<cli>[@<account>]/<model>[:
 
 ## Epics {#epics}
 
-Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by their directory path.
+Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by name. Every call asks this machine's daemon, starting it if needed; the SDK reads no epic files itself. Every method except `read` raises `Refused` (code 404) for an unknown name, and every method raises `OSError` if the daemon is unreachable.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
-| `under()` | `Path` | Epics directory for this workspace. |
-| `all()` | list of `Path` | Epics in this workspace, oldest first. |
-| `every()` | list of `Path` | Epics across all workspaces on this machine. |
-| `chats()` | list of `Path` | Chats in this workspace, oldest first. |
-| `chat(said)` | `Path` or `None` | Looks up a chat by name. |
-| `read(epic)` | `Ran` or `None` | Reads run metadata, or `None` if the directory holds no run. |
-| `ending(ran)` | `str` | Outcome of the run, or `running` if still active. |
+| `all()` | list of `str` | Names of the epics in this workspace, oldest first. |
+| `every()` | list of `str` | Names of the epics in all workspaces the daemon holds. |
+| `read(epic)` | `Ran` or `None` | The epic's record, or `None` if no epic has that name. |
+| `ending(epic)` | `str` | `done`, `failed`, `stopped`, `running`, or `unfinished` if abandoned. |
 | `going(epic)` | `bool` | Whether the epic is currently running in any process. |
 | `sessions(epic)` | list of `Session` | Sessions opened by the epic. |
 | `opened(epic)` | `dict` | Session IDs grouped by agent name. |
 | `tree(epic)` | tuple of `Called` | Call tree of flows invoked during the epic. |
-| `resumed(flow)` | `Path` or `None` | Epic that `--resume` would select. |
+| `resumed(flow)` | `str` or `None` | Name of the epic that `--resume` would select. |
 | `picks_up(epic)` | `bool` | Whether the epic can be resumed. |
 | `foreign(epic)` | `str` | Reason an imported run cannot be resumed here, or `""`. |
-| `state(epic, flow="")` | `dict` | Saved state of a resumable flow. |
-| `traced(epic, *, output=None, start=None, end=None)` | `(Path, dict)` | Writes a Chrome trace of the run (defaults to the epic's `traces/` directory). |
-| `trace(*, sessions=None, agents=None, output=None, start=None, end=None, profile=None, flow_profile=None, kept=None)` | `dict` | Collects trace data for specific sessions, or all workspace sessions if `sessions=None`. |
+| `state(epic)` | `dict` | Saved `ctx.state` of the epic's own flow. |
+| `traced(epic, *, output=None, start=None, end=None)` | `(Path, dict)` | Gathers a Chrome trace of the run and returns its path and content. Written to `output` if given; otherwise the daemon writes it into the epic's `traces/` directory and the path is on the daemon's machine. |
 | `transcripts(epic)` | list of `dict` | Transcripts for each session (`key`, `agent`, `actions`). Slow; writes nothing. |
-| `timeline(epic)` | `Timeline` | Exomyth timeline (`document`, `details`, `span(id)`). Writes nothing. |
-| `bundled(epic, *, output, transcript=None)` | `(Path, dict)` | Writes a `.hmzepic` archive with credentials redacted. Returns the archive path and manifest. |
-| `imported(archive)` | `Path` | Imports a `.hmzepic` archive into its original workspace. Raises `ValueError` if invalid or already present. |
+| `timeline(epic)` | `Timeline` | Exomyth timeline: `document`, and `span(id)` for one span whole. Writes nothing. |
+| `bundled(epic, *, output)` | `(Path, dict)` | Writes a `.hmzepic` archive with credentials redacted to `output`: a file, or a directory that exists or ends in a separator. Returns the archive path and manifest. |
+| `imported(archive)` | `str` | Sends a `.hmzepic` archive to the daemon, which imports it into its original workspace. Returns the epic's name. Raises `Refused` if invalid (400) or already present (409). |
+
+`Ran` has `at` (the epic's directory on the daemon's machine), `name`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `params`, `budget`, `picked_up`, `profile_flow`, `profile_environment`, `spent`, `backup` and `backed`. `ended` and `how` are `""` while the epic runs.
 
 See [Trace formats](/reference/tracing) and [Export and import a run](/user/export).
 
 ### Backups {#backups}
 
-Access via `Hmz().backups`. See [Back up to git](/user/backups).
+Access via `Hmz().backups`. The daemon does every backup and fetch. See [Back up to git](/user/backups).
 
 | Method | Returns | What it does |
 | --- | --- | --- |
-| `targets()` | tuple of `Target` | Configured backup targets. |
+| `targets()` | tuple of `Target` | Configured backup targets: `name`, `url`, `branch`, `policies`, `every`, `default`. |
 | `defaults()` | tuple of `str` | Default target names for new epics. |
-| `push(ran, names=None)` | tuple of `str` | Queues an epic backup and returns immediately. Raises `ValueError` for unknown targets. |
-| `wait(seconds=None)` | `bool` | Waits for backups queued by this process to finish. |
-| `state(ran)` | `dict` | Status of the last backup per target: `at`, `ok`, `error`, `why`. |
-| `where(ran)` | `str` | Path in the target repository: `<machine>/<workspace>/<epic>`. |
-| `listed(name)` | list of `Stored` | Fetches and lists all epics stored in a target. Blocks. |
-| `pulled(name, key)` | `Path` | Downloads a stored epic into local storage. |
+| `push(epic, names=None)` | tuple of `str` | Has the daemon queue a backup of the epic and returns immediately; `()` if there is no target. Raises `Refused` for unknown targets. |
+| `wait(seconds=None)` | `bool` | Waits for the backups `push` queued on this object to finish. |
+| `state(epic)` | `dict` | Status of the last backup per target: `at`, `ok`, `error`, `why`. |
+| `listed(name)` | list of `Stored` | Has the daemon fetch a target and list every epic and chat it holds, oldest first. Blocks. Raises `OSError` if the target is unreachable. |
+| `pulled(name, key)` | `str` | Has the daemon download a stored epic, and returns its name. |
 
 ## fakes {#fakes}
 

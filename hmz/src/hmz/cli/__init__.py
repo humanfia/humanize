@@ -246,13 +246,13 @@ def _backs_up(running: Run, say: Callable[[str], object]) -> None:
         return
     try:
         with Client.over(dial("unix:"), kind="cli") as client:
-            if backed(client, epic.name):
+            if backed(client, epic):
                 return
             say("hmz exec: backing the epic up")
             ending = time.monotonic() + BACKING
             while time.monotonic() < ending:
                 time.sleep(_LOOKING)
-                if backed(client, epic.name):
+                if backed(client, epic):
                     return
         say(
             f"hmz exec: a backup took longer than {BACKING:.0f}s and was left; "

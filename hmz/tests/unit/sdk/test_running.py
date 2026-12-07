@@ -209,8 +209,7 @@ def test_the_epic_is_told_as_it_happens_and_returns_what_it_ended_with(
     )
     assert run.agents == (one,)
     assert noticed == ["moved to docker"]
-    assert run.epic is not None
-    assert run.epic.name == "2026-x"
+    assert run.epic == "2026-x"
     assert daemon.gone.wait(5)
 
 

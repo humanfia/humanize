@@ -76,7 +76,7 @@ run.start()
 run.wait()
 print("raised:", run.raised)
 print("spent:", run.usage.output_tokens, "output tokens")
-print("epic:", run.epic.name)
+print("epic:", run.epic)
 ```
 
 ![A terminal runs python run.py, which prints the session that opened, each event of the turn, then what the run raised, what it spent and the epic's name](/shots/builder-sdk-run.svg)
@@ -213,9 +213,9 @@ See [Publish and version a flow](/builder/publishing), [Accounts](/user/accounts
 from hmz.sdk import Hmz
 
 epics = Hmz().epics
-for path in epics.all():
-    ran = epics.read(path)
-    print(ran.began[:19], ran.flow, epics.ending(ran), ran.task)
+for name in epics.all():
+    ran = epics.read(name)
+    print(ran.began[:19], ran.flow, epics.ending(name), ran.task)
 
 last = epics.all()[-1]
 for session in epics.transcripts(last):
@@ -229,30 +229,28 @@ print("archive:", archive.name)
 
 ![A terminal runs python read.py, which lists two epics with their flow, ending and task, then the actions of the last one's session, the trace file it wrote and the archive it wrote](/shots/builder-sdk-read.svg)
 
-Use `hmz.epics` to inspect epics by their directory path:
+Use `hmz.epics` to inspect epics by name. This machine's daemon answers every call:
 
 | Method | What it returns |
 | --- | --- |
-| `all()`, `every()` | Epics in this workspace or across the machine, oldest first. `under()` returns their parent directory. |
-| `read(epic)` | Epic record: flow, task, timestamps, ending, agents, sessions, params, budget, usage, and backups. |
-| `ending(ran)`, `going(epic)` | Outcome (`running` if active), and whether the epic is still running. |
+| `all()`, `every()` | Names of the epics in this workspace or across the machine, oldest first. |
+| `read(epic)` | Epic record: flow, task, timestamps, ending, agents, sessions, params, budget, spend, and backups. |
+| `ending(epic)`, `going(epic)` | Outcome (`running` if active), and whether the epic is still running. |
 | `tree(epic)`, `sessions(epic)`, `opened(epic)` | Called flows, sessions, and agent session IDs. |
-| `resumed(flow)`, `picks_up(epic)`, `foreign(epic)`, `state(epic, flow="")` | Newest resumable epic for a flow, whether an epic can resume, why an imported epic cannot, and saved state. |
+| `resumed(flow)`, `picks_up(epic)`, `foreign(epic)`, `state(epic)` | Newest resumable epic for a flow, whether an epic can resume, why an imported epic cannot, and the state its flow saved. |
 | `transcripts(epic)` | Everything each session said and did. Reads all logs, so it is slow. |
 | `timeline(epic)` | Trace data for the app's Exomyth view, without writing files. |
-| `traced(epic, output=None, start=None, end=None)` | Writes a Chrome trace (into `traces/` by default) and returns its path and content. |
-| `trace(sessions=..., ...)` | Builds a Chrome trace for specific sessions, with or without an epic. |
+| `traced(epic, output=None, start=None, end=None)` | Has the daemon gather a Chrome trace (into the epic's `traces/` by default, or to `output`) and returns its path and content. |
 | `bundled(epic, output=...)` | Writes a redacted `.hmzepic` archive and returns its path and manifest. |
-| `imported(archive)` | Imports a `.hmzepic` archive and returns the new epic directory. |
-| `chats()`, `chat(name)` | All chats in this workspace, or one by name. |
+| `imported(archive)` | Imports a `.hmzepic` archive and returns the epic's name. |
 
-Use `hmz.backups` to manage git backup repositories:
+Use `hmz.backups` to manage git backup repositories. The daemon pushes and fetches:
 
 | Method | What it does |
 | --- | --- |
 | `targets()`, `defaults()` | Lists configured backup targets and default target names. |
-| `push(epic, names=None)` | Queues an epic backup and returns immediately. `wait(seconds=None)` waits for queued backups. |
-| `state(epic)`, `where(epic)` | Returns the status of the last backup per target, and the epic's path in a target repository. |
+| `push(epic, names=None)` | Queues an epic backup and returns immediately. `wait(seconds=None)` waits for the backups it queued. |
+| `state(epic)` | Returns the status of the last backup per target. |
 | `listed(name)`, `pulled(name, key)` | Lists epics in a target repository, and downloads one to this machine. |
 
 See [Trace a run](/user/tracing), [Export and import](/user/export), and [Backups](/user/backups).

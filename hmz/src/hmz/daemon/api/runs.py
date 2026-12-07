@@ -5,9 +5,10 @@ which flow, on what, with which agents, how it ended and what it spent, the tree
 called and the sessions it opened -- and, read back out of the logs those sessions kept, what
 each of them said and did -- of every workspace, since the daemon holds every workspace's
 epics. An epic is also carried away whole as an archive (`runs.bundle`, read through
-`files.read`) and read back in from one (`runs.import`). A chat is no epic, and is read by
-`chat.*` (:mod:`hmz.daemon.api.chats`); one an earlier hmz recorded as an epic is moved among
-the chats as the daemon starts, and is no epic here before it is.
+`files.read`) and read back in from one (`runs.import`), and what its sessions did is
+gathered into a Chrome trace a client reads the same way (`runs.traced`). A chat is no epic,
+and is read by `chat.*` (:mod:`hmz.daemon.api.chats`); one an earlier hmz recorded as an epic
+is moved among the chats as the daemon starts, and is no epic here before it is.
 
 The epics read and laid out are kept in one :class:`Runs` until they change on disk, which is
 also what remembers the timeline a span's id is an id in.
@@ -252,21 +253,67 @@ class Runs:
                 Code.NOT_FOUND, f"Epic {ran.name} has no span {ident}."
             ) from why
 
-    def bundled(self, ran: Ran) -> Path:
+    def bundled(self, ran: Ran) -> tuple[Path, dict[str, Any]]:
         """One run as one archive, struck of credentials, in a directory of its own.
 
         Returns:
-          The archive, `<name>.hmzepic`; whoever asked removes its directory once done.
+          The archive, `<name>.hmzepic`, whose directory whoever asked removes once done;
+          and the manifest written into it.
         """
         from hmz import scratch as made
 
         scratch = made()
         try:
-            at, _ = self.hmz(ran).epics.bundled(ran.at, output=scratch)
+            return self.hmz(ran).epics.bundled(ran.at, output=scratch)
         except Exception:
             shutil.rmtree(scratch, ignore_errors=True)
             raise
-        return at
+
+    def gathered(
+        self, ran: Ran, *, start: str | None, end: str | None, keep: bool
+    ) -> tuple[str, Path]:
+        """One run's Chrome trace, gathered now, with a copy in a directory of its own.
+
+        Args:
+          ran: The run.
+          start: The earliest session time to include, in any wording dateparser reads.
+          end: The latest.
+          keep: Whether it is also written into the run's own `traces/`, as one collected
+            by hand is.
+
+        Returns:
+          Where the run keeps it, "" for one not kept; and the copy, whose directory whoever
+          asked removes once done.
+
+        Raises:
+          RpcError: 400 for a time that cannot be read.
+        """
+        from hmz import scratch as made
+
+        scratch = made()
+        try:
+            try:
+                at, _ = self.hmz(ran).epics.traced(
+                    ran.at,
+                    output=None if keep else scratch / f"{ran.name}.trace.json",
+                    start=start,
+                    end=end,
+                )
+            except ValueError as why:
+                raise RpcError(Code.REFUSED, reason(str(why))) from why
+            if not keep:
+                return "", at
+            copy = scratch / at.name
+            try:
+                shutil.copyfile(at, copy)
+            except BaseException:
+                # Not kept where it could not be handed over: asked again, it is gathered again.
+                at.unlink(missing_ok=True)
+                raise
+        except BaseException:
+            shutil.rmtree(scratch, ignore_errors=True)
+            raise
+        return str(at), copy
 
     def imported(self, archive: Path) -> dict[str, Any]:
         """One archive read back in as an epic, and whether it can be picked up here.
@@ -502,6 +549,8 @@ def detail(
                 "at": one.at,
                 "flow": one.flow,
                 "parent": one.parent,
+                "record": one.record,
+                "where": one.where,
                 # Where its harness ran: `local`, `env`, another environment's machine as
                 # `<backend>[@<provider>]`, or "" for work here; `self` is a run of before's `env`.
                 "harness": "env" if one.harness == "self" else one.harness,
@@ -526,6 +575,7 @@ def calls(called: tuple[Called, ...]) -> list[dict[str, Any]]:
         {
             "flow": one.flow,
             "task": one.task,
+            "record": one.record,
             "began": one.began,
             "ended": one.ended,
             "how": one.how,
@@ -616,7 +666,7 @@ def one(runs: Runs, going: list[dict[str, Any]], name: str) -> dict[str, Any]:
         foreign=hmz.epics.foreign(ran.at),
         going=runs.going(ran),
         **held.get(ran.at, {}),
-    ) | {"calls": calls(hmz.epics.tree(ran.at))}
+    ) | {"state": hmz.epics.state(ran.at), "calls": calls(hmz.epics.tree(ran.at))}
 
 
 def backup(runs: Runs, name: str, to: list[str] | None) -> dict[str, Any]:
@@ -796,7 +846,7 @@ def _span(call: Call) -> dict[str, Any]:
 
 
 def _bundle(call: Call) -> dict[str, Any]:
-    at = RUNS.bundled(RUNS.named(call.params["name"]))
+    at, manifest = RUNS.bundled(RUNS.named(call.params["name"]))
     try:
         handle = files.reading(call.peer, at)
     except Exception:
@@ -807,6 +857,28 @@ def _bundle(call: Call) -> dict[str, Any]:
         "filename": at.name,
         "size": at.stat().st_size,
         "type": BUNDLE,
+        "manifest": manifest,
+    }
+
+
+def _traced(call: Call) -> dict[str, Any]:
+    params = call.params
+    kept, copy = RUNS.gathered(
+        RUNS.named(params["name"]),
+        start=params.get("start"),
+        end=params.get("end"),
+        keep=params.get("keep", True),
+    )
+    try:
+        handle = files.reading(call.peer, copy)
+    except Exception:
+        shutil.rmtree(copy.parent, ignore_errors=True)
+        raise
+    return {
+        "at": kept,
+        "handle": handle,
+        "filename": copy.name,
+        "size": copy.stat().st_size,
     }
 
 
@@ -858,6 +930,7 @@ METHODS: Mapping[str, Handler] = {
     "runs.list": _list,
     "runs.get": _get,
     "runs.trace": _trace,
+    "runs.traced": _traced,
     "runs.timeline": _timeline,
     "runs.span": _span,
     "runs.bundle": _bundle,

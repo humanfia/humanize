@@ -100,6 +100,7 @@ def test_every_method_of_the_family_is_served() -> None:
             "list",
             "get",
             "trace",
+            "traced",
             "timeline",
             "span",
             "bundle",
@@ -466,6 +467,8 @@ def test_an_epics_sessions_say_where_each_harness_ran(
             at="",
             flow="",
             parent="",
+            record="epic.jsonl",
+            where="",
             harness=harness,
         )
         for at, harness in enumerate(("", "local", "env", "self", "ssh@box", "ssh:box"))
