@@ -47,10 +47,11 @@ texts), is not in it.
 
 Each directory also holds its unit's `effects.yaml`.
 
-`prot/daemon/openrpc.json` is the daemon's methods as the protocol states them;
-`src/hmz/rpc/openrpc.json` is the same file, packaged so that `rpc.discover` can return it, and
-a test holds the two to the same bytes. `coganchor/proto/node.proto` is likewise
-`prot/coganchor/node.proto`, copied where the crate's build reads it.
+`prot/daemon/openrpc.json` is the daemon's methods as the protocol states them, and the only
+copy in the repository: `hmz.rpc` reads it there in a checkout, and a release copies it into
+the wheel as `hmz/rpc/openrpc.json`, so that an install's `rpc.discover` can return it.
+`coganchor/proto/node.proto` is `prot/coganchor/node.proto`, copied where the crate's
+build reads it.
 
 ### coganchor
 

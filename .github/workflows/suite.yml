@@ -85,15 +85,15 @@ jobs:
               - tests/unit/conftest.py
             unit-cli: [*unit, src/hmz/cli/**, tests/unit/cli/**]
             unit-coganchor: [*unit, src/hmz/coganchor/**, tests/unit/coganchor/**]
-            # The daemon's tests hold what it serves to the methods of src/hmz/rpc/openrpc.json.
-            unit-daemon: [*unit, src/hmz/daemon/**, tests/unit/daemon/**, src/hmz/rpc/openrpc.json]
+            # The daemon's tests hold what it serves to the methods of prot/daemon/openrpc.json.
+            unit-daemon: [*unit, src/hmz/daemon/**, tests/unit/daemon/**, prot/daemon/openrpc.json]
             unit-flows: [*unit, src/hmz/flows/**, tests/unit/flows/**]
             unit-runtime: [*unit, src/hmz/runtime/**, tests/unit/runtime/**]
             unit-sdk: [*unit, src/hmz/sdk/**, tests/unit/sdk/**]
             unit-tui: [*unit, src/hmz/tui/**, tests/unit/tui/**]
             unit-web: [*unit, src/hmz/web/**, tests/unit/web/**]
             unit-words: [*unit, tests/unit/words/**]
-            unit-rpc: [*unit, src/hmz/rpc/**, tests/unit/rpc/**]
+            unit-rpc: [*unit, src/hmz/rpc/**, tests/unit/rpc/**, prot/daemon/openrpc.json]
             unit-trust: [*unit, src/hmz/trust/**, tests/unit/trust/**]
             unit-reach: [*unit, src/hmz/reach/**, tests/unit/reach/**]
             unit-p2p: [*unit, src/hmz/p2p/**, tests/unit/p2p/**]
@@ -106,6 +106,8 @@ jobs:
               - *shared
               - *kernel
               - src/hmz/{cli,daemon,reach,rpc,sdk,trust,web}/**
+              # hmz.rpc serves rpc.discover and checks every call against it.
+              - prot/daemon/openrpc.json
               - tests/integration/*_daemon*.py
               - tests/integration/doubles_core.py
               - tests/integration/doubles_ssh.py
@@ -113,6 +115,8 @@ jobs:
               - *shared
               - *kernel
               - src/hmz/{cli,daemon,reach,rpc,trust,tui}/**
+              # hmz.rpc serves rpc.discover and checks every call against it.
+              - prot/daemon/openrpc.json
               - tests/integration/*_tui*.py
               - tests/integration/doubles_daemon.py
               - tests/integration/doubles_ssh.py
@@ -126,7 +130,7 @@ jobs:
               # page of prot/cli/.
               - prot/cli/**
               - prot/daemon/schemas/settings.schema.json # test_core_settings_schema.py reads it
-              # test_core_protocol_openrpc.py holds the packaged OpenRPC document to it.
+              # test_core_protocol_openrpc.py holds hmz.rpc's document to it.
               - prot/daemon/openrpc.json
               # test_core_runtime_coverage.py holds every unit's effects.yaml to the variables
               # and hosts the code names, which it reads in the crate and the desktop app as
@@ -152,11 +156,15 @@ jobs:
               # The controller's methods, as test_anchor_controller.py calls them.
               - prot/coganchor/openrpc.json
               - tests/integration/*_anchor*.py
+              # hmz.rpc serves rpc.discover and checks every call against it.
+              - prot/daemon/openrpc.json
               - tests/integration/doubles_core.py
             integration-web:
               - *shared
               - src/hmz/**
               - tests/integration/*_web*.py
+              # hmz.rpc serves rpc.discover and checks every call against it.
+              - prot/daemon/openrpc.json
               # The headers and the policy a page is served with are read out of openapi.yaml.
               - prot/web/**
               - tests/integration/doubles_core.py
@@ -168,14 +176,16 @@ jobs:
               - *shared
               - *kernel
               - src/hmz/{cli,daemon,reach,rpc,p2p,trust}/**
+              # hmz.rpc serves rpc.discover and checks every call against it.
+              - prot/daemon/openrpc.json
               - tests/integration/*_reach*.py
               - tests/integration/doubles_ssh.py
             # The page's own modules, tested by node alone, its writes against the methods of
-            # src/hmz/rpc/openrpc.json.
+            # prot/daemon/openrpc.json.
             js:
               - src/hmz/web/static/**
               - tests/unit/web/js/**
-              - src/hmz/rpc/openrpc.json
+              - prot/daemon/openrpc.json
             # The page's third-party code, and what builds it.
             vendor:
               - src/hmz/web/vendor/**
@@ -307,9 +317,18 @@ jobs:
           npx --yes "@redocly/cli@$REDOCLY" lint prot/web/openapi.yaml
           npx --yes "@asyncapi/cli@$ASYNCAPI" validate prot/daemon/asyncapi.yaml
 
+      # As publish.yml stages it: where hmz.rpc reads the daemon's methods in an install.
+      - name: Stage the daemon's OpenRPC document
+        if: ${{ !cancelled() }}
+        run: cp prot/daemon/openrpc.json src/hmz/rpc/openrpc.json
+
       - name: Build the wheel and the sdist
         if: ${{ !cancelled() }}
         run: uv build --no-sources --out-dir dist
+
+      - name: The wheel carries the daemon's OpenRPC document
+        if: ${{ !cancelled() }}
+        run: unzip -Z1 dist/*.whl | grep -qx "hmz/rpc/openrpc.json"
 
       - name: PyPI will render the description
         if: ${{ !cancelled() }}
