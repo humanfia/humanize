@@ -89,10 +89,9 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.flows": {"hmz.runtime.flowing", "hmz.coganchor.faking"},
     "hmz.runtime.doing": {
         "hmz.coganchor",
-        "hmz.p2p",
-        "hmz.reach",
+        # The daemons a frontend may switch between, which `Hmz.daemons` and ai-chan hold.
+        "hmz.reach.daemons",
         "hmz.rpc",
-        "hmz.trust",
         "hmz.flows",
         "hmz.runtime.backing",
         "hmz.runtime.chatting",
@@ -129,6 +128,17 @@ ALLOWED: dict[str, set[str]] = {
     # The carriers to a daemon: ssh as the anchor reaches it, the socket of this machine's
     # daemon where `where` says it is, and the one pipe each of them is.
     "hmz.reach": {"hmz.coganchor", "hmz.daemon.where", "hmz.rpc.pipe"},
+    # The daemons a frontend may switch between, each reached over the carriers above: TLS
+    # keyed by its secret, a p2p route, and `session.hello`. `Refused` is the one name it
+    # takes from the runtime, until that error is moved beneath every layer.
+    "hmz.reach.daemons": {
+        "hmz.coganchor",
+        "hmz.p2p",
+        "hmz.reach",
+        "hmz.rpc",
+        "hmz.runtime.runner",
+        "hmz.trust",
+    },
     # NDJSON and JSON-RPC over any pipe, which every end of a session speaks: it names nothing.
     "hmz.rpc": set(),
     # The p2p carrier: a WebRTC data channel signalled over public media, in rooms a named
@@ -161,13 +171,7 @@ ALLOWED: dict[str, set[str]] = {
     # A client of a daemon: its socket and JSON-RPC, the flow API's budget, the settings.
     "hmz.sdk": {"hmz.daemon", "hmz.flows", "hmz.reach", "hmz.rpc", "hmz.runtime"},
     # The page's server: its files, and bridges to daemons over `daemon`'s socket and routes.
-    "hmz.web": {
-        "hmz.coganchor",
-        "hmz.daemon",
-        "hmz.reach",
-        "hmz.rpc",
-        "hmz.runtime.doing",
-    },
+    "hmz.web": {"hmz.coganchor", "hmz.daemon", "hmz.reach", "hmz.rpc"},
 }
 
 #: The one pair allowed to name each other, and only lazily.
