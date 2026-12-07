@@ -15,6 +15,7 @@ import platform
 import socket
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.model.machines import imported_as
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ def _local() -> dict[str, Any]:
 
 def _blanks() -> dict[str, dict[str, Any]]:
     """Each backend's fields, by name, as a runtime of it holds them with nothing said."""
-    from hmz.coganchor.machines.store import (
+    from hmz.model.machines import (
         AppleContainerRuntime,
         DockerRuntime,
         SlurmRuntime,
@@ -113,10 +114,8 @@ def write(
     Raises:
       RpcError: 400 for `backend` or `name` among the fields, or a runtime that is not one.
     """
-    if taken := sorted({"backend", "name"} & set(fields)):
-        raise _refused(f"Say {', '.join(taken)} beside fields, not among them.")
+    made = _made(hmz, backend, name, fields)
     try:
-        made = hmz.runtimes.new(backend, name, **fields)
         if replace:
             hmz.runtimes.write(made)
         else:
@@ -137,23 +136,57 @@ def remove(hmz: Any, backend: str, name: str) -> dict[str, Any]:
     return listed(hmz)
 
 
-def check(hmz: Any, backend: str, name: str) -> dict[str, Any]:
+def check(
+    hmz: Any, backend: str, name: str, fields: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """Reaches a runtime and says what it has, each field by name.
 
+    Args:
+      hmz: What keeps the runtimes.
+      backend: Its backend.
+      name: Its name.
+      fields: What it is, for one not saved -- which is reached as it is described and
+        written nowhere -- or None for the one saved under that name.
+
     Raises:
-      RpcError: 404 for no such runtime.
+      RpcError: 404 for no such runtime; 400 for `backend` or `name` among the fields, or
+        fields that are not a runtime.
     """
-    return dataclasses.asdict(hmz.runtimes.check(_found(hmz, backend, name)))
+    one = (
+        _found(hmz, backend, name)
+        if fields is None
+        else _made(hmz, backend, name, fields)
+    )
+    return dataclasses.asdict(hmz.runtimes.check(one))
 
 
-def hosts(hmz: Any) -> dict[str, Any]:
-    """Every `Host` of this machine's ssh configuration, and whether a runtime is saved of it.
+def _made(hmz: Any, backend: str, name: str, fields: Mapping[str, Any]) -> Any:
+    """A runtime as it is described, checked and written nowhere.
+
+    Raises:
+      RpcError: 400 for `backend` or `name` among the fields, or one that is not a runtime.
+    """
+    if taken := sorted({"backend", "name"} & set(fields)):
+        raise _refused(f"Say {', '.join(taken)} beside fields, not among them.")
+    try:
+        return hmz.runtimes.new(backend, name, **fields)
+    except ValueError as why:
+        raise _refused(str(why)) from why
+
+
+def hosts(hmz: Any, config: str | None = None) -> dict[str, Any]:
+    """Every `Host` of an ssh configuration, and whether a runtime is saved of it.
+
+    Args:
+      hmz: What keeps the runtimes.
+      config: The configuration, by its path on this machine, or None -- as for "" -- for
+        the user's own.
 
     Raises:
       RpcError: 503 for an ssh configuration that cannot be read.
     """
     try:
-        found = hmz.runtimes.hosts()
+        found = hmz.runtimes.hosts(config)
     except OSError as why:
         raise RpcError(
             Code.UNAVAILABLE, f"The ssh config could not be read: {why}"
@@ -161,15 +194,26 @@ def hosts(hmz: Any) -> dict[str, Any]:
     saved = {one.name for one in hmz.runtimes.all("ssh")}
     return {
         "hosts": [
-            dataclasses.asdict(one) | {"saved": one.alias in saved} for one in found
+            dataclasses.asdict(one) | {"saved": imported_as(one.alias) in saved}
+            for one in found
         ]
     }
 
 
 def imports(
-    hmz: Any, names: Sequence[object], *, update: bool = False
+    hmz: Any,
+    names: Sequence[object],
+    *,
+    update: bool = False,
+    config: str | None = None,
 ) -> dict[str, Any]:
-    """Saves an ssh runtime for each `Host` named.
+    """Saves an ssh runtime for each `Host` named, of an ssh configuration.
+
+    Args:
+      hmz: What keeps the runtimes.
+      names: The hosts, by their `Host`.
+      update: Whether to write over one an import made already.
+      config: The configuration, by its path on this machine, or None for the user's own.
 
     Returns:
       What :func:`listed` answers afterwards.
@@ -182,7 +226,9 @@ def imports(
     if not all(isinstance(one, str) for one in names):
         raise _refused("Say names as a list of text.")
     try:
-        hmz.runtimes.import_ssh(names=[str(one) for one in names], update=update)
+        hmz.runtimes.import_ssh(
+            config, names=[str(one) for one in names], update=update
+        )
     except ValueError as why:
         raise _refused(str(why)) from why
     return listed(hmz)
@@ -212,10 +258,16 @@ METHODS: Mapping[str, Handler] = {
         _hmz(), call.params["backend"], call.params["name"]
     ),
     "runtimes.check": lambda call: check(
-        _hmz(), call.params["backend"], call.params["name"]
+        _hmz(),
+        call.params["backend"],
+        call.params["name"],
+        call.params.get("fields"),
     ),
-    "runtimes.hosts": lambda _: hosts(_hmz()),
+    "runtimes.hosts": lambda call: hosts(_hmz(), call.params.get("config") or None),
     "runtimes.import": lambda call: imports(
-        _hmz(), call.params["names"], update=call.params.get("update") is True
+        _hmz(),
+        call.params["names"],
+        update=call.params.get("update") is True,
+        config=call.params.get("config") or None,
     ),
 }

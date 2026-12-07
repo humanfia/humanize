@@ -360,6 +360,39 @@ def test_a_read_only_ai_chan_has_no_flow_loaded_by_its_path(
     user.close()
 
 
+def test_a_read_only_ai_chan_reaches_no_runtime_nobody_saved(
+    workspace: tuple[Path, Path],
+) -> None:
+    del workspace
+    daemon.start()
+    user = _session(where.at() / where.SOCKET)
+    said = user.call(
+        "aichan.create",
+        {"scope": "daemon", "nous": AGENT, "preset": "read-only", "task": "hi"},
+        timeout=60,
+    )
+    link = where.at() / f"ai-{said['slot'].removeprefix('ai:')}.sock"
+    assert until(link.exists)
+    ai = _session(link, "ai-chan")
+
+    # Described rather than saved, a runtime runs what it says: an ssh option, an image.
+    described = {
+        "backend": "ssh",
+        "name": "probe",
+        "fields": {"host": "h", "options": {"ProxyCommand": "touch /nowhere"}},
+    }
+    assert (
+        _refused(ai, "runtimes.check", described)
+        == "Ai-chan is read-only, and runtimes.check changes things."
+    )
+    # One saved is asked for by its name, which reads.
+    with pytest.raises(RpcError) as none:
+        ai.call("runtimes.check", {"backend": "ssh", "name": "probe"}, timeout=30)
+    assert none.value.code == 404, none.value.message
+    ai.close()
+    user.close()
+
+
 def test_an_epic_scoped_ai_chan_reaches_her_epic_alone(
     workspace: tuple[Path, Path],
 ) -> None:

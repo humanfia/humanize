@@ -82,6 +82,7 @@ from .pick import (
     iffy,
     params_model,
     params_of,
+    read_machines,
     setting,
     settled,
     spent,
@@ -1795,7 +1796,10 @@ class Flows(Drafts[Chosen]):
             "",
         )
         try:
-            said = await self._shown(Placing(role, was, bound))
+            saved = await read_machines(self._shelf.daemon)
+            said = await self._shown(
+                Placing(role, was, bound, daemon=self._shelf.daemon, saved=saved)
+            )
         finally:
             self.opened()
         if said is None or said == was:

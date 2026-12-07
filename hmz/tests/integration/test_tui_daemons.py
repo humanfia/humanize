@@ -28,6 +28,7 @@ from textual.widgets import OptionList
 from hmz import config, where
 from hmz.coganchor.machines import sshconfig
 from hmz.daemon import link
+from hmz.model import machines
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic
 from hmz.tui import Humanize, pick
@@ -305,7 +306,7 @@ async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
     with homed(host.humanize):
         Hmz().settings.back_up_to([{"name": "far", "url": "file:///far.git"}])
         Hmz().nous.write("claude/opus", tries=2)
-        store.add(store.new("ssh", "gpu", host="gpu.example"))
+        store.add(machines.new("ssh", "gpu", host="gpu.example"))
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, "/settings")

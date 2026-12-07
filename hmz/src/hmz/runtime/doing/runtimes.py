@@ -20,15 +20,17 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.model import machines
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from hmz.coganchor.machines.sshconfig import SSHHost
-    from hmz.coganchor.machines.store import (
+    from hmz.model.machines import (
         AppleContainerRuntime,
         DockerRuntime,
         Runtime,
         SlurmRuntime,
+        SSHHost,
         SSHRuntime,
         SwarmRuntime,
     )
@@ -128,9 +130,7 @@ class Runtimes:
         Raises:
           ValueError: For a field that backend has not got, or a value it cannot take.
         """
-        from hmz.coganchor.machines import store
-
-        return store.new(backend, name, **fields)
+        return machines.new(backend, name, **fields)
 
     def add(self, runtime: Runtime) -> Runtime:
         """Writes a new runtime down.
@@ -236,7 +236,7 @@ class Runtimes:
           What it said, or why it said nothing -- never raising, even for a runtime that
           can no longer be reached the way it was written down.
         """
-        from hmz.coganchor.machines.store import (
+        from hmz.model.machines import (
             AppleContainerRuntime,
             SlurmRuntime,
             SSHRuntime,
@@ -290,11 +290,12 @@ def _last(said: str, status: int) -> str:
 
 def _ssh(runtime: SSHRuntime, seconds: float) -> Checked:
     """An ssh host, asked what a run asks it on the way in."""
+    from hmz.coganchor.machines import store
     from hmz.coganchor.transport import Road, Target
     from hmz.flows import EnvConnectionError
     from hmz.runtime.flowing.environing_ssh import PROBE_SCRIPT, facts_of
 
-    road = Road.to(Target.parse(runtime.target()))
+    road = Road.to(Target.parse(store.target(runtime)))
     status, out, err = _asked(road.line(["/bin/sh", "-c", PROBE_SCRIPT]), seconds)
     if status:
         return Checked(reached=False, said=_last(err, status))
@@ -322,11 +323,11 @@ def _docker(saved: DockerRuntime, seconds: float) -> Checked:
     container hands out nothing and starts nothing, so it is asked only whether that
     container is running.
     """
-    from hmz.coganchor.machines import gpus_listed, gpus_usable
+    from hmz.coganchor.machines import gpus_listed, gpus_usable, store
     from hmz.runtime.flowing.environing_docker import IMAGE
 
     began = time.monotonic()
-    asking = saved.daemon().docker("info", "--format", "{{json .}}")
+    asking = store.daemon(saved).docker("info", "--format", "{{json .}}")
     status, out, err = _asked(asking, seconds)
     try:
         said: object = json.loads(out) if out.strip() else {}
@@ -353,7 +354,7 @@ def _docker(saved: DockerRuntime, seconds: float) -> Checked:
     left = seconds - (time.monotonic() - began)
     answered = (
         gpus_usable(
-            str(saved.daemon()),
+            str(store.daemon(saved)),
             saved.image or IMAGE,
             devices,
             seconds=left,
@@ -394,8 +395,10 @@ def _docker(saved: DockerRuntime, seconds: float) -> Checked:
 
 def _attached(saved: DockerRuntime, info: dict[str, Any], seconds: float) -> Checked:
     """A runtime naming a running container, whose daemon answered: whether it is running."""
+    from hmz.coganchor.machines import store
+
     status, out, err = _asked(
-        saved.daemon().docker(
+        store.daemon(saved).docker(
             "inspect",
             "--type",
             "container",
@@ -470,10 +473,11 @@ def _swarm(saved: SwarmRuntime, seconds: float) -> Checked:
     and `docker node inspect` what each node is and has. What it was written down as handing
     out is held up against what the nodes that may take a task have all told.
     """
+    from hmz.coganchor.machines import store
     from hmz.coganchor.machines.swarm import nodes, swarm_of
 
     began = time.monotonic()
-    daemon = saved.daemon()
+    daemon = store.daemon(saved)
     status, out, err = _asked(daemon.docker("info", "--format", "{{json .}}"), seconds)
     try:
         said: object = json.loads(out) if out.strip() else {}

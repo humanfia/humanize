@@ -574,6 +574,20 @@ def _remote(number: int, path: str) -> OSError:
     return TargetError(number, errno.errorcode[number], path)
 
 
+def dialled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has a saved runtime's daemon and ssh target be what a :class:`Runtime` says they are."""
+    from hmz.coganchor.machines import store
+
+    def daemon(one: Runtime) -> Endpoint:
+        return one.daemon()
+
+    def target(one: Runtime) -> str:
+        return one.target()
+
+    monkeypatch.setattr(store, "daemon", daemon)
+    monkeypatch.setattr(store, "target", target)
+
+
 def reach(
     monkeypatch: pytest.MonkeyPatch,
     remote: FakeRemote | None = None,

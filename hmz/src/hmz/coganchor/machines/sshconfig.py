@@ -15,14 +15,15 @@ import os
 import re
 import shlex
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from hmz.model.machines import SSHHost
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-__all__ = ["SSHHost", "aliases", "default", "hosts", "resolve"]
+__all__ = ["aliases", "default", "hosts", "resolve"]
 
 #: How deep one `Include` may name another, which is ssh's own limit.
 _DEPTH = 16
@@ -47,27 +48,6 @@ _DEFAULT_KEYS = frozenset(
 
 #: How long `ssh -G` is given, which reads files and reaches nothing.
 _RESOLVING = 10.0
-
-
-@dataclass(frozen=True, slots=True)
-class SSHHost:
-    """One host of an ssh config, as `ssh` itself resolves it.
-
-    Attributes:
-      alias: The name it was asked for by.
-      host: The machine it reaches (`HostName`), which is the alias where nothing renames it.
-      user: Who it logs in as.
-      port: The port it dials.
-      identity_files: The keys named for it, and none where it is left to ssh's own.
-      proxy_jump: The host it is reached through, or "".
-    """
-
-    alias: str
-    host: str
-    user: str
-    port: int
-    identity_files: tuple[str, ...] = ()
-    proxy_jump: str = ""
 
 
 def default() -> Path:

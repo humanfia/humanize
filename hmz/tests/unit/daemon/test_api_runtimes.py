@@ -57,12 +57,14 @@ class _Runtimes:
     def check(self, one: _Runtime) -> _Host:
         return _Host(one.name, "reached")
 
-    def hosts(self) -> list[_Host]:
+    def hosts(self, config: str | None = None) -> list[_Host]:
         if not self.readable:
             raise OSError("no such file")
+        self.config = config
         return [_Host("gpu", "gpu.lab"), _Host("cpu", "cpu.lab")]
 
-    def import_ssh(self, names: list[str], *, update: bool) -> None:
+    def import_ssh(self, config: str | None, names: list[str], *, update: bool) -> None:
+        self.config = config
         for name in names:
             if name not in {"gpu", "cpu"}:
                 raise ValueError(f"There is no Host {name}.")
@@ -126,3 +128,28 @@ def test_hosts_are_brought_in_by_name_and_said_saved() -> None:
     _refused(400, runtimes.imports, hmz, [])
     _refused(400, runtimes.imports, hmz, ["nowhere"])
     assert "could not be read" in _refused(503, runtimes.hosts, _hmz(readable=False))
+
+
+def test_a_runtime_described_is_checked_and_saved_nowhere() -> None:
+    hmz = _hmz()
+
+    assert runtimes.check(hmz, "docker", "probe", {}) == {
+        "alias": "probe",
+        "host": "reached",
+    }
+    assert runtimes.listed(hmz)["runtimes"] == []
+    assert _refused(400, runtimes.check, hmz, "docker", "probe", {"name": "x"}) == (
+        "Say name beside fields, not among them."
+    )
+    _refused(400, runtimes.check, hmz, "docker", "probe", {"nope": 1})
+
+
+def test_hosts_are_read_from_the_config_named() -> None:
+    hmz = _hmz()
+
+    runtimes.hosts(hmz, "/etc/ssh/other")
+    assert hmz.runtimes.config == "/etc/ssh/other"
+    runtimes.imports(hmz, ["gpu"], config="/etc/ssh/other")
+    assert hmz.runtimes.config == "/etc/ssh/other"
+    runtimes.imports(hmz, ["cpu"])
+    assert hmz.runtimes.config is None

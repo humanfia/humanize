@@ -52,6 +52,7 @@ from hmz.flows import (
     EnvUnavailable,
     ResourceUnmet,
 )
+from hmz.model import machines
 
 from .environing import Resources
 from .environing_ssh import SSHMachine
@@ -63,8 +64,8 @@ if TYPE_CHECKING:
 
     from hmz.coganchor import AnchorConfig
     from hmz.coganchor.machines import Allocation, Docker
-    from hmz.coganchor.machines.store import DockerRuntime
     from hmz.coganchor.transport import Endpoint
+    from hmz.model.machines import DockerRuntime
 
     from .declaring import EnvRole
 
@@ -389,9 +390,8 @@ def _held(provider: str, backend: str = "") -> Generator[None]:
     named: a swarm's is held the same way, while its service is created.
     """
     from hmz import machine
-    from hmz.coganchor.machines import store
 
-    at = machine() / f".{backend or store.DOCKER}.{provider}.lock"
+    at = machine() / f".{backend or machines.DOCKER}.{provider}.lock"
     with at.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
@@ -610,10 +610,11 @@ class DockerMachine(SSHMachine):
         Raises:
           EnvUnavailable: If the runtime's endpoint cannot be reached as it is written.
         """
+        from hmz.coganchor.machines import store
         from hmz.coganchor.transport import Endpoint, Target
 
         try:
-            endpoint = stored.daemon() if stored is not None else Endpoint()
+            endpoint = store.daemon(stored) if stored is not None else Endpoint()
         except ValueError as error:
             raise EnvUnavailable(f"docker@{provider}: {error}") from error
         role_name = role.name if role is not None else named

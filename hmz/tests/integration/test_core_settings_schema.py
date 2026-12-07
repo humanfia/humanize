@@ -23,6 +23,7 @@ from hmz import config
 from hmz.coganchor import backends, nous
 from hmz.coganchor import settings as kept
 from hmz.coganchor.machines import store
+from hmz.model import machines
 from hmz.reach.daemons import Daemons
 from hmz.runtime.kept import Runs
 from hmz.runtime.settings import POLICIES, Settings, Target
@@ -139,13 +140,16 @@ def _written(workspace: Path) -> dict[str, Any]:
     )
     backends.remember("", ["my-agent", "--acp"])
     for backend, fields in (
-        (store.SSH, {"host": "gpu.example", "user": "me", "port": 22}),
-        (store.DOCKER, {"image": "python:3.12", "gpus": ("0",)}),
-        (store.SWARM, {"image": "python:3.12", "constraints": ("node.role==worker",)}),
-        (store.APPLE_CONTAINER, {"image": "python:3.12"}),
-        (store.SLURM, {"partition": "gpu", "time": "1:00:00"}),
+        (machines.SSH, {"host": "gpu.example", "user": "me", "port": 22}),
+        (machines.DOCKER, {"image": "python:3.12", "gpus": ("0",)}),
+        (
+            machines.SWARM,
+            {"image": "python:3.12", "constraints": ("node.role==worker",)},
+        ),
+        (machines.APPLE_CONTAINER, {"image": "python:3.12"}),
+        (machines.SLURM, {"partition": "gpu", "time": "1:00:00"}),
     ):
-        store.add(store.new(backend, "r1", **fields))
+        store.add(machines.new(backend, "r1", **fields))
     Daemons().write(
         "box",
         {
@@ -204,11 +208,11 @@ def test_the_schema_names_the_top_level_keys_the_code_has(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     ("backend", "kind"),
     [
-        (store.SSH, store.SSHRuntime),
-        (store.DOCKER, store.DockerRuntime),
-        (store.SWARM, store.SwarmRuntime),
-        (store.APPLE_CONTAINER, store.AppleContainerRuntime),
-        (store.SLURM, store.SlurmRuntime),
+        (machines.SSH, machines.SSHRuntime),
+        (machines.DOCKER, machines.DockerRuntime),
+        (machines.SWARM, machines.SwarmRuntime),
+        (machines.APPLE_CONTAINER, machines.AppleContainerRuntime),
+        (machines.SLURM, machines.SlurmRuntime),
     ],
 )
 def test_a_runtime_has_the_fields_its_backend_has(backend: str, kind: type) -> None:
@@ -239,4 +243,4 @@ def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:
         POLICIES
     )
     assert _props(defs["target"]) == set(Target._fields)
-    assert _props(top["runtimes"]) == set(store.BACKENDS)
+    assert _props(top["runtimes"]) == set(machines.BACKENDS)
