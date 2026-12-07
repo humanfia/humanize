@@ -31,9 +31,9 @@ if TYPE_CHECKING:
     from pathlib import Path
     from types import TracebackType
 
+    from hmz.reach.daemons import Remotes
     from hmz.rpc import Call, Peer
     from hmz.runtime import Host
-    from hmz.runtime.doing.daemons import Remotes
 
 __all__ = ["Link", "dialed", "linked", "reached", "remote"]
 

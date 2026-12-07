@@ -1,4 +1,4 @@
-"""`hmz.runtime.doing.daemons`: the daemons written down, and reaching them over their routes."""
+"""`hmz.reach.daemons`: the daemons written down, and reaching them over their routes."""
 
 from __future__ import annotations
 
@@ -13,9 +13,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 import pytest
 
 from hmz.model import Refused
-from hmz.runtime.doing.daemons import (
+from hmz.reach.daemons import (
     ASKING,
-    CARRIED,
     FAILED,
     LOCAL,
     UP,
@@ -23,7 +22,6 @@ from hmz.runtime.doing.daemons import (
     Dialing,
     Remotes,
     Unreached,
-    carried,
     said,
     secured,
 )
@@ -301,7 +299,7 @@ def test_what_is_done_where_no_hmz_is_found_is_said_as_remotes_are_made(
         def __init__(self, version: str | None = None, **said: Any) -> None:
             made.append((version, said))
 
-    monkeypatch.setattr("hmz.runtime.doing.daemons.Remotes", Made)
+    monkeypatch.setattr("hmz.reach.daemons.Remotes", Made)
     assert ASKING == "asking"
     assert isinstance(Daemons().remotes("1.2.3", install=install), Made)
     assert isinstance(Daemons().remotes(), Made)
@@ -322,112 +320,6 @@ def test_a_probe_is_read_by_what_each_line_says() -> None:
     ) == {"hmz": "0.5.0rc1", "daemon": "running"}
     assert said(["hmz: ", "daemon: none"]) == {"hmz": "", "daemon": "none"}
     assert said([]) == {}
-
-
-def _plain(url: str) -> str:
-    """A URL with nothing signed into it, as the flowverses strike one."""
-    return url.replace("me:secret@", "***@")
-
-
-def test_a_batch_carries_the_pages_asked_for_as_settings_calls() -> None:
-    target = SimpleNamespace(
-        name="lab",
-        url="https://me:secret@example.com/epics.git",
-        branch="main",
-        policies=("manual",),
-        every=30,
-    )
-    runtime = SimpleNamespace(
-        held=lambda: {"backend": "ssh", "name": "gpu", "made": "typed", "host": "g"}
-    )
-
-    def _shown(graph: object) -> dict[str, object] | None:
-        return None if graph is None else {"start": graph}
-
-    def graph(*names: str) -> SimpleNamespace:
-        return SimpleNamespace(
-            nodes=tuple(SimpleNamespace(use=name, among=()) for name in names)
-        )
-
-    # Written first, but naming `smart` in its `then`: carried after it.
-    concrete = SimpleNamespace(
-        name="claude/a",
-        virtual=False,
-        tries=2,
-        policy="p",
-        timeout=5,
-        graph=None,
-        then=graph("smart"),
-    )
-    virtual = SimpleNamespace(
-        name="smart",
-        virtual=True,
-        tries=0,
-        policy="q",
-        timeout=0,
-        graph=graph("codex/b"),
-        then=None,
-    )
-    hmz = SimpleNamespace(
-        settings=SimpleNamespace(ai_chan="", details=True, enable_sentry=False),
-        nous=SimpleNamespace(
-            all=lambda: [concrete, virtual],
-            shown=_shown,
-        ),
-        runtimes=SimpleNamespace(all=lambda: [runtime]),
-        backups=SimpleNamespace(targets=lambda: [target], defaults=lambda: ["lab"]),
-        verses=SimpleNamespace(plain=_plain),
-    )
-
-    sent = carried(hmz, CARRIED)
-
-    assert sent == [
-        ("settings.set", {"details": True, "reports": False}),
-        (
-            "nous.set",
-            {
-                "name": "smart",
-                "tries": 0,
-                "policy": "q",
-                "timeout": 0,
-                "graph": {"start": virtual.graph},
-                "then": None,
-            },
-        ),
-        (
-            "nous.set",
-            {
-                "name": "claude/a",
-                "tries": 2,
-                "policy": "p",
-                "timeout": 5,
-                "graph": None,
-                "then": {"start": concrete.then},
-            },
-        ),
-        (
-            "runtimes.set",
-            {"backend": "ssh", "name": "gpu", "fields": {"host": "g"}, "replace": True},
-        ),
-        (
-            "settings.set",
-            {
-                "backup": {
-                    "targets": [
-                        {
-                            "name": "lab",
-                            "url": "https://***@example.com/epics.git",
-                            "branch": "main",
-                            "policies": ["manual"],
-                            "every": 30,
-                        }
-                    ],
-                    "defaults": ["lab"],
-                }
-            },
-        ),
-    ]
-    assert carried(hmz, ["general"]) == sent[:1]
 
 
 class _Peer:
@@ -556,10 +448,10 @@ def test_a_daemon_is_reached_as_the_kind_of_client_asked_for_and_held_as_its_cla
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import hmz.rpc
-    from hmz.runtime.doing.daemons import Client
+    from hmz.reach.daemons import Client
 
     class Mine(Client):
-        """A client that does more than the runtime's, as the SDK's does."""
+        """A client that does more than the plain one, as the SDK's does."""
 
     said: list[tuple[str, str]] = []
 

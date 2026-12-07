@@ -26,10 +26,10 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.backends import Model, Profile
     from hmz.flows import Budget, FlowParams
+    from hmz.reach.daemons import Daemons
     from hmz.runtime.chatting import Person, Prefer, Role
     from hmz.runtime.doing.accounts import Accounts
     from hmz.runtime.doing.backups import Backups
-    from hmz.runtime.doing.daemons import Daemons
     from hmz.runtime.doing.epics import Epics
     from hmz.runtime.doing.flows import Flows, Flowverses
     from hmz.runtime.doing.nous import NousBook
@@ -144,7 +144,7 @@ class Hmz:
     def daemons(self) -> Daemons:
         """The daemons of other machines a frontend may switch to, and reaching them."""
         if self._daemons is None:
-            from hmz.runtime.doing.daemons import Daemons
+            from hmz.reach.daemons import Daemons
 
             self._daemons = Daemons()
         return self._daemons
@@ -152,12 +152,12 @@ class Hmz:
     def carried(self, pages: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
         """The RPC calls that write this machine's settings to another daemon, of some pages.
 
-        What a batch apply calls there, as `hmz.runtime.doing.daemons.carried` says it.
+        What a batch apply calls there, as `hmz.runtime.doing.carrying.carried` says it.
 
         Args:
           pages: Which of `Daemons.CARRIED`.
         """
-        from hmz.runtime.doing.daemons import carried
+        from hmz.runtime.doing.carrying import carried
 
         return carried(self, pages)
 

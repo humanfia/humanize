@@ -46,10 +46,11 @@ texts), is not in it.
 
 Each directory also holds its unit's `effects.yaml`.
 
-`prot/daemon/openrpc.json` is the daemon's methods as the protocol states them;
-`src/hmz/rpc/openrpc.json` is the same file, packaged so that `rpc.discover` can return it, and
-a test holds the two to the same bytes. `crates/coganchor/proto/node.proto` is likewise
-`prot/coganchor/node.proto`, copied where the crate's build reads it.
+`prot/daemon/openrpc.json` is the daemon's methods as the protocol states them, and the only
+copy in the repository: `hmz.rpc` reads it there in a checkout, and a release copies it into
+the wheel as `hmz/rpc/openrpc.json`, so that an install's `rpc.discover` can return it.
+`crates/coganchor/proto/node.proto` is `prot/coganchor/node.proto`, copied where the crate's
+build reads it.
 
 ### coganchor
 
@@ -90,6 +91,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
 | `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller | `rpc`, `runtime.telemetry` |
 | `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `rpc.pipe` |
+| `reach.daemons` | the daemons a frontend may switch between, and the client each is reached as over its routes | `coganchor`, `p2p`, `reach`, `rpc`, `trust` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports | `runtime.flowing`, `coganchor.faking` |
 | `runtime` | the rest of `runtime/` not named below | nothing |
 | `runtime.kept` | | `coganchor.nous`, `coganchor.spelling` |
@@ -103,27 +105,27 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers | `coganchor`, `flows`, `runtime.epic`, `runtime.telemetry` |
 | `runtime.runner` | the `hmz exec` line | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings`, `.telemetry` |
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
-| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `p2p`, `reach`, `rpc`, `trust`, `flows`, and `runtime.backing`, `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
+| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `reach.daemons`, `rpc`, `flows`, and `runtime.backing`, `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
 | `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `p2p`, `reach`, `rpc`, `runtime`, `trust` |
 | `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.routes`, `rpc`, `runtime` |
 | `sdk` | the Python API another program calls: a client of a daemon | `daemon`, `flows`, `reach`, `rpc`, `runtime` |
 | `tui` | the terminal interface | `coganchor`, `flows`, `daemon`, `reach.routes`, `rpc`, and `runtime.flowing`, `.chatting`, `.epic`, `.exporting`, `.kept`, `.telemetry`, `.watching` |
-| `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `daemon`, `reach`, `rpc`, `runtime.doing` |
-| `cli` | every command | anything: it is the one package the table leaves out |
+| `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `daemon`, `reach`, `rpc` |
+| `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry | `sdk`, `tui`, `web`, `words`, and exactly these modules, each an edge still to be taken away but the first (`CLI_EDGES`): `daemon.serving`, `daemon`, `reach`, `reach.daemons`, `runtime`, `runtime.flowing.specs`, `trust.secrets`, `flows`, `coganchor`, `coganchor.agents`, `.backends`, `.prices`, `.releases` |
 
-Naming a layer covers every module inside it, and a module's layer is the longest one it is
-under. `atomic`, `where` and `model`, the modules at the top of `src/hmz/`, are under every
-layer: any layer may import them, as it may `hmz` itself, and they import nothing of Humanize's
-but `hmz`. A type or a pure function two layers would each name goes in `model` rather than in
-the higher of them; anything that keeps state or reaches a file beyond its own stays in its
-layer. The test also holds that:
+Naming a layer covers every module inside it, but in `cli`'s `CLI_EDGES`, which name each
+module alone, and a module's layer is the longest one it is under. `atomic`, `where` and
+`model`, the modules at the top of `src/hmz/`, are under every layer: any layer may import them,
+as it may `hmz` itself, and they import nothing of Humanize's but `hmz`. A type or a pure
+function two layers would each name goes in `model` rather than in the higher of them; anything
+that keeps state or reaches a file beyond its own stays in its layer. The test also holds that:
 
 - **No two layers name each other**, but one pair: `flows` calls into `runtime.flowing` from
   inside `flow`, `load` and `Outworlder.new`, and never at import.
 - **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking`.
 - **A layer's front door loads no other layer** but `atomic`, `where` and `model`, and reading an `hmz exec` line loads neither
   the interface nor the daemon.
-- **Every top-level package but `cli` is in the table.**
+- **Every top-level package is in the table.**
 
 One rule no test checks: import another layer inside the function that needs it, not at the
 top of the module, so that `hmz exec` pays only for what it uses. Ruff's `PLC0415` is off for
@@ -152,6 +154,7 @@ the words `hmz` and the docs use.
 | a view of the web page, or what its server answers | `web/` |
 | a method the daemon serves | `daemon/api/` |
 | a carrier between a client and a daemon | `reach/` |
+| the daemons a frontend may switch between, and reaching one | `reach/daemons.py` |
 | a command | `cli/` |
 | the desktop app's window, pipes, installer or updater | `desktop/src-tauri/` |
 

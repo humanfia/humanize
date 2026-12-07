@@ -41,8 +41,8 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Awaitable, Callable
     from pathlib import Path
 
+    from hmz.reach.daemons import Client
     from hmz.runtime.chatting import Role
-    from hmz.runtime.doing.daemons import Client
 
 __all__ = [
     "LINK",
@@ -99,8 +99,8 @@ def linked() -> socket.socket:
 
 def _session() -> Client:
     """Her one session to the daemon, said hello to as `ai-chan`."""
+    from hmz.reach.daemons import Client
     from hmz.rpc.pipe import SocketPipe
-    from hmz.runtime.doing.daemons import Client
 
     return Client.over(SocketPipe(linked(), trusted=True), kind="ai-chan")
 

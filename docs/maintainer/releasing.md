@@ -67,7 +67,7 @@ pre-release on GitHub and never the latest release; the newest tag without one i
    ```
 
 A patch to an older release: branch `release/X.Y` from its tag, cherry-pick the fix, push the
-branch, which runs `check.yml` on it, and tag its tip. **Checking the package without releasing**: `uv build --no-sources`, then
+branch, which runs `check.yml` on it, and tag its tip. **Checking the package without releasing**: `cp prot/daemon/openrpc.json src/hmz/rpc/` and `uv build --no-sources`, as `publish.yml` builds it, then
 `uvx --from dist/hmz-*.whl hmz --version`.
 
 ## Yanking
