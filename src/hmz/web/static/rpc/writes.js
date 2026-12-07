@@ -1,4 +1,4 @@
-// The writes of src/hmz/rpc/openrpc.json: the methods whose
+// The writes of prot/daemon/openrpc.json: the methods whose
 // parameters include `idem`. tests/unit/web/js checks this list against that document.
 
 /** Every write, by its method. */
