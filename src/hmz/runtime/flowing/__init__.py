@@ -17,11 +17,12 @@ with, are [fakes.py](fakes.py). Where flows come from and what each is called is
 of one is [index.py](index.py); the skills a flow named that live
 somewhere else are fetched by [skills.py](skills.py).
 
-The arrow points one way. Everything here may name the flow API, and it names nothing here at
-the top of its files -- what a flow legitimately needs from this layer, which is defining a
-flow, loading another and making an outworlder, is reached from there when the flow asks for
-it. So a module that moves here moves without a flow anywhere noticing, which is the point of
-the line being where it is.
+The arrow points one way. Everything here may name the flow API, and it names nothing here
+at all -- what a flow legitimately needs from this layer, which is defining a flow, loading
+another, its default environment and making an outworlder, it declares as an `Engine` in
+:mod:`hmz.flows.engine`, and [engine.py](engine.py) registers itself there when it is
+imported. So a module that moves here moves without a flow anywhere noticing, which is the
+point of the line being where it is.
 
 Nothing here drives a coding agent either. That is :mod:`hmz.coganchor`, which the harness
 drivers are written against and which names nothing here.

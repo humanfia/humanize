@@ -17,8 +17,8 @@ from::
     verdict = await review(task, agents={"reviewer": agents["coder"]}, envs=envs, params=...)
 
 Nothing here runs a flow. :func:`flow`, :func:`load` and `Outworlder.new` hand what they
-are given to :mod:`hmz.runtime.flowing` when they are called, which is the one thing this
-package names outside itself and never at import.
+are given to the engine registered with :mod:`hmz.flows.engine`, which names nothing above
+this package: the engine registers itself there.
 """
 
 from __future__ import annotations
@@ -27,6 +27,8 @@ import inspect
 from typing import TYPE_CHECKING, Any, Protocol, overload
 
 import pydantic
+
+from .engine import registered
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Mapping
@@ -332,9 +334,7 @@ def flow(
     caller_globals, caller_locals = _caller(1)
 
     def define(fn: Callable[..., Coroutine[Any, Any, Any]]) -> Flow:
-        from hmz.runtime.flowing.engine import define_flow
-
-        return define_flow(
+        return registered().define_flow(
             fn,
             agents=agents,
             envs=envs,
@@ -380,7 +380,5 @@ def load(ref: str) -> Flow:
       FlowLoadConflict: If loading it would replace a module another flow of the run uses.
       FlowDefinitionError: If what it names is written wrong.
     """
-    from hmz.runtime.flowing.engine import load_flow
-
     caller_globals, _ = _caller(1)
-    return load_flow(ref, caller_globals=caller_globals)
+    return registered().load_flow(ref, caller_globals=caller_globals)

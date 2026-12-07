@@ -37,9 +37,12 @@ and the face it is asked in (:mod:`~hmz.flows.asking`, :mod:`~hmz.flows.faces`),
 everything a flow can catch (:mod:`~hmz.flows.errors`), with the reflective tools a role
 hands its agent, which are :mod:`hmz.coganchor.faking`'s own -- one type each, whichever side
 holds it. The objects a flow is handed are the runtime's, and answer to these
-structurally. Four things here hand their call to :mod:`hmz.runtime.flowing` when it is
-made: :func:`flow`, :func:`load`, :func:`current_env` and `Outworlder.new` -- so importing
-this costs pydantic and nothing of Humanize's own but that one light module.
+structurally. Four things here hand their call to the engine when it is made: :func:`flow`,
+:func:`load`, :func:`current_env` and `Outworlder.new`, through the `Engine` protocol
+:mod:`~hmz.flows.engine` declares and the runtime's engine registers itself against, imported
+by name the first time it is needed if nothing imported it yet -- so this imports nothing
+above it, and importing it costs pydantic and nothing of Humanize's own but that one light
+module.
 """
 
 from __future__ import annotations

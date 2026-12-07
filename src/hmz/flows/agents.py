@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, Self, cast, overl
 import pydantic
 
 from .collecting import RoleCollection
+from .engine import registered
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -776,9 +777,7 @@ class Outworlder(Agent, Protocol):
         Returns:
           The outworlder.
         """
-        from hmz.runtime.flowing.engine import new_outworlder
-
-        return cast("Self", new_outworlder())
+        return cast("Self", registered().new_outworlder())
 
     @property
     def away(self) -> bool:
