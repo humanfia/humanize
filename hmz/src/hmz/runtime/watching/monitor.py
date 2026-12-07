@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from hmz.coganchor import prices
 from hmz.coganchor.agents import KINDS
+from hmz.model.figures import money, thousands
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -27,10 +28,7 @@ __all__ = [
     "Shape",
     "Spend",
     "Under",
-    "lasting",
-    "short",
     "tallied",
-    "thousands",
 ]
 
 #: How far back the rate is measured. Five minutes is long enough to carry across the gaps a
@@ -54,69 +52,9 @@ _FIGURED = 5.0
 #: every figure of an honest run as a floor. Nothing counts tokens in fractions.
 _DUST = 1.0
 
-#: Where a count stops fitting and starts being abbreviated.
-_THOUSAND = 1000
-_MILLION = 1_000_000
 
 #: What separates the parts of a line of figures.
 _DOT = " · "
-
-#: What a clock is read in, in the units the seconds it is given are.
-_MINUTE = 60.0
-_HOUR = 3600.0
-
-
-def thousands(count: float) -> str:
-    """Renders a token count short enough for a status line.
-
-    Args:
-      count: How many tokens. A float because a kind is counted as one -- what a backend
-        reports is what it reports -- and nothing here shows a fraction of a token.
-
-    Returns:
-      The count, abbreviated once it stops fitting.
-    """
-    if count < _THOUSAND:
-        return f"{count:.0f}"
-    if count < _MILLION:
-        return f"{count / _THOUSAND:.1f}k"
-    return f"{count / _MILLION:.2f}M"
-
-
-def lasting(seconds: float) -> str:
-    """How long something has been going, as a box on the diagram says it.
-
-    Args:
-      seconds: How long, in seconds.
-
-    Returns:
-      Seconds under a minute, minutes and seconds under an hour, and hours and minutes above
-      it -- the second figure always two digits, so that a box does not shuffle its contents
-      sideways every time a clock in it ticks past ten.
-    """
-    if seconds < _MINUTE:
-        # Cut rather than rounded: a clock that read 60s for the half-second before it read
-        # 1m00s would be a box counting past the unit it is in.
-        return f"{int(seconds)}s"
-    if seconds < _HOUR:
-        return f"{int(seconds // _MINUTE)}m{int(seconds % _MINUTE):02d}s"
-    return f"{int(seconds // _HOUR)}h{int(seconds % _HOUR // _MINUTE):02d}m"
-
-
-def short(agent: str) -> str:
-    """An agent's name, cut down to what fits beside a transcript.
-
-    Args:
-      agent: The agent id, which is a codename out of Amphoreus unless it was named.
-
-    Returns:
-      Something recognisable and narrow.
-    """
-    kind, _, tail = agent.partition("#")
-    if not tail:  # a flow that named its agents said what it wanted them called
-        return agent[:16]
-    backend = kind.removesuffix("Agent").removesuffix("CLI").removesuffix("Code")
-    return f"{backend.lower()}#{tail[:4]}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -920,7 +858,7 @@ def tallied(monitor: Monitor) -> tuple[str, str] | None:
     # floor rather than quietly reported as the total.
     billed = [spend.dollars for spend in spending if spend.dollars is not None]
     floor = "+" if billed and len(billed) < len(spending) else ""
-    costing = f"{prices.money(sum(billed))}{floor}{_DOT}" if billed else ""
+    costing = f"{money(sum(billed))}{floor}{_DOT}" if billed else ""
     kinds = _DOT.join(
         f"{one.kind} {thousands(one.tokens)}{'' if one.whole else '+'}"
         for one in counted

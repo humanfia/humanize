@@ -770,7 +770,8 @@ def _follows(following: Any, message: dict[str, Any]) -> None:
 
 def _figures(following: Any) -> dict[str, Any]:
     """What an epic has done and spent, worked out of its history records."""
-    from hmz.runtime.watching.monitor import lasting, tallied, thousands
+    from hmz.model.figures import lasting, thousands
+    from hmz.runtime.watching.monitor import tallied
 
     monitor = following.monitor
     moment = time.monotonic()
@@ -830,7 +831,7 @@ def _money(dollars: float | None) -> str:
     """Dollars as the figures write them, "" for a price nobody knows."""
     if dollars is None:
         return ""
-    from hmz.coganchor.prices import money
+    from hmz.model.figures import money
 
     return money(dollars)
 

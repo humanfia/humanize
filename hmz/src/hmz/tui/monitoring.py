@@ -36,8 +36,8 @@ from textual.widgets import Label, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
 from hmz.coganchor.agents import ANYONE, FLOW
-from hmz.coganchor.prices import money
-from hmz.runtime.watching.monitor import Shape, lasting, short, tallied, thousands
+from hmz.model.figures import lasting, money, short, thousands
+from hmz.runtime.watching.monitor import Shape, tallied
 from hmz.words import t
 
 from . import humanfia
@@ -69,8 +69,8 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
     from textual.app import App, ComposeResult
 
+    from hmz.model.agents import Runs
     from hmz.runtime.flowing import EnvRole
-    from hmz.runtime.kept import Runs
     from hmz.runtime.watching.monitor import Counted, Monitor, Under
 
 __all__ = [

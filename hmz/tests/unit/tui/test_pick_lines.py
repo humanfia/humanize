@@ -9,7 +9,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from hmz.flows import Budget, Graceful
-from hmz.runtime.kept import Runs
+from hmz.model.agents import Runs
 from hmz.tui import pick
 from hmz.tui.dropdown import Value
 

@@ -44,7 +44,7 @@ from textual.widget import Widget
 from textual.widgets import ContentSwitcher, Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
 
-from hmz.runtime.watching.monitor import thousands
+from hmz.model.figures import thousands
 from hmz.words import t
 
 from . import humanfia

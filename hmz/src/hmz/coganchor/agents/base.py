@@ -3987,7 +3987,7 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
     from dataclasses import fields, replace
 
     from hmz.coganchor import backends, nous
-    from hmz.coganchor.spelling import parted
+    from hmz.model.agents import parted
 
     from . import driver
     from .config import AgentConfig as Common

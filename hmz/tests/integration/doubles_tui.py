@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any
 
 from textual.widgets import OptionList
 
-from hmz.coganchor.agents.native import NativeCommand
+from hmz.model.agents import NativeCommand
 from hmz.tui import Humanize
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.flows import Flows
@@ -128,7 +128,7 @@ TALKS = _talks()
 
 def talks_set_up(workspace: Path) -> None:
     """Remembers :data:`TALKS` set up in the workspace: the stand-in, and a budget to spend."""
-    from hmz.runtime.kept import read_back
+    from hmz.model.agents import read_back
     from hmz.runtime.settings import Settings
 
     runs = read_back(RUNS)

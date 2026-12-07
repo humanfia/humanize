@@ -116,26 +116,6 @@ def test_where_is_this_machines_own() -> None:
     assert prices.where() == machine() / "prices.json"
 
 
-@pytest.mark.parametrize(
-    ("dollars", "shown"),
-    [
-        (0, "$0.00"),
-        (-1, "$0.00"),
-        (0.00012, "$0.0001"),
-        (0.0099, "$0.0099"),
-        (0.01, "$0.01"),
-        (1.234, "$1.23"),
-        (99.99, "$99.99"),
-        (100, "$100"),
-        (12345.6, "$12,346"),
-        (float("nan"), "$?"),
-        (float("inf"), "$?"),
-    ],
-)
-def test_money(dollars: float, shown: str) -> None:
-    assert prices.money(dollars) == shown
-
-
 def test_nothing_is_priced_before_anything_is_kept() -> None:
     assert prices.price("claude-sonnet-5") is None
     assert prices.cost({"input": 1000}, "claude-sonnet-5") is None

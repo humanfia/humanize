@@ -42,7 +42,7 @@ ALLOWED: dict[str, set[str]] = {
     # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing.
     "hmz.coganchor": {"hmz.rpc", "hmz.runtime.telemetry"},
     "hmz.runtime": set(),
-    "hmz.runtime.kept": {"hmz.coganchor.nous", "hmz.coganchor.spelling"},
+    "hmz.runtime.kept": {"hmz.coganchor.backends"},
     "hmz.runtime.settings": {
         "hmz.runtime.kept",
         "hmz.coganchor.machines.store",
@@ -160,7 +160,6 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.chatting",
         "hmz.runtime.epic",
         "hmz.runtime.exporting",
-        "hmz.runtime.kept",
         "hmz.runtime.telemetry",
         "hmz.runtime.watching",
         "hmz.daemon",
@@ -208,9 +207,7 @@ CLI_EDGES: set[str] = {
     "hmz.coganchor",
     # `hmz skills`: where each agent finds its user's skills.
     "hmz.coganchor.backends",
-    # Printing a run: `KINDS`, the agents there are.
-    "hmz.coganchor.agents",
-    # Printing a run: `PriceError`, `cost`, `money`.
+    # Printing a run: `PriceError`, `cost`.
     "hmz.coganchor.prices",
     # `hmz update`: the newest release.
     "hmz.coganchor.releases",

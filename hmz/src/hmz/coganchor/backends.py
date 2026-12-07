@@ -5491,7 +5491,7 @@ def read(spec: str) -> tuple[str, Profile, str, str, str]:
     # are `provider/id` -- and colons -- MiniMax Code's are `custom_provider:name/id` --
     # while a CLI and an effort never do. So the effort is what follows the last `:` only
     # where that is spelled as one, and left off it is no rung at all.
-    from hmz.coganchor.spelling import parted
+    from hmz.model.agents import parted
 
     backend, slash, said = spec.partition("/")
     model, effort = parted(said)

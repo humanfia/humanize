@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 import hmz.runtime.flowing
-from hmz.coganchor.agents.native import NativeCommand
+from hmz.model.agents import NativeCommand
 from hmz.tui import complete
 from hmz.tui.complete import VIEWS, Command, hinted, offered, paths, tagged
 

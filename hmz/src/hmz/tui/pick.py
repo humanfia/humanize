@@ -80,12 +80,10 @@ from textual.widgets.option_list import Option
 
 from hmz.coganchor import backends
 from hmz.coganchor.agents import SWARM, driver
-from hmz.coganchor.prices import money
-from hmz.coganchor.spelling import parted
 from hmz.flows import Budget, Graceful
-from hmz.runtime.kept import Runs
+from hmz.model.agents import Runs, parted
+from hmz.model.figures import lasting, money, thousands
 from hmz.runtime.telemetry import KEPT, SENT
-from hmz.runtime.watching.monitor import lasting, thousands
 from hmz.words import known, t
 
 from . import humanfia
@@ -2479,7 +2477,7 @@ def _cli(runs: Runs) -> str:
 def _model(runs: Runs) -> str:
     """What one agent of the menu runs, out of the `cli/model:effort` it was set up as.
 
-    Read from both ends, as :func:`hmz.runtime.kept.read_back` reads the same word: a model
+    Read from both ends, as :func:`hmz.model.agents.read_back` reads the same word: a model
     may hold slashes and colons of its own, while a CLI and an effort never do.
 
     Args:
@@ -14178,7 +14176,7 @@ class Epics(Sheet[Doing]):
         """
         import asyncio
 
-        from hmz.runtime.exporting import sized
+        from hmz.model.figures import sized
 
         self._said = t("Exporting…")
         self._fill()
@@ -15177,7 +15175,7 @@ class RemoteEpics(Sheet[Doing]):
         """
         import asyncio
 
-        from hmz.runtime.exporting import sized
+        from hmz.model.figures import sized
 
         showing = cast(
             "App[None]",

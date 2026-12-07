@@ -451,7 +451,7 @@ def spec(backend: str, model: str, provider: str = "", effort: str = "") -> str:
       `<backend>[@<provider>]/<model>[:<effort>]`: no effort is left off, but written `:auto`
       after a model whose own name ends in `:` and a word, which would be read as its effort.
     """
-    from hmz.coganchor.spelling import parted
+    from hmz.model.agents import parted
 
     account = f"@{provider}" if provider else ""
     if not effort or effort == backends.AUTO:
@@ -489,7 +489,7 @@ def _bare(name: str) -> str:
     if "/" not in name:
         return ""
     backend, _, rest = name.partition("/")
-    from hmz.coganchor.spelling import parted
+    from hmz.model.agents import parted
 
     model, effort = parted(rest)
     return spec(backend, model) if effort else ""
@@ -916,7 +916,7 @@ def _price(name: str) -> float | None:
     if "/" not in name:
         return None
     from hmz.coganchor import prices
-    from hmz.coganchor.spelling import parted
+    from hmz.model.agents import parted
 
     model, _ = parted(name.partition("/")[2])
     try:

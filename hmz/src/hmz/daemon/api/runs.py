@@ -443,8 +443,7 @@ def labelled(spent: dict[str, Any] | None) -> dict[str, Any] | None:
     """What a run spent, with each figure also said as the terminal interface says it."""
     if spent is None:
         return None
-    from hmz.coganchor.prices import money
-    from hmz.runtime.watching.monitor import lasting, thousands
+    from hmz.model.figures import lasting, money, thousands
 
     cost = spent.get("cost")
     tokens = spent.get("output_tokens")

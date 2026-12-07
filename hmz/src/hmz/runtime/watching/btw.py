@@ -17,7 +17,7 @@ import threading
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from hmz.coganchor.prices import money
+from hmz.model.figures import money
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
