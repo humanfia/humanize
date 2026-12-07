@@ -64,8 +64,6 @@ from textual.theme import Theme
 from textual.widgets import OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
-from hmz.coganchor import releases
-from hmz.coganchor.prices import refresh
 from hmz.daemon import Hmz
 from hmz.model.agents import NativeCommand, read_back, written
 from hmz.model.figures import short
@@ -96,6 +94,7 @@ from .monitoring import (
 )
 from .noticing import Noticed, local
 from .pick import (
+    _UNREACHED,  # pyright: ignore[reportPrivateUsage]
     AI_NEW,
     DETACHES,
     FOLLOWS,
@@ -114,6 +113,7 @@ from .pick import (
     RemoteEpics,
     Reports,
     Runs,
+    _rpc,  # pyright: ignore[reportPrivateUsage]
     agents_here,
     ai_chan,
     ai_scope,
@@ -151,7 +151,6 @@ if TYPE_CHECKING:
     from hmz.flows import Budget
     from hmz.runtime.chatting import Prefer
     from hmz.runtime.epic import Ran
-    from hmz.runtime.flowing import Update
     from hmz.runtime.watching.monitor import Monitor
     from hmz.runtime.watching.tally import Seen, Tally
 
@@ -304,6 +303,18 @@ _NAMED = re.compile(
 #: How long a request made on the way out is given to be answered: the interface is going,
 #: and a host that will not answer is not one to be left behind a frozen screen for.
 _PATIENCE = 10.0
+
+#: How long a daemon that has only just started is given to hear from PyPI which release is the
+#: newest: the time it gives PyPI, and some.
+_HEARD = 15.0
+
+#: How long this machine's daemon is given to say everything it says for a report of something
+#: going wrong: it may be what went wrong, and a report waits on nothing.
+_GLANCE = 2.0
+
+#: How long this machine's daemon is given to fetch one flowverse's index as the interface
+#: opens: a first clone, on a slow connection, is a while.
+_FETCHING = 600.0
 
 
 def _first(because: str) -> str:
@@ -1674,11 +1685,6 @@ class Humanize(App[None]):
         self._asks_about_reports()
         self._freshens_flows()
         self._looks_for_resume()
-        # What a token costs in money, asked for as this opens -- as every run asks for it as
-        # it starts -- once, on a thread of its own, so that nothing drawn afterwards ever
-        # waits on a network. What is already kept is served
-        # throughout, including while this is still in the air and including if it never lands.
-        refresh()
         threading.Thread(
             target=self._tells_of_releases, daemon=True, name="humanize-releases"
         ).start()
@@ -1892,17 +1898,54 @@ class Humanize(App[None]):
         or reaching the endpoint an account points one at: a prompt cannot wait on either, and
         six at once is six of them. A backend that will not answer is left alone rather than
         retried -- the `check again` button under its models is what asks again.
+
+        All of it of this machine's daemon: `flows.backends` for when each was last asked,
+        `accounts.models` to ask one. A daemon asks the stale ones itself as it starts, so each
+        is looked at again just before it is asked, and one the daemon has asked in the
+        meantime is only read.
         """
         import asyncio
 
-        accounts = self.hmz.accounts
-        installed, _ = await asyncio.to_thread(agents_here)
-        for backend in installed:
-            if not accounts.stale(backend):
-                continue
+        def asked() -> dict[str, str]:
+            """When each installed CLI last said what it runs as the account nobody chose."""
+            said = cast("dict[str, Any]", _rpc(LOCAL_DAEMON, "flows.backends") or {})
+            clis = cast("dict[str, dict[str, Any]]", said.get("clis") or {})
+
+            def own(held: dict[str, Any]) -> str:
+                accounts = cast("list[dict[str, Any]]", held.get("accounts") or [])
+                return next(
+                    (
+                        str(one.get("asked") or "")
+                        for one in accounts
+                        if one.get("name") == ""
+                    ),
+                    "",
+                )
+
+            return {cli: own(held) for cli, held in clis.items()}
+
+        from hmz.coganchor.models import overdue
+
+        try:
+            due = [
+                cli
+                for cli, when in (await asyncio.to_thread(asked)).items()
+                if overdue(when)
+            ]
+        except _UNREACHED as why:
+            self.log(f"failed to read which backends report their models: {why}")
+            return
+        for backend in due:
             try:
-                await asyncio.to_thread(accounts.ask, backend)
-            except Exception as why:  # noqa: BLE001 -- a CLI that will not say what it runs
+                if overdue((await asyncio.to_thread(asked)).get(backend, "")):
+                    await asyncio.to_thread(
+                        _rpc,
+                        LOCAL_DAEMON,
+                        "accounts.models",
+                        {"cli": backend, "name": ""},
+                        writes=True,
+                    )
+            except _UNREACHED as why:
                 # Not raised at whoever opened the interface: nobody asked for this, and a
                 # backend that will not answer is one to ask again from the models.
                 self.log(f"{backend} failed to report available models: {why}")
@@ -1942,31 +1985,55 @@ class Humanize(App[None]):
 
         Once they are in, every installed flow whose index lists a newer release is said, once,
         in the transcript -- which version, and where it is updated from.
+
+        All of it of this machine's daemon, whose flowverses are the machine's:
+        `flowverses.list` for which there are, `flowverses.fetch` for each, and
+        `flowverses.get` either side of a fetch for whether it brought anything down.
         """
         import asyncio
 
-        verses = self.hmz.verses
-        for one in await asyncio.to_thread(verses.all):
-            if not one.url:
-                continue
-            if one.fetched and await asyncio.to_thread(verses.edited, one):
-                continue
-            was = await asyncio.to_thread(verses.standing, one)
+        def index(name: str) -> object:
+            """What one index lists, or None where it would not say."""
             try:
-                await asyncio.to_thread(verses.fetch, one.name)
-            except Exception as why:  # noqa: BLE001 -- an index that would not fetch again
+                return _rpc(LOCAL_DAEMON, "flowverses.get", {"name": name})
+            except _UNREACHED:
+                return None
+
+        try:
+            verses = cast(
+                "dict[str, Any]",
+                await asyncio.to_thread(_rpc, LOCAL_DAEMON, "flowverses.list") or {},
+            )
+        except _UNREACHED as why:
+            self.log(f"failed to read the flowverses: {why}")
+            return
+        for one in cast("list[dict[str, Any]]", verses.get("verses") or []):
+            name = str(one.get("name") or "")
+            if not one.get("url") or (one.get("fetched") and one.get("edited")):
+                continue
+            was = await asyncio.to_thread(index, name)
+            try:
+                await asyncio.to_thread(
+                    _rpc,
+                    LOCAL_DAEMON,
+                    "flowverses.fetch",
+                    {"name": name},
+                    writes=True,
+                    seconds=_FETCHING,
+                )
+            except _UNREACHED as why:
                 # Not raised at whoever opened the interface: nobody asked for this, and what
                 # was fetched last time is still there to install from.
-                self.log(f"failed to update flowverse {one.name}: {why}")
+                self.log(f"failed to update flowverse {name}: {why}")
                 continue
-            if await asyncio.to_thread(verses.standing, one) != was:
+            if await asyncio.to_thread(index, name) != was:
                 # Something came down, so the menus holding what the index listed before it
                 # are holding a list that is out of date.
                 self._flows_changed()
         newer = await self._counts_updates()
         if newer:
             listed = ", ".join(
-                f"{one.installed.called} {one.installed.version} \N{UPWARDS ARROW} {one.version}"
+                f"{one.get('flow')} {one.get('from')} \N{UPWARDS ARROW} {one.get('to')}"
                 for one in newer
             )
             said = t(
@@ -1975,15 +2042,22 @@ class Humanize(App[None]):
             )
             self.show(f"[dim]{said}[/dim]")
 
-    async def _counts_updates(self) -> list[Update]:
-        """Counts the installed flows with a newer release, for the status line, and answers."""
+    async def _counts_updates(self) -> list[dict[str, Any]]:
+        """Counts the installed flows with a newer release, for the status line, and answers.
+
+        Each as `flowverses.list` of this machine's daemon answers it: `flow`, `from`, `to`.
+        """
         import asyncio
 
         try:
-            newer = await asyncio.to_thread(self.hmz.verses.updates)
-        except Exception as why:  # noqa: BLE001 -- an index that will not read is no crash
+            listed = await asyncio.to_thread(_rpc, LOCAL_DAEMON, "flowverses.list")
+        except _UNREACHED as why:
             self.log(f"failed to read flowverses for updates: {why}")
             return []
+        newer = cast(
+            "list[dict[str, Any]]",
+            cast("dict[str, Any]", listed or {}).get("updates") or [],
+        )
         self._updates = len(newer)
         return newer
 
@@ -2011,13 +2085,20 @@ class Humanize(App[None]):
         self._looks_for_resume()
 
     def _tells_of_releases(self) -> None:
-        """Says, once, that a newer release of Humanize is out, asking PyPI where it has got old.
+        """Says, once, that a newer release of Humanize is out, as this machine's daemon knows it.
 
-        On a thread of its own, which is what asking may hold up for as long as it takes.
+        The daemon asks PyPI where what it keeps has got old, as it starts and a day at a time
+        after, and says what it last learned as `newer` in every `session.hello`. One that has
+        only just started may not have heard back yet, so where it says nothing it is asked
+        once more, after the time PyPI is given to answer.
+
+        On a thread of its own, which is what waiting for that holds up.
         """
-        releases.refresh(wait=True)
-        newer = releases.newer()
-        # Closed before PyPI answered, which leaves nobody to say it to.
+        newer = _newer()
+        if not newer:
+            time.sleep(_HEARD)
+            newer = _newer()
+        # Closed before the daemon said, which leaves nobody to say it to.
         with contextlib.suppress(RuntimeError):
             if newer:
                 self.call_from_thread(
@@ -7220,37 +7301,101 @@ def _answer_of(record: Mapping[str, Any]) -> object:
 def _machine() -> dict[str, object]:
     """What the interface knows about this machine, for a report of something going wrong.
 
-    Which coding agents are installed, which accounts exist and how each was signed in, what
-    each backend would load as skills, and where flows come from. Names and counts only: an
-    account's variables are named nowhere and its values are read nowhere, and a skill is its
-    name and the CLI that would load it.
+    Which coding agents are installed, which accounts exist and how each was signed in, and
+    where flows come from -- each as this machine's daemon answers it (`flows.backends`,
+    `accounts.list`, `flowverses.list`), where it answers within a glance. Names and counts
+    only: an account's variables are named nowhere and its values are read nowhere.
+
+    A report is made where the daemon may be what went wrong, so none is started for it and
+    none is waited on: what it does not say at once is left out, and nothing is raised.
 
     Returns:
       The description, as plain values something can write out as YAML.
     """
     import platform
 
-    from hmz.coganchor.agents.skills import skills
-
-    held = Hmz()
-    # This process's own look, never the daemon's: a report is made where the daemon may
-    # be what went wrong, and asking it would start one or wait on it.
-    installed = sorted(held.installed())
-    return {
+    found: dict[str, object] = {
         "python": platform.python_version(),
         "system": platform.system(),
-        "clis": installed,
-        "accounts": [
-            {"cli": one.cli, "name": one.name or "as local", "way": one.way or "-"}
-            for one in held.accounts.all()
-        ],
-        "skills": {
-            cli: [one.name for one in skills(cli)] for cli in installed if skills(cli)
-        },
-        "flowverses": [
-            {"name": one.name, "fetched": one.fetched} for one in held.verses.all()
-        ],
     }
+    # The cheap ones first: `flows.backends` reads every account's models.
+    said = _glances("accounts.list", "flowverses.list", "flows.backends")
+    backends = said.get("flows.backends")
+    if backends is not None:
+        found["clis"] = sorted(cast("dict[str, Any]", backends.get("clis") or {}))
+    accounts = said.get("accounts.list")
+    if accounts is not None:
+        found["accounts"] = [
+            {
+                "cli": str(one.get("cli") or ""),
+                "name": str(one.get("name") or "") or "as local",
+                "way": str(one.get("way") or "") or "-",
+            }
+            for one in cast("list[dict[str, Any]]", accounts.get("accounts") or [])
+        ]
+    verses = said.get("flowverses.list")
+    if verses is not None:
+        found["flowverses"] = [
+            {"name": str(one.get("name") or ""), "fetched": bool(one.get("fetched"))}
+            for one in cast("list[dict[str, Any]]", verses.get("verses") or [])
+        ]
+    return found
+
+
+def _glances(*methods: str) -> dict[str, dict[str, Any]]:
+    """What this machine's daemon answers to each method, asked without starting or waiting.
+
+    One session, and :data:`_GLANCE` for all of it, saying hello included: a method it
+    refused, answered with other than an object, or had not answered by then is left out,
+    and one not reached leaves everything out.
+
+    Args:
+      methods: The methods, each taking nothing.
+
+    Returns:
+      Each answer, by its method.
+    """
+    from hmz import where
+    from hmz.daemon.link import dialed
+
+    answered: dict[str, dict[str, Any]] = {}
+    until = time.monotonic() + _GLANCE
+    try:
+        peer, _ = dialed(where.at(), kind="tui", seconds=_GLANCE)
+    except Exception:  # noqa: BLE001 -- no daemon to ask is a report without its answers
+        return answered
+    try:
+        for method in methods:
+            left = until - time.monotonic()
+            if left <= 0:
+                break
+            try:
+                said: object = peer.call(method, {}, timeout=left)
+            except Exception:  # noqa: BLE001, S112 -- one it would not answer is left out
+                continue
+            if isinstance(said, dict):
+                answered[method] = cast("dict[str, Any]", said)
+    finally:
+        with contextlib.suppress(Exception):
+            peer.close()
+    return answered
+
+
+def _newer() -> str:
+    """A newer release of Humanize, as this machine's daemon says it in hello, or "".
+
+    The daemon this interface reached as it opened, which is not started again for this.
+    """
+    from hmz import where
+    from hmz.daemon.link import dialed
+
+    try:
+        peer, said = dialed(where.at(), kind="tui")
+    except _UNREACHED:
+        return ""
+    with contextlib.suppress(Exception):
+        peer.close()
+    return str(said.get("newer") or "")
 
 
 #: How long one `env.*` call is waited on: a host that stopped answering must not hold a shell

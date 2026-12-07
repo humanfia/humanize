@@ -103,6 +103,6 @@ Do not report a vulnerability in a public issue. Report it privately at [github.
 - Logs are not scrubbed. Remove keys, tokens, and private data before sharing them.
 - Each unique crash location is reported once per process. A halted epic is reported at most once.
 - Processes read the reporting setting at startup. If you change it in the app, running processes keep the old setting until they restart.
-- Only the `hmz` terminal interface adds the machine's installed coding agents, accounts, skills, and flowverses to a report. Other processes describe only the running flow and its agents.
+- Only the `hmz` terminal interface adds the machine's installed coding agents, accounts, and flowverses to a report, as the daemon on this machine lists them; any of these the daemon does not answer within two seconds is left out. Other processes describe only the running flow and its agents.
 - Only processes that initialize reporting send reports: `hmz`, `hmz exec`, runs managed by the daemon, and scripts that call `Hmz().reports()`.
 - See [settings.toml](/reference/settings) and [Environment variables](/reference/environment) for configuration details, and [Security](/user/security) for what agents can access.
