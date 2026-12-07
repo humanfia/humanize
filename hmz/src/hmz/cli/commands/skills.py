@@ -74,9 +74,18 @@ _STATES: Final = {
 
 
 def _version() -> str:
-    from hmz import coganchor
+    """The release of hmz this is, as its installed metadata says, or "unknown" without any.
 
-    return coganchor.__version__
+    Asked when a skill is written or listed rather than at import, as reaching the metadata
+    costs more than the rest of this module.
+    """
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("hmz")
+    except PackageNotFoundError:
+        # A source tree run without being installed, which has a version nowhere to read.
+        return "unknown"
 
 
 def _leaves(said: dict[str, Any]) -> Iterator[dict[str, Any]]:

@@ -197,13 +197,15 @@ CLI_EDGES: set[str] = {
     "hmz.reach.daemons",
     # `hmz daemons`: the `Secret` a route is keyed by.
     "hmz.trust.secrets",
-    # Closing the interface: `Hmz().backups.wait`.
+    # Named by nothing any more: closing the interface waited on `Hmz().backups`, which the
+    # daemon fills and waits on, not the command line.
     "hmz.runtime",
     # `hmz epic` and `hmz flows`: `parse_budget`, `parse_params`, `SpecError`.
     "hmz.runtime.flowing.specs",
     # A flow's own command line: `BudgetExceeded`, what a run that spent its budget raises.
     "hmz.flows",
-    # `hmz skills` and `hmz update`: `__version__`.
+    # Named by nothing any more: `hmz skills` and `hmz update` read their version off the
+    # installed metadata, as `__version__` did.
     "hmz.coganchor",
     # No longer named: `hmz skills` asks the daemon's `harnesses.skills`.
     "hmz.coganchor.backends",

@@ -43,6 +43,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         _profile("litellm", tmp_path),
     )
     monkeypatch.setattr(hmz.coganchor.backends, "profiles", lambda: known)
+
     def program(name: str) -> str | None:
         return "/bin/codex" if name == "codex" else None
 
