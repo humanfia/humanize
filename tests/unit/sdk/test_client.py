@@ -1,4 +1,4 @@
-"""`hmz.sdk.client.Client`: the runtime's client, with this machine's daemon reached, mocked."""
+"""`hmz.sdk.client.Client`: every frontend's client, with this machine's daemon reached, mocked."""
 
 from __future__ import annotations
 
@@ -7,14 +7,14 @@ from unittest import mock
 import pytest
 
 import hmz.daemon
+import hmz.reach.daemons
 import hmz.rpc.pipe
-import hmz.runtime.doing.daemons
 from hmz.daemon import where
 from hmz.sdk.client import Client
 
 
-def test_the_client_is_the_runtimes() -> None:
-    assert issubclass(Client, hmz.runtime.doing.daemons.Client)
+def test_the_client_is_the_one_every_frontend_holds() -> None:
+    assert issubclass(Client, hmz.reach.daemons.Client)
 
 
 @pytest.fixture

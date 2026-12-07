@@ -26,7 +26,7 @@ PROT = ROOT / "prot"
 #: with the units of `prot/` that program is.
 PROGRAMS = {
     ROOT / "src" / "hmz": ("daemon", "cli", "tui", "web", "flow", "sdk"),
-    ROOT / "crates" / "coganchor" / "src": ("coganchor",),
+    ROOT / "coganchor" / "src": ("coganchor",),
     ROOT / "desktop" / "src-tauri" / "src": ("desktop",),
 }
 SOURCES = tuple(PROGRAMS)

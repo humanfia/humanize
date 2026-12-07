@@ -94,7 +94,7 @@ def test_the_runs_are_this_workspaces(tmp_path: Path) -> None:
 def test_what_a_batch_carries_is_this_machines_own_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.runtime.doing import daemons
+    from hmz.runtime.doing import carrying
 
     hmz = Hmz(tmp_path)
     seen: list[tuple[object, tuple[str, ...]]] = []
@@ -103,7 +103,7 @@ def test_what_a_batch_carries_is_this_machines_own_settings(
         seen.append((by, pages))
         return [("/api/settings", {"details": True})]
 
-    monkeypatch.setattr(daemons, "carried", carried)
+    monkeypatch.setattr(carrying, "carried", carried)
 
     assert hmz.carried(("general",)) == [("/api/settings", {"details": True})]
     assert seen == [(hmz, ("general",))]

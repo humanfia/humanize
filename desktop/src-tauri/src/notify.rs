@@ -331,7 +331,7 @@ mod tests {
         assert!(at(
             "/Applications/Humanize Desktop.app/Contents/MacOS/humanize"
         ));
-        assert!(!at("/repo/desktop/src-tauri/target/debug/humanize"));
+        assert!(!at("/repo/target/debug/humanize"));
         assert!(!at("/x/Contents/MacOS/humanize"));
         assert!(!at("/x.app/MacOS/humanize"));
         assert!(!at("humanize"));

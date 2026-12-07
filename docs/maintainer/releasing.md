@@ -12,7 +12,7 @@ is yanked, and the next one fixes it.
 ## How it works
 
 `main`'s `pyproject.toml`, `desktop/src-tauri/tauri.conf.json` and
-`crates/coganchor/Cargo.toml` say `0.0.0`. Any pushed tag `vX.Y.Z`, or `vX.Y.Z-beta.1` and the
+`coganchor/Cargo.toml` say `0.0.0`. Any pushed tag `vX.Y.Z`, or `vX.Y.Z-beta.1` and the
 like, releases the commit it names as that version: nothing checks the branch or the version.
 
 **`publish.yml`**, on the tag's push, first runs every check of `suite.yml` on every system, as
@@ -67,7 +67,7 @@ pre-release on GitHub and never the latest release; the newest tag without one i
    ```
 
 A patch to an older release: branch `release/X.Y` from its tag, cherry-pick the fix, push the
-branch, which runs `check.yml` on it, and tag its tip. **Checking the package without releasing**: `uv build --no-sources`, then
+branch, which runs `check.yml` on it, and tag its tip. **Checking the package without releasing**: `cp prot/daemon/openrpc.json src/hmz/rpc/` and `uv build --no-sources`, as `publish.yml` builds it, then
 `uvx --from dist/hmz-*.whl hmz --version`.
 
 ## Yanking

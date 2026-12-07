@@ -48,36 +48,22 @@ updates:
     commit-message:
       prefix: chore
 
-  # The macOS app: its crates, and the Tauri CLI that bundles it.
+  # The Cargo workspace: coganchor, the anchor's own program, and the desktop app, on one lock.
   - package-ecosystem: cargo
-    directory: /desktop/src-tauri
+    directory: /
     labels: []
     schedule:
       interval: monthly
     cooldown:
       default-days: 7
     groups:
-      desktop:
+      cargo:
         patterns: ["*"]
     commit-message:
       prefix: build
       include: scope
 
-  # coganchor, the anchor's own program.
-  - package-ecosystem: cargo
-    directory: /crates/coganchor
-    labels: []
-    schedule:
-      interval: monthly
-    cooldown:
-      default-days: 7
-    groups:
-      coganchor:
-        patterns: ["*"]
-    commit-message:
-      prefix: build
-      include: scope
-
+  # The Tauri CLI that bundles the desktop app.
   - package-ecosystem: npm
     directory: /desktop
     labels: []

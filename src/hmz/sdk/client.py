@@ -1,6 +1,6 @@
 """One JSON-RPC session with one daemon, as a program of the SDK holds it.
 
-The client is the runtime's own (:class:`hmz.runtime.doing.daemons.Client`, what the registry
+The client is the one every frontend holds (:class:`hmz.reach.daemons.Client`, what the registry
 of other machines' daemons hands out too): this adds only reaching this machine's daemon,
 which starting it where none runs is the daemon layer's to do,
 reaching another machine's by the name that registry keeps it under, and the families of
@@ -12,11 +12,11 @@ from __future__ import annotations
 import functools
 from typing import TYPE_CHECKING
 
-from hmz.runtime.doing.daemons import Client as Session
+from hmz.reach.daemons import Client as Session
 
 if TYPE_CHECKING:
+    from hmz.reach.daemons import Remotes
     from hmz.rpc import Kind
-    from hmz.runtime.doing.daemons import Remotes
 
     from .families.accounts import Accounts
     from .families.aichan import AiChan
@@ -87,7 +87,7 @@ class Client(Session):
     def named(cls, name: str, *, kind: Kind = "sdk") -> Client:
         """A session with another machine's daemon, by the name the registry keeps it under.
 
-        Reached over its routes as :class:`hmz.runtime.doing.daemons.Remotes` reaches it,
+        Reached over its routes as :class:`hmz.reach.daemons.Remotes` reaches it,
         never installing `hmz` on a machine that has none, and let go of whole when the
         client is closed. A daemon being reached or brought
         to this version is waited for, until it is up or has failed.
@@ -102,7 +102,7 @@ class Client(Session):
         """
         import time
 
-        from hmz.runtime.doing.daemons import (
+        from hmz.reach.daemons import (
             CONNECTING,
             INSTALLING,
             Daemons,

@@ -1,0 +1,20 @@
+# The repository's Rust: `coganchor`, the anchor as one static program, and `humanize`, the
+# desktop app. One lock and one `target/` for both; cargo reads profiles from here alone.
+
+[workspace]
+resolver = "3"
+members = ["coganchor", "desktop/src-tauri"]
+
+# coganchor's release, which the wheel carries. It unwinds: it catches panics.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+# The app's release, built for size and aborting on a panic: `pnpm tauri build -- --profile
+# desktop`, which leaves its bundles in `target/[<triple>/]desktop/bundle`.
+[profile.desktop]
+inherits = "release"
+opt-level = "s"
+panic = "abort"

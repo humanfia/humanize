@@ -195,9 +195,9 @@ dev = [
     # The web interface's page is driven in a real browser by `tests/system/web`: what it
     # draws and what it sends are only seen there.
     "playwright>=1.55",
-    # src/hmz/rpc/openrpc.json, the daemon's methods as prot/daemon/openrpc.json states
-    # them, is held to the OpenRPC meta-schema, which is a JSON Schema; the meta-schema it
-    # refers to is registered with jsonschema's own reference resolver.
+    # prot/daemon/openrpc.json, the daemon's methods, is held to the OpenRPC meta-schema,
+    # which is a JSON Schema; the meta-schema it refers to is registered with jsonschema's own
+    # reference resolver.
     "jsonschema>=4.26",
     # stubtest holds the runtime of `hmz.flows` and `hmz.sdk` to the stubs under prot/flow/
     # and prot/sdk/, which state every public signature.
@@ -336,6 +336,8 @@ ignore = [
 "src/hmz/daemon/api/__init__.py" = ["E501"]
 # What a command line writes, it prints.
 "src/hmz/cli/**" = ["T201"]
+# And so does the daemon process `hmz daemon serve` hands its line to.
+"src/hmz/daemon/serving.py" = ["T201"]
 # And so does a flow: what it prints is what its run shows whoever is watching. The stand-in
 # loops are written the way anybody's flow is, against what the flow API hands every one of
 # them: the params and context a flow is called with whether or not it reads them, and a
