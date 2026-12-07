@@ -36,5 +36,9 @@ Commit what it wrote under `web/static/vendor/`. CI's `vendor` job builds it aga
 from the lockfile and fails if the committed files differ. pre-commit leaves that folder
 alone, as its whitespace can be inside strings.
 
+Dependabot (`.github/dependabot.yml`) proposes no version update for these packages, as one
+without this rebuild only fails that job; a security update still comes as a pull request, and
+needs the rebuild pushed to its branch before it can merge.
+
 A release copies `web/static/` into the wheel, the built files with it; this folder ships in
 neither the wheel nor the sdist.

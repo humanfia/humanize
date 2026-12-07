@@ -239,7 +239,8 @@ as they are, speaking JSON-RPC to daemons (`rpc/`, `api.js`).
   and `web/vendor/` bundles it with esbuild into `web/static/vendor/`, which is committed; the
   page imports it from `/vendor/` only. After changing a version, run `pnpm install &&
   pnpm build` in `web/` and commit what it wrote.
-  CI's `vendor` job fails when the committed files differ.
+  CI's `vendor` job fails when the committed files differ. So Dependabot proposes no version
+  update for these packages, only security updates, which need that rebuild on their branch.
 - **Tests.** `node --test 'web/tests/*.test.mjs'` for the modules; `e2e/web/`
   for the page in real browsers. A test imports `./files.mjs` before anything else, so that
   `fetch` reads the page's own files from disk as `i18n.js` fetches its catalogs.
