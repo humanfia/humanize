@@ -63,31 +63,44 @@ updates:
       prefix: build
       include: scope
 
-  # The Tauri CLI that bundles the desktop app.
+  # The pnpm workspace: the web page, the desktop app and the documentation site, on the one
+  # pnpm-lock.yaml at the root. Dependabot reads pnpm-workspace.yaml from there and updates each
+  # member's package.json with the lock, so the root is the only directory to name.
   - package-ecosystem: npm
-    directory: /desktop
+    directory: /
     labels: []
     schedule:
       interval: monthly
     cooldown:
       default-days: 7
     groups:
-      desktop:
+      npm:
         patterns: ["*"]
+    # The page's vendored code, pinned in web/package.json, is no version update's business: a
+    # new version is only taken once web/vendor rebuilds web/static/vendor/ from it, which the
+    # build can refuse (it rewrites text in Vega and d3-dsv), and a bump without that rebuild
+    # fails CI's `vendor` job. Ignoring every update type leaves security updates alone, as
+    # `update-types` applies only to version updates, so an advisory still opens a pull request;
+    # rebuild on its branch before merging it.
+    ignore:
+      - dependency-name: "@codemirror/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "@lezer/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "@xterm/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "codemirror"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "dompurify"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "esbuild"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "marked"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "vega"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "vega-*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
     commit-message:
       prefix: build
       include: scope
-
-  # The documentation site.
-  - package-ecosystem: npm
-    directory: /docs
-    labels: []
-    schedule:
-      interval: monthly
-    cooldown:
-      default-days: 7
-    groups:
-      docs:
-        patterns: ["*"]
-    commit-message:
-      prefix: docs
