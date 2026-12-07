@@ -91,14 +91,14 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `atomic` | a file written whole, beside itself and then moved over itself | nothing |
 | `where` | where this machine's daemon is, and what is written down beside it | nothing |
 | `page` | where the page's files are: the checkout's `web/static`, else the wheel's copy; `web` serves them and `words` reads their catalogs | nothing |
-| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors, `parse_duration`; `model.agents`, an agent written down and what a chat may type at its prompt; `model.figures`, how tokens, time, money and bytes are said; `model.verses`, what a flow and a flowverse are called; `model.chat`, what a line typed in a chat is -- types and pure functions only | nothing |
+| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors and how one flag's items are split, `parse_duration`; `model.agents`, an agent written down and what a chat may type at its prompt; `model.figures`, how tokens, time, money and bytes are said; `model.budget`, what a run may spend and has spent, the errors a spent budget raises, and `-p` read into params and a budget; `model.kinds`, which harness an agent is and which backend an environment; `model.verses`, what a flow and a flowverse are called; `model.chat`, what a line typed in a chat is -- types and pure functions only | nothing |
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
 | `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller | `rpc`, `runtime.telemetry` |
 | `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `rpc.pipe` |
 | `reach.daemons` | the daemons a frontend may switch between, and the client each is reached as over its routes | `coganchor`, `p2p`, `reach`, `rpc`, `trust` |
-| `flows` | the flow API: the types, mixins, hooks and errors a flow imports | `coganchor.faking` |
+| `flows` | the flow API: the types, mixins, hooks and errors a flow imports, `model.budget`'s and `model.kinds`' among them | `coganchor.faking` |
 | `runtime` | the rest of `runtime/` not named below | nothing |
 | `runtime.kept` | an agent read back off this machine's settings, where a harness's name is no virtual nous | `coganchor.backends` |
 | `runtime.settings` | `settings.toml` | `runtime.kept`, `coganchor.machines.store`, `coganchor.settings` |
@@ -115,7 +115,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `p2p`, `reach`, `rpc`, `runtime`, `trust` |
 | `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.routes`, `rpc`, `runtime` |
 | `sdk` | the Python API another program calls: a client of a daemon | `daemon`, `flows`, `reach`, `rpc`, `runtime` |
-| `tui` | the terminal interface | `coganchor`, `flows`, `daemon`, `reach.routes`, `rpc`, and `runtime.flowing`, `.chatting`, `.epic`, `.exporting`, `.telemetry`, `.watching` |
+| `tui` | the terminal interface | `coganchor`, `flows`, `daemon`, `reach.daemons`, `reach.routes`, `rpc`, and `runtime.flowing`, `.chatting`, `.epic`, `.exporting`, `.telemetry`, `.watching` |
 | `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `daemon`, `reach`, `rpc` |
 | `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry | `sdk`, `tui`, `web`, `words`, and exactly these modules, each an edge still to be taken away but the first (`CLI_EDGES`): `daemon.serving`, `daemon`, `reach`, `reach.daemons`, `runtime`, `runtime.flowing.specs`, `trust.secrets`, `flows`, `coganchor`, `coganchor.backends`, `.prices`, `.releases` |
 
@@ -133,7 +133,8 @@ that keeps state or reaches a file beyond its own stays in its layer. The test a
   inside a function; a program that defines a flow before anything imported the engine has
   it imported by name, `DEFAULT` in `flows/engine.py`, the one place `flows` reaches above
   itself.
-- **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking`.
+- **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking` and
+  `model`, whose budget, errors and kinds the flow API hands a flow as its own.
 - **A layer's front door loads no other layer** but `atomic`, `where`, `page` and `model`, and reading an `hmz exec` line loads neither
   the interface nor the daemon.
 - **Every top-level package is in the table.**

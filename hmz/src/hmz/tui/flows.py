@@ -74,12 +74,10 @@ from .pick import (
     Sheet,
     Targets,
     _chip,
-    _hmz,
     _popup,
     _rpc,
     _shade,
     bad,
-    budget_of,
     complete,
     declared_of,
     iffy,
@@ -99,7 +97,7 @@ if TYPE_CHECKING:
     from textual.await_complete import AwaitComplete
 
     from hmz.coganchor.backends import Model
-    from hmz.flows import Budget
+    from hmz.model.budget import Budget
 
 
 __all__ = [
@@ -925,6 +923,7 @@ class Flows(Drafts[Chosen]):
         profile_flow: bool = False,
         profile_environment: bool = False,
         backup: tuple[str, ...] | None = None,
+        backups: Mapping[str, Any] | None = None,
         unavailable: frozenset[str] = frozenset(),
         running: bool = False,
         inside: bool = False,
@@ -948,6 +947,8 @@ class Flows(Drafts[Chosen]):
             start.
           backup: The backup targets an epic of it here goes to, by name, or None for the
             defaults.
+          backups: The backup targets there are and which of them are the defaults, as
+            `settings.get` answers `backup`: read off the loop by whoever opens the menu.
           unavailable: The optional backends among them that still need installing.
           running: Whether a flow is running, which is what takes the other pages away.
           inside: Whether to open on what the flow runs on rather than on a list, for a menu
@@ -964,7 +965,18 @@ class Flows(Drafts[Chosen]):
         self._kept = kept
         #: Where an epic is backed up, or None for wherever the defaults say when it starts.
         self._backup = backup
-        self._defaults = _hmz().backups.defaults()
+        targets = backups or {}
+        #: The backup targets there are, each where it is with nothing signed into it, by
+        #: name in the order settings lists them.
+        self._targets = {
+            _text(one, "name"): _text(one, "url")
+            for one in _rows(targets, "targets")
+            if _text(one, "name")
+        }
+        #: Where an epic goes where nobody said otherwise, by name.
+        self._defaults = tuple(
+            one for one in targets.get("defaults") or () if isinstance(one, str)
+        )
         self._flow: str = flow
         #: What the flow declares, read once per flow rather than on every redraw: reading
         #: it means importing the flow, and the roles page is drawn on every keystroke.
@@ -989,9 +1001,7 @@ class Flows(Drafts[Chosen]):
             self._runs = self._fitted(self._remembered(flow))
             self._envs = self._placed(flow)
             self._params = params_of(flow, self._held(flow).get("params") or {})
-            self._budget = budget_of(flow)
-            self._profiled = _remembered_profiling(flow)
-            self._backup = _hmz().settings.backup(flow)
+            self._budget, self._profiled, self._backup = _about_a_run(self._held(flow))
         #: What the menu opened holding, which it goes back to where the flow it is holding
         #: instead is uninstalled from under it: a draft of a flow that is gone is nothing
         #: to save.
@@ -1692,9 +1702,7 @@ class Flows(Drafts[Chosen]):
             self._runs = self._fitted(self._remembered(name))
             self._envs = self._placed(name)
             self._params = params_of(name, self._held(name).get("params") or {})
-            self._budget = budget_of(name)
-            self._profiled = _remembered_profiling(name)
-            self._backup = _hmz().settings.backup(name)
+            self._budget, self._profiled, self._backup = _about_a_run(self._held(name))
             self._cursors.pop(ROLES, None)
             self.changed()
         # On to what the flow itself takes, where it takes anything, and then to its roles:
@@ -1758,7 +1766,7 @@ class Flows(Drafts[Chosen]):
     @work
     async def _backs_up(self) -> None:
         """Asks which backup targets an epic goes to, from its row on the roles page."""
-        if not _hmz().backups.targets():
+        if not self._targets:
             self._said = iffy(t("No backup target yet; add one in /settings backup."))
             self._fill()
             return
@@ -1766,7 +1774,7 @@ class Flows(Drafts[Chosen]):
             return
         backup = self._backup if self._backup is not None else self._defaults
         try:
-            chosen = await self._shown(Targets(backup))
+            chosen = await self._shown(Targets(backup, self._targets))
         finally:
             self.opened()
         if chosen is not None and set(chosen) != set(backup):
@@ -2654,17 +2662,38 @@ def _spending(held: Budget | None) -> str:
     return t("stops at {limits}", limits=spent(held))
 
 
-def _remembered_profiling(flow: str) -> dict[str, bool]:
-    """Whether a run of a flow here was last said to profile its flow and its environment.
+def _about_a_run(
+    held: Mapping[str, Any],
+) -> tuple[Budget | None, dict[str, bool], tuple[str, ...] | None]:
+    """What a run of a flow here was last said to spend, profile and be backed up to.
+
+    Read out of what the flow was last set up with here rather than asked again: it was
+    read with everything else about the flow, off the loop.
 
     Args:
-      flow: The flow.
+      held: What the flow was last set up with here, as settings keeps it.
 
     Returns:
-      Each profiling switch, by row id, as settings holds it.
+      The budget, or None for none or one that no longer reads back as one; each
+      profiling switch by row id; and the backup targets by name, or None for the defaults.
     """
-    settings = _hmz().settings
-    return {
-        _PROFILING_FLOW: settings.profile_flow(flow),
-        _PROFILING_ENVIRONMENT: settings.profile_environment(flow),
-    }
+    from hmz.flows import Budget
+
+    budget: Budget | None = None
+    kept = held.get("budget")
+    if isinstance(kept, dict) and kept:
+        try:
+            budget = Budget.model_validate(kept)
+        except ValueError:
+            budget = None
+    backup = held.get("backup")
+    return (
+        budget,
+        {
+            _PROFILING_FLOW: held.get("profile_flow") is True,
+            _PROFILING_ENVIRONMENT: held.get("profile_environment") is True,
+        },
+        tuple(str(one) for one in cast("list[Any]", backup))
+        if isinstance(backup, list)
+        else None,
+    )

@@ -21,12 +21,13 @@ whatever the harness underneath could do. A role typed as one harness's own prot
 Everything here but the enums, :class:`Rule` and its three makers, :class:`Permission`,
 :class:`Budget`, :class:`Graceful` and :class:`Usage` is a protocol for a type checker. What a
 flow is handed at run time is the runtime's own object, shaped however is fastest, and answers
-to these structurally.
+to these structurally. :class:`HarnessKind`, :class:`Budget`, :class:`Graceful` and
+:class:`Usage` are written in :mod:`hmz.model`, where a frontend names them without the flow
+API, and are the very classes found here.
 """
 
 from __future__ import annotations
 
-import datetime
 import functools
 import itertools
 from dataclasses import dataclass
@@ -35,6 +36,9 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, Self, cast, overload
 
 import pydantic
+
+from hmz.model.budget import Budget, Graceful, Usage
+from hmz.model.kinds import HarnessKind
 
 from .collecting import RoleCollection
 from .engine import registered
@@ -120,29 +124,6 @@ __all__ = [
     "deny",
     "read_only",
 ]
-
-
-class HarnessKind(StrEnum):
-    """Which coding agent CLI an agent is -- or `litellm`, a model -- by the name `-a` gives it."""
-
-    CLAUDE = "claude"
-    CODEX = "codex"
-    CURSOR_AGENT = "cursor-agent"
-    OPENCODE = "opencode"
-    MIMO = "mimo"
-    MCODE = "mcode"
-    QWEN = "qwen"
-    KIMI = "kimi"
-    GROK = "grok"
-    PI = "pi"
-    OMP = "omp"
-    AGY = "agy"
-    DSH = "dsh"
-    #: A model called directly, one chat completion a turn over the session's history: no
-    #: CLI, no tools, no filesystem, and so no environment -- `env` on its turns is None.
-    LITELLM = "litellm"
-    #: A CLI somebody added by hand, driven over the Agent Client Protocol.
-    ACP = "acp"
 
 
 #: How far each access reaches, so that the three order the way they widen.
@@ -438,110 +419,6 @@ def _held(
     if any(path[: len(one)] == one and len(one) >= depth for one in granted):
         return Access.WRITE
     return found
-
-
-class Graceful(pydantic.BaseModel):
-    """Which of a budget's limits let the turn under way when it is reached finish.
-
-    Each limit is graceful on its own: a limit that is graceful lets the turn under way finish
-    when it is reached, and one that is not cuts the turn off at once, whatever the others do.
-
-    Attributes:
-      duration: Whether reaching the duration lets the turn finish.
-      cost: Whether reaching the cost lets the turn finish.
-      output_tokens: Whether reaching the output tokens lets the turn finish.
-    """
-
-    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
-
-    duration: bool = True
-    cost: bool = True
-    output_tokens: bool = True
-
-
-class Budget(pydantic.BaseModel):
-    """How much a run, a flow call or one turn may spend before it is stopped.
-
-    At least one limit is set. A flow's effective budget is the tighter of its own and what
-    remains of its caller's: `duration` is a deadline shared by everything under it, while
-    cost and tokens spent anywhere under a flow count against every flow above it.
-
-    `Budget(cost=math.inf)` is what "unlimited" is written as, and survives `model_dump_json`
-    and `model_validate_json`, infinity being written as the string `"Infinity"`.
-
-    Attributes:
-      duration: How long it may take, counted from when it started.
-      cost: How much it may spend, in USD.
-      output_tokens: How many tokens its agents may write.
-      graceful: Whether the turn under way when a limit is reached is let finish before the
-        flow is stopped, or is interrupted at once: one flag for every limit, or a
-        :class:`Graceful` with one apiece -- which, its three flags agreeing, is read as the
-        one flag they agree on.
-
-    Raises:
-      pydantic.ValidationError: If no limit is set, or one is negative.
-    """
-
-    model_config = pydantic.ConfigDict(
-        frozen=True, extra="forbid", ser_json_inf_nan="strings"
-    )
-
-    duration: datetime.timedelta | None = pydantic.Field(
-        default=None, ge=datetime.timedelta(0)
-    )
-    cost: float | None = pydantic.Field(default=None, ge=0)
-    output_tokens: int | None = pydantic.Field(default=None, ge=0)
-    graceful: bool | Graceful = True
-
-    @pydantic.field_validator("graceful")
-    @classmethod
-    def _agreeing(
-        cls,
-        graceful: bool | Graceful,  # noqa: FBT001 -- the field, as pydantic hands it on
-    ) -> bool | Graceful:
-        if not isinstance(graceful, Graceful):
-            return graceful
-        flags = {graceful.duration, graceful.cost, graceful.output_tokens}
-        return flags.pop() if len(flags) == 1 else graceful
-
-    @pydantic.model_validator(mode="after")
-    def _limits_something(self) -> Self:
-        if self.duration is None and self.cost is None and self.output_tokens is None:
-            raise ValueError(
-                "a budget sets at least one of duration, cost, output_tokens"
-            )
-        return self
-
-    @property
-    def graces(self) -> Graceful:
-        """`graceful` with one flag apiece for each limit, whichever way it was given."""
-        graceful = self.graceful
-        if isinstance(graceful, Graceful):
-            return graceful
-        return _GRACEFUL if graceful else _HARD
-
-
-#: What `Budget.graces` is for a budget whose one flag says it for every limit.
-_GRACEFUL = Graceful()
-_HARD = Graceful(duration=False, cost=False, output_tokens=False)
-
-
-class Usage(pydantic.BaseModel):
-    """What has been spent so far.
-
-    Attributes:
-      duration: How long the agents spent taking turns.
-      cost: What the turns cost, in USD.
-      output_tokens: How many tokens the agents wrote.
-    """
-
-    model_config = pydantic.ConfigDict(
-        frozen=True, extra="forbid", ser_json_inf_nan="strings"
-    )
-
-    duration: datetime.timedelta = datetime.timedelta(0)
-    cost: float = 0.0
-    output_tokens: int = 0
 
 
 class Session(Protocol):

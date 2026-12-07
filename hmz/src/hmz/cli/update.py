@@ -42,12 +42,14 @@ def update(argv: list[str]) -> int:
 
     from packaging.version import Version
 
-    from hmz.coganchor import __version__, releases
+    from hmz.coganchor import releases
 
     how = _how()
     if isinstance(how, str):
         print(f"hmz update: {how}", file=sys.stderr)
         return 1
+    # Installed, as `_how` found: its metadata says which release this is.
+    running = _running()
     from .output import Out
 
     # PyPI can take seconds to answer, and a line saying nothing for them looks like one
@@ -61,11 +63,11 @@ def update(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 1
-    if Version(newest) <= Version(__version__):
-        print(f"hmz {__version__} is the newest release")
+    if Version(newest) <= Version(running):
+        print(f"hmz {running} is the newest release")
         return 0
     # Flushed: what the installer writes next goes to the same terminal, on its own.
-    print(f"Updating hmz {__version__} to {newest}: {' '.join(how)}", flush=True)
+    print(f"Updating hmz {running} to {newest}: {' '.join(how)}", flush=True)
     done = subprocess.run(how, check=False)
     if done.returncode:
         print(f"hmz update: {how[0]} exited {done.returncode}", file=sys.stderr)
@@ -81,7 +83,7 @@ def update(argv: list[str]) -> int:
     print(f"Updated hmz to {newest}")
     if (pid := _daemon()) is not None:
         print(
-            f"Epics running on this machine keep hmz {__version__} until they end; "
+            f"Epics running on this machine keep hmz {running} until they end; "
             f"the daemon (pid {pid}) moves to hmz {newest} once it restarts"
         )
     return 0
@@ -193,6 +195,17 @@ def _there(name: str) -> bool:
     except PackageNotFoundError:
         return False
     return True
+
+
+def _running() -> str:
+    """The release of hmz this process runs, as its installed metadata says.
+
+    Read before anything is installed, which a fresh interpreter (:func:`_installed`) would
+    then read as the newer one.
+    """
+    from importlib.metadata import version
+
+    return version("hmz")
 
 
 def _installed() -> str:

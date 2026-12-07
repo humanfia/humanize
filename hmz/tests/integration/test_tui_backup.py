@@ -129,6 +129,27 @@ async def test_a_target_added_on_the_backup_page_is_written_to_settings(
     }
 
 
+async def test_a_url_typed_with_a_sign_in_is_drawn_struck(workspace: Path) -> None:
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/settings backup")
+        await on(pilot, Adjusts)
+        await pilot.click("#act-add")
+        await on(pilot, Backing)
+        await onto(pilot, "name")
+        await pilot.press(*"lab", "enter")
+        await pilot.press(*"https://you:sekrit@example.com/epics.git", "enter")
+        await pilot.click("#act-done")
+
+        await on(pilot, Adjusts)
+        await shows(pilot, "https://***@example.com/epics.git")
+        await leaves(pilot)
+        await shows(pilot, "1 backup target saved")
+
+    saved = tomllib.loads((config() / "settings.toml").read_text())["backup"]
+    assert saved["targets"][0]["url"] == "https://you:sekrit@example.com/epics.git"
+
+
 async def test_flow_offers_the_defaults_and_starts_the_epic_on_the_targets_chosen(
     workspace: Path, tmp_path: Path
 ) -> None:
@@ -174,6 +195,29 @@ async def test_flow_offers_the_defaults_and_starts_the_epic_on_the_targets_chose
         await on(pilot, Flows)
         await opens(pilot, OWN)
         await shows(pilot, "lab, spare")
+
+
+async def test_a_flow_turned_to_opens_on_what_it_was_remembered_with(
+    workspace: Path, tmp_path: Path
+) -> None:
+    signed = "https://you:sekrit@example.com/epics.git"
+    _targets(
+        {"name": "lab", "url": str(_bare(tmp_path, "lab"))},
+        {"name": "spare", "url": signed},
+        defaults=("lab",),
+    )
+    Hmz().settings.remember("goal", {}, backup=["spare"], profile_environment=True)
+    own_flow(workspace)
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await set_up_own_flow(pilot)
+        await typed(pilot, "/flow")
+        await on(pilot, Flows)
+        await opens(pilot, "goal")
+        await shows(pilot, "where each epic is backed up", "spare")
+
+        await opens(pilot, "\x1ebackup")
+        await on(pilot, Targets)
+        await shows(pilot, "https://***@example.com/epics.git")
 
 
 async def test_a_flow_saved_without_choosing_backup_follows_the_defaults(

@@ -1,9 +1,7 @@
-"""What `-a`, `-e` and `-p` say: `hmz.runtime.flowing.specs`, with coganchor's store mocked."""
+"""What `-a` and `-e` say: `hmz.runtime.flowing.specs`, with coganchor's store mocked."""
 
 from __future__ import annotations
 
-import datetime
-import math
 from pathlib import PurePosixPath
 from types import SimpleNamespace
 from typing import Any
@@ -12,16 +10,14 @@ import pytest
 
 from hmz.coganchor import backends, nous
 from hmz.coganchor.machines import store
-from hmz.flows import Budget, EnvBackendKind, Graceful, HarnessKind
-from hmz.model import AgentSpecError, BudgetSpecError, EnvSpecError, ParamSpecError
+from hmz.flows import EnvBackendKind, HarnessKind
+from hmz.model import AgentSpecError, EnvSpecError
 from hmz.runtime.flowing.specs import (
     AgentSpec,
     EnvSpec,
     fallbacks,
     parse_agents,
-    parse_budget,
     parse_envs,
-    parse_params,
     spelled,
     where,
 )
@@ -62,108 +58,6 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> Saved:
     monkeypatch.setattr(store, "fallbacks", fallbacks)
     monkeypatch.setattr(store, "respelled", respelled)
     return held
-
-
-# ------------------------------------------------------------------------------ -p
-
-
-@pytest.mark.parametrize(
-    ("values", "expected"),
-    [
-        ([], {}),
-        (["rounds=3"], {"rounds": "3"}),
-        (["rounds=3", "name=x"], {"rounds": "3", "name": "x"}),
-        (["rounds=3,name=x"], {"rounds": "3", "name": "x"}),
-        (["rounds=3, name=x"], {"rounds": "3", "name": "x"}),
-        (["tags=a,b,c"], {"tags": "a,b,c"}),
-        (["empty="], {"empty": ""}),
-        (["eq=a=b"], {"eq": "a=b"}),
-        (["rounds=3,budget.cost=5"], {"rounds": "3"}),
-        (["my-key=1"], {"my-key": "1"}),
-    ],
-)
-def test_parse_params_reads_each_key(
-    values: list[str], expected: dict[str, str]
-) -> None:
-    assert parse_params(values) == expected
-
-
-@pytest.mark.parametrize(
-    ("values", "says"),
-    [
-        (["rounds"], "expected <key>=<value>"),
-        (["=3"], "expected <key>=<value>"),
-        (["1x=3"], "expected <key>=<value>"),
-        ([""], "an item is empty"),
-        (["budget=5"], "a limit at a time"),
-        (["a=1", "a=2"], "given twice"),
-    ],
-)
-def test_parse_params_refuses(values: list[str], says: str) -> None:
-    with pytest.raises(ParamSpecError, match=says):
-        parse_params(values)
-
-
-# --------------------------------------------------------------------------- budget
-
-
-def test_parse_budget_is_none_without_a_limit() -> None:
-    assert parse_budget(["rounds=3"]) is None
-    assert parse_budget([]) is None
-
-
-@pytest.mark.parametrize(
-    ("values", "expected"),
-    [
-        (["budget.cost=5"], Budget(cost=5)),
-        (["budget.cost=$2.5"], Budget(cost=2.5)),
-        (["budget.cost=inf"], Budget(cost=math.inf)),
-        (["budget.duration=1h"], Budget(duration=datetime.timedelta(hours=1))),
-        (["budget.output_tokens=200k"], Budget(output_tokens=200_000)),
-        (["budget.output_tokens=1.5m"], Budget(output_tokens=1_500_000)),
-        (["budget.output_tokens=1_000"], Budget(output_tokens=1000)),
-        (["budget.cost=1,budget.graceful=no"], Budget(cost=1, graceful=False)),
-        (["budget.cost=1", "budget.graceful=ON"], Budget(cost=1, graceful=True)),
-        (["rounds=3,budget.cost=1"], Budget(cost=1)),
-        (
-            ["budget.cost=1,budget.graceful.cost=false"],
-            Budget(cost=1, graceful=Graceful(cost=False)),
-        ),
-        (["budget.cost=1,budget.graceful.cost=yes"], Budget(cost=1)),
-        (
-            ["budget.cost=1,budget.graceful=no", "budget.graceful.duration=yes"],
-            Budget(cost=1, graceful=Graceful(cost=False, output_tokens=False)),
-        ),
-    ],
-)
-def test_parse_budget_reads(values: list[str], expected: Budget) -> None:
-    assert parse_budget(values) == expected
-
-
-@pytest.mark.parametrize(
-    ("values", "says"),
-    [
-        (["budget.speed=1"], "not a limit"),
-        (["budget.cost=free"], "not a valid USD cost"),
-        (["budget.cost=-1"], "not a valid USD cost"),
-        (["budget.cost=nan"], "not a valid USD cost"),
-        (["budget.output_tokens=lots"], "not a valid token count"),
-        (["budget.output_tokens=1.0001k"], "whole number of tokens"),
-        (["budget.graceful=maybe"], "true or false"),
-        (["budget.duration=soon"], "budget.duration"),
-        (["budget.graceful=yes"], "at least one of"),
-        (["budget.graceful.speed=no"], "not a limit"),
-        (["budget.graceful.cost=maybe"], "true or false"),
-    ],
-)
-def test_parse_budget_refuses(values: list[str], says: str) -> None:
-    with pytest.raises(BudgetSpecError, match=says):
-        parse_budget(values)
-
-
-def test_parse_budget_refuses_an_unreadable_param_as_a_param() -> None:
-    with pytest.raises(ParamSpecError):
-        parse_budget(["nothing"])
 
 
 # ------------------------------------------------------------------------------- -e
