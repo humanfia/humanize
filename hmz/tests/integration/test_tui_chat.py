@@ -22,7 +22,8 @@ import pytest
 from hmz import config
 from hmz import daemon as daemons
 from hmz.daemon.reach import Conversations
-from hmz.runtime.epic import Ran, chats, epics, read
+from hmz.model.epics import Ran
+from hmz.runtime.epic import chats, epics, read
 from hmz.runtime.settings import Settings
 from hmz.tui import Humanize
 from hmz.tui.chats import Resumes

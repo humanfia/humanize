@@ -149,8 +149,8 @@ if TYPE_CHECKING:
     from hmz.coganchor.backends import Model
     from hmz.daemon import Link
     from hmz.flows import Budget
+    from hmz.model.epics import Ran
     from hmz.runtime.chatting import Prefer
-    from hmz.runtime.epic import Ran
     from hmz.runtime.flowing import Update
     from hmz.runtime.watching.monitor import Monitor
     from hmz.runtime.watching.tally import Seen, Tally

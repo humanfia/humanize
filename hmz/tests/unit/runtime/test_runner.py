@@ -29,6 +29,7 @@ from hmz.flows import (
     Usage,
 )
 from hmz.model import Refused
+from hmz.model.epics import Drove
 from hmz.runtime import epic, flowing
 from hmz.runtime.flowing import environments, harnesses
 from hmz.runtime.flowing import specs as flowing_specs
@@ -911,7 +912,7 @@ def test_a_run_is_written_down_and_returns_what_the_flow_did(
     )
     # The role, and the agent filling it under its own name.
     assert ran["agents"] == (
-        epic.Drove("builder", "claude", "opus", "high", name="NeiKos496"),
+        Drove("builder", "claude", "opus", "high", name="NeiKos496"),
     )
     assert ran["envs"] == ("box=local/srv",)
     assert ran["params"] == {"rounds": 2}
@@ -940,7 +941,7 @@ def test_a_role_named_by_a_virtual_nous_is_written_down_at_its_concrete_one(
     asyncio.run(runner.arun("fix it"))
 
     (drove,) = _ran(runner)["agents"]
-    assert drove == epic.Drove("builder", "claude", "opus", "high", "work", drove.name)
+    assert drove == Drove("builder", "claude", "opus", "high", "work", drove.name)
     # Which `-a` reads back, as a spec has to.
     assert drove.spec == "claude@work/opus:high"
 

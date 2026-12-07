@@ -15,8 +15,9 @@ import pytest
 import tomlkit
 
 from hmz import config
+from hmz.model.epics import Ran
 from hmz.runtime import Hmz
-from hmz.runtime.epic import Ran, chats, read
+from hmz.runtime.epic import chats, read
 from hmz.tui import Humanize
 from hmz.tui.chats import Archived, Deletes, Renames, Resumes
 from hmz.tui.pick import Acts

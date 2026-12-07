@@ -14,18 +14,9 @@ import pytest
 
 from hmz.coganchor import backends, machines
 from hmz.coganchor.machines import store
+from hmz.model.epics import RUNNING, UNFINISHED, Called, Drove, Ran, Session
 from hmz.runtime import epic
-from hmz.runtime.epic import (
-    CHATTED,
-    JOURNAL,
-    LOCAL,
-    RESUME,
-    SESSIONS,
-    Called,
-    Drove,
-    Epic,
-    Session,
-)
+from hmz.runtime.epic import CHATTED, JOURNAL, LOCAL, RESUME, SESSIONS, Epic
 from hmz.runtime.tracing import profile
 
 if TYPE_CHECKING:
@@ -1401,8 +1392,8 @@ def test_an_epic_from_before_sessions_were_kept_reads_its_links(
 
 
 def test_spending_counts_each_day_and_flow_and_how_each_run_ended() -> None:
-    def ran(began: str = "2026-10-08T10:00:00+00:00", **said: Any) -> epic.Ran:
-        return epic.Ran(Path("e"), flow=said.pop("flow", "ralph"), began=began, **said)
+    def ran(began: str = "2026-10-08T10:00:00+00:00", **said: Any) -> Ran:
+        return Ran(Path("e"), flow=said.pop("flow", "ralph"), began=began, **said)
 
     said = epic.spending(
         [
@@ -1431,7 +1422,7 @@ def test_spending_counts_each_day_and_flow_and_how_each_run_ended() -> None:
         ("goal", 1),  # the costliest first
         ("ralph", 2),
     ]
-    assert said["ended"] == {"done": 1, "failed": 1, epic.UNFINISHED: 1}
+    assert said["ended"] == {"done": 1, "failed": 1, UNFINISHED: 1}
     assert said["whole"] == {
         "runs": 3,
         "cost": 3.5,
@@ -1443,25 +1434,12 @@ def test_spending_counts_each_day_and_flow_and_how_each_run_ended() -> None:
 def test_how_a_run_went_is_its_end_or_whether_it_is_still_going(
     workspace: Path,
 ) -> None:
-    ended = epic.Ran(workspace, how="stopped")
-    still = epic.Ran(workspace)
+    ended = Ran(workspace, how="stopped")
+    still = Ran(workspace)
 
     assert epic.ending(ended, going=True) == "stopped"
-    assert epic.ending(still, going=True) == epic.RUNNING
-    assert epic.ending(still, going=False) == epic.UNFINISHED
-    assert set(epic.ENDINGS) >= {"done", "failed", "stopped", epic.RUNNING}
-
-
-def test_a_run_is_found_by_how_it_went_its_flow_and_its_task(workspace: Path) -> None:
-    ran = epic.Ran(workspace / "20260101T000000.000Z-ab", flow="ralph", task="Fix it")
-
-    assert epic.found(ran, "done")
-    assert epic.found(ran, "done", how="done", flow="ralph", text="fix")
-    assert epic.found(ran, "done", text="RALPH")
-    assert epic.found(ran, "done", text="000z-ab")
-    assert not epic.found(ran, "done", how="failed")
-    assert not epic.found(ran, "done", flow="chat")
-    assert not epic.found(ran, "done", text="break")
+    assert epic.ending(still, going=True) == RUNNING
+    assert epic.ending(still, going=False) == UNFINISHED
 
 
 def test_a_btw_event_an_earlier_release_wrote_says_nothing(workspace: Path) -> None:

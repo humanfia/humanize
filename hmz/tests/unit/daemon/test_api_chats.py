@@ -644,7 +644,7 @@ def test_a_chat_no_host_holds_is_written_as_carried_on_with_another_model(
 ) -> None:
     import hmz.runtime.chatting
     import hmz.runtime.epic
-    from hmz.runtime.epic import Drove
+    from hmz.model.epics import Drove
 
     now = Drove("assistant", "claude", "opus", "high", "work", "NeiKos496")
     ran = _ran("c1", agents=(now,))

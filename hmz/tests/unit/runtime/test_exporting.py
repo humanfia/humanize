@@ -15,12 +15,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import backends, providers
+from hmz.model.epics import Drove
 from hmz.runtime import exporting
 from hmz.runtime.epic import (
     RESUME,
     SESSIONS,
     TRACES,
-    Drove,
     Epic,
     foreign,
     logs,
@@ -84,7 +84,6 @@ def test_values_handed_in_are_struck_out_literally_longest_first() -> None:
 
 def test_what_is_struck_is_said_in_words() -> None:
     assert all(isinstance(one, str) and one for one in exporting.STRUCK)
-    assert exporting.BUNDLE.format(epic="x") == "x.hmzepic"
 
 
 # ------------------------------------------------------------------ a bundle

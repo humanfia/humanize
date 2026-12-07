@@ -27,9 +27,9 @@ from hmz.rpc import Code, RpcError
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping
 
+    from hmz.model.epics import Ran
     from hmz.rpc import Call, Handler
     from hmz.runtime.doing.adopting import Found
-    from hmz.runtime.epic import Ran
 
 __all__ = ["CHATS", "METHODS", "detail", "hosted", "listed", "row", "state"]
 

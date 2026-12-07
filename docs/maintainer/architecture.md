@@ -91,7 +91,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `atomic` | a file written whole, beside itself and then moved over itself | nothing |
 | `where` | where this machine's daemon is, and what is written down beside it | nothing |
 | `page` | where the page's files are: the checkout's `web/static`, else the wheel's copy; `web` serves them and `words` reads their catalogs | nothing |
-| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors, `parse_duration`; `model.agents`, an agent written down and what a chat may type at its prompt; `model.figures`, how tokens, time, money and bytes are said -- types and pure functions only | nothing |
+| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors, `parse_duration`; `model.agents`, an agent written down and what a chat may type at its prompt; `model.figures`, how tokens, time, money and bytes are said; `model.epics`, an epic as its record reads back and how a list of them is found -- types and pure functions only | nothing |
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
@@ -158,7 +158,7 @@ the words `hmz` and the docs use.
 | how a flow runs | `runtime/flowing/`, then check those flows too |
 | the `hmz exec` line: a flag, a refusal | `runtime/runner.py` |
 | a chat: what a typed line means, how its turns go | `runtime/chatting/`; what a CLI takes natively is its driver's `natives()` in `coganchor/agents/` |
-| what a run writes down | `runtime/epic.py` |
+| what a run writes down | `runtime/epic.py`; what an epic reads back as, `model/epics.py` |
 | who is outside a run: claims, away, questions, lines said to agents, asides | `runtime/doing/hosting.py` |
 | what a frontend does in a run's environments: files, terminals, git | `runtime/doing/desk.py`, `runtime/doing/gitdesk.py` |
 | a slash command, a key, a menu of the terminal interface | `tui/` |

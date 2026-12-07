@@ -268,7 +268,8 @@ def folds(seconds: float, monkeypatch: pytest.MonkeyPatch) -> None:
 CHAT = """
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.runtime import chatting
-from hmz.runtime.epic import Drove, Epic
+from hmz.runtime.epic import Epic
+from hmz.model.epics import Drove
 
 
 class StandIn(chatting.Chat):

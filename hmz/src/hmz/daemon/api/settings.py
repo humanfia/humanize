@@ -36,7 +36,7 @@ def read(hmz: Any) -> dict[str, Any]:
 
     Returns:
       `workspace`, `flow`, `chat` (the chat agent remembered there, or ""), `prefer`, `ai_chan`,
-      `details`, `harness_sessions`, `reports`, `flows`, `backup`, `listen` and
+      `details`, `harness_sessions`, `every_epic`, `reports`, `flows`, `backup`, `listen` and
       `ice_servers`, with nothing signed in.
     """
     from hmz.coganchor import settings as kept
@@ -52,6 +52,7 @@ def read(hmz: Any) -> dict[str, Any]:
         "ai_chan": settings.ai_chan,
         "details": settings.details,
         "harness_sessions": settings.harness_sessions,
+        "every_epic": settings.every_epic,
         "reports": settings.enable_sentry,
         "flows": sorted(settings.flows()),
         "backup": {
@@ -82,8 +83,8 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
 
     Args:
       hmz: Humanize, for the workspace.
-      said: Any of `chat`, `prefer`, `details`, `harness_sessions`, `reports`, `backup`,
-        `listen` and `ice_servers`; anything else is not read.
+      said: Any of `chat`, `prefer`, `details`, `harness_sessions`, `every_epic`, `reports`,
+        `backup`, `listen` and `ice_servers`; anything else is not read.
 
     Returns:
       What :func:`read` answers afterwards.
@@ -110,6 +111,8 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         raise _refused("harness_sessions is true or false.")
     if "reports" in said and not isinstance(said["reports"], bool):
         raise _refused("reports is true or false.")
+    if "every_epic" in said and not isinstance(said["every_epic"], bool):
+        raise _refused("every_epic is true or false.")
     held = kept.read()
     machine: dict[str, Any] = {}
     if "listen" in said:
@@ -131,6 +134,8 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         hmz.settings.harness_sessions = said["harness_sessions"]
     if "reports" in said:
         hmz.settings.answers(enable_sentry=said["reports"])
+    if "every_epic" in said:
+        hmz.settings.every_epic = said["every_epic"]
     return read(hmz)
 
 
