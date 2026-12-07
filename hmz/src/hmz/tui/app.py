@@ -147,8 +147,8 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor.backends import Model
-    from hmz.daemon import Link
     from hmz.flows import Budget
+    from hmz.reach.link import Link
     from hmz.runtime.chatting import Prefer
     from hmz.runtime.epic import Ran
     from hmz.runtime.flowing import Update
@@ -399,11 +399,12 @@ def _chats(
                 method, params, idem=idem, seconds=_PATIENCE * 3
             )
         return dict(answered or {})
-    from hmz import daemon, where
-    from hmz.daemon.link import dialed
+    from hmz import where
+    from hmz.reach.link import dialed
+    from hmz.reach.local import start
     from hmz.rpc import Closed, RpcError
 
-    daemon.start()
+    start()
     peer, _ = dialed(where.at(), kind="tui")
     try:
         answered = peer.call(
@@ -1817,13 +1818,13 @@ class Humanize(App[None]):
         Returns:
           The link, attached as an interface.
         """
-        from hmz import daemon
-
         if afar is not None:
-            from hmz.daemon.link import remote
+            from hmz.reach.link import remote
 
             return remote(remotes(), afar[0], afar[1], slot)
-        return daemon.attach("tui", workspace=there or self.hmz.workspace, slot=slot)
+        from hmz.reach.local import attach
+
+        return attach("tui", workspace=there or self.hmz.workspace, slot=slot)
 
     def leaves_afar(self) -> bool:
         """Comes back from an epic followed on another daemon, for esc: to its list of epics.
@@ -5702,12 +5703,12 @@ class Humanize(App[None]):
         Returns:
           The host's slot, or None where none of them holds it.
         """
-        from hmz import daemon
+        from hmz.reach.local import daemons
 
         found: list[tuple[str, dict[str, Any]]] = []
         here = str(self.hmz.workspace.resolve())
         with contextlib.suppress(Exception):
-            for one in daemon.daemons():
+            for one in daemons():
                 if str(Path(one.workspace).resolve()) == here:
                     with contextlib.suppress(Exception):
                         found.append((one.slot, one.status()))

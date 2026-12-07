@@ -176,7 +176,7 @@ def web(argv: list[str]) -> int:
 
     import webbrowser
 
-    from hmz import daemon
+    from hmz.reach import local
     from hmz.web import serve
 
     def shown(address: str) -> None:
@@ -189,7 +189,7 @@ def web(argv: list[str]) -> int:
     except KeyboardInterrupt:
         # Stopped before it was serving, or while it let go: nothing is left to unwind.
         return 0
-    except daemon.Older as why:
+    except local.Older as why:
         print(f"hmz: {why}", file=sys.stderr)
         return 1
     except OSError as why:

@@ -11,7 +11,7 @@ from unittest import mock
 
 import pytest
 
-import hmz.daemon
+import hmz.reach.local
 from hmz.cli import COMMANDS, INTERNAL, main, many, opens, output, summaries
 
 if TYPE_CHECKING:
@@ -194,7 +194,7 @@ def app(monkeypatch: pytest.MonkeyPatch) -> type[_App]:
 def attach(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     """Attaching to the runs this machine's daemon holds, mocked."""
     held = mock.Mock()
-    monkeypatch.setattr(hmz.daemon, "attach", held)
+    monkeypatch.setattr(hmz.reach.local, "attach", held)
     return held
 
 
@@ -244,7 +244,7 @@ def test_opening_leaves_an_explicit_extended_keys_setting_alone(
 def test_a_daemon_of_an_older_humanize_is_said_and_not_opened(
     app: type[_App], attach: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    attach.side_effect = hmz.daemon.Older("held by an older Humanize")
+    attach.side_effect = hmz.reach.local.Older("held by an older Humanize")
     assert opens() == 1
     assert capsys.readouterr().err == "hmz: held by an older Humanize\n"
     assert app.made == []

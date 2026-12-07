@@ -533,7 +533,7 @@ def opens() -> int:
       Zero, once the interface has been closed; one where the daemon let go of it first, or
       could not be reached.
     """
-    from hmz import daemon
+    from hmz.reach import local
 
     from .output import Out
 
@@ -543,8 +543,8 @@ def opens() -> int:
         # before the interface takes the screen.
         with Out() as out:
             out.spins(lambda: "connecting to the runs held here")
-            link = daemon.attach("tui")
-    except daemon.Older as why:
+            link = local.attach("tui")
+    except local.Older as why:
         # This machine's runs held by an older Humanize, which nothing here can read and
         # which a second daemon beside it would fight over the socket with.
         print(f"hmz: {why}", file=sys.stderr)

@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli, daemon
+from hmz import cli
+from hmz.reach import local
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
 from tests.integration.doubles_daemon import hosting, project, until, written
@@ -69,7 +70,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
     _git(at, "add", "-A")
     _git(at, "commit", "-q", "-m", "first")
     with hosting():
-        with daemon.host().link(name="starter") as link:
+        with local.host().link(name="starter") as link:
             link.start("./snaps", "forever", budget={"cost": 1})
             assert until(lambda: "refs/hmz/snapshots/before" in _git(at, "show-ref"))
         # The host lists the environment a moment after the flow opened it.

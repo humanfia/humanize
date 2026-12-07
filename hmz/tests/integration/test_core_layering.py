@@ -128,6 +128,8 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.coganchor",
         # The hosts the daemon holds, as `workspaces.list` says how each stands.
         "hmz.daemon",
+        # The hosts of a daemon in another process, asked over its socket as a client asks.
+        "hmz.reach.local",
         "hmz.reach.routes",
         "hmz.rpc",
         "hmz.runtime",
@@ -144,6 +146,12 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.rpc",
         "hmz.trust",
     },
+    # A frontend's end of a workspace's runs, through this machine's daemon over its socket or
+    # another machine's over the session it is reached by: `session.hello`, `epic.attach`.
+    "hmz.reach.link": {"hmz.coganchor", "hmz.rpc"},
+    # This machine's daemon as a client reaches it: started where none runs, and the hosts it
+    # holds asked about and attached to, each through a link.
+    "hmz.reach.local": {"hmz.reach.link", "hmz.rpc"},
     # NDJSON and JSON-RPC over any pipe, which every end of a session speaks: it names nothing.
     "hmz.rpc": set(),
     # The p2p carrier: a WebRTC data channel signalled over public media, in rooms a named
@@ -163,8 +171,10 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.telemetry",
         "hmz.runtime.watching",
         "hmz.daemon",
-        # A client of every daemon alike: the routes a daemon is written down by, and the
-        # session this machine's is called over.
+        # A client of every daemon alike: the routes a daemon is written down by, the session
+        # this machine's is called over, this machine's started and attached to, and a link.
+        "hmz.reach.link",
+        "hmz.reach.local",
         "hmz.reach.routes",
         "hmz.rpc",
         # Every text it says, which is the page's.
@@ -187,15 +197,17 @@ ALLOWED: dict[str, set[str]] = {
 CLI_EDGES: set[str] = {
     # `hmz daemon serve`: the daemon process, assembled by the daemon itself.
     "hmz.daemon.serving",
+    # Nothing any longer: what the command line reached it for is `hmz.reach.local`'s.
+    "hmz.daemon",
     # `hmz` opening the interface and `hmz web` serving the page: `attach`, `Older`; and
     # `hmz daemon connect --stdio` starting this machine's daemon: `start`.
-    "hmz.daemon",
+    "hmz.reach.local",
     # `hmz`, `hmz daemon connect --stdio` and `hmz daemons`: `dial`, `Route`, `SYNC`,
     # `splice`, `stdio`, the carriers to a daemon.
     "hmz.reach",
-    # `hmz daemon connect --route` and `hmz daemons`: `secured`, `Daemons`.
+    # `hmz daemon connect --route` and `hmz daemons`: `secured`, `Daemons`, `secret`.
     "hmz.reach.daemons",
-    # `hmz daemons`: the `Secret` a route is keyed by.
+    # Nothing any longer: `hmz daemons` reads a secret through `hmz.reach.daemons.secret`.
     "hmz.trust.secrets",
     # Closing the interface: `Hmz().backups.wait`.
     "hmz.runtime",

@@ -1,9 +1,10 @@
 """A run asking for a schema whole, with context beside it, answered through the daemon.
 
-The host is started for real by `hmz.daemon.host()` and the frontend is a `hmz.daemon.Link`.
-The flow drives no agent: it shows its reviewer a table, asks it for a `Review` beside a diff,
-and writes down what it was answered. The frontend answers once with a value that does not fit,
-is refused with every way it does not, and then answers with one that does.
+The host is started for real by `hmz.reach.local.host()` and the frontend is a
+`hmz.reach.link.Link`. The flow drives no agent: it shows its reviewer a table, asks it for a
+`Review` beside a diff, and writes down what it was answered. The frontend answers once with a
+value that does not fit, is refused with every way it does not, and then answers with one that
+does.
 """
 
 from __future__ import annotations
@@ -13,8 +14,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import daemon
 from hmz.model import Refused
+from hmz.reach import local
 from tests.integration.doubles_daemon import (
     REVIEWS,
     Heard,
@@ -42,7 +43,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
 def test_a_schema_asked_with_context_is_answered_once_the_answer_fits(
     workspace: Path,
 ) -> None:
-    held = daemon.host()
+    held = local.host()
     heard = Heard()
     with held.link(name="alice") as link:
         link.heard(heard)

@@ -49,7 +49,7 @@ UNWRITTEN = {
     "scan_harnesses": "hmz.daemon.api.nous",
     "sessions_in_epic": "hmz.coganchor.agents.base",
     "watchdog": "hmz.coganchor.agents.watchdog",
-    "name": "hmz.daemon.link",
+    "name": "hmz.reach.link",
     "ssh_reuse": "hmz.coganchor.transport",
     "coganchor": "hmz.coganchor.binary",
 }

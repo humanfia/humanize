@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.daemon.link import Link
+from hmz.reach.link import Link
 from hmz.runtime.epic import JOURNAL, epics
 from hmz.tui import Humanize
 from hmz.tui.monitoring import Entry

@@ -1,4 +1,4 @@
-"""`hmz.daemon.link`: one frontend's end of a workspace's runs, however it reached them."""
+"""`hmz.reach.link`: one frontend's end of a workspace's runs, however it reached them."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from unittest import mock
 import pydantic
 import pytest
 
-import hmz.daemon.link
-from hmz.daemon.link import Link, linked, reached, remote
+import hmz.reach.link
 from hmz.model import Refused
+from hmz.reach.link import Link, reached, remote
 from tests.homes import setting
 
 if TYPE_CHECKING:
@@ -341,22 +341,6 @@ def test_a_link_takes_one_listener_and_is_then_not_iterated() -> None:
     link.close()
 
 
-def test_linked_attaches_to_runs_held_in_this_process() -> None:
-    host = mock.Mock()
-    host.attach.return_value = "c7"
-    host.asked.return_value = {"ok": True, "flows": []}
-    link = linked(host, "me", "cli", replay=False)
-    assert link.client == "c7"
-    ((name, kind, told), keywords) = host.attach.call_args
-    assert (name, kind, keywords) == ("me", "cli", {"replay": False})
-    told({"type": "x"})
-    assert link.asked({"do": "status"}) == {"ok": True, "flows": []}
-    host.asked.assert_called_once_with("c7", {"do": "status"})
-    link.close()
-    host.detach.assert_called_once_with("c7")
-    assert list(link) == [{"type": "x"}]
-
-
 class _Pending:
     def __init__(self, answer: Any) -> None:
         self._answer = answer
@@ -412,7 +396,7 @@ class _Daemon:
 @pytest.fixture
 def daemon_(monkeypatch: pytest.MonkeyPatch) -> _Daemon:
     held = _Daemon({"epic.attach": {"sub": "s1", "client": "c3"}})
-    monkeypatch.setattr(hmz.daemon.link, "dialed", held.dialed)
+    monkeypatch.setattr(hmz.reach.link, "dialed", held.dialed)
     return held
 
 

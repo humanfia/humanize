@@ -27,7 +27,7 @@ from textual.widgets import OptionList
 
 from hmz import config, where
 from hmz.coganchor.machines import sshconfig
-from hmz.daemon import link
+from hmz.reach import link
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic
 from hmz.tui import Humanize, pick

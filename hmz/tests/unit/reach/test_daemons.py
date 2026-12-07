@@ -23,6 +23,7 @@ from hmz.reach.daemons import (
     Remotes,
     Unreached,
     said,
+    secret,
     secured,
 )
 
@@ -320,6 +321,14 @@ def test_a_probe_is_read_by_what_each_line_says() -> None:
     ) == {"hmz": "0.5.0rc1", "daemon": "running"}
     assert said(["hmz: ", "daemon: none"]) == {"hmz": "", "daemon": "none"}
     assert said([]) == {}
+
+
+def test_a_secret_typed_is_written_as_it_is_shown_and_one_that_is_none_refused() -> (
+    None
+):
+    assert secret(_SECRET) == _SECRET
+    with pytest.raises(ValueError, match="not a secret"):
+        secret("bad")
 
 
 class _Peer:
