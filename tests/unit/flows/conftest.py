@@ -9,10 +9,11 @@ import pytest
 from tests.unit.flows import doubles_flows as doubles
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from unittest import mock
 
 
 @pytest.fixture
-def engine(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    """`hmz.runtime.flowing.engine`, as a mock whose `define_flow` answers a `Defined`."""
-    return doubles.engine(monkeypatch)
+def engine() -> Iterator[mock.Mock]:
+    """The engine `hmz.flows` hands its calls to: a mock whose `define_flow` answers `Defined`."""
+    yield from doubles.engine()

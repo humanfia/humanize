@@ -23,3 +23,6 @@ hmz\.flows\.(agents|asking|collecting|defining|envs|errors|faces|hooks)(\..+)?
 # mypy counts a slotted dataclass's `_: KW_ONLY` marker into its `__slots__`, while the
 # runtime class slots only its fields.
 hmz\.flows\.ReflectiveTool\.__slots__
+# The slot the runtime's engine registers itself in, so the flow API names nothing above it;
+# no flow imports it, so the protocol does not state it.
+hmz\.flows\.engine(\..+)?

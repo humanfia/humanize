@@ -35,6 +35,7 @@ from typing import (
 )
 
 from .collecting import RoleCollection
+from .engine import registered
 
 if TYPE_CHECKING:
     import pathlib
@@ -211,9 +212,7 @@ def current_env() -> Env:
     Raises:
       FlowRuntimeError: Outside every flow call.
     """
-    from hmz.runtime.flowing.engine import current_env as current
-
-    return current()
+    return registered().current_env()
 
 
 class EnvCollection(RoleCollection[Env]):

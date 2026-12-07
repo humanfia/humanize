@@ -64,6 +64,7 @@ from hmz.flows import (
     ResourceUnmet,
     Usage,
 )
+from hmz.flows import engine as flows_engine
 
 from .declaring import (
     AgentRole,
@@ -2331,3 +2332,26 @@ def _serves(flow: FlowImpl, role: AgentRole, driver: AgentDriver) -> None:
     unserved = role.unserved(driver.harness)
     if unserved is not None:
         raise CapabilityMissing(f"{flow.ref}: {role.name!r} {unserved}")
+
+
+class _Engine:
+    """This module, as the `Engine` the flow API declares and hands its four calls to.
+
+    Each call is looked up in this module as it is made, as an import of it would be.
+    """
+
+    def define_flow(self, fn: Callable[..., Any], /, **declared: Any) -> Flow:
+        return define_flow(fn, **declared)
+
+    def load_flow(self, ref: str, /, *, caller_globals: Mapping[str, Any]) -> Flow:
+        return load_flow(ref, caller_globals=caller_globals)
+
+    def current_env(self) -> EnvView:
+        return current_env()
+
+    def new_outworlder(self) -> Outworlder:
+        return new_outworlder()
+
+
+# The flow API imports nothing of this layer: importing the engine is what registers it there.
+flows_engine.register(_Engine())

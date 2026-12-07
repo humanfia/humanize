@@ -87,7 +87,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
 | `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller | `rpc`, `runtime.telemetry` |
 | `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `daemon.where`, `rpc.pipe` |
-| `flows` | the flow API: the types, mixins, hooks and errors a flow imports | `runtime.flowing`, `coganchor.faking` |
+| `flows` | the flow API: the types, mixins, hooks and errors a flow imports | `coganchor.faking` |
 | `runtime` | the rest of `runtime/` not named below | nothing |
 | `runtime.kept` | | `coganchor.nous`, `coganchor.spelling` |
 | `runtime.settings` | `settings.toml` | `runtime.kept`, `coganchor.machines.store`, `coganchor.settings` |
@@ -112,8 +112,13 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 Naming a layer covers every module inside it, and a module's layer is the longest one it is
 under. The test also holds that:
 
-- **No two layers name each other**, but one pair: `flows` calls into `runtime.flowing` from
-  inside `flow`, `load` and `Outworlder.new`, and never at import.
+- **No two layers name each other**, and no import, however lazy, closes a cycle across
+  layers. `flows` hands `flow`, `load`, `current_env` and `Outworlder.new` to an engine it
+  only declares, the `Engine` protocol of `flows/engine.py`; `runtime.flowing.engine`
+  registers itself there when it is imported. `flows` imports nothing of `runtime`, not even
+  inside a function; a program that defines a flow before anything imported the engine has
+  it imported by name, `DEFAULT` in `flows/engine.py`, the one place `flows` reaches above
+  itself.
 - **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking`.
 - **A layer's front door loads no other layer**, and reading an `hmz exec` line loads neither
   the interface nor the daemon.

@@ -1,8 +1,8 @@
 """The layers of `src/hmz`, as `docs/maintainer/architecture.md` draws them.
 
 Read off the source with `ast`, and then checked again against what an interpreter actually
-loads: a module imports only what its layer may, no two layers name each other but the one
-pair `hmz.flows` hands its calls through, and a layer's front door costs no other layer.
+loads: a module imports only what its layer may, no two layers name each other, and a layer's
+front door costs no other layer.
 
 `ALLOWED` is the table `docs/maintainer/architecture.md` lists; change both at
 once.
@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+
+from hmz.flows.engine import DEFAULT
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -83,10 +85,9 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.settings",
         "hmz.runtime.telemetry",
     },
-    # What a flow imports: it names the engine only from inside `flow`, `load` and
-    # `Outworlder.new` (see HANDED_THROUGH), and the reflective tools it hands an agent, which
-    # are coganchor's own (see FAKING).
-    "hmz.flows": {"hmz.runtime.flowing", "hmz.coganchor.faking"},
+    # What a flow imports: nothing above it -- the engine registers itself with the flow API
+    # -- and the reflective tools it hands an agent, which are coganchor's own (see FAKING).
+    "hmz.flows": {"hmz.coganchor.faking"},
     "hmz.runtime.doing": {
         "hmz.coganchor",
         "hmz.p2p",
@@ -169,12 +170,6 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.doing",
     },
 }
-
-#: The one pair allowed to name each other, and only lazily.
-HANDED_THROUGH = ("hmz.flows", "hmz.runtime.flowing")
-
-#: The calls of the flow API that hand their work to the engine.
-HANDING = {"current_env", "flow", "load", "new"}
 
 #: The one module of another layer the flow API imports at import: the values of a reflective
 #: tool, one type each for a flow and for the drivers that offer them.
@@ -299,7 +294,7 @@ def _may_name(layer: str, other: str) -> bool:
     )
 
 
-def test_no_two_layers_name_each_other_but_the_flow_api_and_its_engine() -> None:
+def test_no_two_layers_name_each_other() -> None:
     both = {
         (one, other)
         for one in ALLOWED
@@ -310,19 +305,13 @@ def test_no_two_layers_name_each_other_but_the_flow_api_and_its_engine() -> None
         and _may_name(one, other)
         and _may_name(other, one)
     }
-    assert both <= {HANDED_THROUGH}, both
+    assert not both, both
 
 
-def test_no_import_cycle_crosses_a_layer_but_the_handed_through_pair() -> None:
+def test_no_import_cycle_crosses_a_layer() -> None:
     """No module imported from another layer reaches back to the module importing it."""
-    flows, engine = HANDED_THROUGH
     edges = {
-        module: {
-            one
-            for one in named
-            if one in _imports()
-            and not (_covers(flows, module) and _covers(engine, one))
-        }
+        module: {one for one in named if one in _imports()}
         for module, named in _imports().items()
     }
     cycles: list[tuple[str, str]] = []
@@ -340,17 +329,51 @@ def test_no_import_cycle_crosses_a_layer_but_the_handed_through_pair() -> None:
     assert not cycles, f"these cross-layer imports are part of a cycle: {cycles}"
 
 
-def test_the_flow_api_names_the_engine_only_inside_the_calls_that_hand_to_it() -> None:
+def test_the_flow_api_names_nothing_outside_it_but_the_reflective_tools() -> None:
+    """Not even lazily, inside a function: the engine is registered with it, not imported."""
     reached: dict[str, set[str]] = {}
     for source in sorted((SRC / "hmz" / "flows").rglob("*.py")):
-        for node, calls in _within(ast.parse(source.read_text())):
+        for node, _ in _within(ast.parse(source.read_text())):
             for name in _spelled(node, _package(source)):
                 if name.split(".")[0] != "hmz" or _covers("hmz.flows", name):
                     continue
-                lazy = bool(calls) and calls[0] in HANDING
-                if name != FAKING and not (lazy and _covers(HANDED_THROUGH[1], name)):
+                if name != FAKING:
                     reached.setdefault(source.name, set()).add(ast.unparse(node))
     assert not reached, f"the flow API reaches past itself: {reached}"
+
+
+def test_the_flow_api_imports_by_name_only_its_default_engine() -> None:
+    """The one reach above it: Humanize's engine, for a program that never imported it."""
+    dynamic: dict[str, set[str]] = {}
+    for source in sorted((SRC / "hmz" / "flows").rglob("*.py")):
+        for node in ast.walk(ast.parse(source.read_text())):
+            if isinstance(node, ast.Call) and (
+                ast.unparse(node.func).endswith(("import_module", "__import__"))
+            ):
+                dynamic.setdefault(source.name, set()).add(ast.unparse(node))
+    assert dynamic == {"engine.py": {"importlib.import_module(DEFAULT)"}}, dynamic
+    assert DEFAULT == "hmz.runtime.flowing.engine"
+
+
+def test_the_engine_registers_itself_with_the_flow_api() -> None:
+    """What `flow`, `load`, `current_env` and `Outworlder.new` hand to, once it is imported."""
+    loaded = _loaded(
+        "import hmz.runtime.flowing.engine",
+        "from hmz.flows.engine import register",
+        "assert register(None) is not None",
+    )
+    assert "hmz.runtime.flowing.engine" in loaded
+
+
+def test_a_flow_defined_before_the_engine_is_imported_imports_it() -> None:
+    """A script handing `hmz.sdk` a flow of its own defines it with no engine imported yet."""
+    loaded = _loaded(
+        "from hmz.flows import flow",
+        "assert 'hmz.runtime.flowing.engine' not in sys.modules",
+        "async def fn(task): ...",
+        "flow(fn)",
+    )
+    assert "hmz.runtime.flowing.engine" in loaded
 
 
 def _loaded(*statements: str) -> set[str]:
