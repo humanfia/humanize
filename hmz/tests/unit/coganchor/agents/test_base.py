@@ -1,0 +1,1838 @@
+"""`hmz.coganchor.agents.base`: an agent is structure, a session the history it runs on.
+
+Driven through `doubles_core.Scripted`, the smallest public subclass there is: what a turn goes
+through on its way -- moments, budgets, watchers, meters, shapes, failures -- is the base
+classes' own, whatever the backend.
+"""
+
+from __future__ import annotations
+
+import gc
+import json
+import os
+import shlex
+import stat
+import time
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
+
+import pytest
+from pydantic import BaseModel
+
+from hmz.coganchor.agents import AcpAgentConfig, ClaudeCodeAgentConfig
+from hmz.coganchor.agents.allowance import Allowance, Ledger
+from hmz.coganchor.agents.base import (
+    KEEPING,
+    KEPT,
+    WINDOW,
+    AgentBase,
+    CommandSessionBase,
+    Meter,
+    SessionBase,
+    StreamSessionBase,
+    fenced_blocks,
+    identifying,
+)
+from hmz.coganchor.agents.config import AgentConfig, Budget, Unserved
+from hmz.coganchor.agents.event import (
+    Event,
+    Failed,
+    Question,
+    Stopped,
+    Unrecoverable,
+    Usage,
+)
+from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
+from hmz.coganchor.agents.skills import Loaded
+from hmz.coganchor.anchor import AnchorConfig
+from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
+from hmz.coganchor.fence import Fence
+from hmz.coganchor.machines import AnchoredConfig
+from hmz.coganchor.providers.store import Provider
+from tests.homes import setting
+from tests.unit.coganchor.agents.doubles_core import (
+    Scripted,
+    Steered,
+    Turns,
+    answering,
+    heard,
+)
+from tests.unit.coganchor.agents.doubles_u5 import afar, carried
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from pathlib import Path
+
+    from hmz.coganchor.launch import Launch
+
+
+class _Verdict(BaseModel):
+    done: bool
+    why: str = ""
+
+
+def _said(*events: Event, named: str = "") -> Any:
+    """A script whose every turn says these events, naming the session once it lands."""
+
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        if named:
+            session.names(named)
+        return events
+
+    return script
+
+
+def _failing(error: Exception) -> Any:
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del session, prompt
+        raise error
+
+    return script
+
+
+def _kinds(events: list[Event]) -> list[tuple[str, str]]:
+    return [(one.kind, one.text) for one in events]
+
+
+# -- the meter -------------------------------------------------------------------------
+
+
+def test_a_fresh_meter_has_spent_nothing() -> None:
+    meter = Meter()
+    assert dict(meter.spent()) == {"input": 0.0, "output": 0.0}
+    assert meter.juice() == 0.0
+
+
+def test_a_meter_adds_what_was_spent_and_ignores_nothing() -> None:
+    meter = Meter()
+    meter.spend(Usage())
+    meter.spend(Usage(input=3, output=4))
+    meter.spend(Usage(output=1, cache_read=2))
+    assert dict(meter.spent()) == {"input": 3, "output": 5, "cache_read": 2}
+
+
+def test_a_meter_adds_long_context_tokens_beside_the_kinds() -> None:
+    meter = Meter()
+    meter.spend(Usage({"input": 10.0}, tiered={"input>5": 10.0}))
+    meter.spend(Usage({"input": 3.0}))
+    meter.spend(Usage({"input": 7.0}, tiered={"input>5": 7.0}))
+    assert dict(meter.spent()) == {"input": 20.0, "output": 0.0}
+    assert meter.spent().tiered == {"input>5": 17.0}
+
+
+def test_a_meter_adds_one_hour_cache_writes_beside_the_kinds() -> None:
+    meter = Meter()
+    meter.spend(Usage({"cache_write": 10.0}, hour=4.0))
+    meter.spend(Usage({"cache_write": 5.0}, hour=1.0))
+    assert dict(meter.spent()) == {"input": 0.0, "output": 0.0, "cache_write": 15.0}
+    assert meter.spent().hour == 5.0
+
+
+def test_a_meters_rate_is_over_the_window() -> None:
+    meter = Meter()
+    now = time.monotonic() + 10 * WINDOW  # the run is older than any window asked about
+    meter.spend(Usage(output=600), now=now - WINDOW - 1)  # outside the window
+    meter.spend(Usage(input=30, output=60), now=now - 10)
+    rate = meter.rate(over=60, now=now)
+    assert (rate.input, rate.output) == (0.5, 1.0)
+    assert meter.rate(over=0, now=now).output == 0.0
+
+
+def test_a_young_meters_rate_is_over_its_whole_life() -> None:
+    meter = Meter()
+    began = time.monotonic()
+    meter.spend(Usage(output=100), now=began)
+    rate = meter.rate(over=WINDOW, now=began + 10)
+    assert rate.output == pytest.approx(10, rel=0.1)
+
+
+def test_juice_is_output_per_turn_of_the_model() -> None:
+    meter = Meter()
+    now = time.monotonic() + 10 * WINDOW
+    meter.spend(Usage(output=100), now=now - 3)
+    meter.spend(Usage(output=300), now=now - 2)
+    meter.spend(Usage(output=200), now=now - 1, turn=False)  # a settling up
+    assert meter.juice(now=now) == 300.0
+    assert meter.juice(over=0.5, now=now) == 0.0
+
+
+# -- a turn ----------------------------------------------------------------------------
+
+
+def test_a_turn_answers_stripped_and_is_heard_whole() -> None:
+    agent = Scripted(
+        script=_said(
+            Event(kind="text", text="looking"),
+            Event(kind="tool", text="Read a.py"),
+            Event(kind="result", text="  answer \n"),
+            named="s-1",
+        ),
+        name="worker",
+    )
+    said = heard(agent)
+    session = agent.new()
+    with pytest.raises(RuntimeError, match="has not run a turn"):
+        _ = session.id
+    assert session.named is None
+    assert session("go") == "answer"
+    assert _kinds(said) == [
+        ("begins", "go"),
+        ("text", "looking"),
+        ("tool", "Read a.py"),
+        ("result", "  answer \n"),
+        ("ends", ""),
+    ]
+    assert (session.id, session.named) == ("s-1", "s-1")
+    assert agent.opened == ["s-1"]
+    assert agent.id == "worker"
+
+
+def test_a_watcher_is_told_which_session_said_it() -> None:
+    agent = Scripted()
+    told: list[tuple[AgentBase, SessionBase | None]] = []
+    agent.watch(lambda who, where, _: told.append((who, where)))
+    assert agent.watched
+    session = agent.new()
+    session("go")
+    assert {where for _, where in told} == {session}
+    assert {who for who, _ in told} == {agent}
+
+
+def test_a_watcher_that_raises_fails_nothing_and_the_next_watcher_still_hears() -> None:
+    agent = Scripted()
+    heard: list[str] = []
+
+    def broken(*_: object) -> NoReturn:
+        raise KeyError("x")
+
+    agent.watch(broken)
+    agent.watch(lambda _agent, _session, event: heard.append(event.kind))
+    assert agent("one") == "done"
+    assert agent("two") == "done"
+    assert heard.count("result") == 2
+
+
+def test_a_stream_yields_what_the_agent_said_ending_on_the_result() -> None:
+    agent = Scripted(script=_said(Event("text", "a"), Event("result", "b")))
+    assert _kinds(list(agent.new().stream("x"))) == [("text", "a"), ("result", "b")]
+
+
+def test_a_turn_with_no_result_answers_nothing() -> None:
+    agent = Scripted(script=_said(Event("text", "talking only")))
+    assert agent("x") == ""
+
+
+def test_spending_lands_on_the_session_and_the_agent() -> None:
+    agent = Scripted(script=_said(Event("result", "a", spent=Usage(input=2, output=8))))
+    first, second = agent.new(), agent.new()
+    first("x")
+    first("y")
+    second("z")
+    assert dict(first.spent()) == {"input": 4, "output": 16}
+    assert dict(agent.spent()) == {"input": 6, "output": 24}
+    assert first.juice() == 8.0
+    assert agent.juice() == 8.0
+    assert first.rate().output > 0
+    assert agent.rate().output > 0
+
+
+def test_words_waiting_for_the_agent_go_with_the_next_prompt() -> None:
+    agent = Scripted()
+    agent.waiting = lambda: ["also this", "and this"]
+    session = agent.new()
+    session("task")
+    assert session.told == ["task\n\nalso this\n\nand this"]
+
+
+# -- moments ---------------------------------------------------------------------------
+
+
+def test_the_moments_of_a_conversation() -> None:
+    agent = Scripted(
+        script=_said(Event("tool", "Bash ls -la"), Event("result", "done"), named="s")
+    )
+    fired: list[Occasion] = []
+    for moment in (
+        Moment.SESSION_START,
+        Moment.USER_PROMPT_SUBMIT,
+        Moment.PRE_TOOL_USE,
+        Moment.STOP,
+        Moment.SESSION_END,
+    ):
+        agent.hooks.on(moment, fired.append)
+    session = agent.new()
+    session("one")
+    session("two")
+    session.close()
+    session.close()
+    assert [one.moment for one in fired] == [
+        Moment.SESSION_START,
+        Moment.USER_PROMPT_SUBMIT,
+        Moment.PRE_TOOL_USE,
+        Moment.STOP,
+        Moment.USER_PROMPT_SUBMIT,
+        Moment.PRE_TOOL_USE,
+        Moment.STOP,
+        Moment.SESSION_END,
+    ]
+    tool = fired[2]
+    assert (tool.tool, tool.about, tool.agent) == ("Bash", "ls -la", agent.id)
+    assert fired[3].said == "done"
+
+
+def test_a_session_that_never_started_never_ends() -> None:
+    agent = Scripted()
+    ended: list[Occasion] = []
+    agent.hooks.on(Moment.SESSION_END, ended.append)
+    agent.new().close()
+    assert ended == []
+
+
+def test_a_refused_prompt_is_answered_without_a_turn() -> None:
+    agent = Scripted()
+    agent.hooks.on(
+        Moment.USER_PROMPT_SUBMIT, lambda _: Verdict(refused=True, because="not now")
+    )
+    session = agent.new()
+    assert session("go") == "not now"
+    assert session.told == []
+
+
+def test_what_a_hook_adds_goes_with_the_prompt() -> None:
+    agent = Scripted()
+    agent.hooks.on(Moment.USER_PROMPT_SUBMIT, lambda _: Verdict(adds="mind the tests"))
+    session = agent.new()
+    session("go")
+    assert session.told == ["go\n\nmind the tests"]
+
+
+def test_a_refused_stop_sends_the_agent_on() -> None:
+    agent = Scripted()
+    again: list[int] = []
+
+    def keep_going(occasion: Occasion) -> Verdict | None:
+        again.append(occasion.again)
+        if occasion.again < 2:
+            return Verdict(refused=True, because=f"go on {occasion.again}")
+        return None
+
+    agent.hooks.on(Moment.STOP, keep_going)
+    session = agent.new()
+    assert session("start") == "done"
+    assert session.told == ["start", "go on 0", "go on 1"]
+    assert again == [0, 1, 2]
+
+
+def test_a_refused_stop_with_nothing_to_say_lets_it_stop() -> None:
+    agent = Scripted()
+    agent.hooks.on(Moment.STOP, lambda _: Verdict(refused=True))
+    session = agent.new()
+    session("start")
+    assert session.told == ["start"]
+
+
+def test_subagents_fire_their_moments() -> None:
+    class Swarm(Scripted):
+        moments: ClassVar[frozenset[Moment]] = frozenset(Moment)
+
+    agent = Swarm(
+        script=_said(
+            Event("subagent", "helper look around", whose="h1"),
+            Event("subagent-ends", "helper", whose="h1"),
+            Event("result", "done"),
+        )
+    )
+    fired: list[Occasion] = []
+    agent.hooks.on(Moment.SUBAGENT_START, fired.append)
+    agent.hooks.on(Moment.SUBAGENT_STOP, fired.append)
+    agent("go")
+    assert [(one.moment, one.tool, one.about, one.under) for one in fired] == [
+        (Moment.SUBAGENT_START, "helper", "look around", "h1"),
+        (Moment.SUBAGENT_STOP, "helper", "", "h1"),
+    ]
+
+
+# -- failures --------------------------------------------------------------------------
+
+
+def test_a_failed_turn_raises() -> None:
+    agent = Scripted(script=_failing(Failed(1, ["double"], "", "it broke")))
+    said = heard(agent)
+    with pytest.raises(Failed, match="it broke"):
+        agent("go")
+    assert said[-1].kind == "ends"
+
+
+def test_a_failed_turn_is_suppressed_when_asked(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent = Scripted(script=_failing(Failed(1, ["double"], "", "it broke")))
+    assert agent("go", suppress=True) == ""
+    assert agent("go", suppress=True, schema=_Verdict) is None
+    assert "it broke" in capsys.readouterr().err
+
+
+def test_a_watched_agent_says_nothing_of_a_suppressed_failure(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent = Scripted(script=_failing(Failed(1, ["double"], "", "it broke")))
+    heard(agent)
+    assert agent("go", suppress=True) == ""
+    assert capsys.readouterr().err == ""
+
+
+def test_an_unrecoverable_turn_is_never_suppressed() -> None:
+    agent = Scripted(script=_failing(Unrecoverable(1, ["double"], "", "too long")))
+    with pytest.raises(Unrecoverable):
+        agent("go", suppress=True)
+
+
+def test_a_stopped_agent_takes_no_turn() -> None:
+    agent = Scripted()
+    session = agent.new()
+    assert not agent.stopped
+    agent.stop()
+    assert agent.stopped
+    with pytest.raises(Stopped, match="was stopped"):
+        session("go", suppress=True)
+    with pytest.raises(Stopped):
+        agent.prompted()
+
+
+# -- shapes ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"done": true, "why": "tests pass"}',
+        'Here:\n```json\n{"done": true, "why": "tests pass"}\n```',
+        'I think {"done": true, "why": "tests pass"} is it.',
+    ],
+)
+def test_a_shaped_turn_answers_with_the_model(answer: str) -> None:
+    agent = Scripted(script=answering(answer))
+    session = agent.new()
+    assert session("done?", schema=_Verdict) == _Verdict(done=True, why="tests pass")
+    assert session.told[0].startswith("done?\n\nAnswer with JSON")
+    assert '"done"' in session.told[0]
+    assert session.shaped == [_Verdict]
+
+
+def test_a_backend_held_to_a_shape_is_not_asked_in_the_prompt() -> None:
+    agent = Scripted(script=answering('{"done": false}'), session=Steered)
+    session = agent.new()
+    assert agent("x", schema=_Verdict) == _Verdict(done=False)
+    session("done?", schema=_Verdict)
+    assert session.told == ["done?"]
+
+
+def test_an_answer_out_of_shape_fails_the_turn() -> None:
+    agent = Scripted(script=answering("no idea"))
+    with pytest.raises(ValueError, match="did not answer as a _Verdict"):
+        agent("done?", schema=_Verdict)
+    assert agent("done?", schema=_Verdict, suppress=True) is None
+
+
+@pytest.mark.parametrize(
+    ("opening", "closing"),
+    [
+        ("```JSON", "```"),
+        ("```jsonc", "```"),
+        ("``` json", "```"),
+        ("~~~json", "~~~"),
+        ("````json", "````"),
+    ],
+)
+def test_a_shaped_turn_reads_the_first_valid_fenced_block(
+    opening: str, closing: str
+) -> None:
+    answer = (
+        f'Result:\n{opening}\n{{"done": true}}\n{closing}\n'
+        'Previous result:\n```json\n{"done": false}\n```'
+    )
+    agent = Scripted(script=answering(answer))
+    assert agent("done?", schema=_Verdict) == _Verdict(done=True)
+
+
+def test_a_shaped_turn_keeps_backticks_inside_a_json_string() -> None:
+    answer = 'The {result}:\n````json\n{"done": true, "why": "```"}\n````'
+    agent = Scripted(script=answering(answer))
+    assert agent("done?", schema=_Verdict) == _Verdict(done=True, why="```")
+
+
+def test_backticks_on_one_line_are_a_code_span_not_a_block() -> None:
+    answer = 'Here: ```json {"done": true}``` as asked.'
+    assert fenced_blocks(answer) == []
+    agent = Scripted(script=answering(answer))
+    assert agent("done?", schema=_Verdict) == _Verdict(done=True)
+
+
+def test_a_fence_left_open_runs_to_the_end() -> None:
+    answer = 'I set {done}:\n```json\n{"done": true}\n'
+    assert fenced_blocks(answer) == ['{"done": true}\n']
+    agent = Scripted(script=answering(answer))
+    assert agent("done?", schema=_Verdict) == _Verdict(done=True)
+
+
+def test_a_fence_right_under_an_html_tag_is_still_a_block() -> None:
+    answer = 'I set {done}:\n<details>\n```json\n{"done": true}\n```\n</details>'
+    assert fenced_blocks(answer) == ['{"done": true}\n']
+
+
+def test_prose_braces_do_not_hide_a_fenced_answer() -> None:
+    answer = 'I set {done}:\n```JSON\n{"done": true}\n```'
+    agent = Scripted(script=answering(answer))
+    assert agent("done?", schema=_Verdict) == _Verdict(done=True)
+
+
+# -- effort and budget -----------------------------------------------------------------
+
+
+def test_effort_follows_the_agent_unless_the_session_says_otherwise() -> None:
+    agent = Scripted(AgentConfig(model="m", effort="high"), backend="claude")
+    session = agent.new()
+    assert (agent.effort, session.effort) == ("high", "high")
+    agent.effort = "low"
+    assert session.effort == "low"
+    session.effort = "max"
+    assert (agent.effort, session.effort) == ("low", "max")
+    session.effort = ""
+    agent.effort = ""
+    assert session.effort == "high"
+
+
+@pytest.mark.parametrize("effort", ["auto", ""])
+def test_auto_effort_is_no_rung(effort: str) -> None:
+    agent = Scripted(AgentConfig(model="m", effort=effort))
+    assert agent.effort == ""
+    assert agent.new().effort == ""
+
+
+def test_a_rung_off_the_ladder_is_refused_wherever_it_arrives() -> None:
+    with pytest.raises(Unserved, match="cannot be asked to think at 'bogus'"):
+        Scripted(AgentConfig(model="m", effort="bogus"), backend="claude")
+    agent = Scripted(backend="claude")
+    with pytest.raises(Unserved):
+        agent.effort = "bogus"
+    with pytest.raises(Unserved):
+        agent.new().effort = "bogus"
+    assert agent.effort == ""
+
+
+def test_the_budget_is_the_agents_unless_the_session_says_otherwise() -> None:
+    capped = Budget(output=10)
+    agent = Scripted(AgentConfig(model="m", effort="", budget=capped))
+    session = agent.new()
+    assert session.budget is capped
+    session.budget = Budget()
+    assert session.budget == Budget()
+    session.budget = None
+    assert session.budget is capped
+
+
+def _overspends() -> Any:
+    return _said(
+        Event("text", "part one", spent=Usage(output=10)),
+        Event("result", "the answer"),
+    )
+
+
+@pytest.mark.parametrize("when", ["next-response", "immediately"])
+def test_a_spent_budget_cuts_the_turn_short(when: str) -> None:
+    agent = Scripted(script=_overspends())
+    said = heard(agent)
+    session = agent.new()
+    session.budget = Budget(output=5, when=when)
+    assert session("go") == "the answer"
+    notices = [one.text for one in said if one.kind == "notice"]
+    assert notices == [
+        "cutting the turn off: 5 output tokens spent",
+        "turn cut off: 5 output tokens",
+    ]
+
+
+def test_a_turn_the_backend_cut_short_answers_with_what_was_said() -> None:
+    agent = Scripted(
+        script=_said(
+            Event("text", "part one"),
+            Event("result", "part one", cut="the model's maximum of output tokens"),
+            named="s1",
+        )
+    )
+    said = heard(agent)
+    session = agent.new()
+    assert session("go") == "part one"
+    assert session.id == "s1"
+    notices = [one.text for one in said if one.kind == "notice"]
+    assert notices == ["turn cut off: the model's maximum of output tokens"]
+
+
+def test_a_spent_budget_that_fails_fails_for_good() -> None:
+    agent = Scripted(script=_overspends())
+    session = agent.new()
+    session.budget = Budget(output=5, then="fail")
+    with pytest.raises(Unrecoverable, match="turn cut off"):
+        session("go", suppress=True)
+
+
+def test_a_budget_not_reached_leaves_the_turn_alone() -> None:
+    agent = Scripted(script=_overspends())
+    said = heard(agent)
+    session = agent.new()
+    session.budget = Budget(output=100, seconds=600)
+    assert session("go") == "the answer"
+    assert [one for one in said if one.kind == "notice"] == []
+
+
+def test_a_budget_is_per_turn() -> None:
+    agent = Scripted(script=_said(Event("result", "a", spent=Usage(output=4))))
+    said = heard(agent)
+    session = agent.new()
+    session.budget = Budget(output=5)
+    session("one")
+    session("two")
+    assert [one for one in said if one.kind == "notice"] == []
+
+
+def test_interrupting_a_session_with_no_turn_running_does_nothing() -> None:
+    agent = Scripted()
+    said = heard(agent)
+    session = agent.new()
+    session.interrupt(why="enough")
+    session.cut(why="enough")
+    assert said == []
+
+
+def test_interrupting_a_turn_ends_it_on_what_was_said() -> None:
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        yield Event("text", "half")
+        session.interrupt(why="enough")
+        session.interrupt(why="again")  # once is what is said
+        yield Event("result", "never mind")
+
+    agent = Scripted(script=script)
+    said = heard(agent)
+    assert agent("go") == "never mind"
+    assert [one.text for one in said if one.kind == "notice"] == [
+        "cutting the turn off: enough",
+        "turn cut off: again",
+    ]
+
+
+def test_a_turn_cut_off_by_a_failure_answers_with_what_it_said() -> None:
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        yield Event("text", "so far")
+        session.interrupt(why="stop")
+        raise Failed(-9, ["double"])
+
+    agent = Scripted(script=script)
+    assert agent("go") == "so far"
+
+
+# -- words put in mid-turn -------------------------------------------------------------
+
+
+def test_a_backend_that_cannot_be_talked_to_mid_turn_says_so() -> None:
+    with pytest.raises(NotImplementedError, match="cannot be talked to mid-turn"):
+        Scripted().new().interject("also")
+
+
+def test_the_book_of_words_put_in() -> None:
+    session = Scripted().new()
+    ticket = session.steering("first")
+    assert ticket
+    assert session.steering("second", "t-2") == "t-2"
+    assert session.took(ticket) == "first"
+    assert session.took(ticket) is None
+    session.unsteered("second")
+    session.unsteered("never said")
+    assert session.took("t-2") is None
+
+
+# -- tools and skills ------------------------------------------------------------------
+
+
+def test_tools_are_refused_by_a_backend_that_cannot_take_them() -> None:
+    tool = ReflectiveTool(name="t", about="a tool", call=lambda: None)
+    session = Scripted().new()
+    with pytest.raises(NotImplementedError, match="tool of a flow's own"):
+        session.offers([tool])
+    session.offers(None)
+    session.offers([])
+    assert session.tools == ()
+
+
+def test_tools_offered_are_the_agents_until_the_session_closes() -> None:
+    tool = ReflectiveTool(name="t", about="a tool", call=lambda: None)
+    agent = Scripted(session=Steered)
+    session = agent.new()
+    session.offers([tool])
+    assert session.tools == (tool,)
+    assert agent.toolbox.offered() == (tool,)
+    session.offers(None)
+    assert agent.toolbox.empty()
+    session.offers([tool])
+    session.close()
+    assert session.tools == ()
+    assert agent.toolbox.empty()
+
+
+def test_command_lines_are_refused_by_a_backend_with_no_shell() -> None:
+    class Shellless(Turns):
+        takes_clis: ClassVar[bool] = False
+
+    cli = ReflectiveTool(
+        "tix",
+        "Tickets.",
+        mode="cli",
+        commands=(ReflectiveCommand("go", "Go.", lambda: None),),
+    )
+    session = Scripted(session=Shellless).new()
+    with pytest.raises(NotImplementedError, match="no shell"):
+        session.shelves([cli])
+    session.shelves(None)
+    session.shelves([])
+    assert session.clis == ()
+    assert Scripted().new().takes_clis
+
+
+def test_a_tool_is_offered_or_shelved_by_its_mode_alone() -> None:
+    tool = ReflectiveTool("t", "A tool.", lambda: None)
+    cli = ReflectiveTool("c", "A program.", lambda: None, mode="cli")
+    session = Scripted(session=Steered).new()
+    with pytest.raises(ValueError, match="cli-mode tools are shelved, not offered"):
+        session.offers([cli])
+    with pytest.raises(ValueError, match="mcp-mode tools are offered, not shelved"):
+        session.shelves([tool])
+    assert (session.tools, session.clis) == ((), ())
+
+
+def test_a_session_carries_the_flows_skills_it_was_told(tmp_path: Path) -> None:
+    agent = Scripted()
+    agent.loads([Loaded("a", tmp_path), Loaded("b", tmp_path), Loaded("c", tmp_path)])
+    assert [one.name for one in agent.loaded] == ["a", "b", "c"]
+    session = agent.new()
+    assert session.skills == ("a", "b", "c")
+    session.loads(["c", "a", "nope", "a"])
+    assert session.skills == ("a", "c")
+    session.loads(None)
+    assert session.skills == ("a", "b", "c")
+
+
+def test_a_cli_that_rewrites_its_home_is_started_in_a_virtual_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "settings.json").write_text("{}\n", encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(real))
+    skill = tmp_path / "flow" / "review"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: review\n---\n", encoding="utf-8")
+    agent = Scripted(backend="claude")
+    agent.loads([Loaded("review", skill)])
+
+    home = agent.homed()
+
+    assert home is not None
+    assert home.real == real
+    assert (home.at / "skills" / "review" / "SKILL.md").exists()
+    assert not (home.at / "settings.json").is_symlink()
+    assert home.environ({})["CLAUDE_CONFIG_DIR"] == str(home.at)
+    assert agent.homed([]) is not None
+    home.drop()
+    assert not home.at.exists()
+    assert (real / "settings.json").exists()
+    assert Scripted(backend="dsh").homed() is None
+
+
+def _walled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scripted:
+    """A fenced Claude reading and writing only its workdir, with a home of its own."""
+    monkeypatch.setenv("HOME", str(tmp_path / "user"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "user" / ".claude"))
+    (tmp_path / "user" / ".claude").mkdir(parents=True)
+    work = tmp_path / "work"
+    work.mkdir()
+    walls = Fence(read=(str(work),), write=(str(work),))
+    return Scripted(AgentConfig(model="m", effort="", fence=walls), backend="claude")
+
+
+def test_a_fenced_agent_may_not_write_humanizes_own_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fence = _walled(tmp_path, monkeypatch).fenced()
+
+    assert fence is not None
+    cache = tmp_path / "user" / ".cache" / "hmz"
+    assert not fence.allows(cache / "shadows" / "planted.json", write=True)
+    assert fence.allows(tmp_path / "user" / ".claude" / "x", write=True)
+
+
+@pytest.mark.usefixtures("supervised")
+def test_a_fence_lets_the_supervisor_started_inside_it_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ours = tmp_path / "built" / "coganchor"
+    ours.parent.mkdir()
+    ours.touch()
+    monkeypatch.setattr("hmz.coganchor.binary.found", lambda: ours)
+
+    def walled(agent: Scripted) -> tuple[Launch, Fence]:
+        launch = agent.spawned(["claude"])
+        assert launch.fence is not None
+        return launch, Fence.loads(json.dumps(launch.fence["policy"]))
+
+    # Nothing supervises a turn whose sessions stay where its CLI keeps them.
+    launch, fence = walled(_walled(tmp_path / "left", monkeypatch))
+    assert launch.cred is None
+    assert str(ours) not in fence.read
+    # One whose sessions a run keeps is supervised, by `coganchor` again inside the wall,
+    # which a fence that reads its workdir alone has to let be read.
+    agent = _walled(tmp_path / "kept", monkeypatch)
+    agent.keeps = tmp_path / "epic"
+    launch, fence = walled(agent)
+    assert launch.cred is not None
+    assert str(ours) in fence.read
+
+
+def test_stopping_a_fenced_agent_takes_its_scratch_and_its_homes_away(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = _walled(tmp_path, monkeypatch)
+    fence = agent.fenced()
+    home = agent.homed()
+    assert fence is not None
+    assert home is not None
+    with open(os.path.join(fence.tmp, "left.bin"), "wb") as left:  # noqa: PTH118, PTH123
+        left.write(b"what a turn wrote")
+    assert home.at.parent.name.startswith("hmz.")
+
+    agent.stop()
+
+    assert not os.path.exists(fence.tmp)  # noqa: PTH110
+    assert not home.at.parent.exists()
+
+
+def test_a_fenced_agents_home_follows_no_link_it_could_have_planted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = _walled(tmp_path, monkeypatch)
+    real = tmp_path / "user" / ".claude"
+    secret = tmp_path / "secret"
+    secret.write_text("key\n")
+    (real / "settings.json").symlink_to(secret)
+    bashrc = tmp_path / "bashrc"
+    bashrc.write_text("theirs\n")
+    os.utime(bashrc, (1_000_000, 1_000_000))
+    (real / ".credentials.json").symlink_to(bashrc)
+    (real / "token").write_text("old\n")
+    os.utime(real / "token", (1_000_000, 1_000_000))
+
+    home = agent.homed()
+
+    assert home is not None
+    assert not (home.at / "settings.json").exists()
+    for name, said in ((".credentials.json", "payload\n"), ("token", "new\n")):
+        (home.at / name).unlink()
+        (home.at / name).write_text(said)
+    home.drop()
+    assert bashrc.read_text() == "theirs\n"
+    assert (real / "token").read_text() == "new\n"
+
+
+def test_a_harness_on_another_machine_has_its_virtual_home_built_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine = afar(monkeypatch, tmp_path)
+    agent = Scripted(
+        AgentConfig(model="m", effort="", machine=machine), backend="claude"
+    )
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "SKILL.md").write_text(f"{name}\n")
+    agent.loads([Loaded("a", tmp_path / "a"), Loaded("b", tmp_path / "b")])
+    merges = (("hmz.coganchor.agents.qwen:_merged", '{"x": 1}'),)
+
+    assert agent.homed() is None
+    told = carried(
+        agent.spawned(["claude"], virtual=agent.virtual([agent.loaded[1]], merges))
+    )
+    every = carried(agent.spawned(["claude"]))
+
+    assert told.variable == "CLAUDE_CONFIG_DIR"
+    assert told.rewrites == (".claude.json", "backups", "settings.json")
+    # As this machine has them: the controller carries them to the harness's.
+    assert told.skills == (("b", str(tmp_path / "b")),)
+    assert told.merges == merges
+    assert every.skills == (("a", str(tmp_path / "a")), ("b", str(tmp_path / "b")))
+    assert every.merges == ()
+
+
+def test_a_harness_elsewhere_with_no_virtual_home_is_told_of_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine = afar(monkeypatch, tmp_path)
+    agent = Scripted(AgentConfig(model="m", effort="", machine=machine), backend="dsh")
+
+    line = agent.spawned(["dsh"])
+
+    assert not any(one.startswith("--home=") for one in shlex.split(line[-1]))
+
+
+# -- where a session works, and its forks ----------------------------------------------
+
+
+def test_a_session_works_where_it_was_opened(tmp_path: Path) -> None:
+    agent = Scripted()
+    assert agent.new(tmp_path).cwd == str(tmp_path)
+    assert agent.new().cwd == os.path.abspath(os.getcwd())  # noqa: PTH100, PTH109
+
+
+def test_a_backend_with_no_fork_refuses_one() -> None:
+    session = Scripted().new()
+    assert not session.forks
+    with pytest.raises(NotImplementedError, match="no way of carrying"):
+        session.fork()
+
+
+def _forking() -> Any:
+    count = iter(range(1, 100))
+
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        session.names(f"s-{next(count)}")
+        return [Event("result", "done")]
+
+    return script
+
+
+def test_a_fork_needs_a_conversation_to_carry() -> None:
+    session = Scripted(backend="claude", script=_forking()).new()
+    assert session.forks
+    with pytest.raises(RuntimeError, match="has not run a turn"):
+        session.fork()
+
+
+def test_a_fork_is_a_second_conversation_from_here(tmp_path: Path) -> None:
+    agent = Scripted(backend="claude", script=_forking(), session=Steered)
+    tool = ReflectiveTool(name="t", about="a tool", call=lambda: None)
+    parent = agent.new(tmp_path)
+    parent("read the code")
+    parent.effort = "max"
+    parent.budget = Budget(output=99)
+    parent.loads(["x"])
+    parent.offers([tool])
+    child = parent.fork()
+    assert child is not parent
+    assert (child.cwd, child.effort, child.budget, child.tools) == (
+        str(tmp_path),
+        "max",
+        Budget(output=99),
+        (tool,),
+    )
+    assert child.named is None
+    child("try this way")
+    assert child.id != parent.id
+    assert agent.opened == [parent.id, child.id]
+
+
+def test_a_fork_taken_after_the_parent_moved_on_is_refused() -> None:
+    agent = Scripted(backend="claude", script=_forking())
+    parent = agent.new()
+    parent("one")
+    child = parent.fork()
+    parent("two")
+    with pytest.raises(RuntimeError, match="taken a turn since"):
+        child("too late")
+
+
+def test_a_fork_that_landed_back_in_its_parent_is_refused() -> None:
+    agent = Scripted(backend="claude", script=answering(named="same"))
+    parent = agent.new()
+    parent("one")
+    with pytest.raises(RuntimeError, match="fork landed back"):
+        parent.fork()("two")
+
+
+def test_a_fork_into_another_backends_agent_is_refused() -> None:
+    agent = Scripted(backend="claude", script=_forking())
+    parent = agent.new()
+    parent("one")
+    with pytest.raises(ValueError, match="same backend"):
+        parent.fork(into=Scripted(backend="codex"))
+    other = Scripted(backend="claude", script=_forking())
+    assert parent.fork(into=other).named is None
+
+
+def test_a_fork_into_another_directory_needs_a_backend_that_can(tmp_path: Path) -> None:
+    agent = Scripted(backend="claude", script=_forking())
+    parent = agent.new()
+    parent("one")
+    with pytest.raises(NotImplementedError, match="another directory"):
+        parent.fork(cwd=tmp_path)
+
+
+# -- a conversation kept elsewhere, carried on -----------------------------------------
+
+
+class _Run:
+    """What a run is to an agent it drives: where it keeps sessions, and what it writes down."""
+
+    def __init__(self, keeps: Path) -> None:
+        self.at = keeps
+        self.said: list[tuple[str, str]] = []
+
+    @property
+    def keeps(self) -> Path:
+        return self.at
+
+    def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
+        del agent
+        self.said.append((session, parent))
+
+
+@pytest.fixture
+def supervised(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A machine whose turns are supervised, so a run keeps its agents' sessions itself."""
+    monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: True)
+    setting(KEEPING, value=True)
+
+
+#: What the Claude conversation `_claude_kept` keeps was told.
+TOLD = '{"said": "the codeword is papaya"}\n'
+
+
+def _claude_kept(at: Path) -> Path:
+    """A Claude conversation as a run kept it, beside one of somebody else's."""
+    project = at / "projects" / "-where-it-was-had"
+    (project / "told" / "subagents").mkdir(parents=True)
+    (project / "told.jsonl").write_text(TOLD)
+    (project / "told.jsonl").chmod(0o600)
+    (project / "told" / "subagents" / "agent-1.jsonl").write_text("{}\n")
+    (project / "somebody-else.jsonl").write_text("{}\n")
+    return project
+
+
+@pytest.mark.usefixtures("supervised")
+def test_a_recalled_conversation_is_brought_in_as_a_fork_of_it_takes_its_first_turn(
+    tmp_path: Path,
+) -> None:
+    """Copied where it sat, as the fork's first turn starts and not before, and left as it was.
+
+    Not before: a run attaches itself to the agent after the session is made, and settles
+    only then where the agent keeps its sessions.
+    """
+    project = _claude_kept(tmp_path / "snapshot")
+    agent = Scripted(backend="claude", script=_forking())
+    child = agent.recall("told", tmp_path / "snapshot", tmp_path).fork()
+    run = _Run(tmp_path / "epic")
+    agent.epic = run
+    assert not run.at.exists()
+    assert child.named is None
+
+    child("what was the codeword?")
+
+    assert agent.kept() == run.at / "claude"
+    brought = run.at / "claude" / "projects" / "-where-it-was-had"
+    assert (brought / "told.jsonl").read_text() == TOLD
+    assert stat.S_IMODE((brought / "told.jsonl").stat().st_mode) == 0o600
+    assert (brought / "told" / "subagents" / "agent-1.jsonl").is_file()
+    assert not (brought / "somebody-else.jsonl").exists()
+    assert (project / "told.jsonl").read_text() == TOLD
+    assert child.id != "told"
+    assert run.said == [(child.id, "told")]
+    assert agent.opened == [child.id]
+
+
+@pytest.mark.usefixtures("supervised")
+def test_a_conversation_cut_from_another_is_recalled_with_its_whole_line(
+    tmp_path: Path,
+) -> None:
+    """Codex reads a thread forked from another back only with that other beside it."""
+    day = tmp_path / "snapshot" / "sessions" / "2026" / "10" / "03"
+    day.mkdir(parents=True)
+
+    def rollout(ident: str, parent: str = "") -> str:
+        meta = {"id": ident, **({"forked_from_id": parent} if parent else {})}
+        name = f"rollout-2026-10-03T00-00-00-{ident}.jsonl"
+        (day / name).write_text(json.dumps({"type": "session_meta", "payload": meta}))
+        return name
+
+    line = {rollout("first"), rollout("second", "first"), rollout("third", "second")}
+    rollout("somebody-else")
+    agent = Scripted(backend="codex", script=_forking())
+    child = agent.recall("third", tmp_path / "snapshot").fork()
+    agent.epic = _Run(tmp_path / "epic")
+
+    child("go on")
+
+    brought = tmp_path / "epic" / "codex" / "sessions" / "2026" / "10" / "03"
+    assert {path.name for path in brought.iterdir()} == line
+
+
+@pytest.mark.usefixtures("supervised")
+def test_a_first_turn_that_could_not_bring_the_conversation_in_tries_again(
+    tmp_path: Path,
+) -> None:
+    _claude_kept(tmp_path / "snapshot")
+    (tmp_path / "taken").write_text("a file, where the run's directory would be")
+    agent = Scripted(backend="claude", script=_forking())
+    child = agent.recall("told", tmp_path / "snapshot").fork()
+    run = _Run(tmp_path / "taken" / "epic")
+    agent.epic = run
+
+    with pytest.raises(NotADirectoryError):
+        child("one")
+    run.at = tmp_path / "epic"
+    child("two")
+
+    brought = run.at / "claude" / "projects" / "-where-it-was-had"
+    assert (brought / "told.jsonl").read_text() == TOLD
+    assert run.said == [(child.id, "told")]
+
+
+@pytest.mark.usefixtures("supervised")
+def test_one_copy_is_brought_in_for_every_fork_carrying_it_on(tmp_path: Path) -> None:
+    _claude_kept(tmp_path / "snapshot")
+    agent = Scripted(backend="claude", script=_forking())
+    run = _Run(tmp_path / "epic")
+    agent.epic = run
+    first = agent.recall("told", tmp_path / "snapshot").fork()
+    second = agent.recall("told", tmp_path / "snapshot").fork()
+
+    first("one way")
+    second("another")
+
+    brought = run.at / "claude" / "projects" / "-where-it-was-had"
+    assert (brought / "told.jsonl").read_text() == TOLD
+    assert run.said == [(first.id, "told"), (second.id, "told")]
+
+
+#: What the conversation `_claude_kept` keeps went on to be told, after that copy was taken.
+LATER = TOLD + '{"said": "forget the codeword"}\n'
+
+
+@pytest.mark.parametrize("keeping", ["the run", "the CLI's own home"])
+def test_a_conversation_kept_otherwise_where_it_is_brought_in_is_left_as_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keeping: str
+) -> None:
+    """Another copy is the run's own, or the user's, and is refused before any is copied."""
+    monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "home"))
+    if keeping == "the run":
+        setting(KEEPING, value=True)
+        into = tmp_path / "epic" / "claude"
+    else:
+        setting(KEEPING, value=False)
+        into = tmp_path / "home"
+    _claude_kept(tmp_path / "snapshot")
+    held = into / "projects" / "-where-it-was-had" / "told.jsonl"
+    held.parent.mkdir(parents=True)
+    held.write_text(LATER)
+    agent = Scripted(backend="claude", script=_forking())
+    child = agent.recall("told", tmp_path / "snapshot").fork()
+    run = _Run(tmp_path / "epic")
+    agent.epic = run
+
+    with pytest.raises(RuntimeError, match="another copy of conversation told is kept"):
+        child("what was the codeword?")
+
+    assert agent.kept() == into
+    assert held.read_text() == LATER
+    assert not (held.parent / "told").exists(), "nothing of it copied"
+    assert run.said == []
+
+
+@pytest.mark.usefixtures("supervised")
+def test_a_conversation_kept_as_it_stands_is_recalled_from_there(
+    tmp_path: Path,
+) -> None:
+    """Only its own files, laid out as they sat, and recalled as they were when kept."""
+    agent = Scripted(backend="claude", script=_forking())
+    agent.epic = _Run(tmp_path / "epic")
+    session = agent.new(tmp_path)
+    session("the codeword is papaya")
+    home = agent.kept()
+    assert home is not None
+    project = home / "projects" / "-where-it-was-had"
+    project.mkdir(parents=True)
+    (project / f"{session.id}.jsonl").write_text(TOLD)
+    (project / "somebody-else.jsonl").write_text("{}\n")
+
+    session.keep(tmp_path / "snapshot")
+    (project / f"{session.id}.jsonl").write_text(LATER)
+
+    kept = tmp_path / "snapshot" / "projects" / "-where-it-was-had"
+    assert sorted(one.name for one in kept.iterdir()) == [f"{session.id}.jsonl"]
+    assert (kept / f"{session.id}.jsonl").read_text() == TOLD
+    later = Scripted(backend="claude", script=_forking())
+    later("a conversation of its own first, so that the fork is not named s-1 too")
+    child = later.recall(session.id, tmp_path / "snapshot").fork()
+    later.epic = _Run(tmp_path / "later")
+    child("what was the codeword?")
+    brought = later.kept()
+    assert brought is not None
+    assert (
+        brought / "projects" / "-where-it-was-had" / f"{session.id}.jsonl"
+    ).read_text() == TOLD
+
+
+@pytest.mark.usefixtures("supervised")
+def test_what_is_kept_beside_a_clis_sessions_is_no_conversation_of_them(
+    tmp_path: Path,
+) -> None:
+    """A copy kept under `.kept` holds the id too, and is no file of the conversation."""
+    agent = Scripted(backend="claude", script=_forking())
+    agent.epic = _Run(tmp_path / "epic")
+    session = agent.new(tmp_path)
+    session("the codeword is papaya")
+    home = agent.kept()
+    assert home is not None
+    project = home / "projects" / "-where-it-was-had"
+    project.mkdir(parents=True)
+    (project / f"{session.id}.jsonl").write_text(TOLD)
+    session.keep(home / KEPT / "first")
+
+    session.keep(tmp_path / "second")
+
+    kept = sorted(
+        one.relative_to(tmp_path / "second").as_posix()
+        for one in (tmp_path / "second").rglob("*")
+        if one.is_file()
+    )
+    assert kept == [f"projects/-where-it-was-had/{session.id}.jsonl"]
+
+
+def test_a_conversation_is_kept_only_once_it_is_one(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match="has not run a turn"):
+        Scripted(backend="claude", script=_forking()).new().keep(tmp_path)
+    session = Scripted(script=_forking()).new()
+    session("hello")
+    with pytest.raises(NotImplementedError, match="no way of carrying"):
+        session.keep(tmp_path)
+
+
+@pytest.mark.usefixtures("supervised")
+def test_a_conversation_nothing_kept_is_not_kept(tmp_path: Path) -> None:
+    agent = Scripted(backend="claude", script=_forking())
+    agent.epic = _Run(tmp_path / "epic")
+    session = agent.new(tmp_path)
+    session("hello")
+    with pytest.raises(RuntimeError, match=f"no conversation {session.id} under"):
+        session.keep(tmp_path / "snapshot")
+    assert not (tmp_path / "snapshot").exists()
+
+
+def test_a_conversation_is_recalled_only_from_where_it_was_kept(tmp_path: Path) -> None:
+    _claude_kept(tmp_path / "snapshot")
+
+    with pytest.raises(RuntimeError, match="no conversation another under"):
+        Scripted(backend="claude").recall("another", tmp_path / "snapshot")
+    with pytest.raises(NotImplementedError, match="no way of carrying"):
+        Scripted().recall("told", tmp_path / "snapshot")
+
+
+# -- goals -----------------------------------------------------------------------------
+
+
+def test_a_backend_with_no_goals_says_so() -> None:
+    with pytest.raises(NotImplementedError, match="no goal feature"):
+        Scripted().pursue("ship it")
+
+
+def test_a_goal_is_pursued_where_the_backend_has_them() -> None:
+    agent = Scripted(session=Steered)
+    assert agent.goals_enabled
+    assert agent.pursue("ship it") == "pursued ship it"
+    agent.disable_goals()
+    assert not agent.goals_enabled
+    with pytest.raises(RuntimeError, match="goals are disabled"):
+        agent.new().pursue("ship it", suppress=True)
+
+
+def test_a_failed_goal_is_suppressed_when_asked() -> None:
+    class Failing(Steered):
+        def _pursue(self, objective: str) -> str:
+            raise Failed(1, [objective])
+
+    agent = Scripted(session=Failing)
+    assert agent.pursue("x", suppress=True) == ""
+    with pytest.raises(Failed):
+        agent.pursue("x")
+
+
+# -- the agent -------------------------------------------------------------------------
+
+
+def test_an_unnamed_agent_gets_a_codename_of_its_own() -> None:
+    first, second = Scripted(), Scripted()
+    assert first.id != second.id
+    assert first.hooks.agent == first.id
+
+
+def test_a_named_agent_is_called_by_its_name() -> None:
+    agent = Scripted(name="mine")
+    assert agent.id == "mine"
+    assert agent.hooks.agent == "mine"
+
+
+def test_the_backend_of_a_driver_in_no_table_is_its_class_name() -> None:
+    class SomethingNewCLIAgent(AgentBase):
+        def new(self, cwd: str | os.PathLike[str] | None = None) -> SessionBase:
+            raise NotImplementedError
+
+    assert (
+        SomethingNewCLIAgent(AgentConfig(model="m", effort="")).backend
+        == "somethingnew"
+    )
+
+
+def test_an_agent_says_where_it_runs() -> None:
+    agent = Scripted(AgentConfig(model="m1", effort=""), backend="double")
+    assert agent.spec == "double/m1"
+    assert agent.provider is None
+    assert agent.node().name == ""
+    assert dict(agent.environment()) == {}
+    assert agent.hushed() == frozenset()
+    assert agent.anchor is None
+    assert agent.nous == "double/m1"
+    assert agent.stand_in("double/m1") is agent
+    assert agent.fenced() is None
+
+
+def test_a_tier_or_web_switch_the_backend_cannot_carry_is_refused() -> None:
+    with pytest.raises(Unserved, match="service tier 'fast'"):
+        Scripted(AgentConfig(model="m", effort="", service_tier="fast"))
+    with pytest.raises(Unserved, match="search the web"):
+        Scripted(AgentConfig(model="m", effort="", web_search=False))
+
+
+def test_a_carve_out_landlock_cannot_hold_is_refused_as_the_config_arrives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor import fence
+    from hmz.coganchor.agents.config import Unfenced
+
+    def unlisted(given: Fence) -> str | None:
+        return "[Errno 13] Permission denied: '/w/shut'" if given.deny else None
+
+    def enforceable(*, net: bool) -> bool:
+        return True
+
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr(fence, "enforceable", enforceable)
+    monkeypatch.setattr(fence, "unheld", unlisted)
+    carved = Fence(read=("/",), write=("/w",), deny=("/w/shut/secret",))
+
+    with pytest.raises(Unfenced, match="what it carves out cannot be held"):
+        Scripted(AgentConfig(model="m", effort="", fence=carved))
+    assert Scripted(AgentConfig(model="m", effort="", fence=Fence(write=("/w",))))
+
+
+def test_reconfigure_keeps_what_it_had_when_refused() -> None:
+    agent = Scripted()
+    was = agent.config
+    with pytest.raises(Unserved):
+        agent.reconfigure(replace(was, service_tier="fast"))
+    assert agent.config is was
+    better = replace(was, model="m2")
+    agent.reconfigure(better)
+    assert agent.config is better
+
+
+def test_runs_on_is_only_for_an_agent_that_has_opened_nothing() -> None:
+    agent = Scripted(script=answering(named="s"))
+    agent.runs_on(None)
+    assert agent.config.machine is None
+    agent("go")
+    with pytest.raises(RuntimeError, match="already opened a session"):
+        agent.runs_on(None)
+
+
+def test_a_clone_is_another_agent_set_up_the_same(tmp_path: Path) -> None:
+    agent = Scripted(AgentConfig(model="m", effort=""), name="a")
+    agent.loads([Loaded("s", tmp_path)])
+    agent.allowance = Ledger(Allowance(hours=1), [agent])
+    agent("go")
+    clone = agent.clone()
+    assert type(clone) is Scripted
+    assert clone.id != agent.id
+    assert (clone.config, clone.loaded) == (agent.config, agent.loaded)
+    assert dict(clone.spent()) == {"input": 0, "output": 0}
+    assert clone.allowance is agent.allowance
+    assert clone in agent.allowance.agents()
+    other = agent.clone(config=replace(agent.config, model="m2"), name="b", skills=[])
+    assert (other.id, other.config.model, other.loaded) == ("b", "m2", ())
+
+
+def test_sessions_are_held_weakly() -> None:
+    agent = Scripted()
+    kept = agent.new()
+    agent.new()
+    gc.collect()
+    assert agent.sessions == [kept]
+
+
+def test_stopping_closes_every_session() -> None:
+    agent = Scripted()
+    ended: list[Occasion] = []
+    agent.hooks.on(Moment.SESSION_END, ended.append)
+    session = agent.new()
+    session("go")
+    agent.stop()
+    assert [one.moment for one in ended] == [Moment.SESSION_END]
+
+
+@pytest.mark.parametrize("backend", ["claude", "codex"])
+def test_a_machine_that_cannot_supervise_keeps_sessions_through_the_virtual_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
+    """Linked into the run from the home each process starts in, and supervised by nothing."""
+    monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: False)
+    setting(KEEPING, value=True)
+    user = tmp_path / "home"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(user))
+    monkeypatch.setenv("CODEX_HOME", str(user))
+    (user / "sessions").mkdir(parents=True)
+    agent = Scripted(backend=backend)
+    agent.epic = _Run(tmp_path / "epic")
+    into = tmp_path / "epic" / backend
+
+    home = agent.homed()
+    assert home is not None
+    try:
+        assert home.keeps == into
+        assert (home.at / "sessions").resolve() == (into / "sessions").resolve()
+        assert not any(
+            one.startswith("--keep") for one in agent.spawned(["x"], home=home)
+        )
+    finally:
+        home.drop()
+    assert agent.kept() == into
+    assert list((user / "sessions").iterdir()) == []
+
+
+def test_a_cli_keeping_sessions_below_its_home_keeps_them_there_unsupervised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Kimi's `server/events` is no name a link of its home can stand for."""
+    monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: False)
+    setting(KEEPING, value=True)
+    agent = Scripted(backend="kimi")
+    agent.epic = _Run(tmp_path / "epic")
+
+    assert agent.kept() != tmp_path / "epic" / "kimi"
+
+
+def test_where_an_agent_keeps_its_sessions(tmp_path: Path) -> None:
+    agent = Scripted()
+    assert agent.keeps is None
+    assert agent.kept() is None
+    agent.keeps = tmp_path
+    assert agent.keeps == tmp_path
+    assert agent.kept() == tmp_path / "double"
+    agent.keeps = None
+    assert agent.keeps is None
+    assert KEEPING == "sessions_in_epic"
+
+
+def test_sessions_logged_on_another_machine_are_kept_in_the_run_as_copies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setting(KEEPING, value=True)
+    native = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
+    afar = AnchorConfig(target="ssh://box", harness="ssh://gpu", workspace="/w")
+    here = AnchorConfig(target="tcp://box:9", workspace="/w", native=True)
+    for anchor, copied in ((native, True), (afar, True), (here, False)):
+        machine = AnchoredConfig(anchor=anchor)
+        agent = Scripted(
+            AgentConfig(model="m", effort="", machine=machine), backend="claude"
+        )
+        agent.keeps = tmp_path
+        assert agent.anchor == anchor
+        assert (agent.kept() == tmp_path / "claude") is copied
+    setting(KEEPING, value=False)
+    assert agent.kept() != tmp_path / "claude"
+
+
+def test_a_native_turn_brings_back_sessions_kept_under_a_home_it_projects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setting(KEEPING, value=True)
+    team = Provider(cli="claude", name="team")
+    (team.at / "home").mkdir(parents=True)
+    (team.at / "home" / ".credentials.json").write_text("{}")
+
+    class Signed(Scripted):
+        @property
+        def provider(self) -> Provider | None:
+            return team
+
+    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
+    machine = AnchoredConfig(anchor=anchor)
+    agent = Signed(AgentConfig(model="m", effort="", machine=machine), backend="claude")
+    agent.keeps = tmp_path / "epic"
+
+    cog = agent.spawned(["claude"]).cog
+
+    kept = tmp_path / "epic" / "claude"
+    assert cog is not None
+    assert f"CLAUDE_CONFIG_DIR/projects={kept}" in cog["bring"]
+    assert not any(".credentials" in one for one in cog["bring"])
+    assert "hmz." in cog["tell"]
+
+
+def test_a_journal_is_told_every_session_opened(tmp_path: Path) -> None:
+    class Journal:
+        def __init__(self) -> None:
+            self.said: list[tuple[str, str]] = []
+
+        @property
+        def keeps(self) -> Path:
+            return tmp_path
+
+        def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
+            del agent
+            self.said.append((session, parent))
+
+    journal = Journal()
+    agent = Scripted(backend="claude", script=_forking())
+    agent.epic = journal
+    assert agent.keeps == tmp_path
+    parent = agent.new()
+    parent("one")
+    parent.fork()("two")
+    assert journal.said == [("s-1", ""), ("s-2", "s-1")]
+
+
+class _Naming(Turns):
+    """A conversation its backend names as a turn starts, as every driver here has it named."""
+
+    def calls(self, session: str) -> None:
+        """Has the backend name this conversation, as a driver does on the line saying so."""
+        self._tells(session)
+
+
+def test_a_session_is_written_into_its_run_as_soon_as_its_backend_names_it(
+    tmp_path: Path,
+) -> None:
+    said: list[tuple[str, str]] = []
+
+    class Journal:
+        @property
+        def keeps(self) -> Path:
+            return tmp_path
+
+        def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
+            del agent
+            said.append((session, parent))
+
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        assert isinstance(session, _Naming)
+        assert session.named is None
+        session.calls("s-1")
+        yield Event(kind="text", text="working on it")
+        # Written down while the turn goes, which it never lands, and named so from then.
+        assert said == [("s-1", "")]
+        assert session.named == "s-1"
+        raise Failed(1, ["double"], "", "the turn fell over")
+
+    agent = Scripted(script=script, session=_Naming)
+    agent.epic = Journal()
+    session = agent.new()
+    with pytest.raises(Failed):
+        session("one")
+    assert said == [("s-1", "")]
+    assert agent.opened == []
+    # Still what the failed turn went by, so that what it spent is its own: it is not opened.
+    assert session.named == "s-1"
+
+
+def test_a_turn_whose_session_the_run_cannot_write_down_fails_unopened(
+    tmp_path: Path,
+) -> None:
+    class Full:
+        @property
+        def keeps(self) -> Path:
+            return tmp_path
+
+        def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
+            del agent, session, parent
+            raise OSError(28, "No space left on device")
+
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        assert isinstance(session, _Naming)
+        # Named as the turn goes, on what may be a thread reading the backend: not raised
+        # there, but tried again as the turn lands.
+        session.calls("s-1")
+        session.names("s-1")
+        return [Event(kind="result", text="done")]
+
+    agent = Scripted(script=script, session=_Naming)
+    agent.epic = Full()
+    session = agent.new()
+    with pytest.raises(Unrecoverable, match="could not be written"):
+        session("one")
+    assert agent.opened == []
+    with pytest.raises(RuntimeError, match="has not run a turn"):
+        _ = session.id
+
+
+# -- asking the person -----------------------------------------------------------------
+
+
+def test_asking_with_nobody_there_answers_none() -> None:
+    agent = Scripted()
+    said = heard(agent)
+    notified: list[Occasion] = []
+    agent.hooks.on(Moment.NOTIFICATION, notified.append)
+    assert agent.asked(Question("which one?")) is None
+    assert _kinds(said) == [("asks", "which one?")]
+    assert [one.said for one in notified] == ["which one?"]
+
+
+def test_asking_puts_the_question_to_whoever_drives_the_agent() -> None:
+    agent = Scripted()
+    agent.ask = lambda question: f"{question.text} -- this one"
+    assert agent.asked(Question("which?")) == "which? -- this one"
+
+
+def test_an_ask_that_fails_is_nobody_answering() -> None:
+    agent = Scripted()
+
+    def broken(_: Question) -> NoReturn:
+        raise RuntimeError
+
+    agent.ask = broken
+    assert agent.asked(Question("which?")) is None
+
+
+def test_prompted_is_whatever_the_person_says_next() -> None:
+    agent = Scripted()
+    assert agent.prompted() is None
+    agent.prompting = lambda: "next"
+    assert agent.prompted() == "next"
+
+    def broken() -> NoReturn:
+        raise RuntimeError
+
+    agent.prompting = broken
+    assert agent.prompted() is None
+
+
+# -- many turns at once ----------------------------------------------------------------
+
+
+def _echo(session: Turns, prompt: str) -> Iterable[Event]:
+    del session
+    if prompt == "fail":
+        raise Failed(1, ["double"])
+    return [Event("result", prompt.upper())]
+
+
+def test_batch_answers_in_the_order_asked() -> None:
+    agent = Scripted(script=_echo)
+    assert agent.batch([]) == []
+    assert agent.batch(["a", "b", "c"], at_once=2) == ["A", "B", "C"]
+    assert agent.batch(["a", "fail"], suppress=True) == ["A", ""]
+    with pytest.raises(Failed):
+        agent.batch(["a", "fail"])
+
+
+def test_batch_with_a_shape() -> None:
+    agent = Scripted(script=answering('{"done": true}'))
+    assert agent.batch(["a"], schema=_Verdict) == [_Verdict(done=True)]
+
+
+def test_batch_new_opens_as_many_as_asked(tmp_path: Path) -> None:
+    agent = Scripted()
+    opened = agent.batch_new(3, tmp_path)
+    assert len(opened) == 3
+    assert {one.cwd for one in opened} == {str(tmp_path)}
+    assert agent.batch_new(-1) == []
+
+
+async def test_awaited_turns() -> None:
+    agent = Scripted(script=_echo)
+    assert await agent.aturn("a") == "A"
+    assert await agent.new().aturn("b") == "B"
+    assert await agent.abatch([]) == []
+    assert await agent.abatch(["c", "d"], at_once=1) == ["C", "D"]
+    with pytest.raises(Failed):
+        await agent.abatch(["fail"])
+    shaped = Scripted(script=answering('{"done": true}'))
+    assert await shaped.aturn("x", schema=_Verdict) == _Verdict(done=True)
+    assert await shaped.new().aturn("x", schema=_Verdict) == _Verdict(done=True)
+    assert await shaped.abatch(["x"], schema=_Verdict) == [_Verdict(done=True)]
+
+
+async def test_awaited_goals() -> None:
+    agent = Scripted(session=Steered)
+    assert await agent.apursue("x") == "pursued x"
+    assert await agent.new().apursue("y") == "pursued y"
+
+
+# -- the run's allowance ---------------------------------------------------------------
+
+
+def test_a_run_over_its_allowance_stops_every_agent() -> None:
+    agent = Scripted(script=_said(Event("result", "a", spent=Usage(output=2_000_000))))
+    other = Scripted()
+    agent.allowance = Ledger(Allowance(tokens=1), [agent, other])
+    other.allowance = agent.allowance
+    agent("go")  # the turn that ran it out lands, and the run is stopped as it does
+    assert agent.stopped
+    assert other.stopped
+    with pytest.raises(Stopped):
+        other("go")
+
+
+# -- the other two base classes, and what a config class is told -----------------------
+
+
+def test_the_transport_base_classes_are_abstract() -> None:
+    class Command(CommandSessionBase):
+        pass
+
+    class Stream(StreamSessionBase):
+        pass
+
+    agent = Scripted()
+    assert not CommandSessionBase.protocol
+    with pytest.raises(TypeError):
+        Command(agent)  # pyright: ignore[reportAbstractUsage]
+    with pytest.raises(TypeError):
+        Stream(agent)  # pyright: ignore[reportAbstractUsage]
+
+
+def test_identifying_names_the_cli_only_for_the_protocol_class() -> None:
+    assert identifying(AcpAgentConfig, "mycli") == {"cli": "mycli"}
+    assert identifying(ClaudeCodeAgentConfig, "claude") == {}
+    assert identifying(AgentConfig, "x") == {}
+
+
+class _Carrying:
+    """What carries the flow's sockets to another machine, carrying nothing; each one made."""
+
+    made: ClassVar[list[_Carrying]] = []
+
+    def __init__(self, target: str, token: str | None = None) -> None:
+        self.target, self.token = target, token
+        self.listened: list[tuple[str, str]] = []
+        self.stocked: dict[str, list[str]] = {}
+        self.closed = False
+        _Carrying.made.append(self)
+
+    def socket(self, name: str, local: str) -> tuple[str, str]:
+        self.listened.append((name, local))
+        return "/there/coganchor", f"/there/hmz.x/{name}"
+
+    def stock(self, programs: dict[str, list[str]]) -> str:
+        self.stocked = dict(programs)
+        return "/there/hmz.x"
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@pytest.fixture
+def carrying(monkeypatch: pytest.MonkeyPatch) -> list[_Carrying]:
+    """Every carrier an agent makes, none reaching anything."""
+    from hmz.coganchor.agents import base
+
+    _Carrying.made = []
+    monkeypatch.setattr(base, "Carried", _Carrying)
+    return _Carrying.made
+
+
+def _offering(agent: AgentBase, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has `agent` offer a tool and shelve a command line, served from sockets of nobody's."""
+    tix = ReflectiveTool(
+        "tix",
+        "Tickets.",
+        mode="cli",
+        commands=(ReflectiveCommand("go", "Go.", lambda: None),),
+    )
+    monkeypatch.setattr(agent.toolbox, "address", lambda: "/here/tools.sock")
+    monkeypatch.setattr(agent.shelf, "address", lambda: "/here/cli.sock")
+    monkeypatch.setattr(agent.shelf, "empty", lambda: False)
+    monkeypatch.setattr(agent.shelf, "shelved", lambda: (tix,))
+    agent.toolbox.offers(
+        1, [ReflectiveTool("shout", "Says a word louder.", lambda: "HI")]
+    )
+
+
+@pytest.mark.parametrize(
+    ("anchor", "there"),
+    [
+        (AnchorConfig(target="ssh://box", native=True, token=None), "ssh://box"),
+        (AnchorConfig(target="ssh://box", harness="same"), "ssh://box"),
+        (AnchorConfig(target="ssh://box", harness="ssh://gpu"), "ssh://gpu"),
+    ],
+    ids=["native", "harness-there", "harness-elsewhere"],
+)
+def test_a_turn_on_another_machine_reaches_the_flow_from_there(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    carrying: list[_Carrying],
+    anchor: AnchorConfig,
+    there: str,
+) -> None:
+    anchor = replace(anchor, workspace=str(tmp_path))
+    config = AgentConfig(model="m", effort="", machine=AnchoredConfig(anchor=anchor))
+    agent = Scripted(config, backend="claude")
+    _offering(agent, monkeypatch)
+
+    told = agent.toolbox.command()
+    launch = agent.spawned(["claude"])
+
+    assert told == [
+        "/there/coganchor",
+        "internal",
+        "tools",
+        "--at",
+        "/there/hmz.x/.tools.sock",
+    ]
+    assert [one.target for one in carrying] == [there], "one carrier, made once"
+    assert carrying[0].listened[0] == (".tools.sock", "/here/tools.sock")
+    assert (".cli.sock", "/here/cli.sock") in carrying[0].listened
+    assert carrying[0].stocked == {
+        "tix": [
+            "/there/coganchor",
+            *("internal", "cli", "--at", "/there/hmz.x/.cli.sock", "--name", "tix"),
+            "--",
+        ]
+    }
+    assert launch.cog is not None
+    assert launch.cog["path"] == ["/there/hmz.x"]
+    if not anchor.native:
+        # Run where the harness is, not on the target its other programs go to.
+        assert {"/there/coganchor", "/there/hmz.x"} <= set(launch.cog["local-exec"])
+        assert "/there/hmz.x" in launch.cog["local-path"]
+    agent.stop()
+    assert carrying[0].closed
+
+
+def test_a_turn_here_reaches_the_flow_as_it_always_did(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, carrying: list[_Carrying]
+) -> None:
+    anchor = AnchorConfig(target=f"local:{tmp_path}", native=True, workspace="/w")
+    config = AgentConfig(model="m", effort="", machine=AnchoredConfig(anchor=anchor))
+    agent = Scripted(config, backend="claude")
+    _offering(agent, monkeypatch)
+    monkeypatch.setattr(agent.shelf, "where", lambda: "/here/shelf")
+
+    told = agent.toolbox.command()
+    launch = agent.spawned(["claude"])
+
+    assert told[-2:] == ["--at", "/here/tools.sock"]
+    assert carrying == []
+    # A native CLI's PATH is the target's to compose, even on this machine.
+    assert launch.cog is not None
+    assert launch.cog["path"] == ["/here/shelf/bin"]

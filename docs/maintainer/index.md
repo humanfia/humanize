@@ -20,14 +20,14 @@ file of `prot/` links the issue where a maintainer asked for that change.
 
 ## The project
 
-- [Architecture](/maintainer/architecture): the parts of the repository, the layers of `src/hmz`, and where a change goes.
+- [Architecture](/maintainer/architecture): the parts of the repository, the layers of `hmz/src/hmz`, and where a change goes.
 - [CI](/maintainer/ci): the jobs, what runs them, and how to read a failure.
 - [Work on the docs](/maintainer/docs): the site, its sections, and its pictures.
 - [Releasing](/maintainer/releasing): cut, check and yank a release.
 
 ## What the code is held to
 
-- `pyright` in strict mode over `src` and `tests`. `# type: ignore` is switched off: a
+- `pyright` in strict mode over `hmz/src`, `hmz/tests` and `e2e`. `# type: ignore` is switched off: a
   suppression names a pyright rule.
 - `ruff` with every rule on, less the ones `pyproject.toml` gives a written reason for.
 - Google-style docstrings, and type annotations everywhere.

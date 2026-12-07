@@ -1,191 +1,13 @@
-[project]
-name = "hmz"
-version = "0.0.0"
-description = "The agent flow system for token maxxing."
-readme = "README.md"
-authors = [
-    { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" }
-]
-requires-python = ">=3.13"
-license = "Apache-2.0"
-license-files = ["LICENSE"]
-keywords = ["agents", "ai", "claude-code", "codex", "coding-agents", "infrastructure", "llm", "scheduling", "tui"]
-# No `License ::` classifier: PEP 639 retires them for `license` above, which is the one PyPI
-# shows, and a backend is allowed to refuse a project that says both.
-classifiers = [
-    "Development Status :: 3 - Alpha",
-    "Environment :: Console",
-    "Intended Audience :: Developers",
-    "Operating System :: MacOS",
-    "Operating System :: POSIX :: Linux",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.13",
-    "Programming Language :: Python :: 3.14",
-    "Topic :: Software Development",
-    "Typing :: Typed",
-]
-dependencies = [
-    # What a named secret is derived into: HKDF-SHA256 for its TLS-PSK and its keys.
-    "cryptography>=49",
-    "dateparser>=1.4.3",
-    # The settings a CLI reads out of a project are JSON with comments and trailing commas,
-    # as the CLIs read them, and what a hook there says is read before a session elsewhere.
-    "json5>=0.12",
-    # Structured answers may put JSON in any Markdown fenced code block.
-    "markdown-it-py>=4.2",
-    # Which release of Humanize is newer than the one running, and which extras an install
-    # took, are PEP 440's and PEP 508's rules: `hmz update` reads both.
-    "packaging>=26.2",
-    "psutil>=7.2.2",
-    # A terminal opened on this machine's environment beside a run: a pty forked with the
-    # session and controlling terminal a shell's job control needs.
-    "ptyprocess>=0.7.0",
-    # A flow says what it can be configured with by declaring a model, and the menu that
-    # asks is read off that model: the types, the bounds and the combinations a flow
-    # refuses are all written once, where the flow declares them.
-    "pydantic>=2.13.5",
-    "pyfiglet>=1.0",
-    "pyinstrument>=5.1.3",
-    # The terminal emulator a terminal of an environment is drawn by in a pane beside the
-    # log, where what it prints has to be a screen of cells rather than a stream; the tests
-    # read what `hmz exec` redrew with it too.
-    "pyte>=0.8.2",
-    "pyyaml>=6.0.3",
-    # Named because the interface imports it directly. It arrives with textual either
-    # way, but a dependency you import is one you declare.
-    "rich>=15",
-    # What a flowverse's index says of a flow's versions is SemVer: which is newer, and which
-    # of them a dependency's range takes, are the package's rules rather than ours.
-    "semver>=3.0.4",
-    # What a crash is reported through, for as long as Humanize is early enough that a
-    # stack nobody sees is a bug nobody fixes. Off until somebody says otherwise, and an
-    # ordinary dependency rather than an extra: an install that could be missing the half
-    # that reports its own failures is an install whose failures are not reported.
-    "sentry-sdk>=2.71.0",
-    # With its tree-sitter grammars: `/env` edits an environment's files in a code editor,
-    # and code read without its colours is code read slower.
-    "textual[syntax]>=8.2.8",
-    # What an entry is added to a copy of Grok Build's `config.toml` with, for an account
-    # behind a gateway: what the person at this machine wrote in theirs -- their comments and
-    # their order among it -- is still there in the copy after an entry is.
-    "tomlkit>=0.15.1",
-    # A flow declares its agents and environments as TypedDicts open to more roles of one
-    # type (PEP 728's `extra_items`), which no `typing` this package supports can say --
-    # and a dependency the flow API imports is one it declares, whoever else brings it.
-    "typing-extensions>=4.13",
-    # The relay, a daemon's `ws` listener and the page's bridge are WebSockets, at both ends.
-    # Held where the `kimi` extra and `litellm[proxy]` hold it.
-    "websockets>=15,<18",
-]
-
-# What three of the backends want from this Python environment, and nobody else does. Every
-# other backend Humanize drives is a CLI somebody installs for themselves, and Humanize
-# carries nothing for it; these three also want a package here, and two of them are not small --
-# the DeepSeek runtime is a bundled executable, published as a wheel for three platforms and
-# no others, so an ordinary dependency would be a machine Humanize cannot be installed on at
-# all, for the sake of a backend nobody there runs. Nothing below is imported where a module
-# is read: the three drivers load them where a turn needs one, so `hmz` starts, lists its
-# backends, and takes every other backend's turns with none of this installed. What is
-# missing is said rather than crashed on -- the backend stays in the picker with the line
-# that adds it.
-[project.optional-dependencies]
-# DeepSeek Harness is driven through its own Python SDK, which also brings the runtime its
-# turns are taken on; and dsh reads a project's `.env` the way its own CLI does, which is
-# somebody else's solved problem.
-dsh = [
-    # Held to the release the driver was read against, because the SDK is pre-release and
-    # its surface moves: 0.1.2a3 replaced a whole composition handed over as `cordis` with a
-    # profile and patches over it, and `coganchor/agents/dsh.py` drives the latter. Move this
-    # only together with that driver, and with `DSH_SDK` in `coganchor/backends.py`, which is
-    # what Humanize tells somebody to install by hand.
-    "deepseek-harness-sdk>=0.1.5rc1,<0.1.6",
-    "python-dotenv>=1.2.3",
-]
-# Kimi Code's app server says what a session is doing over a websocket, which is how a turn
-# is read back as it happens rather than a second at a time.
-kimi = [
-    "websockets>=15,<18",
-]
-# A model called directly rather than through a coding agent CLI: litellm is the one client
-# that speaks every vendor's API, gateways and clouds alike, and it is a large install that only
-# a flow with a `litellm` role needs. And the gateway it runs locally besides, which is what puts
-# a coding agent CLI in front of an endpoint that CLI does not speak to itself.
-#
-# The gateway is litellm's own proxy, and what it needs is litellm's `[proxy]` extra -- written
-# out here rather than named, because that extra also brings the proxy's command-line client,
-# which holds `rich` below 14, and the interface here is on `rich` 15. The server imports none
-# of it. So: every requirement of `litellm[proxy]` 1.105 but `rich` and `inquirerpy`, which are
-# that client's alone, and `websockets`, which only its realtime endpoints import and which the
-# `kimi` extra already brings at a release `litellm[proxy]` holds below. Move these together
-# with the `litellm` they were read off, and with `LITELLM_SDK` in `coganchor/backends.py`.
-litellm = [
-    "litellm>=1.105",
-    "apscheduler>=3.11.2,<4",
-    "azure-identity>=1.25.2,<2",
-    "azure-storage-blob>=12.28,<13",
-    "backoff>=2.2.1,<3",
-    "boto3>=1.43.1,<2",
-    "cryptography>=49,<51",
-    "expression>=5.6,<6",
-    "fastapi>=0.136.3,<1",
-    "fastapi-sso>=0.19,<1",
-    "granian>=2.7.4,<3",
-    "gunicorn>=23,<24",
-    "hiredis>=3,<4",
-    "httpx2>=2.5,<3",
-    "litellm-enterprise>=0.1.73",
-    "litellm-proxy-extras>=0.4.105",
-    "mcp>=2.2,<3",
-    "orjson>=3.11.6,<4",
-    "polars>=1.38.1,<2",
-    "pyjwt>=2.13,<3",
-    "pynacl>=1.6.2,<2",
-    "pyroscope-io>=0.8.16,<1; sys_platform != 'win32'",
-    "python-multipart>=0.0.27,<1",
-    "pyyaml>=6.0.3,<7",
-    "restrictedpython>=8.5,<9",
-    "rq>=2.7,<3",
-    "soundfile>=0.12.1,<1",
-    "starlette>=1.0.1,<2",
-    "tomlkit>=0.13.3,<1",
-    "uvicorn>=0.33,<1",
-    "uvloop>=0.22.1,<1; sys_platform != 'win32'",
-]
-# A daemon reached, or reaching one, over p2p: a WebRTC data channel (aiortc, which brings its
-# own media stack) signalled over public media: MQTT brokers (paho-mqtt), the Mainline DHT
-# (bencode), IPNS records (DAG-CBOR over delegated routing's HTTP) and Nostr relays (secp256k1
-# Schnorr events). A daemon reached any other way never loads them.
-p2p = [
-    "aiortc>=1.16",
-    "cbor2>=6.3.0",
-    "fastbencode>=0.3.12",
-    "httpx>=0.28.1",
-    "nostr-sdk>=0.45.2",
-    "paho-mqtt>=2.1",
-]
-# All of them, for an install that would rather not choose.
-all = [
-    "hmz[dsh,kimi,litellm,p2p]",
-]
-
-[project.urls]
-Homepage = "https://github.com/humanfia/humanize"
-Documentation = "https://humanfia.ai/humanize/"
-Changelog = "https://github.com/humanfia/humanize/releases"
-Source = "https://github.com/humanfia/humanize"
-Issues = "https://github.com/humanfia/humanize/issues"
-
-[project.scripts]
-hmz = "hmz.cli:main"
-
-[build-system]
-requires = ["uv_build>=0.12.20,<0.13.0"]
-build-backend = "uv_build"
+# The root of the repository, as a uv workspace: the `hmz` package is hmz/, with its own
+# pyproject.toml, and this file holds what every check of the repository shares -- the tools the
+# development environment has, and how each of them reads the tree. Not a package itself: `uv
+# sync` here installs the members, and `uv.lock` beside this file is the one lock of them all.
+[tool.uv.workspace]
+members = ["hmz"]
 
 [dependency-groups]
 dev = [
-    # The web interface's page is driven in a real browser by `tests/system/web`: what it
+    # The web interface's page is driven in a real browser by `e2e/web`: what it
     # draws and what it sends are only seen there.
     "playwright>=1.55",
     # prot/daemon/openrpc.json, the daemon's methods, is held to the OpenRPC meta-schema,
@@ -196,7 +18,7 @@ dev = [
     # and prot/sdk/, which state every public signature.
     "mypy>=2.4.1",
     "pre-commit>=4.6.2",
-    # The docs' pictures are SVG made from the real interfaces by `tests/system/docs`: the
+    # The docs' pictures are SVG made from the real interfaces by `e2e/docs`: the
     # page is printed by the browser to a PDF, which this reads back as vector paths. Under
     # 2, which is where it began to bring a layout model and its runtime along.
     "pymupdf>=1.26,<2",
@@ -217,14 +39,17 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# `tests/system` runs real agents for minutes a test, so a plain `pytest` leaves it out;
+# `e2e` runs real agents for minutes a test, so a plain `pytest` leaves it out;
 # name a file under it to run one. AGENTS.md says when.
-testpaths = ["tests/unit", "tests/integration"]
+testpaths = ["hmz/tests/unit", "hmz/tests/integration"]
 # The interface is an async application, and its tests drive it as one.
 asyncio_mode = "auto"
-# Tests are imported by path, so two directories may hold files of the same name; the root
-# goes on the path for `tests.<...>` helper imports.
-pythonpath = ["."]
+# Tests are imported by path, so two directories may hold files of the same name. hmz/ goes on
+# the path for `tests.<...>` helper imports, and the root for `e2e.<...>`; a test module is
+# named from whichever of the two it is under, so `tests.homes` that the root conftest loads
+# is the one a helper imports.
+pythonpath = [".", "hmz"]
+consider_namespace_packages = true
 addopts = [
     "--strict-markers",
     "--strict-config",
@@ -240,10 +65,14 @@ timeout = 300
 # The formatter wraps at 88; `pycodestyle` below lets prose the formatter cannot
 # split run to 100 rather than forcing a reflow of every docstring in the tree.
 line-length = 88
+# The package's `requires-python`, which this file, holding no project, cannot say for it.
+target-version = "py313"
+# First-party, as each is imported: `e2e` from the root, `tests` from hmz/, `hmz` from hmz/src/.
+src = [".", "hmz", "hmz/src"]
 # The Python in Markdown is left as written: a page lays its blocks out for the reader, and a
 # spec's signatures are the spec. Only `ruff format` with no paths would reach them.
-# And the sample project system tests set agents to work on, which is not this one's code.
-extend-exclude = ["*.md", "tests/system/sample"]
+# And the sample project the end-to-end tests set agents to work on, which is not this one's code.
+extend-exclude = ["*.md", "e2e/sample"]
 
 [tool.ruff.lint]
 # Everything, less what this codebase has a reason to be without. A rule is off
@@ -291,52 +120,52 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 # A script is a file run by its path, and says what it did on the terminal it was run in.
-"scripts/*.py" = ["INP001", "T201"]
+"tools/*.py" = ["INP001", "T201"]
 # The wire's domain type is the string path: a path is what a traced process named and what
 # crosses to the target, so `pathlib` would only convert them twice. Named rather than the
 # whole of `coganchor`, which also holds the drivers and the facts about the CLIs they drive
 # -- and those write a path the way everything else here does.
-"src/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
+"hmz/src/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
 # A handle and the client it came off, a session and its agent: each pair is two
 # halves of one object declared in one file, and the underscore keeps the halves
 # out of the package's public surface rather than out of each other's.
-"src/hmz/coganchor/remote.py" = ["SLF001"]
-"src/hmz/coganchor/agents/base.py" = ["SLF001"]
-"src/hmz/coganchor/agents/codex.py" = ["SLF001"]
-"src/hmz/coganchor/agents/dsh.py" = ["SLF001"]
-"src/hmz/coganchor/agents/kimi.py" = ["SLF001"]
-"src/hmz/coganchor/agents/litellm.py" = ["SLF001"]
+"hmz/src/hmz/coganchor/remote.py" = ["SLF001"]
+"hmz/src/hmz/coganchor/agents/base.py" = ["SLF001"]
+"hmz/src/hmz/coganchor/agents/codex.py" = ["SLF001"]
+"hmz/src/hmz/coganchor/agents/dsh.py" = ["SLF001"]
+"hmz/src/hmz/coganchor/agents/kimi.py" = ["SLF001"]
+"hmz/src/hmz/coganchor/agents/litellm.py" = ["SLF001"]
 # And a watchdog and the session it is watching: it reads what the turn is riding and puts
 # that transport down, which is the session's own inside rather than anybody else's.
-"src/hmz/coganchor/agents/watchdog.py" = ["SLF001"]
+"hmz/src/hmz/coganchor/agents/watchdog.py" = ["SLF001"]
 # And a flow call and the views it hands a flow: the engine's half and the half a flow sees,
 # each reaching into the other's slots, which the underscore keeps from flows.
-"src/hmz/runtime/flowing/{engine,viewing}.py" = ["SLF001"]
+"hmz/src/hmz/runtime/flowing/{engine,viewing}.py" = ["SLF001"]
 # And the one module that changes Textual's parser from outside it: the ceiling and the two
 # patterns it reads a sequence with are that parser's own, and changing them is the whole of
 # what the module is for.
-"src/hmz/tui/keyboard.py" = ["SLF001"]
+"hmz/src/hmz/tui/keyboard.py" = ["SLF001"]
 # Looking for a flow is allowed to find nothing. `os.path` answers False for a
 # directory it cannot read, and for a `~` with no home behind it, where `Path` raises;
 # both modules say so where they reach for one -- `find` in one, `_own` in the other.
-"src/hmz/runtime/flowing/finding.py" = ["PTH"]
-"src/hmz/runtime/flowing/verses.py" = ["PTH"]
+"hmz/src/hmz/runtime/flowing/finding.py" = ["PTH"]
+"hmz/src/hmz/runtime/flowing/verses.py" = ["PTH"]
 # The exceptions a flow catches are named for what happened -- `FlowNotFound`,
 # `BudgetExceeded`, `TempCloneBusy` -- as the flow API's spec names them, rather than each
 # given an `Error` suffix that would say only that they are exceptions.
-"src/hmz/flows/errors.py" = ["N818"]
+"hmz/src/hmz/flows/errors.py" = ["N818"]
 # The docstring every unit adding a family of daemon methods writes, word for word, as one line.
-"src/hmz/daemon/api/__init__.py" = ["E501"]
+"hmz/src/hmz/daemon/api/__init__.py" = ["E501"]
 # What a command line writes, it prints.
-"src/hmz/cli/**" = ["T201"]
+"hmz/src/hmz/cli/**" = ["T201"]
 # And so does the daemon process `hmz daemon serve` hands its line to.
-"src/hmz/daemon/serving.py" = ["T201"]
+"hmz/src/hmz/daemon/serving.py" = ["T201"]
 # And so does a flow: what it prints is what its run shows whoever is watching. The stand-in
 # loops are written the way anybody's flow is, against what the flow API hands every one of
 # them: the params and context a flow is called with whether or not it reads them, and a
 # state that is read like a dict and has no `.get`.
-"tests/integration/flows/**" = ["T201", "ARG001", "SIM401"]
-"tests/**" = [
+"hmz/tests/integration/flows/**" = ["T201", "ARG001", "SIM401"]
+"{hmz/tests,e2e}/**" = [
     "S101",    # an assert is what a test is
     "INP001",  # tests are imported by path (`--import-mode=importlib`), not as packages
     "PLR2004", # the literal a test compares against is the expectation
@@ -355,14 +184,16 @@ max-line-length = 100
 convention = "google"
 
 [tool.pyright]
-include = ["src", "tests"]
-# The project the system tests set agents to work on, not this one's code.
-exclude = ["tests/system/sample"]
+include = ["conftest.py", "hmz/src", "hmz/tests", "e2e"]
+# The project the end-to-end tests set agents to work on, not this one's code.
+exclude = ["e2e/sample"]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
 # As CI checks it, on any machine: the fences and the sandbox call what only Linux's `os`
 # and `socket` have, catching the `AttributeError` elsewhere, which a check on a Mac refuses.
 pythonPlatform = "Linux"
+# Where the package is read from as this repository's own source, not as an installed library.
+extraPaths = ["hmz/src"]
 venvPath = "."
 venv = ".venv"
 # The only checker here is pyright, so a suppression names a pyright rule.
@@ -370,11 +201,18 @@ venv = ".venv"
 enableTypeIgnoreComments = false
 reportUnnecessaryTypeIgnoreComment = "error"
 
-# A test uses what it tests the way any caller does: its public names alone. The root goes
-# back on the path because a test names its helpers from the top: `tests.system.real`.
+# A test uses what it tests the way any caller does: its public names alone. hmz/ goes back
+# on the path because a test names its helpers from the top, `tests.homes`; and the root
+# for the end-to-end tests, which name theirs as `e2e.real`.
 [[tool.pyright.executionEnvironments]]
-root = "tests"
-extraPaths = ["."]
+root = "hmz/tests"
+extraPaths = ["hmz", "hmz/src"]
 reportPrivateUsage = "error"
 # An autouse fixture is used by being declared, and nothing names it anywhere.
+reportUnusedFunction = "none"
+
+[[tool.pyright.executionEnvironments]]
+root = "e2e"
+extraPaths = [".", "hmz", "hmz/src"]
+reportPrivateUsage = "error"
 reportUnusedFunction = "none"

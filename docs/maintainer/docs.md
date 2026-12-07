@@ -36,7 +36,7 @@ Each section answers one kind of question. A page that answers two is two pages.
 - **A moved or removed page leaves a redirect**: an entry from its old path to its new one in
   `MOVED_NOW` in `docs/.vitepress/config.mts`. The build writes a redirect file for each.
 - **Match the code.** Check every command, flag, key, path, name and error string against
-  `src/hmz`.
+  `hmz/src/hmz`.
 - **Stay at the reader's altitude.** Outside Reference and the Maintainer Guide, show no internal module paths and
   describe no mechanism the reader does not need in order to decide something. Write no
   history: say what is.
@@ -52,7 +52,7 @@ Each section answers one kind of question. A page that answers two is two pages.
   `<name>.dark.svg` for the dark one, the same size and the same frames. A page names the
   light file; the site shows the one that fits the theme the reader chose.
 - **A picture of an interface is never drawn by hand.** It is captured from the real
-  interface by a scene under `tests/system/docs/`, which writes both files to
+  interface by a scene under `e2e/docs/`, which writes both files to
   `docs/public/shots/` from one run: the page as it draws light and as it draws dark, a
   terminal in a light profile and in a dark one. Commit both with the scene that made them.
 - **A concept diagram is a hand-written SVG** in `docs/public/diagrams/`, drawn light with
@@ -62,10 +62,10 @@ Each section answers one kind of question. A page that answers two is two pages.
 - **Nothing private.** A picture shows no real account, machine, path or name: only what the
   scene's made-up world holds.
 
-A scene is a test in `tests/system/docs/test_docs_<page>.py`, one file per docs page. It asks
+A scene is a test in `e2e/docs/test_docs_<page>.py`, one file per docs page. It asks
 for the `world` fixture, which stages a made-up person (`alex`), machine (`studio`) and project
 (`shop`) with stand-in agents and flows; drives the interface as a person would; and takes its
-pictures with `tests/system/docs/shots.py`:
+pictures with `e2e/docs/shots.py`:
 
 | Call | Takes |
 | --- | --- |
@@ -77,7 +77,7 @@ pictures with `tests/system/docs/shots.py`:
 
 ```sh
 uv run playwright install chromium
-uv run pytest tests/system/docs/test_docs_<page>.py
+uv run pytest e2e/docs/test_docs_<page>.py
 ```
 
 Name a picture `<page>-<what>`, lower case with dashes, such as `chat-new`. A still is held to

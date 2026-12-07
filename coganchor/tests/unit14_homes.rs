@@ -1,5 +1,5 @@
 //! A CLI's virtual home: copies of what it rewrites, links to the rest, the flow's skills
-//! beside. Port of `tests/unit/coganchor/test_homes.py` (the cases of what this crate builds:
+//! beside. Port of `hmz/tests/unit/coganchor/test_homes.py` (the cases of what this crate builds:
 //! `virtual`, `merged` and `Home.spelled` stay Python's) and of the mergers' own.
 
 use std::collections::HashMap;

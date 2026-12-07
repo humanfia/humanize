@@ -254,7 +254,7 @@ const MOVED: Record<string, string> = Object.fromEntries(
 )
 
 // A picture is two files, side by side: `<name>.svg` drawn for the light page and
-// `<name>.dark.svg` for the dark one (tests/system/docs/shots.py writes both of a capture, and
+// `<name>.dark.svg` for the dark one (e2e/docs/shots.py writes both of a capture, and
 // diagrams.mjs the dark twin of a diagram). A page names the light one, as plain Markdown, and
 // is given both: two `<img>`, of which the stylesheet shows the one of the theme the reader
 // chose (theme/style.css). That theme is a class on `<html>`, not what the system asks for, so

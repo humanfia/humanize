@@ -1,6 +1,6 @@
 //! Shipping coganchor down a road, against a fake `ssh` that runs what it is handed here.
 //!
-//! The fake stands in for the far side as `tests/integration/doubles_anchor.py`'s does: it
+//! The fake stands in for the far side as `hmz/tests/integration/doubles_anchor.py`'s does: it
 //! skips ssh's options and the destination and runs the one command string with `/bin/sh`,
 //! with `HOME` pointed at a directory of the test's own.
 

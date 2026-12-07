@@ -362,7 +362,7 @@ pub fn py_repr(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    //! The validation, `export()` and pair cases of `tests/unit/coganchor/test_anchor.py` and
+    //! The validation, `export()` and pair cases of `hmz/tests/unit/coganchor/test_anchor.py` and
     //! `test_argv.py`. Targets are written out rather than parsed, `Target::parse` being
     //! unit 7's; the cases that go through it are ignored until it lands.
 

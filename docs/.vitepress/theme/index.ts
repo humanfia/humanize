@@ -1,6 +1,6 @@
 // The page at the site's root is the project's page (home/, which index.md imports
 // itself). Everything else is VitePress's default theme: four sections of Markdown whose pictures
-// are SVG files under public/ -- the real interface, captured (tests/system/docs/), and diagrams.
+// are SVG files under public/ -- the real interface, captured (e2e/docs/), and diagrams.
 import type { Theme } from 'vitepress'
 import DefaultTheme from 'vitepress/theme'
 import { h } from 'vue'

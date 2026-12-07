@@ -137,30 +137,30 @@ jobs:
         with:
           pattern: coganchor-*
           merge-multiple: true
-          path: src/hmz/coganchor/bin/
+          path: hmz/src/hmz/coganchor/bin/
 
       - name: Every coganchor is there
         run: |
           for platform in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64; do
-            chmod 755 "src/hmz/coganchor/bin/$platform/coganchor"
+            chmod 755 "hmz/src/hmz/coganchor/bin/$platform/coganchor"
           done
 
       # The page `hmz web` serves, where hmz.page finds it in an install: `web/static/` beside
       # it. It is the web unit's, at the root of the repository, and copied in for the build.
       - name: Stage the page
-        run: rm -rf src/hmz/web/static && cp -R web/static src/hmz/web/static
+        run: rm -rf hmz/src/hmz/web/static && cp -R web/static hmz/src/hmz/web/static
 
       # Where hmz.rpc reads the daemon's methods in an install, beside it as `openrpc.json`.
       - name: Stage the daemon's OpenRPC document
-        run: cp prot/daemon/openrpc.json src/hmz/rpc/openrpc.json
+        run: cp prot/daemon/openrpc.json hmz/src/hmz/rpc/openrpc.json
 
       # The tag's version; PyPI reads `0.2.0-beta.1` as PEP 440's `0.2.0b1`.
       - name: Build the wheel and the sdist
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          uv version --frozen "${TAG#v}"
-          uv build --no-sources
+          uv version --frozen --package hmz "${TAG#v}"
+          uv build --package hmz --no-sources --out-dir dist
 
       - name: PyPI will render the description
         run: uvx twine@7.0.0 check --strict dist/*

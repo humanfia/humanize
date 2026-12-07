@@ -705,7 +705,7 @@
 
 /* ---------------------------------------------------------------------------------------
    Pictures. Every picture in the documentation is an SVG file: the real interface, captured
-   (public/shots/, made by tests/system/docs/), or a diagram (public/diagrams/). Each is two
+   (public/shots/, made by e2e/docs/), or a diagram (public/diagrams/). Each is two
    files, `<name>.svg` drawn light and `<name>.dark.svg` drawn dark, and a page that names the
    first is given both (the image rule in config.mts): exactly one is shown, the one of the
    theme the reader chose, on a paper of that theme. The other has no box, and being lazy is

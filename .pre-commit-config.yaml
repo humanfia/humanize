@@ -50,12 +50,22 @@ repos:
   - repo: local
     hooks:
       # `--frozen` below runs what the lockfile says without asking whether the lockfile
-      # still says what pyproject.toml says. This asks, and only when one of the two moved.
+      # still says what the two pyproject.toml say. This asks, and only when one of them moved.
       - id: uv-lock-check
         name: uv lock --check
         entry: uv lock --check
         language: system
-        files: ^(pyproject\.toml|uv\.lock)$
+        files: ^((hmz/)?pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+
+      # The package's description on PyPI and the license its wheel carries are the
+      # repository's: a build reads only what is under hmz/, so hmz/ holds a copy of each, and
+      # this writes it again from the root's whenever either side moved.
+      - id: package-readme-license
+        name: hmz/README.md and hmz/LICENSE are the root's
+        entry: sh -c 'cp README.md hmz/README.md && cp LICENSE hmz/LICENSE'
+        language: system
+        files: ^(hmz/)?(README\.md|LICENSE)$
         pass_filenames: false
 
       # The linter first: `--fix` can emit code the formatter then wants to reflow, so

@@ -7,6 +7,29 @@ resolution-markers = [
     "python_full_version < '3.14'",
 ]
 
+[manifest]
+members = [
+    "hmz",
+]
+
+[manifest.dependency-groups]
+dev = [
+    { name = "jsonschema", specifier = ">=4.26" },
+    { name = "mypy", specifier = ">=2.4.1" },
+    { name = "playwright", specifier = ">=1.55" },
+    { name = "pre-commit", specifier = ">=4.6.2" },
+    { name = "pymupdf", specifier = ">=1.26,<2" },
+    { name = "pyright", specifier = ">=1.1.414" },
+    { name = "pytest", specifier = ">=8" },
+    { name = "pytest-asyncio", specifier = ">=1.4.0" },
+    { name = "pytest-timeout", specifier = ">=2.3" },
+    { name = "pytest-xdist", specifier = ">=3.8.0" },
+    { name = "python-dotenv", specifier = ">=1.2.3" },
+    { name = "referencing", specifier = ">=0.37" },
+    { name = "ruff", specifier = ">=0.16.9" },
+    { name = "websockets", specifier = ">=15,<18" },
+]
+
 [[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
@@ -1292,7 +1315,7 @@ wheels = [
 [[package]]
 name = "hmz"
 version = "0.0.0"
-source = { editable = "." }
+source = { editable = "hmz" }
 dependencies = [
     { name = "cryptography" },
     { name = "dateparser" },
@@ -1407,24 +1430,6 @@ p2p = [
     { name = "paho-mqtt" },
 ]
 
-[package.dev-dependencies]
-dev = [
-    { name = "jsonschema" },
-    { name = "mypy" },
-    { name = "playwright" },
-    { name = "pre-commit" },
-    { name = "pymupdf" },
-    { name = "pyright" },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-    { name = "pytest-timeout" },
-    { name = "pytest-xdist" },
-    { name = "python-dotenv" },
-    { name = "referencing" },
-    { name = "ruff" },
-    { name = "websockets" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "aiortc", marker = "extra == 'p2p'", specifier = ">=1.16" },
@@ -1489,24 +1494,6 @@ requires-dist = [
     { name = "websockets", marker = "extra == 'kimi'", specifier = ">=15,<18" },
 ]
 provides-extras = ["dsh", "kimi", "litellm", "p2p", "all"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "jsonschema", specifier = ">=4.26" },
-    { name = "mypy", specifier = ">=2.4.1" },
-    { name = "playwright", specifier = ">=1.55" },
-    { name = "pre-commit", specifier = ">=4.6.2" },
-    { name = "pymupdf", specifier = ">=1.26,<2" },
-    { name = "pyright", specifier = ">=1.1.414" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "pytest-asyncio", specifier = ">=1.4.0" },
-    { name = "pytest-timeout", specifier = ">=2.3" },
-    { name = "pytest-xdist", specifier = ">=3.8.0" },
-    { name = "python-dotenv", specifier = ">=1.2.3" },
-    { name = "referencing", specifier = ">=0.37" },
-    { name = "ruff", specifier = ">=0.16.9" },
-    { name = "websockets", specifier = ">=15,<18" },
-]
 
 [[package]]
 name = "hpack"

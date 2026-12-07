@@ -1,5 +1,5 @@
 //! The native drive against a fake anchor that records every command it is asked to run.
-//! Ports the drive cases of `tests/unit/coganchor/test_anchor.py`, and replays the turn
+//! Ports the drive cases of `hmz/tests/unit/coganchor/test_anchor.py`, and replays the turn
 //! `tests/fixtures/unit13_capture.py` captured from Python's `drive` to check this one asks
 //! the target exactly the same things in the same order.
 

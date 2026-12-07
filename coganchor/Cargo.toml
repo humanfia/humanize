@@ -1,6 +1,6 @@
 # coganchor: the anchor itself, as one static program. `cog` runs beside the agent on its
 # harness machine; `anchor` runs on the machine the work lands on. Its version stays 0.0.0
-# on `main`, as pyproject.toml's does; a release sets it.
+# on `main`, as hmz/pyproject.toml's does; a release sets it.
 
 [package]
 name = "coganchor"
