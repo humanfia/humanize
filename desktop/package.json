@@ -1,8 +1,8 @@
 {
   "name": "humanize-desktop",
   "private": true,
-  "packageManager": "pnpm@10.18.0",
   "devDependencies": {
+    "@hmz/web": "workspace:*",
     "@resvg/resvg-js": "^2.6.2",
     "@tauri-apps/cli": "^2.12.6"
   },

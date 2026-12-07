@@ -19,8 +19,8 @@ changed:
 | --- | --- |
 | `crates/coganchor/` | in it: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` |
 | `desktop/` | in `desktop/src-tauri`: the same three; then in `desktop/`: `pnpm install` and `pnpm tauri build --debug --bundles app,dmg` (`--bundles nsis` on Windows) |
-| `src/hmz/web/static/` | `node --test 'tests/unit/web/js/*.test.mjs'`, and the files of `tests/system/web/` that cover it |
-| `src/hmz/web/vendor/` | in it: `pnpm install && pnpm build`, and commit what it wrote to `src/hmz/web/static/vendor/` |
+| `web/static/` | `node --test 'web/tests/*.test.mjs'`, and the files of `tests/system/web/` that cover it |
+| `web/vendor/` or `web/package.json` | in `web/`: `pnpm install && pnpm build`, and commit what it wrote to `web/static/vendor/` |
 | `docs/` | in it: `pnpm check:pictures && pnpm check:words && pnpm build && pnpm check:anchors && pnpm check:phone` |
 | packaging or `README.md` | `uv build --no-sources && uvx twine check --strict dist/*` |
 | a path a system test covers | that one file, such as `uv run pytest tests/system/test_flows_ralph.py` |

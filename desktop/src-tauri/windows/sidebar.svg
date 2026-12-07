@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 314" width="164" height="314">
-  <!-- The installer's welcome and finish pages, beside what they say: src/hmz/web/static/mark.svg
+  <!-- The installer's welcome and finish pages, beside what they say: web/static/mark.svg
        on the page's dark paper, over the green and cyan rule the page sets under a heading.
        `pnpm nsis-images` draws it into sidebar.bmp. -->
   <rect width="164" height="314" fill="#0f1418"/>

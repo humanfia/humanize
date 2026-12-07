@@ -14,9 +14,10 @@ command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/che
 | Path | Holds |
 | --- | --- |
 | `prot/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `prot/` changes only when a maintainer asked for it |
-| `src/hmz/` | The Python package `hmz`: the command line, the terminal interface, the web page and its server, the daemon, the flow API, the SDK. Nothing in it runs on a target |
+| `src/hmz/` | The Python package `hmz`: the command line, the terminal interface, the web page's server, the daemon, the flow API, the SDK. Nothing in it runs on a target |
+| `web/` | The web page, the package `@hmz/web`: its files in `web/static/`, which `hmz web` serves and the desktop app carries, their tests in `web/tests/`, and the build of its third-party code in `web/vendor/`. A release copies `web/static/` into the wheel, where `hmz.web.page` finds it; a checkout serves it where it is |
 | `crates/coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; it also holds the fence and the credential helper ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
-| `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `src/hmz/web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
+| `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `docs/` | The documentation site |
 | `tests/` | `unit/`, `integration/` and `system/`: [where a test goes](/maintainer/tests) |
 
@@ -190,7 +191,7 @@ uv run pytest -n0 tests/system/test_harness_task.py -k <name>   # real tokens
 
 ## The web page
 
-The page under `src/hmz/web/static/` is plain ES modules and hand-written stylesheets, served
+The page under `web/static/` is plain ES modules and hand-written stylesheets, served
 as they are, speaking JSON-RPC to daemons (`rpc/`, `api.js`).
 
 - **Look.** The head of `style.css` states the look once, as tokens on `:root` (spacing,
@@ -208,10 +209,11 @@ as they are, speaking JSON-RPC to daemons (`rpc/`, `api.js`).
   single-quoted literal, wrapped where it is written. A translation goes in
   `i18n/zh-Hans/<area>.js` and `i18n/zh-Hant/<area>.js`. Names stay in Latin script: Humanize,
   Ai-chan, Nous, Epic, Flow, Flowverse, Harness, Daemon, Exomyth, Agent, Worktree, and every
-  harness and model. `tests/unit/web/js/i18n.test.mjs` holds the catalogs to the source.
-- **Third-party code.** `src/hmz/web/vendor/` pins it with pnpm and bundles it with esbuild
-  into `web/static/vendor/`, which is committed; the page imports it from `/vendor/` only.
-  After changing a version, run `pnpm install && pnpm build` there and commit what it wrote.
+  harness and model. `web/tests/i18n.test.mjs` holds the catalogs to the source.
+- **Third-party code.** `web/package.json` pins it, in the workspace's one `pnpm-lock.yaml`,
+  and `web/vendor/` bundles it with esbuild into `web/static/vendor/`, which is committed; the
+  page imports it from `/vendor/` only. After changing a version, run `pnpm install &&
+  pnpm build` in `web/` and commit what it wrote.
   CI's `vendor` job fails when the committed files differ.
-- **Tests.** `node --test 'tests/unit/web/js/*.test.mjs'` for the modules; `tests/system/web/`
+- **Tests.** `node --test 'web/tests/*.test.mjs'` for the modules; `tests/system/web/`
   for the page in real browsers.

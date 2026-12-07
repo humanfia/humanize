@@ -312,21 +312,14 @@ def test_the_editor_and_the_terminal_are_served_as_the_pages_own_files(
 def test_a_picture_of_the_page_is_served_as_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from types import SimpleNamespace
+    from hmz.web import page as files
 
-    from hmz.web import site as serving
+    static = tmp_path / "static"
+    (static / "ai-chan").mkdir(parents=True)
+    (static / "ai-chan" / "avatar.webp").write_bytes(b"RIFF\x04\x00\x00\x00WEBP")
 
-    package = tmp_path / "web"
-    (package / "static" / "ai-chan").mkdir(parents=True)
-    (package / "static" / "ai-chan" / "avatar.webp").write_bytes(
-        b"RIFF\x04\x00\x00\x00WEBP"
-    )
-
-    def files(_: str) -> Path:
-        return package
-
-    # The page's own files alone are looked for in `package`.
-    monkeypatch.setattr(serving, "resources", SimpleNamespace(files=files))
+    # The page's own files alone are looked for in `static`.
+    monkeypatch.setattr(files, "static", lambda: static)
     with served() as site:
         avatar = Browser(site).get("/ai-chan/avatar.webp")
         assert avatar.status == 200
@@ -337,28 +330,20 @@ def test_a_picture_of_the_page_is_served_as_one(
 def test_a_face_is_framed_by_the_page_alone_and_reaches_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from importlib import resources
-    from types import SimpleNamespace
+    from hmz.web import page as files
 
-    from hmz.web import site as serving
-
-    real = resources.files("hmz.web")
-    package = tmp_path / "web"
-    (package / "static" / "faces").mkdir(parents=True)
-    (package / "static" / "vendor").mkdir()
+    real = files.static()
+    static = tmp_path / "static"
+    (static / "faces").mkdir(parents=True)
+    (static / "vendor").mkdir()
     for name in ("index.html", "app.js"):
-        (package / "static" / name).write_bytes(
-            real.joinpath("static", name).read_bytes()
-        )
-    (package / "static" / "faces" / "frame.html").write_bytes(
-        real.joinpath("static", "faces", "frame.html").read_bytes()
+        (static / name).write_bytes((real / name).read_bytes())
+    (static / "faces" / "frame.html").write_bytes(
+        (real / "faces" / "frame.html").read_bytes()
     )
-    (package / "static" / "vendor" / "markdown.js").write_text("export {}\n")
+    (static / "vendor" / "markdown.js").write_text("export {}\n")
 
-    def files(_: str) -> Path:
-        return package
-
-    monkeypatch.setattr(serving, "resources", SimpleNamespace(files=files))
+    monkeypatch.setattr(files, "static", lambda: static)
     with served() as site:
         browser = Browser(site)
 

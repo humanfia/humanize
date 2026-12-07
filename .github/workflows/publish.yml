@@ -147,6 +147,11 @@ jobs:
             chmod 755 "src/hmz/coganchor/bin/$platform/coganchor"
           done
 
+      # The page `hmz web` serves, where hmz.web.page finds it in an install: `static/` beside
+      # it. It is the web unit's, at the root of the repository, and copied in for the build.
+      - name: Stage the page
+        run: rm -rf src/hmz/web/static && cp -R web/static src/hmz/web/static
+
       # The tag's version; PyPI reads `0.2.0-beta.1` as PEP 440's `0.2.0b1`.
       - name: Build the wheel and the sdist
         env:
@@ -163,6 +168,13 @@ jobs:
           listed="$(unzip -Z1 dist/*.whl)"
           for platform in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64; do
             grep -qx "hmz/coganchor/bin/$platform/coganchor" <<< "$listed"
+          done
+
+      - name: The wheel carries the page
+        run: |
+          listed="$(unzip -Z1 dist/*.whl)"
+          for file in index.html vendor/codemirror.js; do
+            grep -qx "hmz/web/static/$file" <<< "$listed"
           done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -213,9 +225,8 @@ jobs:
 
       # No cache, here or below: nothing restored from what another run wrote goes into what
       # is published.
+      # The version is the one package.json's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -225,7 +236,7 @@ jobs:
       - name: Install
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --filter humanize-desktop
 
       # The version is the tag's. A pre-release's bundle version is its X.Y.Z alone: macOS
       # reads that as numbers.
@@ -319,9 +330,8 @@ jobs:
           persist-credentials: false
 
       # No cache, here or below, as for macOS.
+      # The version is the one package.json's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -329,7 +339,7 @@ jobs:
           package-manager-cache: false
 
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --filter humanize-desktop
 
       # The version is the tag's; NSIS takes a pre-release's, and gives the installer's file
       # version its X.Y.Z alone.

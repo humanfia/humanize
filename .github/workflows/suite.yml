@@ -91,7 +91,8 @@ jobs:
             unit-runtime: [*unit, src/hmz/runtime/**, tests/unit/runtime/**]
             unit-sdk: [*unit, src/hmz/sdk/**, tests/unit/sdk/**]
             unit-tui: [*unit, src/hmz/tui/**, tests/unit/tui/**]
-            unit-web: [*unit, src/hmz/web/**, tests/unit/web/**]
+            # The page's files, which hmz.web serves out of the checkout's web/static.
+            unit-web: [*unit, src/hmz/web/**, tests/unit/web/**, web/static/**]
             unit-words: [*unit, tests/unit/words/**]
             unit-rpc: [*unit, src/hmz/rpc/**, tests/unit/rpc/**]
             unit-trust: [*unit, src/hmz/trust/**, tests/unit/trust/**]
@@ -106,6 +107,7 @@ jobs:
               - *shared
               - *kernel
               - src/hmz/{cli,daemon,reach,rpc,sdk,trust,web}/**
+              - web/static/**
               - tests/integration/*_daemon*.py
               - tests/integration/doubles_core.py
               - tests/integration/doubles_ssh.py
@@ -113,12 +115,15 @@ jobs:
               - *shared
               - *kernel
               - src/hmz/{cli,daemon,reach,rpc,trust,tui}/**
+              # test_tui_themes.py holds the terminal's presets to the page's.
+              - web/static/presets.js
               - tests/integration/*_tui*.py
               - tests/integration/doubles_daemon.py
               - tests/integration/doubles_ssh.py
             integration-core:
               - *shared
               - src/hmz/**
+              - web/static/**
               - tests/integration/*_core*.py
               - tests/integration/doubles_daemon.py
               # tests/integration/test_core_cli_reference.py holds the reference to what the
@@ -129,8 +134,8 @@ jobs:
               # test_core_protocol_openrpc.py holds the packaged OpenRPC document to it.
               - prot/daemon/openrpc.json
               # test_core_runtime_coverage.py holds every unit's effects.yaml to the variables
-              # and hosts the code names, which it reads in the crate and the desktop app as
-              # well as in src/hmz.
+              # and hosts the code names, which it reads in the page, the crate and the desktop
+              # app as well as in src/hmz.
               - prot/*/effects.yaml
               # test_core_stubs.py holds hmz.flows and hmz.sdk to their stubs, less what
               # each allowlist names.
@@ -146,6 +151,7 @@ jobs:
             integration-anchor:
               - *shared
               - src/hmz/**
+              - web/static/**
               - crates/coganchor/**
               # The controller's methods, as test_anchor_controller.py calls them.
               - prot/coganchor/openrpc.json
@@ -154,6 +160,7 @@ jobs:
             integration-web:
               - *shared
               - src/hmz/**
+              - web/static/**
               - tests/integration/*_web*.py
               # The headers and the policy a page is served with are read out of openapi.yaml.
               - prot/web/**
@@ -169,15 +176,19 @@ jobs:
               - tests/integration/*_reach*.py
               - tests/integration/doubles_ssh.py
             # The page's own modules, tested by node alone, its writes against the methods of
-            # src/hmz/rpc/openrpc.json.
+            # prot/daemon/openrpc.json.
             js:
-              - src/hmz/web/static/**
-              - tests/unit/web/js/**
-              - src/hmz/rpc/openrpc.json
-            # The page's third-party code, and what builds it.
+              - web/static/**
+              - web/tests/**
+              - prot/daemon/openrpc.json
+            # The page's third-party code, what builds it, and the lockfile it is built from.
             vendor:
-              - src/hmz/web/vendor/**
-              - src/hmz/web/static/vendor/**
+              - web/vendor/**
+              - web/static/vendor/**
+              - web/package.json
+              - package.json
+              - pnpm-workspace.yaml
+              - pnpm-lock.yaml
             coganchor:
               - crates/coganchor/**
               # What two nodes say to each other: the crate's copy is held to it.
@@ -185,7 +196,10 @@ jobs:
             # The app, and the page it carries.
             desktop:
               - desktop/**
-              - src/hmz/web/static/**
+              - web/static/**
+              - package.json
+              - pnpm-workspace.yaml
+              - pnpm-lock.yaml
             # This file: what each job runs is read out of it by the next step.
             workflow:
               - .github/workflows/suite.yml
@@ -300,9 +314,22 @@ jobs:
           npx --yes "@redocly/cli@$REDOCLY" lint prot/web/openapi.yaml
           npx --yes "@asyncapi/cli@$ASYNCAPI" validate prot/daemon/asyncapi.yaml
 
+      # The page, where an install finds it, as publish.yml stages it.
+      - name: Stage the page
+        if: ${{ !cancelled() }}
+        run: rm -rf src/hmz/web/static && cp -R web/static src/hmz/web/static
+
       - name: Build the wheel and the sdist
         if: ${{ !cancelled() }}
         run: uv build --no-sources --out-dir dist
+
+      - name: The wheel carries the page
+        if: ${{ !cancelled() }}
+        run: |
+          listed="$(unzip -Z1 dist/*.whl)"
+          for file in index.html vendor/codemirror.js; do
+            grep -qx "hmz/web/static/$file" <<< "$listed"
+          done
 
       - name: PyPI will render the description
         if: ${{ !cancelled() }}
@@ -417,11 +444,11 @@ jobs:
         with:
           node-version: 24
 
-      - name: node --test tests/unit/web/js
-        run: node --test 'tests/unit/web/js/*.test.mjs'
+      - name: node --test web/tests
+        run: node --test 'web/tests/*.test.mjs'
 
-  # The page's third-party code in src/hmz/web/static/vendor, built again from the lockfile in
-  # src/hmz/web/vendor: what is committed is what the pinned packages build, byte for byte.
+  # The page's third-party code in web/static/vendor, built again by web/vendor from the
+  # workspace's lockfile: what is committed is what the pinned packages build, byte for byte.
   vendor:
     needs: plan
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'vendor') }}
@@ -429,32 +456,32 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: src/hmz/web/vendor
+        working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # The version is the one package.json's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: src/hmz/web/vendor/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
+      # The page's packages alone, not the desktop app's or the documentation's.
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --filter @hmz/web
 
       # `--intent-to-add` so that a bundle the build makes and nobody committed is a difference.
       - name: The bundles are what the lockfile builds
         run: |
           pnpm build
-          git add --intent-to-add ../static/vendor
-          git diff --exit-code --stat ../static/vendor \
-            || { echo "::error::src/hmz/web/static/vendor is not what src/hmz/web/vendor builds: run pnpm install --frozen-lockfile && pnpm build there, and commit what it wrote."; exit 1; }
+          git add --intent-to-add static/vendor
+          git diff --exit-code --stat static/vendor \
+            || { echo "::error::web/static/vendor is not what web/vendor builds: run pnpm install --frozen-lockfile && pnpm build in web/, and commit what it wrote."; exit 1; }
 
   # The anchor's own program in crates/coganchor: held to rustfmt and clippy, and tested, on
   # Linux, where its ptrace, seccomp and Landlock halves build, and on macOS, where the
@@ -568,15 +595,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # The version is the one package.json's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: desktop/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -594,8 +620,9 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo test --locked
 
+      # The app's packages, and its link to the page, out of the workspace's lockfile.
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --filter humanize-desktop
 
       # Laid out by Finder, which the bundler skips where CI is set unless told not to: the
       # disk image without its .DS_Store is a bare folder, with no background and small icons.
@@ -625,15 +652,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # The version is the one package.json's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: desktop/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -652,7 +678,7 @@ jobs:
         run: cargo test --locked
 
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --filter humanize-desktop
 
       - name: Build the installer
         run: pnpm tauri build --debug --bundles nsis

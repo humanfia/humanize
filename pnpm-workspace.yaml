@@ -1,0 +1,11 @@
+# The JavaScript of this repository, installed together from the one pnpm-lock.yaml beside this
+# file: the web page (whose third-party code web/vendor builds), the desktop app that carries
+# that page, and the documentation site.
+packages:
+  - web
+  - desktop
+  - docs
+
+# One d3-array in the page's vega.js, where vega's packages would otherwise each bring their own.
+overrides:
+  d3-array: 3.2.5

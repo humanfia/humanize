@@ -8,9 +8,9 @@ weight in three catalogs: both fail here.
 """
 
 import re
-from importlib import resources
 
 from hmz.coganchor import backends
+from hmz.web import page
 
 _GATEWAY = "through a local LiteLLM gateway: "
 _ROW = re.compile(
@@ -30,10 +30,8 @@ def _given() -> set[str]:
 
 
 def test_the_page_says_every_sign_in_description_the_harnesses_give() -> None:
-    source = (
-        resources.files("hmz.web")
-        .joinpath("static/views/settings/signin.js")
-        .read_text(encoding="utf-8")
+    source = (page.static() / "views" / "settings" / "signin.js").read_text(
+        encoding="utf-8"
     )
     rows = _ROW.findall(source)
 

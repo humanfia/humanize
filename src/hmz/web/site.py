@@ -36,10 +36,10 @@ import traceback
 import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib import resources
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
+from . import page
 from .bridge import Dials
 
 __all__ = ["Site"]
@@ -448,7 +448,7 @@ class _Handler(BaseHTTPRequestHandler):
         name = "index.html" if path == "/" else path.lstrip("/")
         if not _is_file(name):
             raise _Refusal("There is nothing here by that name.", 404)
-        held = resources.files("hmz.web").joinpath("static", *name.split("/"))
+        held = page.static().joinpath(*name.split("/"))
         kind = _KINDS.get(f".{name.rpartition('.')[2]}")
         if kind is None or not held.is_file():
             raise _Refusal("There is nothing here by that name.", 404)
