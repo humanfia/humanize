@@ -17,10 +17,10 @@ how much of it a commit gets:
 | Job | Runs | In `pr.yml` when the change touched |
 | --- | --- | --- |
 | `plan` | decides what the rest runs | always |
-| `static` | every pre-commit hook, the specs of `prot/` through their validators, then the wheel and sdist built and checked with `twine` | always |
+| `static` | every pre-commit hook, the specs of `prot/` through their validators, then the wheel and sdist built with the page copied in, as a release builds them, and checked with `twine` | always |
 | `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `tests/integration/test_<topic>_*.py`. Three shards a system: `anchor`; `tui core web reach`; `unit agents daemon` | that package, or what that topic's tests import |
-| `js` | the page's modules, by `node --test` | `src/hmz/web/static/`, or the page's tests |
-| `vendor` | `src/hmz/web/static/vendor/` is what `src/hmz/web/vendor/` builds, byte for byte | either |
+| `js` | the page's modules, by `node --test` | `web/static/`, or the page's tests in `web/tests/` |
+| `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `pnpm-lock.yaml` |
 | `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, or the workspace's `Cargo.toml` or `Cargo.lock` |
 | `landlock (<kernel>)` | the real Landlock ABI and its path, TCP, signal and abstract Unix socket behaviour in QEMU, on Linux 5.15, 6.8, 6.10 and 6.12 | never: full runs only |
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
@@ -60,8 +60,8 @@ built from, and a run that hits a cache writes nothing:
 | the debug `coganchor` the integration tests run | the crate's sources, so a change that leaves the crate alone compiles nothing |
 | Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
 | each Landlock kernel | its version, `ci/kernel.config` and the script that builds it |
-| pnpm's store | each `pnpm-lock.yaml` |
-| the docs' Chromium (`build-docs.yml`) | `docs/pnpm-lock.yaml` |
+| pnpm's store | the workspace's `pnpm-lock.yaml` |
+| the docs' Chromium (`build-docs.yml`) | `pnpm-lock.yaml` |
 
 ## Following a failure
 

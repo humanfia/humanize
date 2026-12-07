@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.usefixtures("daemon"), pytest.mark.timeout(120)]
 
 #: The page's presets, as the page keeps them.
-PRESETS = Path(humanfia.__file__).parents[1] / "web" / "static" / "presets.js"
+PRESETS = Path(__file__).resolve().parents[2] / "web" / "static" / "presets.js"
 
 
 @pytest.fixture

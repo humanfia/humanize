@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- The app's icon: src/hmz/web/static/mark.svg on a tile of the page's paper, in the grid
+  <!-- The app's icon: web/static/mark.svg on a tile of the page's paper, in the grid
        macOS draws its icons on. `pnpm tauri icon src-tauri/icons/icon.svg` makes the rest. -->
   <rect x="100" y="100" width="824" height="824" rx="185" fill="#f5edf0"/>
   <g transform="translate(194 212) scale(6)">

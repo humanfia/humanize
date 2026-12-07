@@ -26,6 +26,8 @@ PROT = ROOT / "prot"
 #: with the units of `prot/` that program is.
 PROGRAMS = {
     ROOT / "src" / "hmz": ("daemon", "cli", "tui", "web", "flow", "sdk"),
+    # The page `hmz web` serves, a unit of its own beside the package.
+    ROOT / "web" / "static": ("web",),
     ROOT / "coganchor" / "src": ("coganchor",),
     ROOT / "desktop" / "src-tauri" / "src": ("desktop",),
 }
@@ -34,8 +36,8 @@ SUFFIXES = {".py", ".rs", ".cjs", ".js"}
 
 #: What is not a program's code: libraries vendored as they are, and the page's text translated.
 SKIPPED = (
-    ROOT / "src" / "hmz" / "web" / "static" / "vendor",
-    ROOT / "src" / "hmz" / "web" / "static" / "i18n",
+    ROOT / "web" / "static" / "vendor",
+    ROOT / "web" / "static" / "i18n",
 )
 
 #: The six surfaces every manifest states, each with the keys it holds.
@@ -59,9 +61,9 @@ TESTS_ONLY = {
     "HUMANIZE_X": "a variable a `coganchor` test hands a session, to see it passed through",
 }
 
-#: The sources whose URL literals are held to their manifests: hmz's and `coganchor`'s. The
-#: desktop application's destinations are stated in its manifest by hand.
-CONNECTING = SOURCES[:2]
+#: The sources whose URL literals are held to their manifests: hmz's, its page's and
+#: `coganchor`'s. The desktop application's destinations are stated in its manifest by hand.
+CONNECTING = SOURCES[:3]
 
 #: The host of a URL literal: after any user information, a name of at least two labels.
 HOST = re.compile(r"https?://(?:[^@/\s\"'`]+@)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
@@ -96,7 +98,8 @@ def _manifest(unit: str) -> dict[str, Any]:
 
 def _units() -> list[str]:
     """Every unit of every program hmz ships."""
-    return [unit for units in PROGRAMS.values() for unit in units]
+    # Once each, though the page's program and the package's are both the `web` unit.
+    return list(dict.fromkeys(unit for units in PROGRAMS.values() for unit in units))
 
 
 def _listed(top: Path, surface: str, keys: tuple[str, ...]) -> list[str]:

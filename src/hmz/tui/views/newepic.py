@@ -1,6 +1,6 @@
 """New epic: everything an epic is started with, on one page, and one button that starts it.
 
-The web page's New epic page (`src/hmz/web/static/views/new.js`) in a
+The web page's New epic page (`web/static/views/new.js`) in a
 terminal: a form read top to bottom and seen whole -- the flow, the folder it works in, the
 task, an agent and a place for each role the flow declares, the flow's own params as its
 schema asks them, what it may spend, where it is backed up, whether it is profiled, and the

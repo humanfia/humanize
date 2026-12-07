@@ -1,5 +1,5 @@
 //! Humanize Desktop, for macOS and Windows: one window on the page the
-//! app carries -- the files of `src/hmz/web/static`, built into it -- and the pipes that page
+//! app carries -- the files of `web/static`, built into it -- and the pipes that page
 //! reaches every daemon through. No server runs: the app serves the page itself.
 //! The window opens on the splash at once, and goes on to the page -- on Windows once hmz is
 //! installed in WSL, the splash saying how that goes, and what went wrong where it cannot be. A
