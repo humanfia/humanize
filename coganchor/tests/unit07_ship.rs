@@ -55,7 +55,7 @@ fn world() -> &'static World {
         fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
         // A build that is the Python anchor in disguise: `coganchor anchor ARGS` is
         // `hmz internal anchor serve ARGS`, run from this checkout.
-        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         fs::write(
             &build,
             format!(

@@ -3,7 +3,7 @@
 
 Run from the repository's root, and commit what it writes:
 
-    uv run python crates/coganchor/tests/fixtures/unit08_router.py
+    uv run python coganchor/tests/fixtures/unit08_router.py
 
 Each case is a router's settings, the platform its target says (`""` for none yet), and
 what every path of `PATHS` and every text of `TEXTS` comes to under it.

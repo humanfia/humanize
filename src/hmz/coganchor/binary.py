@@ -1,4 +1,4 @@
-"""Where `coganchor` is: the anchor, as one program built from `crates/coganchor`.
+"""Where `coganchor` is: the anchor, as one program built from `coganchor/`.
 
 Every layer that launches the anchor -- the `coganchor controller` the daemon side reaches, the
 `coganchor cog` a turn is, the anchor shipped to a target, the `cred` and `fence` wrappers --
@@ -7,7 +7,7 @@ at all.
 
 The wheel carries a build for every platform a target can be, under `bin/<os>-<arch>/coganchor`
 beside this module, and :func:`found` is what reaches it: that build, else one in this
-checkout's `crates/coganchor/target`. The setting `coganchor` naming a build overrides both,
+checkout's Cargo `target/`. The setting `coganchor` naming a build overrides both,
 for running one built elsewhere.
 """
 
@@ -92,7 +92,7 @@ def found() -> Path | None:
     """The `coganchor` this machine runs.
 
     The one the setting `coganchor` names, else the wheel's build for this machine, else a build
-    in this checkout's `crates/coganchor/target`.
+    in this checkout's Cargo `target/`.
 
     Returns:
       Its path, or None where there is none.
@@ -101,11 +101,16 @@ def found() -> Path | None:
         return path
     if (path := packaged(platform.system(), platform.machine())) is not None:
         return path
-    crate = Path(__file__).resolve().parents[3] / "crates" / "coganchor" / "target"
+    target = _target()
     for profile in ("release", "debug"):
-        if (path := crate / profile / "coganchor").is_file():
+        if (path := target / profile / "coganchor").is_file():
             return path
     return None
+
+
+def _target() -> Path:
+    """The checkout's Cargo workspace `target/`, which `cargo build` at its root fills."""
+    return Path(__file__).resolve().parents[3] / "target"
 
 
 def shelf() -> Path:
@@ -131,7 +136,7 @@ def here() -> Path:
         raise FileNotFoundError(
             f"no coganchor is built for this machine "
             f"({named(platform.system(), platform.machine()) or platform.machine()}); "
-            f"build crates/coganchor or name one in the setting {VARIABLE}"
+            f"build coganchor/ or name one in the setting {VARIABLE}"
         )
     return path
 
@@ -143,7 +148,7 @@ def shipped(system: str, machine: str) -> Path | None:
     is what the install carries, whatever the setting `coganchor` names to run here. Where it
     carries none -- a checkout -- this machine's own where the target is the same OS and
     architecture, which is the one :func:`found` reaches, and otherwise one cross-built in this
-    checkout's `crates/coganchor/target` for that machine's Rust target, as `cargo zigbuild
+    checkout's Cargo `target/` for that machine's Rust target, as `cargo zigbuild
     --target` leaves it.
 
     Args:
@@ -160,9 +165,9 @@ def shipped(system: str, machine: str) -> Path | None:
         return path
     if where == named(platform.system(), platform.machine()):
         return found()
-    crate = Path(__file__).resolve().parents[3] / "crates" / "coganchor" / "target"
+    target = _target()
     for profile in ("release", "debug"):
-        if (path := crate / _TRIPLES[where] / profile / "coganchor").is_file():
+        if (path := target / _TRIPLES[where] / profile / "coganchor").is_file():
             return path
     return None
 
