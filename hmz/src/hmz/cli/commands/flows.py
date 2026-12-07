@@ -749,10 +749,22 @@ COMMANDS = (
                         "never",
                     ),
                     Field(
+                        "clis.<harness>.ready",
+                        "boolean",
+                        "whether the harness may be picked to fall back on without "
+                        "anyone picking it",
+                    ),
+                    Field(
                         "installable",
                         "object",
                         "the harnesses that can be installed, by name, each a list "
                         "of models with `name` and `efforts`",
+                    ),
+                    Field(
+                        "adding",
+                        "object",
+                        "every harness hmz drives, by name, to what is missing for "
+                        "it and the command that adds it",
                     ),
                     Field(
                         "envs",
