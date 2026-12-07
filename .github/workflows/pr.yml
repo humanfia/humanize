@@ -1,8 +1,8 @@
 # What a pull request has to pass to merge: suite.yml on Linux alone, and only what the change
-# could alter. `ci-ok` is the one check a branch rule needs, and the merge queue runs it again
-# on each pull request as `main` will be once it merges. What this leaves out -- macOS, the
-# Landlock kernels, the desktop app -- check.yml runs once it has merged. docs/maintainer/ci.md
-# has the rest.
+# could alter. `merge-ready` is the one check a branch rule needs, and the merge queue runs it
+# again on each pull request as `main` will be once it merges. What this leaves out -- macOS,
+# the Landlock kernels, the desktop app -- check.yml runs once it has merged.
+# docs/maintainer/ci.md has the rest.
 
 name: pr
 
@@ -25,7 +25,7 @@ jobs:
       contents: read
       pull-requests: read # what the change touched
 
-  ci-ok:
+  merge-ready:
     if: always()
     needs: suite
     runs-on: ubuntu-latest

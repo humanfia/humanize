@@ -10,7 +10,7 @@ how much of it a commit gets:
 
 | Workflow | Runs on | What of `suite.yml` |
 | --- | --- | --- |
-| `pr.yml` | every push to a pull request, and again in the merge queue | on Linux alone, only the jobs the change could alter. **`ci-ok`** is the one check that gates a merge |
+| `pr.yml` | every push to a pull request, and again in the merge queue | on Linux alone, only the jobs the change could alter. **`merge-ready`** is the one check that gates a merge |
 | `check.yml` | a push to `main` or a `release/**` branch; by hand on any branch | everything, on Linux and macOS, whatever changed. A newer push to the branch cancels the run before it |
 | `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published |
 
@@ -73,4 +73,4 @@ built from, and a run that hits a cache writes nothing:
 - `gh pr checks --watch` follows a run, and `gh run view --log-failed` prints what failed. In
   a `tests` log each package and topic is a group of its own, `unit tui` or `integration core`.
 - `build-docs.yml` builds the site on a change to `docs/`, runs its `check:` scripts, and
-  deploys it from `main`. It does not report to `ci-ok`.
+  deploys it from `main`. It does not report to `merge-ready`.
