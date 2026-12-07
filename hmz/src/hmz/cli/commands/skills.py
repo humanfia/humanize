@@ -4,10 +4,11 @@ One skill, and the only one Humanize ever installs: a folder `hmz` holding a `SK
 tells a coding agent how to use this command line. What it says is read off the commands'
 own declarations (:func:`hmz.cli.tree.described`) each time it is written, so it says what
 `--help` says and no more; where it goes is where each harness's profile says that harness
-finds its user's skills (:mod:`hmz.coganchor.backends`), which is written down nowhere else.
+finds its user's skills, which this machine's daemon is asked for (`harnesses.skills`).
 
-These commands ask no daemon. A skill is a file of this user's on this machine, and so is
-everything they read and write.
+These commands ask no other machine's daemon. A skill is a file of this user's on this
+machine, and so is everything they read and write: the daemon says where the folders are,
+and these write into them.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
 
     from hmz.cli.tree import Call
+    from hmz.sdk.families.harnesses import Harness
 
 __all__ = ["COMMANDS"]
 
@@ -32,9 +34,8 @@ __all__ = ["COMMANDS"]
 NAME: Final = "hmz"
 
 #: The file that is the skill, and the one beside it the commands are listed in once they
-#: are too many for the first. The first is what every harness calls it
-#: (:data:`hmz.coganchor.agents.skills.CARD`), said here too so that printing a skill costs
-#: nothing of driving an agent.
+#: are too many for the first. The first is what every harness calls it, and what the
+#: folders `harnesses.skills` answers each hold one of a skill.
 _CARD: Final = "SKILL.md"
 _REFERENCE: Final = "reference.md"
 
@@ -148,7 +149,7 @@ def _sequences(held: Sequence[dict[str, Any]]) -> list[str]:
 
 
 def _locally(held: Sequence[dict[str, Any]]) -> list[str]:
-    """What is said of the commands that ask no daemon, which are those taking none."""
+    """What is said of the commands that ask no daemon to do anything: those taking none."""
     local = [
         leaf["command"]
         for said in held
@@ -159,9 +160,8 @@ def _locally(held: Sequence[dict[str, Any]]) -> list[str]:
     if not local:
         return []
     said = t(
-        "These commands only read and write files on this machine, so they ask no "
-        "daemon, take no `--daemon`, never exit with status 3, and exit with 1 when "
-        "they refuse:"
+        "These commands only read and write this user's files on this machine, so they "
+        "take no `--daemon`, never exit with status 3, and exit with 1 when they refuse:"
     )
     return [f"- {said} " + ", ".join(f"`{one}`" for one in local)]
 
@@ -299,32 +299,32 @@ class _Place:
         return self.directory / NAME / _CARD
 
 
-def _folders(profile: Any) -> list[Path]:
-    """Where a harness finds its user's skills, as its profile's globs have it.
+def _harnesses(call: Call) -> list[Harness]:
+    """Every harness, and where it finds its skills, as this machine's daemon says.
 
-    In the order that makes the first its own: its home's before the configuration
-    directory's, and those harnesses share under the user's home after both.
+    Raises:
+      hmz.sdk.Refused: 503, if the daemon cannot be reached: a refusal of a command that
+        asks no daemon to do anything, which ends it as any other refusal of it does.
     """
-    under = f"/*/{_CARD}"
-    return [
-        root() / pattern.removesuffix(under)
-        for root, globs in (
-            (profile.directory, profile.skills),
-            (profile.configuration, profile.config),
-            (Path.home, profile.shared),
-        )
-        for pattern in globs
-        if pattern.endswith(under)
-    ]
+    from hmz.cli.output import unreached
+    from hmz.sdk import Refused
 
-
-def _folder(profile: Any) -> Path | None:
-    """The skills folder that is a harness's own: the first it looks in, or None."""
-    return next(iter(_folders(profile)), None)
+    try:
+        return call.client.harnesses.skills()
+    except OSError as why:
+        raise Refused(unreached(why).removeprefix("hmz: "), code=503) from why
+    except Refused:
+        # Let go of first: a session that ended under the call is otherwise said as a
+        # daemon not reached, which a command of this machine's files never ends with.
+        call.close()
+        raise
 
 
 def _places(call: Call, *, installed: bool) -> list[_Place]:
     """The folders a line is about: those it names, or each harness's own.
+
+    Where each harness's folders are is the daemon's to say, which is asked only where a
+    line names a harness or no folder at all.
 
     Args:
       call: The command, with its `--for` and its `--dir`.
@@ -332,50 +332,51 @@ def _places(call: Call, *, installed: bool) -> list[_Place]:
         machine, rather than every harness that has a skills folder.
 
     Raises:
-      hmz.sdk.Refused: If a harness named is not one, or has no skills folder.
+      hmz.sdk.Refused: If a harness named is not one, or has no skills folder; or the
+        daemon cannot be reached.
     """
-    from hmz.coganchor import backends
     from hmz.sdk import Refused
 
     found: list[_Place] = []
     named: list[str] = getattr(call.given, "for") or []
+    harnesses = _harnesses(call) if named or call.dir is None else []
     for name in named:
-        profile = backends.named(name)
-        if profile is not None and profile.name in [one.harness for one in found]:
+        harness = next((one for one in harnesses if name in one.aliases), None)
+        if harness is not None and harness.name in [one.harness for one in found]:
             continue
-        if profile is None:
+        if harness is None:
             raise Refused(
                 t(
                     "There is no harness named {name}. `hmz skills list` prints the names.",
                     name=name,
                 )
             )
-        folder = _folder(profile)
-        if folder is None:
+        if not harness.folders:
             raise Refused(
                 t(
                     "The harness {name} loads no skills from a folder of its own. "
                     "Give a folder with `--dir`.",
-                    name=profile.name,
+                    name=harness.name,
                 )
             )
-        here = backends.program(profile.name) is not None
-        found.append(_Place(profile.name, folder, installed=here))
+        found.append(
+            _Place(harness.name, Path(harness.folders[0]), installed=harness.installed)
+        )
     if call.dir is not None:
         found.append(_Place(None, call.dir))
     if named or call.dir is not None:
         return found
-    for profile in backends.profiles():
-        folder = _folder(profile)
-        here = backends.program(profile.name) is not None
-        if folder is not None and (here or not installed):
-            found.append(_Place(profile.name, folder, installed=here))
+    found.extend(
+        _Place(one.name, Path(one.folders[0]), installed=one.installed)
+        for one in harnesses
+        if one.folders and (one.installed or not installed)
+    )
     if not installed:
         # And wherever else a harness would find it, which is where a `--dir` may have
         # put it: nobody's own folder, so said only where something is there.
         own = {place.directory for place in found}
-        for profile in backends.profiles():
-            for folder in _folders(profile):
+        for harness in harnesses:
+            for folder in map(Path, harness.folders):
                 if folder in own or _state(folder / NAME / _CARD, "")[0] == "absent":
                     continue
                 own.add(folder)
@@ -644,6 +645,7 @@ COMMANDS = (
                     ),
                 ),
                 see=("skills list", "skills show"),
+                methods=("harnesses.skills",),
                 run=_add,
                 local=True,
             ),
@@ -711,6 +713,7 @@ COMMANDS = (
                     ),
                 ),
                 see=("skills add", "skills remove"),
+                methods=("harnesses.skills",),
                 run=_list,
                 local=True,
             ),
@@ -740,6 +743,7 @@ COMMANDS = (
                     ),
                 ),
                 see=("skills list", "skills add"),
+                methods=("harnesses.skills",),
                 run=_remove,
                 local=True,
             ),

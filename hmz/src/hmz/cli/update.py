@@ -42,7 +42,7 @@ def update(argv: list[str]) -> int:
 
     from packaging.version import Version
 
-    from hmz.coganchor import __version__, releases
+    from hmz.coganchor import __version__
 
     how = _how()
     if isinstance(how, str):
@@ -50,18 +50,18 @@ def update(argv: list[str]) -> int:
         return 1
     from .output import Out
 
-    # PyPI can take seconds to answer, and a line saying nothing for them looks like one
-    # that did nothing.
+    # A daemon being started takes seconds, and a line saying nothing for them looks like
+    # one that did nothing.
     with Out() as out:
-        out.spins(lambda: "asking PyPI for the newest release")
-        newest = releases.fetch()
-    if newest is None:
+        out.spins(lambda: "asking the daemon for the newest release")
+        newest = _newest()
+    if isinstance(newest, OSError):
         print(
-            "hmz update: PyPI could not be asked for the newest release",
+            f"hmz update: the daemon could not be asked for the newest release: {newest}",
             file=sys.stderr,
         )
         return 1
-    if Version(newest) <= Version(__version__):
+    if not newest or Version(newest) <= Version(__version__):
         print(f"hmz {__version__} is the newest release")
         return 0
     # Flushed: what the installer writes next goes to the same terminal, on its own.
@@ -85,6 +85,25 @@ def update(argv: list[str]) -> int:
             f"the daemon (pid {pid}) moves to hmz {newest} once it restarts"
         )
     return 0
+
+
+def _newest() -> str | OSError:
+    """The newest release this machine's daemon has learned, started where none runs.
+
+    It is what the daemon tells every client as it says hello: a release newer than the one
+    the daemon runs, asked of PyPI, or of where the setting `releases` points, at most once a
+    day, and "" where it knows of none.
+
+    Returns:
+      The release, or "" for none newer; or why the daemon could not be asked.
+    """
+    from hmz.sdk.client import Client
+
+    try:
+        with Client.local(kind="cli") as client:
+            return client.newer
+    except OSError as why:
+        return why
 
 
 def _daemon() -> int | None:

@@ -77,7 +77,7 @@ if TYPE_CHECKING:
     from hmz.runtime.flowing.spi import Placement
     from hmz.runtime.kept import Runs
 
-__all__ = ["FOLD", "Host", "assistant", "chat_checked", "record"]
+__all__ = ["FOLD", "Host", "assistant", "chat_checked", "priced", "record"]
 
 #: How long one text in a message may be before the rest of it is counted instead. A turn's
 #: answer is kilobytes; a tool that printed a file is the case this is for, and a frame of the
@@ -171,8 +171,10 @@ def record(
     Returns:
       The record, JSON-native: `session` is `key` where the event named a conversation and
       "" where it did not, and `ident` is what the backend calls that conversation, "" until
-      it has said.
+      it has said. `cost` and `money` are what its `spent` came to, as :func:`priced` says.
     """
+    model = agent.config.model
+    cost, money = priced(dict(event.spent), dict(event.tokens), model)
     return {
         "type": "event",
         "run": run,
@@ -180,7 +182,7 @@ def record(
         "session": key if session is not None else "",
         "agent": agent.id,
         "cli": agent.backend,
-        "model": agent.config.model,
+        "model": model,
         # `named` rather than `id`: a session is named by the backend as its first turn
         # starts, and asking for the id before that raises.
         "ident": (session.named or "") if session is not None else "",
@@ -189,9 +191,47 @@ def record(
         "whose": event.whose,
         "tokens": dict(event.tokens),
         "spent": dict(event.spent),
+        "cost": cost,
+        "money": money,
         "at": time.time(),
         "mono": time.monotonic(),
     }
+
+
+def priced(
+    spent: Mapping[str, float], tokens: Mapping[str, int], model: str
+) -> tuple[float | None, str]:
+    """What a turn's tokens came to, in money, for every frontend to say rather than work out.
+
+    Priced as the model the turn ran on, where the backend named one, over the one the agent
+    was configured with: a turn a fallback carried to another place was spent there, and
+    priced as the place it left it would be a bill for a model that never answered.
+
+    Args:
+      spent: The turn's tokens by kind, empty for an event that spent none.
+      tokens: Its tokens by model.
+      model: The model the agent was configured with.
+
+    Returns:
+      The US dollars, or None where nothing was spent, the model is one nobody lists, or the
+      list prices something at a figure that is not a number; and the money as a line says
+      it, :func:`hmz.model.figures.money`'s spelling -- `$?` for that last, a bill nobody can
+      read -- or "" where there is no bill to say, which is not the same as nothing spent.
+    """
+    if not spent:
+        return None, ""
+    from hmz.coganchor.prices import PriceError, cost
+    from hmz.model.figures import money
+
+    if len(tokens) == 1:
+        model = str(next(iter(tokens)))
+    try:
+        bill = cost(spent, model)
+    except PriceError:
+        return None, "$?"
+    if bill is None:
+        return None, ""
+    return bill, money(bill)
 
 
 def _clipped(said: Any, longest: int = _LONGEST, *, shows: bool = False) -> Any:

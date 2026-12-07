@@ -6708,6 +6708,77 @@
       "x-hmz-writes": false
     },
     {
+      "name": "harnesses.skills",
+      "summary": "Where each harness finds its user's skills.",
+      "description": "Every harness, in the order harnesses are listed: harness (its name), aliases (every name a command line may call it, its name included), installed (whether its program is found on the daemon's machine), folders (the absolute paths of the user-level skills folders it loads skills from, each holding one folder per skill: its own first, then the configuration directory's, then those shared under the user's home; empty for a harness that can be given no skills). Reads and writes no skill.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "skills",
+        "schema": {
+          "type": "object",
+          "required": [
+            "harnesses"
+          ],
+          "properties": {
+            "harnesses": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "harness",
+                  "aliases",
+                  "installed",
+                  "folders"
+                ],
+                "properties": {
+                  "harness": {
+                    "type": "string"
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "installed": {
+                    "type": "boolean"
+                  },
+                  "folders": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "daemon"
+      },
+      "x-hmz-writes": false
+    },
+    {
       "name": "settings.get",
       "summary": "The settings of the daemon's machine, and of a workspace.",
       "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, reports (null where never answered), flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true).",
@@ -10158,7 +10229,7 @@
             "type": "integer"
           }
         },
-        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event, asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how done|stopped|budget|refused|failed|crashed, why, mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls, waiting, pending, usage (at most 1/s), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
+        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to or null where unpriced; money, the cost as a line says it, `$?` where the price list is unreadable and `` where unpriced), asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how done|stopped|budget|refused|failed|crashed, why, mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls, waiting, pending, usage (at most 1/s), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
       },
       "Notice": {
         "type": "object",

@@ -727,6 +727,11 @@ class Client:
         return str(self._session.said.get("protocol", ""))
 
     @property
+    def newer(self) -> str:
+        """A release of hmz newer than the daemon's, as the daemon last learned it, or ""."""
+        return str(self._session.said.get("newer", ""))
+
+    @property
     def device(self) -> str:
         """The name of the secret this session was let in by, `local` over a trusted carrier."""
         return str(self._session.said.get("device", ""))

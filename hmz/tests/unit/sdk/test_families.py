@@ -10,12 +10,13 @@ import pytest
 
 from hmz.sdk.client import Client
 from hmz.sdk.families import Family, Subscription
+from hmz.sdk.families.harnesses import Harness, Harnesses
 from hmz.sdk.families.secrets import Secret, Secrets
 
 FAMILIES = (
     "accounts", "aichan", "backups", "btw", "chats", "envs", "epics", "files", "flows",
-    "flowverses", "hosts", "notices", "nous", "paths", "runs", "runtimes", "secrets",
-    "settings", "workspaces",
+    "flowverses", "harnesses", "hosts", "notices", "nous", "paths", "runs", "runtimes",
+    "secrets", "settings", "workspaces",
 )  # fmt: skip
 
 
@@ -60,6 +61,27 @@ def test_a_secret_is_generated_rotated_and_revoked(client: mock.Mock) -> None:
     client.call.assert_called_with(
         "secrets.revoke", {"name": "phone"}, idem=None, seconds=None
     )
+
+
+def test_the_harnesses_are_listed_with_where_each_finds_its_skills(
+    client: mock.Mock,
+) -> None:
+    client.call.return_value = {
+        "harnesses": [
+            {
+                "harness": "claude",
+                "aliases": ["claude", "claude-code"],
+                "installed": True,
+                "folders": ["/h/.claude/skills"],
+            }
+        ]
+    }
+
+    assert Harnesses(client).skills() == [
+        Harness("claude", ("claude", "claude-code"), True, ("/h/.claude/skills",))
+    ]
+    client.call.assert_called_once_with("harnesses.skills", {}, idem=None, seconds=None)
+    assert Harnesses.METHODS == ("harnesses.skills",)
 
 
 def test_the_secrets_family_names_the_methods_it_makes() -> None:

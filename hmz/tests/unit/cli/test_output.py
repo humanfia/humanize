@@ -10,7 +10,6 @@ from unittest import mock
 
 import pytest
 
-import hmz.coganchor.prices
 from hmz.cli.output import Out, Shown, colours, terminal
 
 if TYPE_CHECKING:
@@ -162,6 +161,8 @@ _RECORD: dict[str, Any] = {
     "whose": "",
     "tokens": {},
     "spent": {},
+    "cost": None,
+    "money": "",
     "key": "alice/1",
     "session": "alice/1",
     "text": "",
@@ -171,15 +172,6 @@ _RECORD: dict[str, Any] = {
 def _opened(key: str) -> mock.Mock:
     """One session opened, as `Run.opened` hands it on."""
     return mock.Mock(key=key, agent="alice")
-
-
-@pytest.fixture
-def prices(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    """`hmz.coganchor.prices`, mocked: priced at fifty cents unless told otherwise."""
-    held = mock.Mock()
-    held.cost.return_value = 0.5
-    monkeypatch.setattr(hmz.coganchor.prices, "cost", held.cost)
-    return held
 
 
 def _shown(*events: dict[str, Any]) -> None:
@@ -241,35 +233,48 @@ def test_a_turn_says_which_conversation_it_is_in_where_there_are_several(
     ]
 
 
-def test_a_result_is_priced_and_its_answer_put_on_stdout(
-    plain: None, prices: mock.Mock, capsys: pytest.CaptureFixture[str]
+def test_a_result_says_the_daemons_price_and_puts_its_answer_on_stdout(
+    plain: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
     spent = {"reasoning": 3, "zeta": 1, "output": 2_500_000, "input": 1500}
-    _shown({"kind": "result", "text": "done", "spent": spent, "tokens": {"m2": spent}})
+    _shown(
+        {
+            "kind": "result",
+            "text": "done",
+            "spent": spent,
+            "tokens": {"m2": spent},
+            "cost": 0.5,
+            "money": "$0.50",
+        }
+    )
     captured = capsys.readouterr()
     assert captured.err.splitlines() == [
         "✻ input 1.5k · output 2.50M · reasoning 3 · zeta 1 · $0.50 · m2 · alice"
     ]
     assert captured.out == "done\n"
-    prices.cost.assert_called_once_with(spent, "m2")
 
 
 def test_a_result_on_a_model_nobody_prices_has_no_price(
-    plain: None, prices: mock.Mock, capsys: pytest.CaptureFixture[str]
+    plain: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    prices.cost.return_value = None
     _shown({"kind": "result", "text": "", "spent": {"input": 999}, "tokens": {}})
     captured = capsys.readouterr()
     assert captured.err.splitlines() == ["✻ input 999 · m1 · alice"]
     assert captured.out == ""
 
 
+def test_a_result_on_a_price_list_nobody_can_read_says_so(
+    plain: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _shown({"kind": "result", "text": "", "spent": {"input": 9}, "money": "$?"})
+    assert capsys.readouterr().err.splitlines() == ["✻ input 9 · $? · m1 · alice"]
+
+
 def test_a_result_that_spent_nothing_has_no_footer(
-    plain: None, prices: mock.Mock, capsys: pytest.CaptureFixture[str]
+    plain: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _shown({"kind": "result", "text": "answer"})
     assert capsys.readouterr() == ("answer\n", "")
-    prices.cost.assert_not_called()
 
 
 def test_the_answer_is_not_said_twice_on_one_terminal(

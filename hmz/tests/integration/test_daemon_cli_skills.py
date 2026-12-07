@@ -1,4 +1,8 @@
-"""`hmz skills`, for real: the skill written into a home, and read as a harness reads it."""
+"""`hmz skills`, for real: the skill written into a home, and read as a harness reads it.
+
+Where each harness reads its skills is asked of this machine's daemon (`harnesses.skills`),
+stood in by a daemon of this process; the files are written by the command itself.
+"""
 
 from __future__ import annotations
 
@@ -14,14 +18,26 @@ from hmz.coganchor import __version__
 from hmz.coganchor.agents import skills
 from hmz.sdk.client import Client
 
-pytestmark = [pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.timeout(60), pytest.mark.usefixtures("daemon")]
+
+
+def test_the_daemon_says_where_each_harness_reads_its_skills() -> None:
+    with Client.local(kind="cli") as client:
+        found = {one.name: one for one in client.harnesses.skills()}
+        said = client.call("harnesses.skills")
+
+    claude = found["claude"]
+    assert "claude" in claude.aliases
+    assert claude.folders[0] == str(Path.home() / ".claude" / skills.SKILLS)
+    # Not installed in the suite's home, and a harness with no folder is listed too.
+    assert claude.installed is False
+    assert any(not one.folders for one in found.values())
+    assert [one["harness"] for one in said["harnesses"]] == list(found)
 
 
 def test_the_skill_added_for_claude_is_one_claude_would_load(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # All of it is done on this machine's files: no daemon is there to be asked.
-    monkeypatch.delattr(Client, "local")
     card = Path.home() / ".claude" / skills.SKILLS / "hmz" / skills.CARD
 
     assert cli.main(["skills", "add", "--for", "claude", "--json"]) == 0
