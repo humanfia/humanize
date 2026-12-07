@@ -1,4 +1,4 @@
-"""Where the page's own files are found: the wheel's copy, else the checkout's `web/static`."""
+"""Where the page's own files are found: the checkout's `web/static`, else the wheel's copy."""
 
 from __future__ import annotations
 
@@ -30,21 +30,23 @@ def test_a_checkout_serves_the_page_where_it_is() -> None:
     assert (static / "vendor" / "codemirror.js").is_file()
 
 
-def test_the_copy_an_install_carries_comes_first(
+def test_the_checkout_comes_before_a_copy_left_beside_the_module(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     here = _installed(tmp_path, monkeypatch)
     (here / "static").mkdir()
     (here / "static" / "index.html").write_text("<!doctype html>\n")
     (tmp_path / "web" / "static").mkdir(parents=True)
+    (tmp_path / "web" / "static" / "index.html").write_text("<!doctype html>\n")
 
-    assert page.static() == here / "static"
+    assert page.static() == tmp_path.resolve() / "web" / "static"
 
 
-def test_a_copy_without_its_page_is_passed_over(
+def test_an_install_reaches_the_copy_it_carries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     here = _installed(tmp_path, monkeypatch)
     (here / "static").mkdir()
+    (here / "static" / "index.html").write_text("<!doctype html>\n")
 
-    assert page.static() == tmp_path.resolve() / "web" / "static"
+    assert page.static() == here / "static"

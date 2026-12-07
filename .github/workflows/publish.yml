@@ -152,6 +152,10 @@ jobs:
       - name: Stage the page
         run: rm -rf src/hmz/web/static && cp -R web/static src/hmz/web/static
 
+      # Where hmz.rpc reads the daemon's methods in an install, beside it as `openrpc.json`.
+      - name: Stage the daemon's OpenRPC document
+        run: cp prot/daemon/openrpc.json src/hmz/rpc/openrpc.json
+
       # The tag's version; PyPI reads `0.2.0-beta.1` as PEP 440's `0.2.0b1`.
       - name: Build the wheel and the sdist
         env:
@@ -176,6 +180,9 @@ jobs:
           for file in index.html vendor/codemirror.js; do
             grep -qx "hmz/web/static/$file" <<< "$listed"
           done
+
+      - name: The wheel carries the daemon's OpenRPC document
+        run: unzip -Z1 dist/*.whl | grep -qx "hmz/rpc/openrpc.json"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

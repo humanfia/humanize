@@ -67,10 +67,10 @@ pre-release on GitHub and never the latest release; the newest tag without one i
    ```
 
 A patch to an older release: branch `release/X.Y` from its tag, cherry-pick the fix, push the
-branch, which runs `check.yml` on it, and tag its tip. **Checking the package without releasing**: copy the page in as `publish.yml` does
-(`rm -rf src/hmz/web/static && cp -R web/static src/hmz/web/static`), `uv build --no-sources`,
-then `uvx --from dist/hmz-*.whl hmz --version`, and remove `src/hmz/web/static` again: a
-checkout serves that copy before `web/static` while it is there.
+branch, which runs `check.yml` on it, and tag its tip. **Checking the package without releasing**: copy in what
+`publish.yml` copies (`rm -rf src/hmz/web/static && cp -R web/static src/hmz/web/static` and
+`cp prot/daemon/openrpc.json src/hmz/rpc/`), `uv build --no-sources`, then
+`uvx --from dist/hmz-*.whl hmz --version`, and remove both copies again.
 
 ## Yanking
 

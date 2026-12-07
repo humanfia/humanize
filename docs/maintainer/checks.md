@@ -22,7 +22,7 @@ changed:
 | `web/static/` | `node --test 'web/tests/*.test.mjs'`, and the files of `tests/system/web/` that cover it |
 | `web/vendor/` or `web/package.json` | in `web/`: `pnpm install && pnpm build`, and commit what it wrote to `web/static/vendor/` |
 | `docs/` | in it: `pnpm check:pictures && pnpm check:words && pnpm build && pnpm check:anchors && pnpm check:phone` |
-| packaging or `README.md` | `uv build --no-sources && uvx twine check --strict dist/*` |
+| packaging or `README.md` | `cp prot/daemon/openrpc.json src/hmz/rpc/ && uv build --no-sources && uvx twine check --strict dist/*`, as a release stages the daemon's methods into the wheel |
 | a path a system test covers | that one file, such as `uv run pytest tests/system/test_flows_ralph.py` |
 
 Much of `coganchor` (the supervisor, Landlock, seccomp) runs only on Linux. From a Mac, or any
