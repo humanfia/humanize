@@ -5,7 +5,7 @@
 //! the same variables and arguments -- and the same refusals.
 //!
 //! Regenerate the expectation after changing a case with
-//! `uv run python crates/coganchor/tests/fixtures/unit14_homes/gen.py`.
+//! `uv run python coganchor/tests/fixtures/unit14_homes/gen.py`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;

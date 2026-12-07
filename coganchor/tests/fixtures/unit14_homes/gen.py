@@ -1,7 +1,7 @@
 """Writes `expected.json`: what Python's virtual homes make of each case in `cases.json`.
 
 Run from the repository's root as
-`uv run python crates/coganchor/tests/fixtures/unit14_homes/gen.py`.
+`uv run python coganchor/tests/fixtures/unit14_homes/gen.py`.
 `tests/unit14_differential.rs` does the same with the Rust port and compares, so a home built
 and dropped by either side is the same tree: the same files, the same bytes, the same links.
 

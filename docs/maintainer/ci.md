@@ -21,7 +21,7 @@ how much of it a commit gets:
 | `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `tests/integration/test_<topic>_*.py`. Three shards a system: `anchor`; `tui core web reach`; `unit agents daemon` | that package, or what that topic's tests import |
 | `js` | the page's modules, by `node --test` | `src/hmz/web/static/`, or the page's tests |
 | `vendor` | `src/hmz/web/static/vendor/` is what `src/hmz/web/vendor/` builds, byte for byte | either |
-| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `crates/coganchor/` |
+| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, or the workspace's `Cargo.toml` or `Cargo.lock` |
 | `landlock (<kernel>)` | the real Landlock ABI and its path, TCP, signal and abstract Unix socket behaviour in QEMU, on Linux 5.15, 6.8, 6.10 and 6.12 | never: full runs only |
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
 
@@ -58,7 +58,7 @@ built from, and a run that hits a cache writes nothing:
 | the npm package pyright fetches | `uv.lock` |
 | the npm packages that validate `prot/` | their versions, in `static`'s `env` |
 | the debug `coganchor` the integration tests run | the crate's sources, so a change that leaves the crate alone compiles nothing |
-| Rust's `target/` (`rust-cache`) | the crate's lockfile and the toolchain |
+| Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
 | each Landlock kernel | its version, `ci/kernel.config` and the script that builds it |
 | pnpm's store | each `pnpm-lock.yaml` |
 | the docs' Chromium (`build-docs.yml`) | `docs/pnpm-lock.yaml` |

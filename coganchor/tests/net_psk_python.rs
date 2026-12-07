@@ -14,7 +14,7 @@ use tokio::process::Command;
 
 /// The repository, whose `pyproject.toml` `uv run` reads.
 fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 /// `uv run python -c <script> <args>` in the repository, or `None` where it cannot import hmz.

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs the Landlock integration tests inside one kernel under QEMU's software emulation.
 #
-#   crates/coganchor/ci/landlock-kernel-matrix.sh 5.15 1
+#   coganchor/ci/landlock-kernel-matrix.sh 5.15 1
 #
 # KVM is deliberately not needed: these tests check kernel behaviour, not speed. Kernels are
-# downloaded from kernel.org, checked against fixed SHA-256 sums, built once under target/ with
+# downloaded from kernel.org, checked against fixed SHA-256 sums, built once under the workspace's target/ with
 # a tiny configuration, and booted with a minimal initramfs containing the static test binaries
 # and host BusyBox.
 set -euo pipefail
@@ -12,10 +12,12 @@ set -euo pipefail
 version=${1:?usage: landlock-kernel-matrix.sh KERNEL ABI}
 abi=${2:?usage: landlock-kernel-matrix.sh KERNEL ABI}
 here=$(cd "$(dirname "$0")/.." && pwd)
+# The Cargo workspace's, at the repository root.
+built=$(cd "$here/.." && pwd)/target
 jobs=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 qemu=${QEMU:-qemu-system-x86_64}
 busybox=${BUSYBOX:-$(command -v busybox)}
-cache=${HMZ_LANDLOCK_KERNEL_CACHE:-$here/target/landlock-kernels}
+cache=${HMZ_LANDLOCK_KERNEL_CACHE:-$built/landlock-kernels}
 target=x86_64-unknown-linux-musl
 
 case "$version" in
@@ -83,10 +85,10 @@ fi
   cd "$here"
   cargo test --locked --target "$target" --test landlock_kernel --no-run
 )
-test_binary=$(find "$here/target/$target/debug" -type f \
+test_binary=$(find "$built/$target/debug" -type f \
   -name 'landlock_kernel-*' -perm -u+x | head -n 1)
 [ -n "$test_binary" ] || { echo "the Landlock test executable is missing" >&2; exit 1; }
-coganchor=$here/target/$target/debug/coganchor
+coganchor=$built/$target/debug/coganchor
 [ -f "$coganchor" ] || { echo "the static coganchor is missing" >&2; exit 1; }
 
 initramfs=$(mktemp -d "${TMPDIR:-/tmp}/hmz-landlock-initramfs.XXXXXX")

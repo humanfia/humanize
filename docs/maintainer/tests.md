@@ -18,8 +18,8 @@ there is no marker to write.
   a system test. It skips, saying why, when this machine lacks what it needs.
 - `tests/system/web/` and `tests/system/docs/` need browsers:
   `uv run playwright install chromium webkit`.
-- The Rust crate's tests are in `crates/coganchor`, in-file `#[cfg(test)]` modules and
-  `crates/coganchor/tests/`, and run with `cargo test`.
+- The Rust crate's tests are in `coganchor/`, in-file `#[cfg(test)]` modules and
+  `coganchor/tests/`, and run with `cargo test -p coganchor`.
 - A new directory under `tests/unit/` needs a `unit-<package>` filter in the `plan` job of
   `.github/workflows/suite.yml`. A new topic needs an `integration-<topic>` filter there and a
   place in one of its shards. `tests/integration/test_core_ci_filters.py` fails when either is

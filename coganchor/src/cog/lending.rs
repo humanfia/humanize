@@ -293,7 +293,7 @@ mod tests {
 
     /// The repository root, where `uv run` finds `hmz`.
     fn repository() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
     }
 
     /// The Python `uv run` gives this repository, asked once, where it imports `hmz`.

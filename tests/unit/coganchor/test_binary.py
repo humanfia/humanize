@@ -93,7 +93,7 @@ def test_without_the_variable_a_checkouts_own_build_is_found(
     built: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setting(binary.VARIABLE, value="")
-    target = Path(binary.__file__).resolve().parents[3] / "crates/coganchor/target"
+    target = Path(binary.__file__).resolve().parents[3] / "target"
     builds = (target / "release/coganchor", target / "debug/coganchor")
 
     assert binary.found() == next((one for one in builds if one.is_file()), None)

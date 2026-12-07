@@ -15,7 +15,7 @@ provider: a seccomp-filtered ptrace supervisor intercepts the cold syscalls that
 spawn a process or open a socket, and the serving half replays them on the target machine.
 Under :func:`drive` nothing stays local at all -- the CLI already installed on the target is
 the one that runs, and this side is a pipe carrying its streams. Both halves of both are
-`coganchor`, one program built from `crates/coganchor` (:mod:`hmz.coganchor.binary`); what
+`coganchor`, one program built from `coganchor/` (:mod:`hmz.coganchor.binary`); what
 this package keeps of the anchor is the settings, the line that starts it, and the wire.
 
 What the front door offers is fetched when it is named. The facts about a CLI are a leaf and

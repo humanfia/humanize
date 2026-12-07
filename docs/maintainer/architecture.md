@@ -15,8 +15,9 @@ command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/che
 | --- | --- |
 | `prot/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `prot/` changes only when a maintainer asked for it |
 | `src/hmz/` | The Python package `hmz`: the command line, the terminal interface, the web page and its server, the daemon, the flow API, the SDK. Nothing in it runs on a target |
-| `crates/coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; it also holds the fence and the credential helper ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
+| `coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; it also holds the fence and the credential helper ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `src/hmz/web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
+| `Cargo.toml` | The Cargo workspace of `coganchor/` and `desktop/src-tauri/`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
 | `docs/` | The documentation site |
 | `tests/` | `unit/`, `integration/` and `system/`: [where a test goes](/maintainer/tests) |
 
@@ -48,7 +49,7 @@ Each directory also holds its unit's `effects.yaml`.
 
 `prot/daemon/openrpc.json` is the daemon's methods as the protocol states them;
 `src/hmz/rpc/openrpc.json` is the same file, packaged so that `rpc.discover` can return it, and
-a test holds the two to the same bytes. `crates/coganchor/proto/node.proto` is likewise
+a test holds the two to the same bytes. `coganchor/proto/node.proto` is likewise
 `prot/coganchor/node.proto`, copied where the crate's build reads it.
 
 ### coganchor
@@ -132,7 +133,7 @@ what it holds, in the words `hmz` and the docs use.
 | --- | --- |
 | how a coding agent CLI is driven, or its accounts, models, nous or prices | `coganchor/` |
 | the machine an agent's turns land on | `coganchor/machines/` |
-| what runs beside the agent or on its target: the controller, mirrors, the supervisor, the fence, the anchor, the links between nodes | `crates/coganchor/` |
+| what runs beside the agent or on its target: the controller, mirrors, the supervisor, the fence, the anchor, the links between nodes | the crate `coganchor/`, at the repository root |
 | how the daemon side starts and reaches the controller | `coganchor/controller.py` |
 | a type, mixin, hook or error a flow imports | `flows/`, then check the flows flowverse lists still work |
 | how a flow runs | `runtime/flowing/`, then check those flows too |
