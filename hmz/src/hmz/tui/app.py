@@ -147,7 +147,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor.backends import Model
-    from hmz.flows import Budget
+    from hmz.model.budget import Budget
     from hmz.reach.link import Link
     from hmz.runtime.chatting import Prefer
     from hmz.runtime.epic import Ran
@@ -4507,6 +4507,8 @@ class Humanize(App[None]):
         # is nothing installed to set it up as.
         agents, unavailable = await asyncio.to_thread(agents_here)
         agents.update(unavailable)
+        # The backup targets there are, read once here: the menu draws them on every key.
+        backups = (await asyncio.to_thread(self._kept_here)).get("backup")
         # What is in hand is what is in hand for the flow the interface is set up on. A menu
         # opened straight into another flow is handed none, and reads what that one was last
         # set up with here -- which is what turning to it would have read.
@@ -4527,6 +4529,9 @@ class Humanize(App[None]):
                 profile_flow=self._profile_flow if holding else False,
                 profile_environment=self._profile_environment if holding else False,
                 backup=self._backup if holding else None,
+                backups=cast("dict[str, Any]", backups)
+                if isinstance(backups, dict)
+                else None,
                 unavailable=frozenset(unavailable),
                 running=running,
                 # A flow that was named has been chosen, so what is left to answer is what
@@ -5312,7 +5317,7 @@ class Humanize(App[None]):
             return None, t(
                 "{name} cannot be read, so there is nothing to resume.", name=epic.name
             )
-        from hmz.flows import FlowException
+        from hmz.model.budget import FlowException
 
         try:
             resumes = self.hmz.flows.resumes(ran.flow)
@@ -5399,7 +5404,7 @@ class Humanize(App[None]):
         # this class, and an agent at no rung has to be written back out as `auto` or the
         # spec it goes into is `MODEL:`, which nothing can read again.
         from hmz.coganchor import backends
-        from hmz.flows import Budget
+        from hmz.model.budget import Budget
 
         self._flow_named = ran.flow
         self._declared = declared_of(ran.flow)

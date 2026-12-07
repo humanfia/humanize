@@ -17,11 +17,12 @@ The flow is then handed an environment that can do exactly that and nothing more
 
 Everything here is a protocol for a type checker. What a flow is handed at run time is the
 runtime's own object, shaped however is fastest, and answers to these structurally.
+:class:`EnvBackendKind` is written in :mod:`hmz.model.kinds`, where a frontend names it
+without the flow API, and is the very class found here.
 """
 
 from __future__ import annotations
 
-from enum import StrEnum, auto
 from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
@@ -33,6 +34,8 @@ from typing import (
     SupportsIndex,
     overload,
 )
+
+from hmz.model.kinds import EnvBackendKind
 
 from .collecting import RoleCollection
 from .engine import registered
@@ -90,27 +93,6 @@ __all__ = [
     "WorkspaceEnvMixin",
     "current_env",
 ]
-
-
-class EnvBackendKind(StrEnum):
-    """Where an environment's machine is, and so how it is reached."""
-
-    #: This machine.
-    LOCAL = auto()
-    #: A machine reached over ssh, by a host name `ssh` itself resolves.
-    SSH = auto()
-    #: A container of its own, on a docker daemon a runtime names.
-    DOCKER = auto()
-    #: A container of its own, as the one task of a service on a docker swarm a runtime
-    #: names, on whichever node the swarm placed it.
-    SWARM = auto()
-    #: A container of its own, a small Linux virtual machine Apple's `container` runs on this
-    #: Mac. Spelled out rather than `auto()`, which would say `apple_container` where `-e` and
-    #: the runtimes say `apple-container`.
-    APPLE_CONTAINER = "apple-container"
-    #: A job of its own on the Slurm cluster this machine submits to, as a runtime asks for
-    #: one, on whichever node the cluster gave it.
-    SLURM = auto()
 
 
 class SequenceNotStr[T](Protocol):

@@ -22,6 +22,7 @@ from hmz.reach.daemons import (
     Dialing,
     Remotes,
     Unreached,
+    carried,
     said,
     secret,
     secured,
@@ -586,3 +587,94 @@ def test_a_daemon_not_reached_fails_saying_why_and_waits_longer_each_time(
         assert unreached.value.seen["state"] == FAILED
     finally:
         remotes.close()
+
+
+def _graph(*names: str) -> dict[str, Any]:
+    """A graph as `nous.list` shows one: a node using each nous named."""
+    return {
+        "start": "n0",
+        "nodes": [
+            {"id": f"n{at}", "use": name, "among": [], "spread": 1, "on": {}}
+            for at, name in enumerate(names)
+        ],
+    }
+
+
+def test_a_batch_carries_the_pages_asked_for_as_settings_calls() -> None:
+    target = {
+        "name": "lab",
+        "url": "https://example.com/epics.git",
+        "branch": "main",
+        "policies": ["manual"],
+        "every": 30,
+    }
+    settings = {
+        "details": True,
+        "reports": False,
+        "backup": {"targets": [target], "defaults": ["lab"]},
+    }
+    # Listed first, but naming `smart` in its `then`, and `pool` among a node's: after both.
+    concrete = {
+        "name": "claude/a",
+        "virtual": False,
+        "tries": 2,
+        "policy": "p",
+        "timeout": 5,
+        "graph": None,
+        "then": {
+            "start": "n0",
+            "nodes": [
+                *_graph("smart")["nodes"],
+                {"id": "n1", "use": "", "among": [{"nous": "pool", "weight": 1}]},
+            ],
+        },
+    }
+    smart = {
+        "name": "smart",
+        "virtual": True,
+        "tries": 0,
+        "policy": "q",
+        "timeout": 0,
+        "graph": _graph("codex/b"),
+        "then": None,
+    }
+    pool = smart | {"name": "pool", "graph": _graph("codex/c")}
+    nous = {"nous": [concrete, smart, pool], "default": "claude/a"}
+    runtimes: dict[str, Any] = {
+        "local": {},
+        "runtimes": [{"backend": "ssh", "name": "gpu", "made": "typed", "host": "g"}],
+    }
+
+    sent = carried(
+        ("general", "nous", "runtimes", "backup"),
+        settings=settings,
+        nous=nous,
+        runtimes=runtimes,
+    )
+
+    def written(one: dict[str, Any]) -> dict[str, Any]:
+        return {key: value for key, value in one.items() if key != "virtual"}
+
+    assert sent == [
+        ("settings.set", {"details": True, "reports": False}),
+        ("nous.set", written(smart)),
+        ("nous.set", written(pool)),
+        ("nous.set", written(concrete)),
+        (
+            "runtimes.set",
+            {"backend": "ssh", "name": "gpu", "fields": {"host": "g"}, "replace": True},
+        ),
+        ("settings.set", {"backup": {"targets": [target], "defaults": ["lab"]}}),
+    ]
+    assert (
+        carried(["general"], settings=settings, nous=nous, runtimes=runtimes)
+        == sent[:1]
+    )
+
+
+def test_a_batch_carries_no_reports_where_none_were_ever_answered() -> None:
+    settings = {"details": False, "reports": None}
+
+    assert carried(["general"], settings=settings, nous={}, runtimes={}) == [
+        ("settings.set", {"details": False})
+    ]

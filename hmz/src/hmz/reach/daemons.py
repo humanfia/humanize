@@ -52,6 +52,7 @@ __all__ = [
     "Dialing",
     "Remotes",
     "Unreached",
+    "carried",
     "said",
     "secret",
     "secured",
@@ -95,6 +96,112 @@ _EARLIER = frozenset(
 #: The settings a batch apply carries from one daemon to others, by the page each is set on:
 #: never the accounts, which only a secret sets.
 CARRIED = ("general", "nous", "runtimes", "backup")
+
+
+def carried(
+    pages: Sequence[str],
+    *,
+    settings: Mapping[str, Any],
+    nous: Mapping[str, Any],
+    runtimes: Mapping[str, Any],
+) -> list[tuple[str, dict[str, Any]]]:
+    """The RPC calls that write one daemon's settings to another, of the pages asked for.
+
+    Made of what the daemon carried from answers -- `settings.get`, `nous.list` and
+    `runtimes.list` -- so that a frontend builds them as a client of it. A backup target's URL
+    goes as `settings.get` shows it, with nothing signed into it, so that a target that signs
+    in is refused there rather than its secret carried.
+
+    Args:
+      pages: Which of :data:`CARRIED`.
+      settings: What `settings.get` answered there.
+      nous: What `nous.list` answered there.
+      runtimes: What `runtimes.list` answered there.
+
+    Returns:
+      Each method and its parameters, in the order they are called.
+    """
+    sent: list[tuple[str, dict[str, Any]]] = []
+    if "general" in pages:
+        general: dict[str, Any] = {"details": settings["details"]}
+        if settings.get("reports") is not None:
+            general["reports"] = settings["reports"]
+        sent.append(("settings.set", general))
+    if "nous" in pages:
+        sent += [
+            (
+                "nous.set",
+                {
+                    "name": one["name"],
+                    "tries": one["tries"],
+                    "policy": one["policy"],
+                    "timeout": one["timeout"],
+                    "graph": one["graph"],
+                    "then": one["then"],
+                },
+            )
+            # Each nous after every virtual one its graphs name, so that each write names
+            # only nous the daemon already has.
+            for one in _named_first(nous["nous"])
+        ]
+    if "runtimes" in pages:
+        for one in runtimes["runtimes"]:
+            fields = dict(one)
+            backend, name = fields.pop("backend"), fields.pop("name")
+            fields.pop("made", None)
+            sent.append(
+                (
+                    "runtimes.set",
+                    {
+                        "backend": backend,
+                        "name": name,
+                        "fields": fields,
+                        "replace": True,
+                    },
+                )
+            )
+    if "backup" in pages:
+        backup = settings["backup"]
+        sent.append(
+            (
+                "settings.set",
+                {
+                    "backup": {
+                        "targets": [dict(one) for one in backup["targets"]],
+                        "defaults": list(backup["defaults"]),
+                    }
+                },
+            )
+        )
+    return sent
+
+
+def _named_first(every: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Every nous, each after the virtual nous its graph and its `then` name."""
+    held = {one["name"]: one for one in every}
+    done: list[Mapping[str, Any]] = []
+    seen: set[str] = set()
+
+    def names(graph: Mapping[str, Any] | None) -> list[str]:
+        nodes = graph["nodes"] if graph is not None else ()
+        return [
+            name
+            for node in nodes
+            for name in (node["use"], *(one["nous"] for one in node["among"]))
+        ]
+
+    def visit(one: Mapping[str, Any]) -> None:
+        if one["name"] in seen:
+            return
+        seen.add(one["name"])
+        for name in [*names(one["graph"]), *names(one["then"])]:
+            if name in held:
+                visit(held[name])
+        done.append(one)
+
+    for one in every:
+        visit(one)
+    return done
 
 
 class Unreached(RuntimeError):  # noqa: N818 -- what it is, as `Refused` is named
