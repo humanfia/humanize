@@ -14,7 +14,8 @@ import pytest
 
 from hmz import daemon
 from hmz.daemon import linked
-from hmz.runtime import Holding, Host, Refused
+from hmz.model import Refused
+from hmz.runtime import Holding, Host
 from tests.integration.doubles_daemon import (
     ASKS,
     PATIENCE,

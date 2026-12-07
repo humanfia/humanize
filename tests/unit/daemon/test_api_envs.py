@@ -7,7 +7,8 @@ from unittest import mock
 
 import pytest
 
-from hmz.daemon import routing, where
+from hmz import where
+from hmz.daemon import routing
 from hmz.daemon.api import envs
 from hmz.rpc import RpcError
 

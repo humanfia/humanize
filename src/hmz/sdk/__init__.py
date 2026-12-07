@@ -32,13 +32,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from hmz.model import Refused
     from hmz.runtime import (
         Accounts,
         Epics,
         Flows,
         Flowverses,
         NousBook,
-        Refused,
         Runtimes,
     )
     from hmz.runtime.flowing.spi import Ask
@@ -70,7 +70,7 @@ _WRITTEN = {
     "Flowverses": "hmz.runtime",
     "Hmz": "hmz.sdk.running",
     "NousBook": "hmz.runtime",
-    "Refused": "hmz.runtime",
+    "Refused": "hmz.model",
     "Run": "hmz.sdk.running",
     "Runtimes": "hmz.runtime",
 }

@@ -72,8 +72,7 @@ class Client(Session):
 
             one = linked()
         else:
-            from hmz import daemon
-            from hmz.daemon import where
+            from hmz import daemon, where
 
             daemon.start()
             one = where.connects(where.at(), _PATIENCE)

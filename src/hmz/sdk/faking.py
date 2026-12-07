@@ -96,7 +96,7 @@ async def run_fake(
     from pathlib import Path
 
     from hmz.flows import Budget
-    from hmz.runtime import Refused
+    from hmz.model import Refused
     from hmz.runtime.flowing.engine import fits
     from hmz.sdk.private import Fakes
     from hmz.sdk.running import Run, checked

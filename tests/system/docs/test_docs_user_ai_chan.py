@@ -76,7 +76,7 @@ def _linked(monkeypatch: pytest.MonkeyPatch) -> None:
     A host of its own is told its link in its environment as it starts. The stand-in calls
     none of her tools, so the link is named and never opened.
     """
-    from hmz.daemon import where
+    from hmz import where
 
     monkeypatch.setenv("HUMANIZE_AICHAN_LINK", str(where.at() / "ai-0000.sock"))
 

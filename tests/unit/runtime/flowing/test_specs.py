@@ -13,18 +13,13 @@ import pytest
 from hmz.coganchor import backends, nous
 from hmz.coganchor.machines import store
 from hmz.flows import Budget, EnvBackendKind, Graceful, HarnessKind
+from hmz.model import AgentSpecError, BudgetSpecError, EnvSpecError, ParamSpecError
 from hmz.runtime.flowing.specs import (
     AgentSpec,
-    AgentSpecError,
-    BudgetSpecError,
     EnvSpec,
-    EnvSpecError,
-    ParamSpecError,
-    SpecError,
     fallbacks,
     parse_agents,
     parse_budget,
-    parse_duration,
     parse_envs,
     parse_params,
     spelled,
@@ -107,53 +102,6 @@ def test_parse_params_reads_each_key(
 def test_parse_params_refuses(values: list[str], says: str) -> None:
     with pytest.raises(ParamSpecError, match=says):
         parse_params(values)
-
-
-def test_spec_errors_are_value_errors() -> None:
-    for kind in (AgentSpecError, EnvSpecError, ParamSpecError, BudgetSpecError):
-        assert issubclass(kind, SpecError)
-    assert issubclass(SpecError, ValueError)
-    assert issubclass(BudgetSpecError, ParamSpecError)
-
-
-# ------------------------------------------------------------------------ durations
-
-
-@pytest.mark.parametrize(
-    ("text", "seconds"),
-    [
-        ("90", 90),
-        ("1.5", 1.5),
-        (" 0 ", 0),
-        ("1h30m", 5400),
-        ("2d", 172800),
-        ("1w", 604800),
-        ("90s", 90),
-        ("1.5h", 5400),
-        ("1H", 3600),
-        ("PT1H30M", 5400),
-        ("01:00:00", 3600),
-    ],
-)
-def test_parse_duration_reads(text: str, seconds: float) -> None:
-    assert parse_duration(text) == datetime.timedelta(seconds=seconds)
-
-
-@pytest.mark.parametrize(
-    ("text", "says"),
-    [
-        ("-5", "not a valid duration"),
-        ("nan", "not a valid duration"),
-        ("inf", "not a valid duration"),
-        ("1h1h", "names a unit twice"),
-        ("soon", "is not a duration"),
-        ("-PT1H", "negative"),
-        ("1e300", "too long"),
-    ],
-)
-def test_parse_duration_refuses(text: str, says: str) -> None:
-    with pytest.raises(ValueError, match=says):
-        parse_duration(text)
 
 
 # --------------------------------------------------------------------------- budget

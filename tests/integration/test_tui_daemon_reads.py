@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.daemon import where
+from hmz import where
 from hmz.rpc import PROTOCOL, Peer
 from hmz.rpc.pipe import SocketPipe
 from hmz.tui import Humanize

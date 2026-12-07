@@ -14,7 +14,7 @@ machine; each environment given is probed, which does reach it -- moved down the
 of the runtime its `-e` named where that runtime cannot hold it --; and then the flow is run by
 :func:`~hmz.runtime.flowing.engine.run_flow`, written down as it goes into an epic that also
 holds the engine's journal of a flow that can be picked up. What refuses a run before it has
-started is :class:`Refused`, which a command line reports as a line to correct.
+started is :class:`hmz.model.Refused`, which a command line reports as a line to correct.
 
 What a flow is, and everything it is handed, is :mod:`hmz.flows` and the engine behind it.
 Nothing a flow itself reaches for is here: a flow names one module of Humanize's, and it is not
@@ -33,6 +33,8 @@ import time
 import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
+
+from hmz.model import Refused
 
 from . import telemetry
 
@@ -62,31 +64,12 @@ if TYPE_CHECKING:
 
     from .epic import Drove, Epic
 
-__all__ = ["Line", "Refused", "Runner", "read_line"]
+__all__ = ["Line", "Runner", "read_line"]
 
 #: What is told of each session a run opens, as it is opened: the role it was opened for, the
 #: coganchor agent and conversation behind it, and where it works -- or None for a driver that
 #: does not say.
 type Opened = Callable[[str, AgentBase, SessionBase, Placement | None], None]
-
-
-class Refused(ValueError):  # noqa: N818 -- named for what happened, as the flow API names its own
-    """A run refused before anything of it ran: a line, or a setup, to correct.
-
-    The message says what, in words; the exception it was refused for is its cause.
-
-    Attributes:
-      code: The error code a daemon refused it with, 409 for a host's refusal, and 0 for one
-        made in this process.
-      data: The error's further fields, or nothing.
-    """
-
-    def __init__(
-        self, message: str, *, code: int = 0, data: dict[str, Any] | None = None
-    ) -> None:
-        super().__init__(message)
-        self.code = code
-        self.data: dict[str, Any] = dict(data or {})
 
 
 class Line(NamedTuple):
@@ -224,8 +207,8 @@ def read_line(argv: list[str]) -> Line:
             parser.error("--backup none backs up nowhere, so it names no target beside")
         backup = []
 
+    from hmz.model import SpecError
     from hmz.runtime.flowing.specs import (
-        SpecError,
         parse_agents,
         parse_budget,
         parse_envs,
@@ -384,7 +367,8 @@ class Runner:
         Raises:
           Refused: For a role that cannot be given this.
         """
-        from hmz.runtime.flowing.specs import AgentSpec, SpecError, parse_agents
+        from hmz.model import SpecError
+        from hmz.runtime.flowing.specs import AgentSpec, parse_agents
         from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES
 
         named = self._named
@@ -461,7 +445,8 @@ class Runner:
         Raises:
           Refused: For a role that cannot be given this.
         """
-        from hmz.runtime.flowing.specs import EnvSpec, SpecError, parse_envs, spelled
+        from hmz.model import SpecError
+        from hmz.runtime.flowing.specs import EnvSpec, parse_envs, spelled
 
         named = self._named
         drivers: dict[str, EnvSpec | EnvDriver] = {}

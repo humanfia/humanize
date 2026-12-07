@@ -30,6 +30,7 @@ from hmz.flows import (
     UnsupportedOperation,
     Usage,
 )
+from hmz.model import Refused
 from hmz.runtime import epic, flowing
 from hmz.runtime.chatting import (
     TURN_OPEN,
@@ -45,7 +46,6 @@ from hmz.runtime.chatting import (
 )
 from hmz.runtime.flowing import harnesses
 from hmz.runtime.flowing.spi import HookTable, Kept, Placement, TurnRequest
-from hmz.runtime.runner import Refused
 from hmz.runtime.settings import Settings
 
 if TYPE_CHECKING:

@@ -22,8 +22,8 @@ from dataclasses import dataclass, replace
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
+from hmz.model import Refused
 from hmz.runtime import Hmz as Workspace
-from hmz.runtime import Refused
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -296,7 +296,7 @@ def checked(
         not one.
       OSError: If the daemon cannot be reached.
     """
-    from hmz.daemon import where
+    from hmz import where
 
     # A flow loaded in this process -- what `run_fake` is handed -- is one more object.
     loaded = not isinstance(flow, (str, os.PathLike))

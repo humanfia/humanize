@@ -17,8 +17,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from hmz import daemon
-from hmz.daemon import where
+from hmz import daemon, where
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator

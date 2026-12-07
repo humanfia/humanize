@@ -163,7 +163,7 @@ class AiChan(Family):
         for one in self.list():
             if one.id == id:
                 return one
-        from hmz.runtime import Refused
+        from hmz.model import Refused
 
         raise Refused(f"There is no Ai-chan #{id}.", code=404)
 
@@ -202,7 +202,7 @@ class AiChan(Family):
         try:
             yield sub
         finally:
-            from hmz.runtime import Refused
+            from hmz.model import Refused
 
             # Gone already where her host went, or the session did.
             with contextlib.suppress(Refused, OSError, TimeoutError):
@@ -225,7 +225,7 @@ class AiChan(Family):
           hmz.sdk.Refused: 409 where her chat is over, which nothing carries on.
           TimeoutError: If the deadline passed.
         """
-        from hmz.runtime import Refused
+        from hmz.model import Refused
 
         while True:
             left = None if deadline is None else max(deadline - time.monotonic(), 1.0)
@@ -319,7 +319,7 @@ class AiChan(Family):
         """
         one = self.get(id)
         if one.state == "folded":
-            from hmz.runtime import Refused
+            from hmz.model import Refused
 
             # No host holds it, and attaching would start one only to be told the same.
             raise Refused(

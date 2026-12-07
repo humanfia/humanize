@@ -11,7 +11,7 @@ from unittest import mock
 
 import pytest
 
-from hmz.daemon import where
+from hmz import where
 from hmz.daemon.methods import ENV, EPIC, families, methods, slot, workspace
 from hmz.rpc import RpcError
 

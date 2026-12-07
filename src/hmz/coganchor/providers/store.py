@@ -22,8 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import data
-from hmz.coganchor import atomic, backends
+from hmz import atomic, data
+from hmz.coganchor import backends
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

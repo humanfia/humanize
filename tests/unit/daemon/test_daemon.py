@@ -15,8 +15,8 @@ import pytest
 import hmz.daemon
 import hmz.daemon.link
 import hmz.runtime
-from hmz import daemon
-from hmz.daemon import Daemon, Link, linked, where
+from hmz import daemon, where
+from hmz.daemon import Daemon, Link, linked
 from hmz.rpc import RpcError
 
 if TYPE_CHECKING:
@@ -33,7 +33,6 @@ def test_all_names_what_the_package_offers() -> None:
         "Host",
         "Link",
         "Older",
-        "Refused",
         "attach",
         "daemons",
         "host",
@@ -47,7 +46,7 @@ def test_all_names_what_the_package_offers() -> None:
     assert linked is hmz.daemon.link.linked
 
 
-@pytest.mark.parametrize("name", ["Hmz", "Host", "Refused"])
+@pytest.mark.parametrize("name", ["Hmz", "Host"])
 def test_the_runtime_is_handed_through_as_itself(name: str) -> None:
     assert getattr(daemon, name) is getattr(hmz.runtime, name)
 

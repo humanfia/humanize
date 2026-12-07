@@ -20,7 +20,7 @@ import time
 from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
-from hmz.daemon import where
+from hmz import where
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping

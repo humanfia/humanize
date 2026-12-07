@@ -27,8 +27,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import yaml
 
+from hmz import where
 from hmz.coganchor import unix
-from hmz.daemon import where
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -540,7 +540,7 @@ class Conversations:
         return gone
 
     def _writes(self, held: list[Any], name: str = "conversations.yaml") -> None:
-        from hmz.coganchor import atomic
+        from hmz import atomic
 
         self.at.mkdir(mode=0o700, parents=True, exist_ok=True)
         atomic.writes(

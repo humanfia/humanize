@@ -16,8 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import daemon
-from hmz.daemon import where
+from hmz import daemon, where
 from hmz.daemon.link import reached
 from hmz.rpc import LONGEST, PROTOCOL, Lines, encode
 from tests.integration.doubles_daemon import hosting, project, standing, until

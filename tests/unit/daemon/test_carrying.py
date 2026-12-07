@@ -9,7 +9,7 @@ from unittest import mock
 
 import pytest
 
-from hmz.daemon import where
+from hmz import where
 from hmz.daemon.carrying import HOST_LOG, Carrier, Printed, keeps, logged
 
 if TYPE_CHECKING:

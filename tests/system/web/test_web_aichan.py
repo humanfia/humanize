@@ -51,7 +51,7 @@ def linked(monkeypatch: pytest.MonkeyPatch) -> None:
     process reads this process's, so the one conversation a test makes is given a slot known
     beforehand, and the link of that slot is named here.
     """
-    from hmz.daemon import where
+    from hmz import where
 
     def slot(kind: str = "chat") -> str:
         return "ai:feedc0de0001" if kind == "ai" else fresh(kind)

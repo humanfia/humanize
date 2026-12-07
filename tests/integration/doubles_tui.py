@@ -735,7 +735,7 @@ class Answers:
     def install(self, monkeypatch: pytest.MonkeyPatch) -> Answers:
         """Watches every answer the interface sends from here on."""
         from hmz.daemon.link import Link
-        from hmz.runtime import Refused
+        from hmz.model import Refused
 
         real = Link.asked
 

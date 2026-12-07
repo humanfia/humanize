@@ -53,7 +53,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hmz.coganchor.atomic import writes
+from hmz.atomic import writes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping

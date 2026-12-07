@@ -1899,9 +1899,9 @@ class Host:
 
         from hmz.coganchor.agents import Stopped
         from hmz.flows import BudgetExceeded, FlowException
+        from hmz.model import Refused
         from hmz.runtime import telemetry
         from hmz.runtime.chatting import ChatEnd
-        from hmz.runtime.runner import Refused
 
         how, why, result = "done", "", None
         try:

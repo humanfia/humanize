@@ -1,4 +1,4 @@
-"""Every trust test: files written plainly, without `hmz.coganchor.atomic`."""
+"""Every trust test: files written plainly, without `hmz.atomic`."""
 
 from __future__ import annotations
 

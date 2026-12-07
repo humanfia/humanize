@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 import pytest
 from websockets.exceptions import ConnectionClosed
 
-from hmz.daemon import where
+from hmz import where
 from hmz.rpc import Peer, hello
 from tests.conftest import places
 

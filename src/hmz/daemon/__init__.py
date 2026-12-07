@@ -1,6 +1,7 @@
 """A workspace's runs, held where a terminal closing cannot end them, for whatever reads them.
 
-    from hmz.daemon import attach, where
+    from hmz import where
+    from hmz.daemon import attach
 
     with attach("sdk", "ci", slot=where.chat()) as link:
         link.chat("claude/MODEL:low", "say hello")
@@ -12,17 +13,18 @@ there. Each workspace's are held by hosts of their own --
 workspace -- the way `screen` holds a shell: a process of its own, in a session of its own,
 that a terminal closing cannot reach. A workspace has its own host, which runs its flows one at
 a time, and a host per chat and per `hmz exec` beside it, each named by its slot (see
-:func:`hmz.daemon.where.slot`); a chat, which is no flow, is started and said to by `chat.*`
+:func:`hmz.where.slot`); a chat, which is no flow, is started and said to by `chat.*`
 (:meth:`Link.chat`). Every client speaks JSON-RPC to the daemon over a session of
 its own (:mod:`hmz.daemon.routing`), and the daemon speaks for it to the host; any
 number of frontends read one host at once, each a :class:`Link` of its own. Letting go of one is
 not stopping the run: the flow goes on taking its turns, and the next frontend to arrive is told
 it from the top.
 
-What the runs *are* is the runtime's, and it is reached from here: :class:`Hmz`, :class:`Host`
-and the :class:`Refused` a link raises are handed through from :mod:`hmz.runtime` under this
-name, and :func:`linked` makes the same :class:`Link` over runs held in the process that
-asked, so that a frontend is written once whichever way it reaches them.
+What the runs *are* is the runtime's, and it is reached from here: :class:`Hmz` and
+:class:`Host` are handed through from :mod:`hmz.runtime` under this name, and :func:`linked`
+makes the same :class:`Link` over runs held in the process that asked, so that a frontend is
+written once whichever way it reaches them. The :class:`hmz.model.Refused` a link raises is
+every layer's, and is named where it is written.
 """
 
 from __future__ import annotations
@@ -34,13 +36,13 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.daemon import where
+from hmz import where
 from hmz.daemon.link import Link, linked
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.runtime import Hmz, Host, Refused
+    from hmz.runtime import Hmz, Host
 
 __all__ = [
     "Daemon",
@@ -48,7 +50,6 @@ __all__ = [
     "Host",
     "Link",
     "Older",
-    "Refused",
     "attach",
     "daemons",
     "host",
@@ -96,7 +97,7 @@ def __getattr__(name: str) -> object:
     Raises:
       AttributeError: If nothing here is called that, as for any other module.
     """
-    if name not in ("Hmz", "Host", "Refused"):
+    if name not in ("Hmz", "Host"):
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     import hmz.runtime
 
@@ -110,7 +111,7 @@ class Daemon:
     Attributes:
       at: This machine's daemon's directory, which is where the socket they are reached
         through is.
-      workspace: The project it is holding runs in, as :func:`hmz.daemon.where.workspace`
+      workspace: The project it is holding runs in, as :func:`hmz.where.workspace`
         says it.
       pid: The host process holding them.
       started: When it was started, in UTC.

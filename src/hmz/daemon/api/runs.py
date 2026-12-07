@@ -26,7 +26,8 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.daemon import reach, where
+from hmz import where
+from hmz.daemon import reach
 from hmz.daemon.api import files, workspaces
 from hmz.rpc import Code, RpcError
 
