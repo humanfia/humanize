@@ -13,6 +13,8 @@ on:
       - package.json
       - pnpm-workspace.yaml
       - pnpm-lock.yaml
+      # The package's metadata, which the site's words are checked against.
+      - hmz/pyproject.toml
   pull_request:
     paths:
       - .github/workflows/build-docs.yml
@@ -21,6 +23,8 @@ on:
       - package.json
       - pnpm-workspace.yaml
       - pnpm-lock.yaml
+      # The package's metadata, which the site's words are checked against.
+      - hmz/pyproject.toml
 
 permissions: {}
 
