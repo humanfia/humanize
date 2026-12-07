@@ -124,4 +124,3 @@ Switch the preference with `/prefer native` or `/prefer flow`, or in the app und
 - If a git-referenced skill cannot be fetched, the run fails before its first turn, and the error names the role that asked for it. A repository fetched before keeps working offline.
 - Moving a CLI's home with an environment variable such as `CODEX_HOME` moves its skills folder with it.
 - An agent running on [another machine](/user/runtimes) gets copies of the flow's skills in the temporary home built for it there. `opencode` and `mimo` run there without the flow's skills.
-- An [error report](/user/reporting) sent from the terminal interface lists the skills each installed CLI would load, by name only.

@@ -168,3 +168,13 @@ def test_each_error_pickles_and_copies_as_itself(error: type[Exception]) -> None
     ):
         assert type(again) is error
         assert again.args == raised.args
+
+
+def test_the_root_and_a_spent_budget_are_hmz_models_own_classes() -> None:
+    import hmz.model.budget
+
+    assert FlowException is hmz.model.budget.FlowException
+    assert FlowRuntimeError is hmz.model.budget.FlowRuntimeError
+    assert BudgetExceeded is hmz.model.budget.BudgetExceeded
+    with pytest.raises(FlowException):
+        raise hmz.model.budget.BudgetExceeded("spent")

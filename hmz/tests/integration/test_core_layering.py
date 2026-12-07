@@ -166,6 +166,9 @@ ALLOWED: dict[str, set[str]] = {
         # A client of every daemon alike: the routes a daemon is written down by, and the
         # session this machine's is called over.
         "hmz.reach.routes",
+        # The daemons of other machines written down here, which this interface reaches, and
+        # the calls a batch apply carries to them.
+        "hmz.reach.daemons",
         "hmz.rpc",
         # Every text it says, which is the page's.
         "hmz.words",
@@ -197,13 +200,15 @@ CLI_EDGES: set[str] = {
     "hmz.reach.daemons",
     # `hmz daemons`: the `Secret` a route is keyed by.
     "hmz.trust.secrets",
-    # Closing the interface: `Hmz().backups.wait`.
+    # Named by nothing any more: closing the interface waited on `Hmz().backups`, which the
+    # daemon fills and waits on, not the command line.
     "hmz.runtime",
     # `hmz epic` and `hmz flows`: `parse_budget`, `parse_params`, `SpecError`.
     "hmz.runtime.flowing.specs",
     # A flow's own command line: `BudgetExceeded`, what a run that spent its budget raises.
     "hmz.flows",
-    # `hmz skills` and `hmz update`: `__version__`.
+    # Named by nothing any more: `hmz skills` and `hmz update` read their version off the
+    # installed metadata, as `__version__` did.
     "hmz.coganchor",
     # `hmz skills`: where each agent finds its user's skills.
     "hmz.coganchor.backends",
@@ -379,14 +384,19 @@ def test_no_import_cycle_crosses_a_layer() -> None:
 
 
 def test_the_flow_api_names_nothing_outside_it_but_the_reflective_tools() -> None:
-    """Not even lazily, inside a function: the engine is registered with it, not imported."""
+    """Not even lazily, inside a function: the engine is registered with it, not imported.
+
+    Nothing but those and `BOTTOM`, which is under every layer: the budget, the errors a run
+    that spent one raises and the kinds of harness and environment are `hmz.model`'s, and the
+    flow API hands a flow those same classes.
+    """
     reached: dict[str, set[str]] = {}
     for source in sorted((SRC / "hmz" / "flows").rglob("*.py")):
         for node, _ in _within(ast.parse(source.read_text())):
             for name in _spelled(node, _package(source)):
                 if name.split(".")[0] != "hmz" or _covers("hmz.flows", name):
                     continue
-                if name != FAKING:
+                if name != FAKING and not any(_covers(one, name) for one in BOTTOM):
                     reached.setdefault(source.name, set()).add(ast.unparse(node))
     assert not reached, f"the flow API reaches past itself: {reached}"
 
@@ -455,7 +465,9 @@ def test_importing_a_layer_loads_no_other_layer(front: str) -> None:
     # The flow API's one module of coganchor, and the front door it is reached through.
     faking: set[str] = {"hmz.coganchor", FAKING} if front == "hmz.flows" else set()
     assert loaded <= {"hmz", *BOTTOM, *faking} | {
-        one for one in loaded if _covers(front, one)
+        one
+        for one in loaded
+        if _covers(front, one) or any(_covers(bottom, one) for bottom in BOTTOM)
     }, loaded
 
 
