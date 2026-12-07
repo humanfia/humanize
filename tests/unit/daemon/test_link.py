@@ -641,7 +641,7 @@ def test_a_remote_link_attaches_over_that_daemon_s_session() -> None:
 
 
 def test_a_remote_link_to_a_daemon_not_reached_is_refused() -> None:
-    from hmz.runtime.doing.daemons import Unreached
+    from hmz.reach.daemons import Unreached
 
     remotes = mock.Mock(client=mock.Mock(side_effect=Unreached("box is not reached")))
 

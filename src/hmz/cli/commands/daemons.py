@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from hmz.cli.tree import Call
-    from hmz.runtime.doing.daemons import Daemons
+    from hmz.reach.daemons import Daemons
 
 __all__ = ["COMMANDS"]
 
@@ -31,7 +31,7 @@ _LOCAL: Mapping[str, Any] = {"name": "local", "routes": ["unix:"]}
 
 
 def _registry() -> Daemons:
-    from hmz.runtime.doing.daemons import Daemons
+    from hmz.reach.daemons import Daemons
 
     return Daemons()
 

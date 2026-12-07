@@ -33,8 +33,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from http.server import BaseHTTPRequestHandler
 
+    from hmz.reach.daemons import Dialing
     from hmz.rpc import Pipe
-    from hmz.runtime.doing.daemons import Dialing
 
 __all__ = ["Dials", "WebSocket", "dials", "rpc"]
 
@@ -281,7 +281,7 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
     `{"secret": "…"}`; the page is told how opening it goes until it is open.
     """
     from hmz.reach import Route
-    from hmz.runtime.doing.daemons import Dialing
+    from hmz.reach.daemons import Dialing
 
     try:
         parsed = Route.parse(route)

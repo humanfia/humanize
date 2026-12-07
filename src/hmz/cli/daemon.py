@@ -190,7 +190,7 @@ def _connect(route: str | None) -> int:
     try:
         from hmz import daemon
         from hmz.reach import SYNC, Route, dial, splice, stdio
-        from hmz.runtime.doing.daemons import secured
+        from hmz.reach.daemons import secured
 
         try:
             parsed = Route.parse(route or "unix:")

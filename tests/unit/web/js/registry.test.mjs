@@ -148,7 +148,7 @@ test('a database another tab holds on an earlier version is said, not waited for
 })
 
 test('the writes are the methods of openrpc.json taking idem', () => {
-  const document = JSON.parse(readFileSync(new URL('../../../../src/hmz/rpc/openrpc.json', import.meta.url), 'utf8'))
+  const document = JSON.parse(readFileSync(new URL('../../../../prot/daemon/openrpc.json', import.meta.url), 'utf8'))
   const writes = document.methods.filter((method) => method.params.some((param) => param.name === 'idem')).map((method) => method.name)
   assert.deepEqual([...WRITES].sort(), writes.sort())
 })
