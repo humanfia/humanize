@@ -61,9 +61,6 @@ jobs:
           - platform: darwin-aarch64
             runner: macos-latest
             target: aarch64-apple-darwin
-    defaults:
-      run:
-        working-directory: crates/coganchor
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,7 +88,8 @@ jobs:
             echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
           fi
 
-      # The tag's version, in the manifest and in the lock `--locked` holds it to.
+      # The tag's version, in the crate's manifest and in the workspace's lock `--locked` holds
+      # it to.
       - name: Build
         env:
           TAG: ${{ github.ref_name }}
@@ -99,14 +97,14 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           version="${TAG#v}"
-          perl -0pi -e 's/^version = "0\.0\.0"$/version = "'"$version"'"/m' Cargo.toml
+          perl -0pi -e 's/^version = "0\.0\.0"$/version = "'"$version"'"/m' coganchor/Cargo.toml
           perl -0pi -e 's/(\nname = "coganchor"\nversion = )"0\.0\.0"/$1"'"$version"'"/' Cargo.lock
-          grep -qx "version = \"$version\"" Cargo.toml
+          grep -qx "version = \"$version\"" coganchor/Cargo.toml
           if [[ "$RUNNER_OS" == Linux ]]; then
-            cargo zigbuild --locked --release --target "$TARGET"
+            cargo zigbuild --locked --release -p coganchor --target "$TARGET"
             file "target/$TARGET/release/coganchor" | grep -Eq 'static(ally|-pie) linked'
           else
-            cargo build --locked --release --target "$TARGET"
+            cargo build --locked --release -p coganchor --target "$TARGET"
           fi
           mkdir -p "$RUNNER_TEMP/coganchor/$PLATFORM"
           cp "target/$TARGET/release/coganchor" "$RUNNER_TEMP/coganchor/$PLATFORM/coganchor"
@@ -270,8 +268,8 @@ jobs:
           config="$(jq -nc --arg v "$version" --arg b "${version%%-*}" --argjson u "$updater" \
             --argjson d "$dmg" \
             '{version: $v, bundle: {createUpdaterArtifacts: $u, macOS: {bundleVersion: $b, dmg: $d}}}')"
-          pnpm tauri build --target universal-apple-darwin --bundles app,dmg --config "$config"
-          bundle=src-tauri/target/universal-apple-darwin/release/bundle
+          pnpm tauri build --target universal-apple-darwin --bundles app,dmg --config "$config" -- --profile desktop
+          bundle=../target/universal-apple-darwin/desktop/bundle
           mkdir -p ../dist
           mv "$bundle"/dmg/*.dmg "../dist/humanize-$version-macos-universal.dmg"
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "../dist/humanize-$version-macos-universal.dmg"
@@ -359,8 +357,8 @@ jobs:
           config="$(cygpath -m "$RUNNER_TEMP")/release.json"
           jq -nc --arg v "$version" --argjson u "$updater" \
             '{version: $v, bundle: {createUpdaterArtifacts: $u}}' > "$config"
-          pnpm tauri build --bundles nsis --config "$config"
-          nsis=src-tauri/target/release/bundle/nsis
+          pnpm tauri build --bundles nsis --config "$config" -- --profile desktop
+          nsis=../target/desktop/bundle/nsis
           setup="humanize-$version-windows-x64-setup.exe"
           mkdir -p ../dist
           mv "$nsis"/*-setup.exe "../dist/$setup"

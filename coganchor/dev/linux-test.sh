@@ -3,7 +3,7 @@
 # tests, then the given pytest arguments against the binary just built, with
 # HUMANIZE_COGANCHOR naming it. With no pytest arguments only the crate is checked.
 #
-#   crates/coganchor/dev/linux-test.sh tests/integration/test_anchor_transport.py -x
+#   coganchor/dev/linux-test.sh tests/integration/test_anchor_transport.py -x
 #
 # pytest runs from a copy of the checkout inside the container (see below).
 #
@@ -12,12 +12,12 @@
 # inside its volume rather than the volume itself, which uv could not remove to rebuild it.
 set -eu
 
-here=$(cd "$(dirname "$0")/../../.." && pwd)
+here=$(cd "$(dirname "$0")/../.." && pwd)
 key=$(printf '%s' "$here" | shasum | cut -c1-12)
 image=hmz-coganchor-dev
 
 docker image inspect "$image" >/dev/null 2>&1 \
-  || docker build -t "$image" "$here/crates/coganchor/dev"
+  || docker build -t "$image" "$here/coganchor/dev"
 
 exec docker run --rm ${COGANCHOR_TTY:+-it} \
   --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
@@ -28,7 +28,7 @@ exec docker run --rm ${COGANCHOR_TTY:+-it} \
   -e HUMANIZE_COGANCHOR=/target/debug/coganchor \
   -e UV_PROJECT_ENVIRONMENT=/venv/hmz \
   "$image" sh -euc '
-    cd /src/crates/coganchor
+    cd /src/coganchor
     cargo fmt --check
     cargo clippy --all-targets -- -D warnings
     cargo test

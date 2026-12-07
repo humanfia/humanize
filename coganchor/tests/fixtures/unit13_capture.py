@@ -1,7 +1,7 @@
 # ruff: noqa: INP001 -- a script beside the fixture it writes, not a package
 """Captures what Python's native `drive` asks of a `local:` target, for unit 13's Rust tests.
 
-Run from the repository's root as `uv run python crates/coganchor/tests/fixtures/unit13_capture.py`.
+Run from the repository's root as `uv run python coganchor/tests/fixtures/unit13_capture.py`.
 It writes `unit13_drive.json` beside itself: the settings of one native turn, the files it
 carried, and every `EXEC` the turn made in order -- the request, what was fed to its stdin,
 and what the target answered -- so that the Rust drive can be given the same answers and be

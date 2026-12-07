@@ -102,7 +102,7 @@ Never in CI, and never part of a plain `uv run pytest`: a browser is driven only
 `tests/system`. It needs, on the machine it runs on:
 
 - Chromium: `uv run playwright install chromium`;
-- a `coganchor` built for this checkout (`cargo build` in `crates/coganchor`), or one of
+- a `coganchor` built for this checkout (`cargo build -p coganchor`), or one of
   another checkout named in `HUMANIZE_COGANCHOR`: the stand-in agents are fenced by it;
 - to run outside any sandbox of its caller's, since that fence is a sandbox of its own.
 
