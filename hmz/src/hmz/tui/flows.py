@@ -96,7 +96,7 @@ if TYPE_CHECKING:
     from textual.await_complete import AwaitComplete
 
     from hmz.coganchor.backends import Model
-    from hmz.flows import Budget
+    from hmz.model.budget import Budget
 
 
 __all__ = [
