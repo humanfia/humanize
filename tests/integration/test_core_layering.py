@@ -156,6 +156,10 @@ ALLOWED: dict[str, set[str]] = {
         # Every text it says, which is the page's.
         "hmz.words",
     },
+    # The command line: a client of the daemon, through the SDK, which opens the terminal
+    # interface and serves the page, and says what `hmz.words` says. The modules it names
+    # beyond those are `CLI_EDGES`, each named exactly.
+    "hmz.cli": {"hmz.sdk", "hmz.tui", "hmz.web", "hmz.words"},
     # What the command line and the terminal interface say: texts, and nothing that runs.
     "hmz.words": set(),
     # A client of a daemon: its socket and JSON-RPC, the flow API's budget, the settings.
@@ -169,6 +173,44 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.doing",
     },
 }
+
+#: The modules of lower layers the command line names, each exactly and not its subtree, with
+#: what for: every line but the daemon's entry is an edge still to be taken away.
+CLI_EDGES: set[str] = {
+    # `hmz daemon serve`: the daemon process, assembled by the daemon itself.
+    "hmz.daemon.serving",
+    # `hmz` opening the interface and `hmz web` serving the page: `attach`, `Older`; and
+    # `hmz daemon connect --stdio` starting this machine's daemon: `start`.
+    "hmz.daemon",
+    # `hmz update`: the pid of the daemon it tells moves to the new release once restarted.
+    "hmz.daemon.where",
+    # `hmz`, `hmz daemon connect --stdio` and `hmz daemons`: `dial`, `Route`, `SYNC`,
+    # `splice`, `stdio`, the carriers to a daemon.
+    "hmz.reach",
+    # `hmz daemon connect --route` and `hmz daemons`: `secured`, `Daemons`.
+    "hmz.runtime.doing.daemons",
+    # `hmz daemons`: the `Secret` a route is keyed by.
+    "hmz.trust.secrets",
+    # A flow's own command line: `Refused`; and closing the interface: `Hmz().backups.wait`.
+    "hmz.runtime",
+    # `hmz epic` and `hmz flows`: `parse_budget`, `parse_params`, `SpecError`.
+    "hmz.runtime.flowing.specs",
+    # A flow's own command line: `BudgetExceeded`, what a run that spent its budget raises.
+    "hmz.flows",
+    # `hmz skills` and `hmz update`: `__version__`.
+    "hmz.coganchor",
+    # `hmz skills`: where each agent finds its user's skills.
+    "hmz.coganchor.backends",
+    # `hmz skills`: a skill written whole or not at all.
+    "hmz.coganchor.atomic",
+    # Printing a run: `KINDS`, the agents there are.
+    "hmz.coganchor.agents",
+    # Printing a run: `PriceError`, `cost`, `money`.
+    "hmz.coganchor.prices",
+    # `hmz update`: the newest release.
+    "hmz.coganchor.releases",
+}
+ALLOWED["hmz.cli"] |= CLI_EDGES
 
 #: The one pair allowed to name each other, and only lazily.
 HANDED_THROUGH = ("hmz.flows", "hmz.runtime.flowing")
@@ -274,21 +316,27 @@ def test_every_module_imports_only_what_its_layer_may() -> None:
         bad = {
             one
             for one in named
-            if one != "hmz" and not any(_covers(allowed, one) for allowed in may)
+            if one != "hmz"
+            and not any(
+                one == allowed
+                if layer == "hmz.cli" and allowed in CLI_EDGES
+                else _covers(allowed, one)
+                for allowed in may
+            )
         }
         if bad:
             offenders[module] = bad
     assert not offenders, f"these import outside their layer: {offenders}"
 
 
-def test_every_top_level_package_but_the_command_line_is_a_layer() -> None:
+def test_every_top_level_package_is_a_layer() -> None:
     tops = {
         f"hmz.{path.stem}"
         for path in (SRC / "hmz").iterdir()
         if not path.name.startswith("__")
         and (path.suffix == ".py" or (path / "__init__.py").is_file())
     }
-    assert tops - {"hmz.cli"} <= set(ALLOWED)
+    assert tops <= set(ALLOWED)
 
 
 def _may_name(layer: str, other: str) -> bool:

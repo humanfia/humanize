@@ -12,8 +12,7 @@ from unittest import mock
 import pytest
 
 import hmz.daemon
-import hmz.daemon.detaching
-import hmz.daemon.routing
+import hmz.daemon.serving
 import hmz.reach
 from hmz.cli.daemon import daemon
 
@@ -88,46 +87,14 @@ def test_connect_to_a_daemon_of_another_protocol_says_how_it_refuses(
     )
 
 
-@pytest.fixture
-def settled(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    held = mock.Mock()
-    monkeypatch.setattr(hmz.daemon.detaching, "settles", held)
-    return held
-
-
-@pytest.mark.usefixtures("settled")
-def test_serve_says_a_daemon_is_already_running(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(
-        hmz.daemon.routing,
-        "serves",
-        mock.Mock(side_effect=BlockingIOError(errno.EAGAIN, "locked")),
-    )
-    monkeypatch.setattr(hmz.daemon.where, "held", mock.Mock(return_value={"pid": 77}))
-    monkeypatch.setattr("signal.signal", mock.Mock())
-
-    assert daemon(["serve"]) == 1
-    assert capsys.readouterr().err == "hmz: a daemon is already running (pid 77)\n"
-
-
-def test_serve_says_each_route_it_listens_on(
+def test_serve_hands_its_listeners_to_the_daemon(
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    settled: mock.Mock,
 ) -> None:
-    def serves(**said: Any) -> None:
-        # The environment every host takes is settled before the daemon serves.
-        settled.assert_called_once_with()
-        assert said["listen"] == ["tcp://127.0.0.1:0"]
-        assert said["kept"] is True
-        said["opened"]("tcp://127.0.0.1:4100")
+    serve = mock.Mock(return_value=1)
+    monkeypatch.setattr(hmz.daemon.serving, "serve", serve)
 
-    monkeypatch.setattr(hmz.daemon.routing, "serves", serves)
-    monkeypatch.setattr("signal.signal", mock.Mock())
-
-    assert daemon(["serve", "--listen", "tcp://127.0.0.1:0"]) == 0
-    assert capsys.readouterr().out == "hmz daemon: listening on tcp://127.0.0.1:4100\n"
+    assert daemon(["serve", "--listen", "tcp://127.0.0.1:0", "--listen", "p2p"]) == 1
+    serve.assert_called_once_with(["tcp://127.0.0.1:0", "p2p"])
 
 
 class _Systemd:
