@@ -1,44 +1,54 @@
-# Lint and the package, then the tests on Linux and macOS: on each system one job runs the unit
-# tests a package at a time and the integration tests a topic at a time; the page's modules are
-# tested by node; the app in desktop/ is built and tested on macOS, and on Windows. Each runs
-# only for what could change its result: a package's unit tests when the package or its tests
-# changed, a topic when a package it runs or its tests changed, everything when what all the
-# tests share changed, and a job when its own definition in this file changed -- not wherever
-# this file changed. Few jobs, because the organisation runs at most 20 at once and 5 of them on macOS,
-# and a job's setup outlasts most packages' tests. `ci-ok` is the one check a branch rule
-# needs, and the merge queue runs it again on each pull request as `main` will be once it
-# merges, so a push to `main`, already tested there, runs none of this. Each run keeps its own
-# caches, which later runs of the same pull request read. `tests/system` runs real agents, and
-# the web page in real browsers, and is never run here. docs/maintainer/ci.md has the rest.
+# Every check of the repository, in one place, called by the workflows that decide how much of
+# it a commit gets:
+#
+# - pr.yml, on a pull request and in the merge queue: on Linux alone, and only what the change
+#   could alter, so a pull request merges in minutes;
+# - check.yml, on a push to `main` or a `release/**` branch: all of it, on every system, the
+#   newest commit of a branch at a time;
+# - publish.yml, on a tag: all of it again, before anything is built to be published.
+#
+# `full` runs all of it. Otherwise the `plan` job reads what the change touched against the
+# filters below it: a package's unit tests when the package or its tests changed, a topic when
+# a package it runs or its tests changed, everything when what all the tests share changed, and
+# a job when its own definition in this file changed -- not wherever this file changed. The
+# tests run in three shards a system, each about as long as the others on Linux, a package or
+# a topic at a time inside one, so none leans on another's; the organisation runs at most 20
+# jobs at once and 5 of them on macOS. `tests/system` runs real agents, and the web page in
+# real browsers, and is never run here. docs/maintainer/ci.md has the rest.
+#
+# Caches: a run on `main` writes them, and every pull request, merge queue and tag reads them,
+# as GitHub scopes a cache to the branch that wrote it and the default branch. Each is keyed by
+# what it is built from, so a run that hits one writes nothing.
 
-name: ci
+name: suite
 
 on:
-  pull_request:
-  # The merge queue: `main`, with the pull requests ahead of this one merged, and this one.
-  merge_group:
+  workflow_call:
+    inputs:
+      full:
+        description: Run every job on every system, whatever the change touched.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   FORCE_COLOR: "1"
 
 jobs:
-  # What the change touched, from a Linux runner, so what it leaves alone spends no runner.
-  # `changes` lists the filters below it matched.
-  changes:
+  # What runs, from a Linux runner, so what the change leaves alone spends no runner.
+  plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      changes: ${{ steps.run.outputs.changes }}
+      tests: ${{ steps.run.outputs.tests }}
+      packages: ${{ steps.run.outputs.packages }}
+      systems: ${{ steps.run.outputs.systems }}
+      jobs: ${{ steps.run.outputs.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,6 +56,7 @@ jobs:
 
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
+        if: ${{ !inputs.full }}
         with:
           # A pull request against its base, the merge queue against `main`.
           # Unit tests mock every other package, so a package's run only for it. The agents,
@@ -130,6 +141,8 @@ jobs:
               - desktop/src-tauri/src/**
               - scripts/cli_reference.py
               - docs/reference/cli.md
+              # test_core_ci_filters.py holds these filters and the shards to the tests.
+              - .github/workflows/suite.yml
             integration-anchor:
               - *shared
               - src/hmz/**
@@ -175,56 +188,73 @@ jobs:
               - src/hmz/web/static/**
             # This file: what each job runs is read out of it by the next step.
             workflow:
-              - .github/workflows/ci.yml
+              - .github/workflows/suite.yml
 
       # A change to this file runs a job only where it changed what that job runs: the job's own
-      # definition but its `if`, or the `env` and `permissions` every job has. Its filters, its
-      # triggers, a job's `if` and the jobs that only decide what runs change no job's result. A base this cannot read runs
-      # everything.
+      # definition but its `if`, or the `env`, `permissions` and inputs every job has. Its
+      # filters, a job's `if` and the job that only decides what runs change no job's result. A
+      # base this cannot read runs everything.
+      #
+      # Out of it: `tests`, the shards to run, a system and the suites in one by one; `packages`,
+      # the unit packages its `unit` suite runs; `systems`, where `coganchor` runs; and `jobs`,
+      # the other jobs that run.
       - name: What runs
         id: run
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          FULL: ${{ inputs.full }}
           MATCHED: ${{ steps.filter.outputs.changes }}
           WORKFLOW: ${{ steps.filter.outputs.workflow }}
         run: |
           set -euo pipefail
-          here=.github/workflows/ci.yml
-          filters=$(yq '.jobs.changes.steps[] | select(.id == "filter") | .with.filters' "$here" | yq -o=json 'keys')
-          jobs=()
-          if [[ $WORKFLOW == true ]]; then
+          here=.github/workflows/suite.yml
+          filters=$(yq '.jobs.plan.steps[] | select(.id == "filter") | .with.filters' "$here" | yq -o=json 'keys')
+          changed=()
+          if [[ $FULL == true ]]; then
+            changed+=('*')
+          elif [[ $WORKFLOW == true ]]; then
             if gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
               same() { [[ "$(yq -o=json "$1" "$RUNNER_TEMP/base.yml")" == "$(yq -o=json "$1" "$here")" ]]; }
-              same '.env' && same '.permissions' || jobs+=('*')
-              for job in tests js vendor coganchor landlock desktop desktop-windows; do
-                same ".jobs.\"$job\" | del(.if)" || jobs+=("$job")
+              same '.env' && same '.permissions' && same '.on' || changed+=('*')
+              for job in tests js vendor coganchor; do
+                same ".jobs.\"$job\" | del(.if)" || changed+=("$job")
               done
             else
-              jobs+=('*')
+              changed+=('*')
             fi
           fi
-          # The filters matched, then for each job whose definition changed `job-<name>`, and
-          # for `tests` every filter of a package or a topic, which it runs one by one.
-          jq -cn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
-            '$ARGS.positional as $jobs
-             | (if ($jobs | index("*")) then
-                  ["tests", "js", "vendor", "coganchor", "landlock", "desktop", "desktop-windows"]
-                else $jobs end) as $changed
-             | [ $matched[],
-                 ($changed[] | "job-" + .),
-                 (if ($changed | index("tests")) then
-                    $filters[] | select(test("^(unit|integration)-"))
-                  else empty end)
-               ] | unique' --args ${jobs[@]+"${jobs[@]}"} \
-            | sed 's/^/changes=/' >> "$GITHUB_OUTPUT"
+          # Three shards of about four minutes each on Linux; every topic is in one.
+          jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" --argjson full "$FULL" \
+            '[["anchor"], ["tui", "core", "web", "reach"], ["unit", "agents", "daemon"]] as $shards
+             | $ARGS.positional as $changed
+             | def hit($job): ($changed | index("*")) or ($changed | index($job)) or ($matched | index($job));
+               def picked($kind): [$filters[] | select(startswith($kind + "-"))
+                 | select(hit("tests") or hit(.)) | ltrimstr($kind + "-")];
+             picked("unit") as $packages
+             | picked("integration") as $topics
+             | ((if $packages == [] then [] else ["unit"] end) + $topics) as $suites
+             | ($suites - ($shards | flatten)) as $lost
+             | if $lost != [] then error("in no shard: \($lost | join(", "))") else . end
+             | (if $full then ["ubuntu-latest", "macos-latest"] else ["ubuntu-latest"] end) as $systems
+             | "tests=\([$systems[] as $os | $shards[] | map(select(. as $s | $suites | index($s)))
+                 | select(. != []) | {os: $os, suites: join(" ")}] | tojson)",
+               "packages=\($packages | join(" "))",
+               "systems=\($systems | tojson)",
+               "jobs=\(["static"] + [("js", "vendor", "coganchor") | select(hit(.))]
+                 + (if $full then ["landlock", "desktop", "desktop-windows"] else [] end) | tojson)"' \
+            --args ${changed[@]+"${changed[@]}"} | tee -a "$GITHUB_OUTPUT"
 
   # Every pre-commit hook: ruff, pyright, actionlint, zizmor and the file hygiene. Then what a
   # release would build, so any commit can be tagged and released.
   static:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      REDOCLY: 2.82.0
+      ASYNCAPI: 6.3.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -234,10 +264,22 @@ jobs:
         with:
           python-version: "3.13"
 
+      # The hooks' environments, the npm package pyright's PyPI wrapper fetches, and the npm
+      # packages that validate prot/.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
-          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pyright-python
+          key: pyright-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-redocly-${{ env.REDOCLY }}-asyncapi-${{ env.ASYNCAPI }}
 
       - name: pre-commit
         env:
@@ -255,8 +297,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends scdoc
           for page in prot/*/*.1.scd; do scdoc < "$page" > /dev/null; done
-          npx --yes @redocly/cli@2.82.0 lint prot/web/openapi.yaml
-          npx --yes @asyncapi/cli@6.3.1 validate prot/daemon/asyncapi.yaml
+          npx --yes "@redocly/cli@$REDOCLY" lint prot/web/openapi.yaml
+          npx --yes "@asyncapi/cli@$ASYNCAPI" validate prot/daemon/asyncapi.yaml
 
       - name: Build the wheel and the sdist
         if: ${{ !cancelled() }}
@@ -266,12 +308,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: uvx twine@7.0.0 check --strict dist/*
 
-  # Each package's unit tests and each topic's integration tests run alone, as they would in a
-  # job of their own, so none leans on another's; the log folds each into a group.
+  # A shard: its suites one by one, `unit` a package at a time, each as it would run in a job
+  # of its own; the log folds each into a group.
   tests:
-    name: tests (${{ matrix.os }})
-    needs: changes
-    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"unit-') || contains(needs.changes.outputs.changes, '"integration-')) }}
+    name: tests (${{ matrix.os }}, ${{ matrix.suites }})
+    needs: plan
+    if: ${{ needs.plan.outputs.tests != '[]' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -281,7 +323,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include: ${{ fromJSON(needs.plan.outputs.tests) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -295,71 +337,65 @@ jobs:
         run: uv sync --frozen --all-extras
 
       # The anchor runs only as `coganchor`, which the integration tests find in
-      # crates/coganchor/target; a unit test starts no program, so a run of unit tests alone
-      # builds none.
+      # crates/coganchor/target; a unit test starts no program, so the unit shard builds none.
+      # The build is kept by what it is built from, so a change that leaves the crate alone
+      # compiles nothing.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: coganchor
+        if: ${{ matrix.suites != 'unit' }}
+        with:
+          path: crates/coganchor/target/debug/coganchor
+          key: coganchor-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/coganchor/Cargo.*', 'crates/coganchor/build.rs', 'crates/coganchor/src/**', 'crates/coganchor/proto/**') }}
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ contains(needs.changes.outputs.changes, '"integration-') }}
+        if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
         with:
           workspaces: crates/coganchor
           # The cache the `coganchor` job keeps: a cache is keyed by its job's name.
           shared-key: coganchor
+          save-if: false
 
       - name: cargo build crates/coganchor
-        if: ${{ contains(needs.changes.outputs.changes, '"integration-') }}
+        if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
         run: cargo build --locked --manifest-path crates/coganchor/Cargo.toml
 
       # The fence's second backend on Linux, for the tests that put a program inside it: bwrap,
       # and the namespaces an ordinary user may make, which Ubuntu's AppArmor holds back.
       - name: bubblewrap
-        if: ${{ runner.os == 'Linux' && (contains(needs.changes.outputs.changes, '"integration-')) }}
+        if: ${{ runner.os == 'Linux' && matrix.suites != 'unit' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
-      - name: pytest tests/unit/<package>, a package at a time
+      # Two workers a vCPU for a topic: its tests wait on subprocesses, sockets and
+      # pseudoterminals far more than they compute, and `-n auto` alone counts physical cores.
+      - name: pytest, a package or a topic at a time
         env:
-          CHANGES: ${{ needs.changes.outputs.changes || '' }}
+          SUITES: ${{ matrix.suites }}
+          PACKAGES: ${{ needs.plan.outputs.packages }}
         run: |
+          workers=$((2 * $(getconf _NPROCESSORS_ONLN)))
           status=0
-          for dir in tests/unit/*/; do
-            package=$(basename "$dir")
-            if ! grep -q "^ *unit-$package:" .github/workflows/ci.yml; then
-              status=1; echo "::error::tests/unit/$package has no unit-$package filter in ci.yml"
-            fi
-            if [[ $CHANGES != *"\"unit-$package\""* ]]; then
-              echo "unit $package: unchanged"
-              continue
-            fi
-            echo "::group::unit $package"
-            uv run --frozen --all-extras pytest "$dir" --durations=10 \
-              || { status=1; echo "::error::tests/unit/$package failed"; }
-            echo "::endgroup::"
-          done
-          exit "$status"
-
-      # Two workers a vCPU: these tests wait on subprocesses, sockets and pseudoterminals far
-      # more than they compute, and `-n auto` alone counts physical cores.
-      - name: pytest tests/integration/test_<topic>_*.py, a topic at a time
-        if: ${{ !cancelled() }}
-        env:
-          CHANGES: ${{ needs.changes.outputs.changes || '' }}
-        run: |
-          export PYTEST_XDIST_AUTO_NUM_WORKERS=$((2 * $(getconf _NPROCESSORS_ONLN)))
-          status=0
-          for topic in core agents tui daemon anchor web reach; do
-            if [[ $CHANGES != *"\"integration-$topic\""* ]]; then
-              echo "integration $topic: unchanged"
+          for suite in $SUITES; do
+            if [[ $suite == unit ]]; then
+              for package in $PACKAGES; do
+                echo "::group::unit $package"
+                uv run --frozen --all-extras pytest "tests/unit/$package" --durations=10 \
+                  || { status=1; echo "::error::tests/unit/$package failed"; }
+                echo "::endgroup::"
+              done
               continue
             fi
             # A topic its first tests have not reached yet.
-            if ! compgen -G "tests/integration/test_${topic}_*.py" > /dev/null; then
-              echo "::notice::integration $topic has no tests yet"
+            if ! compgen -G "tests/integration/test_${suite}_*.py" > /dev/null; then
+              echo "::notice::integration $suite has no tests yet"
               continue
             fi
-            echo "::group::integration $topic"
-            uv run --frozen --all-extras pytest tests/integration/test_"$topic"_*.py --durations=25 --timeout-method=thread -o faulthandler_timeout=240 \
-              || { status=1; echo "::error::integration $topic failed"; }
+            echo "::group::integration $suite"
+            PYTEST_XDIST_AUTO_NUM_WORKERS=$workers uv run --frozen --all-extras pytest tests/integration/test_"$suite"_*.py \
+              --durations=25 --timeout-method=thread -o faulthandler_timeout=240 \
+              || { status=1; echo "::error::integration $suite failed"; }
             echo "::endgroup::"
           done
           exit "$status"
@@ -368,8 +404,8 @@ jobs:
   # Linux alone: they touch no system. Named by a glob: node 24 loads a directory given alone as
   # one module, not its tests.
   js:
-    needs: changes
-    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"js"') || contains(needs.changes.outputs.changes, '"job-js"')) }}
+    needs: plan
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'js') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -387,8 +423,8 @@ jobs:
   # The page's third-party code in src/hmz/web/static/vendor, built again from the lockfile in
   # src/hmz/web/vendor: what is committed is what the pinned packages build, byte for byte.
   vendor:
-    needs: changes
-    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"vendor"') || contains(needs.changes.outputs.changes, '"job-vendor"')) }}
+    needs: plan
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'vendor') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -427,14 +463,14 @@ jobs:
   # needs protoc.
   coganchor:
     name: coganchor (${{ matrix.os }})
-    needs: changes
-    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"coganchor"') || contains(needs.changes.outputs.changes, '"job-coganchor"')) }}
+    needs: plan
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'coganchor') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.systems) }}
     defaults:
       run:
         working-directory: crates/coganchor
@@ -457,7 +493,7 @@ jobs:
         run: cargo test --locked
 
       - name: cargo build, static
-        if: runner.os == 'Linux'
+        if: ${{ runner.os == 'Linux' && inputs.full }}
         run: |
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add x86_64-unknown-linux-musl
@@ -468,8 +504,8 @@ jobs:
   # runs software emulation: these jobs check syscalls and security policy, never speed.
   landlock:
     name: landlock (${{ matrix.kernel }}, ABI ${{ matrix.abi }})
-    needs: changes
-    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"coganchor"') || contains(needs.changes.outputs.changes, '"job-landlock"')) }}
+    needs: plan
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'landlock') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -494,22 +530,34 @@ jobs:
           workspaces: crates/coganchor
           shared-key: coganchor
 
-      - name: Install QEMU, kernel build dependencies and BusyBox
+      # The kernel, built from its release and a configuration that change only by hand: kept,
+      # so a run builds none.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: kernel
+        with:
+          path: ~/.cache/landlock-kernels
+          key: landlock-kernel-${{ matrix.kernel }}-${{ hashFiles('crates/coganchor/ci/kernel.config', 'crates/coganchor/ci/landlock-kernel-matrix.sh') }}
+
+      - name: Install QEMU and BusyBox, and what builds a kernel where none is kept
+        env:
+          BUILD: ${{ steps.kernel.outputs.cache-hit != 'true' }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends \
-            bc bison build-essential busybox-static cpio curl file flex libelf-dev \
-            libssl-dev make musl-tools qemu-system-x86 xz-utils
+          packages=(busybox-static cpio file musl-tools qemu-system-x86)
+          if [[ $BUILD == true ]]; then
+            packages+=(bc bison build-essential curl flex libelf-dev libssl-dev make xz-utils)
+          fi
+          sudo apt-get install -y -qq --no-install-recommends "${packages[@]}"
           rustup target add x86_64-unknown-linux-musl
 
       - name: Landlock ABI ${{ matrix.abi }} on Linux ${{ matrix.kernel }}
-        run: crates/coganchor/ci/landlock-kernel-matrix.sh ${{ matrix.kernel }} ${{ matrix.abi }}
+        run: HMZ_LANDLOCK_KERNEL_CACHE="$HOME/.cache/landlock-kernels" crates/coganchor/ci/landlock-kernel-matrix.sh ${{ matrix.kernel }} ${{ matrix.abi }}
 
   # The macOS app in desktop/: its Rust held to rustfmt and clippy, its tests, and the app built
   # and its disk image as a release builds them, but unoptimised.
   desktop:
-    needs: changes
-    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"desktop"') || contains(needs.changes.outputs.changes, '"job-desktop"')) }}
+    needs: plan
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'desktop') }}
     runs-on: macos-latest
     timeout-minutes: 30
     defaults:
@@ -564,8 +612,8 @@ jobs:
   # The Windows app in desktop/, whose hmz runs in WSL: the same checks, and its installer as a
   # release builds it, but unoptimised.
   desktop-windows:
-    needs: changes
-    if: ${{ !cancelled() && (contains(needs.changes.outputs.changes, '"desktop"') || contains(needs.changes.outputs.changes, '"job-desktop-windows"')) }}
+    needs: plan
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'desktop-windows') }}
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -608,15 +656,3 @@ jobs:
 
       - name: Build the installer
         run: pnpm tauri build --debug --bundles nsis
-
-  ci-ok:
-    if: always()
-    needs: [changes, static, tests, js, vendor, coganchor, landlock, desktop, desktop-windows]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
-        with:
-          # `changes` on a dispatch, and what the change left alone.
-          allowed-skips: changes, tests, js, vendor, coganchor, landlock, desktop, desktop-windows
-          jobs: ${{ toJSON(needs) }}

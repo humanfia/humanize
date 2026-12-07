@@ -1,29 +1,69 @@
 ---
 title: CI
-description: Read what CI runs on a pull request, when each job runs, and how to follow a failure.
+description: Read what CI runs on a pull request, after a merge and before a release, when each job runs, and how to follow a failure.
 ---
 
 # CI
 
-`.github/workflows/ci.yml` runs on every push to a pull request and again in the merge queue.
-One check gates a merge: **`ci-ok`**, green when every job of the run passed or was skipped.
+Every check lives in `.github/workflows/suite.yml`. Three workflows call it, and differ only in
+how much of it a commit gets:
 
-| Job | Runs | When the change touched |
+| Workflow | Runs on | What of `suite.yml` |
 | --- | --- | --- |
-| `static` | every pre-commit hook, then the wheel and sdist built and checked with `twine` | always |
-| `tests (<os>)` | on Linux and macOS: `tests/unit/<package>` a package at a time, then `coganchor` built and `tests/integration/test_<topic>_*.py` a topic at a time | that package, or what that topic's tests import |
-| `js` | on Linux: the page's modules, by `node --test` | `src/hmz/web/static/`, or the page's tests |
-| `vendor` | `src/hmz/web/static/vendor/` is what `src/hmz/web/vendor/` builds, byte for byte | either |
-| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test` on Linux and macOS, and a static musl build on Linux | `crates/coganchor/` |
-| `landlock (<kernel>)` | the real Landlock ABI and its path, TCP, signal and abstract Unix socket behaviour in QEMU, on Linux 5.15, 6.8, 6.10 and 6.12 | `crates/coganchor/` |
-| `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | `desktop/` or `src/hmz/web/static/` |
+| `pr.yml` | every push to a pull request, and again in the merge queue | on Linux alone, only the jobs the change could alter. **`ci-ok`** is the one check that gates a merge |
+| `check.yml` | a push to `main` or a `release/**` branch; by hand on any branch | everything, on Linux and macOS, whatever changed. A newer push to the branch cancels the run before it |
+| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published |
 
-The `changes` job decides what runs, from the filters written in `ci.yml`: a job runs only
-where the change could alter its result. `pyproject.toml`, `uv.lock`, a file directly in
-`src/hmz/` or the shared `conftest.py` files run every package and topic. A change to `ci.yml`
-runs a job only where it changed that job's own definition (its `if` aside), and every job
-where it changed the `env` or `permissions` all of them share; its filters and triggers run
-nothing.
+| Job | Runs | In `pr.yml` when the change touched |
+| --- | --- | --- |
+| `plan` | decides what the rest runs | always |
+| `static` | every pre-commit hook, the specs of `prot/` through their validators, then the wheel and sdist built and checked with `twine` | always |
+| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `tests/integration/test_<topic>_*.py`. Three shards a system: `anchor`; `tui core web reach`; `unit agents daemon` | that package, or what that topic's tests import |
+| `js` | the page's modules, by `node --test` | `src/hmz/web/static/`, or the page's tests |
+| `vendor` | `src/hmz/web/static/vendor/` is what `src/hmz/web/vendor/` builds, byte for byte | either |
+| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `crates/coganchor/` |
+| `landlock (<kernel>)` | the real Landlock ABI and its path, TCP, signal and abstract Unix socket behaviour in QEMU, on Linux 5.15, 6.8, 6.10 and 6.12 | never: full runs only |
+| `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
+
+In `pr.yml`, `plan` reads the filters written in `suite.yml`: a job runs only where the change
+could alter its result. `pyproject.toml`, `uv.lock`, a file directly in `src/hmz/` or the shared
+`conftest.py` files run every package and topic. A change to `suite.yml` runs a job only where
+it changed that job's own definition (its `if` aside), and every job where it changed the
+`env`, `permissions` or inputs all of them share; its filters run nothing but the `core` topic,
+whose `test_core_ci_filters.py` holds them to the tests.
+
+## What merges without macOS
+
+macOS, the Landlock kernels and the desktop apps are not in `pr.yml`, so a pull request merges
+after Linux alone passes. `check.yml` runs them on `main` once it merges, and `publish.yml` on
+the tag before it publishes anything, so no release skips them. Where a change is likely to
+break one of them, run `check.yml` on its branch before merging:
+
+```sh
+gh workflow run check.yml --ref <branch>
+```
+
+A red `check.yml` on `main` is fixed by the next pull request, before anything else merges.
+
+## Caches
+
+GitHub lets a run read the caches of its own branch and of `main`. `check.yml`'s runs on `main`
+write them, so every pull request, merge queue and tag starts warm. Each is keyed by what it is
+built from, and a run that hits a cache writes nothing:
+
+| Cache | Keyed by |
+| --- | --- |
+| uv's (`setup-uv`) | `uv.lock` and the system |
+| pre-commit's hooks | `.pre-commit-config.yaml` |
+| the npm package pyright fetches | `uv.lock` |
+| the npm packages that validate `prot/` | their versions, in `static`'s `env` |
+| the debug `coganchor` the integration tests run | the crate's sources, so a change that leaves the crate alone compiles nothing |
+| Rust's `target/` (`rust-cache`) | the crate's lockfile and the toolchain |
+| each Landlock kernel | its version, `ci/kernel.config` and the script that builds it |
+| pnpm's store | each `pnpm-lock.yaml` |
+| the docs' Chromium (`build-docs.yml`) | `docs/pnpm-lock.yaml` |
+
+## Following a failure
 
 - CI runs each package and topic alone, so a test that leans on another's passes in a plain
   `uv run pytest` and fails there. Run the one command: `uv run pytest tests/unit/<package>`
