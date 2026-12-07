@@ -1175,6 +1175,9 @@ class Humanize(App[None]):
         #: How many times a chat has been gone back to: what a chat read off the screen
         #: checks, so that one gone to since is not undone by it.
         self._chat_opens = 0
+        #: The lines said to a chat while the daemon is asked which host holds it, in the
+        #: order typed, or None while it is not being asked.
+        self._chat_looking: list[str] | None = None
         #: What `/env` named of a chat no host held yet, and that chat: opened once its host
         #: lists its envs, and forgotten where it is not carried on.
         self._env_wanted: tuple[str, str] | None = None
@@ -5354,7 +5357,9 @@ class Humanize(App[None]):
 
         As the daemon says it: `runs.get` for the run, whether it left anything to pick up
         and whether it came from another machine, and `flows.get` for whether its flow can
-        be picked up now. Asked on a thread of its own, never the screen's.
+        be picked up now -- where its flow is on offer here, as `flows.list` says; one given
+        by its path or git ref goes by what the run recorded, and the daemon starting it
+        says the rest. Asked on a thread of its own, never the screen's.
 
         Args:
           epic: The run, by the directory it is written in, whose name is the epic's.
@@ -5370,16 +5375,30 @@ class Humanize(App[None]):
                 "{name} cannot be read, so there is nothing to resume.", name=epic.name
             )
         ran = ran_of(whole)
+        workspace = str(Path.cwd())
         try:
-            declared = _rpc(
-                LOCAL_DAEMON,
-                "flows.get",
-                {"workspace": str(Path.cwd()), "name": ran.flow},
+            offered = {
+                str(one.get("name") or "")
+                for one in _rpc(
+                    LOCAL_DAEMON, "flows.list", {"workspace": workspace}
+                ).get("flows")
+                or ()
+            }
+            # A flow given by its path or its git ref is on offer nowhere: taken at what the
+            # run recorded of it, it is left to the daemon to load by that as it starts, and
+            # to refuse in its own words where it will not.
+            declared = (
+                _rpc(
+                    LOCAL_DAEMON,
+                    "flows.get",
+                    {"workspace": workspace, "name": ran.flow},
+                )
+                if ran.flow in offered
+                else {"resumable": ran.resumable}
             )
         except _UNREACHED as why:
-            # Said as the daemon says it rather than as a flow that cannot resume: one that
-            # is not on offer here or will not load -- gone, or named before flows were named
-            # after an `@` -- is not one that changed its mind.
+            # Said as the daemon says it rather than as a flow that cannot resume: one on
+            # offer that will not load is not one that changed its mind.
             return ran, t("{name} cannot be resumed: {why}", name=ran.name, why=why)
         if not declared.get("resumable"):
             return ran, t(
@@ -6641,6 +6660,10 @@ class Humanize(App[None]):
           text: What was said, as it was typed.
         """
         self._flow_shown = False
+        if self._chat_looking is not None:
+            # Behind a line still waiting on which host holds its chat, in the order typed.
+            self._chat_looking.append(text)
+            return
         held = (
             self._slot
             if self._slot.startswith("chat:") and (self._starting or self._turn)
@@ -6655,12 +6678,42 @@ class Humanize(App[None]):
             # Its chat went on by itself while a flow was on the screen, or ended under it:
             # back to it where a host still holds it, and carried on where none does. Not
             # from an epic followed on another daemon, where this machine's chat is not said
-            # to (`_chat_starts`): `/chat` comes back to it.
-            held = self._holding(self._chat_id)
-            if held is None:
-                self._continuing = self._chat_id
-            elif held != self._slot:
-                self._relinks(held)
+            # to (`_chat_starts`): `/chat` comes back to it. Asked of the daemon off the
+            # screen, and the line said once it has answered.
+            self._chat_looking = [text]
+            self._finds_chat(self._chat_id)
+            return
+        self._says_held(text, held)
+
+    @work(group="holding")
+    async def _finds_chat(self, chat: str) -> None:
+        """Asks which host holds this interface's chat, then says what waited on the answer.
+
+        The first line said as `_says_to_chat` would have said it to that host, or as the
+        turn that carries the chat on where none holds it; each line typed meanwhile after
+        it, as it would have been said then.
+
+        Args:
+          chat: The chat, by its id.
+        """
+        held = await asyncio.to_thread(self._holding, chat)
+        if held is None:
+            self._continuing = chat
+        elif held != self._slot:
+            self._relinks(held)
+        first, *rest = self._chat_looking or [""]
+        self._chat_looking = None
+        self._says_held(first, held)
+        for text in rest:
+            self._says_to_chat(text)
+
+    def _says_held(self, text: str, held: str | None) -> None:
+        """Says one line to a chat: to the host holding it, or as a turn that starts one.
+
+        Args:
+          text: What was said, as it was typed.
+          held: The slot of the host holding the chat, or None for none.
+        """
         if held is None:
             self._said_by_you(text)
             self._chat_starts(text)
