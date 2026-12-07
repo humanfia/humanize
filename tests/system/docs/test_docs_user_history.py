@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from hmz.daemon import where
+from hmz import where
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic
 from hmz.tui.epic import Graph, SessionRead

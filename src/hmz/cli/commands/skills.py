@@ -439,7 +439,7 @@ def _foreign(place: _Place) -> Exception:
 
 
 def _add(call: Call) -> None:
-    from hmz.coganchor import atomic
+    from hmz import atomic
     from hmz.sdk import Refused
 
     version = _version()

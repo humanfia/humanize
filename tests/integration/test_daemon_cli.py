@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
-from hmz import cli, daemon
-from hmz.daemon import Link, where
+from hmz import cli, daemon, where
+from hmz.daemon import Link
 from tests.integration.doubles_daemon import hosting, project, standing, until
 
 if TYPE_CHECKING:

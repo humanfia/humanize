@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+import hmz.model
 import hmz.runtime
 import hmz.runtime.flowing.fakes
 import hmz.runtime.flowing.spi
@@ -21,7 +22,7 @@ import hmz.sdk.running
         ("Flows", hmz.runtime),
         ("Flowverses", hmz.runtime),
         ("Hmz", hmz.sdk.running),
-        ("Refused", hmz.runtime),
+        ("Refused", hmz.model),
         ("Run", hmz.sdk.running),
         ("Runtimes", hmz.runtime),
     ],

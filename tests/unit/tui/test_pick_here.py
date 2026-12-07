@@ -48,7 +48,7 @@ def _daemon(answer: object) -> Generator[mock.MagicMock]:
     peer.call.return_value = answer
     with (
         mock.patch("hmz.daemon.start"),
-        mock.patch("hmz.daemon.where.at"),
+        mock.patch("hmz.where.at"),
         mock.patch("hmz.daemon.link.dialed", return_value=(peer, None)),
         mock.patch("hmz.coganchor.backends.named", _named),
     ):

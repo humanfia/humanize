@@ -47,7 +47,8 @@ def serve(listen: list[str] | tuple[str, ...] = ()) -> int:
     import errno
     import signal
 
-    from hmz.daemon import routing, where
+    from hmz import where
+    from hmz.daemon import routing
     from hmz.daemon.detaching import settles
 
     def stops(_signal: int, _frame: object) -> None:

@@ -28,6 +28,8 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
+from hmz.model import Refused
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
     from types import TracebackType
@@ -745,7 +747,6 @@ class Client:
           TimeoutError: If no answer came within `seconds`.
         """
         from hmz.rpc import Closed, RpcError
-        from hmz.runtime.runner import Refused
 
         if self._closed or self._session.peer.closed:
             raise Refused(_WENT, code=503)

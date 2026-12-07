@@ -42,7 +42,7 @@ import time
 import traceback
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.daemon import where
+from hmz import where
 
 if TYPE_CHECKING:
     import socket
@@ -308,7 +308,7 @@ def serves(
 
     Args:
       host: The runs.
-      workspace: The workspace they are held in, as :func:`hmz.daemon.where.workspace` says it.
+      workspace: The workspace they are held in, as :func:`hmz.where.workspace` says it.
       link: The one link a daemon holds it by, or what each link it is handed is put on, None
         once there will be no other.
       telling: A descriptor to say on that it is ready, and then close, or None.

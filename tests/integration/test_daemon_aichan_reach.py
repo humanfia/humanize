@@ -14,8 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import daemon, data
-from hmz.daemon import where
+from hmz import daemon, data, where
 from hmz.rpc import PROTOCOL, Peer, RpcError
 from hmz.rpc.pipe import SocketPipe
 from hmz.runtime.epic import every

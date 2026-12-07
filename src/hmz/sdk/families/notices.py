@@ -151,7 +151,7 @@ class Notices(Family):
         Raises:
           ConnectionError: Once the session has ended, with nothing more to hear.
         """
-        from hmz.runtime import Refused
+        from hmz.model import Refused
 
         heard, last = self._subscribed(after)
         if after is None:

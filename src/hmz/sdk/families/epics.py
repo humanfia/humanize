@@ -435,7 +435,7 @@ class Attached(Frontend):
 
     def close(self) -> None:
         """Lets this frontend go and stops hearing it; the epic goes on."""
-        from hmz.runtime import Refused
+        from hmz.model import Refused
 
         self.over = True
         try:

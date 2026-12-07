@@ -92,8 +92,9 @@ def browsed(env: str, at: str) -> tuple[str, list[tuple[str, bool]]] | None:
         listed from here, and for a host that cannot be reached.
     """
     from hmz.flows import EnvBackendKind, EnvFileNotFound, FlowException
+    from hmz.model import SpecError
     from hmz.runtime.flowing import open_env
-    from hmz.runtime.flowing.specs import SpecError, parse_envs
+    from hmz.runtime.flowing.specs import parse_envs
 
     said = at or "~"
     try:

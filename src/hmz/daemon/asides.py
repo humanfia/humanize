@@ -146,7 +146,7 @@ class _Host:
 
     def aside(self, **said: Any) -> Mapping[str, Any]:
         """Asks the host about a side conversation, as a link's `aside` does."""
-        from hmz.runtime import Refused
+        from hmz.model import Refused
 
         sub = self.attached()
         answer = sub.hosted.ask(sub.client, {"do": "aside", **said})
@@ -411,7 +411,7 @@ class Asides:
 
     def ask(self, call: Call) -> dict[str, Any]:
         """`btw.ask`: one side question, in the aside it names, opened the first time."""
-        from hmz.runtime import Refused
+        from hmz.model import Refused
         from hmz.runtime.watching.btw import Left
 
         named = workspace(call.params["workspace"])

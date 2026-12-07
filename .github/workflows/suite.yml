@@ -92,6 +92,8 @@ jobs:
             unit-sdk: [*unit, src/hmz/sdk/**, tests/unit/sdk/**]
             unit-tui: [*unit, src/hmz/tui/**, tests/unit/tui/**]
             unit-web: [*unit, src/hmz/web/**, tests/unit/web/**]
+            # The modules at the top of src/hmz/, which `shared` already holds.
+            unit-hmz: [*unit, tests/unit/hmz/**]
             unit-words: [*unit, tests/unit/words/**]
             unit-rpc: [*unit, src/hmz/rpc/**, tests/unit/rpc/**, prot/daemon/openrpc.json]
             unit-trust: [*unit, src/hmz/trust/**, tests/unit/trust/**]

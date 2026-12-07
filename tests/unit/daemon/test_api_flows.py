@@ -476,7 +476,7 @@ def _made_for_none(at: str | Path) -> bool:
 def test_a_folderless_workspace_is_never_listed_and_is_made_again_where_it_went(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.daemon import where
+    from hmz import where
 
     mine, made = tmp_path / "mine", tmp_path / "nofolder" / "tmp1"
     mine.mkdir()

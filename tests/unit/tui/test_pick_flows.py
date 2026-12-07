@@ -12,9 +12,10 @@ import pytest
 from pydantic import BaseModel
 
 import hmz.daemon
+import hmz.model
 import hmz.runtime.flowing
 from hmz.flows import Budget, Graceful
-from hmz.runtime.flowing import SpecError
+from hmz.model import SpecError
 from hmz.tui import pick
 from tests.unit.tui import doubles_u14 as doubles
 
@@ -176,7 +177,7 @@ def durations(monkeypatch: pytest.MonkeyPatch) -> None:
             raise SpecError(f"not a duration: {text}")
         return datetime.timedelta(minutes=int(text))
 
-    monkeypatch.setattr(hmz.runtime.flowing, "parse_duration", parse)
+    monkeypatch.setattr(hmz.model, "parse_duration", parse)
 
 
 @pytest.mark.usefixtures("durations")
