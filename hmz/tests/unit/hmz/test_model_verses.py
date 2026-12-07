@@ -1,0 +1,111 @@
+"""`hmz.model.verses`: what a flow is called, and what the places flows come from are called."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from hmz.model.verses import (
+    LOCAL,
+    MINE,
+    OFFICIAL,
+    USER,
+    called,
+    plain,
+    renamed,
+    split,
+    tilded,
+)
+
+#: The flowverses there are, for :func:`renamed`: the three always there, and one added.
+THERE = (OFFICIAL, LOCAL, USER, "theirs")
+
+
+def test_your_own_places_are_listed_nearest_first() -> None:
+    assert MINE == (LOCAL, USER)
+
+
+@pytest.mark.parametrize(
+    ("verse", "flow", "expected"),
+    [
+        (OFFICIAL, "aot", "aot"),
+        (OFFICIAL, "alice/kernel", "alice/kernel"),
+        (LOCAL, "x", "@local/x"),
+        ("theirs", "alice/kernel:sub", "@theirs/alice/kernel:sub"),
+    ],
+)
+def test_called_names_a_flow_after_its_flowverse(
+    verse: str, flow: str, expected: str
+) -> None:
+    assert called(verse, flow) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("aot", (OFFICIAL, "aot")),
+        ("alice/kernel", (OFFICIAL, "alice/kernel")),
+        ("@local/x", (LOCAL, "x")),
+        ("@theirs/alice/kernel", ("theirs", "alice/kernel")),
+    ],
+)
+def test_split_reads_a_flows_name(name: str, expected: tuple[str, str]) -> None:
+    assert split(name) == expected
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["", "@/x", "@local/a/b", "a/b/c", "a//b", ".hidden", "@-bad/x", "@user/a/b"],
+)
+def test_split_refuses_what_is_no_name(name: str) -> None:
+    with pytest.raises(ValueError, match="is not a flow's name"):
+        split(name)
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://x-access-token:secret@github.com/o/r", "https://***@github.com/o/r"),
+        ("https://github.com/o/r", "https://github.com/o/r"),
+        ("ssh://git@host/r", "ssh://***@host/r"),
+        ("o/r", "o/r"),
+    ],
+)
+def test_plain_takes_what_was_signed_into_a_url_out(url: str, expected: str) -> None:
+    assert plain(url) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("local/x", "@local/x"),
+        ("user/x:sub", "@user/x:sub"),
+        ("official/x", "x"),
+        ("theirs/x", "@theirs/x"),
+        ("nowhere/x", "nowhere/x"),
+        ("@local/x", "@local/x"),
+        ("x", "x"),
+        ("local/a/b", "local/a/b"),
+        ("./local/x", "./local/x"),
+    ],
+)
+def test_renamed_says_an_old_name_as_names_are_said_now(
+    name: str, expected: str
+) -> None:
+    assert renamed(name, THERE) == expected
+
+
+@pytest.mark.parametrize(
+    ("at", "home", "expected"),
+    [
+        (Path("/home/me/kept/hmz/flows"), Path("/home/me"), "~/kept/hmz/flows"),
+        (Path("/home/me"), Path("/home/me"), "/home/me"),
+        (Path("/srv/flows"), Path("/home/me"), "/srv/flows"),
+        (Path("/home/me/flows"), Path("~"), "/home/me/flows"),
+    ],
+)
+def test_tilded_writes_a_path_under_the_home_directory_from_a_tilde(
+    at: Path, home: Path, expected: str
+) -> None:
+    assert tilded(at, home) == expected

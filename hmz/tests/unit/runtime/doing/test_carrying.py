@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
+from hmz.runtime.doing import carrying
 from hmz.runtime.doing.carrying import carried
+
+if TYPE_CHECKING:
+    import pytest
 
 #: Every page a batch carries, as `hmz.reach.daemons.CARRIED` names them.
 PAGES = ("general", "nous", "runtimes", "backup")
@@ -15,7 +20,10 @@ def _plain(url: str) -> str:
     return url.replace("me:secret@", "***@")
 
 
-def test_a_batch_carries_the_pages_asked_for_as_settings_calls() -> None:
+def test_a_batch_carries_the_pages_asked_for_as_settings_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(carrying, "plain", _plain)
     target = SimpleNamespace(
         name="lab",
         url="https://me:secret@example.com/epics.git",
@@ -62,7 +70,6 @@ def test_a_batch_carries_the_pages_asked_for_as_settings_calls() -> None:
         ),
         runtimes=SimpleNamespace(all=lambda: [runtime]),
         backups=SimpleNamespace(targets=lambda: [target], defaults=lambda: ["lab"]),
-        verses=SimpleNamespace(plain=_plain),
     )
 
     sent = carried(hmz, PAGES)

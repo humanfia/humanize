@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from hmz.model.verses import plain
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -98,7 +100,7 @@ def carried(hmz: Any, pages: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
         targets = [
             {
                 "name": one.name,
-                "url": hmz.verses.plain(one.url),
+                "url": plain(one.url),
                 "branch": one.branch,
                 "policies": list(one.policies),
                 "every": one.every,

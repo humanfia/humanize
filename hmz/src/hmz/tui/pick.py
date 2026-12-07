@@ -83,6 +83,7 @@ from hmz.coganchor.agents import SWARM, driver
 from hmz.flows import Budget, Graceful
 from hmz.model.agents import Runs, parted
 from hmz.model.figures import lasting, money, thousands
+from hmz.model.verses import plain
 from hmz.runtime.telemetry import KEPT, SENT
 from hmz.words import known, t
 
@@ -7261,10 +7262,7 @@ class Targets(Form[tuple[str, ...]]):
           chosen: The targets switched on, by name.
         """
         super().__init__()
-        verses = _hmz().verses
-        self._targets = {
-            one.name: verses.plain(one.url) for one in _hmz().backups.targets()
-        }
+        self._targets = {one.name: plain(one.url) for one in _hmz().backups.targets()}
         self._typed_in = {one: _YES if one in chosen else _NO for one in self._targets}
 
     def asked(self) -> list[Question]:
@@ -7405,7 +7403,6 @@ class Backups(Pages):
         """Puts the targets up, each saying where it is and when it is used."""
         listing = self.query_one("#choices", OptionList)
         self._follows(listing)
-        plain = _hmz().verses.plain
         rows = [
             (one, f"{plain(one.url)}{_DOT}{one.branch}{_DOT}{_when_backed(one)}")
             for one in self._repos

@@ -107,29 +107,14 @@ if TYPE_CHECKING:
         capabilities_of,
         default_result,
     )
-    from .verses import (
-        FLOWS,
-        LOCAL,
-        MINE,
-        OFFICIAL,
-        USER,
-        Flowverse,
-        flowverses,
-        holds,
-        nearest,
-    )
+    from .verses import Flowverse, flowverses, holds, nearest
     from .viewing import AgentView, EnvView, OutworlderView, SessionView
 
 __all__ = [
     "AGENT_CAPABILITIES",
     "ENTRY",
     "ENV_CAPABILITIES",
-    "FLOWS",
     "HARNESS_CAPABILITIES",
-    "LOCAL",
-    "MINE",
-    "OFFICIAL",
-    "USER",
     "AgentDriver",
     "AgentRole",
     "AgentSpec",
@@ -229,7 +214,6 @@ _WRITTEN = {
     "EnvRole": "hmz.runtime.flowing.declaring",
     "EnvSpec": "hmz.runtime.flowing.specs",
     "EnvView": "hmz.runtime.flowing.viewing",
-    "FLOWS": "hmz.runtime.flowing.verses",
     "FakeAgentDriver": "hmz.runtime.flowing.fakes",
     "FakeEnvDriver": "hmz.runtime.flowing.fakes",
     "FakeOutworlder": "hmz.runtime.flowing.fakes",
@@ -246,11 +230,8 @@ _WRITTEN = {
     "Index": "hmz.runtime.flowing.index",
     "Installed": "hmz.runtime.flowing.index",
     "Journal": "hmz.runtime.flowing.journaling",
-    "LOCAL": "hmz.runtime.flowing.verses",
     "Limits": "hmz.runtime.flowing.spi",
     "LiveCall": "hmz.runtime.flowing.engine",
-    "MINE": "hmz.runtime.flowing.verses",
-    "OFFICIAL": "hmz.runtime.flowing.verses",
     "Offer": "hmz.runtime.flowing.finding",
     "OutworlderDriver": "hmz.runtime.flowing.spi",
     "away_answer": "hmz.runtime.flowing.spi",
@@ -264,7 +245,6 @@ _WRITTEN = {
     "Skill": "hmz.runtime.flowing.spi",
     "TurnRequest": "hmz.runtime.flowing.spi",
     "Update": "hmz.runtime.flowing.index",
-    "USER": "hmz.runtime.flowing.verses",
     "UsageSink": "hmz.runtime.flowing.spi",
     "about": "hmz.runtime.flowing.finding",
     "at": "hmz.runtime.flowing.finding",

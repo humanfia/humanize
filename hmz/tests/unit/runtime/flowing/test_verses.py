@@ -9,17 +9,12 @@ from typing import Any
 import pytest
 
 from hmz import data
+from hmz.model.verses import INDEX, LOCAL, MINE, OFFICIAL, USER
 from hmz.runtime.flowing import verses
 from hmz.runtime.flowing.index import kept
 from hmz.runtime.flowing.verses import (
-    INDEX,
-    LOCAL,
-    MINE,
-    OFFICIAL,
-    USER,
     Flowverse,
     add,
-    called,
     edited,
     fetch,
     flows,
@@ -28,11 +23,8 @@ from hmz.runtime.flowing.verses import (
     named,
     nearest,
     pathed,
-    plain,
     remove,
-    renamed,
     spelled,
-    split,
     standing,
     under,
 )
@@ -88,56 +80,6 @@ def test_spelled_keeps_a_relative_path_a_path() -> None:
     assert spelled("x") == "x"
     assert spelled(Path("x")) == "./x"
     assert spelled(Path("/a/x")) == "/a/x"
-
-
-@pytest.mark.parametrize(
-    ("verse", "flow", "expected"),
-    [
-        (OFFICIAL, "aot", "aot"),
-        (OFFICIAL, "alice/kernel", "alice/kernel"),
-        (LOCAL, "x", "@local/x"),
-        ("theirs", "alice/kernel:sub", "@theirs/alice/kernel:sub"),
-    ],
-)
-def test_called_names_a_flow_after_its_flowverse(
-    verse: str, flow: str, expected: str
-) -> None:
-    assert called(verse, flow) == expected
-
-
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [
-        ("aot", (OFFICIAL, "aot")),
-        ("alice/kernel", (OFFICIAL, "alice/kernel")),
-        ("@local/x", (LOCAL, "x")),
-        ("@theirs/alice/kernel", ("theirs", "alice/kernel")),
-    ],
-)
-def test_split_reads_a_flows_name(name: str, expected: tuple[str, str]) -> None:
-    assert split(name) == expected
-
-
-@pytest.mark.parametrize(
-    "name",
-    ["", "@/x", "@local/a/b", "a/b/c", "a//b", ".hidden", "@-bad/x", "@user/a/b"],
-)
-def test_split_refuses_what_is_no_name(name: str) -> None:
-    with pytest.raises(ValueError, match="is not a flow's name"):
-        split(name)
-
-
-@pytest.mark.parametrize(
-    ("url", "expected"),
-    [
-        ("https://x-access-token:secret@github.com/o/r", "https://***@github.com/o/r"),
-        ("https://github.com/o/r", "https://github.com/o/r"),
-        ("ssh://git@host/r", "ssh://***@host/r"),
-        ("o/r", "o/r"),
-    ],
-)
-def test_plain_takes_what_was_signed_into_a_url_out(url: str, expected: str) -> None:
-    assert plain(url) == expected
 
 
 # ------------------------------------------------------------------------- the places
@@ -230,26 +172,6 @@ def test_official_lists_only_what_was_installed(project: Path) -> None:
     flow_dir(kept(OFFICIAL), "goal")
     flow_dir(kept(OFFICIAL) / "alice", "kernel")
     assert flows(official) == ["alice/kernel", "goal"]
-
-
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [
-        ("local/x", "@local/x"),
-        ("user/x:sub", "@user/x:sub"),
-        ("official/x", "x"),
-        ("nowhere/x", "nowhere/x"),
-        ("@local/x", "@local/x"),
-        ("x", "x"),
-        ("local/a/b", "local/a/b"),
-        ("./local/x", "./local/x"),
-    ],
-)
-def test_renamed_says_an_old_name_as_names_are_said_now(
-    project: Path, name: str, expected: str
-) -> None:
-    del project
-    assert renamed(name) == expected
 
 
 # ------------------------------------------------------------------- add, fetch, remove
