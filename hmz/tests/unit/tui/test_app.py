@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import pytest
@@ -13,7 +13,6 @@ from textual.binding import Binding
 from hmz.tui import app
 from hmz.tui.app import Editor, Humanize
 from hmz.tui.history import History
-from hmz.tui.pick import Runs
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -21,40 +20,51 @@ if TYPE_CHECKING:
 
 @dataclass
 class _Opened:
-    """What the interface asked of everything around it while it opened."""
+    """What the interface asked of everything around it while it opened.
 
-    settings: mock.MagicMock
+    `kept` is what the daemon answers `settings.get` with, and `remembered` what it answers
+    `flows.get` with under `remembered`, by flow; `asked` the flows it was asked about.
+    """
+
+    kept: dict[str, Any] = field(default_factory=dict[str, Any])
+    remembered: dict[str, dict[str, Any]] = field(
+        default_factory=dict[str, dict[str, Any]]
+    )
+    asked: list[str] = field(default_factory=list[str])
     declared: list[str] = field(default_factory=list[str])
 
 
 @pytest.fixture
 def opened(monkeypatch: pytest.MonkeyPatch) -> _Opened:
     """`hmz.daemon`, the flows and the agents, as the interface finds them, all stood in for."""
-    settings = mock.MagicMock(
-        details=False, flow="", ai_chan="", chat_agent=None, chat_prefer="native"
-    )
-    settings.agents.return_value = {}
-    settings.envs.return_value = {}
-    settings.params.return_value = {}
-    settings.profile_flow.return_value = False
-    settings.profile_environment.return_value = False
-    held = _Opened(settings)
+    held = _Opened()
 
     def declared_of(flow: str) -> None:
         held.declared.append(flow)
 
+    def remembered_here(workspace: str, flow: str) -> dict[str, Any]:
+        del workspace
+        held.asked.append(flow)
+        return held.remembered.get(flow, {})
+
     # Nothing installed here, and nothing to add.
-    hmz = mock.MagicMock(settings=settings)
+    hmz = mock.MagicMock()
     hmz.installed.return_value = {}
     hmz.installable.return_value = {}
     monkeypatch.setattr(app, "Hmz", lambda: hmz)
     monkeypatch.setattr(app, "declared_of", declared_of)
 
+    def kept_here(workspace: str) -> dict[str, Any]:
+        del workspace
+        return dict(held.kept)
+
+    monkeypatch.setattr(app, "kept_here", kept_here)
+    monkeypatch.setattr(app, "remembered_here", remembered_here)
+
     def nothing(*_: object) -> None:
-        """No params and no budget, as a flow that takes neither has."""
+        """No params, as a flow that takes none has."""
 
     monkeypatch.setattr(app, "params_of", nothing)
-    monkeypatch.setattr(app, "budget_of", nothing)
     monkeypatch.delenv("TEXTUAL_THEME", raising=False)
     return held
 
@@ -82,13 +92,19 @@ def test_its_own_keys_are_bound(key: str, action: str) -> None:
 def test_it_opens_on_what_this_workspace_was_last_set_up_to_run(
     opened: _Opened,
 ) -> None:
-    opened.settings.flow = "rlar"
+    opened.kept["flow"] = "rlar"
+    opened.remembered["rlar"] = {
+        "agents": {"coder": "claude/opus:high"},
+        "envs": {"workspace": "local"},
+        "budget": {"cost": 5.0},
+        "profile_flow": True,
+        "backup": ["origin"],
+    }
 
-    humanize = Humanize()
+    Humanize()
 
     assert opened.declared == ["rlar"]
-    opened.settings.agents.assert_called_once_with("rlar")
-    assert humanize.settings is opened.settings
+    assert opened.asked == ["rlar"]
 
 
 def test_with_nothing_remembered_no_flow_is_read(opened: _Opened) -> None:
@@ -99,8 +115,7 @@ def test_with_nothing_remembered_no_flow_is_read(opened: _Opened) -> None:
 
 
 def test_it_opens_on_a_chat_with_the_chat_agent_remembered(opened: _Opened) -> None:
-    opened.settings.flow = "rlar"
-    opened.settings.chat_agent = Runs("claude/opus:high")
+    opened.kept |= {"flow": "rlar", "chat": "claude/opus:high"}
 
     humanize = Humanize()
 
@@ -112,13 +127,13 @@ def test_it_opens_on_a_chat_with_the_chat_agent_remembered(opened: _Opened) -> N
 def test_a_flow_and_agents_handed_over_win_over_what_was_remembered(
     opened: _Opened,
 ) -> None:
-    opened.settings.flow = "rlar"
+    opened.kept["flow"] = "rlar"
+    opened.remembered["review"] = {"agents": {"coder": "claude/opus:high"}}
 
     Humanize(flow="review", agents={})
 
     assert opened.declared == ["review"]
-    opened.settings.agents.assert_not_called()
-    opened.settings.envs.assert_called_once_with("review")
+    assert opened.asked == ["review"]
 
 
 def test_it_keeps_what_was_typed_here_before(humanize: Humanize) -> None:

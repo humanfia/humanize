@@ -15,7 +15,7 @@ import queue
 import threading
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
-from hmz.runtime.watching.notices import KINDS
+from hmz.model.notices import KINDS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

@@ -2,7 +2,8 @@
 
 The same settings the terminal interface's `/settings` reads and writes, through the same
 object: what a workspace was last set up to run, which agent a side question goes to,
-whether a turn's working is shown, whether Humanize reports its own failures, the git
+whether a turn's working is shown, whether Humanize reports its own failures, which notices
+the terminal interface tells of and how it looks, the git
 repositories epics are backed up to, the listeners the daemon opens and the STUN and TURN
 servers both ends of `p2p` use. Nothing signed in
 comes out: a backup URL is shown with its credentials struck, and one sent back as it was
@@ -12,20 +13,27 @@ back as `true` is kept the same way.
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.model.look import APPEARANCES
+from hmz.model.notices import KINDS, preferences
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from hmz.rpc import Call, Handler
 
-__all__ = ["METHODS", "forget", "listening", "read", "write"]
+__all__ = ["METHODS", "forget", "listening", "looks", "read", "write"]
 
 #: The schemes a STUN or TURN server's URL is written with.
 _ICE = ("stun:", "turn:", "turns:")
+
+#: Where in `settings.toml` the terminal interface's look is kept, and the keys of it.
+_LOOK = "tui"
+_LOOKS = ("theme", "appearance", "language")
 
 
 def read(hmz: Any) -> dict[str, Any]:
@@ -36,8 +44,8 @@ def read(hmz: Any) -> dict[str, Any]:
 
     Returns:
       `workspace`, `flow`, `chat` (the chat agent remembered there, or ""), `prefer`, `ai_chan`,
-      `details`, `harness_sessions`, `reports`, `flows`, `backup`, `listen` and
-      `ice_servers`, with nothing signed in.
+      `details`, `harness_sessions`, `reports`, `notifications`, `look`, `flows`, `backup`,
+      `listen` and `ice_servers`, with nothing signed in.
     """
     from hmz.coganchor import settings as kept
     from hmz.runtime.kept import written
@@ -53,6 +61,8 @@ def read(hmz: Any) -> dict[str, Any]:
         "details": settings.details,
         "harness_sessions": settings.harness_sessions,
         "reports": settings.enable_sentry,
+        "notifications": preferences(held),
+        "look": looks(held),
         "flows": sorted(settings.flows()),
         "backup": {
             "targets": [
@@ -82,15 +92,17 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
 
     Args:
       hmz: Humanize, for the workspace.
-      said: Any of `chat`, `prefer`, `details`, `harness_sessions`, `reports`, `backup`,
-        `listen` and `ice_servers`; anything else is not read.
+      said: Any of `chat`, `prefer`, `ai_chan`, `details`, `harness_sessions`, `reports`,
+        `notifications`, `look`, `backup`, `listen` and `ice_servers`; anything else is not
+        read. `notifications` and `look` change only what they name.
 
     Returns:
       What :func:`read` answers afterwards.
 
     Raises:
-      RpcError: 400 for a value of another type, a chat agent or a listener that is not
-        one, a backup target that is not one, or a credential still struck.
+      RpcError: 400 for a value of another type, a chat agent, a nous, a kind of notice, a
+        side or a listener that is not one, a backup target that is not one, or a credential
+        still struck.
     """
     from hmz.coganchor import settings as kept
     from hmz.runtime.doing.hosting import assistant
@@ -110,8 +122,18 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         raise _refused("harness_sessions is true or false.")
     if "reports" in said and not isinstance(said["reports"], bool):
         raise _refused("reports is true or false.")
+    if "ai_chan" in said:
+        _nous(said["ai_chan"])
     held = kept.read()
     machine: dict[str, Any] = {}
+    # Each merged into the file as it is under its lock, as it is written: checked now.
+    merged: dict[str, Callable[[Mapping[str, Any]], dict[str, Any]]] = {}
+    if "notifications" in said:
+        merged["notifications"] = partial(_notifications, said["notifications"])
+    if "look" in said:
+        merged[_LOOK] = partial(_look, said["look"])
+    for merge in merged.values():
+        merge(held)
     if "listen" in said:
         machine["listen"] = _listen(said["listen"])
     if "ice_servers" in said:
@@ -119,8 +141,13 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     # First of what is written, as it is refused without writing anything.
     if "backup" in said:
         _back_up_to(hmz, said["backup"])
-    if machine:
-        kept.changes(lambda now: now.update(machine))
+    if machine or merged:
+
+        def change(now: dict[str, Any]) -> None:
+            now.update(machine)
+            now.update({key: merge(now) for key, merge in merged.items()})
+
+        kept.changes(change)
     if chat is not None:
         hmz.settings.chat_agent = chat
     if "prefer" in said:
@@ -129,6 +156,8 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         hmz.settings.detailing(on=said["details"])
     if "harness_sessions" in said:
         hmz.settings.harness_sessions = said["harness_sessions"]
+    if "ai_chan" in said:
+        hmz.settings.ai_chan = said["ai_chan"]
     if "reports" in said:
         hmz.settings.answers(enable_sentry=said["reports"])
     return read(hmz)
@@ -153,6 +182,92 @@ def listening(held: Mapping[str, Any]) -> list[str]:
     if not isinstance(said, list):
         return []
     return [one for one in cast("list[object]", said) if isinstance(one, str)]
+
+
+def looks(held: Mapping[str, Any]) -> dict[str, str]:
+    """How the terminal interface looks, as one reading of the settings file keeps it.
+
+    Args:
+      held: The file, as `hmz.coganchor.settings.read` reads it.
+
+    Returns:
+      `theme`, "" where none is kept; `appearance`, `auto` where none is kept or what is
+      kept is no side there is; and `language`, "" -- the system's -- where none is kept or
+      what is kept is no language there is.
+    """
+    from hmz.words import LANGUAGES
+
+    said: object = held.get(_LOOK)
+    look = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
+    theme, appearance, language = (look.get(one) for one in _LOOKS)
+    return {
+        "theme": theme if isinstance(theme, str) else "",
+        "appearance": appearance if appearance in APPEARANCES else "auto",
+        "language": language if language in LANGUAGES else "",
+    }
+
+
+def _nous(said: object) -> None:
+    """Refuses a nous for Ai-chan that is not one: a nous's name or an agent spec, or ""."""
+    from hmz.runtime.flowing import parse_agents
+
+    if not isinstance(said, str):
+        raise _refused("ai_chan is a nous or an agent spec.")
+    if said:
+        try:
+            parse_agents([f"ai={said}"])
+        except ValueError:
+            raise _refused(f"{said} is not a nous or an agent spec.") from None
+
+
+def _notifications(said: object, held: Mapping[str, Any]) -> dict[str, Any]:
+    """Which notifications are wanted once what was sent is taken, the rest as they were."""
+    wrong = "notifications is {kinds: {<kind>: boolean}, system: boolean}."
+    if not isinstance(said, dict):
+        raise _refused(wrong)
+    sent = cast("dict[str, Any]", said)
+    kinds: object = sent.get("kinds", {})
+    if (
+        set(sent) - {"kinds", "system"}
+        or not isinstance(kinds, dict)
+        or not all(
+            one in KINDS and isinstance(on, bool)
+            for one, on in cast("dict[str, object]", kinds).items()
+        )
+        or not isinstance(sent.get("system", True), bool)
+    ):
+        raise _refused(wrong)
+    now = preferences(held)
+    now["kinds"] |= cast("dict[str, bool]", kinds)
+    if "system" in sent:
+        now["system"] = sent["system"]
+    return now
+
+
+def _look(said: object, held: Mapping[str, Any]) -> dict[str, Any]:
+    """How the terminal interface looks once what was sent is taken, the rest as written.
+
+    Beside whatever else is under the key, which is somebody's: a write of one key leaves
+    every other alone.
+    """
+    wrong = "look is {theme, appearance, language}, each text."
+    if not isinstance(said, dict):
+        raise _refused(wrong)
+    sent = cast("dict[str, Any]", said)
+    if set(sent) - set(_LOOKS) or not all(
+        isinstance(one, str) for one in sent.values()
+    ):
+        raise _refused(wrong)
+    if sent.get("appearance", "auto") not in APPEARANCES:
+        raise _refused(f"appearance is one of {', '.join(APPEARANCES)}.")
+    from hmz.words import LANGUAGES
+
+    if sent.get("language", "") not in ("", *LANGUAGES):
+        raise _refused(
+            f"language is one of {', '.join(LANGUAGES)}, or `` for the system's."
+        )
+    now: object = held.get(_LOOK)
+    return {**(cast("dict[str, Any]", now) if isinstance(now, dict) else {}), **sent}
 
 
 def _back_up_to(hmz: Any, said: object) -> None:
