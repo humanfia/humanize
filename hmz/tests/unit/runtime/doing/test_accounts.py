@@ -9,6 +9,7 @@ import pytest
 
 from hmz.coganchor import models, providers
 from hmz.coganchor.providers import login
+from hmz.model import accounts
 from hmz.runtime import Accounts
 
 if TYPE_CHECKING:
@@ -37,12 +38,12 @@ ONE = cast("Any", object())
         ("make", ("claude", "w", WAY), login, "make", ("claude", "w", WAY, None)),
         ("sign_in", (ONE, WAY), login, "sign_in", (ONE, WAY, None)),
         ("sign_in", (ONE, WAY, {"a": "b"}), login, "sign_in", (ONE, WAY, {"a": "b"})),
-        ("asks", (WAY, {"a": "b"}), login, "asked", (WAY, {"a": "b"})),
+        ("asks", (WAY, {"a": "b"}), accounts, "asks", (WAY, {"a": "b"})),
+        ("env", ("A=1\nB=2",), accounts, "env", ("A=1\nB=2",)),
         ("serves", (ONE,), providers, "serves", (ONE,)),
         ("copies", (ONE, "codex"), providers, "copies", (ONE, "codex", "")),
         ("copies", (ONE, "codex", "n"), providers, "copies", (ONE, "codex", "n")),
         ("remove", ("claude", "w"), providers, "remove", ("claude", "w")),
-        ("env", ("A=1\nB=2",), providers, "env_of", ("A=1\nB=2",)),
         ("environ", (None,), providers, "environ", (None,)),
         ("models", ("claude",), models, "offered", ("claude", "")),
         ("models", ("claude", "w"), models, "offered", ("claude", "w")),

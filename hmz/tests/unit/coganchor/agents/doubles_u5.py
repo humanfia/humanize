@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents.event import Event
     from hmz.coganchor.homes import Virtual
     from hmz.coganchor.machines import AnchoredConfig
-    from hmz.coganchor.providers import Provider
+    from hmz.model.accounts import Provider
 
 #: A process id no kernel hands out, so that a signal sent to one of these reaches nobody.
 UNREAL_PID = 1 << 30
@@ -277,7 +277,7 @@ def routing(monkeypatch: pytest.MonkeyPatch, cli: str) -> None:
     a turn may be handed neither way.
     """
     from hmz.coganchor import gateway, providers
-    from hmz.coganchor.providers import Provider
+    from hmz.model.accounts import Provider
 
     account = Provider(
         cli=cli,

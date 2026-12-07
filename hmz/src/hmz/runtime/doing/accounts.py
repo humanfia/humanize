@@ -15,8 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from hmz.coganchor.backends import Model, Way
-    from hmz.coganchor.providers import Provider
+    from hmz.model.accounts import Model, Provider, Way
 
 __all__ = ["Accounts"]
 
@@ -200,9 +199,9 @@ class Accounts:
 
     def asks(self, way: Way, given: Mapping[str, str]) -> list[str]:
         """What a way in still has to be told before it can be used."""
-        from hmz.coganchor.providers import login
+        from hmz.model.accounts import asks
 
-        return login.asked(way, given)
+        return asks(way, given)
 
     def serves(self, one: Provider) -> tuple[str, ...]:
         """The other backends this account's credentials could run, in the order they are listed."""
@@ -250,9 +249,9 @@ class Accounts:
 
     def env(self, said: str) -> dict[str, str]:
         """Reads `NAME=VALUE` lines into what a turn under an account is run with."""
-        from hmz.coganchor import providers
+        from hmz.model.accounts import env
 
-        return providers.env_of(said)
+        return env(said)
 
     def environ(self, provider: Provider | None) -> dict[str, str]:
         """What a turn under this account is run with, and nothing for no account at all."""

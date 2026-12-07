@@ -43,7 +43,7 @@ from textual.content import Content
 from textual.widgets import Label, OptionList, Static
 from textual.widgets.option_list import Option
 
-from hmz.coganchor.agents import FLOW
+from hmz.model.board import FLOW
 from hmz.tui import humanfia
 from hmz.tui.dropdown import Value
 from hmz.tui.monitoring import BoardSeen, Entry, details

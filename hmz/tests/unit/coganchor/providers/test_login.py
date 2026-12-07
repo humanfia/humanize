@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import json
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz.coganchor import launch
 from hmz.coganchor.providers import ENV, add, find, where
-from hmz.coganchor.providers.login import asked, make, sign_in, way_of
+from hmz.coganchor.providers.login import make, sign_in, signing, way_of
 
 if TYPE_CHECKING:
-    from hmz.coganchor.backends import Way
+    from hmz.model.accounts import Way
 
 
 def way(cli: str, name: str) -> Way:
@@ -26,14 +28,6 @@ def test_a_way_is_found_by_its_name() -> None:
 @pytest.mark.parametrize(("cli", "name"), [("claude", "nope"), ("nobody", "key")])
 def test_a_way_a_backend_does_not_offer_is_none(cli: str, name: str) -> None:
     assert way_of(cli, name) is None
-
-
-def test_what_is_still_to_be_asked_leaves_out_answers_and_fixed_values() -> None:
-    vertex = way("claude", "vertex-gateway")
-
-    left = asked(vertex, {"ANTHROPIC_AUTH_TOKEN": "t", "ANTHROPIC_VERTEX_BASE_URL": ""})
-
-    assert left == ["ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_VERTEX_PROJECT_ID"]
 
 
 def test_a_provider_made_from_answers_holds_what_its_way_keeps() -> None:
@@ -81,6 +75,40 @@ def test_a_way_that_adds_to_the_command_line_is_filled_in() -> None:
     )
 
     assert "model_providers.humanize.base_url=https://gw.test" in made.args
+
+
+def test_a_way_with_no_command_has_nothing_to_run() -> None:
+    made = add("claude", "k", "key", {"ANTHROPIC_API_KEY": "sk"})
+
+    with pytest.raises(ValueError, match="runs no command"):
+        signing(made, way("claude", "key"))
+
+
+def test_signing_in_is_the_backends_own_login_under_the_providers_paths() -> None:
+    login = way("claude", "login")
+    made = add("claude", "sub", "login", {"EXTRA": "1"})
+    (where("claude", "sub") / "home").rmdir()
+
+    argv, env = signing(made, login)
+
+    assert argv[:3] == [sys.executable, "-m", "hmz.coganchor.launch"]
+    spec = json.loads(argv[3])
+    assert spec["argv"] == list(login.argv)
+    assert spec["cred"]["map"]
+    assert env == {"EXTRA": "1"}
+    assert (where("claude", "sub") / "home").is_dir()
+
+
+def test_a_key_read_off_stdin_is_piped_from_a_variable_never_a_command_line() -> None:
+    login = way("codex", "key")
+    made = add("codex", "k", "key")
+
+    argv, env = signing(made, login, {"OPENAI_API_KEY": "sk-typed"})
+
+    assert argv[:2] == ["/bin/sh", "-c"]
+    assert "sk-typed" not in " ".join(argv)
+    assert env["OPENAI_API_KEY"] == "sk-typed"
+    assert json.loads(argv[7])["argv"] == list(login.argv)
 
 
 def test_a_way_with_no_command_is_already_signed_in(

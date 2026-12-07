@@ -62,7 +62,7 @@ Click **More options** on a row, or right-click it, for more actions:
 
 Type `/settings accounts`. Accounts appear under a heading for each CLI, with `Local` listed last in each group. Press <kbd>/</kbd> to search the list.
 
-The page lists and changes the accounts of the daemon that `/settings` manages, which is this machine's unless you choose another. Steps that need this machine's terminal or files run only on this machine's daemon: adding an account through the CLI's own sign-in, `Sign in again`, editing an account made by the CLI's own sign-in or by `env`, and **Add CLI**. On another daemon's accounts the page says so instead.
+The page lists and changes the accounts of the daemon that `/settings` manages, which is this machine's unless you choose another, through that daemon's methods: the page is handed the names of the variables an account sets, never their values, on this machine as on any other. Steps that need this machine's terminal or files run only on this machine's daemon: adding an account through the CLI's own sign-in, `Sign in again`, editing an account made by the CLI's own sign-in, and **Add CLI**. On another daemon's accounts the page says so instead.
 
 ![The Accounts page of the terminal interface: under claude, the accounts personal and work with their method and variable, then Local](/shots/user-accounts-terminal.svg)
 
@@ -84,7 +84,7 @@ Press <kbd>enter</kbd> on an account to open its menu.
 
 | Item | What it does |
 | --- | --- |
-| `Edit` | Prompts for the setup fields again. Leave a secret blank to keep its current value. The `Also for <cli>` rows update the copies for other CLIs. |
+| `Edit` | Prompts for the setup fields again. Leave a field blank to keep its current value. For an account of variables of your own (`env`), the lines typed replace what it sets. For an account made by the CLI's own sign-in, editing signs it in again. The `Also for <cli>` rows update the copies for other CLIs. |
 | `Sign in again` | For an account made by the CLI's own sign-in: runs that sign-in immediately, taking over the terminal until it finishes. Other accounts have no command to run; edit their settings instead. |
 | **Remove** | Marks the account and its credentials for deletion. Choose **Keep account** to undo. |
 

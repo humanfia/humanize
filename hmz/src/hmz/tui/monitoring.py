@@ -35,7 +35,7 @@ from textual.screen import Screen
 from textual.widgets import Label, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
-from hmz.coganchor.agents import ANYONE, FLOW
+from hmz.model.board import ANYONE, FLOW
 from hmz.model.figures import lasting, money, short, thousands
 from hmz.runtime.watching.monitor import Shape, tallied
 from hmz.words import t

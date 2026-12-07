@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.agents.base import AgentBase, SessionBase
-    from hmz.coganchor.backends import Model
+    from hmz.model.accounts import Model
 
 __all__ = ["PATIENCE", "TITLES", "asked", "gives", "thrifty", "titled", "wanted"]
 

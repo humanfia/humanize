@@ -24,8 +24,9 @@ if TYPE_CHECKING:
     import os
     from collections.abc import Iterable, Mapping
 
-    from hmz.coganchor.backends import Model, Profile
+    from hmz.coganchor.backends import Profile
     from hmz.flows import Budget, FlowParams
+    from hmz.model.accounts import Model
     from hmz.reach.daemons import Daemons
     from hmz.runtime.chatting import Person, Prefer, Role
     from hmz.runtime.doing.accounts import Accounts

@@ -4,15 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from hmz.coganchor.agents.board import (
-    ANYONE,
-    FLOW,
-    USER,
-    WHOSE,
-    Board,
-    Item,
-    Refused,
-)
+from hmz.coganchor.agents import ANYONE, FLOW, USER, WHOSE
+from hmz.coganchor.agents.board import Board, Item, Refused
 
 
 def test_whose_names_every_side() -> None:

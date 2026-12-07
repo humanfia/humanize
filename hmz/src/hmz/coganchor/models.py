@@ -42,7 +42,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hmz import machine
 from hmz.coganchor import launch, providers
-from hmz.coganchor.backends import Model, elsewhere, named, speaking
+from hmz.coganchor.backends import elsewhere, named, speaking
+from hmz.model.accounts import Model, Provider
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -321,7 +322,7 @@ def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, 
 _UNLADDERED = frozenset({"agy"})
 
 
-def _routed(profile: Profile, held: providers.Provider) -> list[Model]:
+def _routed(profile: Profile, held: Provider) -> list[Model]:
     """What an account a local LiteLLM gateway holds runs, which is litellm's to say.
 
     Not the CLI's: pointed at the gateway, it would answer with the models it ships. And not
@@ -406,7 +407,7 @@ def _asking(
         # Under the provider's own credential paths, which is the whole of what makes the
         # answer that account's rather than this machine's.
         done = launch.run(
-            held.command(argv) if held is not None else argv,
+            providers.command(held, argv) if held is not None else argv,
             input=said,
             capture_output=True,
             text=True,

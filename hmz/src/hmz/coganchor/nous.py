@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import backends, settings
+from hmz.model.accounts import AUTO
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
@@ -454,8 +455,8 @@ def spec(backend: str, model: str, provider: str = "", effort: str = "") -> str:
     from hmz.model.agents import parted
 
     account = f"@{provider}" if provider else ""
-    if not effort or effort == backends.AUTO:
-        effort = backends.AUTO if parted(model)[1] else ""
+    if not effort or effort == AUTO:
+        effort = AUTO if parted(model)[1] else ""
     rung = f":{effort}" if effort else ""
     return f"{backend}{account}/{model}{rung}"
 

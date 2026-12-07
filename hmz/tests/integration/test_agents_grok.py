@@ -31,7 +31,6 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.gateway import gatewayable
-from hmz.coganchor.providers import Provider
 from tests.homes import rehome, setting
 from tests.integration.doubles_agents import (
     MCP,
@@ -45,6 +44,8 @@ from tests.integration.doubles_agents import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from hmz.model.accounts import Provider
 
 CONFIG = GrokBuildAgentConfig(model="grok-stand-in", effort="high")
 
@@ -355,7 +356,8 @@ def test_grok_under_an_account_a_gateway_holds_runs_the_model_through_it(
     rehome(monkeypatch, tmp_path / "hmz")
     monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
     # A credential path answered by another is the supervisor's, tested where it is written.
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", _unswapped)
     providers.add(
         "grok",
         "gw",

@@ -33,8 +33,8 @@ from typing import (
     overload,
 )
 
-from hmz.coganchor.backends import AUTO
 from hmz.coganchor.launch import popen
+from hmz.model.accounts import AUTO, Provider
 
 from .carried import Carried
 from .clis import Shelf
@@ -69,7 +69,6 @@ if TYPE_CHECKING:
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.machines import MachineConfig
     from hmz.coganchor.nous import Answer
-    from hmz.coganchor.providers import Provider
     from hmz.coganchor.tailing import Tail
 
     from .allowance import Ledger
@@ -4009,7 +4008,7 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
     moved: dict[str, Any] = {
         "model": model,
         "effort": effort
-        if effort and effort != backends.AUTO
+        if effort and effort != AUTO
         else _rung(backends.named(like.backend), profile, like.effort),
         "provider": provider,
         "nous": "",
@@ -4969,7 +4968,7 @@ class AgentBase(ABC):
             # out of no variable `reachable` follows, so named here.
             hosts = (*hosts, f"127.0.0.1:{through.port}")
         if (provider := self.provider) is not None:
-            writes.append(provider.at)
+            writes.append(providers.at(provider))
         if sys.platform == "darwin":
             # Where a CLI on a Mac keeps its sign-in rather than in a file of its own: Claude
             # Code's is an item of the login keychain, and a token refreshed there is written
@@ -5378,7 +5377,7 @@ class AgentBase(ABC):
                     # writing, a stand-in a test drives -- still takes its turns as whoever
                     # is at this machine. That is an account with nothing written down about
                     # it, since there is nowhere to write it, rather than no account at all.
-                    found = providers.Provider(self.backend, providers.LOCAL, way="")
+                    found = Provider(self.backend, providers.LOCAL, way="")
                 if found is None:
                     raise ValueError(
                         f"{self._id}: no {self.backend} provider called "
@@ -5722,7 +5721,7 @@ class AgentBase(ABC):
         Raises:
           OSError: If it could not be built.
         """
-        from hmz.coganchor import homes
+        from hmz.coganchor import homes, providers
         from hmz.coganchor.anchor import elsewhere
         from hmz.coganchor.providers.redirect import Swaps
 
@@ -5744,7 +5743,7 @@ class AgentBase(ABC):
             self._keeps, self._said, self._settled = at, True, True
             spec = replace(spec, keeps=os.path.abspath(at / profile.name))  # noqa: PTH100
         provider = self.provider
-        swaps = Swaps.of(provider.swaps() if provider is not None else ())
+        swaps = Swaps.of(providers.swaps(provider) if provider is not None else ())
         # Built and written back outside the fence: through nothing the agent could not reach.
         fence = self.fenced()
         return homes.build(
@@ -6019,6 +6018,7 @@ class AgentBase(ABC):
         Raises:
           Unfenced: If the anchor cannot hold `fence`.
         """
+        from hmz.coganchor import providers
         from hmz.coganchor.backends import elsewhere
 
         provider = self.provider
@@ -6050,7 +6050,7 @@ class AgentBase(ABC):
             # The target's own CLI keeps its sessions on the target, where nothing of this
             # machine's reaches: they stay where it keeps them, and the run says so.
             return self._reaching(anchor, provider).command(argv, chdir=cwd)
-        swaps = provider.swaps() if provider is not None else ()
+        swaps = providers.swaps(provider) if provider is not None else ()
         # And the sessions, which a turn keeps in the run's own directory rather than in the
         # CLI's home: answered by the same supervisor, never with a copy.
         kept = self._keeping_swaps()
@@ -6372,6 +6372,7 @@ class AgentBase(ABC):
             one file left on the target, which is a turn taken as whoever that machine is
             signed in as -- the one failure this must not have.
         """
+        from hmz.coganchor import providers
         from hmz.coganchor.backends import named
 
         if provider is None or not provider.name:
@@ -6392,7 +6393,7 @@ class AgentBase(ABC):
             # And the user's own home, which nothing but `HOME` moves -- see above.
             ("user", ""),
         ):
-            root = provider.at / under
+            root = providers.at(provider) / under
             if not any(path.is_file() for path in root.rglob("*")):
                 continue
             if variable:

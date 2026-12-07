@@ -7042,6 +7042,106 @@
       "x-hmz-writes": true
     },
     {
+      "name": "accounts.login",
+      "summary": "The command that signs an account in at a terminal.",
+      "description": "For a way whose terminal is true: makes the account where none of that name is (answers {variable: value}), or takes the one that way made, keeping what it holds, and answers the command its own sign-in runs, for the client to run on its own terminal on the daemon's machine. argv is spawned as given, with env (the account's variables and any answer the command reads, values included: the one answer that carries them) on top of the client's environment, in cwd; accounts.models then asks what it runs. 400 for an unknown way, one that is not terminal, an unanswered variable, an invalid or empty name; 409 for a name taken by an account made another way.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cli",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "way",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "answers",
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "login",
+        "schema": {
+          "type": "object",
+          "required": [
+            "argv",
+            "env",
+            "cwd"
+          ],
+          "properties": {
+            "argv": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            },
+            "env": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "cwd": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "never"
+      },
+      "x-hmz-writes": true
+    },
+    {
       "name": "accounts.correct",
       "summary": "Write an account again.",
       "description": "Rewrites the account keeping unanswered variables; answers as accounts.list.",

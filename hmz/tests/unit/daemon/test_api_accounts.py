@@ -44,19 +44,22 @@ class _Accounts:
 
     def way(self, cli: str, name: str) -> Any:
         ways = {
-            "login": SimpleNamespace(argv=("claude", "login"), asks=()),
-            "key": SimpleNamespace(argv=(), asks=(_ASKED,)),
+            "login": SimpleNamespace(name="login", argv=("claude", "login"), asks=()),
+            "key": SimpleNamespace(name="key", argv=(), asks=(_ASKED,)),
+            "env": SimpleNamespace(name="env", argv=(), asks=()),
         }
         return ways.get(name)
 
     def ways(self, cli: str) -> list[Any]:
         return []
 
-    def asks(self, way: Any, said: dict[str, str]) -> list[str]:
-        return [one.env for one in way.asks if one.env not in said]
+    def make(self, cli: str, name: str, way: Any, said: dict[str, str]) -> _Account:
+        made = _Account(cli, name, "login" if way.argv else "key", env=said)
+        self.held[cli, name] = made
+        return made
 
-    def make(self, cli: str, name: str, way: Any, said: dict[str, str]) -> None:
-        self.held[cli, name] = _Account(cli, name, env=said)
+    def where(self, cli: str, name: str) -> str:
+        return f"/accounts/{cli}/{name}"
 
     def write(self, cli: str, name: str, way: str, env: dict[str, str]) -> None:
         self.held[cli, name] = _Account(cli, name, way, env)
@@ -75,6 +78,18 @@ class _Accounts:
 
     def serves(self, one: _Account) -> tuple[str, ...]:
         return ()
+
+
+def _signing(
+    one: _Account, way: Any, said: dict[str, str]
+) -> tuple[list[str], dict[str, str]]:
+    return [*way.argv, one.name], dict(said)
+
+
+@pytest.fixture(autouse=True)
+def _signs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What a sign-in runs, which is the provider store's to say."""
+    monkeypatch.setattr("hmz.coganchor.providers.login.signing", _signing)
 
 
 def _hmz() -> Any:
@@ -134,3 +149,43 @@ def test_correcting_keeps_what_is_not_answered_and_refuses_what_is_not_asked() -
 def test_a_cli_that_will_not_say_what_it_runs_is_upstream() -> None:
     assert "would not say" in _refused(502, accounts.models, _hmz(), "claude", "")
     _refused(404, accounts.models, _hmz(), "claude", "nobody")
+
+
+def test_an_account_whose_way_runs_a_command_is_made_and_its_command_handed_back() -> (
+    None
+):
+    hmz = _hmz()
+
+    said = accounts.login(hmz, "claude", "sub", "login", {})
+
+    assert said == {
+        "argv": ["claude", "login", "sub"],
+        "env": {},
+        "cwd": "/accounts/claude/sub",
+    }
+    assert hmz.accounts.held["claude", "sub"].way == "login"
+    # Again, the account is the one already made.
+    assert accounts.login(hmz, "claude", "sub", "login", {})["argv"][-1] == "sub"
+
+
+def test_what_signing_an_account_in_is_refused() -> None:
+    hmz = _hmz()
+
+    assert "accounts.create" in _refused(
+        400, accounts.login, hmz, "claude", "a", "key", {}
+    )
+    assert _refused(400, accounts.login, hmz, "claude", "a", "nope", {}) == (
+        "claude has no way in called nope."
+    )
+    _refused(400, accounts.login, hmz, "claude", "", "login", {})
+    _refused(400, accounts.login, hmz, "claude", "a", "login", {"KEY": 1})
+    _refused(409, accounts.login, hmz, "claude", "work", "login", {})
+
+
+def test_variables_of_your_own_are_corrected_whichever_they_are() -> None:
+    hmz = _hmz()
+    hmz.accounts.held["claude", "own"] = _Account("claude", "own", "env", {"A": "1"})
+
+    accounts.correct(hmz, "claude", "own", {"B": "2"})
+
+    assert hmz.accounts.held["claude", "own"].env == {"A": "1", "B": "2"}

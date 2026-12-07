@@ -26,7 +26,6 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.gateway import gatewayable
-from hmz.coganchor.providers import Provider
 from tests.homes import rehome, setting
 from tests.integration.doubles_agents import (
     Endpoint,
@@ -39,6 +38,8 @@ from tests.integration.doubles_agents import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from hmz.model.accounts import Provider
 
 CONFIG = AntigravityCLIAgentConfig(model="gemini-stand-in", effort="high")
 
@@ -271,7 +272,8 @@ def test_agy_under_an_account_a_gateway_holds_is_its_openai_gateway(
     held.install("agy", AGY_GATEWAY)
     rehome(monkeypatch, tmp_path / "hmz")
     monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", _unswapped)
     providers.add(
         "agy",
         "gw",

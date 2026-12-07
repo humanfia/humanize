@@ -2932,7 +2932,7 @@ class Host:
 
     def _board(self, frontend: _Frontend, said: dict[str, Any]) -> dict[str, Any]:
         del frontend
-        from hmz.coganchor.agents.board import USER
+        from hmz.model.board import USER
 
         key = str(said.get("key") or "")
         value = str(said.get("value") or "")

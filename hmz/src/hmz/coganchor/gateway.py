@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from typing import IO
 
-    from hmz.coganchor.providers import Provider
+    from hmz.model.accounts import Provider, Way
 
 __all__ = [
     "NEEDS",
@@ -279,7 +279,7 @@ def configured(provider: Provider, key: str) -> dict[str, Any]:
     }
 
 
-def _routes(profile: backends.Profile) -> backends.Way | None:
+def _routes(profile: backends.Profile) -> Way | None:
     """The way a backend is spoken to the gateway through, or None for one that has none."""
     return next((one for one in profile.ways if one.name == profile.routes), None)
 

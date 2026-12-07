@@ -21,7 +21,7 @@ import pytest
 from hmz.coganchor import providers
 from hmz.coganchor.agents import ClaudeCodeAgent, ClaudeCodeAgentConfig
 from hmz.coganchor.gateway import Gateway, gatewayable
-from hmz.coganchor.providers import Provider
+from hmz.model.accounts import Provider
 from tests.homes import rehome
 from tests.integration.doubles_agents import Endpoint, children, serving, standins
 
@@ -174,7 +174,8 @@ def test_claude_under_an_account_a_gateway_holds_is_pointed_at_it(
     monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
     # A credential path answered by another is the supervisor's, which is tested where it is
     # written; an account that is variables alone is what is under test here.
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", _unswapped)
     account = _account(endpoint)
     providers.add("claude", "gw", way=account.way, env=account.env)
     agent = ClaudeCodeAgent(

@@ -213,6 +213,70 @@ def test_accounts_are_made_corrected_and_removed_without_their_values(
     _refused(client, 404, "accounts.remove", cli="claude", name="work")
 
 
+def test_an_account_signed_in_at_a_terminal_is_made_and_its_command_handed_back(
+    client: Peer,
+) -> None:
+    backends = _call(client, "accounts.list")["backends"]
+    claude = next(one for one in backends if one["cli"] == "claude")
+    login = next(one for one in claude["ways"] if one["terminal"] and not one["asks"])
+    key = next(one for one in claude["ways"] if not one["terminal"] and one["asks"])
+
+    said = _call(client, "accounts.login", cli="claude", name="sub", way=login["name"])
+
+    assert set(said) == {"argv", "env", "cwd"}
+    assert said["argv"]
+    assert all(isinstance(one, str) for one in said["argv"])
+    assert isinstance(said["env"], dict)
+    assert "sub" in said["cwd"]
+    listed = _call(client, "accounts.list")["accounts"]
+    assert ("claude", "sub", login["name"]) in {
+        (one["cli"], one["name"], one["way"]) for one in listed
+    }
+    # Signed in again: the same account, and the same command.
+    again = _call(client, "accounts.login", cli="claude", name="sub", way=login["name"])
+    assert again["argv"][:-1] == said["argv"][:-1]
+    _refused(client, 400, "accounts.login", cli="claude", name="k", way=key["name"])
+    _refused(client, 400, "accounts.login", cli="claude", name="", way=login["name"])
+    _refused(client, 400, "accounts.login", cli="claude", name="x", way="nope")
+    _refused(client, 400, "accounts.login", cli="claude", name="a b", way=login["name"])
+    _call(
+        client,
+        "accounts.create",
+        cli="claude",
+        name="work",
+        way=key["name"],
+        answers={one["env"]: _KEY for one in key["asks"] if not one["fixed"]},
+    )
+    _refused(
+        client, 409, "accounts.login", cli="claude", name="work", way=login["name"]
+    )
+
+
+def test_a_key_a_login_reads_off_stdin_is_never_on_its_command_line(
+    client: Peer,
+) -> None:
+    backends = _call(client, "accounts.list")["backends"]
+    codex = next(one for one in backends if one["cli"] == "codex")
+    way = next(
+        one
+        for one in codex["ways"]
+        if one["terminal"] and [ask["env"] for ask in one["asks"]] == ["OPENAI_API_KEY"]
+    )
+
+    said = _call(
+        client,
+        "accounts.login",
+        cli="codex",
+        name="keyed",
+        way=way["name"],
+        answers={"OPENAI_API_KEY": _KEY},
+    )
+
+    assert _KEY not in json.dumps(said["argv"])
+    assert said["env"]["OPENAI_API_KEY"] == _KEY
+    _refused(client, 400, "accounts.login", cli="codex", name="other", way=way["name"])
+
+
 def test_nous_and_runtimes_are_written_into_the_settings_file(
     client: Peer, monkeypatch: pytest.MonkeyPatch
 ) -> None:

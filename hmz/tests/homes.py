@@ -43,8 +43,8 @@ from hmz.runtime import telemetry
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
 
-    from hmz.coganchor.backends import Model
     from hmz.daemon.private import Private
+    from hmz.model.accounts import Model
 
 #: Asking a backend what it runs, kept so that `asking` can give it back.
 _ASKS = hmz.coganchor.models.ask

@@ -64,9 +64,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor.backends import SWARM
 from hmz.coganchor.homes import merged, merger
 from hmz.coganchor.launch import popen, run, signalled
+from hmz.model.accounts import SWARM
 
 from .base import AgentBase, SessionBase
 from .config import AgentConfig

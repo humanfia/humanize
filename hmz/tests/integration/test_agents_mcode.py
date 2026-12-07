@@ -33,7 +33,6 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.watchdog import WATCHDOG
 from hmz.coganchor.gateway import gatewayable
-from hmz.coganchor.providers import Provider
 from tests.homes import rehome, setting
 from tests.integration.doubles_agents import (
     Endpoint,
@@ -47,6 +46,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from hmz.coganchor.agents import Event
+    from hmz.model.accounts import Provider
 
 MODEL = "custom_provider:gateway/minimax-stand-in"
 CONFIG = MiniMaxCodeAgentConfig(model=MODEL, effort="")
@@ -510,7 +510,8 @@ def test_mcode_under_an_account_a_gateway_holds_runs_the_model_through_it(
     rehome(monkeypatch, tmp_path / "hmz")
     monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
     # A credential path answered by another is the supervisor's, tested where it is written.
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", _unswapped)
     providers.add(
         "mcode",
         "gw",

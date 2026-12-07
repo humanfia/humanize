@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-import hmz.coganchor.backends
 import hmz.daemon
 import hmz.runtime.flowing
-from hmz.coganchor.backends import Model
 from hmz.flows import HarnessKind
+from hmz.model.accounts import Model
 from hmz.model.agents import Runs
 from hmz.tui import pick
 from tests.unit.tui import doubles_u14 as doubles
@@ -40,12 +39,7 @@ def harnesses(monkeypatch: pytest.MonkeyPatch) -> None:
 def ready(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     """Which backends open without further setup here: every one, until a test says not."""
     opens = {"claude", "codex", "mine"}
-
-    def written(effort: str) -> str:
-        return effort or "auto"
-
     monkeypatch.setattr(hmz.daemon, "Hmz", doubles.Hmz(opens=opens))
-    monkeypatch.setattr(hmz.coganchor.backends, "written", written)
     return opens
 
 

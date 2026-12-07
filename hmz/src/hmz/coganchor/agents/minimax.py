@@ -60,8 +60,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor import models
-from hmz.coganchor.backends import AUTO
 from hmz.coganchor.homes import merged, merger
+from hmz.model.accounts import AUTO
 
 from .base import AgentBase, CommandSessionBase
 from .config import AgentConfig, Unfenced, Unserved

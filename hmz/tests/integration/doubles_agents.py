@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 
     import pytest
 
+    from hmz.model.accounts import Provider
+
 #: Environment variables every call records, beside whatever a test adds.
 WATCHED = ("HMZ_TEST_INHERITED",)
 
@@ -216,7 +218,6 @@ def routing(
     variables alone is what is under test here.
     """
     from hmz.coganchor import providers
-    from hmz.coganchor.providers import Provider
 
     def unswapped(self: Provider) -> tuple[tuple[str, str], ...]:
         del self
@@ -224,7 +225,8 @@ def routing(
 
     rehome(monkeypatch, tmp_path / "hmz")
     monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
-    monkeypatch.setattr(Provider, "swaps", unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.swaps", unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", unswapped)
     providers.add(
         cli,
         "gw",

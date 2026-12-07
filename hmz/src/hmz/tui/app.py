@@ -65,6 +65,7 @@ from textual.widgets import OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
 from hmz.daemon import Hmz
+from hmz.model.accounts import written as effort_written
 from hmz.model.agents import NativeCommand, read_back, written
 from hmz.model.figures import short
 from hmz.runtime import telemetry
@@ -146,8 +147,8 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.backends import Model
     from hmz.daemon import Link
+    from hmz.model.accounts import Model
     from hmz.model.budget import Budget
     from hmz.runtime.chatting import Prefer
     from hmz.runtime.epic import Ran
@@ -5480,17 +5481,13 @@ class Humanize(App[None]):
         Args:
           ran: The run, as it was written down.
         """
-        # Named here rather than at the top of the file: `backends` is a local elsewhere in
-        # this class, and an agent at no rung has to be written back out as `auto` or the
-        # spec it goes into is `MODEL:`, which nothing can read again.
-        from hmz.coganchor import backends
         from hmz.model.budget import Budget
 
         self._flow_named = ran.flow
         self._declared = declared_of(ran.flow)
         self._models = {
             one.agent: Runs(
-                f"{one.backend}/{one.model}:{backends.written(one.effort)}",
+                f"{one.backend}/{one.model}:{effort_written(one.effort)}",
                 one.provider,
             )
             for one in ran.agents

@@ -13,11 +13,11 @@ from hmz.coganchor import backends, gateway, providers
 from hmz.coganchor.providers import (
     ENV,
     LOCAL,
-    Provider,
     add,
+    at,
+    command,
     composed,
     copies,
-    env_of,
     environ,
     filled,
     find,
@@ -26,9 +26,11 @@ from hmz.coganchor.providers import (
     remove,
     routed,
     serves,
+    swaps,
     ways,
     where,
 )
+from hmz.model.accounts import Provider
 
 
 def humanize() -> Path:
@@ -76,7 +78,7 @@ def test_a_provider_is_read_back_as_it_was_written_down() -> None:
     assert dict(found.env) == {"ANTHROPIC_API_KEY": "sk-test"}
     assert found.args == ("--flag", "x")
     assert found.made.endswith("Z")
-    assert found.at == where("claude", "work")
+    assert at(found) == where("claude", "work")
 
 
 def test_a_provider_made_under_an_alias_is_kept_under_the_backends_name() -> None:
@@ -122,8 +124,8 @@ def test_the_account_this_machine_is_signed_into_is_always_found() -> None:
 
     assert found == Provider(cli="claude", name=LOCAL, way="")
     assert found is not None
-    assert found.swaps() == ()
-    assert found.at == profile("claude").directory()
+    assert swaps(found) == ()
+    assert at(found) == profile("claude").directory()
 
 
 @pytest.mark.parametrize(
@@ -221,13 +223,13 @@ def test_a_turn_is_answered_at_every_path_the_backend_keeps_a_credential_at(
     made = add("claude", "work")
     at = where("claude", "work")
 
-    swaps = dict(made.swaps())
+    swapped = dict(swaps(made))
 
-    assert swaps[str(user / ".claude" / ".credentials.json")] == str(
+    assert swapped[str(user / ".claude" / ".credentials.json")] == str(
         at / "home" / ".credentials.json"
     )
-    assert swaps[str(user / ".claude.json")] == str(at / "user" / ".claude.json")
-    assert swaps[str(user / ".config" / "anthropic")] == str(
+    assert swapped[str(user / ".claude.json")] == str(at / "user" / ".claude.json")
+    assert swapped[str(user / ".config" / "anthropic")] == str(
         at / "config" / "anthropic"
     )
 
@@ -244,7 +246,7 @@ def test_a_credential_reached_through_a_link_is_answered_under_both_names(
     made = add("codex", "work")
     instead = str(where("codex", "work") / "home" / "auth.json")
 
-    assert made.swaps() == (
+    assert swaps(made) == (
         (str(linked / "auth.json"), instead),
         (os.path.realpath(linked / "auth.json"), instead),
     )
@@ -253,7 +255,7 @@ def test_a_credential_reached_through_a_link_is_answered_under_both_names(
 def test_making_a_provider_makes_the_places_its_credentials_will_land() -> None:
     made = add("claude", "work")
 
-    for _, instead in made.swaps():
+    for _, instead in swaps(made):
         assert Path(instead).parent.is_dir()
 
 
@@ -270,32 +272,33 @@ def test_ready_makes_again_what_was_taken_away() -> None:
 def test_a_backend_that_keeps_no_credentials_needs_no_supervisor() -> None:
     made = add("dsh", "work", "key", {"DEEPSEEK_API_KEY": "sk"})
 
-    assert made.swaps() == ()
-    assert made.command(["dsh", "-p", "hi"]) == ["dsh", "-p", "hi"]
+    assert swaps(made) == ()
+    assert command(made, ["dsh", "-p", "hi"]) == ["dsh", "-p", "hi"]
 
 
 def test_the_command_a_turn_is_spawned_as_names_every_path_it_is_answered_at() -> None:
     made = add("codex", "work")
 
-    command = made.command(["codex", "exec"])
+    launched = command(made, ["codex", "exec"])
 
-    assert command == ["codex", "exec"]
-    assert command.cred is not None
-    for named, instead in made.swaps():
+    assert launched == ["codex", "exec"]
+    assert launched.cred is not None
+    for named, instead in swaps(made):
         said = [os.path.normpath(named), os.path.normpath(instead)]
-        assert said in command.cred["map"]
+        assert said in launched.cred["map"]
 
 
-def test_held_is_what_is_written_down() -> None:
-    made = Provider(cli="codex", name="w", way="key", env={"A": "1"}, args=("-x",))
+def test_what_is_written_down_is_the_whole_account() -> None:
+    add("codex", "w", "key", {"A": "1"}, ("-x",))
 
-    assert made.held() == {
+    said = json.loads((where("codex", "w") / "provider.json").read_text())
+
+    assert {key: value for key, value in said.items() if key != "made"} == {
         "cli": "codex",
         "name": "w",
         "way": "key",
         "env": {"A": "1"},
         "args": ["-x"],
-        "made": "",
     }
 
 
@@ -353,19 +356,7 @@ def test_a_backend_there_is_not_offers_nothing() -> None:
     assert ways("nobody") == ()
 
 
-# ------------------------------------------------------------------ env_of / filled
-
-
-def test_variables_of_your_own_are_read_off_the_lines_they_were_typed_as() -> None:
-    said = "\n# a comment\n A = 1 \nB=two=three\n\nEMPTY=\n"
-
-    assert env_of(said) == {"A": "1", "B": "two=three", "EMPTY": ""}
-
-
-@pytest.mark.parametrize("said", ["NOEQUALS", "=value", "  = x"])
-def test_a_line_that_is_not_a_variable_is_refused(said: str) -> None:
-    with pytest.raises(ValueError, match="is not NAME=VALUE"):
-        env_of(said)
+# ------------------------------------------------------------------------- filled
 
 
 def test_an_answer_is_filled_into_whatever_a_way_wrote_it_into() -> None:

@@ -34,7 +34,7 @@ from hmz.coganchor.agents.base import KEEPING, AgentBase
 from hmz.coganchor.agents.hooks import WAITING
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
-from hmz.coganchor.providers import Provider
+from hmz.model.accounts import Provider
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, offering
 

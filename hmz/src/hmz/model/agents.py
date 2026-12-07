@@ -120,7 +120,7 @@ def read_back(
     model, effort = parted(rest)
     if not (slash and cli and model.strip()):
         return None
-    # No effort is written `auto`, as a line writes it: see `hmz.coganchor.backends.AUTO`.
+    # No effort is written `auto`, as a line writes it: see `hmz.model.accounts.AUTO`.
     return Runs(f"{cli}/{model}:{effort.strip() or 'auto'}", provider)
 
 

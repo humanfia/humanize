@@ -95,7 +95,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
     from textual.await_complete import AwaitComplete
 
-    from hmz.coganchor.backends import Model
+    from hmz.model.accounts import Model
     from hmz.model.budget import Budget
 
 

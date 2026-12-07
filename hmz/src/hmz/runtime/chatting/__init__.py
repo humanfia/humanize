@@ -1150,7 +1150,7 @@ class _Talk:
         As the chat's agent from then on: recorded in the chat as a `set` and remembered for the
         workspace's next chat.
         """
-        from hmz.coganchor.backends import AUTO
+        from hmz.model.accounts import AUTO
         from hmz.runtime.epic import Drove
         from hmz.runtime.kept import Runs
         from hmz.runtime.settings import Settings
@@ -1344,8 +1344,8 @@ class _Talk:
         Returns:
           Whether it now runs as `wanted`; where not, it is left as it ran.
         """
-        from hmz.coganchor.backends import AUTO
         from hmz.flows import HarnessError
+        from hmz.model.accounts import AUTO
 
         _, model, effort = _at(wanted)
         lines = [f"/model {model}"] if model != self._as[1] else []
@@ -1546,7 +1546,7 @@ def _drove(said: AgentSpec, name: str) -> Drove:
 
 def _at(runs: Drove) -> tuple[str, str, str]:
     """An assistant's CLI, model and effort, the effort spelt as a line names it."""
-    from hmz.coganchor.backends import written
+    from hmz.model.accounts import written
 
     return runs.backend, runs.model, written(runs.effort)
 
@@ -1557,7 +1557,7 @@ def _running(handle: SessionHandle) -> tuple[str, str] | None:
     What the conversation runs at, which is the agent's only where the CLI's command moved
     the agent: Codex's moves the conversation alone.
     """
-    from hmz.coganchor.backends import written
+    from hmz.model.accounts import written
 
     agent = getattr(handle, "agent", None)
     if agent is None:

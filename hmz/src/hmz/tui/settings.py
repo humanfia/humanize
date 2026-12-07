@@ -103,7 +103,7 @@ if TYPE_CHECKING:
     from textual.app import App
     from textual.await_complete import AwaitComplete
 
-    from hmz.coganchor.backends import Model
+    from hmz.model.accounts import Model
 
 
 __all__ = ["GROUPS", "MOVED", "PAGES", "Adjusts", "menu", "page_of"]

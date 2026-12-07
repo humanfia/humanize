@@ -16,7 +16,7 @@ from hmz.coganchor.gateway import (
     spelled,
     spoken,
 )
-from hmz.coganchor.providers import Provider
+from hmz.model.accounts import Provider
 
 if TYPE_CHECKING:
     from importlib.machinery import ModuleSpec
