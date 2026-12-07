@@ -137,7 +137,7 @@ class Remotes:
 
 @dataclass
 class Daemons:
-    """The daemons written down, whose reach is the one double."""
+    """`hmz.reach.daemons.Daemons`, whose reach is the one double."""
 
     reach: Remotes = field(default_factory=Remotes)
 
@@ -151,7 +151,6 @@ class Hmz:
 
     settings: Settings = field(default_factory=Settings)
     flows: Flows = field(default_factory=Flows)
-    daemons: Daemons = field(default_factory=Daemons)
     accounts: Any = None
     #: The backends that open here without further setup, and each one asked about.
     opens: set[str] = field(default_factory=set[str])

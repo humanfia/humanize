@@ -166,6 +166,9 @@ ALLOWED: dict[str, set[str]] = {
         # A client of every daemon alike: the routes a daemon is written down by, and the
         # session this machine's is called over.
         "hmz.reach.routes",
+        # The daemons of other machines written down here, which this interface reaches, and
+        # the calls a batch apply carries to them.
+        "hmz.reach.daemons",
         "hmz.rpc",
         # Every text it says, which is the page's.
         "hmz.words",

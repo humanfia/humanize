@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-import hmz.daemon
+import hmz.reach.daemons
 from hmz.tui import pick
 from tests.unit.tui import doubles_u14 as doubles
 
@@ -19,10 +19,10 @@ if TYPE_CHECKING:
 @pytest.fixture
 def daemon(monkeypatch: pytest.MonkeyPatch) -> Iterator[doubles.Daemon]:
     """Another machine's daemon, `lab`, reached as the interface reaches one."""
-    held = doubles.Hmz()
-    monkeypatch.setattr(hmz.daemon, "Hmz", held)
+    held = doubles.Daemons()
+    monkeypatch.setattr(hmz.reach.daemons, "Daemons", lambda: held)
     pick.let_go()
-    yield held.daemons.reach.daemon
+    yield held.reach.daemon
     pick.let_go()
 
 
