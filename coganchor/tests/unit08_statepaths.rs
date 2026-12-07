@@ -1,4 +1,4 @@
-//! `tests/unit/coganchor/test_statepaths.py`, ported. Each case sets `HOME` and `PATH`,
+//! `hmz/tests/unit/coganchor/test_statepaths.py`, ported. Each case sets `HOME` and `PATH`,
 //! which are the process's, so the cases take turns.
 
 use std::ffi::OsString;

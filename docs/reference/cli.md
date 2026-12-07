@@ -25,7 +25,7 @@ python -m hmz ...
 | `hmz COMMAND --help` | Prints the help of one command. |
 | `hmz help --json` | Prints every command as one JSON document. See [hmz help](#hmz-help). |
 
-<!-- command list: written by scripts/cli_reference.py from the commands there are; do not edit by hand -->
+<!-- command list: written by tools/cli_reference.py from the commands there are; do not edit by hand -->
 
 | About | Command | What it does |
 | --- | --- | --- |
@@ -315,9 +315,9 @@ A relative `-w`/`--workspace` path is read from the directory the command is typ
 
 On failure, the command writes `hmz <command>: <message>` to standard error. With `--json` it prints `{"error": {"code": <code>, "message": <message>}}` on standard output instead; `code` is the daemon's error code, `503` if the daemon is unreachable, or `504` if it did not answer in time.
 
-The sections from here to `hmz internal` are written from the declarations by `scripts/cli_reference.py`.
+The sections from here to `hmz internal` are written from the declarations by `tools/cli_reference.py`.
 
-<!-- declared commands: written by scripts/cli_reference.py from src/hmz/cli/commands; do not edit by hand -->
+<!-- declared commands: written by tools/cli_reference.py from hmz/src/hmz/cli/commands; do not edit by hand -->
 
 ## hmz accounts
 

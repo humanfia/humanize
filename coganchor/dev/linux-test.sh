@@ -3,7 +3,7 @@
 # tests, then the given pytest arguments against the binary just built, with
 # HUMANIZE_COGANCHOR naming it. With no pytest arguments only the crate is checked.
 #
-#   coganchor/dev/linux-test.sh tests/integration/test_anchor_transport.py -x
+#   coganchor/dev/linux-test.sh hmz/tests/integration/test_anchor_transport.py -x
 #
 # pytest runs from a copy of the checkout inside the container (see below).
 #

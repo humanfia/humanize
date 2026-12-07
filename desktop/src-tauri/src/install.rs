@@ -69,7 +69,7 @@ const UV_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// an install compiles what it imports.
 const ASKING: Duration = Duration::from_secs(20);
 
-/// The Pythons hmz runs on: `requires-python` in pyproject.toml.
+/// The Pythons hmz runs on: `requires-python` in hmz/pyproject.toml.
 const PYTHON: &str = ">=3.13";
 
 /// The extra the app's hmz always has, so that it can open a `p2p` route.

@@ -5,10 +5,10 @@ import { test } from 'node:test'
 import { EFFORTS, HARNESSES, effortName, harnessName, modelName, modelRoute, verseName } from '../static/names.js'
 
 test('every harness Humanize drives is named as its vendor names it, one unknown as written', () => {
-  // The ids of `DRIVEN` (src/hmz/coganchor/agents/__init__.py).
+  // The ids of `DRIVEN` (hmz/src/hmz/coganchor/agents/__init__.py).
   const driven = ['agy', 'claude', 'codex', 'cursor-agent', 'dsh', 'grok', 'kimi', 'litellm', 'mcode', 'mimo', 'omp', 'opencode', 'pi', 'qwen']
   assert.deepEqual(Object.keys(HARNESSES).sort(), driven)
-  // The other ids a harness is asked for by (`aliases`, src/hmz/coganchor/backends.py).
+  // The other ids a harness is asked for by (`aliases`, hmz/src/hmz/coganchor/backends.py).
   assert.deepEqual(['claude-code', 'cursor-cli', 'antigravity'].map(harnessName), ['Claude Code', 'Cursor CLI', 'Antigravity'])
   const named = { claude: 'Claude Code', codex: 'Codex', 'cursor-agent': 'Cursor CLI', agy: 'Antigravity', grok: 'Grok Build', kimi: 'Kimi Code', qwen: 'Qwen Code', opencode: 'OpenCode', mimo: 'MiMo Code', mcode: 'MiniMax Code', pi: 'Pi', omp: 'Oh My Pi', dsh: 'DeepSeek Harness', litellm: 'LiteLLM' }
   for (const [id, name] of Object.entries(named)) assert.equal(harnessName(id), name)
@@ -17,7 +17,7 @@ test('every harness Humanize drives is named as its vendor names it, one unknown
 })
 
 test('every rung of every ladder is named, no rung is `Default`, and a fleet is said after its rung', () => {
-  // The rungs of the ladders in src/hmz/coganchor/backends.py.
+  // The rungs of the ladders in hmz/src/hmz/coganchor/backends.py.
   const rungs = ['ultracode', 'ultra', 'max', 'xhigh', 'extra-high', 'high', 'medium', 'low', 'minimal', 'none', 'off', 'as configured']
   assert.deepEqual(Object.keys(EFFORTS).sort(), [...rungs].sort())
   assert.equal(effortName('medium'), 'Medium')

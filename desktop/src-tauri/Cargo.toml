@@ -1,5 +1,5 @@
 # The app for macOS and Windows: a window on the page it carries. Its version is tauri.conf.json's
-# alone, which a release sets; this one stays 0.0.0, as pyproject.toml does on `main`.
+# alone, which a release sets; this one stays 0.0.0, as hmz/pyproject.toml does on `main`.
 
 [package]
 name = "humanize"

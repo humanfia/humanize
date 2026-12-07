@@ -13,7 +13,7 @@
 # a job when its own definition in this file changed -- not wherever this file changed. The
 # tests run in three shards a system, each about as long as the others on Linux, a package or
 # a topic at a time inside one, so none leans on another's; the organisation runs at most 20
-# jobs at once and 5 of them on macOS. `tests/system` runs real agents, and the web page in
+# jobs at once and 5 of them on macOS. `e2e` runs real agents, and the web page in
 # real browsers, and is never run here. docs/maintainer/ci.md has the rest.
 #
 # Caches: a run on `main` writes them, and every pull request, merge queue and tag reads them,
@@ -64,78 +64,80 @@ jobs:
           # rest lazily; core, anchor and web run `hmz` whole. runtime, flows and coganchor
           # import each other, so each is the three. A double counts for every topic whose
           # tests import it, and a document of prot/ for every suite whose tests read it,
-          # which tests/integration/test_core_ci_filters.py holds these to.
+          # which hmz/tests/integration/test_core_ci_filters.py holds these to.
           filters: |
             shared: &shared
               - pyproject.toml
+              - hmz/pyproject.toml
               - uv.lock
-              - src/hmz/*
+              - hmz/src/hmz/*
               # What the command line and the terminal interface say, and their tests read:
               # their own texts, and the page's catalogs.
-              - src/hmz/words/**
+              - hmz/src/hmz/words/**
               - web/static/i18n/**
-              - tests/conftest.py
-              - tests/integration/conftest.py
-              - tests/integration/flows/**
+              - conftest.py
+              - hmz/tests/homes.py
+              - hmz/tests/integration/conftest.py
+              - hmz/tests/integration/flows/**
             kernel: &kernel
-              - src/hmz/runtime/**
-              - src/hmz/flows/**
-              - src/hmz/coganchor/**
-            # tests/unit/conftest.py is under every unit test, and under no other.
+              - hmz/src/hmz/runtime/**
+              - hmz/src/hmz/flows/**
+              - hmz/src/hmz/coganchor/**
+            # hmz/tests/unit/conftest.py is under every unit test, and under no other.
             unit: &unit
               - *shared
-              - tests/unit/conftest.py
-            unit-cli: [*unit, src/hmz/cli/**, tests/unit/cli/**]
-            unit-coganchor: [*unit, src/hmz/coganchor/**, tests/unit/coganchor/**]
+              - hmz/tests/unit/conftest.py
+            unit-cli: [*unit, hmz/src/hmz/cli/**, hmz/tests/unit/cli/**]
+            unit-coganchor: [*unit, hmz/src/hmz/coganchor/**, hmz/tests/unit/coganchor/**]
             # The daemon's tests hold what it serves to the methods of prot/daemon/openrpc.json.
-            unit-daemon: [*unit, src/hmz/daemon/**, tests/unit/daemon/**, prot/daemon/openrpc.json]
-            unit-flows: [*unit, src/hmz/flows/**, tests/unit/flows/**]
-            unit-runtime: [*unit, src/hmz/runtime/**, tests/unit/runtime/**]
-            unit-sdk: [*unit, src/hmz/sdk/**, tests/unit/sdk/**]
-            unit-tui: [*unit, src/hmz/tui/**, tests/unit/tui/**]
+            unit-daemon: [*unit, hmz/src/hmz/daemon/**, hmz/tests/unit/daemon/**, prot/daemon/openrpc.json]
+            unit-flows: [*unit, hmz/src/hmz/flows/**, hmz/tests/unit/flows/**]
+            unit-runtime: [*unit, hmz/src/hmz/runtime/**, hmz/tests/unit/runtime/**]
+            unit-sdk: [*unit, hmz/src/hmz/sdk/**, hmz/tests/unit/sdk/**]
+            unit-tui: [*unit, hmz/src/hmz/tui/**, hmz/tests/unit/tui/**]
             # The page's files, which hmz.web serves out of the checkout's web/static.
-            unit-web: [*unit, src/hmz/web/**, tests/unit/web/**, web/static/**]
-            # The modules at the top of src/hmz/, which `shared` already holds.
-            # tests/unit/hmz/test_page.py finds the page's files in the checkout.
-            unit-hmz: [*unit, tests/unit/hmz/**, web/static/index.html, web/static/vendor/codemirror.js]
-            unit-words: [*unit, tests/unit/words/**]
-            unit-rpc: [*unit, src/hmz/rpc/**, tests/unit/rpc/**, prot/daemon/openrpc.json]
-            unit-trust: [*unit, src/hmz/trust/**, tests/unit/trust/**]
-            unit-reach: [*unit, src/hmz/reach/**, tests/unit/reach/**]
-            unit-p2p: [*unit, src/hmz/p2p/**, tests/unit/p2p/**]
+            unit-web: [*unit, hmz/src/hmz/web/**, hmz/tests/unit/web/**, web/static/**]
+            # The modules at the top of hmz/src/hmz/, which `shared` already holds.
+            # hmz/tests/unit/hmz/test_page.py finds the page's files in the checkout.
+            unit-hmz: [*unit, hmz/tests/unit/hmz/**, web/static/index.html, web/static/vendor/codemirror.js]
+            unit-words: [*unit, hmz/tests/unit/words/**]
+            unit-rpc: [*unit, hmz/src/hmz/rpc/**, hmz/tests/unit/rpc/**, prot/daemon/openrpc.json]
+            unit-trust: [*unit, hmz/src/hmz/trust/**, hmz/tests/unit/trust/**]
+            unit-reach: [*unit, hmz/src/hmz/reach/**, hmz/tests/unit/reach/**]
+            unit-p2p: [*unit, hmz/src/hmz/p2p/**, hmz/tests/unit/p2p/**]
             integration-agents:
               - *shared
               - *kernel
-              - src/hmz/cli/**
-              - tests/integration/*_agents*.py
+              - hmz/src/hmz/cli/**
+              - hmz/tests/integration/*_agents*.py
             integration-daemon:
               - *shared
               - *kernel
-              - src/hmz/{cli,daemon,reach,rpc,sdk,trust,web}/**
+              - hmz/src/hmz/{cli,daemon,reach,rpc,sdk,trust,web}/**
               - web/static/**
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
-              - tests/integration/*_daemon*.py
-              - tests/integration/doubles_core.py
-              - tests/integration/doubles_ssh.py
+              - hmz/tests/integration/*_daemon*.py
+              - hmz/tests/integration/doubles_core.py
+              - hmz/tests/integration/doubles_ssh.py
             integration-tui:
               - *shared
               - *kernel
-              - src/hmz/{cli,daemon,reach,rpc,trust,tui}/**
+              - hmz/src/hmz/{cli,daemon,reach,rpc,trust,tui}/**
               # test_tui_themes.py holds the terminal's presets to the page's.
               - web/static/presets.js
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
-              - tests/integration/*_tui*.py
-              - tests/integration/doubles_daemon.py
-              - tests/integration/doubles_ssh.py
+              - hmz/tests/integration/*_tui*.py
+              - hmz/tests/integration/doubles_daemon.py
+              - hmz/tests/integration/doubles_ssh.py
             integration-core:
               - *shared
-              - src/hmz/**
+              - hmz/src/hmz/**
               - web/static/**
-              - tests/integration/*_core*.py
-              - tests/integration/doubles_daemon.py
-              # tests/integration/test_core_cli_reference.py holds the reference to what the
+              - hmz/tests/integration/*_core*.py
+              - hmz/tests/integration/doubles_daemon.py
+              # hmz/tests/integration/test_core_cli_reference.py holds the reference to what the
               # script writes from the commands, and test_core_cli_pages.py every command to its
               # page of prot/cli/.
               - prot/cli/**
@@ -144,56 +146,56 @@ jobs:
               - prot/daemon/openrpc.json
               # test_core_runtime_coverage.py holds every unit's effects.yaml to the variables
               # and hosts the code names, which it reads in the page, the crate and the desktop
-              # app as well as in src/hmz.
+              # app as well as in hmz/src/hmz.
               - prot/*/effects.yaml
               # test_core_stubs.py holds hmz.flows and hmz.sdk to their stubs, less what
               # each allowlist names.
               - prot/flow/**
               - prot/sdk/**
-              - tests/integration/stubtest_allowlist_*.txt
+              - hmz/tests/integration/stubtest_allowlist_*.txt
               - coganchor/src/**
               - desktop/src-tauri/src/**
-              - scripts/cli_reference.py
+              - tools/cli_reference.py
               # test_core_words.py holds the page's catalogs to its calls by this script.
-              - scripts/words_gui.py
+              - tools/words_gui.py
               - docs/reference/cli.md
               # test_core_ci_filters.py holds these filters and the shards to the tests.
               - .github/workflows/suite.yml
             integration-anchor:
               - *shared
-              - src/hmz/**
+              - hmz/src/hmz/**
               - web/static/**
               - coganchor/**
               - Cargo.toml
               - Cargo.lock
               # The controller's methods, as test_anchor_controller.py calls them.
               - prot/coganchor/openrpc.json
-              - tests/integration/*_anchor*.py
+              - hmz/tests/integration/*_anchor*.py
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
-              - tests/integration/doubles_core.py
+              - hmz/tests/integration/doubles_core.py
             integration-web:
               - *shared
-              - src/hmz/**
+              - hmz/src/hmz/**
               - web/static/**
-              - tests/integration/*_web*.py
+              - hmz/tests/integration/*_web*.py
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
               # The headers and the policy a page is served with are read out of openapi.yaml.
               - prot/web/**
-              - tests/integration/doubles_core.py
-              - tests/integration/doubles_daemon.py
-              - tests/integration/doubles_ssh.py
+              - hmz/tests/integration/doubles_core.py
+              - hmz/tests/integration/doubles_daemon.py
+              - hmz/tests/integration/doubles_ssh.py
             # A daemon reached over each carrier: ssh through its double, tcp under TLS-PSK, and
             # p2p over a fake signalling medium. reach dials ssh through coganchor.
             integration-reach:
               - *shared
               - *kernel
-              - src/hmz/{cli,daemon,reach,rpc,p2p,trust}/**
+              - hmz/src/hmz/{cli,daemon,reach,rpc,p2p,trust}/**
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
-              - tests/integration/*_reach*.py
-              - tests/integration/doubles_ssh.py
+              - hmz/tests/integration/*_reach*.py
+              - hmz/tests/integration/doubles_ssh.py
             # The page's own modules, tested by node alone, its writes against the methods of
             # prot/daemon/openrpc.json.
             js:
@@ -341,16 +343,16 @@ jobs:
       # The page, where an install finds it, as publish.yml stages it.
       - name: Stage the page
         if: ${{ !cancelled() }}
-        run: rm -rf src/hmz/web/static && cp -R web/static src/hmz/web/static
+        run: rm -rf hmz/src/hmz/web/static && cp -R web/static hmz/src/hmz/web/static
 
       # As publish.yml stages it: where hmz.rpc reads the daemon's methods in an install.
       - name: Stage the daemon's OpenRPC document
         if: ${{ !cancelled() }}
-        run: cp prot/daemon/openrpc.json src/hmz/rpc/openrpc.json
+        run: cp prot/daemon/openrpc.json hmz/src/hmz/rpc/openrpc.json
 
       - name: Build the wheel and the sdist
         if: ${{ !cancelled() }}
-        run: uv build --no-sources --out-dir dist
+        run: uv build --package hmz --no-sources --out-dir dist
 
       - name: The wheel carries the page
         if: ${{ !cancelled() }}
@@ -440,19 +442,19 @@ jobs:
             if [[ $suite == unit ]]; then
               for package in $PACKAGES; do
                 echo "::group::unit $package"
-                uv run --frozen --all-extras pytest "tests/unit/$package" --durations=10 \
-                  || { status=1; echo "::error::tests/unit/$package failed"; }
+                uv run --frozen --all-extras pytest "hmz/tests/unit/$package" --durations=10 \
+                  || { status=1; echo "::error::hmz/tests/unit/$package failed"; }
                 echo "::endgroup::"
               done
               continue
             fi
             # A topic its first tests have not reached yet.
-            if ! compgen -G "tests/integration/test_${suite}_*.py" > /dev/null; then
+            if ! compgen -G "hmz/tests/integration/test_${suite}_*.py" > /dev/null; then
               echo "::notice::integration $suite has no tests yet"
               continue
             fi
             echo "::group::integration $suite"
-            PYTEST_XDIST_AUTO_NUM_WORKERS=$workers uv run --frozen --all-extras pytest tests/integration/test_"$suite"_*.py \
+            PYTEST_XDIST_AUTO_NUM_WORKERS=$workers uv run --frozen --all-extras pytest hmz/tests/integration/test_"$suite"_*.py \
               --durations=25 --timeout-method=thread -o faulthandler_timeout=240 \
               || { status=1; echo "::error::integration $suite failed"; }
             echo "::endgroup::"

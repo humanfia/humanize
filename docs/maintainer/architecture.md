@@ -1,11 +1,11 @@
 ---
 title: Architecture
-description: Find the part of the repository and the layer of src/hmz a change belongs in.
+description: Find the part of the repository and the layer of hmz/src/hmz a change belongs in.
 ---
 
 # Architecture
 
-Where a change goes: the parts of the repository, the layers of `src/hmz` and what each may
+Where a change goes: the parts of the repository, the layers of `hmz/src/hmz` and what each may
 import, and the files to visit for the two changes that cross many layers, a backend and a
 command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/checks) have the rest.
 
@@ -14,17 +14,20 @@ command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/che
 | Path | Holds |
 | --- | --- |
 | `prot/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `prot/` changes only when a maintainer asked for it |
-| `src/hmz/` | The Python package `hmz`: the command line, the terminal interface, the web page's server, the daemon, the flow API, the SDK. Nothing in it runs on a target |
+| `hmz/` | The Python package `hmz`, with its own `pyproject.toml`: its source in `hmz/src/hmz/` -- the command line, the terminal interface, the web page's server, the daemon, the flow API, the SDK, nothing of which runs on a target -- and its tests in `hmz/tests/` (`unit/`, `integration/`: [where a test goes](/maintainer/tests)). `hmz/README.md` and `hmz/LICENSE` are copies of the root's, which a pre-commit hook keeps |
 | `web/` | The web page, the package `@hmz/web`: its files in `web/static/`, which `hmz web` serves and the desktop app carries, their tests in `web/tests/`, and the build of its third-party code in `web/vendor/`. A release copies `web/static/` into the wheel, where `hmz.page` finds it; a checkout serves it where it is |
-| `coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; it also holds the fence and the credential helper ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
+| `coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; it also holds the fence and the credential helper ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `hmz/src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `Cargo.toml` | The Cargo workspace of `coganchor/` and `desktop/src-tauri/`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
 | `docs/` | The documentation site |
-| `tests/` | `unit/`, `integration/` and `system/`: [where a test goes](/maintainer/tests) |
+| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](/maintainer/tests)) |
+| `tools/` | The scripts maintainers run by hand: the CLI reference's writer, and the checks and the writer of the interfaces' texts |
+| `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of `hmz/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and the plugin every test of `hmz/tests/` and `e2e/` starts from, `hmz/tests/homes.py`, which `conftest.py` loads |
+| `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `web/`, `desktop/` and `docs/`, on one `pnpm-lock.yaml` |
 
 Humanize ships no flow. Every flow lives in a repository of its own, listed in
 [humanfia/flowverse](https://github.com/humanfia/flowverse); the stand-ins the integration
-tests run are in `tests/integration/flows/`.
+tests run are in `hmz/tests/integration/flows/`.
 
 ### The protocol
 
@@ -76,11 +79,11 @@ credential helper run inside a cog's turn, as options of `turns.start`, or as `p
 the controller's own machine. An edge that closes while its turn runs is brought up again by the next
 way in that order, never an earlier one, and the turn ends once none is left.
 
-## The layers of `src/hmz`
+## The layers of `hmz/src/hmz`
 
 Each top-level package is a layer, and some packages of `runtime` are layers of their own. A
 module may import its own layer and only the layers this table gives it.
-`tests/integration/test_core_layering.py` holds the same table as `ALLOWED` and fails the run
+`hmz/tests/integration/test_core_layering.py` holds the same table as `ALLOWED` and fails the run
 on an import outside it: to add a layer or an edge, edit `ALLOWED` and this table together.
 
 | Layer | Holds | May import |
@@ -118,7 +121,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 
 Naming a layer covers every module inside it, but in `cli`'s `CLI_EDGES`, which name each
 module alone, and a module's layer is the longest one it is under. `atomic`, `where`, `page`
-and `model`, the modules at the top of `src/hmz/`, are under every layer: any layer may import them,
+and `model`, the modules at the top of `hmz/src/hmz/`, are under every layer: any layer may import them,
 as it may `hmz` itself, and they import nothing of Humanize's but `hmz`. A type or a pure
 function two layers would each name goes in `model` rather than in the higher of them; anything
 that keeps state or reaches a file beyond its own stays in its layer. The test also holds that:
@@ -139,7 +142,7 @@ One rule no test checks: import another layer inside the function that needs it,
 top of the module, so that `hmz exec` pays only for what it uses. Ruff's `PLC0415` is off for
 this.
 
-Nothing sits at the top of `src/hmz/` but `__init__.py`, `__main__.py` and the four modules
+Nothing sits at the top of `hmz/src/hmz/` but `__init__.py`, `__main__.py` and the four modules
 under every layer, `atomic.py`, `where.py`, `page.py` and `model.py`. Name a module for what it holds, in
 the words `hmz` and the docs use.
 
@@ -183,17 +186,17 @@ needs no code: it is added from the Accounts page of the settings. Otherwise, in
    `runtime/tracing/collector.py`. A row of `_KINDS` and a branch of `_spent` in
    `runtime/watching/tally.py`.
 4. **Name it on the page**: a row in `web/static/names.js`.
-5. **Test it.** Unit tests of the driver in `tests/unit/coganchor/` with the CLI's process
+5. **Test it.** Unit tests of the driver in `hmz/tests/unit/coganchor/` with the CLI's process
    mocked. A fake of the CLI, its flags read off the real `--help`, and
-   `tests/integration/test_agents_<name>.py` driving it. Its cheapest model in `CHEAPEST` in
-   `tests/system/test_harness_task.py`.
+   `hmz/tests/integration/test_agents_<name>.py` driving it. Its cheapest model in `CHEAPEST` in
+   `e2e/test_harness_task.py`.
 6. **Say so** in the docs pages that list the backends. Where `prot/` lists them too,
    propose the change.
 
 ```sh
-uv run pytest tests/unit/coganchor tests/unit/flows tests/unit/runtime \
-    tests/integration/test_agents_<name>.py tests/integration/test_core_layering.py
-uv run pytest -n0 tests/system/test_harness_task.py -k <name>   # real tokens
+uv run pytest hmz/tests/unit/coganchor hmz/tests/unit/flows hmz/tests/unit/runtime \
+    hmz/tests/integration/test_agents_<name>.py hmz/tests/integration/test_core_layering.py
+uv run pytest -n0 e2e/test_harness_task.py -k <name>   # real tokens
 ```
 
 ## Adding a command
@@ -204,7 +207,7 @@ uv run pytest -n0 tests/system/test_harness_task.py -k <name>   # real tokens
    `hmz internal` routes.
 3. Its output through `cli/output.py` where it has a `--json`.
 4. A terse help: every flag's help, summary, description and epilog is thirty words or fewer.
-   A unit test in `tests/unit/cli/` fails on anything longer.
+   A unit test in `hmz/tests/unit/cli/` fails on anything longer.
 
 ## The web page
 
@@ -229,7 +232,7 @@ as they are, speaking JSON-RPC to daemons (`rpc/`, `api.js`).
   them. A key that begins with `//` is a note to whoever edits the file, which nothing looks up.
   `i18n.js` fetches English and the page's language as it loads; the command line and the
   terminal interface read the same files through `hmz.words`, and
-  `uv run python scripts/words_gui.py` says where they and the page's calls part. Names stay
+  `uv run python tools/words_gui.py` says where they and the page's calls part. Names stay
   in Latin script: Humanize, Ai-chan, Nous, Epic, Flow, Flowverse, Harness, Daemon, Exomyth,
   Agent, Worktree, and every harness and model. `web/tests/i18n.test.mjs` holds the catalogs to the source.
 - **Third-party code.** `web/package.json` pins it, in the workspace's one `pnpm-lock.yaml`,
@@ -237,6 +240,6 @@ as they are, speaking JSON-RPC to daemons (`rpc/`, `api.js`).
   page imports it from `/vendor/` only. After changing a version, run `pnpm install &&
   pnpm build` in `web/` and commit what it wrote.
   CI's `vendor` job fails when the committed files differ.
-- **Tests.** `node --test 'web/tests/*.test.mjs'` for the modules; `tests/system/web/`
+- **Tests.** `node --test 'web/tests/*.test.mjs'` for the modules; `e2e/web/`
   for the page in real browsers. A test imports `./files.mjs` before anything else, so that
   `fetch` reads the page's own files from disk as `i18n.js` fetches its catalogs.

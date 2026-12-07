@@ -26,7 +26,7 @@ export const HARNESSES = {
   qwen: 'Qwen Code',
 }
 
-/** The other ids a harness is asked for by (`aliases`, src/hmz/coganchor/backends.py). */
+/** The other ids a harness is asked for by (`aliases`, hmz/src/hmz/coganchor/backends.py). */
 const ALIASES = { antigravity: 'agy', 'claude-code': 'claude', 'cursor-cli': 'cursor-agent' }
 
 /** Every rung of every harness's ladder, in the page's language; `xhigh` and Cursor's `extra-high` are one name. `Ultracode` is a product's name, kept as written. */

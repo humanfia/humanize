@@ -1,4 +1,4 @@
-//! `tests/unit/coganchor/test_policy.py`'s `Layout` and `Router` cases, ported.
+//! `hmz/tests/unit/coganchor/test_policy.py`'s `Layout` and `Router` cases, ported.
 
 use coganchor::cog::router::{Layout, Place, Router, RouterConfig};
 

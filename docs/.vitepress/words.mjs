@@ -6,7 +6,7 @@
 //
 // The words are in theme/home/copy.ts, but the page's title and description, which are the
 // frontmatter of index.md. It reads the sources, so it needs no build. It fails on: a banner
-// that is not the description pyproject.toml gives the repository (the full stop aside), or a
+// that is not the description hmz/pyproject.toml gives the repository (the full stop aside), or a
 // title that does not end with it; a tab or a button that is more than one word; and any string
 // of copy.ts, or the title or description, that is missing or empty.
 //
@@ -25,13 +25,13 @@ const { BANNER, WORDS, SCALE, INFRA, PILLARS, SCENES } = await import(`data:text
 const bare = (text) => text.replace(/\.$/, '')
 const front = (page, key) => new RegExp(`^${key}: "([^"\\n]*)"$`, 'm').exec(page)?.[1]
 
-const description = /^description = "([^"\n]*)"$/m.exec(await read('../pyproject.toml'))?.[1]
+const description = /^description = "([^"\n]*)"$/m.exec(await read('../hmz/pyproject.toml'))?.[1]
 const index = await read('index.md')
 const title = front(index, 'title')
 
 const wrong = []
 
-if (!description) wrong.push('pyproject.toml: no description to hold the banner to')
+if (!description) wrong.push('hmz/pyproject.toml: no description to hold the banner to')
 else {
   if (bare(BANNER) !== bare(description)) wrong.push(`BANNER: "${BANNER}" is not the repository's description, "${description}"`)
   if (!title?.endsWith(bare(description))) wrong.push(`index.md: the title "${title}" does not end with the repository's description`)

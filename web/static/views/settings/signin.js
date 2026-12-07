@@ -1,7 +1,7 @@
 // What a harness's ways of signing in, and what each of them asks for, say of themselves
 // (`about` of `accounts.list`), in the page's language: the daemon gives each out of the set its
 // harnesses hold, in English, and one the page does not know is said as the daemon says it.
-// tests/integration/test_web_signin.py holds this table
+// hmz/tests/integration/test_web_signin.py holds this table
 // to what the daemon gives.
 
 import { t } from '../../i18n.js'

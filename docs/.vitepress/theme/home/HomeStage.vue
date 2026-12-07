@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The stage: one screen that plays the product a scene at a time, and the tabs that name the
-// scenes. Each scene is a reel of the real interface (tests/system/docs/test_docs_home_*.py):
+// scenes. Each scene is a reel of the real interface (e2e/docs/test_docs_home_*.py):
 // an SVG that plays by itself in an <img>, in four files -- for a desk and for a phone, each in
 // the light theme and in the dark one -- of which the one that fits the reader is shown.
 //
@@ -34,7 +34,7 @@ const PHONE_WIDE = '(max-width: 640px)'
 /** What `window="desktop"` draws around a frame for its shadow (`_SHADOW` in shots.py): the
  *  screen shows the window to its own edge, and is the frame it stands in. */
 const SHADOW = { side: 44, above: 28, below: 60 }
-/** The sizes the scenes are shot at (tests/system/docs/home.py), until the files say. */
+/** The sizes the scenes are shot at (e2e/docs/home.py), until the files say. */
 const DESK = { width: 1040 + 2 * SHADOW.side, height: 680 + SHADOW.above + SHADOW.below, seconds: 8 }
 const PHONE = { width: 392, height: 520, seconds: 8 }
 /** How long the scenes wait for one that did not load before they go on to the next. */

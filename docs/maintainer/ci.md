@@ -18,7 +18,7 @@ how much of it a commit gets:
 | --- | --- | --- |
 | `plan` | decides what the rest runs | always |
 | `static` | every pre-commit hook, the specs of `prot/` through their validators, then the wheel and sdist built with the page copied in, as a release builds them, and checked with `twine` | always |
-| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `tests/integration/test_<topic>_*.py`. Three shards a system: `anchor`; `tui core web reach`; `unit agents daemon` | that package, or what that topic's tests import |
+| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Three shards a system: `anchor`; `tui core web reach`; `unit agents daemon` | that package, or what that topic's tests import |
 | `js` | the page's modules, by `node --test` | `web/static/`, or the page's tests in `web/tests/` |
 | `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `pnpm-lock.yaml` |
 | `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, or the workspace's `Cargo.toml` or `Cargo.lock` |
@@ -26,8 +26,9 @@ how much of it a commit gets:
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
 
 In `pr.yml`, `plan` reads the filters written in `suite.yml`: a job runs only where the change
-could alter its result. `pyproject.toml`, `uv.lock`, a file directly in `src/hmz/` or the shared
-`conftest.py` files run every package and topic. A change to `suite.yml` runs a job only where
+could alter its result. `pyproject.toml`, `hmz/pyproject.toml`, `uv.lock`, a file directly in
+`hmz/src/hmz/`, `hmz/tests/homes.py` or the shared `conftest.py` files run every package and
+topic. A change to `suite.yml` runs a job only where
 it changed that job's own definition (its `if` aside), and every job where it changed the
 `env`, `permissions` or inputs all of them share; its filters run nothing but the `core` topic,
 whose `test_core_ci_filters.py` holds them to the tests.
@@ -66,8 +67,8 @@ built from, and a run that hits a cache writes nothing:
 ## Following a failure
 
 - CI runs each package and topic alone, so a test that leans on another's passes in a plain
-  `uv run pytest` and fails there. Run the one command: `uv run pytest tests/unit/<package>`
-  or `uv run pytest tests/integration/test_<topic>_*.py`.
+  `uv run pytest` and fails there. Run the one command: `uv run pytest hmz/tests/unit/<package>`
+  or `uv run pytest hmz/tests/integration/test_<topic>_*.py`.
 - `static` prints the diff each hook wants: run `uv run pre-commit run --all-files`, commit
   what it changed, and push.
 - `gh pr checks --watch` follows a run, and `gh run view --log-failed` prints what failed. In

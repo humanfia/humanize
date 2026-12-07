@@ -11,7 +11,7 @@ is yanked, and the next one fixes it.
 
 ## How it works
 
-`main`'s `pyproject.toml`, `desktop/src-tauri/tauri.conf.json` and
+`main`'s `hmz/pyproject.toml`, `desktop/src-tauri/tauri.conf.json` and
 `coganchor/Cargo.toml` say `0.0.0`. Any pushed tag `vX.Y.Z`, or `vX.Y.Z-beta.1` and the
 like, releases the commit it names as that version: nothing checks the branch or the version.
 
@@ -45,8 +45,8 @@ pre-release on GitHub and never the latest release; the newest tag without one i
 
 ## Cut a release
 
-1. **Run the system tests that cover what changed** since the last release, on the commit you
-   are about to release, a file at a time: `uv run pytest tests/system/test_flows_ralph.py`.
+1. **Run the end-to-end tests that cover what changed** since the last release, on the commit you
+   are about to release, a file at a time: `uv run pytest e2e/test_flows_ralph.py`.
    CI never runs them.
 2. **Tag the commit and push the tag.**
 
@@ -68,8 +68,8 @@ pre-release on GitHub and never the latest release; the newest tag without one i
 
 A patch to an older release: branch `release/X.Y` from its tag, cherry-pick the fix, push the
 branch, which runs `check.yml` on it, and tag its tip. **Checking the package without releasing**: copy in what
-`publish.yml` copies (`rm -rf src/hmz/web/static && cp -R web/static src/hmz/web/static` and
-`cp prot/daemon/openrpc.json src/hmz/rpc/`), `uv build --no-sources`, then
+`publish.yml` copies (`rm -rf hmz/src/hmz/web/static && cp -R web/static hmz/src/hmz/web/static` and
+`cp prot/daemon/openrpc.json hmz/src/hmz/rpc/`), `uv build --package hmz --no-sources`, then
 `uvx --from dist/hmz-*.whl hmz --version`, and remove both copies again.
 
 ## Yanking

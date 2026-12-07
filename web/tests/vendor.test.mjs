@@ -1,6 +1,6 @@
 // The editor's bundle, as far as it reads without a page: which language a file is opened in,
 // and a theme drawn from the page's colours. The terminal's bundle needs a window to load, and
-// is tried in a browser by tests/system/web/test_web_vendor.py.
+// is tried in a browser by e2e/web/test_web_vendor.py.
 
 import './files.mjs'
 import assert from 'node:assert/strict'
