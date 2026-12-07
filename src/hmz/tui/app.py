@@ -390,7 +390,7 @@ def _chats(
     """
     import secrets
 
-    from hmz.daemon import Refused
+    from hmz.model import Refused
 
     idem = None if method in _CHAT_READS else secrets.token_urlsafe(12)
     if afar is not None:
@@ -399,8 +399,7 @@ def _chats(
                 method, params, idem=idem, seconds=_PATIENCE * 3
             )
         return dict(answered or {})
-    from hmz import daemon
-    from hmz.daemon import where
+    from hmz import daemon, where
     from hmz.daemon.link import dialed
     from hmz.rpc import Closed, RpcError
 
@@ -4202,7 +4201,7 @@ class Humanize(App[None]):
           worktree: Whether it works in a worktree of its own.
           env: The environment it works in, as `-e` spells one; the folder itself for None.
         """
-        from hmz.daemon import where
+        from hmz import where
 
         self._flow_shown = False
         self._chat_slot = self._chat_id = ""
@@ -4291,7 +4290,7 @@ class Humanize(App[None]):
             self._forgets_prefer(kept)
             self._chat_runs = self._chat_agent(kept)
             if self._epic_as:
-                from hmz.daemon import where
+                from hmz import where
 
                 # Which clears the screen, and opens it as it opens.
                 self._relinks(where.chat())
@@ -5539,7 +5538,7 @@ class Humanize(App[None]):
           slot: The host holding it as `chat.list` has just said it, "" for none; or None to
             ask the hosts of this workspace.
         """
-        from hmz.daemon import where
+        from hmz import where
 
         self._flow_shown = False
         held = self._holding(chat) if slot is None else slot or None
@@ -5636,7 +5635,7 @@ class Humanize(App[None]):
         Args:
           argv: Whatever was typed after the command, which is nothing.
         """
-        from hmz.daemon import where
+        from hmz import where
 
         if argv:
             self.show(f"hmz: {t('`/chat` takes no arguments.')}", "red")
@@ -6598,7 +6597,7 @@ class Humanize(App[None]):
         Args:
           task: Its first message, or the message that carries it on, already on the screen.
         """
-        from hmz.daemon import where
+        from hmz import where
 
         resume, self._continuing = self._continuing, None
         if resume is None and self._chat_runs is None:

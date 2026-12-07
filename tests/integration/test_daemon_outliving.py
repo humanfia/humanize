@@ -14,8 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import daemon
-from hmz.daemon import where
+from hmz import daemon, where
 from hmz.runtime import epic
 from tests.integration.doubles_daemon import (
     SAYS,

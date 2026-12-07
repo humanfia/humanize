@@ -17,7 +17,8 @@ from unittest import mock
 import pytest
 
 from hmz.flows import Budget, BudgetExceeded, FlowNotFound, Usage
-from hmz.runtime import Host, Refused, flowing
+from hmz.model import Refused
+from hmz.runtime import Host, flowing
 from hmz.runtime.chatting import ChatEnd
 from hmz.runtime.doing import hosting
 from hmz.runtime.doing.hosting import record

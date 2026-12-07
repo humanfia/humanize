@@ -13,7 +13,7 @@ from unittest import mock
 
 import pytest
 
-from hmz.daemon import where
+from hmz import where
 from hmz.reach import ProcessPipe, Route, SocketPipe, StreamPipe, command, dial
 
 if TYPE_CHECKING:

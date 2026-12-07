@@ -22,7 +22,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.daemon import where
+from hmz import where
 from hmz.daemon.reach import KIND
 
 if TYPE_CHECKING:

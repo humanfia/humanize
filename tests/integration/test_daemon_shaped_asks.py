@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz import daemon
-from hmz.runtime import Refused
+from hmz.model import Refused
 from tests.integration.doubles_daemon import (
     REVIEWS,
     Heard,

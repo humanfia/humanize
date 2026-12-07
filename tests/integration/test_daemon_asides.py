@@ -13,8 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import daemon
-from hmz.daemon import where
+from hmz import daemon, where
 from hmz.runtime.epic import chats, every, read
 from hmz.sdk import Refused
 from hmz.sdk.client import Client

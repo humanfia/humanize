@@ -1219,8 +1219,7 @@ def _started_there(folder: str, start: Mapping[str, Any]) -> str:
     """
     import secrets
 
-    from hmz import daemon
-    from hmz.daemon import where
+    from hmz import daemon, where
     from hmz.daemon.link import dialed
     from hmz.rpc import Closed, RpcError
 

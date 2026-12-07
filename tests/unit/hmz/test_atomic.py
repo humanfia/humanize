@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor.atomic import creates, writes
+from hmz.atomic import creates, writes
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator

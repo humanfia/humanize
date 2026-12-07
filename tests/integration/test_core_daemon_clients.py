@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.daemon import where
+from hmz import where
 from hmz.flows import (
     CapabilityMissing,
     GoalCommandAgentMixin,

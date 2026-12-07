@@ -28,12 +28,13 @@ from hmz.flows import (
     RequirementError,
     Usage,
 )
+from hmz.model import Refused
 from hmz.runtime import epic, flowing
 from hmz.runtime.flowing import environments, harnesses
 from hmz.runtime.flowing import specs as flowing_specs
 from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
 from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES, Ask
-from hmz.runtime.runner import Line, Refused, Runner, read_line
+from hmz.runtime.runner import Line, Runner, read_line
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable

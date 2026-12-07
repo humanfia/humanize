@@ -1,4 +1,4 @@
-"""`hmz.daemon.where`: the daemon's directory, and what is written down in it."""
+"""`hmz.where`: the daemon's directory, and what is written down in it."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 import hmz
-from hmz.daemon import where
+from hmz import where
 
 
 def test_the_names_in_the_directory_are_distinct_files() -> None:

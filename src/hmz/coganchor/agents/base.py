@@ -3056,7 +3056,7 @@ class SessionBase(ABC):
         import filecmp
         import stat
 
-        from hmz.coganchor import atomic
+        from hmz import atomic
 
         source = self._recalled_from
         if source is None:

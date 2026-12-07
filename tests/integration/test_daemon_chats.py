@@ -24,9 +24,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import config, daemon, data, state
-from hmz.daemon import where
+from hmz import config, daemon, data, state, where
 from hmz.daemon.link import dialed, reached
+from hmz.model import Refused
 from hmz.rpc import RpcError
 from hmz.runtime import Hmz, backing
 from hmz.runtime.chatting import STOPPED, TURN_OPEN
@@ -217,7 +217,7 @@ def test_two_chats_and_a_flow_go_at_once_in_one_workspace(workspace: Path) -> No
                 slot_second: ("chat", "", chat_second, "done"),
             }
             # A second flow is still one too many on the workspace's own host.
-            with pytest.raises(daemon.Refused, match="already running"):
+            with pytest.raises(Refused, match="already running"):
                 flow.start("./waits", "again", budget={"cost": 1})
         finally:
             first.close()
@@ -237,11 +237,11 @@ def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
     link.chat_say("/compact")
     assert until(_asked(heard, "you said: /compact"))
     # What the frontend serves is not said to the chat.
-    with pytest.raises(daemon.Refused, match=r"/clear is served by the frontend"):
+    with pytest.raises(Refused, match=r"/clear is served by the frontend"):
         link.chat_say("/clear")
-    with pytest.raises(daemon.Refused, match=r"say it to the chat with chat\.say"):
+    with pytest.raises(Refused, match=r"say it to the chat with chat\.say"):
         link.say("hello")
-    with pytest.raises(daemon.Refused, match=r"a chat is started with chat\.start"):
+    with pytest.raises(Refused, match=r"a chat is started with chat\.start"):
         link.start("chat", "hello", agents={"assistant": AGENT})
 
     commands = link.chat_commands()
@@ -321,9 +321,9 @@ def test_a_chat_is_started_with_a_permission_and_set_to_another(
             "workspace-write",
         )
         unpermitted = r"permission is read-only, workspace-write or danger-full-access"
-        with pytest.raises(daemon.Refused, match=unpermitted):
+        with pytest.raises(Refused, match=unpermitted):
             link.chat_set(permission="ask")
-        with pytest.raises(daemon.Refused, match=unpermitted):
+        with pytest.raises(Refused, match=unpermitted):
             link.chat(AGENT, "again", permission="plan")
     finally:
         link.close()
@@ -346,15 +346,15 @@ def test_a_chat_that_cannot_be_started_is_refused_before_anything_starts(
     workspace: Path,
 ) -> None:
     with daemon.attach("sdk", workspace=workspace, slot=where.chat()) as link:
-        with pytest.raises(daemon.Refused, match="a chat starts with something said"):
+        with pytest.raises(Refused, match="a chat starts with something said"):
             link.chat(AGENT, "")
-        with pytest.raises(daemon.Refused, match="an agent for the chat is named"):
+        with pytest.raises(Refused, match="an agent for the chat is named"):
             link.chat("", "hello")
-        with pytest.raises(daemon.Refused, match="is not a chat of"):
+        with pytest.raises(Refused, match="is not a chat of"):
             link.chat(AGENT, "hello", resume="20200101-nothing")
-        with pytest.raises(daemon.Refused, match="no chat is going here"):
+        with pytest.raises(Refused, match="no chat is going here"):
             link.chat_say("hello")
-        with pytest.raises(daemon.Refused, match="no chat is going here"):
+        with pytest.raises(Refused, match="no chat is going here"):
             link.chat_stop()
 
     assert every() == []
@@ -373,9 +373,7 @@ def test_a_chat_carried_on_while_it_is_going_elsewhere_is_refused_saying_so(
         assert going(chat.path)
         with (
             daemon.attach("sdk", workspace=at, slot=where.chat()) as link,
-            pytest.raises(
-                daemon.Refused, match=f"{chat.path.name} is going on already"
-            ),
+            pytest.raises(Refused, match=f"{chat.path.name} is going on already"),
         ):
             link.chat(AGENT, "second voice", resume=chat.path.name)
         # Held by this process, which is no host: it is going, and so never deleted.
@@ -552,7 +550,7 @@ def test_a_turn_is_stopped_and_the_chat_stays_to_take_the_next_message(
     try:
         # Between turns there is nothing to stop, by either name for it.
         assert _refused(user, "chat.stop", **host) == no_turn
-        with pytest.raises(daemon.Refused, match="no turn is open") as refused:
+        with pytest.raises(Refused, match="no turn is open") as refused:
             link.stop()
         assert refused.value.code == 409
         assert _row(user, name)["state"] == "going"

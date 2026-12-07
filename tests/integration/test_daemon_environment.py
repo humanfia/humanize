@@ -16,9 +16,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import daemon
-from hmz.daemon import where
-from hmz.runtime import Hmz, Refused
+from hmz import daemon, where
+from hmz.model import Refused
+from hmz.runtime import Hmz
 from tests.integration.doubles_daemon import hosting, project, until, written
 
 if TYPE_CHECKING:

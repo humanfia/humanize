@@ -15,9 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli, config, daemon
+from hmz import cli, config, daemon, where
 from hmz.coganchor.fence import BWRAP, able
-from hmz.daemon import where
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
 from tests.conftest import QUIET

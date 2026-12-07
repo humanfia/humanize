@@ -39,8 +39,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import machine
-from hmz.coganchor import atomic
+from hmz import atomic, machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -819,7 +818,7 @@ def _finite(named: str, kind: str, rate: float) -> float:
 def _keep(kept: pathlib.Path, trimmed: dict[str, Any]) -> bool:
     """Writes what was fetched, whole or not at all.
 
-    Through :func:`hmz.coganchor.atomic.writes`: two Humanize processes refresh this on their
+    Through :func:`hmz.atomic.writes`: two Humanize processes refresh this on their
     own clocks, and a reader must never see half a file -- nor a writer find its copy beside
     it already moved away by the other's.
 

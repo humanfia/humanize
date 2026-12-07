@@ -23,7 +23,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.daemon import where
+from hmz import where
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

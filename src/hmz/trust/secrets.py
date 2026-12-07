@@ -406,7 +406,7 @@ class Secrets:
 
     def _wrote(self, held: dict[str, Any]) -> None:
         """Writes the file whole, `0600`, in a directory `0700`. Called holding the lock."""
-        from hmz.coganchor import atomic
+        from hmz import atomic
 
         self.at.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         atomic.writes(self.at, json.dumps(held, indent=2) + "\n", mode=0o600)

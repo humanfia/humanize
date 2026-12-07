@@ -162,7 +162,7 @@ def _unix(route: Route, start: Callable[[], object] | None, timeout: float) -> P
             one.close()
             raise
         return SocketPipe(one, trusted=True)
-    from hmz.daemon import where
+    from hmz import where
 
     at = where.at()
     ending = time.monotonic() + timeout

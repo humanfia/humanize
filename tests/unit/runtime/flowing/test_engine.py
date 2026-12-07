@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import atomic
+from hmz import atomic
 from hmz.flows import (
     Agent,
     AgentCollection,

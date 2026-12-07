@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hmz.daemon import where
+from hmz import where
 from hmz.runtime.epic import JOURNAL
 from tests.conftest import places, rehome
 from tests.integration.doubles_web import PATIENCE

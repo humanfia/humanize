@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from hmz.daemon.asides import Asides
+from hmz.model import Refused
 from hmz.rpc import RpcError
-from hmz.runtime import Refused
 from hmz.runtime.watching import btw, following
 
 if TYPE_CHECKING:

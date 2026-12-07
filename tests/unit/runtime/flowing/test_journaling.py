@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import atomic
+from hmz import atomic
 from hmz.flows import FlowCancelled, StateNotSerializable
 from hmz.runtime.flowing import journaling
 from hmz.runtime.flowing.journaling import (

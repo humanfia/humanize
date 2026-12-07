@@ -113,7 +113,7 @@ class Fakes:
         """Makes the private daemon, in the home and machine directory private daemons share."""
         import socket
 
-        from hmz.daemon import where
+        from hmz import where
         from hmz.daemon.private import Private
 
         _PLACE.takes()

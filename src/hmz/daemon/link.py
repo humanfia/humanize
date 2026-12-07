@@ -11,7 +11,7 @@ frontend still holding runs in its own process (:func:`linked`) is handed the sa
 What it is told arrives in order, on a thread that is not the caller's: handed to a listener
 once one is set, and read by iterating the link until then. What it asks is answered on the
 thread that asked, one request one reply, with a refusal raised as the runtime's own
-:class:`hmz.runtime.Refused` and in the same words whichever way it was reached.
+:class:`hmz.model.Refused` and in the same words whichever way it was reached.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import secrets
 import threading
 from typing import TYPE_CHECKING, Any, Self, cast
 
-from hmz.daemon import where
+from hmz import where
 
 if TYPE_CHECKING:
     import os
@@ -200,7 +200,7 @@ class Link:
         """
         answer = self._asks(dict(said), seconds)
         if not answer.get("ok"):
-            from hmz.runtime import Refused
+            from hmz.model import Refused
 
             code, data = answer.get("code"), answer.get("data")
             raise Refused(
@@ -521,7 +521,7 @@ def reached(
 
     Args:
       at: The daemon's directory.
-      workspace: The workspace whose runs these are, as :func:`hmz.daemon.where.workspace`
+      workspace: The workspace whose runs these are, as :func:`hmz.where.workspace`
         says it.
       name: What the frontend is called, or "" for whoever is at this end.
       kind: What it is: `tui`, `cli`, `web` or `sdk`.
@@ -651,7 +651,7 @@ def remote(remotes: Remotes, daemon: str, workspace: str, slot: str = "") -> Lin
     Raises:
       OSError: If that daemon is not reached, or would not attach.
     """
-    from hmz.runtime import Refused
+    from hmz.model import Refused
 
     try:
         client = remotes.client(daemon)

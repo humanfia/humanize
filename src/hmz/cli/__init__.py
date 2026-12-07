@@ -133,7 +133,7 @@ def _executes(argv: list[str]) -> int:
     """
     import asyncio
 
-    from hmz.runtime import Refused
+    from hmz.model import Refused
     from hmz.sdk import Hmz
 
     from .output import Out, Shown, unreached
@@ -235,8 +235,8 @@ def _backs_up(running: Run, say: Callable[[str], object]) -> None:
     """
     import time
 
+    from hmz.model import Refused
     from hmz.reach import dial
-    from hmz.runtime import Refused
     from hmz.sdk.client import Client
     from hmz.sdk.running import BACKING, backed
 

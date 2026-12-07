@@ -11,8 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import daemon
-from hmz.daemon import where
+from hmz import daemon, where
 from hmz.rpc import PROTOCOL
 from hmz.sdk.daemons import Daemons
 from tests.integration.doubles_daemon import (

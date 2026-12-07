@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 
+from hmz.model import Refused
 from hmz.reach.daemons import (
     ASKING,
     FAILED,
@@ -24,7 +25,6 @@ from hmz.reach.daemons import (
     said,
     secured,
 )
-from hmz.runtime import Refused
 
 if TYPE_CHECKING:
     from collections.abc import Callable

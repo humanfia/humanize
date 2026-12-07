@@ -19,7 +19,7 @@ import pytest
 import hmz.sdk
 from hmz.cli import main
 from hmz.flows import BudgetExceeded
-from hmz.runtime import Refused
+from hmz.model import Refused
 
 if TYPE_CHECKING:
     from collections.abc import Callable
