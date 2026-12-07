@@ -110,7 +110,7 @@ from hmz.sdk import Hmz
 
 flows = Hmz().flows
 print(os.path.relpath(flows.fork("@team/review")))
-print(os.path.relpath(flows.find("review")))
+print([one.name for one in flows.all() if one.whose == "local"])
 """
 
 

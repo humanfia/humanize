@@ -151,10 +151,36 @@ _KEPT = (
         "flowverses install` and `uninstall` take",
     ),
     Field("installed[].verse", "string", "the flowverse it was installed from"),
+    Field(
+        "installed[].name",
+        "string",
+        "the name of the flow, without the user it is listed under",
+    ),
     Field("installed[].listed", "string", "the name its flowverse lists it under"),
+    Field(
+        "installed[].owner",
+        "string",
+        "the user its flowverse lists it under, or empty",
+    ),
     Field("installed[].version", "string", "the release installed"),
+    Field("installed[].commit", "string", "the commit the release was installed at"),
     Field("installed[].repo", "string", "the repository the release came from"),
     Field("installed[].ref", "string", "the git ref of the release"),
+    Field(
+        "installed[].subdir",
+        "string",
+        "the folder of the repository the flow is in, or empty for its top",
+    ),
+    Field(
+        "installed[].dependencies",
+        "object",
+        "the flows it needs, each to the range of releases it takes",
+    ),
+    Field(
+        "installed[].skills",
+        "object",
+        "each skill URL its roles name, to the skills fetched from it",
+    ),
     Field("updates", "list", "the installed flows that have a newer release"),
     Field("updates[].flow", "string", "the name of the flow"),
     Field("updates[].from", "string", "the release installed"),
@@ -163,6 +189,18 @@ _KEPT = (
 
 #: What a change answers: what it did, and the flowverses as they are after it.
 _CHANGED = (Field("said", "string", "what was done, in words"), *_KEPT)
+
+#: What an install answers besides: every flow it came to.
+_INSTALLED = (
+    _CHANGED[0],
+    Field(
+        "touched",
+        "list",
+        "every flow the install came to, as `installed` lists each, the one asked "
+        "for last",
+    ),
+    *_KEPT,
+)
 
 COMMANDS = (
     Command(
@@ -256,8 +294,9 @@ COMMANDS = (
                     Field(
                         "flows[].releases",
                         "list",
-                        "every release, newest first, each `version`, `description`, "
-                        "`prerelease`, `license`, `repo` and `dependencies`",
+                        "every release, newest first, each `name`, `owner`, `version`, "
+                        "`description`, `prerelease`, `license`, `repo`, `ref`, "
+                        "`commit`, `subdir` and `dependencies`",
                     ),
                     Field(
                         "skipped",
@@ -383,7 +422,7 @@ COMMANDS = (
                     ),
                 ),
                 prints="Prints what was done, in one line.",
-                output=_CHANGED,
+                output=_INSTALLED,
                 methods=("flowverses.install",),
                 see=("flowverses show", "flowverses list", "flows show"),
                 run=_install,

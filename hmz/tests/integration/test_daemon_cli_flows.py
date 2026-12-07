@@ -430,3 +430,103 @@ def test_the_same_is_asked_through_the_sdk(team: Path, workspace: Path) -> None:
         assert found.whole == here
         assert [(one.name, one.dir) for one in found.entries] == [(".hmz", True)]
         assert client.paths.complete(f"{here}/.h") == [f"{here}/.hmz/"]
+
+
+def test_the_sdk_flows_and_flowverses_are_the_daemons(
+    team: Path, workspace: Path
+) -> None:
+    from hmz.sdk import Hmz
+
+    hmz = Hmz(workspace)
+    assert [(one.whose, one.name) for one in hmz.flows.all()] == [
+        ("local", "@local/tells")
+    ]
+    assert hmz.flows.about("@local/tells") == "Tells a story, a round at a time."
+    assert [role.name for role in hmz.flows.declared("@local/tells").agents] == [
+        "teller"
+    ]
+    assert hmz.flows.resumes("@local/tells") is False
+    assert hmz.flows.running() == ()
+    with pytest.raises(Refused) as refused:
+        hmz.flows.declared("nothing")
+    assert refused.value.code == 404
+
+    verses = hmz.verses
+    assert verses is hmz.flows.verses
+    assert [one.name for one in verses.all()] == ["official", "local", "user"]
+    added = verses.add(str(team), "team")
+    assert (added.name, added.fixed) == ("team", False)
+    assert verses.whence(added) == str(team)
+    index = verses.index("team")
+    assert index.flows() == ["review"]
+    newest = index.newest("review")
+    assert newest is not None
+    assert (newest.version, newest.name, newest.owner, newest.listed) == (
+        "1.1.0",
+        "review",
+        "",
+        "review",
+    )
+    assert len(newest.commit) == 40
+    assert newest.url == f"file://{team.parent / 'review.git'}"
+    first = index.release("review", "1.0.0")
+    assert first is not None
+    assert tuple(verses.index("nobody")) == ("nobody", (), ())
+
+    (installed,) = verses.install("@team/review", "1.0.0")
+    assert (installed.called, installed.verse, installed.name) == (
+        "@team/review",
+        "team",
+        "review",
+    )
+    assert installed.commit == first.commit
+    assert verses.installed() == [installed]
+    (newer,) = verses.updates()
+    assert (newer.installed, newer.version) == (installed, "1.1.0")
+    assert [one.name for one in verses.holds(added)] == ["@team/review"]
+
+    at = hmz.flows.fork("@team/review")
+    assert at.startswith(str(workspace / ".hmz" / "flows"))
+    with pytest.raises(Refused):
+        hmz.flows.fork("nothing")
+
+    assert verses.fetch("team").name == "team"
+    assert verses.edited(added) is False
+    assert verses.uninstall("@team/review") is True
+    assert verses.uninstall("@team/review") is False
+    assert verses.remove("team") is True
+    assert verses.remove("team") is False
+    with pytest.raises(Refused):
+        verses.remove("official")
+
+
+def test_the_new_fields_of_the_flowverses_are_on_the_wire(team: Path) -> None:
+    with Client.local() as client:
+        client.call("flowverses.add", {"url": str(team), "name": "team"})
+        (listed,) = client.call("flowverses.get", {"name": "team"})["flows"]
+        release = listed["releases"][0]
+        assert {key: release[key] for key in ("name", "owner", "ref", "subdir")} == {
+            "name": "review",
+            "owner": "",
+            "ref": "",
+            "subdir": "",
+        }
+        assert len(release["commit"]) == 40
+
+        done = client.call("flowverses.install", {"flow": "@team/review"})
+        (touched,) = done["touched"]
+        assert touched == done["installed"][0]
+        assert {key: touched[key] for key in ("flow", "name", "owner", "version")} == {
+            "flow": "@team/review",
+            "name": "review",
+            "owner": "",
+            "version": "1.1.0",
+        }
+        assert touched["commit"] == release["commit"]
+        assert (touched["subdir"], touched["dependencies"], touched["skills"]) == (
+            "",
+            {},
+            {},
+        )
+        assert "touched" not in client.call("flowverses.fetch", {"name": "team"})
+        client.call("flowverses.remove", {"name": "team"})

@@ -34,6 +34,8 @@ if TYPE_CHECKING:
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.sdk.client import Client
     from hmz.sdk.families.epics import Frontend
+    from hmz.sdk.flows import Flows as SdkFlows
+    from hmz.sdk.flows import Flowverses as SdkFlowverses
     from hmz.sdk.private import Fakes
 
 __all__ = ["BACKING", "Hmz", "Opened", "Run", "Runner", "backed", "located"]
@@ -331,6 +333,23 @@ def checked(
 
 class Hmz(Workspace):
     """One workspace, and everything Humanize can be asked to do in it, through a daemon."""
+
+    #: The flows on offer, asked of the daemon: made when first asked for.
+    _sdk_flows: SdkFlows | None = None
+
+    @property
+    def flows(self) -> SdkFlows:  # pyright: ignore[reportIncompatibleMethodOverride] -- the daemon's
+        """The flows on offer here, and the flowverses they come from, as the daemon keeps them."""
+        if self._sdk_flows is None:
+            from hmz.sdk.flows import Flows
+
+            self._sdk_flows = Flows(self._workspace)
+        return self._sdk_flows
+
+    @property
+    def verses(self) -> SdkFlowverses:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """Where flows come from: :attr:`flows`' own."""
+        return self.flows.verses
 
     def runner(
         self,

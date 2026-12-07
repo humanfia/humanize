@@ -196,8 +196,8 @@ print([one.name for one in hmz.nous.all()])
 
 | Store | What you can do |
 | --- | --- |
-| `hmz.flows` | List available flows (`all`), find a file (`find`), read its summary (`about`), inspect roles and params (`declared`), check resumption support (`resumes`), copy into the project (`fork`), and list active flow calls in this process (`running`). |
-| `hmz.verses` | Manage flowverses (`all`, `nearest`, `find`, `add`, `fetch`, `remove`, `index`, `holds`, `edited`, `standing`, `where`, `plain`, `whence`) and installed flows (`install`, `uninstall`, `installed`, `updates`). |
+| `hmz.flows` | List available flows (`all`), read one's summary (`about`), inspect its roles and params (`declared`), check resumption support (`resumes`), copy it into the project (`fork`), and list the flow calls active in the daemon (`running`). |
+| `hmz.verses` | Manage flowverses (`all`, `nearest`, `find`, `add`, `fetch`, `remove`, `index`, `holds`, `edited`, `plain`, `whence`) and installed flows (`install`, `uninstall`, `installed`, `updates`). |
 | `hmz.accounts` | List accounts (`all`, `find`, `where`), inspect sign-in methods and requirements (`ways`, `way`, `wants`, `asks`), create or update accounts (`make`, `write`, `sign_in`, `remove`), copy to compatible coding agents (`serves`, `copies`), inspect turn environment (`env`, `environ`), and read or refresh models (`models`, `asked`, `stale`, `ask`). |
 | `hmz.nous` | Read nous definitions (`all`, `rule`, `reads`, `entry`, `spec`), write them (`write`, `put`, `retrying`, `then`, `renamed`, `clear`), validate without writing (`check`, `checked`, `graph`, `shown`), and list wait policies, balance strategies, and fault classes (`default`, `policies`, `named`, `strategies`, `strategy`, `faults`). |
 | `hmz.runtimes` | List runtimes (`kinds`, `all`, `find`, `saved`), create or update them (`new`, `add`, `write`, `remove`), import SSH hosts (`hosts`, `import_ssh`, `resolve`), and test them (`check`). |

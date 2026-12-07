@@ -651,11 +651,30 @@ COMMANDS = (
                     Field(
                         "running[].depth",
                         "integer",
-                        "how many flows called it; 0 for the flow the epic started "
+                        "how many flows deep it is; 1 for the flow the epic started "
                         "with",
                     ),
-                    Field("running[].since", "string", "when it began, ISO 8601"),
+                    Field(
+                        "running[].since",
+                        "number",
+                        "when it began, in the daemon's monotonic seconds",
+                    ),
+                    Field(
+                        "running[].id",
+                        "integer",
+                        "its id in the epic's journal, or 0 for none",
+                    ),
+                    Field(
+                        "running[].parent",
+                        "integer",
+                        "where the call that made it is in `running`, or null for none",
+                    ),
                     Field("running[].task", "string", "the task it was given"),
+                    Field(
+                        "running[].resumable",
+                        "boolean",
+                        "whether its flow can be picked up again",
+                    ),
                 ),
                 methods=("flows.list",),
                 see=("flows show", "flowverses install"),

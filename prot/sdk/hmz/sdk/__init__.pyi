@@ -340,7 +340,11 @@ class Refused(ValueError):  # noqa: N818
     data: dict[str, Any]
 
 class Flows:
-    """The flows on offer in a workspace."""
+    """The flows on offer in a workspace, asked of this machine's daemon (`flows.*`).
+
+    `named` is a flow by the name it is offered under, as `Offer.name` says it. Every
+    member raises `OSError` where the daemon cannot be reached or started.
+    """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
     @property
@@ -348,43 +352,41 @@ class Flows:
     def all(self) -> list[Offer]:
         """Every flow on offer, in offer order."""
 
-    def find(self, named: str) -> str:
-        """The file a flow name resolves to, or `""`.
-
-        Text starting `.`, `/` or `~` is a path; anything else a name, never a file here.
-        """
-
     def about(self, named: str) -> str:
-        """The flow's one-line description, or `""`."""
+        """The flow's one-line description, or `""` for one that says none or is not on offer."""
 
-    def declared(self, named: str | os.PathLike[str]) -> Declaration:
-        """Import the flow and return what it declares now.
-
-        A `str` is read as `-f` reads it, an `os.PathLike` as a path.
+    def declared(self, named: str) -> Declared:
+        """What the flow declares now, and what the workspace last set it up with.
 
         Raises:
-            hmz.flows.FlowException: The flow cannot be loaded.
+            Refused: 404, the flow is not on offer or cannot be loaded.
         """
 
-    def resumes(self, named: str | os.PathLike[str]) -> bool:
-        """Import the flow and return whether an epic of it can be picked up."""
+    def resumes(self, named: str) -> bool:
+        """Whether an epic of the flow can be picked up: `declared(named).resumable`.
 
-    def fork(self, named: str, into: str | os.PathLike[str] | None = None) -> str:
+        Raises:
+            Refused: 404, the flow is not on offer or cannot be loaded.
+        """
+
+    def fork(self, named: str) -> str:
         """Copy the flow, the files it imports from its directory and its skills; return the copy.
 
-        Into the workspace's `.hmz/flows/`, or `into`; never an installation record.
+        Into the workspace's `.hmz/flows/`, as a path of the daemon's machine; never an
+        installation record.
 
         Raises:
-            ValueError: `named` is not a flow, or is already a copy there.
-            OSError: The copy fails.
+            Refused: `named` is not a flow, is already a copy there, or the copy fails.
         """
 
     def running(self) -> tuple[LiveCall, ...]:
-        """Every flow call in progress in this process, oldest first."""
+        """Every flow call in progress in the daemon, oldest first."""
 
 class Flowverses:
     """The flowverses: `official`, added ones, and `local` and `user`, which are not clones.
 
+    Asked of this machine's daemon (`flowverses.*`, and `flows.list` for `holds`); every
+    member but `plain` and `whence` raises `OSError` where it cannot be reached or started.
     A `flow` argument is the name it is offered under: `<flow>` or `<user>/<flow>` for
     `official`, `@<verse>/<flow>` or `@<verse>/<user>/<flow>` otherwise.
     """
@@ -403,23 +405,22 @@ class Flowverses:
         It is named `name`, or after the repository where `name` is `""`.
 
         Raises:
-            ValueError: The name is taken, reserved or not a valid directory name.
-            OSError: The clone fails.
+            Refused: The name is taken, reserved or not a valid directory name, or the
+                clone fails.
         """
 
     def fetch(self, name: str) -> Flowverse:
         """Fetch the index, discarding local changes; installed flows are unchanged.
 
         Raises:
-            ValueError: An unknown name, or `local` or `user`.
-            OSError: git fails.
+            Refused: An unknown name, `local` or `user`, or git fails.
         """
 
     def remove(self, name: str) -> bool:
         """Delete the index and every flow installed from it; return whether it existed.
 
         Raises:
-            ValueError: `official`, `local` or `user`.
+            Refused: `official`, `local` or `user`; 409 while an epic is going.
         """
 
     def holds(self, one: Flowverse) -> list[Offer]:
@@ -435,18 +436,17 @@ class Flowverses:
         installed version is switched. Installing copies files and executes none.
 
         Raises:
-            ValueError: An unknown flowverse, flow or release, an unfetched index, a
-                dependency cycle, an unsatisfiable range, or a range of another
-                installed flow broken.
-            OSError: Fetching or copying fails.
+            Refused: An unknown flowverse, flow or release, an unfetched index, a
+                dependency cycle, an unsatisfiable range, a range of another installed
+                flow broken, or fetching or copying fails; 409 while an epic is going.
         """
 
     def uninstall(self, flow: str) -> bool:
         """Remove an installed flow; return whether it was installed.
 
         Raises:
-            ValueError: Another installed flow depends on it.
-            OSError: It cannot be removed.
+            Refused: Another installed flow depends on it, or it cannot be removed; 409
+                while an epic is going.
         """
 
     def installed(self) -> list[Installed]:
@@ -458,20 +458,15 @@ class Flowverses:
     def edited(self, one: Flowverse) -> bool:
         """Whether the clone holds changes a fetch would discard; `False` for a non-clone."""
 
-    def standing(self, one: Flowverse) -> str:
-        """The commit the clone stands at, or `""`."""
-
-    def where(self, name: str) -> Path:
-        """The index's directory, fetched or not."""
-
     def plain(self, url: str) -> str:
         """`url` with credentials removed."""
 
     def whence(self, one: Flowverse, nowhere: str = "-") -> str:
         """The credential-free URL, or where the flows are.
 
-        `local`: `your own flows in .hmz/flows`; `user`: `your own flows in <dir>`, a
-        leading home written `~`; `nowhere` for a directory with no readable origin.
+        `local`: `your own flows in .hmz/flows`; `user`: `your own flows in <dir>`, the
+        user's flows in this machine's data directory, a leading home written `~`; `nowhere`
+        for a directory with no readable origin.
         """
 
 class Accounts:
@@ -1107,27 +1102,6 @@ class Offer:
     about: str
 
 @type_check_only
-class Declaration:
-    """`params` is the flow's `FlowParams` type; `agent`, `env` and `pool` look a role up.
-
-    `pools` holds one `PoolRole` per pool role; `PoolRole.env` is the pool's environment
-    type as an environment role of the pool's name.
-    """
-
-    name: str
-    ref: str
-    description: str | None
-    hidden: bool
-    resumable: bool
-    agents: tuple[AgentRole, ...]
-    envs: tuple[EnvRole, ...]
-    params: type[FlowParams]
-    pools: tuple[PoolRole, ...]
-    def agent(self, name: str) -> AgentRole | None: ...
-    def env(self, name: str) -> EnvRole | None: ...
-    def pool(self, name: str) -> PoolRole | None: ...
-
-@type_check_only
 class AgentRole:
     name: str
     declared: type
@@ -1140,38 +1114,64 @@ class AgentRole:
     grant: Any
 
 @type_check_only
-class EnvRole:
+class Declared:
+    """A flow as `flows.get` answers it: what it declares, and what the workspace last set.
+
+    `params` is its params as a JSON Schema; `resumes` whether an epic of it in the workspace
+    is to be picked up now; `remembered` what the workspace last set it up with: `agents`,
+    `envs`, `params`, `budget`, `profile_flow`, `profile_environment` and `backup`. A pool
+    role is one of `envs`, its `pool` true.
+    """
+
     name: str
-    declared: type
-    required: bool
-    auto: bool
-    capabilities: frozenset[type]
-    cpu_count: int
-    memory: int
-    gpu_count: int
-    gpu_memory: int
-    image: str
-    grant: Any
-    resources: bool
-    backend: EnvBackendKind | None
+    ref: str
+    description: str
+    resumable: bool
+    resumes: bool
+    agents: tuple[DeclaredAgent, ...]
+    envs: tuple[DeclaredEnv, ...]
+    params: dict[str, Any]
+    remembered: dict[str, Any]
 
 @type_check_only
-class PoolRole:
+class DeclaredAgent:
+    """`harness` is `""` for any; `clis` those installed on the daemon's machine that fill it.
+
+    `permission` holds `preset`, `network` and `granular`.
+    """
+
     name: str
-    declared: Any
     required: bool
-    env: EnvRole
-    max_cpu_count: int | None
-    total_cpu_count: int | None
-    max_memory: int | None
-    total_memory: int | None
-    max_gpu_count: int | None
-    total_gpu_count: int | None
-    max_gpu_memory: int | None
+    auto: bool
+    harness: str
+    permission: dict[str, Any]
+    skills: tuple[str, ...]
+    clis: tuple[str, ...]
+
+@type_check_only
+class DeclaredEnv:
+    """`backend` is `""` for any; the `max_*` and `total_*` limits are a pool's, else `None`."""
+
+    name: str
+    required: bool
+    auto: bool
+    cpu: Any
+    memory: Any
+    gpu: Any
+    image: Any
+    pool: bool
+    max_cpu: Any
+    total_cpu: Any
+    max_memory: Any
+    total_memory: Any
+    max_gpu: Any
+    total_gpu: Any
+    max_gpu_memory: Any
+    backend: str
 
 @type_check_only
 class LiveCall:
-    """`depth` is 1 for the epic's flow; `since` is in monotonic seconds; `id` 0 for none."""
+    """`depth` is 1 for the epic's flow; `since` the daemon's monotonic seconds; `id` 0 for none."""
 
     ref: str
     name: str
@@ -1184,11 +1184,10 @@ class LiveCall:
 
 @type_check_only
 class Flowverse:
-    """`url` is `""` for `local` and `user`."""
+    """`url` is credential-free, and `""` for `local` and `user`."""
 
     name: str
     url: str
-    at: Path
     fetched: bool
     fixed: bool
 
@@ -1225,7 +1224,10 @@ class Release:
 
 @type_check_only
 class Installed:
-    """`skills` maps each skill URL the roles name to the skills fetched from it at install."""
+    """`skills` maps each skill URL the roles name to the skills fetched from it at install.
+
+    `called` is the name it is offered under, which `install` and `uninstall` take.
+    """
 
     verse: str
     name: str
@@ -1237,12 +1239,9 @@ class Installed:
     dependencies: dict[str, str]
     skills: dict[str, list[str]]
     owner: str
+    called: str
     @property
     def listed(self) -> str: ...
-    @property
-    def called(self) -> str: ...
-    @property
-    def at(self) -> Path: ...
 
 @type_check_only
 class Update(NamedTuple):
@@ -1251,6 +1250,8 @@ class Update(NamedTuple):
 
 @type_check_only
 class Skipped(NamedTuple):
+    """`at` is the manifest's file on the daemon's machine."""
+
     at: Path
     why: str
 

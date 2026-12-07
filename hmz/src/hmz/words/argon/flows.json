@@ -96,14 +96,14 @@
    "text": "the name of the running flow"
   },
   {
-   "wants": "JSON field running[].depth: how many flows called it; 0 for the flow the epic started with",
+   "wants": "JSON field running[].depth: how many flows deep it is; 1 for the flow the epic started with",
    "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "how many flows called it; 0 for the flow the epic started with"
+   "text": "how many flows deep it is; 1 for the flow the epic started with"
   },
   {
-   "wants": "JSON field running[].since: when it began, ISO 8601",
+   "wants": "JSON field running[].since: when it began, in the daemon's monotonic seconds",
    "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "when it began, ISO 8601"
+   "text": "when it began, in the daemon's monotonic seconds"
   },
   {
    "wants": "JSON field running[].task: the task it was given",
@@ -736,9 +736,9 @@
    "text": "the release installed, or empty"
   },
   {
-   "wants": "JSON field flows[].releases: every release, newest first, each `version`, `description`, `prerelease`, `license`, `repo` and `dependencies` (keep the backticks)",
+   "wants": "JSON field flows[].releases: every release, newest first, each `name`, `owner`, `version`, `description`, `prerelease`, `license`, `repo`, `ref`, `commit`, `subdir` and `dependencies`",
    "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "every release, newest first, each `version`, `description`, `prerelease`, `license`, `repo` and `dependencies`"
+   "text": "every release, newest first, each `name`, `owner`, `version`, `description`, `prerelease`, `license`, `repo`, `ref`, `commit`, `subdir` and `dependencies`"
   },
   {
    "wants": "JSON field skipped: what in the index could not be read, each `at` and `why` (keep the backticks)",
@@ -1139,6 +1139,56 @@
    "wants": "usage error for a role given twice to -a or -e; the text must be of the shape: {flag}: the role {role} is given twice (keep {flag} and {role})",
    "where": "usage error printed after `hmz flows check: `, lower case start, no full stop",
    "text": "{flag}: the role {role} is given twice"
+  },
+  {
+   "wants": "JSON field running[].id: its id in the epic's journal, or 0 for none",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "its id in the epic's journal, or 0 for none"
+  },
+  {
+   "wants": "JSON field running[].parent: where the call that made it is in `running`, or null for none",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "where the call that made it is in `running`, or null for none"
+  },
+  {
+   "wants": "JSON field running[].resumable: whether its flow can be picked up again",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "whether its flow can be picked up again"
+  },
+  {
+   "wants": "JSON field installed[].name: the name of the flow, without the user it is listed under",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the name of the flow, without the user it is listed under"
+  },
+  {
+   "wants": "JSON field installed[].owner: the user its flowverse lists it under, or empty",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the user its flowverse lists it under, or empty"
+  },
+  {
+   "wants": "JSON field installed[].commit: the commit the release was installed at",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the commit the release was installed at"
+  },
+  {
+   "wants": "JSON field installed[].subdir: the folder of the repository the flow is in, or empty for its top",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the folder of the repository the flow is in, or empty for its top"
+  },
+  {
+   "wants": "JSON field installed[].dependencies: the flows it needs, each to the range of releases it takes",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the flows it needs, each to the range of releases it takes"
+  },
+  {
+   "wants": "JSON field installed[].skills: each skill URL its roles name, to the skills fetched from it",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "each skill URL its roles name, to the skills fetched from it"
+  },
+  {
+   "wants": "JSON field touched: every flow the install came to, as `installed` lists each, the one asked for last",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "every flow the install came to, as `installed` lists each, the one asked for last"
   }
  ],
  "model": "gcp/google/gemini-4-argon"
