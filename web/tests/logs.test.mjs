@@ -2,6 +2,7 @@
 // goes first, what a change of format does to what an earlier one kept, a browser that keeps
 // nothing, and how what is read again is drawn over what was drawn.
 
+import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 

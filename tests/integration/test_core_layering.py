@@ -29,8 +29,9 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 
 #: The modules at the top of `src/hmz/`, beside `hmz` itself: what every layer reads and none
 #: of them owns -- a file written whole, where this machine's daemon is, the types and pure
-#: functions every layer names -- each under every layer, and naming no layer.
-BOTTOM = ("hmz.atomic", "hmz.model", "hmz.where")
+#: functions every layer names, where the page's files are -- each under every layer, and
+#: naming no layer.
+BOTTOM = ("hmz.atomic", "hmz.model", "hmz.page", "hmz.where")
 
 #: What each layer may import besides its own subtree, `hmz` itself and `BOTTOM`. The longest
 #: layer a module is under is its layer, and naming a layer covers every module inside it.

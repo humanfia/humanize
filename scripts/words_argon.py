@@ -1,9 +1,9 @@
 """Writes the texts the web page has no need of, one file an area: `src/hmz/words/argon/*.json`.
 
 The command line and the terminal interface say what the page says, in the page's words
-(`src/hmz/words/gui`). What only they say -- a line of `--help`, a key hint -- is written by one
-model in the page's voice rather than by whoever wrote the code around it, so that the three
-interfaces read as one. An area keeps its texts in a file of its own:
+(`web/static/i18n/en.json`). What only they say -- a line of `--help`, a key hint -- is
+written by one model in the page's voice rather than by whoever wrote the code around it, so
+that the three interfaces read as one. An area keeps its texts in a file of its own:
 
     {"entries": [{"wants": "what the text has to say", "where": "where it is read", "text": ""}]}
 
@@ -26,7 +26,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GUI = ROOT / "src/hmz/words/gui/en.json"
+GUI = ROOT / "web/static/i18n/en.json"
 URL = os.environ.get("ARGON_API_URL", "https://inference-api.nvidia.com/v1")
 MODEL = os.environ.get("ARGON_MODEL", "gcp/google/gemini-4-argon")
 
@@ -56,7 +56,11 @@ Answer with a JSON array of strings only, one text per entry, in the entries' or
 
 def asked(entries: list[dict[str, str]]) -> list[str]:
     """What the model writes for each entry, in their order."""
-    page = sorted(json.loads(GUI.read_text(encoding="utf-8")))
+    page = sorted(
+        text
+        for text in json.loads(GUI.read_text(encoding="utf-8"))
+        if not text.startswith("//")
+    )
     shown = random.Random(0).sample(page, _SHOWN)  # noqa: S311 -- a sample, not a secret
     wanted = [
         {"wants": entry["wants"], "where": entry.get("where", "")} for entry in entries

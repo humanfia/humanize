@@ -70,8 +70,10 @@ jobs:
               - pyproject.toml
               - uv.lock
               - src/hmz/*
-              # What the command line and the terminal interface say, and their tests read.
+              # What the command line and the terminal interface say, and their tests read:
+              # their own texts, and the page's catalogs.
               - src/hmz/words/**
+              - web/static/i18n/**
               - tests/conftest.py
               - tests/integration/conftest.py
               - tests/integration/flows/**
@@ -94,7 +96,8 @@ jobs:
             # The page's files, which hmz.web serves out of the checkout's web/static.
             unit-web: [*unit, src/hmz/web/**, tests/unit/web/**, web/static/**]
             # The modules at the top of src/hmz/, which `shared` already holds.
-            unit-hmz: [*unit, tests/unit/hmz/**]
+            # tests/unit/hmz/test_page.py finds the page's files in the checkout.
+            unit-hmz: [*unit, tests/unit/hmz/**, web/static/index.html, web/static/vendor/codemirror.js]
             unit-words: [*unit, tests/unit/words/**]
             unit-rpc: [*unit, src/hmz/rpc/**, tests/unit/rpc/**, prot/daemon/openrpc.json]
             unit-trust: [*unit, src/hmz/trust/**, tests/unit/trust/**]
@@ -151,6 +154,8 @@ jobs:
               - coganchor/src/**
               - desktop/src-tauri/src/**
               - scripts/cli_reference.py
+              # test_core_words.py holds the page's catalogs to its calls by this script.
+              - scripts/words_gui.py
               - docs/reference/cli.md
               # test_core_ci_filters.py holds these filters and the shards to the tests.
               - .github/workflows/suite.yml
@@ -351,7 +356,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           listed="$(unzip -Z1 dist/*.whl)"
-          for file in index.html vendor/codemirror.js; do
+          for file in index.html vendor/codemirror.js i18n/en.json; do
             grep -qx "hmz/web/static/$file" <<< "$listed"
           done
 

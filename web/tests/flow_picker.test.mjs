@@ -1,6 +1,7 @@
 // The flow a new epic runs, on a picker under its box,
 // picked from a menu over the picker.
 
+import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 

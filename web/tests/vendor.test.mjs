@@ -2,6 +2,7 @@
 // and a theme drawn from the page's colours. The terminal's bundle needs a window to load, and
 // is tried in a browser by tests/system/web/test_web_vendor.py.
 
+import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 

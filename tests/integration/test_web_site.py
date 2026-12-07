@@ -7,6 +7,7 @@ real bridge.
 
 from __future__ import annotations
 
+import json
 import re
 import socket
 from pathlib import Path
@@ -221,23 +222,21 @@ def test_the_page_is_its_own_files_and_nothing_beside_them(project: Path) -> Non
         )
 
         # The language is set by a script of its own, before the page's: nothing is drawn in
-        # another. The catalogs of every language are the page's files, a fragment an area.
+        # another. The catalogs of every language are the page's files, JSON one a language,
+        # which i18n.js fetches.
         scripts = re.findall(r'<script[^>]*src="([^"]+)"', page.body.decode())
         assert scripts.index("/lang.js") < scripts.index("/app.js")
-        for path in (
-            "/lang.js",
-            "/i18n.js",
-            "/i18n/en.js",
-            "/i18n/zh-Hans.js",
-            "/i18n/zh-Hant.js",
-            "/i18n/zh-Hans/core.js",
-            "/i18n/zh-Hant/settings.js",
-            "/views/settings/language.js",
-        ):
+        for path in ("/lang.js", "/i18n.js", "/views/settings/language.js"):
+            script = browser.get(path)
+            assert script.status == 200, path
+            assert script.headers["content-type"].startswith("text/javascript"), path
+            assert script.headers["cache-control"] == "no-cache", path
+        for path in ("/i18n/en.json", "/i18n/zh-Hans.json", "/i18n/zh-Hant.json"):
             catalog = browser.get(path)
             assert catalog.status == 200, path
-            assert catalog.headers["content-type"].startswith("text/javascript"), path
+            assert catalog.headers["content-type"].startswith("application/json"), path
             assert catalog.headers["cache-control"] == "no-cache", path
+            assert json.loads(catalog.body)["Cancel"], path
 
         for nothing in (
             "/../pyproject.toml",
@@ -312,7 +311,7 @@ def test_the_editor_and_the_terminal_are_served_as_the_pages_own_files(
 def test_a_picture_of_the_page_is_served_as_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.web import page as files
+    from hmz import page as files
 
     static = tmp_path / "static"
     (static / "ai-chan").mkdir(parents=True)
@@ -330,7 +329,7 @@ def test_a_picture_of_the_page_is_served_as_one(
 def test_a_face_is_framed_by_the_page_alone_and_reaches_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.web import page as files
+    from hmz import page as files
 
     real = files.static()
     static = tmp_path / "static"

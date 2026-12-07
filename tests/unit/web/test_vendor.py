@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from hmz.web import page
+from hmz import page
 
 #: Each file, what it must export, and its size bounds in KiB.
 _BUNDLES: dict[str, tuple[tuple[str, ...], int, int]] = {

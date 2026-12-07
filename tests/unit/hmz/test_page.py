@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from hmz.web import page
+from hmz import page
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -13,12 +13,12 @@ if TYPE_CHECKING:
 
 
 def _installed(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """`hmz/web/page.py` as if it were under `root/src`, returning its directory."""
-    module = root / "src" / "hmz" / "web" / "page.py"
+    """`hmz/page.py` as if it were under `root/src`, returning the wheel's copy beside it."""
+    module = root / "src" / "hmz" / "page.py"
     module.parent.mkdir(parents=True)
     module.touch()
     monkeypatch.setattr(page, "__file__", str(module))
-    return module.parent.resolve()
+    return module.parent.resolve() / "web" / "static"
 
 
 def test_a_checkout_serves_the_page_where_it_is() -> None:
@@ -28,14 +28,15 @@ def test_a_checkout_serves_the_page_where_it_is() -> None:
     assert static.parent.name == "web"
     assert (static / "index.html").is_file()
     assert (static / "vendor" / "codemirror.js").is_file()
+    assert (static / "i18n" / "en.json").is_file()
 
 
 def test_the_checkout_comes_before_a_copy_left_beside_the_module(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    here = _installed(tmp_path, monkeypatch)
-    (here / "static").mkdir()
-    (here / "static" / "index.html").write_text("<!doctype html>\n")
+    copy = _installed(tmp_path, monkeypatch)
+    copy.mkdir(parents=True)
+    (copy / "index.html").write_text("<!doctype html>\n")
     (tmp_path / "web" / "static").mkdir(parents=True)
     (tmp_path / "web" / "static" / "index.html").write_text("<!doctype html>\n")
 
@@ -45,8 +46,8 @@ def test_the_checkout_comes_before_a_copy_left_beside_the_module(
 def test_an_install_reaches_the_copy_it_carries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    here = _installed(tmp_path, monkeypatch)
-    (here / "static").mkdir()
-    (here / "static" / "index.html").write_text("<!doctype html>\n")
+    copy = _installed(tmp_path, monkeypatch)
+    copy.mkdir(parents=True)
+    (copy / "index.html").write_text("<!doctype html>\n")
 
-    assert page.static() == here / "static"
+    assert page.static() == copy

@@ -39,7 +39,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
-from . import page
+from hmz import page
+
 from .bridge import Dials
 
 __all__ = ["Site"]

@@ -1,17 +1,25 @@
 // What the page says, in the language it is written in: English, Simplified Chinese or
 // Traditional Chinese, as lang.js set on the document before anything was drawn. The English
 // text is itself what a string is looked up by, so English is what is written at the call and
-// what anything without a translation falls back to. The catalogs are loaded with the page,
-// all three: a string is translated as it is drawn, with nothing to wait for. A language is
-// changed by keeping the choice and opening the page again (Settings > App > Language), which
-// is why a table made as a module loads may call `t` at once.
+// what anything without a translation falls back to. The catalogs are JSON, one a language
+// (i18n/<lang>.json), which the command line and the terminal interface read too; this module
+// fetches English and the page's language before anything imports it has run, so a string is
+// translated as it is drawn, with nothing to wait for. A language is changed by keeping the
+// choice and opening the page again (Settings > App > Language), which is why a table made as
+// a module loads may call `t` at once, and why only those two catalogs are fetched.
 
-import en from './i18n/en.js'
-import zhHans from './i18n/zh-Hans.js'
-import zhHant from './i18n/zh-Hant.js'
+/** Every language the page is written in, and its catalog: what each English text is in it, once fetched. */
+export const CATALOGS = { en: {}, 'zh-Hans': {}, 'zh-Hant': {} }
 
-/** Every language the page is written in, and its catalog: what each English text is in it. */
-export const CATALOGS = { en, 'zh-Hans': zhHans, 'zh-Hant': zhHant }
+/**
+ * Fetches a language's catalog into `CATALOGS`, leaving out its notes: an entry whose key
+ * begins with `//` is for whoever edits the file, and is never looked up.
+ */
+export async function fetched(code) {
+  const response = await fetch(new URL(`./i18n/${code}.json`, import.meta.url))
+  if (!response.ok) throw new Error(`i18n/${code}.json: ${response.status}`)
+  for (const [key, value] of Object.entries(await response.json())) if (!key.startsWith('//')) CATALOGS[code][key] = value
+}
 
 /** What Language offers: the choice kept, and what it is called -- a language in its own words, never translated. */
 export const LANGUAGES = [
@@ -34,6 +42,9 @@ export function lang() {
 export function locale() {
   return globalThis.document?.documentElement?.dataset?.locale || lang()
 }
+
+// One that cannot be fetched leaves its texts in English, the page drawn all the same.
+await Promise.all([...new Set(['en', lang()])].map((code) => fetched(code).catch((error) => console.error(error))))
 
 const rules = {}
 

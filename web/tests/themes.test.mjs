@@ -3,6 +3,7 @@
 // that is drawn is the one chosen, or under Auto the system's, before the page is (theme.js),
 // and every theme Humanize comes with is named in the page's language.
 
+import './files.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'

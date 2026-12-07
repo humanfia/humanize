@@ -1,6 +1,7 @@
 // Themes made in a browser (themes.js): one made, read from a file or forgotten is always a
 // light and a dark under one key, whatever the file held of them.
 
+import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 

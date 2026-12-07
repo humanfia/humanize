@@ -2,10 +2,12 @@
 
 One text is one English sentence wherever it is read: a button the page calls `Archive` is
 `Archive` in a menu of the terminal interface and in a line of `hmz chat --help`. So the page's
-texts are kept here (`gui/`, lifted out of the page by `scripts/words_gui.py`) with what each is
-in the languages the page is written in, and a text the page has no need of is written once
-(`argon/`, one file an area, written by `scripts/words_argon.py`) rather than wherever it is
-said. As on the page, the English text is what a text is looked up by.
+catalogs are read here as they are, `i18n/<lang>.json` among the page's files (`hmz.page`):
+English holds every text the page says, each as itself or as its plural forms, and each other
+language what a text is in it. A text the page has no need of is written once (`argon/`, one
+file an area, written by `scripts/words_argon.py`) rather than wherever it is said. As on the
+page, the English text is what a text is looked up by, and an entry whose key begins with `//`
+is a note to whoever edits a catalog, which nothing looks up.
 """
 
 from __future__ import annotations
@@ -15,6 +17,8 @@ import re
 from functools import cache
 from importlib import resources
 from typing import Final
+
+from hmz import page
 
 __all__ = ["LANGUAGES", "known", "language", "speak", "t", "texts"]
 
@@ -33,8 +37,17 @@ type _Catalog = dict[str, str | _Forms]
 
 @cache
 def _gui(lang: str) -> _Catalog:
-    held = resources.files(__name__).joinpath("gui", f"{lang}.json")
-    return json.loads(held.read_text(encoding="utf-8"))
+    """The page's catalog of a language, without its notes.
+
+    None in an install built without the page's files: every text is then said as written,
+    as the page says it when a catalog cannot be fetched.
+    """
+    held = page.static() / "i18n" / f"{lang}.json"
+    try:
+        found: _Catalog = json.loads(held.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    return {text: said for text, said in found.items() if not text.startswith("//")}
 
 
 @cache
