@@ -41,7 +41,7 @@ from textual.message import Message
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.runtime.kept import Runs, read_back, written
+from hmz.model.agents import Runs, read_back, written
 from hmz.words import t
 
 from . import humanfia

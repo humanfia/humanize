@@ -35,7 +35,6 @@ from hmz.runtime.exporting import (
     bundle,
     placed,
     plain,
-    sized,
     unbundle,
     unpacked,
 )
@@ -81,24 +80,6 @@ def test_values_handed_in_are_struck_out_literally_longest_first() -> None:
         "gateway.example and gateway.example/v1",
         ["gateway.example/v1", "gateway.example"],
     ) == (f"{REDACTED} and {REDACTED}")
-
-
-@pytest.mark.parametrize(
-    ("count", "said"),
-    [
-        (0, "0 B"),
-        (999, "999 B"),
-        (1000, "1.0 kB"),
-        (1400, "1.4 kB"),
-        (912_000, "912 kB"),
-        (1_400_000, "1.4 MB"),
-        (12_000_000, "12 MB"),
-        (5 * 10**12, "5.0 TB"),
-        (5 * 10**15, "5000 TB"),
-    ],
-)
-def test_a_size_is_three_digits_and_a_unit(count: int, said: str) -> None:
-    assert sized(count) == said
 
 
 def test_what_is_struck_is_said_in_words() -> None:

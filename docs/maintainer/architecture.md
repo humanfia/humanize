@@ -91,7 +91,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `atomic` | a file written whole, beside itself and then moved over itself | nothing |
 | `where` | where this machine's daemon is, and what is written down beside it | nothing |
 | `page` | where the page's files are: the checkout's `web/static`, else the wheel's copy; `web` serves them and `words` reads their catalogs | nothing |
-| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors, `parse_duration` -- types and pure functions only | nothing |
+| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors, `parse_duration`; `model.agents`, an agent written down and what a chat may type at its prompt; `model.figures`, how tokens, time, money and bytes are said -- types and pure functions only | nothing |
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
@@ -100,7 +100,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `reach.daemons` | the daemons a frontend may switch between, and the client each is reached as over its routes | `coganchor`, `p2p`, `reach`, `rpc`, `trust` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports | `coganchor.faking` |
 | `runtime` | the rest of `runtime/` not named below | nothing |
-| `runtime.kept` | | `coganchor.nous`, `coganchor.spelling` |
+| `runtime.kept` | an agent read back off this machine's settings, where a harness's name is no virtual nous | `coganchor.backends` |
 | `runtime.settings` | `settings.toml` | `runtime.kept`, `coganchor.machines.store`, `coganchor.settings` |
 | `runtime.telemetry` | | `runtime.settings` |
 | `runtime.tracing` | a backend's logs read back as a trace | `coganchor` |
@@ -115,9 +115,9 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `p2p`, `reach`, `rpc`, `runtime`, `trust` |
 | `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.routes`, `rpc`, `runtime` |
 | `sdk` | the Python API another program calls: a client of a daemon | `daemon`, `flows`, `reach`, `rpc`, `runtime` |
-| `tui` | the terminal interface | `coganchor`, `flows`, `daemon`, `reach.routes`, `rpc`, and `runtime.flowing`, `.chatting`, `.epic`, `.exporting`, `.kept`, `.telemetry`, `.watching` |
+| `tui` | the terminal interface | `coganchor`, `flows`, `daemon`, `reach.routes`, `rpc`, and `runtime.flowing`, `.chatting`, `.epic`, `.exporting`, `.telemetry`, `.watching` |
 | `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `daemon`, `reach`, `rpc` |
-| `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry | `sdk`, `tui`, `web`, `words`, and exactly these modules, each an edge still to be taken away but the first (`CLI_EDGES`): `daemon.serving`, `daemon`, `reach`, `reach.daemons`, `runtime`, `runtime.flowing.specs`, `trust.secrets`, `flows`, `coganchor`, `coganchor.agents`, `.backends`, `.prices`, `.releases` |
+| `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry | `sdk`, `tui`, `web`, `words`, and exactly these modules, each an edge still to be taken away but the first (`CLI_EDGES`): `daemon.serving`, `daemon`, `reach`, `reach.daemons`, `runtime`, `runtime.flowing.specs`, `trust.secrets`, `flows`, `coganchor`, `coganchor.backends`, `.prices`, `.releases` |
 
 Naming a layer covers every module inside it, but in `cli`'s `CLI_EDGES`, which name each
 module alone, and a module's layer is the longest one it is under. `atomic`, `where`, `page`
@@ -143,7 +143,7 @@ top of the module, so that `hmz exec` pays only for what it uses. Ruff's `PLC041
 this.
 
 Nothing sits at the top of `hmz/src/hmz/` but `__init__.py`, `__main__.py` and the four modules
-under every layer, `atomic.py`, `where.py`, `page.py` and `model.py`. Name a module for what it holds, in
+under every layer, `atomic.py`, `where.py`, `page.py` and the `model/` package. Name a module for what it holds, in
 the words `hmz` and the docs use.
 
 ## Where a change goes

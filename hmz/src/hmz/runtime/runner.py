@@ -1396,7 +1396,7 @@ def drove(role: str, spec: str, name: str) -> Drove:
     Returns:
       The role, as `began` gives it.
     """
-    from hmz.coganchor.spelling import parted
+    from hmz.model.agents import parted
 
     from .epic import Drove
     from .kept import read_back

@@ -615,7 +615,7 @@ class Export(Transfer):
     @work
     async def _exports(self, name: str) -> None:
         """Asks where one epic's archive goes, and starts writing it there."""
-        from hmz.runtime.exporting import sized
+        from hmz.model.figures import sized
 
         ran = next((one for one in self._ran or [] if one.name == name), None)
         if ran is None:

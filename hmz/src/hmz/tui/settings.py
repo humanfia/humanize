@@ -50,7 +50,7 @@ from textual.message import Message
 from textual.widgets import Input, Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.runtime.kept import Runs, read_back, written
+from hmz.model.agents import Runs, read_back, written
 from hmz.runtime.telemetry import KEPT, SENT
 from hmz.runtime.watching.notices import KINDS, prefer, preferences
 from hmz.words import LANGUAGES, speak, t

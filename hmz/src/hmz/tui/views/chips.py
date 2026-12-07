@@ -216,7 +216,7 @@ def spelled(nous: Nous) -> str:
     """An agent put back together as `-a` spells it, or "" where it names no model.
 
     Its effort is always written, `auto` for none, as a settings file writes one
-    (:func:`hmz.runtime.kept.read_back`): a model whose own name holds a colon
+    (:func:`hmz.model.agents.read_back`): a model whose own name holds a colon
     (`llama3:8b`) is then never read as a model and an effort.
     """
     if not nous.cli or not nous.model:

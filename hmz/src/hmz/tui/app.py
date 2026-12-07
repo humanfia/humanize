@@ -65,15 +65,15 @@ from textual.widgets import OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
 from hmz.coganchor import releases
-from hmz.coganchor.agents.native import NativeCommand
 from hmz.coganchor.prices import refresh
 from hmz.daemon import Hmz
+from hmz.model.agents import NativeCommand, read_back, written
+from hmz.model.figures import short
 from hmz.runtime import telemetry
 from hmz.runtime.chatting import resolve
-from hmz.runtime.kept import read_back, written
 from hmz.runtime.watching.btw import Btw, FlowSnapshot, Left
 from hmz.runtime.watching.following import Following
-from hmz.runtime.watching.monitor import short, tallied
+from hmz.runtime.watching.monitor import tallied
 from hmz.runtime.watching.notices import preferences
 from hmz.words import speak, t
 

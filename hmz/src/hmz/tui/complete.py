@@ -36,7 +36,7 @@ from hmz.words import t
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
 
-    from hmz.coganchor.agents.native import NativeCommand
+    from hmz.model.agents import NativeCommand
     from hmz.runtime.flowing import Offer
 
     from .app import Humanize

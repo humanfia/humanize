@@ -49,7 +49,6 @@ __all__ = [
     "Price",
     "PriceError",
     "cost",
-    "money",
     "price",
     "ready",
     "refresh",
@@ -371,29 +370,6 @@ def _named(per: Mapping[str, float], kind: str) -> str:
     """What one kind is priced as, as billed and where not priced as itself."""
     named = _BILLED.get(kind, kind)
     return named if named in per else _INSTEAD.get(named, "")
-
-
-def money(dollars: float) -> str:
-    """Renders a bill short enough to sit beside a token count.
-
-    Args:
-      dollars: What it came to.
-
-    Returns:
-      The money, cut to what can be read at a glance -- and to four places while it is under
-      a cent, since a run that has cost a tenth of one has still cost something and `$0.00`
-      would say it had not. A figure that is not a finite number reads `$?`: it is a bill
-      nobody can read, and no amount would be the truth about it.
-    """
-    if not math.isfinite(dollars):
-        return "$?"
-    if dollars >= 100:  # noqa: PLR2004 -- cents nobody reads on a bill this size
-        return f"${dollars:,.0f}"
-    if dollars >= 0.01:  # noqa: PLR2004 -- a cent, under which two places say nothing
-        return f"${dollars:.2f}"
-    if dollars > 0:
-        return f"${dollars:.4f}"
-    return "$0.00"
 
 
 def refresh(*, wait: bool = False) -> bool:

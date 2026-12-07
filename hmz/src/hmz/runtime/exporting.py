@@ -91,7 +91,6 @@ __all__ = [
     "logged",
     "placed",
     "plain",
-    "sized",
     "unbundle",
     "unpacked",
 ]
@@ -146,12 +145,6 @@ _PATIENCE = 20.0
 
 #: How much of what a backend says about itself is kept. Some of them print a banner.
 _ENOUGH_VERSION = 200
-
-#: What a size is said in, thousands apart, and where the digits stop mattering. A line about
-#: a file is read for whether it is small enough to attach to something.
-_UNITS = ("B", "kB", "MB", "GB", "TB")
-_THOUSAND = 1000.0
-_ROUGHLY = 10.0
 
 
 def bundle(
@@ -655,26 +648,6 @@ def plain(said: str, struck: Sequence[str] = ()) -> str:
     for one in struck:
         said = said.replace(one, REDACTED)
     return telemetry.scrubbed(said, REDACTED)
-
-
-def sized(count: int) -> str:
-    """How big something is, in the words a line about a file says it.
-
-    Args:
-      count: How many bytes.
-
-    Returns:
-      Three digits and a unit -- `912 kB`, `1.4 MB` -- since what somebody reads off a line
-      saying where a bundle landed is whether it is small enough to attach to something.
-    """
-    held = float(count)
-    for unit in _UNITS:
-        if held < _THOUSAND or unit == _UNITS[-1]:
-            if unit == _UNITS[0] or held >= _ROUGHLY:
-                return f"{held:.0f} {unit}"
-            return f"{held:.1f} {unit}"
-        held /= _THOUSAND
-    raise AssertionError  # pragma: no cover -- the loop returns at the last unit
 
 
 def _now() -> str:

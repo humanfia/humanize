@@ -7,74 +7,29 @@ where the flow declares the agent's role. Where its work lands is not its own ei
 the environment the flow opens its session in. So this is a shape and the two directions it
 goes in, and nothing else -- the same word `-a` takes after the role.
 
-Here rather than beside the interface because both ways in read it: the interface writes an
-agent down per workspace per flow and a command line reads the same file back, and a command
-line that had to load a terminal interface to read a file of six lines would be paying for a
-layer it does not use.
+The shape and both directions are :mod:`hmz.model.agents`, which every end reads; what is
+here is reading one back the way this machine's settings must, where a word that is a
+harness's name -- an added CLI's among them -- is no virtual nous.
 """
 
 from __future__ import annotations
 
-from typing import NamedTuple
-
-from hmz.coganchor.spelling import parted
+from hmz.model.agents import Runs, written
+from hmz.model.agents import read_back as _read_back
 
 __all__ = ["Runs", "read_back", "written"]
 
 
-class Runs(NamedTuple):
-    """What one agent of a flow was set up to run.
-
-    Attributes:
-      spec: The agent itself, as `cli/model:effort`, or the name of a virtual nous.
-      provider: The account its turns run as, by the name a provider of its CLI was made
-        under, or "" to run as this machine is already signed in.
-    """
-
-    spec: str
-    provider: str = ""
-
-
-def written(runs: Runs) -> str:
-    """One agent as it goes into a file: the word `-a` takes after `<role>=`.
-
-    Args:
-      runs: What the agent is.
-
-    Returns:
-      `cli@provider/model:effort`, or `cli/model:effort` for one that runs as this machine
-      is signed in; a virtual nous is its name alone.
-    """
-    cli, slash, rest = runs.spec.partition("/")
-    if not slash:
-        return runs.spec
-    account = f"@{runs.provider}" if runs.provider else ""
-    return f"{cli}{account}/{rest}"
-
-
 def read_back(said: object) -> Runs | None:
-    """One agent as it comes back off a file, or None where what is there is not one.
-
-    Read from both ends, as a command line reads one: see
-    :func:`hmz.coganchor.spelling.parted`.
+    """One agent as it comes back off a settings file, or None where it is not one.
 
     Args:
       said: What the file holds for it.
 
     Returns:
-      The agent, or None for an entry written by hand and not the way these are written.
+      The agent, as :func:`hmz.model.agents.read_back` reads it, where a bare word that is a
+      harness's name is no virtual nous; or None.
     """
-    if not isinstance(said, str):
-        return None
-    if "/" not in said:
-        from hmz.coganchor import nous
+    from hmz.coganchor import backends
 
-        # A word with no `/` is a virtual nous by name.
-        return Runs(said) if nous.virtual(said) else None
-    head, slash, rest = said.partition("/")
-    cli, _, provider = head.partition("@")
-    model, effort = parted(rest)
-    if not (slash and cli and model.strip()):
-        return None
-    # No effort is written `auto`, as a line writes it: see `hmz.coganchor.backends.AUTO`.
-    return Runs(f"{cli}/{model}:{effort.strip() or 'auto'}", provider)
+    return _read_back(said, harness=backends.named)

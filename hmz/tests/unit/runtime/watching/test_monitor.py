@@ -7,16 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor import prices
-from hmz.runtime.watching.monitor import (
-    Counted,
-    Monitor,
-    Shape,
-    Spend,
-    Under,
-    lasting,
-    short,
-    thousands,
-)
+from hmz.runtime.watching.monitor import Counted, Monitor, Shape, Spend, Under
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -50,55 +41,6 @@ def priced(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(prices, "cost", cost)
     return asked
-
-
-@pytest.mark.parametrize(
-    ("count", "said"),
-    [
-        (0, "0"),
-        (999, "999"),
-        (999.4, "999"),
-        (1000, "1.0k"),
-        (12_345, "12.3k"),
-        (999_999, "1000.0k"),
-        (1_000_000, "1.00M"),
-        (2_345_678, "2.35M"),
-    ],
-)
-def test_thousands_abbreviates_once_a_count_stops_fitting(
-    count: float, said: str
-) -> None:
-    assert thousands(count) == said
-
-
-@pytest.mark.parametrize(
-    ("seconds", "said"),
-    [
-        (0, "0s"),
-        (59.9, "59s"),
-        (60, "1m00s"),
-        (61.5, "1m01s"),
-        (3599, "59m59s"),
-        (3600, "1h00m"),
-        (3 * 3600 + 5 * 60 + 59, "3h05m"),
-    ],
-)
-def test_lasting_reads_like_a_clock(seconds: float, said: str) -> None:
-    assert lasting(seconds) == said
-
-
-@pytest.mark.parametrize(
-    ("agent", "said"),
-    [
-        ("ClaudeCodeAgent#abcdef", "claude#abcd"),
-        ("CodexCLI#12", "codex#12"),
-        ("KimiAgent#xyz9", "kimi#xyz9"),
-        ("builder", "builder"),
-        ("a-very-long-agent-name-indeed", "a-very-long-agen"),
-    ],
-)
-def test_short_cuts_an_agent_name_down(agent: str, said: str) -> None:
-    assert short(agent) == said
 
 
 def test_a_new_monitor_has_seen_nothing() -> None:

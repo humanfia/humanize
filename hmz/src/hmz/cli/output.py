@@ -533,8 +533,8 @@ class Shown:
         Args:
           said: The turn's `result`, as recorded.
         """
-        from hmz.coganchor.agents import KINDS
-        from hmz.coganchor.prices import PriceError, cost, money
+        from hmz.coganchor.prices import PriceError, cost
+        from hmz.model.figures import KINDS, money
 
         spent: dict[str, float] = said["spent"]
         model, whose = str(said["model"]), str(said["agent"])

@@ -1322,7 +1322,7 @@ def _starts_here(host: Humanize, start: Mapping[str, Any]) -> None:
     runs the flow with, and started on the task as a `$` line starts it.
     """
     from hmz.flows import Budget
-    from hmz.runtime.kept import Runs, read_back
+    from hmz.model.agents import Runs, read_back
     from hmz.tui.pick import Chosen, params_of
 
     flow = str(start["flow"])
@@ -1357,7 +1357,7 @@ async def _picked(
     Returns:
       What was picked, as `-a` or `-e` spells it, or None for a sheet walked out of.
     """
-    from hmz.runtime.kept import Runs, read_back, written
+    from hmz.model.agents import Runs, read_back, written
     from hmz.tui.pick import Agent, Placing, agents_here, declared_of
 
     if kind == "env":

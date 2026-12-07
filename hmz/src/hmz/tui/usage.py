@@ -23,8 +23,7 @@ from textual import work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.coganchor.prices import money
-from hmz.runtime.watching.monitor import lasting, thousands
+from hmz.model.figures import lasting, money, thousands
 from hmz.words import t
 
 from . import humanfia

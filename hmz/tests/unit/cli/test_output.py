@@ -178,9 +178,7 @@ def prices(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     """`hmz.coganchor.prices`, mocked: priced at fifty cents unless told otherwise."""
     held = mock.Mock()
     held.cost.return_value = 0.5
-    held.money.return_value = "$0.50"
     monkeypatch.setattr(hmz.coganchor.prices, "cost", held.cost)
-    monkeypatch.setattr(hmz.coganchor.prices, "money", held.money)
     return held
 
 
@@ -254,7 +252,6 @@ def test_a_result_is_priced_and_its_answer_put_on_stdout(
     ]
     assert captured.out == "done\n"
     prices.cost.assert_called_once_with(spent, "m2")
-    prices.money.assert_called_once_with(0.5)
 
 
 def test_a_result_on_a_model_nobody_prices_has_no_price(
@@ -265,7 +262,6 @@ def test_a_result_on_a_model_nobody_prices_has_no_price(
     captured = capsys.readouterr()
     assert captured.err.splitlines() == ["✻ input 999 · m1 · alice"]
     assert captured.out == ""
-    prices.money.assert_not_called()
 
 
 def test_a_result_that_spent_nothing_has_no_footer(

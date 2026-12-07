@@ -71,6 +71,8 @@ jobs:
               - hmz/pyproject.toml
               - uv.lock
               - hmz/src/hmz/*
+              # Under every layer beside the modules above: types and pure functions.
+              - hmz/src/hmz/model/**
               # What the command line and the terminal interface say, and their tests read:
               # their own texts, and the page's catalogs.
               - hmz/src/hmz/words/**
@@ -97,7 +99,7 @@ jobs:
             unit-tui: [*unit, hmz/src/hmz/tui/**, hmz/tests/unit/tui/**]
             # The page's files, which hmz.web serves out of the checkout's web/static.
             unit-web: [*unit, hmz/src/hmz/web/**, hmz/tests/unit/web/**, web/static/**]
-            # The modules at the top of hmz/src/hmz/, which `shared` already holds.
+            # The modules at the top of hmz/src/hmz/ and hmz.model, which `shared` already holds.
             # hmz/tests/unit/hmz/test_page.py finds the page's files in the checkout.
             unit-hmz: [*unit, hmz/tests/unit/hmz/**, web/static/index.html, web/static/vendor/codemirror.js]
             unit-words: [*unit, hmz/tests/unit/words/**]
