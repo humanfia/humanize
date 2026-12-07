@@ -5,6 +5,7 @@ The releases, the daemon, the installed metadata and every installer run are sta
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import shutil
 import subprocess
@@ -17,7 +18,6 @@ import pytest
 
 import hmz.cli.output
 import hmz.cli.update
-import hmz.coganchor
 import hmz.where
 from hmz.cli import main
 from hmz.coganchor import releases
@@ -34,6 +34,16 @@ _REQUIRES = [
     "websockets>=15 ; extra == 'kimi'",
     "litellm>=1 ; extra == 'litellm'",
 ]
+
+
+def _released(monkeypatch: pytest.MonkeyPatch, number: str) -> None:
+    """The installed metadata saying this is hmz `number`, and anything else as it is."""
+    real = importlib.metadata.version
+
+    def version(name: str) -> str:
+        return number if name == "hmz" else real(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", version)
 
 
 def _extras(_: str) -> list[str]:
@@ -77,7 +87,7 @@ class _World:
         self.daemon: dict[str, Any] = {}
         self.listening = True
         monkeypatch.setattr(sys, "prefix", str(prefix))
-        monkeypatch.setattr(hmz.coganchor, "__version__", "0.2.0", raising=False)
+        _released(monkeypatch, "0.2.0")
         monkeypatch.setattr(releases, "fetch", lambda: "0.3.0")
         monkeypatch.setattr(hmz.where, "at", lambda: prefix / "daemon")
         monkeypatch.setattr(hmz.where, "held", self._held)
@@ -170,7 +180,7 @@ def test_the_newest_release_is_left_alone(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     (tmp_path / "uv-receipt.toml").touch()
-    monkeypatch.setattr(hmz.coganchor, "__version__", "0.3.0", raising=False)
+    _released(monkeypatch, "0.3.0")
     assert main(["update"]) == 0
     assert world.ran == []
     assert capsys.readouterr().out == "hmz 0.3.0 is the newest release\n"
