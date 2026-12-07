@@ -195,6 +195,8 @@ async def test_a_newer_release_is_said_as_it_opens(
     pypi = workspace.parent / "pypi.json"
     pypi.write_text(json.dumps({"info": {"version": "99.0.0"}}))
     setting(releases.WHENCE, value=str(pypi))
+    # What the daemon asks as it starts, and says as `newer` in every hello from then on.
+    releases.fetch()
     monkeypatch.setattr(hmz.coganchor, "__version__", "0.1.0", raising=False)
     async with Humanize().run_test(size=SIZE) as pilot:
         await shows(pilot, "hmz 99.0.0 is out; run `hmz update` to update.")
