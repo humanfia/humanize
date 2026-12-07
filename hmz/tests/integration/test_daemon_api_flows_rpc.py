@@ -128,7 +128,7 @@ def test_a_workspace_lists_its_flows_and_the_backends_installed(
     assert "worker" in [one["name"] for one in goal["agents"]]
 
     backends = client.call("flows.backends")
-    assert set(backends) == {"clis", "installable", "envs"}
+    assert set(backends) == {"clis", "installable", "adding", "envs"}
     assert "claude" in backends["clis"]
 
     missing = client.refused("flows.get", workspace=str(project), name="./elsewhere")
@@ -138,6 +138,21 @@ def test_a_workspace_lists_its_flows_and_the_backends_installed(
     relative = client.refused("flows.list", workspace="project")
     assert relative.code == Code.REFUSED
     assert relative.message == "Say the workspace as a whole path, not project."
+
+
+def test_backends_say_which_cli_is_fallen_back_on_and_what_installs_the_rest(
+    client: Client, project: Path
+) -> None:
+    here = client.call("flows.backends", workspace=str(project))
+    # An installed CLI on the path is one somebody chose to run agents on, wherever it runs.
+    assert here["clis"]["claude"]["ready"] is True
+    assert client.call("flows.backends")["clis"]["claude"]["ready"] is True
+    # Every CLI whose extra is missing is offered with the line that adds it.
+    assert set(here["adding"]) == set(here["installable"])
+    assert all(isinstance(line, str) and line for line in here["adding"].values())
+
+    relative = client.refused("flows.backends", workspace="project")
+    assert relative.code == Code.REFUSED
 
 
 def test_flows_are_read_with_no_workspace_and_for_one_since_removed(

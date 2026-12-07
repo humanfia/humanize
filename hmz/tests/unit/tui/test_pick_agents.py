@@ -2,51 +2,64 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
+from unittest import mock
+
 import pytest
 
 import hmz.coganchor.backends
-import hmz.daemon
-import hmz.runtime.flowing
 from hmz.coganchor.backends import Model
-from hmz.flows import HarnessKind
 from hmz.model.agents import Runs
+from hmz.model.flows import AgentRole
 from hmz.tui import pick
-from tests.unit.tui import doubles_u14 as doubles
+
+if TYPE_CHECKING:
+    from collections.abc import Generator, Iterable
 
 
-class _Shell:
-    pass
+def _role(name: str, harness: str = "", clis: Iterable[str] = ()) -> AgentRole:
+    """An agent role as the daemon says it: the harness it names, the CLIs that fill it."""
+    return AgentRole(name, harness=harness, clis=tuple(clis))
 
 
-class _Files:
-    pass
+@contextmanager
+def _daemon(answer: object) -> Generator[mock.MagicMock]:
+    peer = mock.MagicMock()
+    peer.call.return_value = answer
+    with (
+        mock.patch("hmz.daemon.start"),
+        mock.patch("hmz.where.at"),
+        mock.patch("hmz.daemon.link.dialed", return_value=(peer, None)),
+    ):
+        yield peer
 
 
-@pytest.fixture(autouse=True)
-def harnesses(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Claude does shell and files; codex shell alone; every other CLI is ACP, doing nothing."""
-    monkeypatch.setattr(
-        hmz.runtime.flowing,
-        "HARNESS_CAPABILITIES",
-        {
-            HarnessKind.CLAUDE: frozenset({_Shell, _Files}),
-            HarnessKind.CODEX: frozenset({_Shell}),
-            HarnessKind.ACP: frozenset[type](),
+def _heard(ready: Iterable[str], adding: dict[str, str] | None = None) -> None:
+    """Has `flows.backends` answered: claude, codex and mine, `ready` those that open."""
+    opens = set(ready)
+    answer: dict[str, Any] = {
+        "clis": {
+            cli: {"accounts": [], "ready": cli in opens}
+            for cli in ("claude", "codex", "mine")
         },
-    )
+        "installable": {cli: [] for cli in adding or {}},
+        "adding": dict(adding or {}),
+        "envs": ["local"],
+    }
+    with _daemon(answer):
+        pick.agents_here()
 
 
 @pytest.fixture(autouse=True)
-def ready(monkeypatch: pytest.MonkeyPatch) -> set[str]:
-    """Which backends open without further setup here: every one, until a test says not."""
-    opens = {"claude", "codex", "mine"}
+def ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every backend opens without further setup here, until a test says not."""
 
     def written(effort: str) -> str:
         return effort or "auto"
 
-    monkeypatch.setattr(hmz.daemon, "Hmz", doubles.Hmz(opens=opens))
     monkeypatch.setattr(hmz.coganchor.backends, "written", written)
-    return opens
+    _heard({"claude", "codex", "mine"})
 
 
 @pytest.mark.parametrize(
@@ -54,21 +67,28 @@ def ready(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     [
         ("claude", None, True),
         ("anything", None, True),
-        ("claude", doubles.role("r"), True),
-        ("mine", doubles.role("r"), True),
-        ("claude", doubles.role("r", HarnessKind.CLAUDE), True),
-        ("codex", doubles.role("r", HarnessKind.CLAUDE), False),
-        ("mine", doubles.role("r", HarnessKind.ACP), True),
-        ("claude", doubles.role("r", capabilities=frozenset({_Shell, _Files})), True),
-        ("codex", doubles.role("r", capabilities=frozenset({_Shell, _Files})), False),
-        ("codex", doubles.role("r", capabilities=frozenset({_Shell})), True),
-        ("mine", doubles.role("r", capabilities=frozenset({_Shell})), False),
+        ("claude", _role("r", clis=("claude", "mine")), True),
+        ("mine", _role("r", clis=("claude", "mine")), True),
+        ("codex", _role("r", "claude", ("claude",)), False),
+        ("codex", _role("r", clis=("codex",)), True),
+        ("mine", _role("r", clis=("codex",)), False),
     ],
 )
-def test_serves_asks_the_harness_and_what_it_can_do(
-    backend: str, role: hmz.runtime.flowing.AgentRole | None, answer: bool
+def test_serves_is_what_the_daemon_said_fills_the_role(
+    backend: str, role: AgentRole | None, answer: bool
 ) -> None:
     assert pick.serves(backend, role) is answer
+
+
+def test_a_cli_still_to_install_serves_a_role_that_names_no_other_harness() -> None:
+    _heard({"claude"}, {"kimi": "install kimi"})
+
+    assert pick.serves("kimi", _role("r", clis=("claude",)))
+    assert pick.serves("kimi", _role("r", "kimi"))
+    assert not pick.serves("kimi", _role("r", "claude", ("claude",)))
+    assert not pick.serves("nowhere", _role("r"))
+    assert pick.adding("kimi") == "install kimi"
+    assert pick.adding("claude") == ""
 
 
 @pytest.mark.parametrize(
@@ -87,10 +107,8 @@ def test_opens_on_the_first_model_at_high_or_its_least(
     assert pick.opens_on(agents) == [Runs(spec)]
 
 
-def test_opens_on_skips_a_backend_that_said_nothing_or_will_not_open(
-    ready: set[str],
-) -> None:
-    ready.discard("codex")
+def test_opens_on_skips_a_backend_that_said_nothing_or_will_not_open() -> None:
+    _heard({"claude", "mine"})
     agents = {
         "claude": (),
         "codex": (Model("gpt", ("high",)),),
@@ -103,31 +121,24 @@ def test_opens_on_skips_a_backend_that_said_nothing_or_will_not_open(
 def test_opens_on_skips_a_backend_that_cannot_fill_the_role() -> None:
     agents = {"mine": (Model("m", ()),), "codex": (Model("gpt", ("high",)),)}
 
-    assert pick.opens_on(
-        agents, doubles.role("r", capabilities=frozenset({_Shell}))
-    ) == [Runs("codex/gpt:high")]
+    assert pick.opens_on(agents, _role("r", clis=("claude", "codex"))) == [
+        Runs("codex/gpt:high")
+    ]
 
 
-def test_opens_on_nothing_where_nothing_will_do(ready: set[str]) -> None:
-    ready.clear()
+def test_opens_on_nothing_where_nothing_will_do() -> None:
+    _heard(())
 
     assert pick.opens_on({"claude": (Model("opus", ("high",)),)}) == []
     assert pick.opens_on({}) == []
 
 
-def test_opens_on_asks_whether_a_backend_opens_without_further_setup(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    held = doubles.Hmz(opens={"claude"})
-    monkeypatch.setattr(hmz.daemon, "Hmz", held)
-
-    pick.opens_on({"claude": (Model("opus", ("high",)),)})
-
-    assert held.asked == ["claude"]
+def test_opens_on_nothing_the_daemon_has_not_said_opens() -> None:
+    assert pick.opens_on({"other": (Model("x", ("high",)),)}) == []
 
 
 def test_settled_keeps_what_was_remembered_in_the_flows_order() -> None:
-    roles = [doubles.role("b"), doubles.role("a")]
+    roles = [_role("b"), _role("a")]
     runs = {
         "a": Runs("codex/gpt:low"),
         "b": Runs("claude/opus:max", "work"),
@@ -140,12 +151,12 @@ def test_settled_keeps_what_was_remembered_in_the_flows_order() -> None:
 
 
 def test_settled_leaves_a_new_role_unanswered_with_nothing_to_fall_back_on() -> None:
-    assert pick.settled({}, [doubles.role("a")]) == {}
+    assert pick.settled({}, [_role("a")]) == {}
 
 
 def test_settled_falls_back_for_a_new_role_on_an_agent_that_serves_it() -> None:
     agents = {"mine": (Model("m", ("high",)),), "claude": (Model("opus", ("high",)),)}
-    roles = [doubles.role("kept"), doubles.role("new", HarnessKind.CLAUDE)]
+    roles = [_role("kept"), _role("new", "claude", ("claude",))]
 
     held = pick.settled({"kept": Runs("codex/gpt:low")}, roles, agents)
 
@@ -155,7 +166,7 @@ def test_settled_falls_back_for_a_new_role_on_an_agent_that_serves_it() -> None:
 def test_settled_leaves_a_role_unanswered_where_no_agent_serves_it() -> None:
     agents = {"codex": (Model("gpt", ("high",)),)}
 
-    assert pick.settled({}, [doubles.role("r", HarnessKind.CLAUDE)], agents) == {}
+    assert pick.settled({}, [_role("r", "claude", ("claude",))], agents) == {}
 
 
 @pytest.mark.parametrize(

@@ -5563,9 +5563,16 @@
     {
       "name": "flows.backends",
       "summary": "The CLIs installed, their accounts and models.",
-      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}]}} with this machine's own sign-in first as ``, installable, and envs (env kinds, `local` first).",
+      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be fallen back on in workspace (the user's home where absent) without being chosen; installable, adding {cli: the line that installs it}, and envs (env kinds, `local` first).",
       "paramStructure": "by-name",
-      "params": [],
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        }
+      ],
       "result": {
         "name": "backends",
         "schema": {
@@ -5573,11 +5580,13 @@
           "required": [
             "clis",
             "installable",
+            "adding",
             "envs"
           ],
           "properties": {
             "clis": {},
             "installable": {},
+            "adding": {},
             "envs": {}
           }
         }
@@ -5597,6 +5606,9 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
         }
       ],
       "x-hmz-reach": {

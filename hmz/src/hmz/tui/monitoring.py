@@ -70,7 +70,7 @@ if TYPE_CHECKING:
     from textual.app import App, ComposeResult
 
     from hmz.model.agents import Runs
-    from hmz.runtime.flowing import EnvRole
+    from hmz.model.flows import EnvRole
     from hmz.runtime.watching.monitor import Counted, Monitor, Under
 
 __all__ = [
@@ -336,7 +336,6 @@ class Placed(NamedTuple):
       given: What it was set up as, as `-e` spells it, or "" for one nobody set up here.
       anchored: Whether the agents working in it run on this machine with what they run
         landing on that one -- which is how every agent reaches a machine that is not this.
-      grants: The capabilities the flow declared for the role, by name.
       needs: What the flow asks of the machine, in words: CPUs, memory, GPUs.
       image: What a container for it is started from, or "" for the provider's own.
       sessions: The sessions working in it, by key, in the order they opened.
@@ -353,7 +352,6 @@ class Placed(NamedTuple):
     workdir: str = ""
     given: str = ""
     anchored: bool = False
-    grants: tuple[str, ...] = ()
     needs: tuple[str, ...] = ()
     image: str = ""
     sessions: tuple[str, ...] = ()
@@ -439,26 +437,25 @@ def place_key(placed: Mapping[str, Any]) -> str:
     )
 
 
-@functools.lru_cache(maxsize=8)
 def declared_places(flow: str) -> tuple[EnvRole, ...]:
     """Every environment role a flow declares, the workspace it runs in among them.
 
-    Read once per flow, since reading one means loading it, and this is asked each time the
-    graph is drawn.
+    As this machine's daemon has said, and asked of it off the event loop where it has not
+    yet: this is asked each time the graph is drawn, and the flow of a run was set up before
+    it started, which asked already.
 
     Args:
       flow: The flow, as it was named.
 
     Returns:
-      The roles, and none for a flow that will not load -- whose environments are drawn for
-      where they are, with nothing said of what the flow declared of them.
+      The roles, and none for a flow the daemon says nothing of, or has not said yet -- whose
+      environments are drawn for where they are, with nothing said of what the flow declared
+      of them.
     """
-    from hmz.runtime.flowing import resolved
+    from .pick import declared_soon
 
-    try:
-        return tuple(resolved(flow).describe().envs)
-    except Exception:  # noqa: BLE001 -- a flow that will not load is still not a crash
-        return ()
+    said = declared_soon(flow)
+    return () if said is None or isinstance(said, str) else said.envs
 
 
 #: Bytes in the unit memory is said in.
@@ -477,14 +474,11 @@ def needs(role: EnvRole) -> tuple[str, ...]:
     return tuple(
         said
         for said in (
-            t("{n} CPUs", n=role.cpu_count) if role.cpu_count > 1 else "",
+            t("{n} CPUs", n=role.cpu) if role.cpu > 1 else "",
             t("{size} memory", size=f"{role.memory / _GIB:g} GiB")
             if role.memory
             else "",
-            t("{n} GPUs", n=role.gpu_count) if role.gpu_count else "",
-            t("{size} per GPU", size=f"{role.gpu_memory / _GIB:g} GiB")
-            if role.gpu_memory
-            else "",
+            t("{n} GPUs", n=role.gpu) if role.gpu else "",
         )
         if said
     )
@@ -1202,10 +1196,6 @@ class Place(Sheet[str]):
             (t("workdir"), place.workdir),
             (t("set up as"), place.given),
             (t("image"), place.image),
-            (
-                t("grants"),
-                ", ".join(place.grants) or t("none beyond running here"),
-            ),
             (t("machine"), _DOT.join(place.needs)),
             (t("Harness").lower(), harnessed(place)),
             (

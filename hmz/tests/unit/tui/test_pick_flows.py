@@ -5,19 +5,26 @@ from __future__ import annotations
 import datetime
 import enum
 import math
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
+from unittest import mock
 
 import pydantic
 import pytest
 from pydantic import BaseModel
+from pydantic.json_schema import GenerateJsonSchema
 
 import hmz.daemon
 import hmz.model
 import hmz.runtime.flowing
 from hmz.flows import Budget, Graceful
 from hmz.model import SpecError
+from hmz.model.flows import AgentRole, EnvRole
+from hmz.rpc import RpcError
 from hmz.tui import pick
 from tests.unit.tui import doubles_u14 as doubles
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class _Params(BaseModel):
@@ -25,52 +32,102 @@ class _Params(BaseModel):
     goal: str = ""
 
 
-class _Nothing(BaseModel):
-    pass
+class _Authored(GenerateJsonSchema):
+    """A schema as the daemon answers one: a field titled only where the flow titled it."""
+
+    def field_title_should_be_set(self, schema: Any) -> bool:
+        return False
 
 
-_CODER, _REVIEWER = doubles.role("coder"), doubles.role("reviewer")
-_YOU = doubles.role("you", auto=True)
-_BOX, _HERE = doubles.env("box"), doubles.env("here", auto=True)
+def _schema(model: type[BaseModel]) -> dict[str, Any]:
+    return model.model_json_schema(schema_generator=_Authored)
 
-_FLOWS = {
-    "loop": doubles.Described(
-        agents=(_CODER, _YOU, _REVIEWER),
-        envs=(_BOX, _HERE),
-        params=_Params,
-        resumable=True,
-    ),
-    "talk": doubles.Described(agents=(_YOU,), params=_Nothing),
+
+def _agent(name: str, *, auto: bool = False) -> dict[str, Any]:
+    return {"name": name, "required": True, "auto": auto, "harness": "", "clis": []}
+
+
+def _env(name: str, *, auto: bool = False) -> dict[str, Any]:
+    return {"name": name, "required": True, "auto": auto, "cpu": 2, "pool": False}
+
+
+#: What `flows.get` answers of each flow there is: `talk` only somebody at the prompt.
+_DECLARED: dict[str, dict[str, Any]] = {
+    "loop": {
+        "name": "loop",
+        "resumable": True,
+        "agents": [_agent("coder"), _agent("you", auto=True), _agent("reviewer")],
+        "envs": [_env("box"), _env("here", auto=True)],
+        "params": _schema(_Params),
+        "remembered": {"budget": {"cost": 2, "graceful": False}},
+    },
+    "talk": {
+        "name": "talk",
+        "agents": [_agent("you", auto=True)],
+        "params": {"properties": {}, "type": "object"},
+        "remembered": {},
+    },
 }
 
 
-@pytest.fixture(autouse=True)
-def flows(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Two flows that load, `talk` only somebody at the prompt; any other will not."""
-    monkeypatch.setattr(hmz.runtime.flowing, "resolved", doubles.resolving(_FLOWS))
+class _Daemon:
+    """This machine's daemon, answering `flows.get` out of `_DECLARED` and each call kept."""
+
+    def __init__(self) -> None:
+        self.declared = {name: dict(said) for name, said in _DECLARED.items()}
+        self.refusal = ""
+        self.asked: list[str] = []
+
+    def call(self, method: str, params: dict[str, Any], **_: object) -> Any:
+        assert method == "flows.get"
+        name = str(params["name"])
+        self.asked.append(name)
+        if self.refusal:
+            raise RpcError(404, f"{name} cannot be set up: {self.refusal}")
+        if name not in self.declared:
+            raise RpcError(404, f"{name} is not a flow on offer here.")
+        return self.declared[name]
+
+    def close(self) -> None:
+        return None
 
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> doubles.Hmz:
-    """The one store every sheet reaches, in place of Humanize's own."""
+    """The workspace's own store, in place of Humanize's."""
     held = doubles.Hmz()
     monkeypatch.setattr(hmz.daemon, "Hmz", held)
     return held
 
 
+@pytest.fixture(autouse=True)
+def daemon() -> Iterator[_Daemon]:
+    """Two flows that load, `talk` only somebody at the prompt; any other is not on offer."""
+    held = _Daemon()
+    pick.forget_declared()
+    with (
+        mock.patch("hmz.daemon.start"),
+        mock.patch("hmz.where.at"),
+        mock.patch("hmz.daemon.link.dialed", return_value=(held, None)),
+    ):
+        yield held
+    pick.forget_declared()
+
+
 def test_declared_of_splits_who_is_chosen_from_who_is_here() -> None:
     declared = pick.declared_of("loop")
 
-    assert declared == pick.Declared(
-        (_CODER, _REVIEWER),
-        (_BOX,),
-        _Params,
-        resumable=True,
-        outworlders=("you",),
-    )
     assert declared is not None
+    assert declared.agents == (
+        AgentRole("coder", harness="", clis=()),
+        AgentRole("reviewer", harness="", clis=()),
+    )
+    assert declared.envs == (EnvRole("box", cpu=2),)
+    assert declared.resumable
+    assert declared.outworlders == ("you",)
     assert declared.roles == ("coder", "reviewer")
     assert declared.places == ("box",)
+    assert list(declared.params.model_fields) == ["rounds", "goal"]
 
 
 def test_declared_of_a_flow_of_only_somebody_at_the_prompt_chooses_no_agent() -> None:
@@ -85,17 +142,45 @@ def test_declared_of_a_flow_that_will_not_load_is_none() -> None:
     assert pick.declared_of("missing") is None
 
 
-@pytest.mark.parametrize(
-    ("flow", "model"), [("loop", _Params), ("talk", None), ("gone", None)]
-)
-def test_params_model_is_none_for_no_fields_or_no_flow(
-    flow: str, model: type[BaseModel] | None
+def test_a_flow_is_asked_of_the_daemon_once_until_it_is_let_go_of(
+    daemon: _Daemon,
 ) -> None:
-    assert pick.params_model(flow) is model
+    pick.declared_of("loop")
+    pick.budget_of("loop")
+    pick.params_model("loop")
+    assert daemon.asked == ["loop"]
+
+    pick.forget_declared("loop")
+    pick.declared_of("loop")
+    assert daemon.asked == ["loop", "loop"]
+
+
+def test_a_daemon_not_reached_is_asked_again() -> None:
+    with mock.patch("hmz.daemon.link.dialed", side_effect=OSError("not up")):
+        assert pick.declared_of("loop") is None
+    assert pick.declared_of("loop") is not None
+
+
+@pytest.mark.parametrize(("flow", "fields"), [("talk", None), ("gone", None)])
+def test_params_model_is_none_for_no_fields_or_no_flow(
+    flow: str, fields: list[str] | None
+) -> None:
+    assert pick.params_model(flow) is fields
+
+
+def test_params_model_is_one_model_however_often_it_is_asked() -> None:
+    model = pick.params_model("loop")
+
+    pick.forget_declared()
+    assert model is not None
+    assert pick.params_model("loop") is model
 
 
 def test_params_of_reads_what_was_kept_through_the_flows_model() -> None:
-    assert pick.params_of("loop", {"rounds": "7"}) == _Params(rounds=7)
+    taken = pick.params_of("loop", {"rounds": "7"})
+
+    assert taken is not None
+    assert taken.model_dump() == {"rounds": 7, "goal": ""}
 
 
 @pytest.mark.parametrize(
@@ -113,40 +198,49 @@ def test_params_of_is_none_where_nothing_kept_still_reads(
     assert pick.params_of(flow, kept) is None
 
 
-def test_why_not_says_nothing_of_a_flow_that_loads(store: doubles.Hmz) -> None:
+def test_why_not_says_nothing_of_a_flow_that_loads() -> None:
     assert pick.why_not("loop") == ""
 
 
 @pytest.mark.parametrize(
-    ("raised", "said"),
+    ("refused", "said"),
     [
-        (ImportError("  no module named foo\nTraceback more"), "no module named foo"),
-        (KeyError(), "KeyError"),
-        (ValueError("   \n  "), "ValueError"),
+        ("  no module named foo\nTraceback more", "no module named foo"),
+        ("KeyError: 'x'", "KeyError: 'x'"),
     ],
 )
-def test_why_not_says_the_first_line_or_the_type(
-    store: doubles.Hmz, raised: Exception, said: str
+def test_why_not_says_the_first_line_of_what_the_daemon_refused_it_with(
+    daemon: _Daemon, refused: str, said: str
 ) -> None:
-    store.flows.raises = raised
+    daemon.refusal = refused
 
     assert pick.why_not("loop") == said
 
 
-def test_budget_of_reads_back_what_was_kept(store: doubles.Hmz) -> None:
-    store.settings.budgets["loop"] = {"cost": 2, "graceful": False}
+def test_why_not_a_flow_not_on_offer_says_so() -> None:
+    assert pick.why_not("gone") == "gone is not a flow on offer here."
 
+
+def test_budget_of_reads_back_what_was_kept() -> None:
     assert pick.budget_of("loop") == Budget(cost=2, graceful=False)
 
 
 @pytest.mark.parametrize("kept", [None, {}, {"graceful": True}, {"cost": -1}])
 def test_budget_of_is_none_for_nothing_or_no_budget(
-    store: doubles.Hmz, kept: dict[str, Any] | None
+    daemon: _Daemon, store: doubles.Hmz, kept: dict[str, Any] | None
 ) -> None:
-    if kept is not None:
-        store.settings.budgets["loop"] = kept
+    daemon.declared["loop"]["remembered"] = {"budget": kept}
 
     assert pick.budget_of("loop") is None
+    assert pick.budget_of("gone") is None
+
+
+def test_budget_of_a_flow_the_daemon_says_nothing_of_is_the_workspaces(
+    store: doubles.Hmz,
+) -> None:
+    store.settings.budgets["/my/flow.py"] = {"cost": 3}
+
+    assert pick.budget_of("/my/flow.py") == Budget(cost=3)
 
 
 def test_placed_says_nothing_of_a_spec_that_reads(
@@ -302,11 +396,11 @@ class _Shaped(BaseModel):
     inner: _Inner = _Inner()
 
 
-async def _set(typed: dict[str, str]) -> list[Any]:
-    """What **Set** answers a sheet of `_Shaped` with once `typed` is written over it."""
+async def _set(typed: dict[str, str], model: type[BaseModel] = _Shaped) -> list[Any]:
+    """What **Set** answers a sheet of `model` with once `typed` is written over it."""
     from textual.app import App
 
-    form = pick.Configures("loop", _Shaped, None)
+    form = pick.Configures("loop", model, None)
     answered: list[Any] = []
 
     class _Host(App[None]):
@@ -335,6 +429,39 @@ async def test_set_reads_what_is_typed_as_json_where_the_field_refuses_the_text(
 
 async def test_set_still_refuses_what_neither_reading_gives_the_model() -> None:
     assert await _set({"tags": "nope"}) == []
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        {},
+        {"tags": '["c"]', "weights": '{"b": 2}', "level": "2"},
+        {"colour": "blue", "pair": "[3, 4]", "seen": '["x"]', "inner": '{"depth": 5}'},
+    ],
+)
+async def test_a_sheet_of_the_schema_the_daemon_answers_takes_what_the_flows_own_does(
+    daemon: _Daemon, typed: dict[str, str]
+) -> None:
+    daemon.declared["shaped"] = {"name": "shaped", "params": _schema(_Shaped)}
+    model = pick.params_model("shaped")
+    assert model is not None
+
+    (own,) = await _set(typed)
+    (read,) = await _set(typed, model)
+
+    assert read.model_dump(mode="json") == own.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("typed", [{"tags": "nope"}, {"level": "3"}, {"pair": "[1]"}])
+async def test_a_sheet_of_the_schema_the_daemon_answers_refuses_what_the_flow_would(
+    daemon: _Daemon, typed: dict[str, str]
+) -> None:
+    daemon.declared["shaped"] = {"name": "shaped", "params": _schema(_Shaped)}
+    model = pick.params_model("shaped")
+    assert model is not None
+
+    assert await _set(typed) == []
+    assert await _set(typed, model) == []
 
 
 class _Capped(BaseModel):

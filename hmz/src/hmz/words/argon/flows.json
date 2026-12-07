@@ -351,9 +351,19 @@
    "text": "when the harness was last asked for its models, or empty if never"
   },
   {
+   "wants": "JSON field clis.<harness>.ready: whether the harness may be the agent a new prompt falls back on without anybody choosing it",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "whether the harness may be the agent a new prompt falls back on without anybody choosing it"
+  },
+  {
    "wants": "JSON field installable: the harnesses that can be installed, by name, each a list of models with `name` and `efforts` (keep the backticks)",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the harnesses that can be installed, by name, each a list of models with `name` and `efforts`"
+  },
+  {
+   "wants": "JSON field adding: the command that installs each harness under `installable`, by name (keep the backticks)",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the command that installs each harness under `installable`, by name"
   },
   {
    "wants": "JSON field envs: the backends an environment can be put on, as `-e` writes each (keep the backticks)",

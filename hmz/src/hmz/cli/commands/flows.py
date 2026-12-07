@@ -749,10 +749,22 @@ COMMANDS = (
                         "never",
                     ),
                     Field(
+                        "clis.<harness>.ready",
+                        "boolean",
+                        "whether the harness may be the agent a new prompt falls back "
+                        "on without anybody choosing it",
+                    ),
+                    Field(
                         "installable",
                         "object",
                         "the harnesses that can be installed, by name, each a list "
                         "of models with `name` and `efforts`",
+                    ),
+                    Field(
+                        "adding",
+                        "object",
+                        "the command that installs each harness under `installable`, "
+                        "by name",
                     ),
                     Field(
                         "envs",

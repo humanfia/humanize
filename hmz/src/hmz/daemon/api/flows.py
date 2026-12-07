@@ -266,9 +266,16 @@ def remembers(hmz: Any, said: Mapping[str, Any]) -> Callable[[], None]:
     return writes
 
 
-def backends(hmz: Any) -> dict[str, Any]:
-    """The CLIs installed here, each account they run as and its models, and those to install."""
+def backends(hmz: Any, here: Any = None) -> dict[str, Any]:
+    """The CLIs installed here, each account they run as and its models, and those to install.
+
+    Args:
+      hmz: Humanize, for the user's home.
+      here: Humanize for the workspace a CLI would be opened in, for whether each may be
+        fallen back on there without somebody choosing it; None for the home.
+    """
     accounts = hmz.accounts
+    here = hmz if here is None else here
 
     def models(cli: str, name: str) -> list[dict[str, Any]]:
         return [
@@ -287,15 +294,19 @@ def backends(hmz: Any) -> dict[str, Any]:
                     "asked": accounts.asked(cli, name),
                 }
                 for name in names
-            ]
+            ],
+            "ready": here.ready_to_open(cli),
         }
 
+    installable = hmz.installable()
     return {
         "clis": {cli: held(cli) for cli in hmz.installed()},
         "installable": {
             cli: [{"name": one.name, "efforts": list(one.efforts)} for one in found]
-            for cli, found in hmz.installable().items()
+            for cli, found in installable.items()
         },
+        # What adds each of those, said where it is offered rather than hidden.
+        "adding": {cli: hmz.adding(cli) for cli in installable},
         "envs": hmz.runtimes.kinds(),
     }
 
@@ -495,12 +506,14 @@ def _get(call: Call) -> dict[str, Any]:
     return offered(hmz, call.params["name"], own=own)
 
 
-def _backends(_: Call) -> dict[str, Any]:
+def _backends(call: Call) -> dict[str, Any]:
     from pathlib import Path
 
     from hmz.runtime import Hmz
 
-    return backends(Hmz(Path.home()))
+    said = call.params.get("workspace")
+    home = Hmz(Path.home())
+    return backends(home, None if said is None else Hmz(place(said, made=True)))
 
 
 #: Each method of the family, by name.

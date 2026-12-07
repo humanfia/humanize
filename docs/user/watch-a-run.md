@@ -165,7 +165,7 @@ A person's role appears as a node above the agents, and a board has a node per l
 
 ![The epic page in the terminal: figures, budget meters, the set-up and a Stop button](/shots/user-watch-a-run-epic-page.svg)
 
-Press <kbd>enter</kbd> on an environment row to see its kind, target, workdir, grants, where its harness runs (`local`, `env`, or the machine Humanize carried it to), status, and sessions, plus what it was set up as, its image, and its needs when set. Press <kbd>enter</kbd> on a session there to read its log.
+Press <kbd>enter</kbd> on an environment row to see its kind, target, workdir, where its harness runs (`local`, `env`, or the machine Humanize carried it to), status, and sessions, plus what it was set up as, its image, and its needs when set. Press <kbd>enter</kbd> on a session there to read its log.
 
 ## From the command line
 
