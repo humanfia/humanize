@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.backends import Profile
 
-__all__ = ["STALE", "ask", "asked", "offered", "stale", "where"]
+__all__ = ["STALE", "ask", "asked", "offered", "overdue", "stale", "where"]
 
 #: How long a backend is given to say what it runs. Generous, because this is a coding agent
 #: starting up and some of them take the better part of a minute over it. Nothing waits on
@@ -223,13 +223,25 @@ def stale(cli: str, provider: str = "") -> bool:
     Returns:
       True for one never asked, or asked longer than :data:`STALE` ago.
     """
+    return overdue(asked(cli, provider))
+
+
+def overdue(when: str) -> bool:
+    """Whether an account last asked then is too old to go on offering unasked.
+
+    Args:
+      when: The moment it was last asked, as :func:`asked` answers it, "" for never.
+
+    Returns:
+      True for one never asked, or asked longer than :data:`STALE` ago.
+    """
     try:
-        when = datetime.datetime.strptime(
-            asked(cli, provider), "%Y-%m-%dT%H:%M:%SZ"
-        ).replace(tzinfo=datetime.UTC)
+        at = datetime.datetime.strptime(when, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=datetime.UTC
+        )
     except ValueError:
         return True
-    return datetime.datetime.now(datetime.UTC) - when > STALE
+    return datetime.datetime.now(datetime.UTC) - at > STALE
 
 
 def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, ...]:
