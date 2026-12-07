@@ -112,9 +112,7 @@ def test_a_daemon_scope_names_no_workspace_where_she_names_none(
     # scope `daemon`; that is where she runs, not a workspace of her scope.
     monkeypatch.setattr(aichan, "linked", mock.Mock(name="linked"))
     monkeypatch.setattr("hmz.rpc.pipe.SocketPipe", mock.Mock(name="SocketPipe"))
-    monkeypatch.setattr(
-        "hmz.runtime.doing.daemons.Client.over", mock.Mock(return_value=client)
-    )
+    monkeypatch.setattr("hmz.reach.daemons.Client.over", mock.Mock(return_value=client))
     client.call.return_value = {"runs": []}
 
     def listed(reach: aichan.Reach) -> Any:

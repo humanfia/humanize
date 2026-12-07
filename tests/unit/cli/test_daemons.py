@@ -12,7 +12,7 @@ from unittest import mock
 import pytest
 
 import hmz.reach
-import hmz.runtime.doing.daemons
+import hmz.reach.daemons
 from hmz.cli import main, tree
 from hmz.words import t
 
@@ -74,9 +74,7 @@ def registry(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
 
     held.find.side_effect = find
     held.write.side_effect = write
-    monkeypatch.setattr(
-        hmz.runtime.doing.daemons, "Daemons", mock.Mock(return_value=held)
-    )
+    monkeypatch.setattr(hmz.reach.daemons, "Daemons", mock.Mock(return_value=held))
     return held
 
 
