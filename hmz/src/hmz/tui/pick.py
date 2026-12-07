@@ -80,8 +80,8 @@ from textual.widgets.option_list import Option
 
 from hmz.coganchor import backends
 from hmz.coganchor.agents import SWARM, driver
-from hmz.flows import Budget, Graceful
 from hmz.model.agents import Runs, parted
+from hmz.model.budget import Budget, Graceful
 from hmz.model.figures import lasting, money, thousands
 from hmz.runtime.telemetry import KEPT, SENT
 from hmz.words import known, t
@@ -114,6 +114,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.providers import Provider
     from hmz.daemon import Hmz
     from hmz.model.epics import Ran
+    from hmz.reach.daemons import Daemons as Registry
     from hmz.reach.routes import Route
     from hmz.runtime.flowing import AgentRole, EnvRole
 
@@ -3278,7 +3279,7 @@ class Budgeted(BaseModel):
     A model rather than four rows written by hand, so that the budget is asked with the same
     sheet a flow's own params are asked with: one place that knows how a number is typed
     and read back, and a description apiece saying what each limit means. What comes
-    out of it is a :class:`hmz.flows.Budget`, which is where "at least one limit" is settled.
+    out of it is a :class:`hmz.model.budget.Budget`, which is where "at least one limit" is settled.
 
     Not a turn's budget, which is a flow's to give. This is the run's.
     """
@@ -7076,6 +7077,19 @@ _NAMED, _URL, _BRANCH, _DEFAULT = "name", "url", "branch", "default"
 _ONE_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 
 
+#: Whatever was signed into a URL, between `//` and `@`.
+_SIGNED_IN = re.compile(r"(?<=//)[^/@]+@")
+
+
+def _struck(url: str) -> str:
+    """A backup target's URL as a row may show it, with whatever was signed into it struck.
+
+    The daemon answers each struck already; one typed here since is held whole until the
+    settings are saved, and is drawn no less struck for it.
+    """
+    return _SIGNED_IN.sub("***@", url, count=1)
+
+
 def _minutes(every: int) -> str:
     """How many minutes apart, as the Every N minutes row says it."""
     return t("{n} minutes", n=every)
@@ -7254,17 +7268,16 @@ class Backing(Form["Repo | str"]):
 class Targets(Form[tuple[str, ...]]):
     """Which backup targets one epic goes to: a switch per target, on for each it goes to."""
 
-    def __init__(self, chosen: Sequence[str]) -> None:
+    def __init__(self, chosen: Sequence[str], targets: Mapping[str, str]) -> None:
         """Initializes the form on the targets switched on now.
 
         Args:
           chosen: The targets switched on, by name.
+          targets: Every target there is, each where it is with nothing signed into it, by
+            name in the order settings lists them -- as `settings.get` answers them.
         """
         super().__init__()
-        verses = _hmz().verses
-        self._targets = {
-            one.name: verses.plain(one.url) for one in _hmz().backups.targets()
-        }
+        self._targets = dict(targets)
         self._typed_in = {one: _YES if one in chosen else _NO for one in self._targets}
 
     def asked(self) -> list[Question]:
@@ -7405,9 +7418,8 @@ class Backups(Pages):
         """Puts the targets up, each saying where it is and when it is used."""
         listing = self.query_one("#choices", OptionList)
         self._follows(listing)
-        plain = _hmz().verses.plain
         rows = [
-            (one, f"{plain(one.url)}{_DOT}{one.branch}{_DOT}{_when_backed(one)}")
+            (one, f"{_struck(one.url)}{_DOT}{one.branch}{_DOT}{_when_backed(one)}")
             for one in self._repos
         ]
         rows = [row for row in rows if self.fits(row[0].name, row[1])]
@@ -11124,7 +11136,7 @@ class Placing(Form[str]):
           backend: The only backend the role may be filled by, typed as that backend's own,
             or "" for any.
         """
-        from hmz.flows import EnvBackendKind
+        from hmz.model.kinds import EnvBackendKind
 
         super().__init__()
         self._role = role
@@ -12275,7 +12287,7 @@ class Batching(Form[tuple[tuple[str, ...], tuple[str, ...]]]):
           daemons: Every daemon there is to carry them to, by name.
         """
         super().__init__()
-        self._pages: tuple[str, ...] = _hmz().daemons.CARRIED
+        self._pages: tuple[str, ...] = _registered().CARRIED
         self._daemons = tuple(daemons)
         self._typed_in = {
             **{f"{_PAGE_ROW}{one}": _YES for one in self._pages},
@@ -12745,7 +12757,7 @@ class Daemons(Pages):
 
     def _read_daemons(self) -> None:
         """Reads the daemons written down, and watches how each stands from now on."""
-        self._daemons = _hmz().daemons.all()
+        self._daemons = _registered().all()
         self.set_interval(1.0, self._daemons_move)
 
     def _daemons_move(self) -> None:
@@ -12813,9 +12825,14 @@ class Daemons(Pages):
         if chosen is None:
             return
         pages, daemons = chosen
-        sent = _hmz().carried(pages)
         self._said = t("applying to {daemons}…", daemons=", ".join(daemons))
         self._fill()
+        try:
+            sent = await asyncio.to_thread(_carried, pages)
+        except _UNREACHED as why:
+            self._said = bad(escape(str(why)))
+            self._fill()
+            return
 
         def applies(name: str) -> str:
             try:
@@ -13013,7 +13030,7 @@ class Daemons(Pages):
     def _removes_daemon(self, name: str) -> None:
         """Takes one daemon away, at once."""
         try:
-            _hmz().daemons.remove(name)
+            _registered().remove(name)
         except (LookupError, OSError, ValueError) as why:
             self._said = bad(escape(str(why)))
         else:
@@ -13025,7 +13042,7 @@ class Daemons(Pages):
 
     def _read_daemons_again(self) -> None:
         """Reads the daemons written down again, and draws them."""
-        self._daemons = _hmz().daemons.all()
+        self._daemons = _registered().all()
         self._fill()
 
     @work
@@ -13054,7 +13071,7 @@ class Daemons(Pages):
             return
         name = chosen.pop("name")
         try:
-            _hmz().daemons.write(name, chosen, replace=one is not None)
+            _registered().write(name, chosen, replace=one is not None)
         except (OSError, RuntimeError, ValueError) as why:
             self._said = bad(escape(str(why)))
         else:
@@ -13068,7 +13085,7 @@ class Daemons(Pages):
     async def _brings_daemons(self) -> None:
         """Asks which hosts of the ssh config to bring in, and writes them down at once."""
         try:
-            offered = _hmz().daemons.offered()
+            offered = _registered().offered()
         except OSError as why:
             self._said = bad(
                 escape(t("The ssh config could not be read: {why}.", why=why))
@@ -13092,7 +13109,7 @@ class Daemons(Pages):
         if not chosen:
             return
         try:
-            added = _hmz().daemons.imported(chosen)
+            added = _registered().imported(chosen)
         except (LookupError, OSError, ValueError) as why:
             self._said = bad(escape(str(why)))
         else:
@@ -14554,7 +14571,7 @@ def remotes() -> Any:
     with _REACHING:
         if not _REACH:
             # Asked of whoever is at this interface where a machine has no hmz.
-            _REACH.append(_hmz().daemons.remotes(install=None, kind="tui"))
+            _REACH.append(_registered().remotes(install=None, kind="tui"))
         return _REACH[0]
 
 
@@ -14615,9 +14632,39 @@ def let_go() -> None:
         _REACH.pop().close()
 
 
+def _registered() -> Registry:
+    """The daemons of other machines written down here: this interface's, not a daemon's."""
+    from hmz.reach.daemons import Daemons as Registry
+
+    return Registry()
+
+
+def _carried(pages: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
+    """The calls that write this machine's settings to another daemon, of some pages.
+
+    Made of what this machine's daemon answers, as :func:`hmz.reach.daemons.carried` says:
+    asked only what the pages carried hold.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If this machine's daemon was not
+        reached or refused, saying why.
+    """
+    from hmz.reach.daemons import carried
+
+    def asked(method: str, *wanted: str) -> Any:
+        return _rpc(LOCAL_DAEMON, method) if set(wanted) & set(pages) else {}
+
+    return carried(
+        pages,
+        settings=asked("settings.get", "general", "backup"),
+        nous=asked("nous.list", "nous"),
+        runtimes=asked("runtimes.list", "runtimes"),
+    )
+
+
 def daemon_names() -> list[str]:
     """Every daemon there is to switch to, by name: Local first, then each written down."""
-    return [LOCAL_DAEMON, *(one["name"] for one in _hmz().daemons.all())]
+    return [LOCAL_DAEMON, *(one["name"] for one in _registered().all())]
 
 
 def _stands(said: dict[str, str]) -> str:
@@ -14653,7 +14700,7 @@ class Daemoned(Picks):
                         [", ".join(one["routes"]), _stands(reach.state(one["name"]))]
                     ),
                 )
-                for one in _hmz().daemons.all()
+                for one in _registered().all()
             ),
         ]
 

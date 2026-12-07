@@ -209,12 +209,8 @@ def read_line(argv: list[str]) -> Line:
         backup = []
 
     from hmz.model import SpecError
-    from hmz.runtime.flowing.specs import (
-        parse_agents,
-        parse_budget,
-        parse_envs,
-        parse_params,
-    )
+    from hmz.model.budget import parse_budget, parse_params
+    from hmz.runtime.flowing.specs import parse_agents, parse_envs
 
     try:
         return Line(

@@ -268,6 +268,34 @@ async def test_settings_are_batch_applied_to_another_daemon(host: Host) -> None:
         assert Hmz().settings.details
 
 
+async def test_a_batch_this_machines_daemon_refuses_to_read_is_written_nowhere(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
+    Hmz().settings.detailing(on=True)
+    real = vars(pick)["_rpc"]
+
+    def answers(daemon: str, method: str, *args: Any, **kwargs: Any) -> Any:
+        if daemon == pick.LOCAL_DAEMON and method == "settings.get":
+            raise OSError("the settings could not be read")
+        return real(daemon, method, *args, **kwargs)
+
+    monkeypatch.setattr(pick, "_rpc", answers)
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/settings daemons")
+        await on(pilot, Adjusts)
+        await pilot.click("#act-batch")
+        await on(pilot, Batching)
+        await picks(pilot, "daemon:box", "on")
+        await pilot.click("#act-done")
+        await on(pilot, Adjusts)
+        await shows(pilot, "the settings could not be read")
+
+    with homed(host.humanize):
+        assert not Hmz().settings.details
+
+
 async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
     host: Host,
 ) -> None:
