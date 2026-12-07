@@ -144,9 +144,9 @@ def _executes(argv: list[str]) -> int:
     hmz.reports()
     line = hmz.read(argv)
     # Only now that the line is known to name a flow: `--help` has already exited inside the
-    # reading above, and a line that runs nothing must not pay for the flow API to learn the
-    # name of what a run that spent its budget raises.
-    from hmz.flows import BudgetExceeded
+    # reading above, and a line that runs nothing must not pay for a validation library to
+    # learn the name of what a run that spent its budget raises.
+    from hmz.model.budget import BudgetExceeded
 
     with Out(as_json=line.as_json) as out, Shown(out) as shown:
         try:

@@ -148,7 +148,7 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.backends import Model
     from hmz.daemon import Link
-    from hmz.flows import Budget
+    from hmz.model.budget import Budget
     from hmz.runtime.chatting import Prefer
     from hmz.runtime.epic import Ran
     from hmz.runtime.flowing import Update
@@ -5311,7 +5311,7 @@ class Humanize(App[None]):
             return None, t(
                 "{name} cannot be read, so there is nothing to resume.", name=epic.name
             )
-        from hmz.flows import FlowException
+        from hmz.model.budget import FlowException
 
         try:
             resumes = self.hmz.flows.resumes(ran.flow)
@@ -5398,7 +5398,7 @@ class Humanize(App[None]):
         # this class, and an agent at no rung has to be written back out as `auto` or the
         # spec it goes into is `MODEL:`, which nothing can read again.
         from hmz.coganchor import backends
-        from hmz.flows import Budget
+        from hmz.model.budget import Budget
 
         self._flow_named = ran.flow
         self._declared = declared_of(ran.flow)

@@ -80,8 +80,8 @@ from textual.widgets.option_list import Option
 
 from hmz.coganchor import backends
 from hmz.coganchor.agents import SWARM, driver
-from hmz.flows import Budget, Graceful
 from hmz.model.agents import Runs, parted
+from hmz.model.budget import Budget, Graceful
 from hmz.model.figures import lasting, money, thousands
 from hmz.runtime.telemetry import KEPT, SENT
 from hmz.words import known, t
@@ -3278,7 +3278,7 @@ class Budgeted(BaseModel):
     A model rather than four rows written by hand, so that the budget is asked with the same
     sheet a flow's own params are asked with: one place that knows how a number is typed
     and read back, and a description apiece saying what each limit means. What comes
-    out of it is a :class:`hmz.flows.Budget`, which is where "at least one limit" is settled.
+    out of it is a :class:`hmz.model.budget.Budget`, which is where "at least one limit" is settled.
 
     Not a turn's budget, which is a flow's to give. This is the run's.
     """
@@ -11124,7 +11124,7 @@ class Placing(Form[str]):
           backend: The only backend the role may be filled by, typed as that backend's own,
             or "" for any.
         """
-        from hmz.flows import EnvBackendKind
+        from hmz.model.kinds import EnvBackendKind
 
         super().__init__()
         self._role = role

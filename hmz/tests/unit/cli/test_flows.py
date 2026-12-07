@@ -31,8 +31,8 @@ def specs(monkeypatch: pytest.MonkeyPatch) -> Said:
         params=mock.Mock(return_value={"rounds": "4"}),
         budget=mock.Mock(return_value=budget),
     )
-    monkeypatch.setattr("hmz.runtime.flowing.specs.parse_params", read.params)
-    monkeypatch.setattr("hmz.runtime.flowing.specs.parse_budget", read.budget)
+    monkeypatch.setattr("hmz.model.budget.parse_params", read.params)
+    monkeypatch.setattr("hmz.model.budget.parse_budget", read.budget)
     return read
 
 
