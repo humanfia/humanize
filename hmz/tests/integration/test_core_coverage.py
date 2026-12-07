@@ -52,6 +52,10 @@ UNTYPED = {
     "hosts.env.write": (
         "`hmz env write` writes the same file through `env.write`, against what was read"
     ),
+    "nous.check": (
+        "checks a nous on the terminal interface's form before `/settings` is saved; from a "
+        "shell, `hmz nous set` is refused for the same reason in the same words"
+    ),
     "hosts.env.grep": (
         "`hmz env search` searches the same environment through `env.search`"
     ),
