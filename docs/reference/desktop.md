@@ -251,13 +251,13 @@ Every page in the window follows this policy:
 | Directive | Value |
 | --- | --- |
 | `default-src` | `'self'` |
-| `connect-src` | `ipc: http://ipc.localhost` |
+| `connect-src` | `'self' ipc: http://ipc.localhost` |
 | `script-src` | `'self' 'unsafe-inline'` |
 | `style-src` | `'self' 'unsafe-inline'` |
 | `img-src` | `'self' data: blob:` |
 | `font-src` | `'self' data:` |
 | `frame-src` | `'self'` |
 
-The main page narrows the policy to `script-src 'self'`, blocking inline scripts; inline scripts run only inside face frames. `ipc:` and `http://ipc.localhost` handle app commands, and every connection to a daemon goes through them.
+The main page narrows the policy to `script-src 'self'`, blocking inline scripts; inline scripts run only inside face frames. `'self'` lets the page fetch its own files, such as its translations. `ipc:` and `http://ipc.localhost` handle app commands, and every connection to a daemon goes through them.
 
 The window loads only the launch screen and the bundled page. Any `http`, `https` or `mailto` link opens in your default browser; all other addresses are blocked.

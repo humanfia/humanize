@@ -1,6 +1,7 @@
 // A transcript's lines where the page's Markdown bundle loads: one here that says what it was
 // given, served at the bundle's address, for which lines are drawn by it and when.
 
+import './files.mjs'
 import assert from 'node:assert/strict'
 import { register } from 'node:module'
 import { test } from 'node:test'

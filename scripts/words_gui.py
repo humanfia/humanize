@@ -1,13 +1,16 @@
-"""Writes `src/hmz/words/gui/*.json`: every text the web page says, and what it is elsewhere.
+"""Checks the page's catalogs against what the page says: every text, and nothing else.
 
-The page's English is written where it is said, as `t('…')`, and its translations are kept one
-catalog a language under `web/static/i18n`. The command line and the terminal interface
-say the same texts, so they read them from here rather than from JavaScript: this lifts the
-literals and the catalogs out, and `tests/integration/test_web_words.py` fails where what is
-kept is not what this writes.
+The page's English is written where it is said, as `t('…')`, and its catalogs are JSON, one a
+language under `web/static/i18n`: `en.json` holds every text the page says, as itself or as its
+plural forms, and `zh-Hans.json` and `zh-Hant.json` what each is in them. The command line and
+the terminal interface read the same files (`hmz.words`), so a text the page says that English
+lacks is one they do not know. This says where the catalogs and the page's calls part:
+a text said that English lacks, an entry of a catalog no call says, and an English entry that
+is not the text itself or its plural forms. An entry whose key begins with `//` is a note.
+`tests/integration/test_core_words.py` fails on anything this finds, and
+`web/tests/i18n.test.mjs` holds the Chinese catalogs to the calls too.
 
-    uv run python scripts/words_gui.py          # write
-    uv run python scripts/words_gui.py --check  # exit 1 where the kept files are stale
+    uv run python scripts/words_gui.py  # exit 1 where the catalogs and the page part
 """
 
 from __future__ import annotations
@@ -19,11 +22,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "web/static"
-KEPT = ROOT / "src/hmz/words/gui"
 LANGUAGES = ("en", "zh-Hans", "zh-Hant")
 
 #: A call that says a text, up to the quote its first argument opens with.
 _SAID = re.compile(r"(?<![\w.$])(?:t|pieces)\(\s*(?=['\"`])")
+
 _ESCAPES = {"n": "\n", "t": "\t", "\\": "\\", "'": "'", '"': '"', "`": "`", "\n": ""}
 
 
@@ -60,111 +63,72 @@ def said(source: str) -> list[str]:
     return found
 
 
-def catalog(source: str) -> dict[str, str | dict[str, str]]:
-    """What one fragment of a catalog holds: each English text, and what it is there."""
-    body = source[source.index("export default {") + len("export default {") :]
-    held: dict[str, str | dict[str, str]] = {}
-    here = 0
-    while True:
-        here = _skips(body, here)
-        if body[here] == "}":
-            return held
-        key, here = _string(body, here)
-        here = _skips(body, here)
-        if body[here] != ":":
-            raise ValueError(f"expected ':' after {key!r}")
-        here = _skips(body, here + 1)
-        if body[here] == "{":
-            forms: dict[str, str] = {}
-            here = _skips(body, here + 1)
-            while body[here] != "}":
-                name = re.match(r"\w+", body[here:])
-                if name is None:
-                    raise ValueError(f"expected a plural form in {key!r}")
-                here = _skips(body, here + name.end())
-                here = _skips(body, here + 1)
-                forms[name[0]], here = _string(body, here)
-                here = _skips(body, here)
-                if body[here] == ",":
-                    here = _skips(body, here + 1)
-            held[key], here = forms, here + 1
-        else:
-            held[key], here = _string(body, here)
-        here = _skips(body, here)
-        if body[here] == ",":
-            here += 1
+def _pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """An object of a catalog, refusing a key written twice, of which JSON keeps the last."""
+    held: dict[str, object] = {}
+    for key, value in pairs:
+        if key in held:
+            raise ValueError(f"{key!r} is written twice")
+        held[key] = value
+    return held
 
 
-def _string(body: str, at: int) -> tuple[str, int]:
-    one = literal(body, at) if body[at] in "'\"`" else None
-    if one is None:
-        raise ValueError(f"expected a string at {body[at : at + 40]!r}")
-    return one
+def catalog(language: str) -> dict[str, str | dict[str, str]]:
+    """A language's catalog, without its notes; ValueError where a key is written twice."""
+    held = json.loads(
+        (STATIC / "i18n" / f"{language}.json").read_text(encoding="utf-8"),
+        object_pairs_hook=_pairs,
+    )
+    return {key: value for key, value in held.items() if not key.startswith("//")}
 
 
-def _skips(body: str, at: int) -> int:
-    """Past the spaces and comments at `at`."""
-    while True:
-        while body[at].isspace():
-            at += 1
-        if body.startswith("//", at):
-            at = body.index("\n", at)
-        elif body.startswith("/*", at):
-            at = body.index("*/", at) + 2
-        else:
-            return at
-
-
-def written() -> dict[str, str]:
-    """Each kept file's name, and what it should hold."""
+def spoken() -> set[str]:
+    """Every text the page's scripts say through `t` or `pieces`."""
     texts: set[str] = set()
     for script in sorted(STATIC.rglob("*.js")):
-        inside = script.relative_to(STATIC).parts
-        if inside[0] in ("vendor", "i18n"):
+        if script.relative_to(STATIC).parts[0] in ("vendor", "i18n"):
             continue
         texts.update(said(script.read_text(encoding="utf-8")))
+    return texts
+
+
+def parted() -> list[str]:
+    """Where the catalogs and the page's calls part, one line each; none where they agree."""
+    texts = spoken()
     held: dict[str, dict[str, str | dict[str, str]]] = {}
+    found: list[str] = []
     for language in LANGUAGES:
-        held[language] = {}
-        for fragment in sorted((STATIC / "i18n" / language).glob("*.js")):
-            held[language].update(catalog(fragment.read_text(encoding="utf-8")))
-    # English keeps every text said, each as itself unless it has plural forms; a text only a
-    # catalog knows is one the page stopped saying, and is left out of all three.
-    english: dict[str, str | dict[str, str]] = {
-        text: held["en"].get(text, text) for text in sorted(texts)
-    }
-    out = {"en": english}
-    for language in LANGUAGES[1:]:
-        out[language] = {
-            text: held[language][text] for text in english if text in held[language]
-        }
-    return {
-        f"{language}.json": json.dumps(
-            texts_, ensure_ascii=False, indent=1, sort_keys=True
-        )
-        + "\n"
-        for language, texts_ in out.items()
-    }
+        try:
+            held[language] = catalog(language)
+        except ValueError as twice:
+            found.append(f"{language}.json: {twice}")
+    if found:
+        return found
+    found += [
+        f"en.json lacks {text!r}, which the page says"
+        for text in sorted(texts - held["en"].keys())
+    ]
+    found += [
+        f"{language}.json holds {text!r}, which no call says"
+        for language in LANGUAGES
+        for text in sorted(held[language].keys() - texts)
+    ]
+    for text, value in sorted(held["en"].items()):
+        plain = re.sub(r"@@.*$", "", text, flags=re.DOTALL)
+        if isinstance(value, str) and value != plain:
+            found.append(f"en.json says {text!r} as {value!r}, not as itself")
+        if isinstance(value, dict) and sorted(value) != ["one", "other"]:
+            found.append(f"en.json gives {text!r} forms other than one and other")
+    return found
 
 
-def main(argv: list[str]) -> int:
-    """Writes the kept files, or with `--check` says which are stale."""
-    stale = []
-    for name, text in written().items():
-        path = KEPT / name
-        if "--check" in argv:
-            if not path.exists() or path.read_text(encoding="utf-8") != text:
-                stale.append(name)
-        else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
-    for name in stale:
-        print(
-            f"src/hmz/words/gui/{name} is stale: run scripts/words_gui.py",
-            file=sys.stderr,
-        )
-    return 1 if stale else 0
+def main() -> int:
+    """Says where the catalogs and the page part, and exits 1 where they do."""
+    found = parted()
+    for line in found:
+        print(f"web/static/i18n/{line}", file=sys.stderr)
+    return 1 if found else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

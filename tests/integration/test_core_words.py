@@ -1,6 +1,6 @@
 """What the command line and the terminal interface say is the page's, or written for them.
 
-Three things hold `hmz.words` to its word: the page's texts kept there are the page's texts
+Three things hold `hmz.words` to its word: the page's catalogs it reads hold the page's texts
 now, every text a command declares is one of them, and every text the new parts of the two
 interfaces say through `t` is one of them -- so that no sentence is written where it is said.
 """
@@ -122,13 +122,10 @@ def _script(name: str) -> ModuleType:
     return module
 
 
-def test_the_pages_texts_kept_are_the_pages_texts_now() -> None:
-    kept = ROOT / "src/hmz/words/gui"
+def test_the_pages_catalogs_hold_every_text_it_says_and_nothing_else() -> None:
+    parted = _script("words_gui").parted()
 
-    for name, text in _script("words_gui").written().items():
-        assert (kept / name).read_text(encoding="utf-8") == text, (
-            f"src/hmz/words/gui/{name} is stale: run `uv run python scripts/words_gui.py`"
-        )
+    assert not parted, "\n".join(parted)
 
 
 def _declared() -> Iterator[tuple[str, str]]:

@@ -3,6 +3,7 @@
 // a folder that is gone, a nous that balances, and why a daemon is not kept. A table made as a module loads is made in the language
 // the document names then, so each module is loaded once per language.
 
+import { languages } from './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -10,6 +11,9 @@ const root = { lang: '', dataset: {} }
 Object.assign(globalThis, { document: { documentElement: root } })
 
 const STATIC = '../static/'
+
+// Each module is loaded in both languages here, and i18n.js fetches only the first one's.
+await languages()
 
 /** A module of the page loaded anew with the page written in a language. */
 async function loaded(name, language) {

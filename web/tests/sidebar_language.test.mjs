@@ -1,6 +1,7 @@
 // What the sidebar's list and Search say where the page is written in Chinese: their tables
 // are made as their modules load, so the language is set before any of them is read.
 
+import { languages } from './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -11,6 +12,8 @@ const { GROUPS, NO_FOLDER, SHOWS, SORTS, arranged } = await import('../static/si
 const { TABS, heading, hints, nothing, paged } = await import('../static/search-model.js')
 const { DELETING, NO_WORKTREE } = await import('../static/chats.js')
 const { t } = await import('../static/i18n.js')
+// Simplified Chinese too, which the last test writes the page in after it has loaded.
+await languages()
 
 test('a row says how it stands in the page’s language, and a mark it has no word for as it is', () => {
   assert.deepEqual(CHAT_SAID, { working: '執行中', asking: '等待輸入', failed: '失敗' })

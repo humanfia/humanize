@@ -2,11 +2,12 @@
 // one that is (lang.js), and whether the catalogs hold every text the page says.
 //
 // The catalogs are checked against the page's own source: a translation that drops a `{name}`,
-// a text in two fragments, a call that hides its text from this scan, a text one of the Chinese
-// catalogs lacks, an entry no call says and a translation left as its English each fail here.
+// a text twice in one catalog, a call that hides its text from this scan, a text a catalog
+// lacks, an entry no call says and a translation left as its English each fail here.
 // With `STRICT` false the last three are only reported, which is how a text is written before
 // its translations are.
 
+import { languages, reading } from './files.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
@@ -16,7 +17,6 @@ import { runInNewContext } from 'node:vm'
 const STRICT = true
 
 const STATIC = new URL('../static/', import.meta.url)
-const AREAS = ['core', 'sidebar', 'chat', 'ask', 'settings', 'envs', 'themes']
 const TRANSLATED = ['zh-Hans', 'zh-Hant']
 
 /**
@@ -41,6 +41,8 @@ Object.assign(globalThis, {
 })
 
 const { CATALOGS, LANGUAGES, choose, chosen, lang, locale, pieces, t } = await import('../static/i18n.js')
+// The page is written in one language a load; these tests write it in each in turn.
+await languages()
 
 /** Does something with the page written in a language, then puts it back in English. */
 function written(language, act) {
@@ -61,6 +63,49 @@ function holding(entries, act) {
     for (const [language, table] of Object.entries(entries)) for (const key of Object.keys(table)) delete CATALOGS[language][key]
   }
 }
+
+test('the page fetches English and its own language, and nothing else', async () => {
+  const asked = []
+  const fetch = globalThis.fetch
+  const disk = reading(async (url) => {
+    throw new Error(`fetched ${url}`)
+  })
+  globalThis.fetch = (url, init) => {
+    asked.push(String(url).split('/static/')[1])
+    return disk(url, init)
+  }
+  root.lang = 'zh-Hant'
+  try {
+    const alone = await import('../static/i18n.js?alone')
+    assert.deepEqual(asked.sort(), ['i18n/en.json', 'i18n/zh-Hant.json'])
+    assert.equal(alone.t('Cancel'), '取消')
+    assert.deepEqual(alone.CATALOGS['zh-Hans'], {})
+    // A note is for whoever edits a catalog, and is no text of it.
+    assert.deepEqual(Object.keys(alone.CATALOGS.en).filter((key) => key.startsWith('//')), [])
+  } finally {
+    root.lang = ''
+    globalThis.fetch = fetch
+  }
+})
+
+test('a catalog that cannot be fetched leaves its texts in English, and the page loads', async () => {
+  const fetch = globalThis.fetch
+  const error = console.error
+  const told = []
+  globalThis.fetch = async () => new Response(null, { status: 404 })
+  console.error = (said) => told.push(String(said))
+  root.lang = 'zh-Hans'
+  try {
+    const bare = await import('../static/i18n.js?bare')
+    assert.equal(bare.t('Cancel'), 'Cancel')
+    assert.equal(bare.t('Open@@verb'), 'Open')
+    assert.deepEqual(told.sort(), ['Error: i18n/en.json: 404', 'Error: i18n/zh-Hans.json: 404'])
+  } finally {
+    root.lang = ''
+    globalThis.fetch = fetch
+    console.error = error
+  }
+})
 
 test('the page is written in English where the document names none of its languages', () => {
   assert.equal(lang(), 'en')
@@ -249,10 +294,10 @@ const names = (text) => [...String(text).matchAll(/\{(\w+)\}/g)].map(([, name]) 
 /** Every text a catalog entry says: one, or one per plural form. */
 const forms = (value) => (typeof value === 'string' ? [value] : Object.values(value))
 
-const fragments = {}
-for (const language of ['en', ...TRANSLATED]) {
-  fragments[language] = {}
-  for (const area of AREAS) fragments[language][area] = (await import(new URL(`i18n/${language}/${area}.js`, STATIC))).default
+/** What a catalog's file holds, notes and all, and each key as often as it is written. */
+function file(language) {
+  const text = readFileSync(new URL(`i18n/${language}.json`, STATIC), 'utf8')
+  return { held: JSON.parse(text), keys: [...text.matchAll(/^ {2}("(?:[^"\\]|\\.)*"):/gm)].map(([, key]) => JSON.parse(key)) }
 }
 
 /** Fails where `STRICT`, and otherwise only says what it found. */
@@ -267,29 +312,34 @@ test('every call names its text as one single-quoted literal, which is what the 
   assert.deepEqual(called().hidden, [])
 })
 
-test('each language has a fragment of every area, and a catalog is its fragments together', () => {
+test('each language is one catalog, JSON, and what i18n.js holds is it without its notes', () => {
+  assert.deepEqual(readdirSync(new URL('i18n/', STATIC)).sort(), ['en.json', 'zh-Hans.json', 'zh-Hant.json'])
   for (const language of ['en', ...TRANSLATED]) {
-    assert.deepEqual(readdirSync(new URL(`i18n/${language}/`, STATIC)).sort(), AREAS.map((area) => `${area}.js`).sort(), language)
-    assert.deepEqual(CATALOGS[language], Object.assign({}, ...AREAS.map((area) => fragments[language][area])), language)
+    const { held } = file(language)
+    assert.deepEqual(CATALOGS[language], Object.fromEntries(Object.entries(held).filter(([key]) => !key.startsWith('//'))), language)
+    // A note says something to whoever edits the file, and nothing else.
+    for (const [key, value] of Object.entries(held)) if (key.startsWith('//')) assert.equal(value, '', `${language}: ${key}`)
   }
-  assert.deepEqual(readdirSync(new URL('i18n/', STATIC)).sort(), ['en', 'en.js', 'zh-Hans', 'zh-Hans.js', 'zh-Hant', 'zh-Hant.js'])
 })
 
-test('no text is in two fragments of a language', () => {
-  for (const [language, areas] of Object.entries(fragments)) {
-    const held = new Map()
-    for (const [area, table] of Object.entries(areas)) {
-      for (const key of Object.keys(table)) {
-        assert.equal(held.get(key), undefined, `${language}: ${JSON.stringify(key)} is in ${held.get(key)} and in ${area}; a text two areas say belongs to core`)
-        held.set(key, area)
-      }
+test('no text is twice in a catalog', () => {
+  for (const language of ['en', ...TRANSLATED]) {
+    const { held, keys } = file(language)
+    const seen = new Set()
+    for (const key of keys) {
+      assert.ok(!seen.has(key), `${language}: ${JSON.stringify(key)} is written twice, and the last one is all that is read`)
+      seen.add(key)
     }
+    assert.equal(seen.size, Object.keys(held).length, language)
   }
 })
 
-test('an English entry is the forms of a text that differs by number, and nothing else', () => {
+test('an English entry is its text as it is said, or the forms of a text that differs by number', () => {
   for (const [key, value] of Object.entries(CATALOGS.en)) {
-    assert.equal(typeof value, 'object', `en: ${JSON.stringify(key)} is its own English and needs no entry`)
+    if (typeof value === 'string') {
+      assert.equal(value, key.replace(/@@.*$/s, ''), `en: ${JSON.stringify(key)} is itself`)
+      continue
+    }
     assert.deepEqual(Object.keys(value).sort(), ['one', 'other'], key)
     assert.ok(names(key).includes('n'), `en: ${JSON.stringify(key)} is picked by {n}`)
     for (const form of forms(value)) assert.deepEqual(names(form), names(key), key)
@@ -311,22 +361,16 @@ test('a translation keeps the names of its text, and is a text or its plural for
   }
 })
 
-test('every text the page says is in both Chinese catalogs', (context) => {
+test('every text the page says is in every catalog', (context) => {
   const { keys } = called()
-  for (const language of TRANSLATED) {
+  for (const language of ['en', ...TRANSLATED]) {
     covered(context, `${language} lacks`, [...keys].filter(([key]) => !Object.hasOwn(CATALOGS[language], key)).map(([key, at]) => `${JSON.stringify(key)} (${at[0]})`))
   }
 })
 
-test('every text that differs by number in English has its forms', (context) => {
-  // Not found by the scan: named here by whoever writes the call, in i18n/en/<area>.js.
-  const { keys } = called()
-  covered(context, 'en holds forms of a text no call says', Object.keys(CATALOGS.en).filter((key) => !keys.has(key)).map((key) => JSON.stringify(key)))
-})
-
 test('no catalog holds a text the page no longer says', (context) => {
   const { keys } = called()
-  for (const language of TRANSLATED) {
+  for (const language of ['en', ...TRANSLATED]) {
     covered(context, `${language} holds what no call says`, Object.keys(CATALOGS[language]).filter((key) => !keys.has(key)).map((key) => JSON.stringify(key)))
   }
 })

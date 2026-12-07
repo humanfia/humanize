@@ -34,11 +34,8 @@ PROGRAMS = {
 SOURCES = tuple(PROGRAMS)
 SUFFIXES = {".py", ".rs", ".cjs", ".js"}
 
-#: What is not a program's code: libraries vendored as they are, and the page's text translated.
-SKIPPED = (
-    ROOT / "web" / "static" / "vendor",
-    ROOT / "web" / "static" / "i18n",
-)
+#: What is not a program's code: libraries vendored as they are.
+SKIPPED = (ROOT / "web" / "static" / "vendor",)
 
 #: The six surfaces every manifest states, each with the keys it holds.
 SURFACES = {

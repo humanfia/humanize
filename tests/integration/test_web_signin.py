@@ -9,8 +9,8 @@ weight in three catalogs: both fail here.
 
 import re
 
+from hmz import page
 from hmz.coganchor import backends
-from hmz.web import page
 
 _GATEWAY = "through a local LiteLLM gateway: "
 _ROW = re.compile(

@@ -2,6 +2,7 @@
 // elements that hold what they are given, find each other by a simple selector, take the focus
 // and have the box they are told. Installed before the modules are loaded, which read it then.
 
+import { reading } from './files.mjs'
 import { fakeIndexedDB } from './helpers.mjs'
 
 /** One part of a selector -- a tag, classes, attributes -- as what an element must have. */
@@ -155,7 +156,8 @@ export function page() {
       observe() {}
       disconnect() {}
     },
-    fetch: async () => ({ ok: false, status: 404 }),
+    // Nothing is served but the page's own files, as i18n.js fetches its catalogs.
+    fetch: reading(async () => ({ ok: false, status: 404 })),
     indexedDB: fakeIndexedDB(),
   })
   const told = (type, target, more = {}) => {

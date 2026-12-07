@@ -15,7 +15,7 @@ command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/che
 | --- | --- |
 | `prot/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `prot/` changes only when a maintainer asked for it |
 | `src/hmz/` | The Python package `hmz`: the command line, the terminal interface, the web page's server, the daemon, the flow API, the SDK. Nothing in it runs on a target |
-| `web/` | The web page, the package `@hmz/web`: its files in `web/static/`, which `hmz web` serves and the desktop app carries, their tests in `web/tests/`, and the build of its third-party code in `web/vendor/`. A release copies `web/static/` into the wheel, where `hmz.web.page` finds it; a checkout serves it where it is |
+| `web/` | The web page, the package `@hmz/web`: its files in `web/static/`, which `hmz web` serves and the desktop app carries, their tests in `web/tests/`, and the build of its third-party code in `web/vendor/`. A release copies `web/static/` into the wheel, where `hmz.page` finds it; a checkout serves it where it is |
 | `coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; it also holds the fence and the credential helper ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `Cargo.toml` | The Cargo workspace of `coganchor/` and `desktop/src-tauri/`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
@@ -87,6 +87,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | --- | --- | --- |
 | `atomic` | a file written whole, beside itself and then moved over itself | nothing |
 | `where` | where this machine's daemon is, and what is written down beside it | nothing |
+| `page` | where the page's files are: the checkout's `web/static`, else the wheel's copy; `web` serves them and `words` reads their catalogs | nothing |
 | `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors, `parse_duration` -- types and pure functions only | nothing |
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `rpc.pipe` |
@@ -116,8 +117,8 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry | `sdk`, `tui`, `web`, `words`, and exactly these modules, each an edge still to be taken away but the first (`CLI_EDGES`): `daemon.serving`, `daemon`, `reach`, `reach.daemons`, `runtime`, `runtime.flowing.specs`, `trust.secrets`, `flows`, `coganchor`, `coganchor.agents`, `.backends`, `.prices`, `.releases` |
 
 Naming a layer covers every module inside it, but in `cli`'s `CLI_EDGES`, which name each
-module alone, and a module's layer is the longest one it is under. `atomic`, `where` and
-`model`, the modules at the top of `src/hmz/`, are under every layer: any layer may import them,
+module alone, and a module's layer is the longest one it is under. `atomic`, `where`, `page`
+and `model`, the modules at the top of `src/hmz/`, are under every layer: any layer may import them,
 as it may `hmz` itself, and they import nothing of Humanize's but `hmz`. A type or a pure
 function two layers would each name goes in `model` rather than in the higher of them; anything
 that keeps state or reaches a file beyond its own stays in its layer. The test also holds that:
@@ -130,7 +131,7 @@ that keeps state or reaches a file beyond its own stays in its layer. The test a
   it imported by name, `DEFAULT` in `flows/engine.py`, the one place `flows` reaches above
   itself.
 - **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking`.
-- **A layer's front door loads no other layer** but `atomic`, `where` and `model`, and reading an `hmz exec` line loads neither
+- **A layer's front door loads no other layer** but `atomic`, `where`, `page` and `model`, and reading an `hmz exec` line loads neither
   the interface nor the daemon.
 - **Every top-level package is in the table.**
 
@@ -138,8 +139,8 @@ One rule no test checks: import another layer inside the function that needs it,
 top of the module, so that `hmz exec` pays only for what it uses. Ruff's `PLC0415` is off for
 this.
 
-Nothing sits at the top of `src/hmz/` but `__init__.py`, `__main__.py` and the three modules
-under every layer, `atomic.py`, `where.py` and `model.py`. Name a module for what it holds, in
+Nothing sits at the top of `src/hmz/` but `__init__.py`, `__main__.py` and the four modules
+under every layer, `atomic.py`, `where.py`, `page.py` and `model.py`. Name a module for what it holds, in
 the words `hmz` and the docs use.
 
 ## Where a change goes
@@ -222,14 +223,20 @@ as they are, speaking JSON-RPC to daemons (`rpc/`, `api.js`).
 - **Names.** A harness, a model and an effort are named by `names.js` alone.
 - **Languages.** English, Simplified Chinese (`zh-Hans`) and Traditional Chinese (`zh-Hant`).
   The English text is the key: `t('Cancel')`, `t('New chat in {name}', { name })`, always one
-  single-quoted literal, wrapped where it is written. A translation goes in
-  `i18n/zh-Hans/<area>.js` and `i18n/zh-Hant/<area>.js`. Names stay in Latin script: Humanize,
-  Ai-chan, Nous, Epic, Flow, Flowverse, Harness, Daemon, Exomyth, Agent, Worktree, and every
-  harness and model. `web/tests/i18n.test.mjs` holds the catalogs to the source.
+  single-quoted literal, wrapped where it is written. The catalogs are JSON, one a language:
+  `i18n/en.json` holds every text the page says, as itself or as its plural forms
+  `{ "one": …, "other": … }`, and `i18n/zh-Hans.json` and `i18n/zh-Hant.json` what each is in
+  them. A key that begins with `//` is a note to whoever edits the file, which nothing looks up.
+  `i18n.js` fetches English and the page's language as it loads; the command line and the
+  terminal interface read the same files through `hmz.words`, and
+  `uv run python scripts/words_gui.py` says where they and the page's calls part. Names stay
+  in Latin script: Humanize, Ai-chan, Nous, Epic, Flow, Flowverse, Harness, Daemon, Exomyth,
+  Agent, Worktree, and every harness and model. `web/tests/i18n.test.mjs` holds the catalogs to the source.
 - **Third-party code.** `web/package.json` pins it, in the workspace's one `pnpm-lock.yaml`,
   and `web/vendor/` bundles it with esbuild into `web/static/vendor/`, which is committed; the
   page imports it from `/vendor/` only. After changing a version, run `pnpm install &&
   pnpm build` in `web/` and commit what it wrote.
   CI's `vendor` job fails when the committed files differ.
 - **Tests.** `node --test 'web/tests/*.test.mjs'` for the modules; `tests/system/web/`
-  for the page in real browsers.
+  for the page in real browsers. A test imports `./files.mjs` before anything else, so that
+  `fetch` reads the page's own files from disk as `i18n.js` fetches its catalogs.
