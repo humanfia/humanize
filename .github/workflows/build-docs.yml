@@ -9,10 +9,18 @@ on:
     paths:
       - .github/workflows/build-docs.yml
       - docs/**
+      # The workspace docs/ is installed from.
+      - package.json
+      - pnpm-workspace.yaml
+      - pnpm-lock.yaml
   pull_request:
     paths:
       - .github/workflows/build-docs.yml
       - docs/**
+      # The workspace docs/ is installed from.
+      - package.json
+      - pnpm-workspace.yaml
+      - pnpm-lock.yaml
 
 permissions: {}
 
@@ -38,18 +46,18 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The version is the one package.json's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: docs/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
+      # The site's packages alone, out of the workspace's lockfile.
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --filter humanize-docs
 
       - name: Every picture is an SVG, light and dark, and nothing plays
         run: pnpm check:pictures
@@ -68,7 +76,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('docs/pnpm-lock.yaml') }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium

@@ -1,6 +1,6 @@
 """Epic: the epic that is open, beside its log -- its details, board, people and side questions.
 
-The panel the web page draws beside an epic (`src/hmz/web/static/views/epic.js`), in the
+The panel the web page draws beside an epic (`web/static/views/epic.js`), in the
 context zone, with the page's four tabs. **Details** is how the epic stands: its flow and
 task, what runs each role, and its budget against what has gone. **Board** is the handful of
 named lines the flow and a person both write: read, added, changed and removed. **People** is

@@ -182,7 +182,7 @@ def test_a_package_runs_when_the_prot_its_tests_read_changed(package: str) -> No
 
 
 def test_the_page_runs_when_the_prot_its_tests_read_changed() -> None:
-    files = set((ROOT / "tests/unit/web/js").glob("*.mjs"))
+    files = set((ROOT / "web/tests").glob("*.mjs"))
 
     skipped = _unheld(files, _filters()["js"])
 

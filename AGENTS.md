@@ -10,6 +10,7 @@ For tests:
 
 - MUST put a Python test in exactly one of `tests/unit/`, `tests/integration/`, `tests/system/`.
 - The Rust crate's own tests live in `coganchor/`, in-file `#[cfg(test)]` modules and `coganchor/tests/`, and run with `cargo test -p coganchor`; the three directories above are for Python tests.
+- The web page's JavaScript tests live in `web/tests/` and run with `node --test 'web/tests/*.test.mjs'`.
 - `tests/unit/<package>/`, one directory per `src/hmz` top-level package (`tests/unit/hmz/` for the modules at the top of `src/hmz/`): MUST test only that package's public names (no `_private` names or modules), MUST mock other `hmz` packages, MUST NOT start a subprocess or open a socket.
 - `tests/integration/test_<topic>_*.py`, flat: packages wired together against fakes this repo writes; CI runs each topic alone (`core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`).
 - `uv run pytest` runs unit and integration, which is what CI runs.

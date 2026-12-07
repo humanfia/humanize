@@ -1,4 +1,4 @@
-"""The page's third-party code, as the package ships it under `static/vendor/`.
+"""The page's third-party code, as the install carries it under `web/static/vendor/`.
 
 Each bundle is there, says what it carries, exports what the page imports from it, and is of a
 size that loads; the two that draw what an agent or a flow wrote (Markdown and charts) compile
@@ -8,9 +8,10 @@ no code at run time, as the page's policy refuses that.
 from __future__ import annotations
 
 import re
-from importlib import resources
 
 import pytest
+
+from hmz.web import page
 
 #: Each file, what it must export, and its size bounds in KiB.
 _BUNDLES: dict[str, tuple[tuple[str, ...], int, int]] = {
@@ -57,9 +58,7 @@ _COMPILING = re.compile(
 
 
 def _text(name: str) -> str:
-    return (
-        resources.files("hmz.web").joinpath("static", "vendor", name).read_text("utf-8")
-    )
+    return (page.static() / "vendor" / name).read_text("utf-8")
 
 
 def _exports(text: str) -> set[str]:
@@ -88,7 +87,7 @@ def test_each_bundle_is_of_a_size_that_loads(name: str) -> None:
 @pytest.mark.parametrize("name", [*sorted(_BUNDLES), "xterm_css.css"])
 def test_each_bundle_opens_with_the_licences_of_what_it_carries(name: str) -> None:
     assert _text(name).startswith(
-        "/*! Third-party code, bundled by src/hmz/web/vendor/build.mjs."
+        "/*! Third-party code, bundled by web/vendor/build.mjs."
     )
 
 

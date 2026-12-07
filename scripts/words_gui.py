@@ -1,7 +1,7 @@
 """Writes `src/hmz/words/gui/*.json`: every text the web page says, and what it is elsewhere.
 
 The page's English is written where it is said, as `t('…')`, and its translations are kept one
-catalog a language under `src/hmz/web/static/i18n`. The command line and the terminal interface
+catalog a language under `web/static/i18n`. The command line and the terminal interface
 say the same texts, so they read them from here rather than from JavaScript: this lifts the
 literals and the catalogs out, and `tests/integration/test_web_words.py` fails where what is
 kept is not what this writes.
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STATIC = ROOT / "src/hmz/web/static"
+STATIC = ROOT / "web/static"
 KEPT = ROOT / "src/hmz/words/gui"
 LANGUAGES = ("en", "zh-Hans", "zh-Hant")
 

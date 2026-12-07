@@ -1,6 +1,6 @@
 """How the terminal interface looks: humanfia's colours, drawn the constructivist way.
 
-The colours are the web page's own (`src/hmz/web/static/style.css`), so that an epic is the
+The colours are the web page's own (`web/static/style.css`), so that an epic is the
 same cyan in a terminal as in a browser, and they mean what they mean there: cyan is what can
 be followed or has the keys, pink is what is pressed or picked out, lavender and gold come
 third, and green -- the mark's -- is only ever set beside cyan, never beside pink.
@@ -12,7 +12,7 @@ one thing on it in pink.
 
 Humanfia's own two themes are `humanfia-dark` and `humanfia-light`, and `terminal` names no
 colour of its own and so reads as part of whatever terminal it is in. Beside them are the
-page's presets (`src/hmz/web/static/presets.js`), a light and a dark of each, said in the same
+page's presets (`web/static/presets.js`), a light and a dark of each, said in the same
 few colours and worked out the same way. Humanfia is what the interface opens in; `NO_COLOR`,
 `TEXTUAL_THEME` and Settings > Themes say otherwise.
 """
@@ -194,7 +194,7 @@ class Pair(NamedTuple):
 
 
 #: Every preset of the page, by the key its themes' names start with, in the page's order:
-#: `PAIRS` of `src/hmz/web/static/presets.js`, value for value.
+#: `PAIRS` of `web/static/presets.js`, value for value.
 # fmt: off
 PRESETS: Final[dict[str, Pair]] = {
     "humanize": Pair("Humanize Green"),

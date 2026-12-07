@@ -172,7 +172,7 @@ The app is a Tauri 2 project in `desktop/`, built with pnpm. Run these in that d
 
 | Command | Does |
 | --- | --- |
-| `pnpm dev` | Runs the app on the page in `src/hmz/web/static` |
+| `pnpm dev` | Runs the app on the page in `web/static` |
 | `pnpm build` | Builds the app and its disk image on macOS, the installer on Windows |
 | `pnpm dmg-background` | Draws the disk image's backgrounds again. macOS only |
 | `pnpm nsis-images` | Draws the Windows installer's pictures again |

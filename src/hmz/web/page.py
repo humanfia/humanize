@@ -1,0 +1,29 @@
+"""Where the page's own files are: the web unit's `web/static`, as this install carries it.
+
+The page is a unit of its own, beside this package rather than in it: `web/static` at the root
+of the repository. The wheel carries a copy of it under `static/` beside this module, which
+publish.yml stages there before building. :func:`static` reaches the checkout's `web/static`
+first, for a run from a checkout, and that copy otherwise: a copy left behind by a local build
+then never hides an edit to the page, as `hmz.rpc` reads `prot/daemon/openrpc.json` first too.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+__all__ = ["static"]
+
+
+def static() -> Path:
+    """The directory the page's files are in: `index.html`, its modules, `vendor/`, ...
+
+    This checkout's `web/static` where there is one, else the wheel's copy beside this module.
+
+    Returns:
+      Its path, whether or not anything is there.
+    """
+    here = Path(__file__).resolve().parent
+    checkout = here.parents[2] / "web" / "static"
+    if (checkout / "index.html").is_file():
+        return checkout
+    return here / "static"
