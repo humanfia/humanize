@@ -1,6 +1,6 @@
 """Whatever a daemon does, a program can ask for and a command line can type.
 
-`src/hmz/rpc/openrpc.json` says every method a daemon serves. Each is named by exactly one family
+`prot/daemon/openrpc.json` says every method a daemon serves. Each is named by exactly one family
 of the SDK, which is what makes it something a program can do with names and types; and each is
 called by at least one declared command, which is what makes it something a person, a script
 or an agent can do from a shell -- but for the few written down here, each with why no command
@@ -61,7 +61,7 @@ UNTYPED = {
 def _served() -> set[str]:
     """Every method a daemon serves but the session's own."""
     document = json.loads(
-        (ROOT / "src" / "hmz" / "rpc" / "openrpc.json").read_text("utf-8")
+        (ROOT / "prot" / "daemon" / "openrpc.json").read_text("utf-8")
     )
     return {method["name"] for method in document["methods"]} - SESSION
 

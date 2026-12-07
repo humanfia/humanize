@@ -1,20 +1,18 @@
 """The OpenRPC document the daemon serves is the one prot publishes.
 
-`prot/daemon/openrpc.json` states every method of the daemon. An install reads the copy
-packaged beside `hmz.rpc`, which `rpc.discover` returns, so the two are held to be the same bytes.
+`prot/daemon/openrpc.json` states every method of the daemon, and is the only copy in the
+repository: a checkout's `hmz.rpc` reads it there, and a release stages it into the wheel.
 """
 
 from __future__ import annotations
 
-from importlib import resources
+import json
 from pathlib import Path
+
+from hmz.rpc import document
 
 PUBLISHED = Path(__file__).resolve().parents[2] / "prot" / "daemon" / "openrpc.json"
 
 
-def test_the_packaged_document_is_the_published_one() -> None:
-    packaged = resources.files("hmz.rpc").joinpath("openrpc.json").read_bytes()
-
-    assert packaged == PUBLISHED.read_bytes(), (
-        "src/hmz/rpc/openrpc.json and prot/daemon/openrpc.json differ: copy one onto the other"
-    )
+def test_the_served_document_is_the_published_one() -> None:
+    assert document() == json.loads(PUBLISHED.read_text("utf-8"))
