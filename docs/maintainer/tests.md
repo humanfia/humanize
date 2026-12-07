@@ -20,10 +20,10 @@ there is no marker to write.
   `uv run playwright install chromium webkit`.
 - The Rust crate's tests are in `crates/coganchor`, in-file `#[cfg(test)]` modules and
   `crates/coganchor/tests/`, and run with `cargo test`.
-- A new directory under `tests/unit/` needs a `unit-<package>` filter in the `changes` job of
-  `.github/workflows/ci.yml`. A new topic needs a filter there and its name in the `tests`
-  job's list of topics. `tests/integration/test_core_ci_filters.py` fails when a topic's
-  filter leaves out a package its tests import.
+- A new directory under `tests/unit/` needs a `unit-<package>` filter in the `plan` job of
+  `.github/workflows/suite.yml`. A new topic needs an `integration-<topic>` filter there and a
+  place in one of its shards. `tests/integration/test_core_ci_filters.py` fails when either is
+  missing, or when a topic's filter leaves out a package its tests import.
 - Every test runs with its own `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
   `XDG_CACHE_HOME`, `HOME` and `TMPDIR`. A test that writes into your real Humanize directories
   or `~/.hmz` fails the run. A scratch script outside `tests/` sets them itself.

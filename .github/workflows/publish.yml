@@ -1,9 +1,10 @@
 # Publishes a release: a push of any tag that starts with `v`, `v0.2.0` or `v0.2.0-beta.1`,
 # releases the commit it names as that version. `main` says 0.0.0; each job writes the tag's
-# version where it builds. This builds the package, carrying coganchor built for each platform,
-# and the desktop app -- the macOS disk image, the Windows installer, and the signed updates the
-# installed apps fetch through the release's `latest.json` -- publishes the package to PyPI,
-# then creates the GitHub release, its notes generated from the pull requests since the last.
+# version where it builds. This runs every check suite.yml holds on that commit, then builds
+# the package, carrying coganchor built for each platform, and the desktop app -- the macOS disk
+# image, the Windows installer, and the signed updates the installed apps fetch through the
+# release's `latest.json` -- publishes the package to PyPI, then creates the GitHub release,
+# its notes generated from the pull requests since the last.
 # docs/maintainer/releasing.md has the rest.
 #
 # PyPI trusts this file by its name and the `pypi` environment, through trusted publishing:
@@ -24,12 +25,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Everything suite.yml holds, on every system, on the commit the tag names, before anything is
+  # built: a tag publishes nothing that fails it.
+  suite:
+    uses: ./.github/workflows/suite.yml
+    with:
+      full: true
+    permissions:
+      contents: read
+      pull-requests: read # asked by the job that reads a change, which a full run skips
+
   # coganchor, the anchor as one program, built for each platform a target can be: the wheel
   # carries all four, and a target is shipped the one its `uname -sm` names. Linux's are static
   # against musl, cross-built through zig, so they run on any distribution; macOS's are built
   # on macOS, for both architectures.
   coganchor:
     name: coganchor (${{ matrix.platform }})
+    needs: suite
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -184,6 +196,7 @@ jobs:
   # notarized. Where it holds the updater's key in its `TAURI_SIGNING_*` secrets, the app's
   # update as well, signed with that key, and the `latest.json` that offers it.
   desktop:
+    needs: suite
     runs-on: macos-latest
     timeout-minutes: 45
     permissions:
@@ -289,6 +302,7 @@ jobs:
   # updater's key in its `TAURI_SIGNING_*` secrets, the installer is the update as well, and its
   # signature goes beside it; the release job adds it to the macOS app's `latest.json`.
   desktop-windows:
+    needs: suite
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:

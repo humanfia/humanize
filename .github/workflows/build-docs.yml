@@ -63,6 +63,13 @@ jobs:
       - name: Every #fragment resolves
         run: pnpm check:anchors
 
+      # The browser, kept by the lockfile that pins Playwright; its system libraries are
+      # installed every run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('docs/pnpm-lock.yaml') }}
+
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 

@@ -1,0 +1,27 @@
+# Everything suite.yml holds, on every system, whatever the change touched: on a push to `main`
+# or a `release/**` branch, and by hand on any branch (`gh workflow run check.yml --ref <it>`).
+# A branch runs its newest commit alone: a push cancels the run of the one before it, which the
+# newer commit holds anyway. Its runs on `main` are what write the caches every pull request
+# reads. docs/maintainer/ci.md has the rest.
+
+name: check
+
+on:
+  push:
+    branches: [main, "release/**"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    uses: ./.github/workflows/suite.yml
+    with:
+      full: true
+    permissions:
+      contents: read
+      pull-requests: read # asked by the job that reads a change, which a full run skips

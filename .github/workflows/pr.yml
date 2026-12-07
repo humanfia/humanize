@@ -1,0 +1,36 @@
+# What a pull request has to pass to merge: suite.yml on Linux alone, and only what the change
+# could alter. `merge-ready` is the one check a branch rule needs, and the merge queue runs it
+# again on each pull request as `main` will be once it merges. What this leaves out -- macOS,
+# the Landlock kernels, the desktop app -- check.yml runs once it has merged.
+# docs/maintainer/ci.md has the rest.
+
+name: pr
+
+on:
+  pull_request:
+  # The merge queue: `main`, with the pull requests ahead of this one merged, and this one.
+  merge_group:
+
+permissions: {}
+
+# A newer push to a pull request replaces its run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    uses: ./.github/workflows/suite.yml
+    permissions:
+      contents: read
+      pull-requests: read # what the change touched
+
+  merge-ready:
+    if: always()
+    needs: suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}

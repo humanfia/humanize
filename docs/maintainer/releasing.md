@@ -15,10 +15,11 @@ is yanked, and the next one fixes it.
 `crates/coganchor/Cargo.toml` say `0.0.0`. Any pushed tag `vX.Y.Z`, or `vX.Y.Z-beta.1` and the
 like, releases the commit it names as that version: nothing checks the branch or the version.
 
-**`publish.yml`**, on the tag's push, writes the tag's version where it builds; builds
-`coganchor` for Linux and macOS on x86-64 and arm64, a wheel carrying all four, and an sdist;
-runs `twine check --strict`; publishes to [PyPI](https://pypi.org/project/hmz/) by trusted
-publishing, from the `pypi` environment, with attestations; builds and attests
+**`publish.yml`**, on the tag's push, first runs every check of `suite.yml` on every system, as
+`check.yml` does, and stops there if one fails. Then it writes the tag's version where it
+builds; builds `coganchor` for Linux and macOS on x86-64 and arm64, a wheel carrying all four,
+and an sdist; runs `twine check --strict`; publishes to [PyPI](https://pypi.org/project/hmz/)
+by trusted publishing, from the `pypi` environment, with attestations; builds and attests
 `humanize-X.Y.Z-macos-universal.dmg` and `humanize-X.Y.Z-windows-x64-setup.exe`; and only then
 creates the GitHub release with the apps' files, its notes generated from the pull requests
 merged since the release before it.
@@ -65,8 +66,8 @@ pre-release on GitHub and never the latest release; the newest tag without one i
    gh attestation verify humanize-0.2.0-beta.1-macos-universal.dmg --repo humanfia/humanize
    ```
 
-A patch to an older release: branch from its tag, cherry-pick the fix, push the branch, and
-tag its tip. **Checking the package without releasing**: `uv build --no-sources`, then
+A patch to an older release: branch `release/X.Y` from its tag, cherry-pick the fix, push the
+branch, which runs `check.yml` on it, and tag its tip. **Checking the package without releasing**: `uv build --no-sources`, then
 `uvx --from dist/hmz-*.whl hmz --version`.
 
 ## Yanking

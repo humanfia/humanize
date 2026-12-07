@@ -1,6 +1,6 @@
 """CI runs a topic when what its tests import changed, as `docs/maintainer/ci.md` says.
 
-`.github/workflows/ci.yml`'s `changes` job lists, a topic at a time, the paths a change has to
+`.github/workflows/suite.yml`'s `plan` job lists, a topic at a time, the paths a change has to
 touch for `tests/integration/test_<topic>_*.py` to run. Read here against what those tests
 import, with `ast`: the `hmz` packages they name, the doubles beside them, and what those
 doubles import in turn. A path a filter leaves out is a change that merges with the topic's
@@ -14,6 +14,7 @@ of its topic, or of the page's node tests lists that document.
 from __future__ import annotations
 
 import ast
+import json
 import re
 from functools import cache
 from pathlib import Path
@@ -28,8 +29,11 @@ ROOT = Path(__file__).resolve().parents[2]
 #: The tests of every topic, and the doubles they share.
 HERE = Path(__file__).parent
 
-#: The topics the `tests` job runs, one at a time.
-TOPICS = ("core", "agents", "tui", "daemon", "anchor", "web", "reach")
+#: The workflow that holds the filters, and the shards the `tests` job runs them in.
+SUITE = ROOT / ".github/workflows/suite.yml"
+
+#: The topics, as `tests/integration/test_<topic>_*.py` names them.
+TOPICS = tuple(sorted({p.name.split("_")[1] for p in HERE.glob("test_*_*.py")}))
 
 #: A `/` between two parts of a path: inside one string, or between two strings Python joins.
 _JOIN = r"""(?:["']\s*/\s*["']|/)"""
@@ -66,10 +70,8 @@ def _globs(listed: Any) -> list[str]:
 @cache
 def _filters() -> dict[str, list[re.Pattern[str]]]:
     """Every filter of the `changes` job, by name."""
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    step = next(
-        s for s in workflow["jobs"]["changes"]["steps"] if s.get("id") == "filter"
-    )
+    workflow = yaml.safe_load(SUITE.read_text())
+    step = next(s for s in workflow["jobs"]["plan"]["steps"] if s.get("id") == "filter")
     filters = cast("dict[str, Any]", yaml.safe_load(step["with"]["filters"]))
     return {
         name: [_pattern(glob) for glob in _globs(listed)]
@@ -185,3 +187,24 @@ def test_the_page_runs_when_the_prot_its_tests_read_changed() -> None:
     skipped = _unheld(files, _filters()["js"])
 
     assert not skipped, f"a change to {skipped} would not run the page's node tests"
+
+
+def test_every_topic_has_a_filter_and_every_filter_a_topic() -> None:
+    filtered = {
+        name.removeprefix("integration-")
+        for name in _filters()
+        if name.startswith("integration-")
+    }
+
+    assert filtered == set(TOPICS)
+
+
+def test_every_suite_runs_in_one_shard() -> None:
+    written = re.search(
+        r"""'(\[\[".*?\]\]) as \$shards""", SUITE.read_text(), re.DOTALL
+    )
+    assert written, "suite.yml names no shards"
+    shards = cast("list[list[str]]", json.loads(written.group(1)))
+    placed = [suite for shard in shards for suite in shard]
+
+    assert sorted(placed) == sorted({"unit", *TOPICS})
