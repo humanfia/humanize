@@ -146,7 +146,7 @@ jobs:
               - prot/flow/**
               - prot/sdk/**
               - tests/integration/stubtest_allowlist_*.txt
-              - crates/coganchor/src/**
+              - coganchor/src/**
               - desktop/src-tauri/src/**
               - scripts/cli_reference.py
               - docs/reference/cli.md
@@ -156,7 +156,9 @@ jobs:
               - *shared
               - src/hmz/**
               - web/static/**
-              - crates/coganchor/**
+              - coganchor/**
+              - Cargo.toml
+              - Cargo.lock
               # The controller's methods, as test_anchor_controller.py calls them.
               - prot/coganchor/openrpc.json
               - tests/integration/*_anchor*.py
@@ -200,7 +202,10 @@ jobs:
               - pnpm-workspace.yaml
               - pnpm-lock.yaml
             coganchor:
-              - crates/coganchor/**
+              - coganchor/**
+              # The Cargo workspace it is built in.
+              - Cargo.toml
+              - Cargo.lock
               # What two nodes say to each other: the crate's copy is held to it.
               - prot/coganchor/node.proto
             # The app, and the page it carries.
@@ -210,6 +215,8 @@ jobs:
               - package.json
               - pnpm-workspace.yaml
               - pnpm-lock.yaml
+              - Cargo.toml
+              - Cargo.lock
             # This file: what each job runs is read out of it by the next step.
             workflow:
               - .github/workflows/suite.yml
@@ -382,28 +389,27 @@ jobs:
       - name: uv sync
         run: uv sync --frozen --all-extras
 
-      # The anchor runs only as `coganchor`, which the integration tests find in
-      # crates/coganchor/target; a unit test starts no program, so the unit shard builds none.
+      # The anchor runs only as `coganchor`, which the integration tests find in the Cargo
+      # workspace's target/; a unit test starts no program, so the unit shard builds none.
       # The build is kept by what it is built from, so a change that leaves the crate alone
       # compiles nothing.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: coganchor
         if: ${{ matrix.suites != 'unit' }}
         with:
-          path: crates/coganchor/target/debug/coganchor
-          key: coganchor-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/coganchor/Cargo.*', 'crates/coganchor/build.rs', 'crates/coganchor/src/**', 'crates/coganchor/proto/**') }}
+          path: target/debug/coganchor
+          key: coganchor-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'coganchor/Cargo.toml', 'coganchor/build.rs', 'coganchor/src/**', 'coganchor/proto/**') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
         with:
-          workspaces: crates/coganchor
           # The cache the `coganchor` job keeps: a cache is keyed by its job's name.
           shared-key: coganchor
           save-if: false
 
-      - name: cargo build crates/coganchor
+      - name: cargo build -p coganchor
         if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
-        run: cargo build --locked --manifest-path crates/coganchor/Cargo.toml
+        run: cargo build --locked -p coganchor
 
       # The fence's second backend on Linux, for the tests that put a program inside it: bwrap,
       # and the namespaces an ordinary user may make, which Ubuntu's AppArmor holds back.
@@ -502,7 +508,7 @@ jobs:
           git diff --exit-code --stat static/vendor \
             || { echo "::error::web/static/vendor is not what web/vendor builds: run pnpm install --frozen-lockfile && pnpm build in web/, and commit what it wrote."; exit 1; }
 
-  # The anchor's own program in crates/coganchor: held to rustfmt and clippy, and tested, on
+  # The anchor's own program in coganchor/: held to rustfmt and clippy, and tested, on
   # Linux, where its ptrace, seccomp and Landlock halves build, and on macOS, where the
   # controller and the anchor do. On Linux also built static, as the wheel carries it, OpenSSL
   # (for TLS-PSK) vendored into it. Its gRPC definitions compile through protox: no runner
@@ -517,33 +523,28 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.systems) }}
-    defaults:
-      run:
-        working-directory: crates/coganchor
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: crates/coganchor
 
       - name: cargo fmt --check
-        run: cargo fmt --check
+        run: cargo fmt --check -p coganchor
 
       - name: cargo clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --locked -p coganchor --all-targets -- -D warnings
 
       - name: cargo test
-        run: cargo test --locked
+        run: cargo test --locked -p coganchor
 
       - name: cargo build, static
         if: ${{ runner.os == 'Linux' && inputs.full }}
         run: |
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add x86_64-unknown-linux-musl
-          cargo build --locked --release --target x86_64-unknown-linux-musl
+          cargo build --locked --release -p coganchor --target x86_64-unknown-linux-musl
           file target/x86_64-unknown-linux-musl/release/coganchor | grep -Eq 'static(ally|-pie) linked'
 
   # The kernel's Landlock ABI, not the runner image's, decides what a fence can hold. QEMU
@@ -573,7 +574,6 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: crates/coganchor
           shared-key: coganchor
 
       # The kernel, built from its release and a configuration that change only by hand: kept,
@@ -582,7 +582,7 @@ jobs:
         id: kernel
         with:
           path: ~/.cache/landlock-kernels
-          key: landlock-kernel-${{ matrix.kernel }}-${{ hashFiles('crates/coganchor/ci/kernel.config', 'crates/coganchor/ci/landlock-kernel-matrix.sh') }}
+          key: landlock-kernel-${{ matrix.kernel }}-${{ hashFiles('coganchor/ci/kernel.config', 'coganchor/ci/landlock-kernel-matrix.sh') }}
 
       - name: Install QEMU and BusyBox, and what builds a kernel where none is kept
         env:
@@ -597,7 +597,7 @@ jobs:
           rustup target add x86_64-unknown-linux-musl
 
       - name: Landlock ABI ${{ matrix.abi }} on Linux ${{ matrix.kernel }}
-        run: HMZ_LANDLOCK_KERNEL_CACHE="$HOME/.cache/landlock-kernels" crates/coganchor/ci/landlock-kernel-matrix.sh ${{ matrix.kernel }} ${{ matrix.abi }}
+        run: HMZ_LANDLOCK_KERNEL_CACHE="$HOME/.cache/landlock-kernels" coganchor/ci/landlock-kernel-matrix.sh ${{ matrix.kernel }} ${{ matrix.abi }}
 
   # The macOS app in desktop/: its Rust held to rustfmt and clippy, its tests, and the app built
   # and its disk image as a release builds them, but unoptimised.
@@ -624,20 +624,18 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: desktop/src-tauri
 
       - name: cargo fmt --check
-        working-directory: desktop/src-tauri
-        run: cargo fmt --check
+        working-directory: .
+        run: cargo fmt --check -p humanize
 
       - name: cargo clippy
-        working-directory: desktop/src-tauri
-        run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: .
+        run: cargo clippy --locked -p humanize --all-targets -- -D warnings
 
       - name: cargo test
-        working-directory: desktop/src-tauri
-        run: cargo test --locked
+        working-directory: .
+        run: cargo test --locked -p humanize
 
       # The app's packages, and its link to the page, out of the workspace's lockfile.
       - name: Install
@@ -650,9 +648,9 @@ jobs:
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
         run: |
           pnpm tauri build --debug --bundles app,dmg
-          named=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' src-tauri/target/debug/bundle/macos/*.app/Contents/Info.plist)
+          named=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' ../target/debug/bundle/macos/*.app/Contents/Info.plist)
           test "$named" = Humanize || { echo "::error::The menu bar names the app $named, not Humanize."; exit 1; }
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" src-tauri/target/debug/bundle/dmg/*.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" ../target/debug/bundle/dmg/*.dmg
           test -f "$RUNNER_TEMP/dmg/.DS_Store" || { echo "::error::The disk image was not laid out."; exit 1; }
 
   # The Windows app in desktop/, whose hmz runs in WSL: the same checks, and its installer as a
@@ -681,20 +679,18 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: desktop/src-tauri
 
       - name: cargo fmt --check
-        working-directory: desktop/src-tauri
-        run: cargo fmt --check
+        working-directory: .
+        run: cargo fmt --check -p humanize
 
       - name: cargo clippy
-        working-directory: desktop/src-tauri
-        run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: .
+        run: cargo clippy --locked -p humanize --all-targets -- -D warnings
 
       - name: cargo test
-        working-directory: desktop/src-tauri
-        run: cargo test --locked
+        working-directory: .
+        run: cargo test --locked -p humanize
 
       - name: Install
         run: pnpm install --frozen-lockfile --filter humanize-desktop

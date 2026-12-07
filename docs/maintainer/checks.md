@@ -17,8 +17,8 @@ changed:
 
 | You changed | Also run |
 | --- | --- |
-| `crates/coganchor/` | in it: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` |
-| `desktop/` | in `desktop/src-tauri`: the same three; then in `desktop/`: `pnpm install` and `pnpm tauri build --debug --bundles app,dmg` (`--bundles nsis` on Windows) |
+| `coganchor/` | `cargo fmt --check -p coganchor`, `cargo clippy --locked -p coganchor --all-targets -- -D warnings`, `cargo test --locked -p coganchor` |
+| `desktop/` | the same three with `-p humanize`; then in `desktop/`: `pnpm install` and `pnpm tauri build --debug --bundles app,dmg` (`--bundles nsis` on Windows) |
 | `web/static/` | `node --test 'web/tests/*.test.mjs'`, and the files of `tests/system/web/` that cover it |
 | `web/vendor/` or `web/package.json` | in `web/`: `pnpm install && pnpm build`, and commit what it wrote to `web/static/vendor/` |
 | `docs/` | in it: `pnpm check:pictures && pnpm check:words && pnpm build && pnpm check:anchors && pnpm check:phone` |
@@ -26,7 +26,7 @@ changed:
 | a path a system test covers | that one file, such as `uv run pytest tests/system/test_flows_ralph.py` |
 
 Much of `coganchor` (the supervisor, Landlock, seccomp) runs only on Linux. From a Mac, or any
-machine with Docker, `crates/coganchor/dev/linux-test.sh [pytest arguments]` runs the crate's
+machine with Docker, `coganchor/dev/linux-test.sh [pytest arguments]` runs the crate's
 checks in a Linux container, then pytest against the binary it built.
 
 To open the desktop app from a checkout, with this checkout's `hmz` named as the key `hmz` of the

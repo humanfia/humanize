@@ -28,7 +28,7 @@ PROGRAMS = {
     ROOT / "src" / "hmz": ("daemon", "cli", "tui", "web", "flow", "sdk"),
     # The page `hmz web` serves, a unit of its own beside the package.
     ROOT / "web" / "static": ("web",),
-    ROOT / "crates" / "coganchor" / "src": ("coganchor",),
+    ROOT / "coganchor" / "src": ("coganchor",),
     ROOT / "desktop" / "src-tauri" / "src": ("desktop",),
 }
 SOURCES = tuple(PROGRAMS)

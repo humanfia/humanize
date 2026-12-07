@@ -1124,7 +1124,7 @@ def needs(*, net: bool) -> str:
 
     if binary.found() is None:
         return (
-            "a coganchor built for this machine: build crates/coganchor, or name a "
+            "a coganchor built for this machine: build coganchor/, or name a "
             f"build in the setting {binary.VARIABLE}"
         )
     if sys.platform == "darwin":

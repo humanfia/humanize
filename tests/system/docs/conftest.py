@@ -848,7 +848,7 @@ def world(
 
     # Without it no agent is fenced, and every turn fails saying something else.
     assert binary.found() is not None, (
-        "no coganchor is built for this checkout: run `cargo build` in crates/coganchor,"
+        "no coganchor is built for this checkout: run `cargo build -p coganchor`,"
         " or name a build of another checkout in HUMANIZE_COGANCHOR"
     )
     claude = _stage.bin / "claude"

@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.reach import OPENING, SYNC, TcpListener
-from hmz.runtime.doing.daemons import secured
+from hmz.reach.daemons import secured
 from hmz.trust import psk, secrets
 
 if TYPE_CHECKING:

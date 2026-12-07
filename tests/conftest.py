@@ -74,7 +74,7 @@ THEIRS = {"HOME": str(Path.home()), "PATH": os.environ.get("PATH", os.defpath)}
 def pytest_report_header() -> str | None:
     """Says, over the run, that no `coganchor` is built for this checkout, where none is.
 
-    A new worktree has none: `crates/coganchor/target` is not in the repository. Every test
+    A new worktree has none: the Cargo `target/` is not in the repository. Every test
     that runs a turn then fails, each after waiting its patience out, and none of them says
     why as plainly as this does.
     """
@@ -84,7 +84,7 @@ def pytest_report_header() -> str | None:
         return None
     return (
         "hmz: NO coganchor IS BUILT FOR THIS CHECKOUT, and every test that runs a turn will "
-        "fail: run `cargo build --manifest-path crates/coganchor/Cargo.toml`, or name a "
+        "fail: run `cargo build -p coganchor`, or name a "
         f"build with {binary.VARIABLE}"
     )
 
