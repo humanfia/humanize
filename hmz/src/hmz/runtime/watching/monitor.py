@@ -17,19 +17,12 @@ from typing import TYPE_CHECKING
 
 from hmz.coganchor import prices
 from hmz.coganchor.agents import KINDS
-from hmz.model.figures import money, thousands
+from hmz.model.watching import Counted, Shape, Spend, Under
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-__all__ = [
-    "Counted",
-    "Monitor",
-    "Shape",
-    "Spend",
-    "Under",
-    "tallied",
-]
+__all__ = ["Monitor"]
 
 #: How far back the rate is measured. Five minutes is long enough to carry across the gaps a
 #: flow leaves -- a turn that thinks, a round it sleeps off, a commit it makes -- and short
@@ -51,120 +44,6 @@ _FIGURED = 5.0
 #: millionth of a token -- which, counted as spending nobody said the kind of, would mark
 #: every figure of an honest run as a floor. Nothing counts tokens in fractions.
 _DUST = 1.0
-
-
-#: What separates the parts of a line of figures.
-_DOT = " · "
-
-
-@dataclass(frozen=True, slots=True)
-class Under:
-    """One agent a flow's own agent started of its own, which is what a subagent is.
-
-    Not an agent of the flow. Nobody chose what it runs, nothing can be said to it and it has
-    no transcript of its own -- it is a thing the agent above it is doing, and it is drawn as
-    one. What is known of it is what its backend said on the way past.
-
-    Attributes:
-      whose: The backend's own id for it, which is what pairs the one that started with the
-        one that ended.
-      about: What it was asked to do, as its backend said it.
-      working: Whether it is still going.
-    """
-
-    whose: str
-    about: str
-    working: bool = True
-
-
-@dataclass(frozen=True, slots=True)
-class Shape:
-    """The directed graph of a run so far, taken whole so a reader never sees it mid-change.
-
-    Which is the shape of the flow, and the only place it is ever visible: a flow is a Python
-    file that may branch any way it likes, so what it did is read off the turns going past
-    rather than asked of it.
-
-    Attributes:
-      turns: How many turns each agent that has worked has taken.
-      working: Which of them have a turn open right now.
-      handovers: How often each agent handed on to each other agent, as the flow went from
-        one to the next.
-      under: The agents each of them has started of its own, oldest first -- the ones still
-        going and the ones that have finished, since a fleet that vanished as it landed would
-        be a turn nobody could see the shape of afterwards.
-      since: How long each of them has been at what it is doing, in seconds: the turn it has
-        open, or the wait since its last turn ended for one that has stopped. Worked out
-        where the rest of the graph is taken, so that a diagram is one moment of the run
-        rather than a clock per box read at a different one.
-      latest: The handover the flow took most recently, or None before it has taken one. It
-        is what the eye wants first with six boxes on the page -- where the run just went --
-        and nothing else on a still picture says it.
-      used: How many tokens each of them has spent, as its backend reported them turn by
-        turn: what a node of the list says it has cost, where the bill is the run's per model.
-    """
-
-    turns: Mapping[str, int]
-    working: frozenset[str]
-    handovers: Mapping[tuple[str, str], int]
-    under: Mapping[str, tuple[Under, ...]] = field(
-        default_factory=dict[str, tuple[Under, ...]]
-    )
-    since: Mapping[str, float] = field(default_factory=dict[str, float])
-    latest: tuple[str, str] | None = None
-    used: Mapping[str, int] = field(default_factory=dict[str, int])
-
-
-@dataclass(frozen=True, slots=True)
-class Spend:
-    """What one model has cost so far, in tokens and in money, and how fast.
-
-    Attributes:
-      model: The model the tokens were spent on.
-      tokens: Every token spent on it, in and out alike.
-      kinds: The same spending, by the kind each token went on, as the fullest source that
-        broke it down says. What a reader is shown: an input token, an output token and a
-        cached read are three different things bought at three different prices, and a lump
-        of them added together answers no question anybody has. The kind called `` is what a
-        source counted without saying what kind it was, which is the one part of a total that
-        cannot be priced -- and its being there at all is what makes every other figure a
-        floor. Empty for a model nobody broke down.
-      rate: Output tokens a second over the last five minutes, or over the whole run while the
-        run is younger than that. Output alone, because that is the work: the input of a turn
-        is the conversation so far, read again at every request and mostly out of a cache, so
-        a rate counting it says how long the transcript has got rather than how fast the model
-        is writing. Seconds on the clock, not seconds an agent was talking: a flow sleeps
-        between rounds, commits, reads what the last turn wrote, and that time is time the
-        tokens were spent over.
-      dollars: What those tokens came to, or None where nobody prices this model or the
-        source that counted them did not say which kind each was. None is not nothing spent:
-        a reader MUST show the tokens alone rather than a bill of zero.
-    """
-
-    model: str
-    tokens: int
-    rate: float
-    dollars: float | None = None
-    kinds: Mapping[str, float] = field(default_factory=dict[str, float])
-
-
-@dataclass(frozen=True, slots=True)
-class Counted:
-    """One kind of token a run has spent, over every model of it, as a reader is shown it.
-
-    Attributes:
-      kind: Which kind, out of :data:`hmz.coganchor.agents.KINDS`.
-      tokens: How many went on it, over every model anything was spent on.
-      whole: Whether that figure is the whole of what went on this kind. False where an agent
-        of the run drives a CLI that does not report this kind at all, and false where some of
-        what was spent was counted without saying which kind it went on -- either way the
-        figure is a floor, and one drawn as though it were the total would be a claim about
-        the run that nothing here can make.
-    """
-
-    kind: str
-    tokens: float
-    whole: bool
 
 
 @dataclass
@@ -828,42 +707,3 @@ class Monitor:
         if (opened := self.opened.get(agent)) is not None:
             return opened
         return self.rested.get(agent, self.began)
-
-
-def tallied(monitor: Monitor) -> tuple[str, str] | None:
-    """What a run has cost, as the two lines every frontend draws it in.
-
-    Two lines rather than one: five kinds, a bill and a rate on one row come to a row wider
-    than a terminal, and the figures are read at a glance.
-
-    Args:
-      monitor: The run.
-
-    Returns:
-      What went on each kind of token, then the bill and the rate -- or None before anything
-      has been spent. A figure short of what some agent of the run spends without counting is
-      marked `+`, and so is a bill missing a model nobody prices.
-    """
-    spending = monitor.spending()
-    spent = sum(spend.tokens for spend in spending)
-    if not spent:
-        return None
-    rate = sum(spend.rate for spend in spending)
-    # What went on each kind of token, which is the reading anybody has a use for: an input
-    # token, an output token and a cached read are three different things bought at three
-    # different prices, and one number over the lot of them answers no question.
-    counted = monitor.reckoning()
-    # What the run has cost in money, and whether that is the whole of it: a model nobody
-    # prices adds tokens to the count and nothing to the bill, so the figure is marked as a
-    # floor rather than quietly reported as the total.
-    billed = [spend.dollars for spend in spending if spend.dollars is not None]
-    floor = "+" if billed and len(billed) < len(spending) else ""
-    costing = f"{money(sum(billed))}{floor}{_DOT}" if billed else ""
-    kinds = _DOT.join(
-        f"{one.kind} {thousands(one.tokens)}{'' if one.whole else '+'}"
-        for one in counted
-    )
-    # Output alone, and said so: the input of a turn is the conversation so far, sent again
-    # at every request and mostly served out of a cache, so a rate counting it says how long
-    # the transcript has got rather than how fast the model is writing.
-    return kinds or f"{thousands(spent)} tokens", f"{costing}{rate:.0f} out/s"

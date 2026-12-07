@@ -430,6 +430,28 @@ def test_reached_says_hello_and_attaches(daemon_: _Daemon, tmp_path: Path) -> No
     )
 
 
+def test_reached_asks_for_figures_where_told_to(
+    daemon_: _Daemon, tmp_path: Path
+) -> None:
+    reached(tmp_path, "/w", "ana", "tui", figures=True)
+
+    assert daemon_.calls[1] == (
+        "epic.attach",
+        {"workspace": "/w", "slot": "", "replay": True, "figures": True},
+    )
+
+
+def test_a_remote_link_asks_for_figures_where_told_to() -> None:
+    client = _Client()
+    remote(mock.Mock(client=mock.Mock(return_value=client)), "box", "/w", figures=True)
+
+    assert client.calls[0] == (
+        "epic.attach",
+        {"workspace": "/w", "slot": "", "replay": True, "figures": True},
+        None,
+    )
+
+
 def test_reached_names_a_frontend_nobody_named(
     daemon_: _Daemon, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

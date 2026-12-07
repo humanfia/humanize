@@ -66,12 +66,11 @@ from textual.widgets.option_list import Option
 
 from hmz.daemon import Hmz
 from hmz.model.agents import NativeCommand, read_back, written
+from hmz.model.btw import Btw, FlowSnapshot, Left
 from hmz.model.figures import short
+from hmz.model.watching import tallied
 from hmz.runtime import telemetry
 from hmz.runtime.chatting import resolve
-from hmz.runtime.watching.btw import Btw, FlowSnapshot, Left
-from hmz.runtime.watching.following import Following
-from hmz.runtime.watching.monitor import tallied
 from hmz.runtime.watching.notices import preferences
 from hmz.words import speak, t
 
@@ -81,6 +80,7 @@ from .chats import Resumes
 from .complete import Command, flow_names, hinted, offered, tagged
 from .envs import Reach, opens_env, used
 from .flows import INSTALLED, VERSES, Flows, Lists
+from .followed import Followed
 from .history import History
 from .keyboard import reads_long_reports
 from .monitoring import (
@@ -149,10 +149,11 @@ if TYPE_CHECKING:
     from hmz.coganchor.backends import Model
     from hmz.daemon import Link
     from hmz.model.budget import Budget
+    from hmz.model.watching import Figures
     from hmz.runtime.chatting import Prefer
     from hmz.runtime.epic import Ran
-    from hmz.runtime.watching.monitor import Monitor
-    from hmz.runtime.watching.tally import Seen, Tally
+
+    from .followed import Opened
 
 # Once, and before any terminal is read: an input method commits what was composed as one key
 # report, and Textual types out any longer than 32 characters as though it were keys.
@@ -1319,10 +1320,11 @@ class Humanize(App[None]):
         #: Where each of those sessions works, as the run said as it opened it: the
         #: environment role it fills, the kind of machine, which one, and where on it.
         self._placed: dict[str, dict[str, Any]] = {}
-        #: The runs as their records tell them: which is in front of us, what it has done so
-        #: far and cost -- the right-hand column -- and the sessions it opened, kept once it is
-        #: over since its transcripts are still on the screen and worth reading back.
-        self._following = Following()
+        #: The runs as their records and the daemon's figures tell them: which is in front of
+        #: us, what it has done so far and cost -- the right-hand column -- and the sessions it
+        #: opened, kept once it is over since its transcripts are still on the screen and
+        #: worth reading back.
+        self._following = Followed()
         #: The flow calls going, as last told: the flow started and whatever it called.
         self._called: list[dict[str, Any]] = []
         #: The run in front of us as it started -- its flow, roles, params, budget, whether
@@ -1544,17 +1546,12 @@ class Humanize(App[None]):
         return self._following.run
 
     @property
-    def _monitor(self) -> Monitor:
+    def _monitor(self) -> Figures:
         """What the run in front of us has done so far: what the right-hand column shows."""
-        return self._following.monitor
+        return self._following.figures
 
     @property
-    def _tally(self) -> Tally:
-        """Who reads that run's agents' own logs into the monitor while it runs."""
-        return self._following.tally
-
-    @property
-    def _seen(self) -> dict[str, Seen]:
+    def _seen(self) -> dict[str, Opened]:
         """That run's sessions, by the key each is read under, in the order they opened."""
         return self._following.seen
 
@@ -1828,8 +1825,10 @@ class Humanize(App[None]):
         if afar is not None:
             from hmz.daemon.link import remote
 
-            return remote(remotes(), afar[0], afar[1], slot)
-        return daemon.attach("tui", workspace=there or self.hmz.workspace, slot=slot)
+            return remote(remotes(), afar[0], afar[1], slot, figures=True)
+        return daemon.attach(
+            "tui", workspace=there or self.hmz.workspace, slot=slot, figures=True
+        )
 
     def leaves_afar(self) -> bool:
         """Comes back from an epic followed on another daemon, for esc: to its list of epics.
@@ -1851,8 +1850,7 @@ class Humanize(App[None]):
         own, and stays.
         """
         self._close_btw()
-        self._following.close()
-        self._following = Following()
+        self._following = Followed()
         self._me = self._named = ""
         self._frontends, self._claims = {}, {}
         self._pending, self._queued, self._given = [], [], []
@@ -2466,7 +2464,7 @@ class Humanize(App[None]):
 
     def _of(self, agent: str) -> list[str]:
         """Every session one agent has opened, by its name, oldest first."""
-        return [key for key, seen in list(self._seen.items()) if seen.id == agent]
+        return [key for key, seen in list(self._seen.items()) if seen.agent == agent]
 
     def _reading(self) -> str | None:
         """The conversation being read, where an agent or one of its conversations is.
@@ -3670,7 +3668,7 @@ class Humanize(App[None]):
     def _agents_seen(self) -> list[str]:
         """The agents the run has opened sessions for, by name, in the order of their roles."""
         named = self._named_by
-        seen = list(dict.fromkeys(one.id for one in list(self._seen.values())))
+        seen = list(dict.fromkeys(one.agent for one in list(self._seen.values())))
         seen.sort(
             key=lambda who: (
                 named.index(role)
@@ -6048,6 +6046,9 @@ class Humanize(App[None]):
             self._ran(message)
         elif kind == "usage":
             self._usage = dict(message)
+        elif kind == "figures":
+            # What the run has done and cost, as the daemon holding it works it out.
+            self._following.took(message)
         elif kind == "sessions":
             # How things stand wins over what was read back of how they came to: a turn
             # that began before this interface arrived is working whether or not the record
@@ -6293,7 +6294,7 @@ class Humanize(App[None]):
         Args:
           record: The session, as it opened.
         """
-        if self._following.opened(record) is None:
+        if not self._following.opened(record):
             return
         if record["run"] == self._generation:
             if placed := record.get("env"):
@@ -6380,9 +6381,9 @@ class Humanize(App[None]):
         agent, kind, text = record["agent"], record["kind"], record["text"]
         now: float = record["mono"]
         # First, whatever else happens: showing a line raises once the interface has gone, and
-        # what a watcher raises is swallowed, so accounting after it would be lost. What comes
-        # back is the node the monitor draws that conversation as -- only while the run it is
-        # of is the one in front of us.
+        # what a side question is told of the run would be lost after it. What comes back is
+        # the node the monitor draws that conversation as -- only while the run it is of is the
+        # one in front of us; what the run has cost is the daemon's figures to say.
         numbered = self._following.heard(record)
         ours = record["run"] == self._generation
         if kind == "result":
