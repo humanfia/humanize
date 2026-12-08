@@ -771,7 +771,7 @@ def _follows(following: Any, message: dict[str, Any]) -> None:
 def _figures(following: Any) -> dict[str, Any]:
     """What an epic has done and spent, worked out of its history records."""
     from hmz.model.figures import lasting, thousands
-    from hmz.runtime.watching.monitor import tallied
+    from hmz.model.watching import tallied
 
     monitor = following.monitor
     moment = time.monotonic()

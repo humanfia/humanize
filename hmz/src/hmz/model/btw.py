@@ -8,19 +8,24 @@ and it explains where the flow has got to without becoming part of the run.
 
 What opens that copy and carries a question through it is :class:`Btw`, asking the runs
 through whatever link the frontend holds: the terminal interface and the daemon's `btw.*`
-ask a side question the same way.
+ask a side question the same way. What the snapshot is made of is a run's figures
+(:mod:`hmz.model.watching`) and what its records said, so that the daemon, working those
+figures out itself, and the terminal interface, told them, freeze a run alike.
 """
 
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from hmz.model.figures import money
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+
+    from hmz.model.watching import Counted, Shape, Spend
 
 __all__ = [
     "AgentProgress",
@@ -32,6 +37,8 @@ __all__ = [
     "format_forked",
     "format_snapshot",
     "format_turn",
+    "observed",
+    "snapshot",
 ]
 
 _MAX_OBSERVATIONS = 32
@@ -39,6 +46,13 @@ _MAX_OBSERVATION_CHARS = 600
 _MAX_AGENTS = 64
 _MAX_HANDOVERS = 128
 _MAX_SPENDING = 32
+
+#: What a run does that a side question is told of: what it can see happen, and not the
+#: thinking behind it -- a side question needs where the run has got to, not a second copy
+#: of an agent's private reasoning.
+_OBSERVABLE = frozenset(
+    {"begins", "ends", "failed", "asks", "notice", "tool", "text", "result"}
+)
 
 _UNTOUCHED = (
     "Never steer, stop, resume, or send a message to the flow, and do not modify any "
@@ -98,6 +112,119 @@ def compact(text: str, limit: int = _MAX_OBSERVATION_CHARS) -> str:
     if len(one) <= limit:
         return one
     return f"{one[: limit - 1]}…"
+
+
+def observed(record: Mapping[str, Any]) -> Observation | None:
+    """What one thing a turn said is, as a side question is told it.
+
+    Args:
+      record: What was said, an `event` record: by whose turn, of what kind.
+
+    Returns:
+      The observation, or None for something a side question is not told: thinking, and
+      anything else that is not the run visibly getting somewhere.
+    """
+    kind, text = str(record["kind"]), str(record["text"])
+    if kind not in _OBSERVABLE:
+        return None
+    said = (
+        text.split("\n\n", 1)[0]
+        if kind == "begins"
+        else "turn ended"
+        if kind == "ends"
+        else text
+    )
+    return Observation(
+        agent=str(record["agent"]), kind=kind, text=compact(said), at=time.monotonic()
+    )
+
+
+class Watched(Protocol):
+    """A run as its figures read: what :func:`snapshot` freezes."""
+
+    began: float
+    until: float | None
+
+    def shape(self) -> Shape:
+        """The run as a graph: who has worked, who is working, who handed to whom."""
+        ...
+
+    def spending(self) -> Sequence[Spend]:
+        """What each model has cost, and how fast."""
+        ...
+
+    def reckoning(self) -> Sequence[Counted]:
+        """What the run has spent kind by kind, and which of those figures are floors."""
+        ...
+
+
+def snapshot(
+    run: Watched,
+    agents: Mapping[str, tuple[str, str]],
+    observations: Iterable[Observation],
+    *,
+    flow: str,
+    task: str,
+    workspace: str,
+    going: bool,
+    waiting: int,
+    waiting_for_input: bool,
+) -> FlowSnapshot:
+    """A run, frozen, as a side question is told it.
+
+    Args:
+      run: Its figures.
+      agents: Its agents, one apiece however many sessions each opened -- an agent is what
+        is watched, each of its sessions only a conversation of it: the model each runs and
+        the role it fills, by name.
+      observations: What it has done lately, oldest first.
+      flow: What is running, flow inside flow, as the frontend names it.
+      task: What the run was started on.
+      workspace: Where it runs.
+      going: Whether it is going still.
+      waiting: How many messages are waiting for a turn to take them.
+      waiting_for_input: Whether the run is waiting on a person.
+
+    Returns:
+      The snapshot.
+    """
+    shape = run.shape()
+    ended = run.until
+    return FlowSnapshot(
+        flow=flow,
+        task=task,
+        workspace=workspace,
+        elapsed=(ended if ended is not None else time.monotonic()) - run.began,
+        finished=not going,
+        agents=tuple(
+            AgentProgress(
+                agent=who,
+                model=model,
+                turns=shape.turns.get(who, 0),
+                working=who in shape.working,
+                role=role,
+            )
+            for who, (model, role) in agents.items()
+        ),
+        handovers=tuple(
+            sorted(
+                (sender, receiver, count)
+                for (sender, receiver), count in shape.handovers.items()
+                if count > 0
+            )
+        ),
+        observations=tuple(observations),
+        waiting=waiting,
+        spent=tuple(
+            (entry.model, entry.tokens, entry.rate, entry.dollars)
+            for entry in run.spending()
+        ),
+        # Beside the spending rather than inside it: the kinds are the run's rather than
+        # any one model's, a bill being made of them whichever model bought them, and
+        # each says whether the figure is the whole of what went on that kind.
+        kinds=tuple((one.kind, one.tokens, one.whole) for one in run.reckoning()),
+        waiting_for_input=waiting_for_input,
+    )
 
 
 def format_forked(key: str, question: str) -> str:

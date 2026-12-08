@@ -21,8 +21,10 @@ that parsed and still cannot be read (:class:`Unread`), the workspace a line nam
 (:data:`WORKSPACE`, :func:`workspace`), and asking before something is removed (:data:`YES`,
 :func:`sure`).
 
-But for a command that is `local`, which asks no daemon: what it does is done on this machine,
-to this user's own files, so it takes no `--daemon`, and it is refused here or not at all.
+But for a command that is `local`, which asks no daemon to do anything: what it does is done
+on this machine, to this user's own files, so it takes no `--daemon`, and it is refused here or
+not at all. This machine's daemon is asked at most what it reads, and one not reached is a
+refusal too.
 """
 
 from __future__ import annotations
@@ -194,7 +196,8 @@ class Command:
     passes: Callable[[list[str]], int] | None = None
     commands: tuple[Command, ...] = ()
     local: bool = False
-    """Whether it asks no daemon: it then takes no `--daemon` and never ends unreached."""
+    """Whether it asks no daemon to do anything: it then takes no `--daemon`, never ends
+    unreached, and asks this machine's daemon at most what it reads."""
     several: bool = False
     """Whether it writes the same to every daemon `--daemon` names, given more than once."""
 

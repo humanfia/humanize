@@ -551,7 +551,7 @@ async def test_what_is_asked_of_another_daemon_is_said_while_it_is_under_way(
     monkeypatch.setattr(pick, "remotes", lambda: held)
     following = threading.Event()
 
-    def remote(*_args: object) -> object:
+    def remote(*_args: object, **_kwargs: object) -> object:
         following.wait(PATIENCE)
         raise OSError("box went away")
 
