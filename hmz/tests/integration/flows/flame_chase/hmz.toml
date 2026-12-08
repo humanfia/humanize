@@ -1,0 +1,11 @@
+format = "0"
+type = "flow"
+id = "flame_chase"
+name = "Flame chase"
+description = "The flame chase: two agents take turns on the same task, each turn a fresh session, until the budget is spent."
+url = "git+https://github.com/humanfia/flows#flame_chase"
+
+[entries.flame_chase]
+function = "__init__:flame_chase"
+name = "Flame chase"
+description = "Two agents take turns on the same task until the budget is spent."

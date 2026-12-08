@@ -17,6 +17,7 @@ from hmz.daemon import reach
 from hmz.runtime.settings import Settings
 from hmz.tui import Humanize
 from hmz.tui.pick import Acts, AiChanNew, AiChans, AiForgets
+from tests.integration.doubles_core import declare
 from tests.integration.doubles_tui import (
     MODEL,
     OWN,
@@ -109,6 +110,7 @@ def workspace(
     flow = tmp_path / "fakes" / "ai_chan"
     flow.mkdir(parents=True)
     (flow / "__init__.py").write_text(_AI_CHAN)
+    declare(flow, _AI_CHAN)
     monkeypatch.setattr(reach, "FLOW", str(flow))
     return here
 

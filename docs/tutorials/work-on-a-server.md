@@ -94,7 +94,7 @@ To use the container, start a new chat, click the environment chip, pick `sandbo
 
 Official flows run in the folder where you start them. To run an epic on another machine, the flow must declare an environment.
 
-1. Save this flow in your project as `.hmz/flows/on_box/__init__.py`:
+1. Save this flow in your project as `.hmz/flows/on_box/__init__.py` (with an `hmz.toml` beside it declaring the entry point `on_box`, as in [Anatomy of a flow](/builder/flow#write-a-flow)):
 
 ```python
 """One agent does the task in an environment you choose."""

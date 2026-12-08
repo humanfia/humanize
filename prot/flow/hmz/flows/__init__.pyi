@@ -1961,29 +1961,36 @@ def load(ref: str) -> Flow:
     URL and rev per epic, and pinned to that commit. A ref, stripped of surrounding
     whitespace, is one of:
 
-    - `:NAME` -- flow `NAME` of the calling module.
-    - `[@verse/][user/]flow[:NAME]` -- a bare `flow` is looked up in the calling flow's
-      directory or flowverse, else in `local` (`.hmz/flows/`), `user`, `official`,
-      then other flowverses alphabetically; `user/flow` in the calling flow's
-      flowverse, else `official`; `@verse/` in that flowverse alone (`@local/` and
-      `@user/` take no `user/`). Only installed or local flows are found.
-    - `.../`, `/...` or `~...` `[:NAME]` -- the first of `<path>/__init__.py`, `<path>`,
-      `<path>.py`.
-    - `git+URL[@rev][#subdir][:NAME]` -- `<subdir>/__init__.py` of the repository at
-      `rev` (default branch where absent); URL scheme `https`, `http`, `ssh`, `file` or
-      `git`.
+    - `:KEY` -- the entry point `KEY` of the calling flow; in a module no `hmz.toml`
+      describes, the flow `KEY` defined beside the caller.
+    - `[@verse/]id[:KEY]` -- a bare `id` is looked up in the calling flow's flowverse
+      (`local`, `user`, or the one it was installed from), else in `local`
+      (`.hmz/flows/`), `user`, `official`, then other flowverses alphabetically;
+      `@verse/` in that flowverse alone. Only installed or local flows are found.
+    - `.../`, `/...` or `~...` `[:KEY]` -- the flow directory at that path, or the
+      archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) there, unpacked.
+    - `git+URL[@rev][#subdir][:KEY]` -- the flow directory `subdir` (the root where
+      absent), or the archive `subdir` names, of the repository at `rev` (default branch
+      where absent); URL scheme `https`, `http`, `ssh`, `file` or `git`.
 
-    Without `:NAME` the flow is the one named as the module's directory or file stem,
-    else the module's only non-hidden flow. A module's flows are those defined in its
-    files; files beside its `__init__.py` import by plain module name. A flow module is
-    a directory with `__init__.py` or a `.py` file (the directory wins), not named
-    `_...`.
+    A flow is a directory holding an `hmz.toml` (`format = "0"`, `type = "flow"`, an
+    `id` matching `[a-z][a-z0-9_-]*`, and one `[entries.KEY]` table per entry point, each
+    with `function = "MODULE:ATTR"`), or an archive holding one at its root or in its one
+    top-level directory. Within `local`, `user` and an installed flowverse, every such
+    directory or archive at any depth is a flow, nothing below one is searched, and names
+    starting with `.` or `_` are skipped. `KEY` names an entry point; without `:KEY` the
+    flow must declare exactly one, else `FlowNotFound` lists its keys. `MODULE` is a
+    dotted path from the flow's directory, `__init__` being its own `__init__.py`; the
+    directory is imported as a package so its modules import one another relatively, and
+    is also on `sys.path`, a module reached both ways being one module. `ATTR` must be a
+    function decorated with `flow`; the `ref` of a flow so loaded is `id:KEY`.
 
     Raises:
-        FlowRefError: `ref` is malformed, or `:NAME` with no calling flow.
+        FlowRefError: `ref` is malformed, or `:KEY` with no calling flow.
         FlowNotFound: Nothing is found, or a repository cannot be fetched.
         FlowLoadConflict: Importing would replace a module a running epic uses.
-        FlowDefinitionError: The flow is written wrong or its module raises.
+        FlowDefinitionError: The flow is written wrong, its `hmz.toml` is missing or
+            invalid, an entry point names no `flow`, or its module raises.
     """
 
 # Exceptions

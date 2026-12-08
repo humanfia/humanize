@@ -14,7 +14,7 @@ A flow declares roles instead of naming coding agents or models. The person who 
 Declare each role as a parameter of the flow function, or group them in an `AgentCollection` subclass with one annotated attribute per role. Type each role as `Agent` or a subclass that requests extra capabilities.
 
 ```python
-# .hmz/flows/careful/__init__.py
+# .hmz/flows/careful/__init__.py, its entry point careful declared in .hmz/flows/careful/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,

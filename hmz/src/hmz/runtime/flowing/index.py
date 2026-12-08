@@ -53,7 +53,7 @@ from pydantic import (
     model_validator,
 )
 
-from hmz.model.verses import FLOWS, INSTALLED, OFFICIAL, RELEASE
+from hmz.model.verses import FLOWS, INSTALLED, MINE, OFFICIAL, RELEASE
 from hmz.model.verses import called as _called
 
 from .verses import OWNER, named, under
@@ -462,6 +462,17 @@ def index(one: Flowverse | str) -> Index:
     verse = named(one) if isinstance(one, str) else one
     if verse is None:
         return Index(one if isinstance(one, str) else "")
+    if verse.name in MINE:
+        # Your own lists nothing to install; what is in it that is not taken is said here,
+        # as what an index could not list is.
+        from .finding import held
+
+        return Index(
+            verse.name,
+            skipped=tuple(
+                Skipped(each.at, each.why) for each in held(verse.at, mine=True).skipped
+            ),
+        )
     if not verse.url or not verse.fetched:
         return Index(verse.name)
     releases: list[Release] = []
@@ -770,8 +781,8 @@ def _put(verse: str, one: Release) -> Installed:
     """
     from hmz.flows import FlowNotFound
 
-    from .finding import ENTRY
     from .loading import pinned
+    from .manifest import FILE, Flow, ManifestError, read
     from .skills import packed
 
     try:
@@ -781,32 +792,32 @@ def _put(verse: str, one: Release) -> Installed:
     source = (checkout / one.subdir).resolve()
     if not source.is_relative_to(checkout):
         raise ValueError(f"{one.subdir} climbs out of {one.repo}")
-    whole, alone = source / ENTRY, source / f"{one.name}.py"
-    if not whole.is_file() and not alone.is_file():
-        raise ValueError(
-            f"{one.repo} at {one.commit[:12]} has no flow in {one.subdir or 'its root'}: "
-            f"neither {ENTRY} nor {one.name}.py"
-        )
+    where = f"{one.repo} at {one.commit[:12]} has no flow in {one.subdir or 'its root'}"
+    if not (source / FILE).is_file():
+        raise ValueError(f"{where}: no {FILE}")
+    try:
+        said = read(source)
+    except ManifestError as why:
+        raise ValueError(f"{where}: {why}") from None
+    if not isinstance(said, Flow):
+        raise ValueError(f"{where}: its {FILE} is a {said.type}")  # noqa: TRY004
+    if said.id != one.name:
+        # A flow is found by its id, so one installed under another name is never found.
+        raise ValueError(f"{where}: its {FILE} calls it {said.id}, not {one.name}")
     root = (kept(verse) / one.listed).parent
     root.mkdir(parents=True, exist_ok=True)
     _swept(root, one.name)
     holding = Path(tempfile.mkdtemp(dir=root, prefix=f".{one.name}."))
     try:
         held = holding / one.name
-        if whole.is_file():
-            # The whole directory: what a flow imports beside itself and the skills it brings
-            # are the flow as much as its entry point is.
-            shutil.copytree(
-                source,
-                held,
-                symlinks=True,
-                ignore=shutil.ignore_patterns(".git", "__pycache__"),
-            )
-        else:
-            # A flow that is one file becomes the entry point of a directory of its own, so
-            # that every installed flow is the one shape and has somewhere to keep its record.
-            held.mkdir()
-            shutil.copy2(alone, held / ENTRY)
+        # The whole directory: its `hmz.toml`, what a flow imports beside its entry points
+        # and the skills it brings are the flow as much as its entry points are.
+        shutil.copytree(
+            source,
+            held,
+            symlinks=True,
+            ignore=shutil.ignore_patterns(".git", "__pycache__"),
+        )
         try:
             # Fetched now, into the copy, so that a run of the installed flow reads every skill
             # it works by out of the flow and reaches no network for one.

@@ -24,7 +24,7 @@ cd ~/shop
 mkdir -p .hmz/flows
 ```
 
-Create `.hmz/flows/polish.py` with this code:
+Create `.hmz/flows/polish/__init__.py` (with an `hmz.toml` beside it declaring the entry point `polish`, as in [Anatomy of a flow](/builder/flow#write-a-flow)) with this code:
 
 ```python
 from hmz.flows import (
@@ -60,9 +60,21 @@ async def polish(
 | --- | --- |
 | `Agents` | Agent roles the flow needs. This flow has one role, `coder`. You choose which coding agent fills it when you run the flow. |
 | `Envs` | Where the agents work. `LocalEnv` is the folder you run the flow in. |
-| `@flow` | Marks the function as a flow. The file name, `polish`, is the name you run the flow by. The first line of the docstring is its description. |
+| `@flow` | Marks the function as a flow. The first line of the docstring is its description. |
 | `coder.spawn()` | Opens a session, which is one conversation with the agent. |
 | `coder.run()` | Takes one turn in the session: sends the text and waits for the agent to finish. The agent works in the folder you run the flow in. |
+
+Then describe the flow beside it, in `.hmz/flows/polish/hmz.toml`. `id` is the name you run the flow by, and `[entries.polish]` says which function runs:
+
+```toml
+format = "0"
+type = "flow"
+id = "polish"
+name = "polish"
+
+[entries.polish]
+function = "__init__:polish"
+```
 
 ## 2. Run it from the command line
 
@@ -160,7 +172,7 @@ Click the session under the agent in the sidebar. Each run is recorded as an epi
 
 ## What you did
 
-- Wrote a flow in `.hmz/flows/polish.py` with one agent role and one environment.
+- Wrote a flow in `.hmz/flows/polish/` with one agent role and one environment, and described it in its `hmz.toml`.
 - Ran it with `hmz exec` and from **New epic** in the app.
 - Turned a single turn into a multi-turn loop in one session.
 - Added a param and set it with `-p` and in the form.

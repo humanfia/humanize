@@ -8,10 +8,10 @@ no code: what runs is what somebody chose to install out of it, which is kept be
 `installed/`, and offered under the flowverse's name. Fetching an index again changes what may
 be installed, and never what runs.
 
-What a flow is called says which flowverse it is of. Humanize's own are said as `official`
-lists them -- `ralph_loop`, `alice/kernel` -- and every other place's after an `@` and its name:
-`@theirs/review`, `@theirs/alice/kernel`, `@local/scheduler`. Anything starting with `.`, `/`
-or `~` is a path instead, and nothing else is. How those names are put together and taken
+What a flow is called says which flowverse it is of. Humanize's own are said bare, by the
+`id` of their `hmz.toml` -- `ralph_loop` -- and every other place's after an `@` and its name:
+`@theirs/review`, `@local/scheduler`. Anything starting with `.`, `/` or `~` is a path
+instead, and nothing else is. How those names are put together and taken
 apart is :mod:`hmz.model.verses`, which every end reads.
 
 Three are always there, and none of them can be added or taken away. `official` is Humanize's
@@ -450,27 +450,14 @@ def flows(one: Flowverse) -> list[str]:
       one: The flowverse.
 
     Returns:
-      One name per flow in the directory it holds them in, alphabetically -- a directory with
-      an `__init__.py` in it, or a single `.py` file, both of which are a module -- as the
-      flowverse calls it: `review`, and `alice/kernel` for one installed out of an index's
-      `flows/alice/`. A directory without an entry point is what the flows beside it import
-      rather than a flow, and neither is a name that starts with an underscore or a dot.
-      Nothing at all for an index nothing has been installed out of: what it lists is offered
-      to install, not to run.
+      One name per entry point of every flow in the directory it holds them in, however deep,
+      alphabetically, as the flowverse calls it: `<id>` for a flow with one entry point and
+      `<id>:<key>` for one with several. Nothing at all for an index nothing has been
+      installed out of: what it lists is offered to install, not to run.
     """
-    from .finding import ENTRY, offered
+    from .finding import offered
 
-    under_ = holds(one)
-    names = offered(under_)
-    if one.name not in MINE:
-        # What was installed out of an index under somebody's name is a directory deeper.
-        names += [
-            f"{owner.name}/{name}"
-            for owner in sorted(_directories(under_))
-            if OWNER.match(owner.name) and not (owner / ENTRY).is_file()
-            for name in offered(owner)
-        ]
-    return sorted(names)
+    return offered(holds(one), mine=one.name in MINE)
 
 
 def refresh(at: Path) -> None:

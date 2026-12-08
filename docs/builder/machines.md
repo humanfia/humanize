@@ -14,7 +14,7 @@ Declare the resources an environment role needs, or move a session between envir
 Add resource mixins to an environment role and set their class attributes. The person running the flow picks the machine; the role defines what that machine must provide.
 
 ```python
-# .hmz/flows/train/__init__.py
+# .hmz/flows/train/__init__.py, its entry point train declared in .hmz/flows/train/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -101,7 +101,7 @@ To get machines while the flow runs, each with the resources one job needs, decl
 Take the next turn of the same session inside `with` another environment. A session has no environment of its own: each turn works in the default environment of its moment, so the conversation moves with it.
 
 ```python
-# .hmz/flows/plan_then_build/__init__.py
+# .hmz/flows/plan_then_build/__init__.py, its entry point plan_then_build declared in .hmz/flows/plan_then_build/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,

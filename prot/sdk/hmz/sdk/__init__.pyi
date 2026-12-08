@@ -171,11 +171,13 @@ class Hmz:
         """`Run(self.runner(flow, ...), task, outworlder=outworlder)`; starts nothing.
 
         `flow` is read as `-f` reads it, or is a `Flow` or the module of one, which is
-        sent to the daemon as the absolute path it was imported from: `<where>:<name>`
-        for a `Flow`, `<where>` for a module. `<where>` is the directory of a package
-        (its `__init__.py`'s, or the package's a module is in), else the module's file.
-        The object is never sent and nothing is imported here. `agents` and `envs` map
-        role names to specs as `-a` and `-e` take them, or to driver objects, or are
+        sent to the daemon as the absolute path of the flow it was imported out of:
+        `<where>:<key>` for a `Flow`, `<where>` for a module. `<where>` is the nearest
+        directory above the module's file holding an `hmz.toml`, and `<key>` the entry
+        point it declares the `Flow` as (by the function's name where the `Flow` was not
+        loaded as one). The object is never sent and nothing is imported here. `agents`
+        and `envs` map role names to specs as `-a` and `-e` take them, or to driver
+        objects, or are
         iterables of specs; a spec `fake:<key>` names nothing on this machine's daemon.
         `params` is a mapping (text values read as `-p` reads them), a `FlowParams`
         instance, or `None` for the defaults. `budget` is a `Budget` or a mapping
@@ -191,8 +193,11 @@ class Hmz:
                 message; `<flow>: duplicate agent role '<role>'` and `<flow>: duplicate
                 environment role '<role>'`; `the budget is invalid: ...`;
                 `<name> is not imported from a file a daemon can load` for a `Flow`
-                or module of `__main__`, one with no file, and a `Flow` made inside a
-                function; `<repr> is not a flow` for any other object; and
+                or module of `__main__`, one with no file or in no flow's directory,
+                and a `Flow` made inside a function; `<ref>: <where>'s hmz.toml
+                declares no entry point of it` for a `Flow` its flow does not declare,
+                and `<ref>: <why>` for an `hmz.toml` that cannot be read or is no
+                flow's; `<repr> is not a flow` for any other object; and
                 `<epic> has no saved progress to resume from`.
         """
 

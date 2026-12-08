@@ -47,6 +47,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
     - "{workspace}/**"  # through a local env, and <workspace>/.hmz/flows/
+    - ${XDG_CACHE_HOME}/hmz/archives/**  # a flow archive unpacked, by its SHA-256
     - "{harness:home}/{harness:kept-paths}"  # a session forked or carried on, not kept in an epic
   create:
     - ${XDG_CONFIG_HOME}/hmz/**
@@ -63,6 +64,7 @@ filesystem:
     - "{workspace}/**"
   delete:
     - ${XDG_DATA_HOME}/hmz/**
+    - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
     - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**

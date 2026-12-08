@@ -24,7 +24,7 @@ review-flow/
 └── README.md
 ```
 
-Humanize installs only the flow's directory and its contents, so keep any files the flow imports inside that directory. A single-file flow like `review.py` also works and installs into its own directory. When a role references skills by a git URL, Humanize fetches them at install time; see [Skills and permissions](/builder/skills).
+Humanize installs only the flow's directory and its contents, so keep any files the flow imports inside that directory. The directory must hold the flow's `hmz.toml` (see [Anatomy of a flow](/builder/flow#write-a-flow)), or the install is refused. When a role references skills by a git URL, Humanize fetches them at install time; see [Skills and permissions](/builder/skills).
 
 ## Write a manifest
 

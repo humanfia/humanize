@@ -14,7 +14,7 @@ Call `await agent.fork(session)` to create a new session that keeps the original
 This flow has a coder read the code once, then forks the session twice. Both forks run at the same time, each trying a different approach in its own git worktree.
 
 ```python
-# .hmz/flows/two_ways/__init__.py
+# .hmz/flows/two_ways/__init__.py, its entry point two_ways declared in .hmz/flows/two_ways/hmz.toml
 import asyncio
 
 from hmz.flows import (

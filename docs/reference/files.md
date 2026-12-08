@@ -16,7 +16,7 @@ Every file and directory Humanize writes: the home, the machine directory, a wor
 | Config directory | `${XDG_CONFIG_HOME:-~/.config}/hmz/` | Settings. |
 | Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, flowverses and installed flows, your own flows, epics, chats, the secrets this machine's daemon accepts, Ai-chan. |
 | State directory | `${XDG_STATE_HOME:-~/.local/state}/hmz/` | Prompt history, the last web port, directories derived from a working directory, folderless workspaces, mirror records and LiteLLM sessions. |
-| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | Nothing Humanize writes at present. |
+| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | What can be made again: flows that came as archives, unpacked. See [The cache directory](#the-cache-directory). |
 | Workspace directory | `<workspace>/.hmz/` | Flows of the flowverse `local`. |
 | Machine directory | `$XDG_RUNTIME_DIR/hmz/`, else `<tmp>/hmz-<uid>/` | The daemon's socket and log, caches, locks. `$XDG_RUNTIME_DIR` counts only when it names an absolute path to a directory you own. `<tmp>` is the temporary directory: the first of `$TMPDIR`, `$TEMP`, `$TMP` that exists and is writable, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is. `<uid>` is your numeric user id. |
 
@@ -318,6 +318,13 @@ Humanize never writes CLI skills, hooks, commands, or instruction files into a w
 `<state>` is the state directory. Humanize never removes these files. You can delete them when no `hmz` process or daemon is running.
 
 Releases up to 0.3.0 kept these under `~/.cache/humanize/`. The first process that looks for `shadows/` or `litellm/` in the state directory and finds none moves the old one there. It never merges into a directory that already exists, and leaves the old one where it is if it cannot be moved.
+
+## The cache directory
+
+| Path | Holds | Removed |
+| --- | --- | --- |
+| `<cache>/archives/<sha256>/` | A flow that came as a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive, unpacked, named by the SHA-256 of the archive. Unpacked once per content and loaded from here. | Never; you can delete it, and it is unpacked again when next needed |
+| `<cache>/archives/.<hex32>/` | An archive being unpacked, renamed to its `<sha256>/` when done. | When the unpacking ends |
 
 ## A backup target
 

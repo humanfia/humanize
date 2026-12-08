@@ -30,7 +30,6 @@ from tests.unit.runtime.flowing.doubles_u10 import (
     COMMIT,
     cloned,
     flow_dir,
-    flow_file,
     release,
     settle,
 )
@@ -439,20 +438,6 @@ def test_install_copies_a_release_into_place_with_its_record(
     assert install(THEIRS, "x") == [done]
     assert len(checkout) == 1
     assert sorted(one.name for one in kept(THEIRS).iterdir()) == ["x"]
-
-
-def test_install_makes_a_one_file_flow_a_directory(
-    theirs: Path, checkout: list[tuple[str, str]], tmp_path: Path
-) -> None:
-    del checkout
-    flow_file(tmp_path / "checkout", "x")
-    release(theirs, "x", "1.0.0")
-    release(theirs, "x", "1.1.0")
-    install(THEIRS, "x", "1.0.0")
-    (done,) = install(THEIRS, "x")
-    assert done.version == "1.1.0"
-    assert (kept(THEIRS) / "x" / "__init__.py").is_file()
-    assert [one.version for one in installed(THEIRS)] == ["1.1.0"]
 
 
 @pytest.mark.parametrize(

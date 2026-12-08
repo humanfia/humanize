@@ -27,6 +27,7 @@ from hmz.tui.pick import Exporting, ImportingEpic
 from hmz.tui.views.flowspage import FlowsPage
 from hmz.tui.views.transfers import Download, Export, Import, moving
 from tests.homes import QUIET
+from tests.integration.doubles_core import declare
 from tests.integration.doubles_tui import (
     OWN,
     SIZE,
@@ -96,6 +97,7 @@ def index(tmp_path: Path) -> Path:
     flow = tmp_path / "solo"
     flow.mkdir()
     (flow / "__init__.py").write_text(_FLOW)
+    declare(flow, _FLOW)
     _git(flow, "init", "-q")
     _git(flow, "add", ".")
     _git(flow, "commit", "-qm", "solo")

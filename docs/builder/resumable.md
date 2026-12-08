@@ -16,7 +16,7 @@ Pass `resumable=True` to `@flow`. Your flow receives `ctx.state`, a mapping save
 This flow runs for four rounds, saving the round count and the conversation after each turn.
 
 ```python
-# .hmz/flows/in_rounds/__init__.py
+# .hmz/flows/in_rounds/__init__.py, its entry point in_rounds declared in .hmz/flows/in_rounds/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,

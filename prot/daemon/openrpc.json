@@ -5548,7 +5548,7 @@
     {
       "name": "flows.list",
       "summary": "The flows on offer, with those of a workspace where one is named.",
-      "description": "workspace may be absent or not exist. Answers flows [{whose, name, about}], flow (last set up there, ``) and running [{ref, name, depth (1 for an epic's own flow), since (the daemon's monotonic seconds), id (0 for none), parent (the index in running of the call that made it, null for none), task, resumable}]; absent, project flows are left out.",
+      "description": "workspace may be absent or not exist. Answers flows [{whose, name, about}], one per entry point of every flow on offer, read off each flow's hmz.toml without loading it: name is [@verse/]id for a flow declaring one entry point and [@verse/]id:key for each of one declaring several, about the entry point's description (the flow's for a flow of one entry point); skipped [{whose, at, why}], every directory or archive where flows are kept whose hmz.toml cannot be read, is of a type not taken there, or repeats an id; flow (last set up there, ``) and running [{ref, name, depth (1 for an epic's own flow), since (the daemon's monotonic seconds), id (0 for none), parent (the index in running of the call that made it, null for none), task, resumable}]; absent, project flows are left out.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5565,11 +5565,13 @@
           "required": [
             "flows",
             "flow",
+            "skipped",
             "running"
           ],
           "properties": {
             "flows": {},
             "flow": {},
+            "skipped": {},
             "running": {}
           }
         }
@@ -5606,7 +5608,7 @@
     {
       "name": "flows.get",
       "summary": "What a flow declares.",
-      "description": "What the flow declares: name, ref, description, resumable, resumes, agents, envs (environment roles, then pool roles; each with gpu_memory, the least memory of each GPU in bytes, 0 for none, and capabilities, the environment mixins it asks for by class name, sorted), params (JSON Schema) and remembered. A name not on offer is 404; never loads a flow by path or repository.",
+      "description": "What the flow declares: name, ref (id:key), description (the entry point's name and description in hmz.toml over the flow function's), resumable, resumes, agents, envs (environment roles, then pool roles; each with gpu_memory, the least memory of each GPU in bytes, 0 for none, and capabilities, the environment mixins it asks for by class name, sorted), params (JSON Schema) and remembered. A bare name is the nearest flow on offer of that id, as hmz exec finds it; a name not on offer, or without :key for a flow of several entry points, is 404; never loads a flow by path or repository.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6014,7 +6016,7 @@
     {
       "name": "flows.fork",
       "summary": "Copy a flow into the workspace.",
-      "description": "Copies the flow, its imported files and skills into the workspace's `.hmz/flows/`; answers said and at. 400 for no such flow, one already there, or a failed copy.",
+      "description": "Copies the flow's whole directory, hmz.toml, imported files and skills included, into the workspace's `.hmz/flows/<id>` (an archive lands unpacked); answers said and at. 400 for no such flow, one already there, or a failed copy.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6291,7 +6293,7 @@
     {
       "name": "flowverses.get",
       "summary": "One flowverse.",
-      "description": "name, url, fetched, fixed, edited, flows (listed, flow, installed, releases newest first, each {name, owner, version, description, prerelease, license, repo, ref, commit, subdir, dependencies}), skipped. Unknown name 404.",
+      "description": "name, url, fetched, fixed, edited, flows (listed, flow, installed, releases newest first, each {name, owner, version, description, prerelease, license, repo, ref, commit, subdir, dependencies}), skipped [{at, why}]: what an index could not list, and for local and user every directory or archive whose hmz.toml cannot be read, is not a flow or flowverse-ref, or repeats an id. Unknown name 404.",
       "paramStructure": "by-name",
       "params": [
         {

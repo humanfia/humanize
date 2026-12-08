@@ -74,6 +74,14 @@ async def review(task, *, agents, envs, params, ctx):
 '''
 
 
+def _manifest(id_: str, function: str, description: str) -> str:
+    """The `hmz.toml` of a flow with one entry point, keyed by its id."""
+    return (
+        f'format = "0"\ntype = "flow"\nid = "{id_}"\nname = "{id_}"\n'
+        f'description = "{description}"\n\n[entries.{id_}]\nfunction = "{function}"\n'
+    )
+
+
 def _committed(at: Path, message: str) -> str:
     """Commits everything in a directory, a repository from then on, and answers the commit."""
     git = ["git", "-C", str(at), "-c", "user.name=t", "-c", "user.email=t@example.com"]
@@ -93,6 +101,9 @@ def team(tmp_path: Path) -> Path:
     flow = tmp_path / "review.git"
     flow.mkdir()
     (flow / "review.py").write_text(REVIEW)
+    (flow / "hmz.toml").write_text(
+        _manifest("review", "review:review", "Reviews what it is given.")
+    )
     commits = {"1.0.0": _committed(flow, "one")}
     (flow / "review.py").write_text(REVIEW + "\n# two\n")
     commits["1.1.0"] = _committed(flow, "two")
@@ -112,7 +123,11 @@ def team(tmp_path: Path) -> Path:
 def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     at = project(tmp_path, monkeypatch)
     (at / ".hmz" / "flows").mkdir(parents=True)
-    (at / ".hmz" / "flows" / "tells.py").write_text(TELLS)
+    (at / ".hmz" / "flows" / "tells").mkdir()
+    (at / ".hmz" / "flows" / "tells" / "__init__.py").write_text(TELLS)
+    (at / ".hmz" / "flows" / "tells" / "hmz.toml").write_text(
+        _manifest("tells", "__init__:tells", "Tells a story, a round at a time.")
+    )
     with hosting():
         yield at.resolve()
 
@@ -148,6 +163,7 @@ def test_a_flow_of_the_project_is_listed_and_shown_well_enough_to_start_it(
             }
         ],
         "flow": "",
+        "skipped": [],
         "running": [],
     }
 

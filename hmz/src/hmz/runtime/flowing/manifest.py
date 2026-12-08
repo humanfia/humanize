@@ -32,6 +32,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import keyword
+import lzma
 import posixpath
 import re
 import shutil
@@ -40,6 +41,7 @@ import tarfile
 import tomllib
 import uuid
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, cast
 from urllib.parse import unquote, urlsplit
@@ -107,6 +109,18 @@ _WEB = frozenset({"https"})
 #: beyond any flow, and short of what fills a disk.
 _MOST_MEMBERS = 100_000
 _MOST_BYTES = 4 << 30
+
+#: What reading an archive that is not one Humanize can read raises: a damaged one, and a
+#: `.zip` member that is encrypted or compressed a way the standard library does not read.
+_UNREADABLE = (
+    tarfile.TarError,
+    zipfile.BadZipFile,
+    EOFError,
+    RuntimeError,
+    NotImplementedError,
+    zlib.error,
+    lzma.LZMAError,
+)
 
 #: What an archive may hold beside its one top-level directory without that counting: the
 #: hidden files an archiver leaves, and the resource forks macOS adds to a `.zip`.
@@ -567,7 +581,7 @@ def _unpack(path: Path, into: Path) -> None:
                 members = reading.getmembers()
                 _check(path, [_tarred(one) for one in members])
                 reading.extractall(into, members=members, filter="data")
-    except (tarfile.TarError, zipfile.BadZipFile, EOFError) as why:
+    except _UNREADABLE as why:
         raise ManifestError(
             f"{path} is not an archive Humanize can read: {why}"
         ) from None
@@ -676,7 +690,7 @@ def _peek(path: Path) -> str | None:
                     else None
                 )
                 said = handle.read() if handle is not None else None
-    except (tarfile.TarError, zipfile.BadZipFile, EOFError, OSError) as why:
+    except (*_UNREADABLE, OSError) as why:
         raise ManifestError(
             f"{path} is not an archive Humanize can read: {why}"
         ) from None
@@ -794,14 +808,23 @@ def _walk(
             continue
         if real in seen:
             continue
-        if child.is_dir():
-            if (child / FILE).is_file():
+        try:
+            folder, held, plain = (
+                child.is_dir(),
+                (child / FILE).is_file(),
+                child.is_file(),
+            )
+        except OSError:
+            # One that cannot be looked at, which is no reason the rest cannot be.
+            continue
+        if folder:
+            if held:
                 seen.add(real)
                 yield child, None, None
             elif real.is_relative_to(root):
                 seen.add(real)
                 yield from _walk(child, root, seen)
-        elif child.is_file() and archived(child):
+        elif plain and archived(child):
             seen.add(real)
             try:
                 text = _peek(child)

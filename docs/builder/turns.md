@@ -14,7 +14,7 @@ Open a session with `spawn` and take a turn in it with `run`. A session is one c
 Call `spawn()` on an agent, then pass that session to `run`. The agent remembers earlier turns in the same session, so your second prompt needs no repeated context.
 
 ```python
-# .hmz/flows/finish/__init__.py
+# .hmz/flows/finish/__init__.py, its entry point finish declared in .hmz/flows/finish/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -102,7 +102,7 @@ A turn can be held in its environment when that machine can fence the role's per
 `env.machine` is the machine an environment is on, without its directory. `envs["workspace"].machine` is this machine, where the harness gets every feature: the fence, hooks and resumable sessions.
 
 ```python
-# .hmz/flows/review/__init__.py
+# .hmz/flows/review/__init__.py, its entry point review declared in .hmz/flows/review/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,

@@ -210,7 +210,7 @@ def test_a_running_call_names_the_one_that_made_it_by_its_place() -> None:
     first, second = call("first", 1), call("second", 0)
     going = [first, second, call("inner", 0, second)]
     hmz = SimpleNamespace(
-        flows=SimpleNamespace(all=list, running=lambda: going),
+        flows=SimpleNamespace(all=list, running=lambda: going, skipped=list),
         settings=SimpleNamespace(flow=""),
     )
 
@@ -222,6 +222,29 @@ def test_a_running_call_names_the_one_that_made_it_by_its_place() -> None:
         ("inner", 0, 1),
     ]
     assert [one["resumable"] for one in listed] == [True, True, False]
+
+
+def test_a_flow_is_named_bare_nearest_first_and_by_one_of_its_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def declared(_: object, name: str) -> dict[str, str]:
+        return {"name": name}
+
+    monkeypatch.setattr(flows, "declared", declared)
+    hmz = _flows("@local/multi:x", "@local/multi:y", "@user/one", "two")
+    hmz.flows.verses = SimpleNamespace(
+        nearest=lambda: [
+            SimpleNamespace(name=one) for one in ("local", "user", "official")
+        ]
+    )
+    with pytest.raises(RpcError) as several:
+        flows.offered(hmz, "multi")
+    assert (
+        several.value.message
+        == "multi has 2 entry points, x, y; name one as multi:<key>."
+    )
+    for name in ("multi:x", "one", "one:main", "two:main"):
+        assert flows.offered(hmz, name)["name"] == name
 
 
 def test_a_flow_not_on_offer_is_not_found() -> None:
@@ -249,7 +272,7 @@ def _offering(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
         ]
         return SimpleNamespace(
             workspace=str(at),
-            flows=SimpleNamespace(all=lambda: offers, running=list),
+            flows=SimpleNamespace(all=lambda: offers, running=list, skipped=list),
             settings=SimpleNamespace(flow="theirs"),
         )
 

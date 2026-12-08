@@ -55,6 +55,8 @@ def listed(hmz: Any, *, own: bool = True) -> dict[str, Any]:
       own: Whether the workspace's own flows are among them: not where no workspace was
         named, the home's own being the user's, which are listed as theirs already.
     """
+    from hmz.model.verses import LOCAL
+
     going = hmz.flows.running()
     # Each call by where it is listed: an id is its own epic's, and an epic keeping no journal
     # numbers none, so the call that made one is named by its place in the list instead.
@@ -65,6 +67,11 @@ def listed(hmz: Any, *, own: bool = True) -> dict[str, Any]:
             for one in _on_offer(hmz, own=own)
         ],
         "flow": hmz.settings.flow,
+        "skipped": [
+            {"whose": whose, "at": str(one.at), "why": one.why}
+            for whose, one in hmz.flows.skipped()
+            if own or whose != LOCAL
+        ],
         "running": [
             {
                 "ref": one.ref,
@@ -95,9 +102,41 @@ def offered(hmz: Any, name: str, *, own: bool = True) -> dict[str, Any]:
     Raises:
       RpcError: 404, if it is not on offer there or will not load.
     """
-    if name not in {one.name for one in _on_offer(hmz, own=own)}:
+    names = {one.name for one in _on_offer(hmz, own=own)}
+    meant = _nearest(hmz, name, names)
+    # A flow of one entry point is offered bare, and named by its key as well: its ref.
+    if meant not in names and meant.rpartition(":")[0] not in names:
+        # A flow of several entry points is offered as each of them, and named by one.
+        keys = sorted(
+            key
+            for flow, colon, key in (one.rpartition(":") for one in names)
+            if colon and flow == meant
+        )
+        if keys:
+            raise RpcError(
+                Code.NOT_FOUND,
+                f"{name} has {len(keys)} entry points, {', '.join(keys)}; "
+                f"name one as {name}:<key>.",
+            )
         raise RpcError(Code.NOT_FOUND, f"{name} is not a flow on offer here.")
     return declared(hmz, name)
+
+
+def _nearest(hmz: Any, name: str, names: set[str]) -> str:
+    """What a bare name is offered as: the nearest flow of that id, as a name finds one.
+
+    A name said outright, or that nothing offered answers to, is as it was.
+    """
+    from hmz.model.verses import AT, called
+
+    if name in names or name.startswith((AT, ".", "/", "~", "git+")) or "#" in name:
+        return name
+    flow = name.partition(":")[0]
+    for verse in hmz.flows.verses.nearest():
+        whole = called(verse.name, flow)
+        if whole in names or any(one.startswith(f"{whole}:") for one in names):
+            return called(verse.name, name)
+    return name
 
 
 def declared(hmz: Any, name: str) -> dict[str, Any]:
