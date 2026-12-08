@@ -5,7 +5,7 @@ description: Look up every public name of hmz.sdk, with its signature, what it r
 
 # SDK
 
-Import `hmz.sdk` to drive Humanize from Python. The module exports eleven names. A daemon runs every epic you start, so epics outlive the calling process.
+Import `hmz.sdk` to drive Humanize from Python. The module exports twelve names. A daemon runs every epic you start, so epics outlive the calling process.
 
 ```python
 from hmz.sdk import Hmz, Run, Ask, Refused, fakes
@@ -25,6 +25,7 @@ For a walkthrough, read [The Python SDK](/builder/sdk) or [Drive Humanize from P
 | `Flowverses` | class | Flow sources and installed flows. `Hmz().verses`. |
 | `Accounts` | class | Accounts that agents run as. `Hmz().accounts`. |
 | `Runtimes` | class | Saved runtimes. `Hmz().runtimes`. |
+| `EnvBackends` | class | Env backends and installing them. `Hmz().env_backends`. |
 | `NousBook` | class | Every nous. `Hmz().nous`. |
 | `Epics` | class | Past and running epics in a workspace. `Hmz().epics`. |
 | `fakes` | module | In-memory drivers and `run_fake`. |
@@ -54,6 +55,7 @@ class Hmz:
 | `verses` | `Flowverses` | [Flowverses](#flowverses). Same object as `flows.verses`. |
 | `accounts` | `Accounts` | [Accounts](#accounts). |
 | `runtimes` | `Runtimes` | [Runtimes](#runtimes). |
+| `env_backends` | `EnvBackends` | [EnvBackends](#envbackends). |
 | `nous` | `NousBook` | [NousBook](#nousbook). |
 | `epics` | `Epics` | [Epics](#epics) of this workspace. |
 | `backups` | `Backups` | [Backup targets](#backups). Internal type. |
@@ -301,6 +303,27 @@ Access via `Hmz().verses`. Pass flow names as offered: `<id>` for `official`, or
 | `edited(one)` | `bool` | Whether the clone has local changes that a fetch would overwrite. |
 | `plain(url)` | `str` | URL with credentials stripped. |
 | `whence(one, nowhere="-")` | `str` | Sanitized source URL, or for `local` and `user` where their flows are, safe to display. |
+
+## EnvBackends {#envbackends}
+
+Access via `Hmz().env_backends`, or `EnvBackends(workspace)`. An env backend is a directory or
+archive whose `hmz.toml` says `type = "env-backend"` (see
+[env-backend](/reference/hmz-toml#env-backend)); an id is answered by the nearest of the
+workspace's `.hmz/backends`, the user backends, those installed out of a flowverse, and those
+shipped in hmz. Every call asks this machine's daemon through `backends.*`, and raises `OSError`
+if it cannot be reached; what the daemon refuses raises `Refused`.
+
+| Method | Returns | What it does |
+| --- | --- | --- |
+| `all()` | list of `EnvBackend` | The backend each id is answered by, by id. |
+| `find(id)` | `EnvBackend` or `None` | The backend `id` is answered by. |
+| `install(source, version="")` | `EnvBackend` | Installs `@<verse>/<id>` out of a fetched flowverse at `version` (`""` for the default), or a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no env backend there, a `version` with a source that is no flowverse's, a `requires-python` excluding the daemon's Python, `uv` missing, or a failed fetch or install, and (409) while an epic runs. |
+| `remove(id)` | `bool` | Removes the nearest installed copy of `id`, or `@<verse>/<id>`'s. Raises `Refused` for one of the workspace or shipped in hmz, and (409) while an epic runs. |
+
+An `EnvBackend` has `id`, `name`, `description`, `origin` (`local`, `user`, `flowverse` or
+`builtin`), `verse`, `at`, `object`, `env_mixins`, `pool`, `here_default`, `dependencies`,
+`requires_python`, `url`, `installed` (`None`, or `version`, `commit`, `url` and `path`), `site`
+(where its dependencies are installed, `""` for none) and `ready`.
 
 ## Accounts {#accounts}
 

@@ -2,8 +2,9 @@
 
 A flowverse's `hmz.toml` names the directory its flows are searched in, `flows`, and
 everything under it holding an `hmz.toml` is an entry (:func:`manifest.scan`): a `flow` the
-flowverse holds, or a `flow-ref` to one somewhere else. Nothing in either is imported: listing
-a flowverse is reading TOML.
+flowverse holds, or a `flow-ref` to one somewhere else -- and in the same way an `env-backend`
+or an `env-backend-ref`, which are listed apart, as its backends, and installed by
+:mod:`hmz.runtime.backending`. Nothing in any is imported: listing a flowverse is reading TOML.
 
 A flow the flowverse holds has one version, `current`: what the flowverse holds now. A
 flow-ref is listed by the id its URL ends in -- the last part of the directory after its `#`,
@@ -50,6 +51,8 @@ from hmz.model.verses import INSTALLED, MINE, plain
 from hmz.model.verses import called as _called
 
 from .manifest import (
+    EnvBackend,
+    EnvBackendRef,
     Flow,
     FlowRef,
     ManifestError,
@@ -79,11 +82,13 @@ __all__ = [
     "CURRENT",
     "RECORD",
     "Entry",
+    "Fetched",
     "Index",
     "Installed",
     "Listed",
     "Update",
     "Version",
+    "fetched",
     "index",
     "install",
     "installed",
@@ -102,6 +107,12 @@ CURRENT = "current"
 
 #: A flow's id, as a flow-ref's URL names it.
 _ID = re.compile(r"[a-z][a-z0-9_-]*\Z")
+
+#: The kinds of what a flowverse lists that are env backends rather than flows.
+_BACKENDS = ("env-backend", "env-backend-ref")
+
+#: An env backend's id, as an env-backend-ref's URL names it.
+_BACKEND_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
 
 #: How old a half-finished install has to be before the next one of that name sweeps it away.
 _STALE = 600.0
@@ -144,11 +155,12 @@ class Entry(NamedTuple):
 
 
 class Listed(NamedTuple):
-    """One flow a flowverse lists.
+    """One flow, or one env backend, a flowverse lists.
 
     Attributes:
       id: What it is listed, installed and run as.
-      kind: `flow` for one the flowverse holds, `flow-ref` for one it points at.
+      kind: `flow` for one the flowverse holds, `flow-ref` for one it points at; for a
+        backend, `env-backend` and `env-backend-ref`.
       name: What it is shown as.
       description: One line about it.
       url: Where it is: the flow-ref's URL, or the flowverse's for one it holds.
@@ -160,7 +172,7 @@ class Listed(NamedTuple):
     """
 
     id: str
-    kind: Literal["flow", "flow-ref"]
+    kind: Literal["flow", "flow-ref", "env-backend", "env-backend-ref"]
     name: str
     description: str
     url: str
@@ -198,16 +210,22 @@ class Index(NamedTuple):
         installed.
       error: Why it lists nothing at all, or "": no `hmz.toml` at its root, one that is no
         flowverse's.
+      backends: Every env backend it lists, by id: a flow and a backend may share one.
     """
 
     verse: str
     flows: tuple[Listed, ...] = ()
     skipped: tuple[Skipped, ...] = ()
     error: str = ""
+    backends: tuple[Listed, ...] = ()
 
     def find(self, flow: str) -> Listed | None:
         """The flow of this id, or None."""
         return next((one for one in self.flows if one.id == flow), None)
+
+    def backend(self, id_: str) -> Listed | None:
+        """The env backend of this id, or None."""
+        return next((one for one in self.backends if one.id == id_), None)
 
 
 class Installed(BaseModel):
@@ -340,59 +358,79 @@ def index(one: Flowverse | str, *, resolve: bool = True) -> Index:
         root, said = described(verse)
     except ManifestError as why:
         return Index(verse.name, error=str(why))
-    found, skipped_ = scan(said.under(root), ("flow", "flow-ref"))
+    found, skipped_ = scan(
+        said.under(root), ("flow", "flow-ref", "env-backend", "env-backend-ref")
+    )
     cache = _Tags(verse.name)
     flows: list[Listed] = []
-    seen: dict[str, Path] = {}
+    backends: list[Listed] = []
+    seen: dict[tuple[bool, str], Path] = {}
     commit = standing(verse.at) if resolve and verse.kind == "git" else ""
     for entry in found:
         manifest = entry.manifest
-        if isinstance(manifest, Flow):
+        if isinstance(manifest, Flow | EnvBackend):
             path = entry.at.relative_to(root).as_posix()
             listed = Listed(
                 manifest.id,
-                "flow",
+                manifest.type,
                 manifest.name,
                 manifest.description,
                 verse.url,
                 path,
                 entry.at,
                 (_current(commit),),
-                _entries(manifest),
+                _entries(manifest) if isinstance(manifest, Flow) else (),
             )
-        elif isinstance(manifest, FlowRef):
+        elif isinstance(manifest, FlowRef | EnvBackendRef):
             listed = _referred(entry.at, manifest, cache, skipped_, resolve=resolve)
             if listed is None:
                 continue
-        else:  # pragma: no cover -- scan takes only the two
+        else:  # pragma: no cover -- scan takes only the four
             continue
-        if listed.id in seen:
+        backend = listed.kind in _BACKENDS
+        what = "an env backend" if backend else "a flow"
+        if (backend, listed.id) in seen:
             skipped_.append(
                 Skipped(
-                    entry.at, f"{seen[listed.id]} is a flow called {listed.id} already"
+                    entry.at,
+                    f"{seen[backend, listed.id]} is {what} called {listed.id} already",
                 )
             )
             continue
-        seen[listed.id] = entry.at
-        flows.append(listed)
+        seen[backend, listed.id] = entry.at
+        (backends if backend else flows).append(listed)
     cache.save()
     return Index(
-        verse.name, tuple(sorted(flows, key=lambda one: one.id)), tuple(skipped_)
+        verse.name,
+        tuple(sorted(flows, key=lambda one: one.id)),
+        tuple(skipped_),
+        backends=tuple(sorted(backends, key=lambda one: one.id)),
     )
 
 
 def _referred(
     at: Path,
-    ref: FlowRef,
+    ref: FlowRef | EnvBackendRef,
     cache: _Tags,
     skipped: list[Skipped],
     *,
     resolve: bool,
 ) -> Listed | None:
-    """A flow-ref, listed with its versions; None where it cannot be, with why in `skipped`."""
+    """A flow-ref or an env-backend-ref, listed with its versions.
+
+    None where it cannot be, with why in `skipped`.
+    """
     said = ref.source
     flow = _id(said)
-    if not _ID.match(flow):
+    if isinstance(ref, EnvBackendRef):
+        if not _BACKEND_ID.match(flow):
+            skipped.append(
+                Skipped(
+                    at, f"{plain(ref.url)} names no env backend id, [a-z][a-z0-9-]*"
+                )
+            )
+            return None
+    elif not _ID.match(flow):
         skipped.append(
             Skipped(at, f"{plain(ref.url)} names no flow id, [a-z][a-z0-9_-]*")
         )
@@ -451,7 +489,7 @@ def _referred(
         if not versions and resolve:
             skipped.append(Skipped(at, f"{plain(said.url)} has no tags to install"))
             return None
-    listed = Listed(flow, "flow-ref", flow, "", ref.url, "", at, tuple(versions))
+    listed = Listed(flow, ref.type, flow, "", ref.url, "", at, tuple(versions))
     return listed._replace(entries=_ahead(listed, said, cache))
 
 
@@ -688,6 +726,68 @@ def install(verse: str, flow: str, version: str = "") -> list[Installed]:
       OSError: If what it is copied from, or a skill its roles name by a URL, cannot be
         fetched, or it cannot be copied into place.
     """
+    one, entry, chosen = _chosen(verse, flow, version, backend=False)
+    have = _record(kept(verse) / flow)
+    if (
+        have is not None
+        and chosen.commit
+        and (have.version, have.commit) == (chosen.version, chosen.commit)
+    ):
+        return [have]
+    source, commit, path = _fetched(one, entry, chosen)
+    return [_put(verse, flow, chosen.version, commit, entry.url, path, source)]
+
+
+class Fetched(NamedTuple):
+    """One version of something a flowverse lists, fetched.
+
+    Attributes:
+      at: The directory holding its `hmz.toml`: in the flowverse, a clone or an archive
+        unpacked, none of it to be written into.
+      listed: What the flowverse lists it as.
+      version: The version: a tag, a ref, or `current`.
+      commit: The commit it is at, or "" for what is no repository.
+      path: The directory it is in, inside the repository or the flowverse.
+    """
+
+    at: Path
+    listed: Listed
+    version: str
+    commit: str
+    path: str
+
+
+def fetched(
+    verse: str, id_: str, version: str = "", *, backend: bool = False
+) -> Fetched:
+    """Fetches one version of a flow, or of an env backend, a flowverse lists.
+
+    Args:
+      verse: The flowverse.
+      id_: The flow's or the backend's id.
+      version: The version, or "" for the default, as :func:`install` takes it.
+      backend: Whether it is an env backend rather than a flow.
+
+    Raises:
+      ValueError: For no such flowverse, entry or version, one not fetched or listing
+        nothing, and a version that holds no entry of that type and id.
+      OSError: If it cannot be fetched.
+    """
+    one, entry, chosen = _chosen(verse, id_, version, backend=backend)
+    at, commit, path = _fetched(one, entry, chosen)
+    return Fetched(at, entry, chosen.version, commit, path)
+
+
+def _chosen(
+    verse: str, id_: str, version: str, *, backend: bool
+) -> tuple[Flowverse, Listed, Version]:
+    """The flowverse, what it lists by an id and the version of it asked for.
+
+    Raises:
+      ValueError: For no such flowverse, entry or version, and one not fetched or listing
+        nothing.
+    """
+    what = "env backend" if backend else "flow"
     one = named(verse)
     if one is None:
         raise ValueError(f"no flowverse called {verse!r}")
@@ -698,26 +798,18 @@ def install(verse: str, flow: str, version: str = "") -> list[Installed]:
     listed = index(one)
     if listed.error:
         raise ValueError(f"{verse}: {listed.error}")
-    entry = listed.find(flow)
+    entry = listed.backend(id_) if backend else listed.find(id_)
     if entry is None:
-        raise ValueError(f"{verse} lists no flow called {flow}")
+        raise ValueError(f"{verse} lists no {what} called {id_}")
     chosen = entry.version(version) if version else entry.default()
     if chosen is None:
         names = ", ".join(one.version for one in entry.versions) or "none"
         raise ValueError(
-            f"{verse} lists no version {version} of {flow}; there are: {names}"
+            f"{verse} lists no version {version} of {id_}; there are: {names}"
             if version
-            else f"{flow} has no version in order to install by default; name one: {names}"
+            else f"{id_} has no version in order to install by default; name one: {names}"
         )
-    have = _record(kept(verse) / flow)
-    if (
-        have is not None
-        and chosen.commit
-        and (have.version, have.commit) == (chosen.version, chosen.commit)
-    ):
-        return [have]
-    source, commit, path = _fetched(one, entry, chosen)
-    return [_put(verse, flow, chosen.version, commit, entry.url, path, source)]
+    return one, entry, chosen
 
 
 def _fetched(one: Flowverse, entry: Listed, chosen: Version) -> tuple[Path, str, str]:
@@ -731,12 +823,13 @@ def _fetched(one: Flowverse, entry: Listed, chosen: Version) -> tuple[Path, str,
 
     from .loading import pinned
 
-    if entry.kind == "flow":
+    backend = entry.kind in _BACKENDS
+    if entry.kind in ("flow", "env-backend"):
         try:
             at = opened(entry.at)
         except ManifestError as why:
             raise ValueError(str(why)) from None
-        _held(at, entry.id, f"{entry.path} of {one.name}")
+        _held(at, entry.id, f"{entry.path} of {one.name}", backend=backend)
         return at, chosen.commit, entry.path
     said = source(entry.url, local=True)
     shown = plain(entry.url)
@@ -755,7 +848,7 @@ def _fetched(one: Flowverse, entry: Listed, chosen: Version) -> tuple[Path, str,
             # over where it holds no flow, and to read its entry points off this checkout.
             cache.resolve(said.url, said.ref, checkout.name)
         try:
-            _held(at, entry.id, f"{shown} at {chosen.version}")
+            _held(at, entry.id, f"{shown} at {chosen.version}", backend=backend)
         except ValueError as why:
             cache.mark(
                 said.url,
@@ -784,26 +877,27 @@ def _fetched(one: Flowverse, entry: Listed, chosen: Version) -> tuple[Path, str,
         at = opened(archive)
     except ManifestError as why:
         raise ValueError(f"{shown}: {why}") from None
-    _held(at, entry.id, shown)
+    _held(at, entry.id, shown, backend=backend)
     return at, "", ""
 
 
-def _held(at: Path, flow: str, what: str) -> None:
-    """Refuses a directory that holds no flow of this id.
+def _held(at: Path, flow: str, what: str, *, backend: bool = False) -> None:
+    """Refuses a directory that holds no flow -- or no env backend -- of this id.
 
     Raises:
       ValueError: Saying what it holds instead.
     """
+    kind, wanted = ("env backend", EnvBackend) if backend else ("flow", Flow)
     try:
         said = read(at)
     except ManifestError as why:
-        raise ValueError(f"{what} holds no flow: {why}") from None
-    if not isinstance(said, Flow):
-        raise ValueError(f"{what} holds no flow: its hmz.toml is a {said.type}")  # noqa: TRY004
+        raise ValueError(f"{what} holds no {kind}: {why}") from None
+    if not isinstance(said, wanted):
+        raise ValueError(f"{what} holds no {kind}: its hmz.toml is a {said.type}")  # noqa: TRY004
     if said.id != flow:
-        # A flow is found by its id, so one installed under another name is never found.
+        # One is found by its id, so one installed under another name is never found.
         raise ValueError(
-            f"{what} holds no flow {flow}: its hmz.toml calls it {said.id}"
+            f"{what} holds no {kind} {flow}: its hmz.toml calls it {said.id}"
         )
 
 

@@ -1,12 +1,12 @@
 ---
 title: hmz.toml
-description: Every type and key of the hmz.toml that describes a flow, a flowverse, a flow-ref and a flowverse-ref, how it is checked, the archives and URLs it may name, and how tags become versions.
+description: Every type and key of the hmz.toml that describes a flow, a flowverse, an env backend and the refs to each, how it is checked, the archives and URLs it may name, and how tags become versions.
 ---
 
 # hmz.toml
 
-A flow and a flowverse are each a directory, or an archive of one, whose root holds an
-`hmz.toml`. The file says which of four things the directory is. To write one step by step,
+A flow, a flowverse and an env backend are each a directory, or an archive of one, whose root
+holds an `hmz.toml`. The file says which of six things the directory is. To write one step by step,
 see [Anatomy of a flow](/builder/flow#write-a-flow) and
 [Publish and version a flow](/builder/publishing).
 
@@ -15,7 +15,7 @@ see [Anatomy of a flow](/builder/flow#write-a-flow) and
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `format` | string | yes | Always `"0"`. A number, as in `format = 0`, is refused. |
-| `type` | string | yes | `flow`, `flowverse`, `flow-ref` or `flowverse-ref`. |
+| `type` | string | yes | `flow`, `flowverse`, `flow-ref`, `flowverse-ref`, `env-backend` or `env-backend-ref`. |
 
 Any other key the type does not define is ignored, so a file written for a later Humanize of
 the same format still reads.
@@ -77,7 +77,8 @@ flows = "flows"
 | `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
 | `flows` | string | yes | The directory its entries are searched in, relative to its root, written with `/`; `.` for the root itself. It may not be absolute or hold `..`. |
 
-Under `flows`, an entry is a `flow` the flowverse holds or a `flow-ref`. See
+Under `flows`, an entry is a `flow` the flowverse holds or a `flow-ref`, or an `env-backend`
+it holds or an `env-backend-ref`, which are listed apart as its backends. See
 [Publish and version a flow](/builder/publishing#list-a-flow) for how each is listed.
 
 ## `flow-ref`
@@ -130,6 +131,84 @@ flowverse-ref in the project's `.hmz/flows/` names, and `user` for any other. A 
 wrote and one you wrote by hand into `~/.local/share/hmz/flows/` are alike, so both are
 `user`.
 
+## `env-backend`
+
+An env backend opens the environments of one backend: the `docker` of
+`-e docker@<runtime>/<path>`. Its code runs in a process of its own, never in the daemon.
+
+```toml
+format = "0"
+type = "env-backend"
+id = "e2b"
+name = "E2B"
+description = "Sandboxes in E2B's cloud."
+url = "git+https://github.com/alex/e2b-backend"
+dependencies = ["e2b>=1.5"]
+requires-python = ">=3.12"
+
+[backend]
+object = "e2b_backend:E2BBackend"
+env-mixins = ["image"]
+pool = "compute"
+here-default = false
+```
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `id` | string | yes | The backend `-e` names. Matches `[a-z][a-z0-9-]*`. |
+| `name` | string | yes | What the backend is shown as. |
+| `description` | string | no | One line about it. Default `""`. |
+| `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
+| `dependencies` | array of strings | no | [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs on. Default `[]`. |
+| `requires-python` | string | no | A [PEP 440](https://peps.python.org/pep-0440/) version specifier. A backend whose specifier excludes the Python Humanize runs on is skipped, and refused when installed. |
+| `backend` | table | yes | What the backend is and can do, below. |
+
+`[backend]`:
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `object` | string | yes | `<module>:<object>`, the module a dotted path from the backend's root; each part a Python identifier that is not a keyword. The object implements `hmz.envbackends.EnvBackend`. |
+| `env-mixins` | array of strings | no | The env mixins an environment of it can be granted, each matching `[a-z][a-z0-9_-]*`, none twice. Default `[]`. |
+| `pool` | string | no | `accelerated` for env pools handing out GPUs, `compute` for env pools handing out CPUs and memory, `none` for no env pool. Default `none`. |
+| `here-default` | boolean | no | Whether a role no `-e` names may be opened by it. Default `false`. |
+
+Nothing is imported to list backends: listing reads only the `hmz.toml` files.
+
+### Where backends are found
+
+| Place | Path |
+| --- | --- |
+| `local` | `.hmz/backends/` of the workspace. |
+| `user` | `~/.local/share/hmz/backends/`. `hmz backends install` puts one given by a path or a URL in `<id>/` here. |
+| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/backends/`. `hmz backends install @<verse>/<id>` puts one the flowverse lists in `<id>/` here. |
+| `builtin` | Shipped in the `hmz` package. |
+
+An id is answered by the first place in that order that holds one; the ones it hides are listed
+as shadowed. Within one place, the first entry of an id is taken and a later one skipped.
+
+### Dependencies
+
+`hmz backends install` installs `dependencies` with `uv pip install --target` for the Python
+Humanize runs on, into `~/.cache/hmz/backends/<id>/<digest>/site/`, where `<digest>` is of the
+requirements and that Python. They are installed before the backend is copied into place; if
+that fails, nothing is installed. `uv` must be on the daemon's `PATH`.
+
+## `env-backend-ref`
+
+```toml
+format = "0"
+type = "env-backend-ref"
+url = "git+https://github.com/alex/e2b-backend"
+```
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `url` | string | yes | Where the backend is, as a `flow-ref`'s `url`. |
+
+Inside a flowverse, an env-backend-ref is listed under the id its URL ends in, which must match
+`[a-z][a-z0-9-]*`, with versions as a `flow-ref`'s. Given to `hmz backends install`, it is
+followed once.
+
 ## Where each type is taken
 
 Every place is searched the same way, all the way down:
@@ -144,8 +223,9 @@ Every place is searched the same way, all the way down:
 | Place | Types taken | Others |
 | --- | --- | --- |
 | `.hmz/flows/`, `~/.local/share/hmz/flows/` | `flow`, `flowverse-ref` | Skipped with the reason: a `flow-ref` is followed only inside a flowverse. |
-| A flowverse's `flows` directory | `flow`, `flow-ref` | Skipped with the reason. |
+| A flowverse's `flows` directory | `flow`, `flow-ref`, `env-backend`, `env-backend-ref` | Skipped with the reason. |
 | `<data>/flowverses/<verse>/installed/` | `flow` | Skipped with the reason. |
+| [The places backends are found in](#where-backends-are-found) | `env-backend` | Skipped with the reason. |
 
 An entry whose `hmz.toml` cannot be read, does not validate, or has an `id` an earlier entry of
 the same place already has, is skipped. `hmz flows list` and `hmz flowverses show` print what
@@ -166,7 +246,7 @@ was skipped and why.
 | --- | --- | --- |
 | `git+<scheme>://<repository>[@<ref>][#<dir>]` | every `url` | `git+https://github.com/alex/flows@v1.0.0#review` |
 | `https://…` ending in an archive extension, with no `#` | every `url` | `https://example.com/review.tar.gz` |
-| A path, absolute or relative, or starting with `~` | `flow-ref` and `flowverse-ref` only | `../review`, `~/flows/review.zip` |
+| A path, absolute or relative, or starting with `~` | `flow-ref`, `flowverse-ref` and `env-backend-ref` only | `../review`, `~/flows/review.zip` |
 
 - `<scheme>` is `https`, `http`, `ssh`, `git` or `file`. A repository URL names a host, except
   with `file`.

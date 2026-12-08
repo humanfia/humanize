@@ -53,6 +53,7 @@ python -m hmz ...
 |  | `help` | Show the help of hmz or of one command. |
 |  | `update` | Update hmz to its newest release. |
 |  | `internal` | Internal commands used by Humanize; do not run directly. |
+| Other commands | `backends` | List, install and remove env backends. |
 
 <!-- command list: end -->
 
@@ -769,6 +770,183 @@ Prints that it was stopped.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `id` | `integer` | The conversation's number. |
+
+## hmz backends
+
+An env backend opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = "env-backend"`, found in this project's .hmz/backends, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install one with the Python packages it depends on, and remove one. Backends cannot be installed or removed while an epic is running.
+
+```text
+hmz backends list
+hmz backends show ID
+hmz backends install SOURCE [options]
+hmz backends remove ID [options]
+```
+
+### hmz backends list
+
+List the env backends.
+
+```text
+hmz backends list
+```
+
+| Example | What it does |
+| --- | --- |
+| `hmz backends list` | List the env backends. |
+| `hmz backends list --json \| jq -r '.skipped[].why'` | Print why each skipped env backend was skipped, with jq. |
+
+Under Env backends, one line per env backend: its id, where it was found, the version installed, and whether its dependencies still have to be installed; then the ones a nearer place hides, and what was skipped and why.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `backends` | `list` | The env backend each id is answered by. |
+| `backends[].id` | `string` | The id of the env backend, as `-e` names it. |
+| `backends[].name` | `string` | The name it is shown as. |
+| `backends[].description` | `string` | One line about it. |
+| `backends[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `backends[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `backends[].at` | `string` | Its folder or archive. |
+| `backends[].object` | `string` | The object that implements it, `module:attr`. |
+| `backends[].env_mixins` | `list` | The env mixins it can grant. |
+| `backends[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `backends[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `backends[].dependencies` | `list` | The Python packages it depends on. |
+| `backends[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `backends[].url` | `string` | Where it is published, without credentials. |
+| `backends[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `backends[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `backends[].ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env backends a nearer place hides, as `backends`. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+### hmz backends show
+
+Show one env backend.
+
+```text
+hmz backends show ID
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `ID` | The id of the env backend. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz backends show docker` | Show the env backend `docker`. |
+
+Prints the env backend's id, name and place, then its folder, object, env mixins, pool, dependencies, site and what it was installed from, and the ones of its id a nearer place hides.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `id` | `string` | The id of the env backend, as `-e` names it. |
+| `name` | `string` | The name it is shown as. |
+| `description` | `string` | One line about it. |
+| `origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `verse` | `string` | The flowverse it was installed from, or empty. |
+| `at` | `string` | Its folder or archive. |
+| `object` | `string` | The object that implements it, `module:attr`. |
+| `env_mixins` | `list` | The env mixins it can grant. |
+| `pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `dependencies` | `list` | The Python packages it depends on. |
+| `requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `url` | `string` | Where it is published, without credentials. |
+| `installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env backends of this id a nearer place hides. |
+
+### hmz backends install
+
+Copies the env backend into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running.
+
+```text
+hmz backends install SOURCE [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `SOURCE` | Where the env backend is: a folder or archive, `git+URL[@REF][#DIR]`, an https:// URL of an archive, or `@FLOWVERSE/ID`. |
+| `--version VERSION` | For `@FLOWVERSE/ID`, the version to install; the newest `v&lt;semver>` when not given. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz backends install ./e2b-backend` | Install the env backend in the folder `e2b-backend`. |
+| `hmz backends install @team/e2b --version v1.0.0` | Install version v1.0.0 of the env backend `e2b` from the flowverse `team`. |
+
+Prints what was done, in one line.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `said` | `string` | What was done, in words. |
+| `touched` | `object` | The env backend installed, as `backends` lists it. |
+| `backends` | `list` | The env backend each id is answered by. |
+| `backends[].id` | `string` | The id of the env backend, as `-e` names it. |
+| `backends[].name` | `string` | The name it is shown as. |
+| `backends[].description` | `string` | One line about it. |
+| `backends[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `backends[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `backends[].at` | `string` | Its folder or archive. |
+| `backends[].object` | `string` | The object that implements it, `module:attr`. |
+| `backends[].env_mixins` | `list` | The env mixins it can grant. |
+| `backends[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `backends[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `backends[].dependencies` | `list` | The Python packages it depends on. |
+| `backends[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `backends[].url` | `string` | Where it is published, without credentials. |
+| `backends[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `backends[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `backends[].ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env backends a nearer place hides, as `backends`. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+### hmz backends remove
+
+Removes the nearest installed copy of the env backend, or with `@FLOWVERSE/ID` the one installed from that flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
+
+```text
+hmz backends remove ID [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `ID` | The installed env backend: its id, or `@FLOWVERSE/ID`. |
+| `-y, --yes` | Do it without asking first. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz backends remove e2b` | Remove the env backend `e2b` after confirming. |
+
+Prints what was done, in one line.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `said` | `string` | What was done, in words. |
+| `removed` | `boolean` | Whether there was one to remove. |
+| `backends` | `list` | The env backend each id is answered by. |
+| `backends[].id` | `string` | The id of the env backend, as `-e` names it. |
+| `backends[].name` | `string` | The name it is shown as. |
+| `backends[].description` | `string` | One line about it. |
+| `backends[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `backends[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `backends[].at` | `string` | Its folder or archive. |
+| `backends[].object` | `string` | The object that implements it, `module:attr`. |
+| `backends[].env_mixins` | `list` | The env mixins it can grant. |
+| `backends[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `backends[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `backends[].dependencies` | `list` | The Python packages it depends on. |
+| `backends[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `backends[].url` | `string` | Where it is published, without credentials. |
+| `backends[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `backends[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `backends[].ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env backends a nearer place hides, as `backends`. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | The daemon refused it, or you did not answer yes. |
 
 ## hmz backup
 
