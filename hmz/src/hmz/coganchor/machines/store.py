@@ -12,8 +12,8 @@ beside everything else `/settings` sets.
 
 Nothing here reaches a machine. What one is, field by field, is :mod:`hmz.model.machines`'s;
 what one is when it is asked is :mod:`hmz.runtime.doing.runtimes`'s, and reading the user's ssh
-config is :mod:`hmz.coganchor.machines.sshconfig`'s; this is only the answer to "which ones are
-there, and what is in each".
+config is :mod:`hmz.coganchor.machines.sshconfig`'s, which the ssh backend discovers hosts
+with; this is only the answer to "which ones are there, and what is in each".
 
 The five backends above are each read as a record of their own. A runtime of any other env
 backend, one found as a package, is a :class:`~hmz.model.machines.BackendRuntime` under
@@ -47,8 +47,7 @@ from hmz.model.machines import (
 )
 
 if TYPE_CHECKING:
-    import os
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from hmz.coganchor.transport import Endpoint
 
@@ -67,7 +66,6 @@ __all__ = [
     "respelled",
     "runtimes",
     "saved",
-    "target",
     "workdir_of",
     "write",
 ]
@@ -77,22 +75,6 @@ _HELD = "runtimes"
 
 # Every runtime says it is kept in the settings file, wherever that is when it is asked.
 machines.keeps(settings.where)
-
-
-def target(runtime: SSHRuntime) -> str:
-    """The coganchor target that reaches an ssh runtime: `ssh://[user@]dest[:port][?K=V&...]`.
-
-    Raises:
-      ValueError: For a config file under a home there is no longer any of.
-    """
-    from hmz.coganchor.transport import Target
-
-    return Target(
-        "ssh",
-        host=runtime.login(),
-        port=runtime.port,
-        options=runtime.settings(),
-    ).describe()
 
 
 def daemon(runtime: DockerRuntime | SwarmRuntime) -> Endpoint:
@@ -475,19 +457,20 @@ def _making(held: dict[str, Any], key: str) -> dict[str, Any]:
 
 
 def imports(
-    config: str | os.PathLike[str] | None = None,
+    found: Iterable[Mapping[str, Any]],
     names: Iterable[str] | None = None,
     *,
     update: bool = False,
 ) -> list[SSHRuntime]:
-    """Writes an ssh runtime down for each host an ssh config names.
+    """Writes an ssh runtime down for each host of an ssh config the ssh backend found.
 
-    Each is called after its `Host`, with anything no runtime name may hold made a dash,
-    and holds the alias rather than what it resolves to: `ssh` goes on reading the config
-    for it, so the config goes on being what it says.
+    Each is as the backend's `discover` says to save it: called after its `Host`, with
+    anything no runtime name may hold made a dash, and holding the alias rather than what it
+    resolves to, so that `ssh` goes on reading the config for it.
 
     Args:
-      config: The config file, or None for the user's own.
+      found: What the ssh backend discovered in the config, each its settings -- `name`,
+        `alias` and `config` among them.
       names: The hosts to import, by their `Host`, or None for every one.
       update: Whether to write over a runtime of that name an import made -- keeping the
         workdir and the fallback it was given -- rather than leave it be. One typed in is
@@ -502,20 +485,16 @@ def imports(
         over one typed in.
       OSError: If one cannot be written.
     """
-    from . import sshconfig
-
-    found = sshconfig.aliases(config)
-    wanted = found if names is None else list(names)
-    if missing := [one for one in wanted if one not in found]:
+    offered = {str(one.get("alias") or ""): one for one in found if one.get("alias")}
+    wanted = list(offered) if names is None else list(names)
+    if missing := [one for one in wanted if one not in offered]:
         raise ValueError(f"ssh config has no host {', '.join(missing)}")
-    own = config is not None and Path(
-        expanded(str(config), "the config")
-    ).resolve() != (sshconfig.default().resolve())
     # Every one made before any is written, so that one refused writes none of them.
     making: list[SSHRuntime] = []
     seen: dict[str, str] = {}
     for alias in wanted:
-        name = machines.imported_as(alias)
+        said = offered[alias]
+        name = str(said.get("name") or "")
         already = find(SSH, name) if name else None
         # A runtime somebody typed in is theirs, and an import does not write over it; nor
         # does a second host that would be called what the first one already is.
@@ -536,9 +515,7 @@ def imports(
             runtime = SSHRuntime(
                 name=name,
                 alias=alias,
-                config=str(Path(expanded(str(config), "the config")).resolve())
-                if own and config
-                else "",
+                config=str(said.get("config") or ""),
                 workdir=already.workdir if already is not None else "",
                 fallback=already.fallback if already is not None else (),
                 made=IMPORTED,

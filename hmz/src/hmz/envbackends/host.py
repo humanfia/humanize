@@ -47,6 +47,7 @@ from hmz.flows import EnvError, EnvUnavailable, ResourceUnmet
 from hmz.rpc import Closed, Code, Peer, RpcError
 
 from . import (
+    CanAddress,
     CanDiscover,
     CanExec,
     CanSweep,
@@ -71,7 +72,16 @@ __all__ = ["BRIDGED", "METHODS", "bridge", "main"]
 BRIDGED = "exec"
 
 #: Every method a host serves, as `prot/envbackend/host.openrpc.json` states them.
-METHODS = ("describe", "config-schema", "open", "close", "check", "sweep", "discover")
+METHODS = (
+    "describe",
+    "config-schema",
+    "open",
+    "close",
+    "check",
+    "sweep",
+    "discover",
+    "address",
+)
 
 #: What an error the backend raised is answered with: its kind, by name, is in its `data`.
 FAILED = Code.CONFLICT
@@ -189,6 +199,7 @@ class _Served:
             "check": self.check,
             "sweep": self.sweep,
             "discover": self.discover,
+            "address": self.address,
         }.get(name)
 
     async def describe(
@@ -202,6 +213,7 @@ class _Served:
                 ("sweep", CanSweep),
                 ("discover", CanDiscover),
                 ("exec", CanExec),
+                ("address", CanAddress),
             )
             if isinstance(backend, kind)
         ]
@@ -234,10 +246,9 @@ class _Served:
                 )
             target = bridge(self.package, self.site, config.name, box.handle)
             box = box.model_copy(update={"target": target})
-        # What the machine was given, only where the backend said it: left out, it is the
-        # opener's to find, as it finds what any machine has.
-        unsaid = None if "resources" in box.model_fields_set else {"resources"}
-        return box.model_dump(mode="json", exclude=unsaid)
+        # What the backend left unset is left out, so that the opener reads it as unset: a
+        # field of `resources` the backend did not say is one read off the machine.
+        return box.model_dump(mode="json", exclude_unset=True)
 
     async def close(
         self, params: dict[str, Any], progress: Callable[[str], None]
@@ -271,12 +282,36 @@ class _Served:
     async def discover(
         self, params: dict[str, Any], progress: Callable[[str], None]
     ) -> list[dict[str, Any]]:
-        del params, progress
+        del progress
         backend = self._held()
         if not isinstance(backend, CanDiscover):
             return []
-        found = await cast("CanDiscover[Config]", backend).discover()
+        discovering = cast("CanDiscover[Config]", backend)
+        source: object = params.get("source")
+        # Passed only where somebody named a place, so that a backend whose `discover`
+        # takes no argument is served as well.
+        found = (
+            await discovering.discover(source)
+            if isinstance(source, str) and source
+            else await discovering.discover()
+        )
         return [one.model_dump(mode="json") for one in found]
+
+    async def address(
+        self, params: dict[str, Any], progress: Callable[[str], None]
+    ) -> dict[str, Any]:
+        del progress
+        backend = self._held()
+        if not isinstance(backend, CanAddress):
+            raise EnvUnavailable(
+                "this env backend reaches no machine nobody saved: name a runtime saved "
+                "for it"
+            )
+        given: object = params.get("address")
+        said = cast("object", await backend.address(str(given or "")))
+        if not isinstance(said, Config):
+            raise EnvError(f"address answered {type(said).__name__}, not a Config")
+        return said.model_dump(mode="json")
 
 
 async def _serve(served: _Served, read: int, write: int) -> None:

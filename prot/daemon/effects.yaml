@@ -309,6 +309,7 @@ subprocess:
     - sbatch
     - srun
     - squeue
+    - sinfo  # the slurm env backend's check, in its host
     - "{target:argv}"  # the first word of an exec:// target's argv, a command run on it
     - scancel
     - git

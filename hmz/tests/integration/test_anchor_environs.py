@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor.machines import AnchoredConfig, store
+from hmz.envbackends.sharing import HOST, PID, PROVIDER
 from hmz.flows import (
     EnvBackendKind,
     EnvCommandTimeout,
@@ -33,7 +34,6 @@ from hmz.flows import (
 )
 from hmz.model import machines
 from hmz.runtime.flowing.environing import MachineEnvDriver
-from hmz.runtime.flowing.environing_docker import HOST, PID, PROVIDER
 from hmz.runtime.flowing.environments import local_env, open_env, probe
 from hmz.runtime.flowing.specs import parse_envs
 from tests.integration.doubles_anchor import Fakes, fakes, slurm, swarm
@@ -182,16 +182,16 @@ async def test_an_ssh_host_is_reached_only_once_asked(
     driver = _opened(f"work=ssh@[{host}]{work}")
     try:
         assert driver.backend is EnvBackendKind.SSH
-        assert driver.provider == host
+        assert driver.provider == f"[{host}]"
         assert not driver.available
-        placement = driver.placement()
-        assert isinstance(placement.machine, AnchoredConfig)
-        assert placement.machine.anchor.target == f"ssh://{host}"
         assert not far.calls("ssh")
 
         await probe(driver)
 
         assert driver.available
+        placement = driver.placement()
+        assert isinstance(placement.machine, AnchoredConfig)
+        assert placement.machine.anchor.target == f"ssh://{host}"
         assert driver.cpu_count >= 1
         await _uses(driver, work)
         assert far.calls("ssh")
@@ -256,12 +256,27 @@ async def test_a_docker_environment_works_in_a_container_of_its_own(
         await probe(driver)
         assert driver.available
         await _uses(driver, work)
+        placement = driver.placement()
     finally:
         await driver.close()
 
     run = _run_of(far)
+    # Labelled with this process, which opened it through the backend's host.
     assert {f"{PROVIDER}=local", f"{PID}={os.getpid()}"} <= _labels(run)
     assert any(one[:2] == ["rm", "--force"] for one in far.calls("docker"))
+    assert placement.workdir == PurePosixPath(work)
+    assert isinstance(placement.machine, AnchoredConfig)
+    anchor = placement.machine.anchor
+    # The container's name, as Humanize has always named one: a sweep finds it by its labels.
+    assert re.fullmatch(r"humanize-local-work-[0-9a-f]{8}", _name_of(run))
+    assert anchor.target.startswith(f"docker://{_name_of(run)}")
+    assert anchor.workspace == str(work)
+    assert anchor.shadow is not None
+    # The agent's mirror is the environment's, kept with it here and gone with it.
+    mirrors = Path(anchor.shadow).parent
+    assert mirrors.parent.name == "mirrors"
+    assert mirrors.name.startswith("hmz-docker-work-")
+    assert not mirrors.exists()
 
 
 @not_linux
@@ -604,15 +619,18 @@ WITHIN = BOUND + 10
 
 @pytest.fixture
 def bounded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Has every question for a daemon, and every container or service made, wait `BOUND`."""
-    from hmz.coganchor.machines import docker as docker_machine
-    from hmz.coganchor.machines import swarm as swarm_machine
-    from hmz.runtime.flowing import environing_docker, environing_swarm
+    """Has every question for a daemon, and every container made, wait `BOUND`.
 
-    for module in (docker_machine, environing_docker, environing_swarm):
+    In this process: a swarm's services are made in its backend's host, and a manager that
+    stalls is the swarm backend's unit tests'; a docker daemon that stalls is asked of the
+    docker backend driven here.
+    """
+    from hmz.coganchor.machines import docker as docker_machine
+    from hmz.envbackends.builtin.docker import docker_backend
+
+    for module in (docker_machine, docker_backend):
         monkeypatch.setattr(module, "_ASKING", BOUND)
-    for module in (docker_machine, swarm_machine):
-        monkeypatch.setattr(module, "_MAKING", BOUND)
+    monkeypatch.setattr(docker_machine, "_MAKING", BOUND)
 
 
 @pytest.mark.timeout(60)
@@ -624,20 +642,24 @@ async def test_a_container_a_stalled_daemon_makes_after_all_is_removed_only_if_i
     monkeypatch: pytest.MonkeyPatch,
     theirs: bool,
 ) -> None:
+    from hmz.envbackends import OpenRequest
+    from hmz.envbackends.builtin.docker.docker_backend import (
+        DockerBackend,
+        DockerConfig,
+    )
+
     far.stall(
         monkeypatch, "run", labels={PID: str(os.getpid() + 1_000_000)} if theirs else {}
     )
-    driver = _opened(f"work=docker{work}")
+    # The backend itself, in this process: what bounds it here is what it is bound by.
+    asked = OpenRequest(name="hmz-work", runtime="", role="work", workdir=str(work))
     began = time.monotonic()
-    try:
-        with pytest.raises(
-            EnvConnectionError,
-            match=r"could not connect to docker: .*did not answer within 1\.5s",
-        ):
-            await probe(driver)
-        took = time.monotonic() - began
-    finally:
-        await driver.close()
+    with pytest.raises(
+        EnvConnectionError,
+        match=r"could not connect to docker: .*did not answer within 1\.5s",
+    ):
+        await DockerBackend().open(DockerConfig(), asked)
+    took = time.monotonic() - began
 
     assert took < WITHIN
     name = _name_of(_run_of(far))
@@ -652,59 +674,26 @@ async def test_a_container_a_stalled_daemon_makes_after_all_is_removed_only_if_i
         assert far.containers() == []
 
 
-@pytest.mark.timeout(60)
-@pytest.mark.usefixtures("bounded")
-@pytest.mark.parametrize("theirs", [False, True], ids=["ours", "another-host"])
-async def test_a_service_a_stalled_manager_creates_after_all_is_removed_only_if_it_is_ours(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    work: Path,
-    theirs: bool,
-) -> None:
-    manager = swarm(tmp_path, monkeypatch)
-    manager.stall(
-        monkeypatch, "service create", labels={HOST: "elsewhere"} if theirs else {}
-    )
-    driver = _opened(f"work=swarm{work}")
-    began = time.monotonic()
-    try:
-        with pytest.raises(
-            EnvConnectionError,
-            match=r"could not connect to swarm: .*did not answer within 1\.5s",
-        ):
-            await probe(driver)
-        took = time.monotonic() - began
-    finally:
-        await driver.close()
-
-    assert took < WITHIN
-    calls = manager.calls("docker")
-    (created,) = [one for one in calls if one[:2] == ["service", "create"]]
-    name = _name_of(created)
-    assert ["service", "inspect", name] in calls
-    if theirs:
-        assert not [one for one in calls if one[:2] == ["service", "rm"]]
-        assert manager.services() == [name]
-    else:
-        assert ["service", "rm", name] in calls
-        assert manager.services() == []
-    assert _mirrored() == []
-
-
 @linux
 @pytest.mark.timeout(60)
 @pytest.mark.usefixtures("bounded")
 async def test_a_daemon_that_does_not_take_a_container_down_does_not_hold_up_closing(
     far: Fakes, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    driver = _opened(f"work=docker{work}")
-    try:
-        await probe(driver)
-    finally:
-        far.stall(monkeypatch, "rm")
-        began = time.monotonic()
-        await driver.close()
-        took = time.monotonic() - began
+    from hmz.envbackends import OpenRequest
+    from hmz.envbackends.builtin.docker.docker_backend import (
+        DockerBackend,
+        DockerConfig,
+    )
+
+    # The backend itself, in this process: what bounds it here is what it is bound by.
+    backend = DockerBackend()
+    asked = OpenRequest(name="hmz-work", runtime="", role="work", workdir=str(work))
+    box = await backend.open(DockerConfig(), asked)
+    far.stall(monkeypatch, "rm")
+    began = time.monotonic()
+    await backend.close(box)
+    took = time.monotonic() - began
 
     assert took < WITHIN
     assert [one for one in far.calls("docker") if one[:2] == ["rm", "--force"]]
@@ -766,10 +755,9 @@ def test_a_placement_anchors_the_agent_to_the_machine_it_names(
 
     placement = driver.placement()
 
+    # Where it is reached is the backend's to say once it brings the container up.
     assert placement.workdir == PurePosixPath(work)
-    assert isinstance(placement.machine, AnchoredConfig)
-    assert placement.machine.anchor.target.startswith("docker://humanize-local-work-")
-    assert placement.machine.anchor.workspace == str(work)
+    assert placement.machine is None
     assert not far.calls("docker")
 
 

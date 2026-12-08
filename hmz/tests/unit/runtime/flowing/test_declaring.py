@@ -571,6 +571,20 @@ def test_a_backend_typed_role_is_checked(collection: type, says: str) -> None:
         envs_of(collection)
 
 
+class Imaged(SlurmEnv, ImageEnvMixin):
+    image = "python:3.13"
+
+
+class OnSlurm(EnvCollection):
+    one: Imaged
+
+
+def test_a_slurm_role_declaring_an_image_is_taken_and_its_image_read_past() -> None:
+    (one,) = envs_of(OnSlurm)
+
+    assert one.backend == EnvBackendKind.SLURM
+
+
 # --------------------------------------------------------- roles typed as a found backend
 
 
@@ -579,7 +593,9 @@ def package(id_: str, mixins: tuple[str, ...], pool: str) -> SimpleNamespace:
     return SimpleNamespace(
         id=id_,
         manifest=SimpleNamespace(
-            backend=SimpleNamespace(env_mixins=mixins, pool=pool, here_default=False)
+            backend=SimpleNamespace(
+                env_mixins=mixins, pool=pool, here_default=False, address=None
+            )
         ),
     )
 

@@ -21,7 +21,7 @@ ROLE=BACKEND[@PROVIDER][/WORKDIR]
 | --- | --- |
 | `ROLE` | A Python identifier. The name of a role in the flow's `EnvCollection`. Once per run. |
 | `BACKEND` | One of `local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`. |
-| `@PROVIDER` | The name of a saved runtime of that backend. For `ssh` only, a host that is not saved, in brackets: `[USER@]HOST[:PORT]`. Left off, it is this machine. `local` takes none. `ssh` always needs one. |
+| `@PROVIDER` | The name of a saved runtime of that backend. Or, for a backend whose package says what it takes (`[backend] address` in its `hmz.toml`), a machine that is not saved, in brackets: for `ssh`, `[USER@]HOST[:PORT]` or an ssh config alias. Left off, it is this machine. `local` takes none. `ssh` always needs one. |
 | `/WORKDIR` | Starts at the first `/` after the provider. Absolute, or `/~/...` for a directory under the home. May be left off only for a runtime saved with a `workdir`. |
 
 Pass the same spec without `ROLE=` to `hmz chat start -e` and `hmz chat move`, to `env` in `chat.start` and `chat.move`, and to each value of the `envs` map when an epic starts.
@@ -90,7 +90,7 @@ A flow naming a backend nobody installed, or two backends at once, or a mixin or
 | Backend | What a role gets | Created | Removed |
 | --- | --- | --- | --- |
 | `local` | A directory on the machine the daemon runs on, worked in directly. The directory must exist. The run's own workspace, which fills every `LocalEnv` role, is one too. | — | — |
-| `ssh` | A directory on a host reached with the system `ssh`. | — | — |
+| `ssh` | A directory on a host reached with the system `ssh`. Opened by the built-in `ssh` env backend package. | — | — |
 | `docker` | A container of its own on a docker daemon. The workdir is a directory of the daemon's host, mounted at the same path. | When the run opens its environments | When the run closes it |
 | `swarm` | A service of one task on a docker swarm, placed by the swarm's scheduler. The workdir must exist at the same path on every node. | When the run opens its environments | When the run closes it |
 | `apple-container` | A container of Apple's `container` tool on this Mac: a small Linux virtual machine. No GPUs. | When the run opens its environments | When the run closes it |
@@ -164,6 +164,8 @@ Set `host` or `alias`. Configured fields override your ssh config.
 
 If you set `container`, do not set `image`, `runtime`, `run_args`, `name_prefix`, `cpus`, `memory`, `gpus`, `gpu_memory`, or `max_containers`.
 
+These fields are the `Config` of the `docker` env backend package Humanize ships, which `hmz backends list` shows as `builtin`. Its runtimes are read from `runtimes.docker.<name>` as before.
+
 Run `docker inspect` to view the resource labels on a container Humanize starts. Each is set only when the environment was given that resource. Humanize reads these labels to total the resources a runtime has allocated:
 
 | Label | Value |
@@ -215,6 +217,8 @@ Read by hmz's own `apple-container` env backend package, as its `ContainerConfig
 | `memory` | integer | `0` | Total bytes of memory across jobs. `0` means cluster capacity. |
 | `max_jobs` | integer | `0` | Maximum queued and running jobs. `0` means no limit. |
 | `max_wait` | integer | `0` | Seconds a job waits for a node before failing. `0` waits indefinitely. |
+
+The `slurm` backend is the env backend package shipped with hmz in `envbackends/builtin/slurm/`. While a job waits in the queue, its state and Slurm's reason are logged as the environment's progress. A run given up on while its job waits cancels the job. `hmz runtimes check` asks `sinfo` which nodes of the partition may take a job.
 | `python` | string | `""` | Accepted and ignored. Nodes do not require Python. If set, must be absolute or under `~/`. |
 
 ### Docker endpoints

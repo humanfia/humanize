@@ -66,20 +66,50 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> Saved:
     return held
 
 
-def package(id_: str, *, here: bool = False) -> SimpleNamespace:
+def package(
+    id_: str, *, here: bool = False, address: str | None = None
+) -> SimpleNamespace:
     """An env backend found as a package, as far as what it serves."""
     return SimpleNamespace(
         id=id_,
         manifest=SimpleNamespace(
-            backend=SimpleNamespace(env_mixins=("cpu",), pool="none", here_default=here)
+            backend=SimpleNamespace(
+                env_mixins=("cpu",), pool="none", here_default=here, address=address
+            )
         ),
     )
+
+
+#: The ssh backend, as its package says what it takes in brackets.
+SSH = package(
+    "ssh",
+    address=r"(?:[A-Za-z0-9_][A-Za-z0-9._%+-]*@)?[A-Za-z0-9_][A-Za-z0-9._-]*(?::[0-9]{1,5})?",
+)
+
+
+#: The slurm backend: a job asked of the cluster's defaults where no runtime is named.
+SLURM = package("slurm", here=True)
+
+#: Humanize's own other backends, each with a default here: this machine, docker's daemon
+#: here and the swarm this machine manages.
+HERE = (
+    package("local", here=True),
+    package("docker", here=True),
+    package("swarm", here=True),
+)
+
+
+@pytest.fixture(autouse=True)
+def ssh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Humanize's own backends, the packages found."""
+    found = Found((SSH, SLURM, *HERE))  # pyright: ignore[reportArgumentType]
+    monkeypatch.setattr(known, "backends", lambda: found)
 
 
 @pytest.fixture
 def toys(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two env backends found as packages: `toy`, with a default here, and `far`, without."""
-    found = Found((package("toy", here=True), package("far")))  # pyright: ignore[reportArgumentType]
+    found = Found((package("toy", here=True), package("far"), SSH, SLURM, *HERE))  # pyright: ignore[reportArgumentType]
     monkeypatch.setattr(known, "backends", lambda: found)
 
 
@@ -144,14 +174,14 @@ def test_an_env_spec_is_written_back_as_it_was_read(saved: Saved) -> None:
         ("r=cloud/x", "not a backend"),
         ("r=local@/x", "local takes no provider"),
         ("r=docker@/x", "only before a provider"),
-        ("r=docker@[host]/x", "only ssh takes a host nobody saved"),
-        ("r=ssh@[-oProxy]/x", "not an ssh host"),
-        ("r=ssh/x", "ssh needs a host"),
-        ("r=ssh@gpu/x", "no ssh host is saved"),
-        ("r=ssh@!bad/x", "no ssh host is saved"),
+        ("r=docker@[host]/x", "docker takes no machine nobody saved"),
+        ("r=ssh@[-oProxy]/x", "not an address ssh takes"),
+        ("r=ssh/x", r"ssh has nothing on this machine.*ssh@\[<address>\]"),
+        ("r=ssh@gpu/x", r"no ssh runtime is saved as 'gpu'; write r=ssh@\[gpu\]/x"),
+        ("r=ssh@!bad/x", "no ssh runtime is saved"),
         ("r=docker@local/x", "names no provider"),
         ("r=slurm@local/x", "names no provider"),
-        ("r=slurm@[host]/x", "only ssh takes a host nobody saved"),
+        ("r=slurm@[host]/x", "slurm takes no machine nobody saved"),
         ("r=docker@other/x", "no docker runtime is saved"),
         ("r=docker@a]b/x", "expected"),
         ("r=local", "may be left off"),

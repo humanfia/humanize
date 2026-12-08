@@ -231,6 +231,8 @@ def imports(
         )
     except ValueError as why:
         raise _refused(str(why)) from why
+    except OSError as why:
+        raise _refused(f"The ssh config could not be read: {why}") from why
     return listed(hmz)
 
 

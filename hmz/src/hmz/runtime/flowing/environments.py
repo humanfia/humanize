@@ -2,15 +2,13 @@
 
 :func:`open_env` makes the driver for an `-e`, and :func:`local_env` the one for the workspace
 a run was started in, which is what fills a `LocalEnv` role. Both are
-:class:`~hmz.runtime.flowing.environing.MachineEnvDriver`, over this machine, over a host
-reached with ssh, over a container of its own on a docker daemon, over one a docker swarm
-placed on whichever of its nodes had room, over an Apple container of its own on this Mac,
-over the node of a job of its own on a Slurm cluster, or over a machine an env backend package
-opens (:mod:`.environing_backend`), and all serve every environment capability. Which one an
-`-e` gets is its backend's: the env backend package that id is answered by
-(:mod:`hmz.runtime.backending.finding`) where there is one -- `local`, this machine, among
-them, which is what a run's own workspace is on too -- and otherwise the one Humanize opens
-itself, one line of :data:`_LEGACY` apiece until each is a package of its own.
+:class:`~hmz.runtime.flowing.environing.MachineEnvDriver` over a machine an env backend
+package opens (:mod:`.environing_backend`) -- this machine, a host reached with ssh, a
+container of its own on a docker daemon, a docker swarm's task, an Apple container of its own
+on this Mac and the node of a Slurm job of its own among them -- and all serve every
+environment capability. Which one an `-e` gets is its backend's: the env backend package that
+id is answered by (:mod:`hmz.runtime.backending.finding`), Humanize's own among them; the run's
+own workspace is always Humanize's own `local`.
 
 None touches the network: an ssh host is reached, and a container started, a swarm's service
 created, a Slurm job submitted or a package's machine opened, the first time something is
@@ -33,7 +31,6 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz.flows import EnvBackendKind, EnvError, EnvUnavailable, ResourceUnmet
-from hmz.model import machines
 
 from .environing import MachineEnvDriver, tidy_workdir
 
@@ -55,16 +52,17 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
     Connects lazily: nothing here blocks on the network, and an unreachable machine is a
     driver whose `available` is False. An env backend package the backend's id is answered by
     opens it, on the runtime `runtimes.<backend>.<provider>` keeps, or with its defaults for
-    none; any other id is one of Humanize's own. A container is started traced -- able to borrow the
-    descriptors of the agents run in it -- since a harness may be put there to supervise
-    them wherever a flow asks it to be.
+    none; an id no package answers is no backend. A container is started traced -- able to
+    borrow the descriptors of the agents run in it -- since a harness may be put there to
+    supervise them wherever a flow asks it to be.
 
     Args:
       spec: The environment: `local/abs/path` for a directory here; `ssh@name/abs/path` or
         `ssh@name/~/path` for one on the host a saved ssh runtime names, and
         `ssh@[user@host:port]/...` -- or an alias of the ssh config in the brackets -- on
-        one nobody saved; `docker@name/abs/path` for a container of its own on the daemon a
-        saved docker runtime names, `docker/...` on docker's default here;
+        one nobody saved, as any backend whose package takes an address does;
+        `docker@name/abs/path` for a container of its own on the daemon a saved docker
+        runtime names, `docker/...` on docker's default here;
         `swarm@name/abs/path` for a task of its own on the swarm a saved swarm runtime names,
         `swarm/...` on the swarm this machine manages; or `apple-container@name/abs/path` for
         an Apple container of its own on this Mac, as a saved runtime of that backend shares
@@ -89,13 +87,10 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
             # A directory here, as the run's own workspace is: one place, opened one way.
             return _here_env(Path(spec.workdir).expanduser(), found)
         return _backend_env(spec, role, found)
-    opening = _LEGACY.get(str(spec.backend))
-    if opening is None:
-        raise EnvUnavailable(
-            f"there is no env backend {spec.backend}: install one, or put one in "
-            ".hmz/backends of the workspace"
-        )
-    return opening(spec, role)
+    raise EnvUnavailable(
+        f"there is no env backend {spec.backend}: install one, or put one in "
+        ".hmz/backends of the workspace"
+    )
 
 
 def _package(backend: str) -> Backend | None:
@@ -114,201 +109,53 @@ def _package(backend: str) -> Backend | None:
 def _backend_env(spec: EnvSpec, role: EnvRole | None, found: Backend) -> EnvDriver:
     """The driver for a machine an env backend package opens, on the runtime an `-e` names.
 
+    A provider in brackets is a machine nobody saved a runtime for, which the backend is
+    asked to read as one (:class:`~hmz.envbackends.CanAddress`) once it is first opened.
+
     Raises:
       EnvUnavailable: If no runtime of that backend is written down under that name.
     """
     from .environing_backend import BackendMachine, settings_of
 
+    workdir = tidy_workdir(spec.workdir)
+    address = spec.provider.removeprefix("[").removesuffix("]")
+    if address != spec.provider:
+        machine = BackendMachine(
+            found,
+            spec.provider,
+            {"name": ""},
+            workdir,
+            role=role,
+            named=spec.role,
+            address=address,
+        )
+        return MachineEnvDriver(machine, workdir)
     config = settings_of(found.id, spec.provider)
     if config is None:
+        if _unreadable(spec.provider, found.id):
+            raise EnvUnavailable(
+                f"the {found.id} runtime {spec.provider!r} cannot be read; fix or "
+                f"remove it: {_kept(found.id, spec.provider)}"
+            )
+        said = found.manifest.backend
+        otherwise = (
+            f", or name none for the backend's defaults, as {found.id}/<workdir>"
+            if said.here_default
+            else ""
+        )
+        unsaved = (
+            f", or name one not saved as {found.id}@[{spec.provider}]"
+            if said.address is not None
+            else ""
+        )
         raise EnvUnavailable(
             f"no {found.id} runtime is saved as {spec.provider!r}: add one as "
-            f"{_kept(found.id, spec.provider)}, or name none for the backend's defaults, "
-            f"as {found.id}/<workdir>"
+            f"{_kept(found.id, spec.provider)}{otherwise}{unsaved}"
         )
-    workdir = tidy_workdir(spec.workdir)
     machine = BackendMachine(
         found, spec.provider, config, workdir, role=role, named=spec.role
     )
     return MachineEnvDriver(machine, workdir)
-
-
-def _ssh_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
-    """The driver for a directory of an ssh host, saved as a runtime or named in brackets.
-
-    Raises:
-      EnvUnavailable: If the host is no ssh destination, or no ssh runtime is written down
-        under that name.
-    """
-    del role
-    from hmz.coganchor.machines import store
-
-    from .environing_ssh import SSHMachine
-
-    # A host in brackets is the destination `ssh` is handed as it is, which a runtime
-    # saved under the same name never stands in for; a name is the runtime written down
-    # under it, reached as it says.
-    host = spec.provider.removeprefix("[").removesuffix("]")
-    if host != spec.provider:
-        return MachineEnvDriver(SSHMachine(host), tidy_workdir(spec.workdir))
-    stored = store.find(machines.SSH, spec.provider)
-    if not isinstance(stored, machines.SSHRuntime):
-        if _unreadable(spec.provider):
-            raise EnvUnavailable(
-                f"the ssh host {spec.provider!r} cannot be read; fix or remove "
-                f"it: {_kept(machines.SSH, spec.provider)}"
-            )
-        raise EnvUnavailable(
-            f"no ssh host is saved as {spec.provider!r}: add it on the runtimes page "
-            f"of /settings, or name a host not saved as ssh@[{spec.provider}]"
-        )
-    # One place, one name: what is derived from it is found by that name again.
-    return MachineEnvDriver(
-        SSHMachine(spec.provider, store.target(stored)), tidy_workdir(spec.workdir)
-    )
-
-
-def _docker_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
-    """The driver for a container of its own on a docker runtime's daemon.
-
-    Raises:
-      EnvUnavailable: If no docker runtime is written down under that name -- none named
-        being docker's default here -- or the workdir is not a path of its host.
-    """
-    from hmz.coganchor.machines import store
-
-    from .environing_docker import LOCAL, DockerMachine
-
-    stored = store.find(machines.DOCKER, spec.provider)
-    if stored is not None and not isinstance(stored, machines.DockerRuntime):
-        stored = None
-    if stored is None and spec.provider:
-        if _unreadable(spec.provider, machines.DOCKER):
-            raise EnvUnavailable(
-                f"the docker host {spec.provider!r} cannot be read; fix or "
-                f"remove it: {_kept(machines.DOCKER, spec.provider)}"
-            )
-        raise EnvUnavailable(
-            f"docker host {spec.provider!r} not found: add one, or name none for "
-            "docker's default here, as docker/<workdir>"
-        )
-    workdir = tidy_workdir(spec.workdir)
-    if not workdir.is_absolute():
-        # Under the home of this machine's user, where the daemon's host is this machine;
-        # anywhere else, nobody here knows whose home it would be.
-        from hmz.coganchor.transport import Endpoint
-
-        try:
-            here = (store.daemon(stored) if stored is not None else Endpoint()).here
-        except ValueError:
-            here = False
-        if not here:
-            raise EnvUnavailable(
-                f"{workdir} is on a remote docker host, so it must be an absolute path"
-            )
-        workdir = PurePosixPath(Path(str(workdir)).expanduser())
-    machine = DockerMachine(
-        spec.provider or LOCAL,
-        workdir,
-        stored=stored,
-        role=role,
-        named=spec.role,
-        traced=True,
-    )
-    return MachineEnvDriver(machine, workdir)
-
-
-def _swarm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
-    """The driver for a task of its own on a swarm runtime's swarm.
-
-    Raises:
-      EnvUnavailable: If no swarm runtime is written down under that name -- none named
-        being the swarm this machine manages -- or the workdir is not absolute, or under the
-        home of this machine's user where the manager is this machine.
-    """
-    from hmz.coganchor.machines import store
-
-    from .environing_swarm import LOCAL, SwarmMachine
-
-    stored = store.find(machines.SWARM, spec.provider)
-    if stored is not None and not isinstance(stored, machines.SwarmRuntime):
-        stored = None
-    if stored is None and spec.provider:
-        if _unreadable(spec.provider, machines.SWARM):
-            raise EnvUnavailable(
-                f"the docker swarm {spec.provider!r} cannot be read; fix or "
-                f"remove it: {_kept(machines.SWARM, spec.provider)}"
-            )
-        raise EnvUnavailable(
-            f"docker swarm {spec.provider!r} not found: add one, or name none for the "
-            "swarm this machine manages, as swarm/<workdir>"
-        )
-    workdir = tidy_workdir(spec.workdir)
-    if not workdir.is_absolute():
-        # Under the home of this machine's user, where the manager is this machine -- whose
-        # nodes are then taken to share it; anywhere else, nobody here knows whose it is.
-        from hmz.coganchor.transport import Endpoint
-
-        try:
-            here = (store.daemon(stored) if stored is not None else Endpoint()).here
-        except ValueError:
-            here = False
-        if not here:
-            raise EnvUnavailable(
-                f"{workdir} is on a remote docker swarm, so it must be an absolute path"
-            )
-        workdir = PurePosixPath(Path(str(workdir)).expanduser())
-    machine = SwarmMachine(
-        spec.provider or LOCAL,
-        workdir,
-        stored=stored,
-        role=role,
-        named=spec.role,
-        traced=True,
-    )
-    return MachineEnvDriver(machine, workdir)
-
-
-def _slurm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
-    """The driver for a job of its own on the Slurm cluster this machine submits to.
-
-    Raises:
-      EnvUnavailable: If no Slurm runtime is written down under that name -- none named
-        being the cluster's defaults.
-    """
-    from hmz.coganchor.machines import store
-
-    from .environing_slurm import LOCAL, SlurmMachine
-
-    stored = store.find(machines.SLURM, spec.provider)
-    if stored is not None and not isinstance(stored, machines.SlurmRuntime):
-        stored = None
-    if stored is None and spec.provider:
-        if _unreadable(spec.provider, machines.SLURM):
-            raise EnvUnavailable(
-                f"the Slurm cluster {spec.provider!r} cannot be read; fix or "
-                f"remove it: {_kept(machines.SLURM, spec.provider)}"
-            )
-        raise EnvUnavailable(
-            f"Slurm cluster {spec.provider!r} not found: add one, or name none for the "
-            "cluster's defaults, as slurm/<workdir>"
-        )
-    # Under the home of this machine's user, who is whom the job runs as on its node.
-    workdir = PurePosixPath(Path(str(tidy_workdir(spec.workdir))).expanduser())
-    machine = SlurmMachine(
-        spec.provider or LOCAL, workdir, stored=stored, role=role, named=spec.role
-    )
-    return MachineEnvDriver(machine, workdir)
-
-
-#: The backends Humanize opens itself, by id, until each is an env backend package of its
-#: own: an id an env backend package answers is opened by that package instead.
-_LEGACY: dict[str, Callable[[EnvSpec, EnvRole | None], EnvDriver]] = {
-    EnvBackendKind.SSH.value: _ssh_env,
-    EnvBackendKind.DOCKER.value: _docker_env,
-    EnvBackendKind.SWARM.value: _swarm_env,
-    EnvBackendKind.SLURM.value: _slurm_env,
-}
 
 
 def _kept(backend: str, name: str) -> str:
@@ -318,7 +165,7 @@ def _kept(backend: str, name: str) -> str:
     return f"runtimes.{backend}.{name} in {settings.where()}"
 
 
-def _unreadable(name: str, backend: str = "ssh") -> bool:
+def _unreadable(name: str, backend: str) -> bool:
     """Whether something is written down as the runtime of that name, and cannot be read.
 
     Which is not a name to hand `ssh` instead: whatever it would reach is not what was written

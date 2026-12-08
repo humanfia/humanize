@@ -63,7 +63,7 @@ Under **SSH config**, click **Read SSH config**, tick the hosts to add, and clic
 
 ### Check, edit and remove
 
-Click **Check** to query a runtime without running work on it. The **Resources** column displays its CPUs, memory, GPUs, nodes, and version, or `not asked` before you check. If the runtime has fewer resources than configured, `short of:` lists what is missing. If it is unreachable, the column shows the error.
+Click **Check** to query a runtime without running work on it. The **Resources** column displays its CPUs, memory, GPUs, nodes, and version, or `not asked` before you check. A Docker swarm is checked by its env backend, and shows the CPUs and memory of the nodes that may take a task. If the runtime has fewer resources than configured, `short of:` lists what is missing. If it is unreachable, the column shows the error. A Slurm cluster is checked by its env backend too, and shows the nodes of its partition that may take a job.
 
 ![Check is clicked on each runtime in turn, and each row shows what the runtime has](/shots/user-runtimes-check.svg)
 
@@ -145,8 +145,9 @@ Repeat `--set` for each item of a list field (`--set gpus=0 --set gpus=1`), and 
 ### Env backends
 
 Each backend, such as `docker` or `ssh`, is an env backend package: a folder whose `hmz.toml`
-says `type = "env-backend"`. Humanize ships its own (`hmz backends list` shows `local`, this
-machine, as `builtin`), and you can add others, such as one for a cloud sandbox service:
+says `type = "env-backend"`. Humanize ships its own (`hmz backends list` shows `ssh` as
+`builtin`; it also reads the hosts `hmz runtimes hosts` lists from your SSH config, and checks
+an SSH host), and you can add others, such as one for a cloud sandbox service:
 
 ```sh
 hmz backends list
@@ -155,8 +156,9 @@ hmz backends install @team/e2b
 hmz backends remove e2b
 ```
 
-A backend in your project's `.hmz/backends/` hides one of the same id that you installed, which
-hides one from a flowverse, which hides Humanize's own. `hmz backends install` also installs the
+`hmz backends list` shows Humanize's own as `builtin`; `docker` is one of them. A backend in
+your project's `.hmz/backends/` hides one of the same id that you installed, which hides one
+from a flowverse, which hides Humanize's own. `hmz backends install` also installs the
 Python packages the backend depends on, with `uv`. See
 [env-backend](/reference/hmz-toml#env-backend) and the
 [CLI reference](/reference/cli#hmz-backends).

@@ -480,7 +480,15 @@ elif tool == "squeue":
         job = name[:-5]
         said = held(job) if name.endswith(".json") else None
         if said is not None and asked in ("", job):
-            print(f"{job}|RUNNING|None|{said['comment']}|localhost")
+            if os.path.exists(os.path.join(state, "pending")):
+                print(f"{job}|PENDING|Resources|{said['comment']}|")
+            else:
+                print(f"{job}|RUNNING|None|{said['comment']}|localhost")
+elif tool == "sinfo":
+    if "--version" in args:
+        print("slurm 23.11.4")
+    else:
+        print("localhost|4|8000|idle")
 elif tool == "scancel":
     said = held(args[0])
     if said is not None:
@@ -496,11 +504,15 @@ elif tool == "srun":
 
 
 def slurm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fakes:
-    """`sbatch`, `squeue`, `scancel` and `srun` on `PATH`, beside the other fakes."""
+    """`sbatch`, `squeue`, `scancel`, `srun` and `sinfo` on `PATH`, beside the other fakes.
+
+    A file `pending` in the jobs' directory (`Fakes.bin`'s sibling `fake-slurm`) holds every
+    job in the queue: `squeue` says each is pending for Resources until it is taken away.
+    """
     made = fakes(tmp_path, monkeypatch)
     jobs = tmp_path / "fake-slurm"
     jobs.mkdir()
-    for name in ("sbatch", "squeue", "scancel", "srun"):
+    for name in ("sbatch", "squeue", "scancel", "srun", "sinfo"):
         path = made.bin / name
         path.write_text(f"#!{sys.executable}\n{_COMMON}{_SLURM}")
         path.chmod(0o755)

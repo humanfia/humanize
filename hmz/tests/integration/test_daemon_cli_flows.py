@@ -265,6 +265,58 @@ def test_an_epic_is_checked_as_exec_checks_it_and_starts_nothing(
     assert not list((workspace / ".hmz").glob("epics/*"))
 
 
+#: A flow whose one environment is a Slurm job that declares an image, as flows always could.
+IMAGED = '''
+"""Builds on a cluster."""
+
+from hmz.flows import (
+    AgentCollection,
+    EnvCollection,
+    FlowParams,
+    ImageEnvMixin,
+    SlurmEnv,
+    flow,
+)
+
+
+class Node(SlurmEnv, ImageEnvMixin):
+    image = "python:3.13"
+
+
+class Envs(EnvCollection):
+    node: Node
+
+
+@flow(agents=AgentCollection, envs=Envs, params=FlowParams, name="imaged")
+async def imaged(task, *, agents, envs, params, ctx):
+    """Builds on a cluster."""
+    return task
+'''
+
+
+def test_a_slurm_role_declaring_an_image_is_checked_as_one_that_can_start(
+    capsys: pytest.CaptureFixture[str], workspace: Path
+) -> None:
+    """A job is no container: the image it declares is read past, and the flow refused for none."""
+    at = workspace / ".hmz" / "flows" / "imaged"
+    at.mkdir()
+    (at / "__init__.py").write_text(IMAGED)
+    (at / "hmz.toml").write_text(_manifest("imaged", "__init__:imaged", "Builds."))
+
+    said = _text(
+        capsys,
+        "flows",
+        "check",
+        "@local/imaged",
+        "-e",
+        "node=slurm/srv/x",
+        "-p",
+        "budget.cost=5",
+    )
+
+    assert said.splitlines()[0] == "An epic set up like this can start."
+
+
 def test_a_set_up_is_saved_shown_again_and_forgotten_with_the_workspace(
     capsys: pytest.CaptureFixture[str], workspace: Path
 ) -> None:
