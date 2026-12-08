@@ -5269,7 +5269,7 @@ td:has(> .exo-key) {
   animation: pulse 1.6s ease-in-out infinite;
 }
 
-/* What there is to know of the flows -- a newer release among it -- is said in the neutral
+/* What there is to know of the flows -- a newer version among it -- is said in the neutral
    wash: gold is a question waiting, and nothing here waits on an answer. */
 .flows-said .note {
   --tone: var(--ink-3);
@@ -5286,7 +5286,7 @@ td:has(> .exo-key) {
   overflow-wrap: anywhere;
 }
 
-/* A newer release is out: a neutral tag as the others are, its words in the ink. */
+/* A newer version is out: a neutral tag as the others are, its words in the ink. */
 .node-tag.fresh {
   color: var(--ink);
 }
@@ -5334,7 +5334,7 @@ td:has(> .exo-key) {
    boxes and the buttons stand in columns and stay there. The box and what installs end every
    line at its right edge, and what takes a release away stands before them. */
 .release select {
-  width: 80px;
+  width: 136px;
   height: var(--control-h-sm);
   font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
@@ -5355,6 +5355,46 @@ td:has(> .exo-key) {
 .release .row > .confirm > .btn.danger:not(:hover, :focus-visible, [aria-expanded='true']) {
   border-color: var(--edge);
   color: var(--control-ink);
+}
+
+/* A flowverse's address is said whole, broken wherever it must be rather than widening the page. */
+.flow-detail .verse-url {
+  overflow-wrap: anywhere;
+}
+
+/* A version is said as it is tagged: `v1.1.0` keeps its small `v`. */
+.node-tag.version::first-letter {
+  text-transform: none;
+}
+
+/* Where a flowverse is fetched from and what names it: two quiet tags under its address. */
+.verse-whence {
+  gap: var(--space-6);
+  margin: calc(-1 * var(--space-4)) 0 var(--space-8);
+}
+
+/* What a flow is -- held here or pointed at -- and its entry points, said as quietly as its
+   description: a flow-ref's address broken anywhere rather than widening the page. */
+.release [data-hmz='flow-id'] {
+  margin-right: var(--space-6);
+}
+
+.release [data-hmz='entries'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* What was passed over, and why, folded under how many: under the list it was not listed in. */
+details.skipped {
+  margin-top: var(--space-12);
+}
+
+/* A flowverse that lists nothing because it is none says why on its tab as well. */
+[role='tab'][data-verse][data-error='true'] {
+  text-decoration: underline wavy var(--fail);
+  text-underline-offset: 3px;
 }
 
 /* A flowverse's address is long and its name short: the address takes the room there is, as

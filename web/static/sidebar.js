@@ -148,13 +148,13 @@ const EPIC_ABOUT = () => t('An epic runs a flow on a task: the agents in its rol
 
 export function mountSidebar(root, context, where) {
   const list = h('nav', { class: 'side-runs', 'aria-label': t('Chats and epics'), 'data-hmz': 'epics' }, h('p', { class: 'side-quiet', role: 'status' }, t('Loading…')))
-  // How many installed flows have a newer release, as the indexes were fetched as it started.
+  // How many installed flows have a newer version, as the flowverses were fetched as it started.
   const updates = h('span', { class: 'side-badge', 'data-hmz': 'updates', hidden: true })
   poll('flowverses.list', {}, 60000, (answer) => {
     const count = answer ? answer.updates.length : 0
     updates.hidden = !count
     updates.textContent = String(count)
-    updates.title = count ? t('{n} flows have a newer release', { n: count }) : ''
+    updates.title = count ? t('{n} flows have a newer version', { n: count }) : ''
   })
   const bar = daemonBar()
   // The keys the shortcuts are pressed with, as this system writes them: at a row's end a key

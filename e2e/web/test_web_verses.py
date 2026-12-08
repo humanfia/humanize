@@ -1,9 +1,11 @@
 """`hmz web` and the flowverses: adding one, installing out of it, updating and taking it away.
 
-A flowverse here is a real one, on this machine: a repository holding a flow, and an index --
-another repository -- listing two releases of it, each a commit of the first. The page adds the
-index, installs the older release, is told of the newer one, updates to it, uninstalls it and
-removes the index, as somebody would from the Flows page.
+A flowverse here is a real one, on this machine: a directory whose `hmz.toml` says it is one,
+holding a flow of two entry points, pointing with a flow-ref at another -- `demo`, of two entry
+points too, in a repository of its own tagged `v1.0.0`, `v1.1.0` and `other` -- and holding an
+entry whose `hmz.toml` cannot be read. The page adds it, says what it skipped and why, installs
+the older version of `demo`, is told of the newer one, offers its entry points on a new epic,
+updates it, uninstalls it and removes the flowverse, as somebody would from the Flows page.
 """
 
 from __future__ import annotations
@@ -13,7 +15,6 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
-import yaml
 from playwright.sync_api import expect
 
 from e2e.web.doubles_browser import ENGINES, Wire, go, opened
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
 #: Local is a daemon of this process, which the page reaches over `/rpc` as any other.
 pytestmark = pytest.mark.usefixtures("daemon")
 
-#: The flow the index lists: one agent, one turn.
+#: A flow of two entry points, `x` and `y`: one agent, one turn, each.
 _FLOW = '''
 from hmz.flows import (
     Agent, AgentCollection, EnvCollection, FlowContext, FlowParams, LocalEnv, flow,
@@ -47,10 +48,19 @@ class Envs(EnvCollection):
 
 
 @flow(agents=Agents, envs=Envs, params=FlowParams)
-async def solo(
+async def x(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """One agent, one turn."""
+    one = agents["solo"]
+    return await one.run(task, session=await one.spawn(), env=envs["workspace"])
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams)
+async def y(
+    task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
+) -> str:
+    """One agent, one turn, again."""
     one = agents["solo"]
     return await one.run(task, session=await one.spawn(), env=envs["workspace"])
 '''
@@ -72,37 +82,45 @@ def _git(at: Path, *argv: str) -> str:
     return said.stdout.strip()
 
 
+def _flow(at: Path, id_: str, about: str) -> None:
+    """Writes a flow of two entry points, `x` and `y`, into a directory."""
+    at.mkdir(parents=True, exist_ok=True)
+    (at / "two.py").write_text(_FLOW)
+    (at / "hmz.toml").write_text(
+        f'format = "0"\ntype = "flow"\nid = "{id_}"\nname = "{id_.title()}"\n'
+        f'description = "{about}"\n\n'
+        '[entries.x]\nfunction = "two:x"\nname = "X"\ndescription = "The first way in."\n\n'
+        '[entries.y]\nfunction = "two:y"\nname = "Y"\ndescription = "The second way in."\n'
+    )
+
+
 @pytest.fixture
 def index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
-    """An index on this machine listing `solo` 1.0.0 and 1.1.0, in a project of its own."""
+    """A flowverse on this machine holding `held`, pointing at `demo`, and skipping `broken`."""
     install(tmp_path, monkeypatch)
     # The home it gives the CLI is this machine's home, whose flowverses these are.
     (tmp_path / "home").mkdir(exist_ok=True)
-    flow = tmp_path / "solo"
-    flow.mkdir()
-    (flow / "__init__.py").write_text(_FLOW)
-    _git(flow, "init", "-q")
-    _git(flow, "add", ".")
-    _git(flow, "commit", "-qm", "solo")
-    commit = _git(flow, "rev-parse", "HEAD")
+    demo = tmp_path / "demo"
+    _flow(demo, "demo", "Two ways in, 1.0.")
+    _git(demo, "init", "-q")
+    _git(demo, "add", ".")
+    _git(demo, "commit", "-qm", "one")
+    _git(demo, "tag", "v1.0.0")
+    _flow(demo, "demo", "Two ways in, 1.1.")
+    _git(demo, "commit", "-qam", "two")
+    _git(demo, "tag", "v1.1.0")
+    _git(demo, "tag", "other")
     listing = tmp_path / "theirs"
-    for version in ("1.0.0", "1.1.0"):
-        at = listing / "flows" / "solo" / version
-        at.mkdir(parents=True)
-        (at / "flow.yaml").write_text(
-            yaml.safe_dump(
-                {
-                    "name": "solo",
-                    "version": version,
-                    "description": f"one agent, one turn, {version}",
-                    "repo": flow.as_uri(),
-                    "commit": commit,
-                }
-            )
-        )
-    _git(listing, "init", "-q")
-    _git(listing, "add", ".")
-    _git(listing, "commit", "-qm", "index")
+    (listing / "flows" / "demo").mkdir(parents=True)
+    (listing / "hmz.toml").write_text(
+        'format = "0"\ntype = "flowverse"\nname = "Theirs"\nflows = "flows"\n'
+    )
+    (listing / "flows" / "demo" / "hmz.toml").write_text(
+        f'format = "0"\ntype = "flow-ref"\nurl = "git+{demo.as_uri()}"\n'
+    )
+    _flow(listing / "flows" / "held", "held", "Held in the flowverse itself.")
+    (listing / "flows" / "broken").mkdir()
+    (listing / "flows" / "broken" / "hmz.toml").write_text("not toml")
     return listing
 
 
@@ -124,22 +142,38 @@ def test_a_flow_is_installed_updated_and_uninstalled_out_of_a_flowverse(
             assert "local" not in named
             assert "user" not in named
             listed = page.call("flowverses.get", name="theirs")
-            (solo,) = listed["flows"]
-            assert (solo["flow"], solo["installed"]) == ("@theirs/solo", "")
-            assert [one["version"] for one in solo["releases"]] == ["1.1.0", "1.0.0"]
+            assert listed["error"] == ""
+            flows = {one["id"]: one for one in listed["flows"]}
+            assert sorted(flows) == ["demo", "held"]
+            demo = flows["demo"]
+            assert (demo["flow"], demo["kind"], demo["installed"]) == (
+                "@theirs/demo",
+                "flow-ref",
+                "",
+            )
+            assert [one["version"] for one in demo["versions"]] == [
+                "v1.1.0",
+                "v1.0.0",
+                "other",
+            ]
+            assert demo["default"] == "v1.1.0"
+            assert [one["version"] for one in flows["held"]["versions"]] == ["current"]
+            assert ["broken" in one["at"] for one in listed["skipped"]] == [True]
 
             done = _writes(
-                page, "flowverses.install", flow="@theirs/solo", version="1.0.0"
+                page, "flowverses.install", flow="@theirs/demo", version="v1.0.0"
             )
             assert done["updates"] == [
-                {"flow": "@theirs/solo", "from": "1.0.0", "to": "1.1.0"}
+                {"flow": "@theirs/demo", "from": "v1.0.0", "to": "v1.1.0"}
             ]
             offered = page.call("flows.list", workspace=str(site.here))["flows"]
-            assert "@theirs/solo" in [one["name"] for one in offered]
+            assert {"@theirs/demo:x", "@theirs/demo:y"} <= {
+                one["name"] for one in offered
+            }
 
-            _writes(page, "flowverses.install", flow="@theirs/solo", version="1.1.0")
+            _writes(page, "flowverses.install", flow="@theirs/demo", version="v1.1.0")
             assert page.call("flowverses.list")["updates"] == []
-            _writes(page, "flowverses.uninstall", flow="@theirs/solo")
+            _writes(page, "flowverses.uninstall", flow="@theirs/demo")
             gone = _writes(page, "flowverses.remove", name="theirs")
             assert "theirs" not in [one["name"] for one in gone["verses"]]
             with pytest.raises(RpcError) as missing:
@@ -151,13 +185,12 @@ def test_a_flow_is_installed_updated_and_uninstalled_out_of_a_flowverse(
 def test_with_nothing_to_list_the_flows_say_so_and_offer_what_gets_it_there(
     index: Path, tmp_path: Path, engine: str
 ) -> None:
-    # An index that lists nothing: a repository of one commit and no flow.
+    # A flowverse that lists nothing: its `hmz.toml`, and no flow under it.
     bare = tmp_path / "bare"
-    bare.mkdir()
-    (bare / "README.md").write_text("No flow yet.\n")
-    _git(bare, "init", "-q")
-    _git(bare, "add", ".")
-    _git(bare, "commit", "-qm", "index")
+    (bare / "flows").mkdir(parents=True)
+    (bare / "hmz.toml").write_text(
+        'format = "0"\ntype = "flowverse"\nname = "Bare"\nflows = "flows"\n'
+    )
     # A daemon nothing is installed on yet, as one is before its first flowverse is fetched.
     wire = Wire(faked={"flows.list": lambda _: {"result": {"flows": [], "flow": ""}}})
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
@@ -201,6 +234,7 @@ def test_with_nothing_to_list_the_flows_say_so_and_offer_what_gets_it_there(
             "fixed": False,
             "fetched": False,
             "edited": False,
+            "error": "",
             "flows": [],
             "skipped": [],
         }
@@ -216,7 +250,7 @@ def test_with_nothing_to_list_the_flows_say_so_and_offer_what_gets_it_there(
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_the_flows_page_installs_out_of_a_flowverse_and_says_what_is_newer(
-    index: Path, engine: str
+    index: Path, engine: str, tmp_path: Path
 ) -> None:
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
@@ -265,24 +299,61 @@ def test_the_flows_page_installs_out_of_a_flowverse_and_says_what_is_newer(
         form.get_by_role("textbox", name="Name").fill("theirs")
         form.get_by_role("button", name="Add").click()
 
-        solo = page.locator("[data-hmz=release][data-flow='@theirs/solo']")
-        expect(solo).to_be_visible()
-        solo.get_by_role("combobox").select_option("1.0.0")
-        # What installs a release ends its line, installed or not.
+        # What it skipped is said, and why, folded under how many.
+        shown = page.locator(".flow-detail")
+        skipped = shown.locator("[data-hmz=verse-skipped]")
+        expect(skipped.locator("summary")).to_have_text("1 skipped")
+        skipped.locator("summary").click()
+        expect(skipped.locator("[data-hmz=skipped]")).to_have_count(1)
+        expect(skipped.locator("[data-hmz=skipped]")).to_contain_text("broken")
+        # Where it is read from, and what names it.
+        expect(shown.locator("[data-hmz=verse-whence]")).to_contain_text(
+            "on the daemon"
+        )
+        expect(shown.locator("[data-hmz=verse-whence]")).to_contain_text(
+            "named by a flowverse-ref"
+        )
+        # A flow it holds has one version, `current`; one it points at, every tag of its
+        # repository, the `v<semver>` ones apart from the rest, the newest picked.
+        held = page.locator("[data-hmz=release][data-flow='@theirs/held']")
+        expect(held).to_have_attribute("data-kind", "flow")
+        expect(held).to_contain_text("Held in the flowverse itself.")
+        expect(held.locator("option")).to_have_text(["current (default)"])
+        demo = page.locator("[data-hmz=release][data-flow='@theirs/demo']")
+        expect(demo).to_have_attribute("data-kind", "flow-ref")
+        expect(demo.locator("[data-hmz=flow-url]")).to_contain_text("git+file://")
+        expect(demo.locator("optgroup[label=Releases] option")).to_have_text(
+            ["v1.1.0 (default)", "v1.0.0"]
+        )
+        expect(demo.locator("optgroup[label='Other tags'] option")).to_have_text(
+            ["other"]
+        )
+        expect(demo.get_by_role("combobox")).to_have_value("v1.1.0")
+        demo.get_by_role("combobox").select_option("v1.0.0")
+        # What installs a version ends its line, installed or not.
         ends = """(el) => {
             const row = el.querySelector('.row')
             return el.getBoundingClientRect().right - el.clientLeft
                 - row.lastElementChild.getBoundingClientRect().right
         }"""
-        assert abs(solo.evaluate(ends)) < 1
-        solo.get_by_role("button", name="Install").click()
-        expect(solo).to_contain_text("1.0.0 installed")
-        expect(solo.get_by_role("button", name="Uninstall")).to_be_visible()
-        assert abs(solo.evaluate(ends)) < 1
+        assert abs(demo.evaluate(ends)) < 1
+        demo.get_by_role("button", name="Install").click()
+        expect(demo).to_contain_text("v1.0.0 installed")
+        expect(demo.get_by_role("button", name="Uninstall")).to_be_visible()
+        assert abs(demo.evaluate(ends)) < 1
+        # Installed at the older version, the newer one is said to be out, picked, and what
+        # installs it updates; its entry points are named.
         expect(page.locator("[data-hmz=update-banner]")).to_contain_text(
-            "@theirs/solo 1.0.0 → 1.1.0"
+            "@theirs/demo v1.0.0 → v1.1.0"
         )
         expect(page.locator("[data-hmz=sidebar] [data-hmz=updates]")).to_have_text("1")
+        expect(demo.locator("[data-hmz=release-update]")).to_have_text("v1.1.0 out")
+        expect(demo.get_by_role("combobox")).to_have_value("v1.1.0")
+        expect(demo.get_by_role("button", name="Update")).to_be_visible()
+        expect(demo.locator("[data-hmz=entries] .chip")).to_have_text(
+            ["@theirs/demo:x", "@theirs/demo:y"]
+        )
+        page.screenshot(path=tmp_path / "flowverses.png", full_page=True)
 
         # One popup at a time: a second tab's menu shuts the first's, the daemon's menu shuts
         # that, and Escape leaves none; and none of them is parted from the page by a shadow.
@@ -358,12 +429,52 @@ def test_the_flows_page_installs_out_of_a_flowverse_and_says_what_is_newer(
         expect(official).to_have_attribute("aria-selected", "true")
         expect(page.locator(".flow-detail h2")).to_have_text("Official")
 
+        # Installed are its entry points, a card each, each of the flow installed: opened,
+        # one names the other.
         page.get_by_role("tab", name="Installed").click()
+        cards = page.locator(".card[data-flow^='@theirs/demo']")
+        expect(cards).to_have_count(2)
+        expect(cards.first).to_contain_text("v1.1.0 out")
+        page.locator(".card[data-flow='@theirs/demo:x']").click()
+        expect(page.locator(".flow-detail [data-hmz=entries]")).to_contain_text(":y")
+        expect(
+            page.locator(".flow-detail").get_by_role("button", name="Update to v1.1.0")
+        ).to_be_visible()
         wire.holds("flowverses.install")
-        page.locator(".card[data-flow='@theirs/solo']").click(button="right")
-        page.get_by_role("menuitem", name="Update to 1.1.0").click()
-        expect(page.locator("[data-hmz=busy]")).to_have_text("Updating @theirs/solo…")
+        page.locator(".card[data-flow='@theirs/demo:y']").click(button="right")
+        page.get_by_role("menuitem", name="Update to v1.1.0").click()
+        expect(page.locator("[data-hmz=busy]")).to_have_text("Updating @theirs/demo…")
         wire.waits(page)
         wire.lets_through()
         expect(page.locator("[data-hmz=busy]")).to_have_count(0)
         expect(page.locator("[data-hmz=update-banner]")).to_have_count(0)
+
+
+def test_a_new_epic_offers_each_entry_point_of_a_flow_installed(
+    index: Path, tmp_path: Path
+) -> None:
+    with served() as site:
+        browser = Browser(site)
+        browser.signs_in()
+        with browser.session() as rpc:
+            _writes(rpc, "flowverses.add", url=str(index), name="theirs")
+            _writes(rpc, "flowverses.install", flow="@theirs/demo", version="v1.0.0")
+        with opened(site) as page:
+            go(page, f"/new?workspace={site.here}")
+            picker = page.locator("[data-hmz=flow]")
+            picker.click()
+            menu = page.get_by_role("menu", name="Flow")
+            expect(menu).to_be_visible()
+            # A flow of several entry points is offered as each of them, said in its words.
+            x = menu.get_by_role("menuitem", name="@theirs/demo:x")
+            expect(x).to_contain_text("The first way in.")
+            expect(menu.get_by_role("menuitem", name="@theirs/demo:y")).to_contain_text(
+                "The second way in."
+            )
+            expect(
+                menu.get_by_role("menuitem", name="@theirs/demo", exact=True)
+            ).to_have_count(0)
+            page.screenshot(path=tmp_path / "new-epic-picker.png")
+            # Picked, it is read and set up by the name of its entry point.
+            x.click()
+            expect(picker).to_have_text("Flow: @theirs/demo:x")
