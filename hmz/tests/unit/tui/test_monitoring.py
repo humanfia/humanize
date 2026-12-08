@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-import types
-from typing import TYPE_CHECKING, cast
+import time
+from typing import TYPE_CHECKING
+from unittest import mock
 
 import pytest
 from textual.content import Content
 
-import hmz.runtime.flowing
+import hmz.tui.pick
 from hmz.coganchor.agents import ANYONE, FLOW
+from hmz.model.flows import EnvRole
 from hmz.model.watching import Shape, Under
 from hmz.tui.monitoring import (
     OUTWORLDER,
@@ -35,7 +37,7 @@ from hmz.tui.monitoring import (
 )
 
 if TYPE_CHECKING:
-    from hmz.runtime.flowing import EnvRole
+    from collections.abc import Iterator
 
 _GIB = 1 << 30
 
@@ -78,29 +80,19 @@ def test_a_worktree_of_one_role_is_a_place_of_its_own() -> None:
     assert one != two
 
 
-def _role(
-    cpu_count: int = 1, memory: int = 0, gpu_count: int = 0, gpu_memory: int = 0
-) -> EnvRole:
-    return cast(
-        "EnvRole",
-        types.SimpleNamespace(
-            cpu_count=cpu_count,
-            memory=memory,
-            gpu_count=gpu_count,
-            gpu_memory=gpu_memory,
-        ),
-    )
+def _role(cpu: int = 1, memory: int = 0, gpu: int = 0, gpu_memory: int = 0) -> EnvRole:
+    return EnvRole("ws", cpu=cpu, memory=memory, gpu=gpu, gpu_memory=gpu_memory)
 
 
 @pytest.mark.parametrize(
     ("role", "said"),
     [
         (_role(), ()),
-        (_role(cpu_count=4), ("4 CPUs",)),
+        (_role(cpu=4), ("4 CPUs",)),
         (_role(memory=_GIB // 2), ("0.5 GiB memory",)),
-        (_role(gpu_count=1), ("1 GPU",)),
+        (_role(gpu=1), ("1 GPU",)),
         (
-            _role(cpu_count=8, memory=16 * _GIB, gpu_count=2, gpu_memory=80 * _GIB),
+            _role(cpu=8, memory=16 * _GIB, gpu=2, gpu_memory=80 * _GIB),
             ("8 CPUs", "16 GiB memory", "2 GPUs", "80 GiB per GPU"),
         ),
     ],
@@ -111,33 +103,60 @@ def test_needs_says_what_a_role_asks_of_its_machine(
     assert needs(role) == said
 
 
-def test_declared_places_reads_a_flow_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    loads: list[str] = []
-    envs = (_role(), _role(cpu_count=2))
-
-    def resolved(flow: str) -> object:
-        loads.append(flow)
-        description = types.SimpleNamespace(envs=list(envs))
-        return types.SimpleNamespace(describe=lambda: description)
-
-    monkeypatch.setattr(hmz.runtime.flowing, "resolved", resolved)
-    declared_places.cache_clear()
-
-    assert declared_places("u15-flow") == envs
-    assert declared_places("u15-flow") == envs
-    assert loads == ["u15-flow"]
+def _asked(said: dict[str, object] | Exception) -> mock.MagicMock:
+    """This machine's daemon, answering `flows.get` with `said` or refusing with it."""
+    peer = mock.MagicMock()
+    if isinstance(said, Exception):
+        peer.call.side_effect = said
+    else:
+        peer.call.return_value = said
+    return peer
 
 
-def test_a_flow_that_will_not_load_declares_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def resolved(flow: str) -> object:
-        raise ValueError(flow)
+def _drawn(flow: str) -> tuple[EnvRole, ...]:
+    """What the graph draws of a flow once the daemon has had a moment to answer."""
+    deadline = time.monotonic() + 10
+    while not (found := declared_places(flow)) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return found
 
-    monkeypatch.setattr(hmz.runtime.flowing, "resolved", resolved)
-    declared_places.cache_clear()
 
-    assert declared_places("u15-broken") == ()
+@pytest.fixture
+def daemon() -> Iterator[None]:
+    hmz.tui.pick.forget_declared()
+    with mock.patch("hmz.reach.local.start"), mock.patch("hmz.where.at"):
+        yield
+    hmz.tui.pick.forget_declared()
+
+
+@pytest.mark.usefixtures("daemon")
+def test_declared_places_asks_the_daemon_off_the_loop_once() -> None:
+    envs = [{"name": "ws", "cpu": 1}, {"name": "gpu", "cpu": 2, "gpu": 1}]
+    peer = _asked({"name": "u15-flow", "envs": envs})
+
+    with mock.patch("hmz.reach.link.dialed", return_value=(peer, None)):
+        found = _drawn("u15-flow")
+        assert declared_places("u15-flow") == found
+
+    assert found == (EnvRole("ws", cpu=1), EnvRole("gpu", cpu=2, gpu=1))
+    assert peer.call.call_count == 1
+
+
+@pytest.mark.usefixtures("daemon")
+def test_a_flow_that_will_not_load_declares_nothing() -> None:
+    from hmz.rpc import RpcError
+
+    peer = _asked(RpcError(404, "u15-broken cannot be set up: it will not import"))
+
+    with mock.patch("hmz.reach.link.dialed", return_value=(peer, None)):
+        declared_places("u15-broken")
+        deadline = time.monotonic() + 10
+        while peer.call.call_count == 0 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        time.sleep(0.05)
+
+        assert declared_places("u15-broken") == ()
+        assert peer.call.call_count == 1
 
 
 def test_the_board_holds_its_lines_in_the_order_said() -> None:

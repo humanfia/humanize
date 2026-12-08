@@ -121,7 +121,9 @@ from .pick import (
     asks,
     budget_from,
     daemon_names,
+    declaration,
     declared_of,
+    forget_declared,
     keeps_here,
     kept_here,
     let_go,
@@ -133,7 +135,6 @@ from .pick import (
     ran_of,
     reached,
     reads,
-    remembered_here,
     remotes,
     sets_up_here,
     settled,
@@ -153,6 +154,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.backends import Model
     from hmz.model.budget import Budget
     from hmz.model.chat import Prefer
+    from hmz.model.flows import Declaration
     from hmz.model.watching import Figures
     from hmz.reach.link import Link
     from hmz.runtime.epic import Ran
@@ -374,6 +376,16 @@ def _prefer_of(kept: Mapping[str, Any]) -> Prefer:
 def _by_path(flow: str) -> bool:
     """Whether a flow is named by its path, which no daemon offers to set up (`flows.setup`)."""
     return "/" in flow and Path(flow).expanduser().exists()
+
+
+def _remembered_of(said: Declaration | str) -> dict[str, Any]:
+    """What a workspace last set a flow up with, as `flows.get` answered it, or nothing.
+
+    Args:
+      said: What the daemon said the flow declares (:func:`hmz.tui.pick.declaration`), or
+        why it would not say.
+    """
+    return {} if isinstance(said, str) else dict(said.remembered or {})
 
 
 class _Remembered(NamedTuple):
@@ -1743,6 +1755,8 @@ class Humanize(App[None]):
         threading.Thread(
             target=self._requested, daemon=True, name="humanize-requests"
         ).start()
+        # The flows a `$` or `/flow` offers, read off the loop before the first is typed.
+        threading.Thread(target=flow_names, daemon=True, name="flows-offered").start()
         self._draw()
         self.shell.starts()
         self.set_interval(_REFRESH, self._draw)
@@ -3800,11 +3814,7 @@ class Humanize(App[None]):
                 workdir=str(placed.get("workdir") or ""),
                 given=given.get(role, ""),
                 anchored=bool(placed.get("anchored")),
-                grants=tuple(
-                    sorted(
-                        one.__name__.removesuffix("EnvMixin") for one in of.capabilities
-                    )
-                )
+                grants=tuple(one.removesuffix("EnvMixin") for one in of.capabilities)
                 if of is not None
                 else (),
                 needs=needs(of) if of is not None else (),
@@ -4685,6 +4695,11 @@ class Humanize(App[None]):
         going = self._run.flow if running and self._run is not None else ""
         flow = named or going or self._flow_named
         holding = flow == self._flow_named
+        # What every flow declares is asked afresh for the menu, and the one it opens on
+        # asked now, off the event loop, for the menu to find it answered.
+        forget_declared()
+        if flow:
+            await asyncio.to_thread(declared_of, flow)
         chosen = await self.push_screen_wait(
             Flows(
                 flow,
@@ -4792,8 +4807,9 @@ class Humanize(App[None]):
                 f"hmz: {t('A flow cannot be chosen while one is running.')}", "red"
             )
             return
-        remembered = await asyncio.to_thread(self._remembered, named)
-        chosen = self._remembered_for(named, remembered)
+        chosen = await asyncio.to_thread(
+            lambda: self._remembered_for(named, self._remembered(named))
+        )
         if chosen is None:
             chosen = await self._chooses(named, running=False)
             if chosen is None:
@@ -4814,14 +4830,13 @@ class Humanize(App[None]):
         Args:
           kept: What the daemon answered `settings.get` with just now, which names the flows.
         """
-        workspace = str(self.hmz.workspace)
         names: object = kept.get("flows")
         if not isinstance(names, list):
             return {}
         return {
             str(name): self.settings.flows().get(str(name)) or {}
             if _by_path(str(name))
-            else remembered_here(workspace, str(name))
+            else _remembered_of(declaration(str(name)))
             for name in cast("list[object]", names)
         }
 
@@ -4835,7 +4850,7 @@ class Humanize(App[None]):
           flow: The flow, by its name or its path.
         """
         if not _by_path(flow):
-            return _Remembered.of(remembered_here(str(self.hmz.workspace), flow))
+            return _Remembered.of(_remembered_of(declaration(flow)))
         held = self.settings
         return _Remembered(
             held.agents(flow),
@@ -5006,6 +5021,8 @@ class Humanize(App[None]):
         """
         try:
             await asyncio.to_thread(sets_up_here, str(self.hmz.workspace), flow, **said)
+            # What the daemon said this workspace last set the flow up with is that no longer.
+            forget_declared(flow)
         except (LookupError, OSError, RuntimeError, ValueError) as why:
             self.show("[dim]" + escape(t("Not saved: {why}", why=str(why))) + "[/dim]")
 

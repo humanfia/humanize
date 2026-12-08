@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -61,7 +62,11 @@ def test_what_is_installed_is_what_the_daemon_answers_for_this_machine_s_sign_in
     with _daemon(_BACKENDS) as peer:
         installed, installable = agents_here()
 
-    assert peer.call.call_args.args[:2] == ("flows.backends", {})
+    # Asked in the workspace the interface runs in, which is where a CLI would be opened.
+    assert peer.call.call_args.args[:2] == (
+        "flows.backends",
+        {"workspace": str(Path.cwd())},
+    )
     assert list(installed) == ["claude", "codex"]
     opus: Model
     (opus,) = installed["claude"]

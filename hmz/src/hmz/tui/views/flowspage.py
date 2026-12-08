@@ -30,7 +30,15 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import flows, humanfia
-from hmz.tui.pick import LOCAL_DAEMON, bad, declared_of, iffy, why_not
+from hmz.tui.pick import (
+    LOCAL_DAEMON,
+    bad,
+    declaration,
+    declared_of,
+    forget_declared,
+    iffy,
+    why_not,
+)
 from hmz.tui.shell import Hints, View
 from hmz.words import t
 
@@ -182,7 +190,11 @@ class FlowsPage(Screen[None]):
         yield Hints()
 
     def on_mount(self) -> None:
-        """Puts the tab it opened on up, and gives its list the keys."""
+        """Puts the tab it opened on up, and gives its list the keys.
+
+        What each flow declares is asked afresh while the page is open, as it is opened.
+        """
+        forget_declared()
         self._fill()
         self.query_one("#rows", OptionList).focus()
 
@@ -203,8 +215,12 @@ class FlowsPage(Screen[None]):
     def reread(self) -> None:
         """Drops what was read before a fetch landed elsewhere, and draws the list again."""
         self._shelf.forgets()
+        forget_declared()
         self._stands.clear()
-        self._fill()
+        if self._page == ABOUT:
+            self._opens(self._flow)  # drawn once what it declares is asked again
+        else:
+            self._fill()
 
     # -- What is read -----------------------------------------------------------------------
 
@@ -507,9 +523,9 @@ class FlowsPage(Screen[None]):
             lines[0] += f"  {said}"
         if one.about:
             lines.append(escape(one.about))
-        declared = declared_of(one.name)
+        declared = declared_of(one.name, self._shelf.daemon)
         if declared is None:
-            why = why_not(one.name)
+            why = why_not(one.name, self._shelf.daemon)
             lines.append(
                 bad(
                     t(
@@ -571,7 +587,7 @@ class FlowsPage(Screen[None]):
             return
         if self._page == INSTALLED:
             self._flow = held
-            self._goes(ABOUT)
+            self._opens(held)
         elif self._page == VERSES:
             self._verse = held
             self._goes(VERSE)
@@ -580,6 +596,22 @@ class FlowsPage(Screen[None]):
             self._goes(RELEASES)
         elif self._page == RELEASES:
             self._installs(self._verse, self._listed, held)
+
+    @work
+    async def _opens(self, flow: str) -> None:
+        """Turns to what one installed flow is, once the daemon has said what it declares.
+
+        Args:
+          flow: The flow, by the name it is offered under.
+        """
+        page = self._page
+        await asyncio.to_thread(declaration, flow, self._shelf.daemon)
+        # Only if nothing else was turned to while it was asked.
+        if self.is_attached and self._flow == flow and self._page == page:
+            if page == ABOUT:
+                self._fill()
+            else:
+                self._goes(ABOUT)
 
     def _goes(self, page: str) -> None:
         """Turns to another list, leaving what was said on the one left behind."""
@@ -771,6 +803,7 @@ class FlowsPage(Screen[None]):
             return
         self._busy, self._said = "", escape(said)
         self._shelf.forgets()
+        forget_declared()
         self._stands.clear()
         app.post_message(flows.Flows.Told((f"[dim]{escape(said)}[/dim]",)))
         if not self.is_attached:
@@ -779,6 +812,11 @@ class FlowsPage(Screen[None]):
             self._page = INSTALLED
         if self._page in (VERSE, RELEASES) and self._flowverse(self._verse) is None:
             self._page = VERSES
+        if self._page == ABOUT:
+            # What the flow open declares now, asked again off the loop before it is drawn.
+            await asyncio.to_thread(declaration, self._flow, self._shelf.daemon)
+            if not self.is_attached:
+                return
         self._fill()
 
 

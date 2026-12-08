@@ -10,6 +10,7 @@ import pytest
 from textual.app import App
 from textual.binding import Binding
 
+from hmz.model.flows import Declaration
 from hmz.tui import app
 from hmz.tui.app import Editor, Humanize
 from hmz.tui.history import History
@@ -42,10 +43,9 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> _Opened:
     def declared_of(flow: str) -> None:
         held.declared.append(flow)
 
-    def remembered_here(workspace: str, flow: str) -> dict[str, Any]:
-        del workspace
+    def declaration(flow: str) -> Declaration:
         held.asked.append(flow)
-        return held.remembered.get(flow, {})
+        return Declaration(flow, remembered=held.remembered.get(flow, {}))
 
     # Nothing installed here, and nothing to add.
     hmz = mock.MagicMock()
@@ -59,7 +59,7 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> _Opened:
         return dict(held.kept)
 
     monkeypatch.setattr(app, "kept_here", kept_here)
-    monkeypatch.setattr(app, "remembered_here", remembered_here)
+    monkeypatch.setattr(app, "declaration", declaration)
 
     def nothing(*_: object) -> None:
         """No params, as a flow that takes none has."""

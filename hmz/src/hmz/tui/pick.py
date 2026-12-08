@@ -116,10 +116,10 @@ if TYPE_CHECKING:
     )
     from hmz.coganchor.providers import Provider
     from hmz.daemon import Hmz
+    from hmz.model.flows import AgentRole, Declaration, EnvRole
     from hmz.reach.daemons import Daemons as Registry
     from hmz.reach.routes import Route
     from hmz.runtime.epic import Ran
-    from hmz.runtime.flowing import AgentRole, EnvRole
 
 
 __all__ = [
@@ -166,6 +166,7 @@ __all__ = [
     "Signs",
     "Speaks",
     "Targets",
+    "adding",
     "agents_here",
     "ai_chan",
     "ai_scope",
@@ -174,8 +175,12 @@ __all__ = [
     "called",
     "chatting",
     "complete",
+    "declaration",
     "declared_of",
+    "declared_soon",
     "exported",
+    "flows_here",
+    "forget_declared",
     "hinted",
     "imported",
     "keeps_here",
@@ -187,7 +192,6 @@ __all__ = [
     "params_of",
     "ran_of",
     "reads",
-    "remembered_here",
     "runs_of",
     "serves",
     "sets_up_here",
@@ -2131,14 +2135,16 @@ class Chosen(NamedTuple):
 
 
 class Declared(NamedTuple):
-    """What a flow declares that the menu asks about, read once per flow.
+    """What a flow declares that the menu asks about, as this machine's daemon says it.
 
     Attributes:
       agents: The agent roles somebody chooses an agent for, in the order the flow declares
         them. An `Outworlder` role is whoever is at this prompt, and is not among them.
-      envs: The environment roles somebody names a place for. A `LocalEnv` role is the
-        workspace a run is started in, and is not among them either.
-      params: What the flow can be set up with.
+      envs: The environment roles somebody names a place for, and then the pools, which are
+        given a place as an environment role is. A `LocalEnv` role is the workspace a run is
+        started in, and is not among them either.
+      params: What the flow can be set up with, read back out of the schema the daemon
+        answers it as.
       resumable: Whether a run of it can be picked up where it left off.
       outworlders: The `Outworlder` roles, by name, in the order the flow declares them:
         whoever is at this prompt, once apiece, each with a transcript of what it asks.
@@ -2161,35 +2167,150 @@ class Declared(NamedTuple):
         return tuple(one.name for one in self.envs)
 
 
-def declared_of(flow: str) -> Declared | None:
+#: What a daemon answered `flows.get` with for each flow, by the daemon, the workspace it was
+#: asked in and the flow -- or why it refused to, in its words. Kept while a page is open on
+#: it: what a flow declares is read once, never as something is drawn, and read again when a
+#: page opens or lands something that may change it (:func:`forget_declared`).
+_DECLARED: dict[tuple[str, str, str], Declaration | str] = {}
+
+
+def forget_declared(flow: str | None = None) -> None:
+    """Lets go of what was answered of a flow, for it to be asked of the daemon again.
+
+    Called where a page opens on flows and where something lands that may have changed one --
+    an install, an update, an edit, a set-up saved -- rather than on a clock.
+
+    Args:
+      flow: The flow, by the name it is offered under, or None for every flow.
+    """
+    for key in list(_DECLARED):
+        if flow is None or key[2] == flow:
+            _DECLARED.pop(key, None)
+
+
+def declaration(flow: str, daemon: str | None = None) -> Declaration | str:
+    """What a daemon says a flow declares, or why it will not say.
+
+    Asked once per flow and kept (:data:`_DECLARED`), so called off the event loop the first
+    time and anywhere after. Only the daemon's 404 is kept as the flow's refusal: a daemon
+    that could not be reached, or failed to answer, is asked again next time, rather than
+    the flow being held broken.
+
+    Args:
+      flow: The flow, by the name it is offered under.
+      daemon: The daemon, by name: this machine's, in the workspace the interface runs in,
+        unless another is named, in its user's home. None for this machine's.
+
+    Returns:
+      The declaration, or why the daemon refused it -- a flow not on offer there, or one that
+      will not load -- in its words, or why it could not be asked.
+    """
+    daemon = daemon or LOCAL_DAEMON
+    within = _machine_wide(daemon)
+    key = (daemon, within.get("workspace", ""), flow)
+    held = _DECLARED.get(key)
+    if held is not None:
+        return held
+    from hmz.model.flows import Declaration
+    from hmz.rpc import Code, RpcError
+
+    try:
+        said = _rpc(daemon, "flows.get", {**within, "name": flow})
+    except _UNREACHED as why:
+        refused = why.__cause__
+        if not isinstance(refused, RpcError) or refused.code != Code.NOT_FOUND:
+            # Not a refusal of the flow, but of this call: asked again next time.
+            return str(why)
+        held = str(why).removeprefix(f"{flow} cannot be set up: ")
+    else:
+        held = Declaration.read(cast("Mapping[str, Any]", said or {}))
+    _DECLARED[key] = held
+    return held
+
+
+#: The flows being asked of this machine's daemon off the event loop by :func:`declared_soon`.
+_ASKING_DECLARED: set[str] = set()
+_ASKING_LOCK = threading.Lock()
+
+
+def declared_soon(flow: str) -> Declaration | str | None:
+    """What this machine's daemon has said a flow declares, without waiting for it to say.
+
+    For what is drawn: a flow not yet asked about is asked off the event loop, once at a time,
+    and is answered at the next drawing.
+
+    Args:
+      flow: The flow, by the name it is offered under.
+
+    Returns:
+      What :func:`declaration` answered, or None while it has not yet.
+    """
+    within = _machine_wide(LOCAL_DAEMON)
+    held = _DECLARED.get((LOCAL_DAEMON, within.get("workspace", ""), flow))
+    if held is not None:
+        return held
+    with _ASKING_LOCK:
+        if flow in _ASKING_DECLARED:
+            return None
+        _ASKING_DECLARED.add(flow)
+
+    def asks() -> None:
+        try:
+            declaration(flow)
+        finally:
+            with _ASKING_LOCK:
+                _ASKING_DECLARED.discard(flow)
+
+    threading.Thread(target=asks, name="flow-declared", daemon=True).start()
+    return None
+
+
+def declared_of(flow: str, daemon: str | None = None) -> Declared | None:
     """What a flow declares, or None for a flow that will not load.
 
     Args:
       flow: The flow, by the name it was offered under -- not by the file that name resolves
         to, since a module may hold several and which of them was asked for is the half after
         the colon.
+      daemon: The daemon to ask, as :func:`declaration` takes it.
 
     Returns:
-      Its roles, params and marks, and None where reading the flow raised at all -- which is
-      a flow to report rather than a reason for a menu not to draw.
+      Its roles, params and marks, and None where the daemon would not say -- which is a flow
+      to report rather than a reason for a menu not to draw.
     """
-    from hmz.runtime.flowing import resolved
+    from hmz.model.flows import params_model as modelled
 
+    said = declaration(flow, daemon)
+    if isinstance(said, str):
+        return None
     try:
-        said = resolved(flow).describe()
-    except Exception:  # noqa: BLE001 -- a flow that will not load is still not a crash
+        params = modelled(said.params or {})
+    except Exception:  # noqa: BLE001 -- a schema nothing here reads is a flow to report
         return None
     return Declared(
         tuple(one for one in said.agents if not one.auto),
         tuple(one for one in said.envs if not one.auto),
-        said.params,
+        params,
         resumable=said.resumable,
         outworlders=tuple(one.name for one in said.agents if one.auto),
     )
 
 
+#: What this machine's daemon last said of each CLI as `flows.backends` answered it: whether
+#: it may be fallen back on in this workspace, what is missing for each and the line that
+#: adds it, and which are still to install. Written wherever that is asked
+#: (:func:`agents_here`), and read beside what was answered with it.
+_READY: dict[str, bool] = {}
+_INSTALLS: dict[str, str] = {}
+_UNINSTALLED: set[str] = set()
+
+
 def serves(backend: str, role: AgentRole | None) -> bool:
     """Whether one CLI could fill an agent role, as a run of the flow would ask it.
+
+    As the daemon said: it names, for each role, the CLIs installed there that could. One not
+    installed yet is held only to the harness the role names, which is all that can be said
+    of a CLI that is not there to ask.
 
     Args:
       backend: The CLI.
@@ -2200,9 +2321,21 @@ def serves(backend: str, role: AgentRole | None) -> bool:
       False for a CLI that is not the harness the role names, or that cannot do what the
       role declares it must; True otherwise.
     """
-    from hmz.runtime.flowing import serves as serving
+    if role is None or backend in role.clis:
+        return True
+    return backend in _UNINSTALLED and role.harness in ("", backend)
 
-    return serving(backend, role)
+
+def adding(backend: str) -> str:
+    """The line that installs a CLI whose extra is missing, as the daemon last said it.
+
+    Args:
+      backend: The CLI.
+
+    Returns:
+      What is missing and the command that adds it, or "" for a CLI it said nothing of.
+    """
+    return _INSTALLS.get(backend, "")
 
 
 def opens_on(
@@ -2217,7 +2350,9 @@ def opens_on(
     on the day it was written.
 
     Args:
-      agents: The backends there are, and what each of them says it runs.
+      agents: The backends there are, and what each of them says it runs, as
+        :func:`agents_here` answered them -- which is also what says which of them may be
+        opened without further setup.
       role: What the flow declared of the role, or None for any.
 
     Returns:
@@ -2225,7 +2360,7 @@ def opens_on(
       can be opened without further setup.
     """
     for backend, found in agents.items():
-        if found and serves(backend, role) and _hmz().ready_to_open(backend):
+        if found and serves(backend, role) and _READY.get(backend, False):
             # Not the hardest effort, which is where the cursor starts: that is the one to
             # reach for, and this is the one to spend before anybody has asked for anything.
             # `high` where the model takes it, which is nearly always -- and the least it
@@ -2241,34 +2376,28 @@ def opens_on(
     return []
 
 
-def why_not(flow: str) -> str:
+def why_not(flow: str, daemon: str | None = None) -> str:
     """Why a flow will not load, in the words of whatever refused it.
 
     "will not load" on its own is a dead end: the reasons are nothing alike -- a flowverse
     that has not been fetched, a module the flow imports that is not installed, a syntax
     error somebody just wrote, a module holding several flows and none of them named -- and
-    each is fixed somewhere else. So the reason is read off the exception rather than
-    swallowed, and shown where the flow is picked.
-
-    Read by loading the flow again, which only happens on the path where it has already
-    failed: the answer is worth one more read of a file that did not work.
+    each is fixed somewhere else. So the reason is what the daemon refused the flow with,
+    and shown where the flow is picked.
 
     Args:
       flow: The flow, by the name it was offered under.
+      daemon: The daemon to ask, as :func:`declaration` takes it.
 
     Returns:
-      The first line of what was raised, as the type and what it said -- or "" for a flow
-      that loads, this being asked only of one that did not.
+      The first line of what the daemon said -- or "" for a flow that loads, this being
+      asked only of one that did not.
     """
-    try:
-        _hmz().flows.declared(flow)
-    except Exception as why:  # noqa: BLE001 -- the reason is the answer here
-        said = str(why).strip().splitlines()
-        first = said[0].strip() if said else ""
-        # Its type where it said nothing of its own: `KeyError` alone is thin, and thinner
-        # still is a blank line after a colon.
-        return first or type(why).__name__
-    return ""
+    said = declaration(flow, daemon)
+    if not isinstance(said, str):
+        return ""
+    lines = said.strip().splitlines()
+    return lines[0].strip() if lines else ""
 
 
 def bad(said: str) -> str:
@@ -2304,12 +2433,12 @@ def params_model(flow: str) -> type[BaseModel] | None:
     """What a flow can be set up with, where it takes anything at all.
 
     Args:
-      flow: The flow, by name or as a path.
+      flow: The flow, by the name it is offered under.
 
     Returns:
-      Its params model, or None for a flow whose params have no fields -- a sheet with
-      nothing on it is not a question -- and for one that will not load, which is a flow to
-      report where it is run rather than here.
+      Its params model, read back out of the schema the daemon answers, or None for a flow
+      whose params have no fields -- a sheet with nothing on it is not a question -- and for
+      one that will not load, which is a flow to report where it is run rather than here.
     """
     declared = declared_of(flow)
     if declared is None or not declared.params.model_fields:
@@ -2413,11 +2542,19 @@ def budget_of(flow: str) -> Budget | None:
       flow: The flow.
 
     Returns:
-      The budget, or None for a flow nobody has set one for here. What was written down is
-      read back rather than trusted, so a settings file somebody edited by hand into
-      something that is not a budget is one that asks again.
+      The budget, as this machine's daemon says the workspace last set it, or None for a
+      flow nobody has set one for here. A flow the daemon says nothing of -- one named by
+      its path, which `flows.get` never loads, or one that will not load -- is read where
+      the workspace keeps it. What was written down is read back rather than trusted, so a
+      settings file somebody edited by hand into something that is not a budget is one that
+      asks again.
     """
-    return budget_from(_hmz().settings.budget(flow))
+    said = declaration(flow)
+    return budget_from(
+        _hmz().settings.budget(flow)
+        if isinstance(said, str)
+        else (said.remembered or {}).get("budget")
+    )
 
 
 def budget_from(kept: object) -> Budget | None:
@@ -5444,7 +5581,7 @@ class Clis(Picks):
                 (
                     backend,
                     backend,
-                    _hmz().adding(backend)
+                    adding(backend)
                     if backend in self._unavailable
                     else t("{n} models", n=len(self._agents[backend]))
                     if self._agents[backend]
@@ -5458,15 +5595,11 @@ class Clis(Picks):
         if self._rows:
             return ""
         role = self._role
-        if role is not None and (role.harness is not None or role.capabilities):
-            asked = [
-                *([str(role.harness)] if role.harness is not None else []),
-                *sorted(one.__name__ for one in role.capabilities),
-            ]
+        if role is not None and role.harness:
             return t(
                 "the role {role} needs {needs}, and no CLI installed here has that",
                 role=escape(role.name),
-                needs=escape(", ".join(asked)),
+                needs=escape(role.harness),
             )
         return t("No harness installed here can fill it.")
 
@@ -12945,12 +13078,18 @@ def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, 
     nobody chose; nothing at all for a daemon that was not reached, as for one with nothing
     installed.
 
+    Which of them may be fallen back on in this workspace, and the line that installs each
+    of the rest, are kept as it answered them, for :func:`opens_on` and :func:`adding`.
+
     Returns:
       The CLIs installed, and apart from them the ones whose extra is missing, each as the
       models it will offer once added.
     """
     try:
-        said = cast("dict[str, Any]", _rpc(LOCAL_DAEMON, "flows.backends") or {})
+        said = cast(
+            "dict[str, Any]",
+            _rpc(LOCAL_DAEMON, "flows.backends", _machine_wide(LOCAL_DAEMON)) or {},
+        )
     except (LookupError, OSError, RuntimeError, ValueError):
         return {}, {}
 
@@ -12977,10 +13116,47 @@ def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, 
 
     clis = cast("dict[str, Any]", said.get("clis") or {})
     installable = cast("dict[str, Any]", said.get("installable") or {})
+    _READY.clear()
+    _READY.update(
+        {
+            cli: bool(cast("dict[str, Any]", held or {}).get("ready"))
+            for cli, held in clis.items()
+        }
+    )
+    _UNINSTALLED.clear()
+    _UNINSTALLED.update(str(cli) for cli in installable)
+    _INSTALLS.clear()
+    _INSTALLS.update(
+        {
+            str(cli): str(line)
+            for cli, line in cast("dict[str, Any]", said.get("adding") or {}).items()
+        }
+    )
     return (
         {cli: models(cli, own(held)) for cli, held in clis.items()},
         {cli: models(cli, listed) for cli, listed in installable.items()},
     )
+
+
+def flows_here(workspace: str) -> tuple[str, ...] | None:
+    """The flows on offer in a workspace, by name, as this machine's daemon lists them.
+
+    Args:
+      workspace: The workspace, which need not exist: its own flows are among them.
+
+    Returns:
+      Their names, in the order `flows.list` answers them, or None for a daemon that was not
+      reached.
+    """
+    try:
+        said = cast(
+            "dict[str, Any]",
+            _rpc(LOCAL_DAEMON, "flows.list", {"workspace": workspace}) or {},
+        )
+    except _UNREACHED:
+        return None
+    listed = cast("list[dict[str, Any]]", said.get("flows") or [])
+    return tuple(str(one.get("name") or "") for one in listed)
 
 
 def kept_here(workspace: str) -> dict[str, Any]:
@@ -13017,28 +13193,6 @@ def keeps_here(workspace: str, **said: Any) -> dict[str, Any]:
             LOCAL_DAEMON, "settings.set", {"workspace": workspace, **said}, writes=True
         )
         or {}
-    )
-
-
-def remembered_here(workspace: str, flow: str) -> dict[str, Any]:
-    """What a workspace last set a flow up with, as `flows.get` answers it under `remembered`.
-
-    Args:
-      workspace: The workspace.
-      flow: The flow, by the name it is offered under.
-
-    Returns:
-      Its `agents` as `-a` spells them, `envs`, `params`, `budget`, `profile_flow`,
-      `profile_environment` and `backup`; or nothing, for a flow not on offer there -- one
-      named by its path -- or a daemon that was not reached.
-    """
-    try:
-        held = _rpc(LOCAL_DAEMON, "flows.get", {"workspace": workspace, "name": flow})
-    except (LookupError, OSError, RuntimeError, ValueError):
-        return {}
-    remembered: object = cast("dict[str, Any]", held or {}).get("remembered")
-    return (
-        dict(cast("dict[str, Any]", remembered)) if isinstance(remembered, dict) else {}
     )
 
 
