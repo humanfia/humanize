@@ -23,6 +23,8 @@ from hmz import config
 from hmz.coganchor import backends, nous
 from hmz.coganchor import settings as kept
 from hmz.coganchor.machines import store
+from hmz.model.nous import POLICIES as WAITS
+from hmz.model.nous import Graph, Node, Nous, chain
 from hmz.reach.daemons import Daemons
 from hmz.runtime.kept import Runs
 from hmz.runtime.settings import POLICIES, Settings, Target
@@ -107,20 +109,20 @@ def _written(workspace: Path) -> dict[str, Any]:
     other = workspace.parent / "other"
     other.mkdir()
     Settings(other).keeps()
-    nous.put(nous.Nous("claude/opus", tries=2, then=nous.chain(["codex/gpt-5"])))
+    nous.put(Nous("claude/opus", tries=2, then=chain(["codex/gpt-5"])))
     nous.put(
-        nous.Nous(
+        Nous(
             "pool",
-            graph=nous.Graph(
+            graph=Graph(
                 "a",
                 (
-                    nous.Node(
+                    Node(
                         "a",
                         balance="shuffle",
                         among=(("claude/opus", 2), ("codex/gpt-5", 1)),
                         on=(("*", "b"),),
                     ),
-                    nous.Node("b", use="claude/sonnet"),
+                    Node("b", use="claude/sonnet"),
                 ),
             ),
         )
@@ -234,7 +236,7 @@ def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:
     assert _props(top["tui"]) == {one.name for one in dataclasses.fields(own.Kept)}
     assert set(top["tui"]["properties"]["appearance"]["enum"]) == set(own.APPEARANCES)
     assert set(top["tui"]["properties"]["language"]["enum"]) == {"", *LANGUAGES}
-    assert set(defs["policy"]["enum"]) == {one.name for one in nous.POLICIES}
+    assert set(defs["policy"]["enum"]) == {one.name for one in WAITS}
     assert set(defs["target"]["properties"]["policies"]["items"]["enum"]) == set(
         POLICIES
     )
