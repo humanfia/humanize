@@ -12,6 +12,8 @@
 # bridge is an exec:// target's {target:argv} in prot/coganchor/effects.yaml. The host's
 # standard input and output carry host.openrpc.json, and the bridge's those of its command:
 # both are inbound interfaces, not observability.
+# Humanize's own backends (hmz/src/hmz/envbackends/builtin/<id>/) run in that same host, so
+# what each of them does is declared here too, each line annotated with the backend using it.
 version: 1
 unit: envbackend
 
@@ -20,6 +22,7 @@ filesystem:
     - "{arg:package}/hmz.toml"  # the host and the bridge, for [backend] object
     - "{arg:package}/**"  # the backend's modules, imported
     - "{arg:site}/**"  # what it depends on, imported, and the .pth files there
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # used by hmz's built-in swarm backend: the saved ssh runtimes a manager or a node is reached by
   write:
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:backend}.{arg:runtime}.lock  # sharing.held: opened to append, nothing written, flock'd
     - ${TMPDIR}/hmz-{uid}/.{arg:backend}.{arg:runtime}.lock
@@ -29,10 +32,11 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:backend}.{arg:runtime}.lock
     - ${TMPDIR}/hmz-{uid}/.{arg:backend}.{arg:runtime}.lock
   delete: []
-  tmpdir: false
+  tmpdir: true  # used by hmz's built-in swarm backend: ${TMPDIR}/hmz.* per service, made and removed with it
 
 network:
-  outbound: []
+  outbound:
+    - docker+{settings:runtimes}  # used by hmz's built-in swarm backend, by `docker`: a swarm's manager, and its nodes' daemons
   listen: []
 
 env:
@@ -41,16 +45,20 @@ env:
     - TMPDIR  # where XDG_RUNTIME_DIR names none, as Python's temporary directory is found
     - TEMP
     - TMP
+    - XDG_CONFIG_HOME  # used by hmz's built-in swarm backend: where settings.toml is
+    - HOME  # used by hmz's built-in swarm backend: a `~/...` workdir and TLS directory
+    - PATH  # used by hmz's built-in swarm backend: where `docker` is
   write: []
 
 subprocess:
-  exec: []
+  exec:
+    - docker  # used by hmz's built-in swarm backend: info, node ls/inspect, service create/ls/inspect/ps/rm, inspect --type task, and run --rm to ask whose a remote workspace is
   ipc:
     - signal:0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
 
 system:
-  clock: false
-  random: false
+  clock: true  # used by hmz's built-in swarm backend: how long a manager has taken to answer
+  random: true  # used by hmz's built-in swarm backend: 8 hex digits of a service's name
   hardware: []
 
 observability:

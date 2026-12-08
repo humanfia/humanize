@@ -196,12 +196,11 @@ def test_an_ssh_workdir_neither_absolute_nor_under_home_is_unavailable(
         open_env(_spec(EnvBackendKind.SSH, "gpu", workdir))
 
 
-# -------------------------------------------------------------- docker, swarm, Apple, Slurm
+# ---------------------------------------------------------------- docker, Apple, Slurm
 
 
 _RUNTIMES = [
     (EnvBackendKind.DOCKER, machines.DOCKER, "docker host"),
-    (EnvBackendKind.SWARM, machines.SWARM, "docker swarm"),
     (EnvBackendKind.APPLE_CONTAINER, machines.APPLE_CONTAINER, "apple-container host"),
     (EnvBackendKind.SLURM, machines.SLURM, "Slurm cluster"),
 ]
@@ -243,7 +242,7 @@ def test_a_runtime_nobody_saved_or_that_cannot_be_read_is_unavailable(
 
 @pytest.mark.parametrize(
     ("backend", "kind"),
-    [(EnvBackendKind.DOCKER, machines.DOCKER), (EnvBackendKind.SWARM, machines.SWARM)],
+    [(EnvBackendKind.DOCKER, machines.DOCKER)],
 )
 def test_a_home_workdir_is_only_for_a_daemon_on_this_machine(
     saved: dict[tuple[str, str], Runtime], backend: EnvBackendKind, kind: str

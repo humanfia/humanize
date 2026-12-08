@@ -8,8 +8,12 @@ description: Write the kind of machine environments are brought up on, as a pack
 An env backend is the kind of machine an environment is brought up on: what `-e <backend>@<runtime>/<path>` names before the `@`. This machine, an ssh host, a container on a docker daemon and a job on a Slurm cluster are each one, and a sandbox platform of your own can be one too. A backend is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and is written against `hmz.envbackends`.
 
 ::: warning In progress
-hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages; until each has, hmz opens it itself, and a package found under its id opens its environments in its place.
+hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages; until each has, hmz opens it itself, and a package found under its id opens its environments in its place. `swarm` already is one.
 :::
+
+## A worked example: `swarm`
+
+hmz's own `swarm` backend is a package like any other, shipped inside hmz at `hmz/src/hmz/envbackends/builtin/swarm/` and found as `builtin`, so a package of id `swarm` in your workspace or your user directory stands in for it. Its `hmz.toml` says `pool = "accelerated"`, `env-mixins = ["cpu", "memory", "gpu", "image"]` and `here-default = true`, so `-e swarm/<path>` is the swarm this machine manages. Its `open` holds the runtime with `sharing.held_async`, counts what its running services hold off their labels, creates one service of one task, lets go of the runtime, and waits for a node to take the task, reporting each step through `req.progress`. It answers a sandbox whose `target` is `docker://<container>@<daemon of that node>`, so coganchor reaches the task as it reaches any container; `sweep` removes the services of runs that died, and `check` asks the manager which of its nodes may take a task.
 
 ## The package
 
@@ -82,7 +86,8 @@ hmz opens a machine the first time a role's environment is used, after asking `s
 
 - A `target` of `local` is this machine. hmz runs commands and reads and writes files here directly, as it does for `local/<path>`, and an agent working there runs here too.
 - Any other `target` is reached through coganchor, which ships its `coganchor` program there and runs an anchor. Files, commands and terminals go over the anchor, and an agent working there is put on it.
-- `resources`, where the sandbox gives it, is what a flow's resource mixins see. Otherwise hmz reads what the machine has.
+- `resources`, where the sandbox gives it, is what a flow's resource mixins see. Otherwise hmz reads what the machine has. A field of `Resources` the backend leaves unset is also read off the machine: a container given a memory limit and no CPU limit sets `memory` alone, and has every CPU its host has.
+- A `~/...` workdir the backend answers absolute, as `workdir`, says where `~` is: hmz reads `~` as that home there, not the home of whoever commands run as on the machine. A container whose directories are this machine's does this.
 
 A backend that runs commands itself answers `target="exec"`:
 

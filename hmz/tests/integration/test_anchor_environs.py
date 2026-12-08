@@ -604,15 +604,17 @@ WITHIN = BOUND + 10
 
 @pytest.fixture
 def bounded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Has every question for a daemon, and every container or service made, wait `BOUND`."""
-    from hmz.coganchor.machines import docker as docker_machine
-    from hmz.coganchor.machines import swarm as swarm_machine
-    from hmz.runtime.flowing import environing_docker, environing_swarm
+    """Has every question for a daemon, and every container made, wait `BOUND`.
 
-    for module in (docker_machine, environing_docker, environing_swarm):
+    In this process: a swarm's services are made in its backend's host, and a manager that
+    stalls is the swarm backend's unit tests'.
+    """
+    from hmz.coganchor.machines import docker as docker_machine
+    from hmz.runtime.flowing import environing_docker
+
+    for module in (docker_machine, environing_docker):
         monkeypatch.setattr(module, "_ASKING", BOUND)
-    for module in (docker_machine, swarm_machine):
-        monkeypatch.setattr(module, "_MAKING", BOUND)
+    monkeypatch.setattr(docker_machine, "_MAKING", BOUND)
 
 
 @pytest.mark.timeout(60)
@@ -650,45 +652,6 @@ async def test_a_container_a_stalled_daemon_makes_after_all_is_removed_only_if_i
     else:
         assert removed == [["rm", "--force", f"cid-{name}"]]
         assert far.containers() == []
-
-
-@pytest.mark.timeout(60)
-@pytest.mark.usefixtures("bounded")
-@pytest.mark.parametrize("theirs", [False, True], ids=["ours", "another-host"])
-async def test_a_service_a_stalled_manager_creates_after_all_is_removed_only_if_it_is_ours(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    work: Path,
-    theirs: bool,
-) -> None:
-    manager = swarm(tmp_path, monkeypatch)
-    manager.stall(
-        monkeypatch, "service create", labels={HOST: "elsewhere"} if theirs else {}
-    )
-    driver = _opened(f"work=swarm{work}")
-    began = time.monotonic()
-    try:
-        with pytest.raises(
-            EnvConnectionError,
-            match=r"could not connect to swarm: .*did not answer within 1\.5s",
-        ):
-            await probe(driver)
-        took = time.monotonic() - began
-    finally:
-        await driver.close()
-
-    assert took < WITHIN
-    calls = manager.calls("docker")
-    (created,) = [one for one in calls if one[:2] == ["service", "create"]]
-    name = _name_of(created)
-    assert ["service", "inspect", name] in calls
-    if theirs:
-        assert not [one for one in calls if one[:2] == ["service", "rm"]]
-        assert manager.services() == [name]
-    else:
-        assert ["service", "rm", name] in calls
-        assert manager.services() == []
-    assert _mirrored() == []
 
 
 @linux
