@@ -23,7 +23,6 @@ from hmz.model import Refused
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
 
 class _Running:
@@ -38,7 +37,7 @@ class _Running:
         self.stopped = threading.Event()
         self.closed = threading.Event()
         #: The epic, once named; none, as before its `run` snapshot, unless a test names one.
-        self.epic: Path | None = None
+        self.epic: str | None = None
 
     def watch(self, heard: object) -> None:
         self.watched.append(heard)
@@ -318,11 +317,9 @@ def backing(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
 def test_an_epic_whose_backups_are_done_is_left_at_once(
     runtime: mock.Mock, capsys: pytest.CaptureFixture[str], backing: list[bool]
 ) -> None:
-    from pathlib import Path
-
     backing.append(True)
     running = runtime.run.return_value = _Running()
-    running.epic = Path("/e/20261117T000000.000Z-abcdef")
+    running.epic = "20261117T000000.000Z-abcdef"
 
     assert main(["exec", "x"]) == 0
     assert capsys.readouterr().err == ""
@@ -332,11 +329,9 @@ def test_an_epic_whose_backups_are_done_is_left_at_once(
 def test_exec_waits_for_the_backups_of_its_epic(
     runtime: mock.Mock, capsys: pytest.CaptureFixture[str], backing: list[bool]
 ) -> None:
-    from pathlib import Path
-
     backing.extend([False, True])
     running = runtime.run.return_value = _Running()
-    running.epic = Path("/e/20261117T000000.000Z-abcdef")
+    running.epic = "20261117T000000.000Z-abcdef"
 
     assert main(["exec", "x"]) == 0
     assert capsys.readouterr().err == "hmz exec: backing the epic up\n"
@@ -346,11 +341,9 @@ def test_exec_waits_for_the_backups_of_its_epic(
 def test_a_backup_not_done_in_time_is_left_saying_so(
     runtime: mock.Mock, capsys: pytest.CaptureFixture[str], backing: list[bool]
 ) -> None:
-    from pathlib import Path
-
     backing.append(False)
     running = runtime.run.return_value = _Running()
-    running.epic = Path("/e/20261117T000000.000Z-abcdef")
+    running.epic = "20261117T000000.000Z-abcdef"
 
     assert main(["exec", "x"]) == 0
     assert capsys.readouterr().err == (

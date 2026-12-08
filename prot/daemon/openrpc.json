@@ -4541,7 +4541,7 @@
     {
       "name": "runs.get",
       "summary": "One epic.",
-      "description": "The EpicRow plus at, whole task, ref, agents (name, role, runs, backend, model, effort, provider), sessions, envs, used, params, budget, picked_up, profile_flow, profile_environment, picks_up, foreign, calls (tree). A backup counts as finished once backed holds the target with at >= ended. Unknown name 404 `There is no epic <name>.`",
+      "description": "The EpicRow plus at, whole task, ref, agents (name, role, runs, backend, model, effort, provider), sessions (agent, backend, provider, ident, name, at, flow, parent, record, where, harness), envs, used, params, budget, picked_up, profile_flow, profile_environment, picks_up, foreign, state (what the epic's own flow kept as ctx.state, {} for nothing), calls (tree: flow, task, record, began, ended, how, calls). A backup counts as finished once backed holds the target with at >= ended. Unknown name 404 `There is no epic <name>.`",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4635,6 +4635,93 @@
         "epic": "name"
       },
       "x-hmz-writes": false
+    },
+    {
+      "name": "runs.traced",
+      "summary": "Gather an epic's sessions into a Chrome trace and give a read handle of it.",
+      "description": "Gathers the sessions the epic opened, and its profiles, into one Chrome trace; start and end bound the sessions by time, in any wording dateparser reads. With keep (default true) the trace is also written into the epic's traces/ as `<YYYYMMDDTHHMMSSZ>.trace.json`, at saying where; without, nothing is written there and at is \"\". Answers at, handle (a read handle for files.read), filename, size. A time it cannot read is 400 `Cannot parse time: <text>.`; an unknown name 404.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "start",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "end",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "keep",
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "traced",
+        "schema": {
+          "type": "object",
+          "required": [
+            "at",
+            "handle",
+            "filename",
+            "size"
+          ],
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "handle": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "filename": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "epic",
+        "epic": "name"
+      },
+      "x-hmz-writes": true
     },
     {
       "name": "runs.timeline",
@@ -4778,7 +4865,7 @@
     {
       "name": "runs.bundle",
       "summary": "Write an epic's .hmzepic and give a read handle of it.",
-      "description": "Writes the epic's .hmzepic and answers handle (a read handle for files.read), filename `<name>.hmzepic`, size, type `application/vnd.hmz.epic+gzip`.",
+      "description": "Writes the epic's .hmzepic and answers handle (a read handle for files.read), filename `<name>.hmzepic`, size, type `application/vnd.hmz.epic+gzip`, and manifest, the archive's manifest.json as written.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4797,7 +4884,8 @@
             "handle",
             "filename",
             "size",
-            "type"
+            "type",
+            "manifest"
           ],
           "properties": {
             "handle": {
@@ -4811,6 +4899,9 @@
             },
             "type": {
               "const": "application/vnd.hmz.epic+gzip"
+            },
+            "manifest": {
+              "type": "object"
             }
           }
         }
