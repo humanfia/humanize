@@ -10,10 +10,12 @@ import pytest
 from hmz.coganchor import settings
 from hmz.coganchor.machines.store import (
     add,
+    backend_runtimes,
     daemon,
     daemon_of,
     fallbacks,
     find,
+    find_backend,
     imports,
     node_of,
     remove,
@@ -21,6 +23,7 @@ from hmz.coganchor.machines.store import (
     runtimes,
     saved,
     target,
+    workdir_of,
     write,
 )
 from hmz.coganchor.transport import Endpoint
@@ -32,6 +35,7 @@ from hmz.model.machines import (
     SSH,
     SWARM,
     AppleContainerRuntime,
+    BackendRuntime,
     DockerRuntime,
     SlurmRuntime,
     SSHRuntime,
@@ -164,7 +168,7 @@ def test_an_entry_that_does_not_read_is_saved_but_not_a_runtime() -> None:
     assert find(SSH, "-bad") is None
 
 
-@pytest.mark.parametrize(("backend", "name"), [("ftp", "x"), (SSH, "-x")])
+@pytest.mark.parametrize(("backend", "name"), [("no_such", "x"), (SSH, "-x")])
 def test_asking_after_a_runtime_there_could_not_be_is_refused(
     backend: str, name: str
 ) -> None:
@@ -367,3 +371,51 @@ def test_two_hosts_that_would_share_a_name_import_once(tmp_path: Path) -> None:
     assert [one.alias for one in imports(at)] == ["a+b"]
     with pytest.raises(ValueError, match="is imported as a-b"):
         imports(at, ["a+b", "a-b"])
+
+
+# ------------------------------------------------------------- any other backend's runtime
+
+
+def test_a_runtime_of_another_backend_is_kept_under_its_id() -> None:
+    made = BackendRuntime(
+        backend="e2b", name="sb", config={"template": "base"}, fallback=("docker:box",)
+    )
+
+    assert add(made) == made
+
+    assert find_backend("e2b", "sb") == made
+    assert find("e2b", "sb") is None
+    assert saved("e2b", "sb")
+    assert written()["runtimes"]["e2b"]["sb"] == {
+        "template": "base",
+        "fallback": ["docker:box"],
+    }
+    assert fallbacks("e2b", "sb") == (("docker", "box"),)
+    assert runtimes() == []
+    with pytest.raises(ValueError, match="already exists"):
+        add(made)
+
+
+def test_every_runtime_of_another_backend_is_listed_by_backend_then_by_name() -> None:
+    write(BackendRuntime(backend="zz", name="b", config={"workdir": "/w"}))
+    write(BackendRuntime(backend="e2b", name="a"))
+    write(BackendRuntime(backend="zz", name="a"))
+    write(SSHRuntime(name="h", host="h"))
+    settings.changes(lambda held: held["runtimes"]["zz"].update(bad="junk"))
+
+    assert [(one.backend, one.name) for one in backend_runtimes()] == [
+        ("e2b", "a"),
+        ("zz", "a"),
+        ("zz", "b"),
+    ]
+    assert [one.name for one in backend_runtimes("e2b")] == ["a"]
+    assert workdir_of("zz", "b") == "/w"
+    assert workdir_of("zz", "nope") == ""
+
+
+def test_a_runtime_of_another_backend_is_taken_away() -> None:
+    write(BackendRuntime(backend="e2b", name="sb"))
+
+    assert remove("e2b", "sb")
+    assert find_backend("e2b", "sb") is None
+    assert not remove("e2b", "sb")

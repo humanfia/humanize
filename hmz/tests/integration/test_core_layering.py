@@ -78,6 +78,8 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.runtime.flowing": {
         "hmz.coganchor",
         "hmz.flows",
+        # Which env backends there are, and what each serves: their packages' `hmz.toml`.
+        "hmz.runtime.backending",
         "hmz.runtime.epic",
         "hmz.runtime.telemetry",
     },

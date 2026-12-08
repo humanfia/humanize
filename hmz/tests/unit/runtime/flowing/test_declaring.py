@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Annotated, Any, NotRequired, Required
 
 import pydantic
@@ -12,6 +13,8 @@ from hmz.flows import (
     AgentCollection,
     AntigravityAgent,
     AppleContainerEnv,
+    BackendEnv,
+    BackendEnvPool,
     ClaudeCodeAgent,
     CodexAgent,
     CPUEnvMixin,
@@ -28,6 +31,7 @@ from hmz.flows import (
     GitEnvMixin,
     GoalCommandAgentMixin,
     GPUEnvMixin,
+    GPUEnvPoolMixin,
     GrokBuildAgent,
     HarnessKind,
     ImageEnvMixin,
@@ -51,6 +55,7 @@ from hmz.flows import (
     SlurmEnvPool,
     SshEnv,
 )
+from hmz.runtime.backending import Found, known
 from hmz.runtime.flowing.declaring import (
     AgentRole,
     Declaration,
@@ -564,6 +569,124 @@ class OnBoth(EnvCollection):
 def test_a_backend_typed_role_is_checked(collection: type, says: str) -> None:
     with pytest.raises(FlowDefinitionError, match=says):
         envs_of(collection)
+
+
+# --------------------------------------------------------- roles typed as a found backend
+
+
+def package(id_: str, mixins: tuple[str, ...], pool: str) -> SimpleNamespace:
+    """An env backend found as a package, as far as what it serves."""
+    return SimpleNamespace(
+        id=id_,
+        manifest=SimpleNamespace(
+            backend=SimpleNamespace(env_mixins=mixins, pool=pool, here_default=False)
+        ),
+    )
+
+
+@pytest.fixture
+def toys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two env backends found as packages, `toy` and `cpu`.
+
+    `toy` serves GPUs and fills no pool; `cpu` serves CPUs alone, and fills compute pools.
+    """
+    found = Found(
+        (package("toy", ("cpu", "gpu"), "none"), package("cpu", ("cpu",), "compute"))  # pyright: ignore[reportArgumentType]
+    )
+    monkeypatch.setattr(known, "backends", lambda: found)
+
+
+def test_a_role_typed_as_a_found_backends_own_is_bound_to_it(toys: None) -> None:
+    del toys
+
+    class Toy(BackendEnv, GPUEnvMixin):
+        backend = "toy"
+
+    class Toys(EnvCollection):
+        one: Toy
+
+    (one,) = env_roles(Toys, {**HERE, "Toy": Toy}, {})
+    assert (one.backend, one.gpu_count, one.auto) == ("toy", 1, False)
+    assert {ShellEnvMixin, FilesEnvMixin, ScratchDirEnvMixin} <= one.capabilities
+
+
+def test_a_found_backends_own_takes_only_the_mixins_it_serves(toys: None) -> None:
+    del toys
+
+    class Imaged(BackendEnv, ImageEnvMixin):
+        backend = "toy"
+
+    class Roles(EnvCollection):
+        one: Imaged
+
+    with pytest.raises(
+        FlowDefinitionError,
+        match=r"a toy environment has no image to start from \(toy serves cpu, gpu\)",
+    ):
+        env_roles(Roles, {**HERE, "Imaged": Imaged}, {})
+
+
+@pytest.mark.parametrize(
+    ("backend", "says"),
+    [
+        (
+            "nope",
+            (
+                "no env backend nope is installed; install it with hmz backends "
+                "install, or name one of apple-container, cpu, docker, "
+            ),
+        ),
+        ("No_Id", "which is no env backend's id"),
+    ],
+)
+def test_a_backend_there_is_none_of_is_refused(
+    toys: None, backend: str, says: str
+) -> None:
+    del toys
+    named = backend
+
+    class Unknown(BackendEnv):
+        backend = named
+
+    class Roles(EnvCollection):
+        one: Unknown
+
+    with pytest.raises(FlowDefinitionError, match=says):
+        env_roles(Roles, {**HERE, "Unknown": Unknown}, {})
+
+
+def test_a_pool_is_held_to_what_pools_its_backend_fills(toys: None) -> None:
+    del toys
+
+    class Toy(BackendEnv):
+        backend = "toy"
+
+    class Cpu(BackendEnv):
+        backend = "cpu"
+
+    class Toys(BackendEnvPool[Toy]): ...
+
+    class Gpus(BackendEnvPool[Cpu], GPUEnvPoolMixin): ...
+
+    class Cpus(BackendEnvPool[Anything]):  # pyright: ignore[reportInvalidTypeArguments]
+        backend = "cpu"
+
+    found = {**HERE, "Toy": Toy, "Cpu": Cpu, "Toys": Toys, "Gpus": Gpus, "Cpus": Cpus}
+
+    class Fills(EnvPoolCollection):
+        one: Cpus
+
+    (one,) = pool_roles(Fills, found, {})
+    assert (one.env.declared, one.env.backend) == (Anything, "cpu")
+    for pool, says in (
+        (Toys, "toy fills no pool"),
+        (Gpus, "a cpu pool has no GPUs to cap"),
+    ):
+        refused = type(
+            "Refused", (EnvPoolCollection,), {"__annotations__": {"one": pool}}
+        )
+        with pytest.raises(FlowDefinitionError, match=says):
+            pool_roles(refused, found, {})
 
 
 # ---------------------------------------------------------------------- declaration

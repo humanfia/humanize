@@ -108,13 +108,13 @@ from .defining import (
     load,
 )
 from .envs import (
-    ENV_BACKENDS,
-    ENV_POOL_BACKENDS,
     AcceleratedEnvMixin,
     AcceleratedEnvPoolMixin,
     Acquiring,
     AppleContainerEnv,
     AppleContainerEnvPool,
+    BackendEnv,
+    BackendEnvPool,
     BashEnvMixin,
     ComputeEnvMixin,
     ComputeEnvPoolMixin,
@@ -236,8 +236,6 @@ from .hooks import (
 )
 
 __all__ = [
-    "ENV_BACKENDS",
-    "ENV_POOL_BACKENDS",
     "FACE_GUIDE",
     "HARNESS_AGENTS",
     "HOOK_TYPES",
@@ -256,6 +254,8 @@ __all__ = [
     "AskUserHookAgentMixin",
     "AskUserHookParams",
     "AskUserHookResult",
+    "BackendEnv",
+    "BackendEnvPool",
     "BashEnvMixin",
     "Block",
     "BlockingPreToolUseHookAgentMixin",

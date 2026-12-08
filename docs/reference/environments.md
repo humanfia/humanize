@@ -50,13 +50,15 @@ hmz chat start -e ssh@build-box/~/shop "what does checkout do?"
 | `slurm/lustre/alex/shop` | A job on the cluster this machine submits to, with the cluster's defaults. |
 | `slurm@hpc/lustre/alex/shop` | A job asked for as the runtime saved as `hpc` says. |
 
+The backend is any env backend there is: the six above, and any other one installed as a package (see `hmz backends`), named by its `id`. One there is none of is refused, listing those there are. Without `@<runtime>`, a backend other than `local` means this machine only where its package says `here-default = true` (`docker`, `swarm`, `apple-container` and `slurm` do); any other one needs a runtime saved for it.
+
 Invalid specs stop `hmz exec` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
 
 A `LocalEnv` role uses the directory where the run started and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
 
 ### Backend-typed roles
 
-A role typed as one backend's own environment type takes only that backend: another backend on `-e` is refused before the run starts, a saved runtime's `fallback` list skips runtimes of other backends, and a calling flow passing another backend's environment raises `CapabilityMissing`. Each type already includes what every machine provides: `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin` (with `SubdirEnvMixin`). The container types also include `ImageEnvMixin`.
+A role typed as one backend's own environment type -- a `BackendEnv` subclass whose `backend` names it -- takes only that backend: another backend on `-e` is refused before the run starts, a saved runtime's `fallback` list skips runtimes of other backends, and a calling flow passing another backend's environment raises `CapabilityMissing`. Each type already includes what every machine provides: `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin` (with `SubdirEnvMixin`). The container types also include `ImageEnvMixin`.
 
 | Type | Backend | Pool type |
 | --- | --- | --- |
@@ -67,7 +69,21 @@ A role typed as one backend's own environment type takes only that backend: anot
 | `AppleContainerEnv` | `apple-container` | `AppleContainerEnvPool[E]` |
 | `SlurmEnv` | `slurm` | `SlurmEnvPool[E]` |
 
-`AppleContainerEnv` cannot declare `GPUEnvMixin`. A pool type binds its pool, and its `E`, to its backend; each includes the CPU, memory and (except `AppleContainerEnvPool`) GPU pool caps. `ENV_BACKENDS` and `ENV_POOL_BACKENDS` map each `EnvBackendKind` to its type.
+A role may be declared only with the machine mixins its backend serves, as its package's `env-mixins` lists them (`cpu`, `memory`, `gpu`, `image`): `AppleContainerEnv` cannot declare `GPUEnvMixin`. Humanize's own other backends serve all four; an image on a machine that is no container is ignored. A pool type binds its pool, and its `E`, to its backend; each includes the CPU, memory and (except `AppleContainerEnvPool`) GPU pool caps. A backend whose package says `pool = "none"`, as `local`, fills no pool, and one saying `compute`, as `apple-container`, none deriving from `GPUEnvPoolMixin`.
+
+Any other backend installed is typed the same way, by subclassing `BackendEnv` or `BackendEnvPool[E]` and setting `backend` to its id:
+
+```python
+class Sandbox(BackendEnv, CPUEnvMixin):
+    backend = "e2b"
+    cpu_count = 4
+
+
+class Sandboxes(BackendEnvPool[Sandbox], ComputeEnvPoolMixin):
+    max_cpu_count = 8
+```
+
+A flow naming a backend nobody installed, or two backends at once, or a mixin or pool cap its backend does not serve, is refused with `FlowDefinitionError` when it is read.
 
 ## Backends
 
@@ -108,7 +124,7 @@ max_wait = 600
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `workdir` | string | `""` | Default working directory when the spec omits one. Absolute, or under `~/`. |
-| `fallback` | list | `[]` | Runtimes to try in order when this one cannot hold a role, each `<backend>:<name>`. Cannot contain itself or duplicates. A fallback runtime does not follow its own fallback list. `docker:local`, `swarm:local`, `apple-container:local` and `slurm:local` name the default on this machine, unless a runtime is saved as `local`. |
+| `fallback` | list | `[]` | Runtimes to try in order when this one cannot hold a role, each `<backend>:<name>`, `<backend>` any env backend's id. Cannot contain itself or duplicates. An entry of a backend that is not installed is skipped. A fallback runtime does not follow its own fallback list. `docker:local`, `swarm:local`, `apple-container:local` and `slurm:local` name the default on this machine, unless a runtime is saved as `local`. |
 | `made` | string | `typed` | Origin: `typed`, or `imported` for an ssh host read from an ssh config. |
 
 ### `ssh`

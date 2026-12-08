@@ -20,6 +20,8 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from .kinds import ENV_BACKEND_ID
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
@@ -35,12 +37,14 @@ __all__ = [
     "SWARM",
     "TYPED",
     "AppleContainerRuntime",
+    "BackendRuntime",
     "DockerRuntime",
     "Runtime",
     "SSHHost",
     "SSHRuntime",
     "SlurmRuntime",
     "SwarmRuntime",
+    "backend_runtime",
     "destination",
     "docker_endpoint",
     "expanded",
@@ -49,6 +53,9 @@ __all__ = [
     "named",
     "new",
 ]
+
+#: The one backend no runtime is for: the machine hmz runs on, which `-e local/...` names.
+_LOCAL = "local"
 
 #: The backends a runtime may be for, by the name `-e` gives each.
 SSH = "ssh"
@@ -212,7 +219,8 @@ def _falls_back(backend: str, name: str, fallback: tuple[str, ...]) -> None:
 
     Whether the runtimes it names are there is asked when one is fallen back to, not here: a
     runtime taken away is one an environment cannot be held on, which is a refusal like any
-    other, and the list may well be written before the runtimes it names are.
+    other, and the list may well be written before the runtimes it names are -- or before the
+    env backend they are of is installed.
 
     Raises:
       ValueError: For an entry that names no backend, or a name no runtime may have; for one
@@ -221,10 +229,15 @@ def _falls_back(backend: str, name: str, fallback: tuple[str, ...]) -> None:
     seen: set[str] = set()
     for one in fallback:
         kind, colon, called = one.partition(":")
-        if not colon or kind not in BACKENDS or not NAMED.match(called):
+        if not colon or not ENV_BACKEND_ID.match(kind) or not NAMED.match(called):
             raise ValueError(
-                f"{name}: fallback {one!r} must be <backend>:<name>, the backend "
-                f"one of {', '.join(BACKENDS)}"
+                f"{name}: fallback {one!r} must be <backend>:<name>, the backend an env "
+                f"backend's id, as {', '.join(BACKENDS)} are"
+            )
+        if kind == _LOCAL:
+            raise ValueError(
+                f"{name}: fallback {one!r} names local, which has no runtimes: the "
+                "machine hmz runs on is never fallen back to"
             )
         if (kind, called) == (backend, name):
             raise ValueError(f"{name}: a runtime cannot fall back to itself")
@@ -888,10 +901,105 @@ class SlurmRuntime:
         return {"backend": SLURM, **_fields(self)}
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BackendRuntime:
+    """A runtime of an env backend other than the five above: whatever its own Config takes.
+
+    Its fields are the backend's, and only the backend knows them: they are kept as they
+    were written, and checked by its Config where it is opened or checked.
+
+    Attributes:
+      backend: The backend's id, as `-e <backend>@<name>/<workdir>` names it.
+      name: What it is called.
+      config: Its fields but `fallback`, as JSON holds them.
+      fallback: The runtimes an environment an `-e` puts here moves to, in order, where this
+        one cannot hold it -- each `<backend>:<name>`.
+    """
+
+    backend: str
+    name: str
+    config: Mapping[str, Any] = field(default_factory=dict[str, Any], hash=False)
+    fallback: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not ENV_BACKEND_ID.match(self.backend):
+            raise ValueError(f"{self.backend!r} is not an env backend id")
+        if self.backend == _LOCAL:
+            raise ValueError(f"{self.name}: local has no runtimes")
+        if self.backend in BACKENDS:
+            raise ValueError(
+                f"{self.name}: a {self.backend} runtime is a "
+                f"{_KINDS[self.backend].__name__}, not a BackendRuntime"
+            )
+        named(self.name)
+        _falls_back(self.backend, self.name, self.fallback)
+        for key in self.config:
+            if key in ("backend", "name", "fallback"):
+                raise ValueError(f"{self.name}: {key} is no field of its config")
+
+    @property
+    def workdir(self) -> str:
+        """Where an `-e` naming it with no workdir works: its config's `workdir`, if a path."""
+        said = self.config.get("workdir")
+        return said if isinstance(said, str) else ""
+
+    @property
+    def at(self) -> Path:
+        """The file it is kept in.
+
+        Raises:
+          LookupError: Where nothing that keeps runtimes is loaded in this process.
+        """
+        return _kept()
+
+    def held(self) -> dict[str, Any]:
+        """It as it is written down."""
+        return {
+            "backend": self.backend,
+            "name": self.name,
+            **self.config,
+            "fallback": list(self.fallback),
+        }
+
+
+def backend_runtime(backend: str, name: str, **fields: Any) -> BackendRuntime:
+    """A runtime of an env backend other than the five above, checked, and written nowhere.
+
+    Args:
+      backend: The backend's id.
+      name: What it is called.
+      **fields: Its fields, as :meth:`BackendRuntime.held` writes them: `fallback` a list of
+        strings, every other one the backend's.
+
+    Raises:
+      ValueError: For an id no backend may have, one of the five above, a name no runtime may
+        have, or a fallback that is not a list of `<backend>:<name>`.
+    """
+    fallback = fields.pop("fallback", ())
+    if not isinstance(fallback, (list, tuple)):
+        raise ValueError(f"{name}: fallback cannot be {fallback!r}")  # noqa: TRY004
+    return BackendRuntime(
+        backend=backend,
+        name=name,
+        config=fields,
+        fallback=tuple(str(one) for one in cast("Iterable[Any]", fallback)),
+    )
+
+
 #: One runtime, of whichever backend.
 type Runtime = (
     SSHRuntime | DockerRuntime | SwarmRuntime | AppleContainerRuntime | SlurmRuntime
 )
+
+
+#: The record of each of the five backends whose runtimes Humanize still reads itself.
+_KINDS: Mapping[str, type[Runtime]] = {
+    SSH: SSHRuntime,
+    DOCKER: DockerRuntime,
+    SWARM: SwarmRuntime,
+    APPLE_CONTAINER: AppleContainerRuntime,
+    SLURM: SlurmRuntime,
+}
 
 
 def _fields(runtime: Runtime) -> dict[str, Any]:
@@ -969,13 +1077,7 @@ def new(backend: str, name: str, **fields: Any) -> Runtime:
     """
     if backend not in BACKENDS:
         raise ValueError(f"{backend!r} is not a runtime backend: {', '.join(BACKENDS)}")
-    kind: type[Runtime] = {
-        SSH: SSHRuntime,
-        DOCKER: DockerRuntime,
-        SWARM: SwarmRuntime,
-        APPLE_CONTAINER: AppleContainerRuntime,
-        SLURM: SlurmRuntime,
-    }[backend]
+    kind = _KINDS[backend]
     known = {one.name: one for one in dataclasses.fields(kind)}
     given: dict[str, Any] = {"name": name}
     for key, value in fields.items():

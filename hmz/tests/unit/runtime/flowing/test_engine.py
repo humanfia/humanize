@@ -518,6 +518,13 @@ async def test_a_role_typed_as_a_backends_own_runs_on_it() -> None:
     assert await run_fake(docked, envs={"box": box}) is None
 
 
+async def test_a_role_typed_as_a_backends_own_refuses_one_of_any_other_backend() -> (
+    None
+):
+    with pytest.raises(CapabilityMissing, match=r"typed as docker's own.*given is toy"):
+        await run_fake(docked, envs={"box": FakeEnvDriver(backend="toy")})
+
+
 async def test_run_flow_refuses_what_is_not_a_flow_or_a_budget() -> None:
     with pytest.raises(TypeError, match="not a flow the engine made"):
         await run_flow(object(), "", agents={}, envs={}, params={}, budget=UNLIMITED)  # pyright: ignore[reportArgumentType]

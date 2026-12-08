@@ -79,6 +79,7 @@ function = "__init__:tested"
 | `LocalEnv` | Humanize, with the workspace the run started in. You cannot set it with `-e`. |
 | `Env` | The user running the flow. It can be on this machine, an ssh host, a container or a Slurm job. |
 | `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv` | The user running the flow, on that backend only. See [Environments](/reference/environments#backend-typed-roles). |
+| A `BackendEnv` subclass setting `backend = "<id>"` | The user running the flow, on the env backend installed under that id only. |
 | `Env \| None = None` (or `NotRequired[...]`) | The user running the flow, or nobody. Reads as `None` when omitted. |
 
 `with package:` makes the agents' turns work in `package`. Mixins apply only to methods the flow calls directly. An agent does not need mixins to work in an environment.

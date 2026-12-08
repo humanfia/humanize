@@ -12,6 +12,7 @@ from hmz.coganchor import backends, nous
 from hmz.coganchor.machines import store
 from hmz.flows import EnvBackendKind, HarnessKind
 from hmz.model import AgentSpecError, EnvSpecError
+from hmz.runtime.backending import Found, known
 from hmz.runtime.flowing.specs import (
     AgentSpec,
     EnvSpec,
@@ -54,10 +55,32 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> Saved:
     def respelled(spec: str) -> str:
         return f"<{spec}>"
 
+    def workdir_of(backend: str, name: str) -> str:
+        found = held.runtimes.get((backend, name))
+        return found.workdir if found is not None else ""
+
     monkeypatch.setattr(store, "find", find)
     monkeypatch.setattr(store, "fallbacks", fallbacks)
     monkeypatch.setattr(store, "respelled", respelled)
+    monkeypatch.setattr(store, "workdir_of", workdir_of)
     return held
+
+
+def package(id_: str, *, here: bool = False) -> SimpleNamespace:
+    """An env backend found as a package, as far as what it serves."""
+    return SimpleNamespace(
+        id=id_,
+        manifest=SimpleNamespace(
+            backend=SimpleNamespace(env_mixins=("cpu",), pool="none", here_default=here)
+        ),
+    )
+
+
+@pytest.fixture
+def toys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two env backends found as packages: `toy`, with a default here, and `far`, without."""
+    found = Found((package("toy", here=True), package("far")))  # pyright: ignore[reportArgumentType]
+    monkeypatch.setattr(known, "backends", lambda: found)
 
 
 # ------------------------------------------------------------------------------- -e
@@ -139,6 +162,57 @@ def test_parse_envs_refuses(saved: Saved, value: str, says: str) -> None:
     del saved
     with pytest.raises(EnvSpecError, match=says):
         parse_envs([value])
+
+
+def test_parse_envs_takes_any_backend_there_is(saved: Saved, toys: None) -> None:
+    del toys
+    saved.save("far", "box", "/srv")
+    here, far = parse_envs(["a=toy/x", "b=far@box"])
+    assert (here.backend, here.provider, here.workdir) == (
+        "toy",
+        "",
+        PurePosixPath("/x"),
+    )
+    assert (far.backend, far.provider, far.workdir) == (
+        "far",
+        "box",
+        PurePosixPath("/srv"),
+    )
+    assert type(here.backend) is EnvBackendKind
+
+
+@pytest.mark.parametrize(
+    ("value", "says"),
+    [
+        ("r=nope/x", r"'nope' is not a backend; one of apple-container, docker, far, "),
+        ("r=far/x", "far has nothing on this machine; name a runtime"),
+        (
+            "r=far@box/x",
+            (
+                "no far runtime is saved as 'box'; save one under "
+                r"\[runtimes.far.box\] in settings.toml$"
+            ),
+        ),
+        ("r=toy@local/x", "toy on this machine names no provider"),
+    ],
+)
+def test_parse_envs_refuses_what_a_backend_found_does_not_take(
+    saved: Saved, toys: None, value: str, says: str
+) -> None:
+    del saved, toys
+    with pytest.raises(EnvSpecError, match=says):
+        parse_envs([value])
+
+
+def test_fallbacks_skip_a_backend_there_is_none_of(saved: Saved, toys: None) -> None:
+    del toys
+    saved.lists["docker", "box"] = (("gone", "x"), ("toy", "local"), ("far", "y"))
+    saved.save("docker", "box")
+    (spec,) = parse_envs(["r=docker@box/w"])
+    assert [(one.backend, one.provider) for one in fallbacks(spec)] == [
+        ("toy", ""),
+        ("far", "y"),
+    ]
 
 
 def test_parse_envs_refuses_an_empty_item(saved: Saved) -> None:

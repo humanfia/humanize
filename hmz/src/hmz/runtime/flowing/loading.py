@@ -63,10 +63,9 @@ from hmz.flows import (
 )
 from hmz.model.verses import AT, split
 
-from .declaring import NAME
 from .engine import FlowImpl, current
 from .finding import ENTRY, placed
-from .manifest import FILE, Flow, ManifestError, archived, opened, read
+from .manifest import FILE, NAME, Flow, ManifestError, archived, opened, read
 from .verses import pathed
 
 if TYPE_CHECKING:

@@ -62,8 +62,6 @@ from pydantic import (
     model_validator,
 )
 
-from .declaring import NAME
-
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator
 
@@ -93,6 +91,10 @@ __all__ = [
     "scan",
     "source",
 ]
+
+#: What a flow may be called: what a ref names it by after the colon, so nothing a ref
+#: spells anything else with -- no `:`, `#`, `/`, `@` or whitespace.
+NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
 
 #: The file a flow or a flowverse is described by, at its root.
 FILE = "hmz.toml"
