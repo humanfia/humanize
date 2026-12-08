@@ -37,7 +37,7 @@ from hmz.runtime.backending.finding import named
 from hmz.runtime.backending.hosting import hosted
 from hmz.runtime.flowing.declaring import env_roles, pool_roles
 from hmz.runtime.flowing.environing import MachineEnvDriver
-from hmz.runtime.flowing.environments import open_env, probe, settle
+from hmz.runtime.flowing.environments import local_env, open_env, probe, settle
 from hmz.runtime.flowing.pooling import Ask, Pool
 from hmz.runtime.flowing.specs import EnvSpec
 
@@ -237,6 +237,37 @@ def _spec(runtime: str, workdir: Path) -> EnvSpec:
     from hmz.runtime.flowing.environing_backend import kind_of
 
     return EnvSpec("box", kind_of("fake"), runtime, PurePosixPath(workdir))
+
+
+async def test_a_terminal_here_starts_once_a_host_was_stopped(
+    workspace: Path, tmp_path: Path
+) -> None:
+    """A host let go of leaves nothing a program forked here would close.
+
+    Its pipe's numbers are free once it is stopped, and the next pipe opened takes one: the
+    one `ptyprocess` reports a failed exec on, which a forked child closing for the host's
+    sake would leave the child running this process instead of the program.
+    """
+    _saved(t={"way": "local", "log": str(tmp_path / "backend.log")})
+    driver = open_env(_spec("t", workspace), _role())
+    await asyncio.wait_for(probe(driver), PATIENCE)
+    await driver.close()
+    found = named("fake")
+    assert found is not None
+    hosted(found).stop()
+
+    here = local_env(workspace)
+    try:
+        pty = await here.pty(["/bin/sh", "-c", "echo up"], cols=80, rows=24)
+        seen = b""
+        async with asyncio.timeout(PATIENCE):
+            while b"up" not in seen:
+                piece = await pty.read()
+                assert piece, seen
+                seen += piece
+            assert await pty.wait() == 0
+    finally:
+        await here.close()
 
 
 async def test_a_backend_whose_sandbox_is_this_machine_works_here(

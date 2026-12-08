@@ -65,7 +65,15 @@ class _Child:
     """A host's standard input and output, as one pipe."""
 
     def forget(self) -> None:
-        """Closes this process's ends of the pipes, leaving the host to whoever forked this."""
+        """Closes this process's ends of the pipes, leaving the host to whoever forked this.
+
+        Only while they are still the host's: once closed here, their numbers may be another
+        descriptor's -- a terminal's, the pipe a forked program reports its exec on -- which
+        is not to be touched. Takes no lock, since it runs in a child just forked, where a
+        lock another thread held at the fork is held for good.
+        """
+        if self._closed:
+            return
         for one in (self._in, self._out):
             with contextlib.suppress(OSError):
                 os.close(one)
@@ -238,15 +246,15 @@ class Host:
         The child's host is its own, started when it asks; the parent's host must see its
         input end when the parent's does, which it would not while the child held it.
         """
-        with self._lock:
-            pipe, self._pipe, self._peer = self._pipe, None, None
+        # No lock: see `_Child.forget`.
+        pipe, self._pipe, self._peer = self._pipe, None, None
         if pipe is not None:
             pipe.forget()
 
     def stop(self) -> None:
         """Ends the host, if one is running; the next ask starts another."""
         with self._lock:
-            peer, self._peer = self._peer, None
+            peer, self._peer, self._pipe = self._peer, None, None
         if peer is not None:
             peer.close()
 
@@ -354,10 +362,12 @@ _GUARD = threading.Lock()
 
 
 def _forked() -> None:
-    """In a child forked from a process with hosts: lets go of them all."""
-    with _GUARD:
-        hosts = list(_HOSTS.values())
-        _HOSTS.clear()
+    """In a child forked from a process with hosts: lets go of them all.
+
+    Takes no lock, as `_Child.forget` says why: the child runs one thread, this one.
+    """
+    hosts = list(_HOSTS.values())
+    _HOSTS.clear()
     for host in hosts:
         host.forgotten()
 
