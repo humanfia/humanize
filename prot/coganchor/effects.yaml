@@ -24,9 +24,11 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/coganchor-*  # on a target, through its carrier program
     - /tmp/hmz/coganchor-*  # in a container
     - /tmp/hmz-*/coganchor-*  # in a docker container naming a user
+    - "{target:cache}/coganchor-*"  # an exec:// target's `cache`
     - ${XDG_CACHE_HOME}/hmz-mirrors/**  # a mirror on a harness machine
     - /tmp/hmz-mirrors/**
     - /tmp/hmz-mirrors-*/**
+    - "{target:mirrors}/**"  # an exec:// target's `mirrors`
     - "{client:exports}/**"  # an anchor's writes, by atomic replacement
     - "${TMPDIR}/hmz.*/.{client:name}.tmp"  # a program `tunnel.programs` names
     - "/tmp/hmz.*/.{client:name}.tmp"
@@ -55,9 +57,11 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/coganchor-*  # untouched for more than 14 days
     - /tmp/hmz/coganchor-*
     - /tmp/hmz-*/coganchor-*
+    - "{target:cache}/coganchor-*"
     - ${XDG_CACHE_HOME}/hmz-mirrors/**
     - /tmp/hmz-mirrors/**
     - /tmp/hmz-mirrors-*/**
+    - "{target:mirrors}/**"
     - ${TMPDIR}/hmz.*/
     - /tmp/hmz.*/  # an anchor's own directory, with everything in it, as the anchor ends
     - "${TMPDIR}/hmz.*/{client:name}"  # a program `tunnel.programs` no longer names
@@ -163,12 +167,13 @@ subprocess:
     - docker
     - container
     - srun
+    - "{target:argv}"  # the first word of an exec:// target's argv
     - /bin/sh
   ipc:
     - unix://{arg:socket}
     - unix://{client:local}  # the controller, splicing a connection `tunnel.listen` accepted
     - unix://{arg:at}  # `internal tools` and `internal cli`, reaching a flow
-    - stdio:{ssh,docker,container,srun}  # `coganchor cog|anchor --control stdio` on a target
+    - stdio:{ssh,docker,container,srun,exec}  # `coganchor cog|anchor --control stdio` on a target
     - fd:3  # a host hands its worker its end of a socket pair
     - fd:{info-fd}  # bubblewrap's --info-fd
 

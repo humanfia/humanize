@@ -11,11 +11,12 @@ use std::fmt;
 /// A target, in any of its spellings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
-    /// `local`, `ssh`, `docker`, `apple-container`, `slurm` or `tcp`.
+    /// `local`, `ssh`, `docker`, `apple-container`, `slurm`, `exec` or `tcp`.
     pub scheme: String,
     /// For an `ssh://` target, what comes before the last `@` of its host, where it has one.
     pub user: Option<String>,
-    /// The host, the container, or for a `slurm://` target the job's id.
+    /// The host, the container, for a `slurm://` target the job's id, or for an `exec://`
+    /// target the name it is known by.
     pub host: String,
     /// The port of an `ssh://` or `tcp://` target, where one is written.
     pub port: Option<u16>,
@@ -31,6 +32,13 @@ pub const APPLE: &str = "apple-container";
 
 /// What a Slurm job's target is spelled with.
 pub const SLURM: &str = "slurm";
+
+/// What a target reached through an argv prefix of its own is spelled with:
+/// `exec://NAME?argv=WORD&...`. `transport.EXEC`.
+pub const EXEC: &str = "exec";
+
+/// What an `exec://` target may say after its `?`: `transport._EXEC_OPTIONS`.
+const EXEC_OPTIONS: [&str; 5] = ["argv", "cache", "mirrors", "quote", "owned"];
 
 /// What a docker target may say after its `?`: `transport._DOCKER_OPTIONS`.
 const DOCKER_OPTIONS: [&str; 3] = ["user", "env", "exec"];
@@ -116,6 +124,16 @@ impl Target {
                 return Ok(target);
             }
         }
+        if let Some(rest) = said.strip_prefix("exec://") {
+            let (name, query) = rest.split_once('?').unwrap_or((rest, ""));
+            if !name.is_empty() && !name.contains(['@', '/', '?', '#']) {
+                let options = exec_options(query, said)?;
+                let mut target = Target::new(EXEC);
+                target.host = name.to_owned();
+                target.options = options;
+                return Ok(target);
+            }
+        }
         if let Some(rest) = said.strip_prefix("tcp://") {
             return match rest.rsplit_once(':') {
                 Some((host, port)) if !host.is_empty() && is_digits(port) => {
@@ -132,8 +150,8 @@ impl Target {
         }
         Err(format!(
             "unsupported target {}; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], \
-             {APPLE}://CONTAINER, {SLURM}://JOBID[?python=PATH], tcp://HOST:PORT \
-             or local[:PATH]",
+             {APPLE}://CONTAINER, {SLURM}://JOBID[?python=PATH], \
+             {EXEC}://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]",
             py_repr(said)
         ))
     }
@@ -172,6 +190,14 @@ impl Target {
                 if !path.is_empty() {
                     said += "?python=";
                     said += &quote(path, "/~:@,");
+                }
+                said
+            }
+            EXEC => {
+                let mut said = format!("{EXEC}://{}", self.host);
+                if !self.options.is_empty() {
+                    said += "?";
+                    said += &urlencode(&self.options, "/~:@,");
                 }
                 said
             }
@@ -435,6 +461,45 @@ fn docker_options(query: &str, spec: &str) -> Result<Vec<(String, String)>, Stri
         {
             return Err(format!(
                 "malformed target {}; {key}={} is not a docker exec option",
+                py_repr(spec),
+                py_repr(value)
+            ));
+        }
+    }
+    Ok(pairs)
+}
+
+/// The options after the `?` of an `exec://` target. Port of `transport._exec_options`:
+/// `argv` any number of times, a word each, in order; `cache` and `mirrors` at most once,
+/// each an absolute path the far side's shell reads as it is written (no `$`, `` ` ``, `"`
+/// or `\`); `quote` and `owned` at most once, each `1`, `quote` only after a prefix to quote
+/// for.
+fn exec_options(query: &str, spec: &str) -> Result<Vec<(String, String)>, String> {
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pairs = parse_qsl(query, true).map_err(|_| {
+        format!(
+            "malformed target {}; expected \
+             {EXEC}://NAME?argv=WORD&...&cache=DIR&mirrors=DIR&quote=1&owned=1",
+            py_repr(spec)
+        )
+    })?;
+    for (at, (key, value)) in pairs.iter().enumerate() {
+        let again = key != "argv" && pairs[..at].iter().any(|(said, _)| said == key);
+        let fits = match key.as_str() {
+            "argv" => !value.is_empty(),
+            "cache" | "mirrors" => value.starts_with('/') && !value.contains(['$', '`', '"', '\\']),
+            "quote" => value == "1" && pairs[..at].iter().any(|(said, _)| said == "argv"),
+            _ => value == "1",
+        };
+        if value.contains(['\n', '\r', '\0'])
+            || again
+            || !fits
+            || !EXEC_OPTIONS.contains(&key.as_str())
+        {
+            return Err(format!(
+                "malformed target {}; {key}={} is not an exec option",
                 py_repr(spec),
                 py_repr(value)
             ));

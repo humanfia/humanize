@@ -291,6 +291,7 @@ subprocess:
     - sbatch
     - srun
     - squeue
+    - "{target:argv}"  # the first word of an exec:// target's argv, a command run on it
     - scancel
     - git
     - wslpath
