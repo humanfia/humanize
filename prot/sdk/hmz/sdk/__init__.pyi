@@ -92,28 +92,27 @@ class Hmz:
     def daemons(self) -> Daemons:
         """The registry of other machines' daemons."""
 
-    def backends(self) -> tuple[Profile, ...]:
-        """One entry per coding-agent CLI hmz drives, installed or not."""
-
     def installed(self) -> dict[str, tuple[Model, ...]]:
-        """Each backend present here, extra included, to the models it last reported, or `()`."""
+        """Each backend present on the daemon's machine, extra included, to its models.
+
+        The models are those it last reported as the machine's own sign-in, or `()`.
+        """
 
     def installable(self) -> dict[str, tuple[Model, ...]]:
-        """Each backend present without its Python extra, to the models the extra would offer."""
+        """Each backend present there without its Python extra, to the models it would offer."""
 
     def adding(self, backend: str) -> str:
-        """What is missing for `backend`, and the command that adds it."""
+        """What the daemon's machine is missing for `backend`, and the command that adds it.
 
-    def serves(self, backend: str, role: AgentRole | None) -> bool:
-        """Whether `backend` is `role`'s harness, if any, and provides what `role` requires.
-
-        `None` asks for an agent filling no declared role.
+        Raises:
+            ValueError: A backend hmz does not drive.
         """
 
     def ready_to_open(self, backend: str) -> bool:
-        """Whether `backend` may be picked as a fallback unasked.
+        """Whether `backend`, installed on the daemon's machine, may be picked unasked.
 
-        Never `litellm`; `dsh` only once its account in this workspace is configured.
+        Never `litellm`; `dsh` only once its account there is configured; `False` for a
+        backend not installed there.
         """
 
     def reports(self) -> bool:
@@ -475,95 +474,86 @@ class Flowverses:
         """
 
 class Accounts:
-    """Accounts per backend.
+    """Accounts per backend, as this machine's daemon holds them.
 
-    A `cli` is any backend name or alias; `name=""` is this machine's own sign-in of it.
+    A `cli` is a backend's name; `name=""` is the daemon's machine's own sign-in of it. No
+    member hands back the value of an account's variable. Every member but `asks` and `env`
+    calls the daemon, started where none runs, and raises `OSError` where it cannot be reached.
     """
 
     GATEWAY: str
     """`"LiteLLM"`: the group of the ways in through the local LiteLLM gateway."""
 
     def all(self, cli: str = "") -> list[Provider]:
-        """Every account, or every account of `cli`, by backend then name."""
+        """Every account somebody made, or every one of `cli`, by backend then name."""
 
     def ways(self, cli: str) -> tuple[Way, ...]:
-        """Every way the backend can be signed into, in offer order."""
+        """Every way the backend can be signed into, in offer order; `()` for an unknown one."""
 
     def wants(self, cli: str) -> str:
         """The command adding the `litellm` extra where gateway ways wait on it, else `""`."""
 
     def way(self, cli: str, name: str) -> Way | None: ...
-    def find(self, cli: str, name: str) -> Provider | None: ...
-    def where(self, cli: str, name: str) -> Path:
-        """The account's credentials directory.
+    def find(self, cli: str, name: str) -> Provider | None:
+        """The account; for `name=""`, the machine's own sign-in of a backend the daemon drives."""
 
-        Raises:
-            ValueError: An unknown backend or invalid name.
-        """
-
-    def write(
+    def make(
         self,
         cli: str,
         name: str,
-        way: str = "",
-        env: Mapping[str, str] | None = None,
-        args: tuple[str, ...] = (),
+        way: Way | str,
+        answers: Mapping[str, str] | None = None,
     ) -> Provider:
-        """Write the account, replacing `env` and `args` and keeping its credentials.
-
-        Empty `args` with a `way` that adds arguments are filled from `env`.
+        """Have the daemon make an account from a way, or a way's name, and its answers.
 
         Raises:
-            ValueError: An invalid backend or name.
-            OSError: The write fails.
+            Refused: An unknown way, one that runs the backend's own sign-in (`terminal`),
+                a variable left unanswered or an invalid name (`code` 400); a name taken
+                (409).
         """
 
-    def make(
-        self, cli: str, name: str, way: Way, answers: Mapping[str, str] | None = None
+    def correct(
+        self, cli: str, name: str, answers: Mapping[str, str] | None = None
     ) -> Provider:
-        """Write an account from a way's answers and make its directory.
+        """Have the daemon write the account again, each variable not answered unchanged.
 
         Raises:
-            ValueError: An invalid backend or name.
-            OSError: The write fails.
+            Refused: No such account (`code` 404); a variable its way does not ask, or a way
+                that is `terminal` (400).
         """
-
-    def sign_in(
-        self, provider: Provider, way: Way, answers: Mapping[str, str] | None = None
-    ) -> int:
-        """Run the backend's own sign-in under the account's paths; return its exit status."""
 
     def asks(self, way: Way, given: Mapping[str, str]) -> list[str]:
-        """The way's variables `given` leaves unanswered."""
+        """The way's variables that `given` leaves unanswered and that have no `fixed` value."""
 
     def serves(self, one: Provider) -> tuple[str, ...]:
         """The other backends the account's credentials can run."""
 
-    def copies(self, one: Provider, cli: str, name: str = "") -> Provider:
-        """Write the same account for another backend.
+    def copies(self, one: Provider, cli: str) -> Provider:
+        """Have the daemon write the same account, under its name, for another backend.
 
         Raises:
-            ValueError: That backend cannot use it.
+            Refused: No such account (`code` 404); a backend that cannot use it (400).
         """
 
     def remove(self, cli: str, name: str) -> bool:
-        """Delete the account and its credentials; return whether it existed.
+        """Have the daemon delete the account and its credentials; return whether it existed.
 
         Raises:
-            ValueError: `name` is `""`.
+            Refused: `name` is `""` (`code` 400).
         """
 
     def env(self, said: str) -> dict[str, str]:
-        """`NAME=VALUE` lines as a mapping."""
+        """`NAME=VALUE` lines as a mapping; blank and `#` lines are skipped.
 
-    def environ(self, provider: Provider | None) -> dict[str, str]:
-        """The environment a turn run as the account receives; `{}` for `None`."""
+        Raises:
+            ValueError: A line that is not `NAME=VALUE`.
+        """
 
     def models(self, cli: str, provider: str = "") -> tuple[Model, ...]:
         """What the backend last reported it runs as the account; `()` if never asked."""
 
     def asked(self, cli: str, provider: str = "") -> str:
-        """When `models` was last asked, or `""`."""
+        """When `models` was last asked, as `YYYY-MM-DDTHH:MM:SSZ`, or `""`."""
 
     def stale(self, cli: str, provider: str = "") -> bool:
         """Never asked, or last asked over a week ago."""
@@ -571,10 +561,23 @@ class Accounts:
     def ask(
         self, cli: str, provider: str = "", seconds: float | None = None
     ) -> tuple[Model, ...]:
-        """Have the backend list its models, keep and return them; `()` past `seconds`."""
+        """Have the daemon ask the backend for its models, keep and return them.
+
+        `()` for a backend that does not answer, or not within `seconds`; the daemon keeps
+        what it says after `seconds` all the same.
+
+        Raises:
+            Refused: No such account (`code` 404).
+        """
 
 class Runtimes:
-    """Saved runtimes; a `backend` is `ssh`, `docker`, `swarm`, `apple-container` or `slurm`."""
+    """Saved runtimes, as this machine's daemon holds them.
+
+    A `backend` is `ssh`, `docker`, `swarm`, `apple-container` or `slurm`. The ssh
+    configuration read and every runtime reached are the daemon's machine's. Every member
+    but `new` calls the daemon, started where none runs, and raises `OSError` where it
+    cannot be reached; `new` reads the backends' blanks from it.
+    """
 
     def kinds(self) -> list[str]:
         """Every backend an environment can be put on, as `-e` spells it, `local` first."""
@@ -583,68 +586,58 @@ class Runtimes:
         """Every saved runtime, or every one of `backend`, by backend then name."""
 
     def find(self, backend: str, name: str) -> Runtime | None: ...
-    def saved(self, backend: str, name: str) -> bool:
-        """Whether a runtime is written under the name, readable or not.
-
-        Raises:
-            ValueError: An unknown backend, or a name no runtime can have.
-        """
-
     def new(self, backend: str, name: str, **fields: Any) -> Runtime:
-        """Build and validate a runtime without saving; `new(**r.held())` equals `r`.
+        """Build a runtime without saving it; each field not given is the backend's blank.
+
+        `made` is `"typed"`. Values are checked by the daemon when the runtime is saved or
+        checked.
 
         Raises:
-            ValueError: An unknown field or invalid value.
+            ValueError: An unknown backend or field.
         """
 
     def add(self, runtime: Runtime) -> Runtime:
-        """Save a new runtime.
+        """Have the daemon save a new runtime; return it as saved.
 
         Raises:
-            ValueError: The name is taken.
-            OSError: The write fails.
+            Refused: An invalid runtime (`code` 400); the name is taken (409).
         """
 
     def write(self, runtime: Runtime) -> Runtime:
-        """Save the runtime, replacing any of its name.
+        """Have the daemon save the runtime, replacing any of its name; return it as saved.
 
         Raises:
-            OSError: The write fails.
+            Refused: An invalid runtime (`code` 400).
         """
 
     def remove(self, backend: str, name: str) -> bool:
-        """Delete the runtime; return whether it existed."""
+        """Have the daemon delete the runtime; return whether it existed."""
 
-    def hosts(self, config: str | os.PathLike[str] | None = None) -> list[SSHHost]:
-        """Every `Host` of an ssh config (`~/.ssh/config` by default), as `ssh -G` resolves it.
+    def hosts(self) -> list[SSHHost]:
+        """Every `Host` of the daemon's machine's `~/.ssh/config`, as `ssh -G` resolves it.
 
         Raises:
-            OSError: `ssh` is absent or the config cannot be read.
+            OSError: The daemon cannot read the config.
         """
 
     def import_ssh(
-        self,
-        config: str | os.PathLike[str] | None = None,
-        names: Iterable[str] | None = None,
-        *,
-        update: bool = False,
-    ) -> list[SSHRuntime]:
-        """Save an `ssh` runtime per `Host` of the config, or per name in `names`.
+        self, names: Iterable[str] | None = None, *, update: bool = False
+    ) -> list[Runtime]:
+        """Have the daemon save an `ssh` runtime per `Host` of its config, or per name given.
 
-        Existing runtimes are kept unless `update`.
+        Existing runtimes are kept unless `update`. Returns those runtimes in `names` order.
 
         Raises:
-            ValueError: A name the config does not hold.
+            Refused: A name the config does not hold (`code` 400).
+            OSError: The daemon cannot read the config.
         """
 
-    def resolve(self, runtime: SSHRuntime) -> SSHHost:
-        """What `ssh -G` makes of an ssh runtime, without reaching it."""
-
     def check(self, runtime: Runtime, seconds: float = 30.0) -> Checked:
-        """Reach the runtime, by the route an epic takes, and report what it has.
+        """Have the daemon reach the runtime as given, saved or not, by an epic's route.
 
-        Takes at most `seconds`, never prompts for a password and never raises: a
-        runtime that does not answer is reported unreached, with why.
+        Waits at most `seconds` for the answer, never prompts for a password and raises
+        only `OSError`: a runtime that does not answer, or is invalid, is reported
+        unreached, with why.
         """
 
 class NousBook:
@@ -993,12 +986,6 @@ class Daemons:
         """
 
 @type_check_only
-class Profile:
-    name: str
-    aliases: tuple[str, ...]
-    efforts: tuple[str, ...]
-
-@type_check_only
 class Line(NamedTuple):
     """A command line read by `Hmz.read`, a field per option.
 
@@ -1048,26 +1035,44 @@ class EnvSpec:
 
 @type_check_only
 class Provider:
+    """An account as the daemon lists it.
+
+    `sets` names the variables it sets, never their values; `made` is `""` for the
+    machine's own sign-in; `models` and `asked` are what `Accounts.models` and
+    `Accounts.asked` said when it was listed; `serves` is `Accounts.serves`.
+    """
+
     cli: str
     name: str
     way: str
-    env: Mapping[str, str]
-    args: tuple[str, ...]
+    sets: tuple[str, ...]
     made: str
-    @property
-    def at(self) -> Path: ...
+    models: tuple[str, ...]
+    asked: str
+    serves: tuple[str, ...]
 
 @type_check_only
 class Way:
-    """`argv` is the way's sign-in command, empty for none."""
+    """`group` is `Accounts.GATEWAY` for a way through the gateway, else `""`.
+
+    `terminal` is whether the way runs the backend's own sign-in, which only a terminal can
+    make and `Accounts.make` refuses.
+    """
 
     name: str
     about: str
-    argv: tuple[str, ...]
-    asks: tuple[Any, ...]
-    sets: tuple[tuple[str, str], ...]
-    args: tuple[str, ...]
-    stdin: str
+    group: str
+    terminal: bool
+    asks: tuple[Asked, ...]
+
+@type_check_only
+class Asked:
+    """One variable a way asks for; `fixed` is its value left unanswered, `""` where required."""
+
+    env: str
+    about: str
+    secret: bool
+    fixed: str
 
 @type_check_only
 class Model:
@@ -1075,7 +1080,6 @@ class Model:
 
     name: str
     efforts: tuple[str, ...]
-    swarms: bool
 
 @type_check_only
 class Nous:
@@ -1336,23 +1340,26 @@ class Timeline:
 
 @type_check_only
 class Runtime:
-    """A runtime's backend fields, `at`, and `held()`, its fields as a mapping."""
+    """A runtime as the daemon lists it.
 
-    @property
-    def at(self) -> Path: ...
-    def held(self) -> dict[str, Any]: ...
+    `made` is `"typed"`, or `"imported"` from the ssh config; `fields` is every other field,
+    by name, as JSON holds it.
+    """
 
-@type_check_only
-class SSHRuntime(Runtime): ...
+    backend: str
+    name: str
+    made: str
+    fields: dict[str, Any]
 
 @type_check_only
 class SSHHost:
+    """`saved` is whether an `ssh` runtime of `alias` is saved."""
+
     alias: str
     host: str
     user: str
     port: int
-    identity_files: tuple[str, ...]
-    proxy_jump: str
+    saved: bool
 
 @type_check_only
 @dataclass(frozen=True)

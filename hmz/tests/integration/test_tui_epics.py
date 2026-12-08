@@ -22,9 +22,11 @@ from hmz.tui.epic import Graph, SessionRead
 from hmz.tui.exomyth import Exomyth
 from hmz.tui.monitoring import Monitoring
 from hmz.tui.pick import Does, Epics, Exporting, ImportingEpic
+from tests.integration.doubles_core import hmz_exec, write_flow
 from tests.integration.doubles_tui import (
     OWN,
     SIZE,
+    WRITES,
     claude_logged,
     folds_fast,
     on,
@@ -169,6 +171,37 @@ async def test_resume_picks_the_last_run_of_a_resumable_flow_back_up(
         await shows(pilot, "Flow done")
 
         await typed(pilot, "/resume")
+
+        await until(
+            pilot,
+            lambda: "resumed" in (workspace / "said.txt").read_text(),
+            "the run to be picked up",
+        )
+    assert (workspace / "said.txt").read_text().splitlines() == [
+        "started: heard make it so",
+        "resumed: heard make it so",
+    ]
+
+
+async def test_a_run_of_a_flow_given_by_its_path_is_picked_up_from_epics(
+    workspace: Path, tmp_path: Path
+) -> None:
+    # On offer nowhere: a directory of its own, named by its path when it ran, which the
+    # daemon loads by that path as the run is picked up.
+    flow = write_flow(tmp_path / "elsewhere", "writes", WRITES)
+    ran = hmz_exec(
+        "-f", flow, "-a", "coder=claude/claude-x", "-p", "budget.cost=1", "make it so"
+    )
+    assert ran.returncode == 0, ran.stderr
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/epics")
+        await on(pilot, Epics)
+        await wrapped(pilot, "1 session")
+        await pilot.press("enter")
+        await shows(pilot, "Resume epic")
+
+        await pilot.press("enter")
 
         await until(
             pilot,
