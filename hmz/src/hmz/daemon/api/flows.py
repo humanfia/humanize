@@ -144,6 +144,9 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
                     "cpu": role.cpu_count,
                     "memory": role.memory,
                     "gpu": role.gpu_count,
+                    "gpu_memory": role.gpu_memory,
+                    # The environment mixins it asks for, by class name, sorted.
+                    "capabilities": sorted(one.__name__ for one in role.capabilities),
                     "image": role.image,
                     "backend": str(role.backend or ""),
                     "pool": False,
@@ -160,6 +163,10 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
                     "cpu": pool.env.cpu_count,
                     "memory": pool.env.memory,
                     "gpu": pool.env.gpu_count,
+                    "gpu_memory": pool.env.gpu_memory,
+                    "capabilities": sorted(
+                        one.__name__ for one in pool.env.capabilities
+                    ),
                     "image": pool.env.image,
                     "backend": str(pool.env.backend or ""),
                     "pool": True,

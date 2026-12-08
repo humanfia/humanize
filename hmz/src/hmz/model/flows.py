@@ -57,6 +57,8 @@ class EnvRole:
       cpu: The fewest CPUs its machine may have; 0 for no requirement.
       memory: The least memory, in bytes; 0 for none.
       gpu: The fewest GPUs; 0 for none.
+      gpu_memory: The least memory of each GPU, in bytes; 0 for none.
+      capabilities: The environment mixins it asks for, by class name, sorted.
       image: What a container for it is started from; "" for the provider's.
       backend: The only backend that may fill it, "" for any.
       pool: Whether it is a pool, whose environments the flow acquires as it goes.
@@ -71,6 +73,8 @@ class EnvRole:
     image: str = ""
     backend: str = ""
     pool: bool = False
+    gpu_memory: int = 0
+    capabilities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -140,6 +144,8 @@ class Declaration:
                     str(one.get("image") or ""),
                     str(one.get("backend") or ""),
                     bool(one.get("pool")),
+                    int(one.get("gpu_memory") or 0),
+                    tuple(str(each) for each in one.get("capabilities") or ()),
                 )
                 for one in envs
             ),

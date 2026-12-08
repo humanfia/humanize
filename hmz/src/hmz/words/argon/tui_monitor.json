@@ -26,6 +26,11 @@
    "text": "{where} for {sessions}"
   },
   {
+   "wants": "how much memory each GPU a flow asks of a machine has: {size} is an amount such as `24 GiB`",
+   "where": "one item of what a flow needs of a machine, beside `4 CPUs` and `16 GiB memory`, keeps {size}",
+   "text": "{size} per GPU"
+  },
+  {
    "wants": "column heading over the names of the nodes of a run's graph, drawn as a list",
    "where": "column heading of a table in the monitor of the terminal interface, one word in lower case",
    "text": "node"
@@ -91,6 +96,11 @@
    "text": "set up as"
   },
   {
+   "wants": "name of the row listing the capabilities a flow declared for an environment",
+   "where": "field name on the sheet of one environment in the monitor of the terminal interface, one word in lower case",
+   "text": "grants"
+  },
+  {
    "wants": "name of the row listing what a flow asks of an environment's machine: CPUs, memory, GPUs",
    "where": "field name on the sheet of one environment in the monitor of the terminal interface, one word in lower case",
    "text": "machine"
@@ -99,6 +109,11 @@
    "wants": "name of the row saying how many of an environment's sessions are working",
    "where": "field name on the sheet of one environment in the monitor of the terminal interface, one word in lower case",
    "text": "status"
+  },
+  {
+   "wants": "says an environment's role was granted no capability beyond running in it",
+   "where": "value of the row `grants` on the sheet of one environment, a phrase in lower case, no full stop",
+   "text": "none beyond running here"
   },
   {
    "wants": "how many of the sessions of an environment are working: {working} of its {n} sessions; the text must name sessions, as in `2 of 3 sessions working`",

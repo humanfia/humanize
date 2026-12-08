@@ -5508,7 +5508,7 @@
     {
       "name": "flows.get",
       "summary": "What a flow declares.",
-      "description": "What the flow declares: name, ref, description, resumable, resumes, agents, envs (environment roles, then pool roles), params (JSON Schema) and remembered. A name not on offer is 404; never loads a flow by path or repository.",
+      "description": "What the flow declares: name, ref, description, resumable, resumes, agents, envs (environment roles, then pool roles; each with gpu_memory, the least memory of each GPU in bytes, 0 for none, and capabilities, the environment mixins it asks for by class name, sorted), params (JSON Schema) and remembered. A name not on offer is 404; never loads a flow by path or repository.",
       "paramStructure": "by-name",
       "params": [
         {

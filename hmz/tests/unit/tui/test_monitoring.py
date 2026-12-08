@@ -80,8 +80,8 @@ def test_a_worktree_of_one_role_is_a_place_of_its_own() -> None:
     assert one != two
 
 
-def _role(cpu: int = 1, memory: int = 0, gpu: int = 0) -> EnvRole:
-    return EnvRole("ws", cpu=cpu, memory=memory, gpu=gpu)
+def _role(cpu: int = 1, memory: int = 0, gpu: int = 0, gpu_memory: int = 0) -> EnvRole:
+    return EnvRole("ws", cpu=cpu, memory=memory, gpu=gpu, gpu_memory=gpu_memory)
 
 
 @pytest.mark.parametrize(
@@ -92,8 +92,8 @@ def _role(cpu: int = 1, memory: int = 0, gpu: int = 0) -> EnvRole:
         (_role(memory=_GIB // 2), ("0.5 GiB memory",)),
         (_role(gpu=1), ("1 GPU",)),
         (
-            _role(cpu=8, memory=16 * _GIB, gpu=2),
-            ("8 CPUs", "16 GiB memory", "2 GPUs"),
+            _role(cpu=8, memory=16 * _GIB, gpu=2, gpu_memory=80 * _GIB),
+            ("8 CPUs", "16 GiB memory", "2 GPUs", "80 GiB per GPU"),
         ),
     ],
 )

@@ -65,7 +65,15 @@ def test_a_declaration_is_read_off_the_answer() -> None:
                 {"name": "you", "required": False, "auto": True, "clis": ["x"]},
             ],
             "envs": [
-                {"name": "box", "required": True, "auto": False, "cpu": 4, "gpu": 1},
+                {
+                    "name": "box",
+                    "required": True,
+                    "auto": False,
+                    "cpu": 4,
+                    "gpu": 1,
+                    "gpu_memory": 2048,
+                    "capabilities": ["FilesEnvMixin", "ShellEnvMixin"],
+                },
                 {"name": "pool", "required": False, "pool": True, "memory": 1024},
             ],
             "params": {"type": "object", "properties": {}},
@@ -84,7 +92,13 @@ def test_a_declaration_is_read_off_the_answer() -> None:
             AgentRole("you", required=False, auto=True, clis=("x",)),
         ),
         envs=(
-            EnvRole("box", cpu=4, gpu=1),
+            EnvRole(
+                "box",
+                cpu=4,
+                gpu=1,
+                gpu_memory=2048,
+                capabilities=("FilesEnvMixin", "ShellEnvMixin"),
+            ),
             EnvRole("pool", required=False, memory=1024, pool=True),
         ),
         params={"type": "object", "properties": {}},

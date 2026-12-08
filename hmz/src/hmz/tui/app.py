@@ -3720,6 +3720,9 @@ class Humanize(App[None]):
                 workdir=str(placed.get("workdir") or ""),
                 given=given.get(role, ""),
                 anchored=bool(placed.get("anchored")),
+                grants=tuple(one.removesuffix("EnvMixin") for one in of.capabilities)
+                if of is not None
+                else (),
                 needs=needs(of) if of is not None else (),
                 image=of.image if of is not None else "",
                 sessions=(key,),

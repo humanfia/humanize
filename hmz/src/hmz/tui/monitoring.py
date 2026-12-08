@@ -336,6 +336,7 @@ class Placed(NamedTuple):
       given: What it was set up as, as `-e` spells it, or "" for one nobody set up here.
       anchored: Whether the agents working in it run on this machine with what they run
         landing on that one -- which is how every agent reaches a machine that is not this.
+      grants: The capabilities the flow declared for the role, by name.
       needs: What the flow asks of the machine, in words: CPUs, memory, GPUs.
       image: What a container for it is started from, or "" for the provider's own.
       sessions: The sessions working in it, by key, in the order they opened.
@@ -352,6 +353,7 @@ class Placed(NamedTuple):
     workdir: str = ""
     given: str = ""
     anchored: bool = False
+    grants: tuple[str, ...] = ()
     needs: tuple[str, ...] = ()
     image: str = ""
     sessions: tuple[str, ...] = ()
@@ -479,6 +481,9 @@ def needs(role: EnvRole) -> tuple[str, ...]:
             if role.memory
             else "",
             t("{n} GPUs", n=role.gpu) if role.gpu else "",
+            t("{size} per GPU", size=f"{role.gpu_memory / _GIB:g} GiB")
+            if role.gpu_memory
+            else "",
         )
         if said
     )
@@ -1196,6 +1201,10 @@ class Place(Sheet[str]):
             (t("workdir"), place.workdir),
             (t("set up as"), place.given),
             (t("image"), place.image),
+            (
+                t("grants"),
+                ", ".join(place.grants) or t("none beyond running here"),
+            ),
             (t("machine"), _DOT.join(place.needs)),
             (t("Harness").lower(), harnessed(place)),
             (
