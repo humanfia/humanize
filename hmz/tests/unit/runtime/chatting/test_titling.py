@@ -13,6 +13,7 @@ import pytest
 from hmz.coganchor import models, prices
 from hmz.coganchor.agents.config import AgentConfig
 from hmz.coganchor.backends import Model
+from hmz.model.epics import Drove
 from hmz.runtime import epic
 from hmz.runtime.chatting import titling
 from hmz.runtime.epic import Epic
@@ -59,7 +60,7 @@ def chat(tmp_path: Path) -> Path:
         "the word is papaya\nand nothing else",
         tmp_path,
         kind="chat",
-        agents=[epic.Drove("assistant", "claude", "haiku", "low", "", "NeiKos496")],
+        agents=[Drove("assistant", "claude", "haiku", "low", "", "NeiKos496")],
     ) as one:
         one.stopped()
     return one.path

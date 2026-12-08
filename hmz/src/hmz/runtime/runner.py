@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.agents import AgentBase, SessionBase
     from hmz.flows import Budget, EnvError, FlowParams, Usage
+    from hmz.model.epics import Drove
     from hmz.runtime.flowing import (
         AgentDriver,
         Ask,
@@ -62,7 +63,7 @@ if TYPE_CHECKING:
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.runtime.flowing.spi import Placement
 
-    from .epic import Drove, Epic
+    from .epic import Epic
 
 __all__ = ["Line", "Runner", "read_line"]
 
@@ -1393,8 +1394,8 @@ def drove(role: str, spec: str, name: str) -> Drove:
       The role, as `began` gives it.
     """
     from hmz.model.agents import parted
+    from hmz.model.epics import Drove
 
-    from .epic import Drove
     from .kept import read_back
 
     runs = read_back(spec)

@@ -154,10 +154,10 @@ if TYPE_CHECKING:
     from hmz.coganchor.backends import Model
     from hmz.model.budget import Budget
     from hmz.model.chat import Prefer
+    from hmz.model.epics import Ran
     from hmz.model.flows import Declaration
     from hmz.model.watching import Figures
     from hmz.reach.link import Link
-    from hmz.runtime.epic import Ran
 
     from .followed import Opened
 

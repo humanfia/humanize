@@ -16,10 +16,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from e2e.real import needs
-from hmz.runtime.epic import Ran, epics, read
+from hmz.runtime.epic import epics, read
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from hmz.model.epics import Ran
 
 #: Each harness this tries, in order, with the cheapest model it takes, at the least effort.
 CHEAPEST = (("claude", "claude-haiku-4-5:low"), ("codex", "gpt-5.6-sol:low"))

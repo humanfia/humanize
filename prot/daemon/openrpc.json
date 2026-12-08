@@ -6900,7 +6900,7 @@
     {
       "name": "settings.get",
       "summary": "The settings of the daemon's machine, and of a workspace.",
-      "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, reports (null where never answered), notifications, look, flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true).",
+      "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, every_epic, reports (null where never answered), notifications, look, flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7082,6 +7082,12 @@
               }
             },
             "additionalProperties": false
+          }
+        },
+        {
+          "name": "every_epic",
+          "schema": {
+            "type": "boolean"
           }
         }
       ],
@@ -10757,6 +10763,9 @@
             ]
           },
           "harness_sessions": {
+            "type": "boolean"
+          },
+          "every_epic": {
             "type": "boolean"
           },
           "notifications": {

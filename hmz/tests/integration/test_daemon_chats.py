@@ -26,21 +26,13 @@ import tomlkit
 
 from hmz import config, data, state, where
 from hmz.model import Refused
+from hmz.model.epics import Drove
 from hmz.reach import local
 from hmz.reach.link import Link, dialed, reached
 from hmz.rpc import RpcError
 from hmz.runtime import Hmz, backing
 from hmz.runtime.chatting import STOPPED, TURN_OPEN
-from hmz.runtime.epic import (
-    CHATTED,
-    JOURNAL,
-    SESSIONS,
-    Drove,
-    Epic,
-    every,
-    going,
-    under,
-)
+from hmz.runtime.epic import CHATTED, JOURNAL, SESSIONS, Epic, every, going, under
 from hmz.runtime.epic import chats as written_chats
 from tests.homes import QUIET, setting
 from tests.integration.doubles_core import AGENT, MODEL, install, started

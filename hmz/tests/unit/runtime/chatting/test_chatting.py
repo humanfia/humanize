@@ -31,6 +31,7 @@ from hmz.flows import (
     Usage,
 )
 from hmz.model import Refused
+from hmz.model.epics import Drove, Ran
 from hmz.runtime import epic, flowing
 from hmz.runtime.chatting import (
     TURN_OPEN,
@@ -291,7 +292,7 @@ def _events(at: Path) -> list[dict[str, Any]]:
     return [json.loads(one) for one in epic.journal(at).read_text().splitlines()]
 
 
-def _ran(at: Path) -> epic.Ran:
+def _ran(at: Path) -> Ran:
     ran = epic.read(at)
     assert ran is not None
     return ran
@@ -1700,7 +1701,7 @@ def test_a_chat_keeps_its_harness_and_its_account_and_says_what_to_do_instead(
     wired: Wired,
 ) -> None:
     wired.accounts.add("work")
-    now = epic.Drove("assistant", "claude", "haiku", "low", "", "NeiKos496")
+    now = Drove("assistant", "claude", "haiku", "low", "", "NeiKos496")
 
     assert carried_as(now, "claude/opus:high") == now._replace(
         model="opus", effort="high"

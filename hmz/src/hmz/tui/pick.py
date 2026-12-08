@@ -107,6 +107,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.backends import Model, Way
     from hmz.coganchor.providers import Provider
     from hmz.daemon import Hmz
+    from hmz.model.epics import Ran
     from hmz.model.flows import AgentRole, Declaration, EnvRole
     from hmz.model.machines import (
         AppleContainerRuntime,
@@ -119,7 +120,6 @@ if TYPE_CHECKING:
     )
     from hmz.reach.daemons import Daemons as Registry
     from hmz.reach.routes import Route
-    from hmz.runtime.epic import Ran
 
 
 __all__ = [
@@ -14123,7 +14123,7 @@ class Exporting(Form[str]):
 
     def asked(self) -> list[Question]:
         """Where it goes."""
-        from hmz.runtime.exporting import BUNDLE
+        from hmz.model.epics import BUNDLE
 
         return [
             Question(
@@ -14186,7 +14186,7 @@ class ImportingEpic(Form[str]):
 
     def asked(self) -> list[Question]:
         """Which file."""
-        from hmz.runtime.exporting import BUNDLE
+        from hmz.model.epics import BUNDLE
 
         return [
             Question(
@@ -14297,13 +14297,17 @@ class Epics(Sheet[Doing]):
           elsewhere: Whether that epic ran in another directory, which lists this machine's.
         """
         super().__init__()
-        from hmz.daemon import Hmz
-
         #: The daemon whose epics these are: this machine's, read as another's is.
         self._daemon = LOCAL_DAEMON
-        self._settings = Hmz(workspace).settings
-        #: Whether the list is of every epic on this machine rather than of this directory's.
-        self._every = self._settings.every_epic or (bool(at) and elsewhere)
+        #: Whether the list is of every epic on this machine rather than of this directory's:
+        #: so for an epic gone straight into that ran elsewhere, and otherwise as the daemon
+        #: remembers it was last asked for, once that is read.
+        self._every = bool(at) and elsewhere
+        #: Whether what the daemon remembers of that has been read yet: off the event loop,
+        #: with the list.
+        self._scoped = False
+        #: What the daemon is told the scope is under, one telling at a time.
+        self._scoping = threading.Lock()
         #: The epic gone straight into as the sheet opens, by name, or "" for none.
         self._straight = at
         #: This directory, whole, as the daemon says the workspace of each epic: which tells
@@ -14330,6 +14334,12 @@ class Epics(Sheet[Doing]):
         #: Whether each flow says now that it can be picked up, by flow: reading one means
         #: running its file, so it is asked once and only for the flows asked about.
         self._resumes: dict[str, bool] = {}
+        #: The flows on offer here, as `flows.list` says them, once asked: only those are
+        #: asked whether they resume, and a run of any other goes by what it recorded.
+        self._offered: set[str] | None = None
+        #: Whether each epic of this directory that might be picked up has a flow that says
+        #: so now, by name.
+        self._resumable: dict[str, bool] = {}
         #: What is worth saying in the transcript once this sheet is done with.
         self._told: list[str] = []
         self._unseen = unseen if unseen is not None else set[str]()
@@ -14395,6 +14405,11 @@ class Epics(Sheet[Doing]):
         could = [one.name for one in ran if self._ours(one) and self._might(one)]
         if could:
             with _session(self._daemon) as client:
+                self._resumable |= {
+                    one.name: self._picks_up(one, client)
+                    for one in ran
+                    if one.name in could
+                }
                 self._picks |= {
                     name: bool(
                         client.call("runs.get", {"name": name}, seconds=_ASKING).get(
@@ -14410,10 +14425,14 @@ class Epics(Sheet[Doing]):
         """Reads the list again for the scope it is now, off the event loop."""
         import asyncio
 
-        every, was, start = self._every, self._was, self._from
+        was, start = self._was, self._from
         self._ran = []
         self._reading = True
         self._fill()
+        if not self._scoped:
+            remembered = await asyncio.to_thread(self._remembered)
+            self._every, self._scoped = self._every or remembered, True
+        every = self._every
         try:
             ran, counts = await asyncio.to_thread(self._read, every=every)
         except (LookupError, OSError, RuntimeError, ValueError) as why:
@@ -14432,11 +14451,40 @@ class Epics(Sheet[Doing]):
     def action_scope(self) -> None:
         """Turns the list between this directory's epics and this whole machine's."""
         self._every = not self._every
-        self._settings.every_epic = self._every
+        self._remembers()
         self._said = ""
         self._by.pop(_BY_WORKSPACE, None)
         self._from = 0
         self._rereads()
+
+    def _remembered(self) -> bool:
+        """Whether the daemon remembers the list was last asked for of this whole machine.
+
+        False for a daemon that was not reached, as for one never told: the epics somebody
+        opens the list for are mostly the ones run here.
+        """
+        try:
+            said = _rpc(self._daemon, "settings.get", _machine_wide(self._daemon))
+        except _UNREACHED:
+            return False
+        return bool(cast("dict[str, Any]", said or {}).get("every_epic"))
+
+    @work(group="scope", thread=True)
+    def _remembers(self) -> None:
+        """Has the daemon remember which the list was last asked for, off the event loop.
+
+        One write at a time, each of the scope as it is by then: turned twice quickly, the
+        last word the daemon has is how the list was left. Nothing is said of a daemon that
+        was not reached: the list turned all the same, and all that is lost is how it opens
+        next time.
+        """
+        with self._scoping, contextlib.suppress(*_UNREACHED):
+            _rpc(
+                self._daemon,
+                "settings.set",
+                {**_machine_wide(self._daemon), "every_epic": self._every},
+                writes=True,
+            )
 
     def _scope(self) -> Action:
         """The button the list is turned between this directory and this machine from."""
@@ -14582,7 +14630,7 @@ class Epics(Sheet[Doing]):
         """
         from collections import Counter
 
-        from hmz.runtime.epic import ENDINGS
+        from hmz.model.epics import ENDINGS
 
         counts = Counter(self._value(one, row) for one in self._ran)
         values = list(ENDINGS) if row == _BY_HOW else sorted(counts)
@@ -14622,7 +14670,7 @@ class Epics(Sheet[Doing]):
 
     def _finds(self, ran: Ran) -> bool:
         """Whether one epic is one the rows above the list and the search leave in it."""
-        from hmz.runtime.epic import found
+        from hmz.model.epics import found
 
         how = self._by.get(_BY_HOW, "")
         return (
@@ -14926,7 +14974,7 @@ class Epics(Sheet[Doing]):
         """
         return (
             self._ours(ran)
-            and self._picks_up(ran.flow)
+            and self._resumable.get(ran.name, False)
             and self._picks.get(ran.name, False)
         )
 
@@ -14939,26 +14987,50 @@ class Epics(Sheet[Doing]):
         """
         return not chatting(ran) and ran.resumable and ran.how != "running"
 
-    def _picks_up(self, flow: str) -> bool:
-        """Whether one flow says now that it can be picked up.
+    def _picks_up(self, ran: Ran, client: Any = None) -> bool:
+        """Whether one run's flow says now that it can be picked up, as its daemon says it.
 
-        Asked of the flow rather than of the run that recorded it: a flow is a directory on
-        disk and may have been rewritten since, and what can happen next is what it says now.
-        Asked once per flow, since reading one means importing it.
+        Asked of the flow rather than of the run that recorded it, where the flow is on offer
+        here as `flows.list` says: a flow is a directory on disk and may have been rewritten
+        since, and what can happen next is what it says now. Asked once per flow
+        (`flows.get`), since reading one means importing it -- a call, so off the event loop.
+        A flow given by its path or its git ref is on offer nowhere: taken at what the run
+        recorded of it, it is left to the daemon to load by that as the run is picked up, and
+        to refuse in its own words where it will not.
 
         Args:
-          flow: The flow, as the run named it.
+          ran: The run.
+          client: A session with the daemon to ask on, or None for one of its own.
 
         Returns:
-          Whether it is resumable, and False for one that will not load at all -- a flow that
-          cannot be read cannot be run, which is what carrying on would come to.
+          Whether it is resumable, and False for a flow on offer that will not load at all --
+          a flow that cannot be read cannot be run, which is what carrying on would come to --
+          as for a daemon that was not reached.
         """
-        if flow not in self._resumes:
+
+        def call(method: str, params: dict[str, Any]) -> dict[str, Any]:
+            said = (
+                client.call(method, params, seconds=_ASKING)
+                if client is not None
+                else _rpc(self._daemon, method, params)
+            )
+            return cast("dict[str, Any]", said or {})
+
+        if self._offered is None:
             try:
-                self._resumes[flow] = _hmz().flows.resumes(flow)
-            except Exception:  # noqa: BLE001 -- a flow is a file, and reading one runs it
-                self._resumes[flow] = False
-        return self._resumes[flow]
+                listed = call("flows.list", {"workspace": self._here}).get("flows")
+            except _UNREACHED:
+                return False
+            self._offered = {str(one.get("name") or "") for one in listed or ()}
+        if ran.flow not in self._offered:
+            return ran.resumable
+        if ran.flow not in self._resumes:
+            try:
+                said = call("flows.get", {"workspace": self._here, "name": ran.flow})
+            except _UNREACHED:
+                said = {}
+            self._resumes[ran.flow] = bool(said.get("resumable"))
+        return self._resumes[ran.flow]
 
     @on(OptionList.OptionSelected)
     def _took(self, event: OptionList.OptionSelected) -> None:
@@ -14998,14 +15070,17 @@ class Epics(Sheet[Doing]):
                 self._fill()
                 return
             ran = ran_of(whole)
+            # Of another directory, what it recorded: a flow named here is not necessarily
+            # the one it ran, and carrying it on is refused anyway.
+            resumable = (
+                await asyncio.to_thread(self._picks_up, ran)
+                if self._ours(ran)
+                else ran.resumable
+            )
             said = await showing.push_screen_wait(
                 Does(
                     ran,
-                    # Of another directory, what it recorded: a flow named here is not
-                    # necessarily the one it ran, and carrying it on is refused anyway.
-                    resumable=self._picks_up(ran.flow)
-                    if self._ours(ran)
-                    else ran.resumable,
+                    resumable=resumable,
                     # Of this directory but brought from elsewhere: why it cannot go on here.
                     foreign=str(whole.get("foreign") or "") if self._ours(ran) else "",
                     uploads=bool(targets),
@@ -15929,9 +16004,34 @@ def exported(daemon: str, name: str, to: str) -> tuple[Path, int]:
     Raises:
       LookupError, OSError, RuntimeError, ValueError: If it could not be written, saying why.
     """
-    from hmz.runtime.exporting import lands
+    return _brought(daemon, name, _lands_at(name, to))
 
-    return _brought(daemon, name, lands(name, to))
+
+def _lands_at(name: str, to: str) -> Path:
+    """Where one epic's archive is written here, out of what was asked for.
+
+    Args:
+      name: What the epic is called, which is what its archive is called after.
+      to: A file, or a directory to put it in under its own name, from the home a leading
+        `~` names where it starts with one.
+
+    Returns:
+      The file to write, whole rather than relative: what is shown is a path somebody is
+      about to attach something to, and a relative one is a path they then have to remember
+      which directory they were standing in for.
+
+    Raises:
+      RuntimeError: If it starts from a home directory there is not.
+    """
+    from hmz.model.epics import BUNDLE
+
+    asked = Path(to).expanduser().absolute()
+    # A trailing separator as well as a directory that is already there: `out/` where `out/`
+    # has not been made yet is a directory somebody means to fill, and answering it with an
+    # extensionless file called `out` would have the next export write over the last.
+    if asked.is_dir() or to.endswith(("/", os.sep)):
+        return asked / BUNDLE.format(epic=name)
+    return asked
 
 
 def imported(daemon: str, source: str) -> dict[str, Any]:
@@ -16048,8 +16148,8 @@ def ran_of(said: Mapping[str, Any]) -> Ran:
     Returns:
       The run.
     """
-    from hmz.runtime.epic import FLOW, Called, Drove, Session
-    from hmz.runtime.epic import Ran as Run
+    from hmz.model.epics import FLOW, Called, Drove, Session
+    from hmz.model.epics import Ran as Run
 
     def text(one: Mapping[str, Any], key: str) -> str:
         return str(one.get(key) or "")

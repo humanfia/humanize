@@ -48,8 +48,9 @@ if TYPE_CHECKING:
     from hmz.coganchor.launch import Launch
     from hmz.flows import AskUserHookResult, Permission, ReflectiveTool, Usage
     from hmz.model.chat import Prefer, Resolved
+    from hmz.model.epics import Drove, Ran
     from hmz.runtime.backing import Keeping
-    from hmz.runtime.epic import Drove, Epic, Ran
+    from hmz.runtime.epic import Epic
     from hmz.runtime.flowing import AgentDriver, EnvDriver, SessionHandle
     from hmz.runtime.flowing.harnesses import Listener
     from hmz.runtime.flowing.specs import AgentSpec
@@ -1051,7 +1052,7 @@ class _Talk:
         workspace's next chat.
         """
         from hmz.coganchor.backends import AUTO
-        from hmz.runtime.epic import Drove
+        from hmz.model.epics import Drove
         from hmz.runtime.kept import Runs
         from hmz.runtime.settings import Settings
 
@@ -1277,7 +1278,8 @@ class _Talk:
         chat with the model and effort it had, its record saying so again, and says why. As
         :meth:`_carried` returns.
         """
-        from hmz.runtime.epic import Drove, read
+        from hmz.model.epics import Drove
+        from hmz.runtime.epic import read
 
         chat, had = self._chat, self._driver
         cli, model, effort = self._as

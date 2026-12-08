@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import backends
+from hmz.model.epics import BUNDLE
 from hmz.runtime import telemetry
 from hmz.runtime.epic import (
     CHATTED,
@@ -78,10 +79,9 @@ from hmz.runtime.epic import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
-    from hmz.runtime.epic import Called, Ran, Session
+    from hmz.model.epics import Called, Ran, Session
 
 __all__ = [
-    "BUNDLE",
     "MANIFEST",
     "REDACTED",
     "STRUCK",
@@ -95,14 +95,6 @@ __all__ = [
     "unpacked",
 ]
 
-#: What a bundle is called, which says which run it is of rather than when it was written: a
-#: run has a name already and that name holds the moment it started, so a second moment in
-#: the filename would only say when somebody pressed the key. Exporting one run twice is the
-#: same run twice, and the later archive is the earlier one plus whatever has happened since
-#: -- so it replaces it rather than leaving two nobody can tell apart.
-#: A gzipped tar all the same, under an extension of its own so that an import knows one when
-#: it is handed one.
-BUNDLE = "{epic}.hmzepic"
 
 #: What the archive says about itself.
 MANIFEST = "manifest.json"

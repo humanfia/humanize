@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from typing import Any
 
-    from hmz.runtime.epic import Called, Ran, Session
+    from hmz.model.epics import Called, Ran, Session
     from hmz.runtime.tracing.timeline import Timeline
 
 __all__ = ["Epics", "kind", "transcribed"]
