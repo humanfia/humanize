@@ -12,7 +12,7 @@
 // chosen as a folder is on this computer: written, or browsed for where that machine's
 // directories can be listed.
 
-import { call, hash } from '../api.js'
+import { call, daemon, hash, onDaemon } from '../api.js'
 import { chipNamed } from '../desk.js'
 import { fill, h, icon } from '../dom.js'
 import { t } from '../i18n.js'
@@ -69,8 +69,12 @@ function hooked(item, hmz, off = '') {
   return item
 }
 
-/** What each kind of runtime is called, and the icon it is told apart by. */
-const KINDS = {
+/**
+ * The icon each backend shipped with hmz is told apart by, and what it is called in the page's
+ * own words. Any other backend -- one installed, or of a workspace -- is called what its
+ * hmz.toml names it, as the daemon's backend list says, and drawn with `GENERIC`.
+ */
+const BUILTIN = {
   local: () => [t('This machine'), 'server'],
   ssh: () => [t('SSH host'), 'remote'],
   docker: () => [t('Docker container'), 'box'],
@@ -79,8 +83,49 @@ const KINDS = {
   slurm: () => [t('Slurm cluster'), 'server'],
 }
 
-/** A kind of runtime as it is said, and its icon: a backend the page does not know by its own name. */
-export const kindSaid = (backend) => (KINDS[backend] ? KINDS[backend]() : [backend, 'server'])
+/** The icon of a backend the page has no icon of. */
+const GENERIC = 'server'
+
+/** Every backend the daemon shown said it has, by id: its name and where it was found. */
+let KINDS = new Map()
+
+/**
+ * Learns the backends there are, as `backends.list` or `runtimes.backends` answers them: what
+ * each is called and where it was found, which `kindSaid` says them by from then on.
+ *
+ * @param {{id: string, name?: string, source?: string, origin?: string}[]} backends
+ */
+export function learnKinds(backends) {
+  KINDS = new Map((backends || []).map((one) => [one.id, { name: one.name || one.id, source: one.source || one.origin || '' }]))
+}
+
+// Another daemon's backends are others.
+onDaemon(() => (KINDS = new Map()))
+
+/** Reads again what the daemon shown has, for the chips that name a backend: one installed since is called by its name. */
+function learn() {
+  const of = daemon()
+  return call('backends.list').then(
+    // Read of a daemon the page has since left: another's.
+    (said) => of === daemon() && learnKinds(said.backends),
+    () => {},
+  )
+}
+
+/**
+ * A kind of runtime as it is said, and its icon: one shipped with hmz in the page's own words
+ * and by its own icon; any other by the name the daemon's list gives it, or by its id where the
+ * list does not have it, and the generic icon.
+ *
+ * @param {string} backend Its id.
+ * @returns {[string, string]}
+ */
+export function kindSaid(backend) {
+  const known = KINDS.get(backend)
+  const builtin = BUILTIN[backend] && (!known || !known.source || known.source === 'builtin')
+  if (builtin) return BUILTIN[backend]()
+  return [known ? known.name : backend, BUILTIN[backend] ? BUILTIN[backend]()[1] : GENERIC]
+}
 
 /** The last part of a directory, which is what a chip has the room to say of one. */
 const lastOf = (path) => String(path || '').split('/').filter(Boolean).pop() || String(path || '')
@@ -139,7 +184,7 @@ export function environmentChip({ now, home, pick, failed = () => {}, worktree =
   /** The runtimes saved on the daemon's machine, as last read. */
   let runtimes = []
   const read = () =>
-    call('runtimes.list').then(
+    Promise.all([call('runtimes.list'), learn()]).then(([saved]) => saved).then(
       (saved) => (runtimes = saved.runtimes || []),
       () => {},
     )

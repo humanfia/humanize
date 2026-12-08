@@ -138,7 +138,7 @@ def opened(
                 ),
             )
             page.goto(site.address)
-            page.wait_for_selector("[data-hmz=sidebar] .brand")
+            page.wait_for_selector("[data-hmz=sidebar] .brand", state="attached")
             _drawn(page)
             yield page
             assert not failed, f"the page went wrong: {failed}"
@@ -211,7 +211,7 @@ def stop(page: Page) -> None:
 def again(page: Page) -> None:
     """Opens the page again where it is, as a reload does, once it is drawn."""
     page.reload()
-    page.wait_for_selector("[data-hmz=sidebar] .brand")
+    page.wait_for_selector("[data-hmz=sidebar] .brand", state="attached")
     _drawn(page)
 
 

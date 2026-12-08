@@ -2350,6 +2350,76 @@
    "wants": "button of the terminal interface's flow graph form: add a node to the graph",
    "where": "a choice in a form of the terminal interface",
    "text": "Add node"
+  },
+  {
+   "wants": "the ssh host a runtime is reached as, a Host of the user's ssh config: Alias",
+   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "Alias"
+  },
+  {
+   "wants": "the docker daemon a runtime reaches: Endpoint",
+   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "Endpoint"
+  },
+  {
+   "wants": "the directory holding a docker daemon's TLS certificates: TLS directory",
+   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "TLS directory"
+  },
+  {
+   "wants": "what else a container or a job is started with: Run arguments",
+   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "Run arguments"
+  },
+  {
+   "wants": "how many CPUs a runtime may hand out: CPUs",
+   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "CPUs"
+  },
+  {
+   "wants": "which GPUs a runtime may hand out: GPUs",
+   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "GPUs"
+  },
+  {
+   "wants": "how a swarm's nodes are reached: Nodes",
+   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "Nodes"
+  },
+  {
+   "wants": "the Slurm partition a job is submitted to: Partition",
+   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "Partition"
+  },
+  {
+   "wants": "the ssh config file a runtime was read from: SSH config",
+   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "SSH config"
+  },
+  {
+   "wants": "quiet hint beside the alias field: a host in your SSH config",
+   "where": "quiet hint beside a row of a form in the terminal interface, sentence case, no full stop",
+   "text": "A host in your SSH config"
+  },
+  {
+   "wants": "where Apple containers run, said where a runtime has no address: this Mac",
+   "where": "part of a line about a runtime, lower-case start, no full stop",
+   "text": "this Mac"
+  },
+  {
+   "wants": "a choice that reads the hosts of an ssh config to bring them in as runtimes: Read SSH config",
+   "where": "a choice in a form of the terminal interface",
+   "text": "Read SSH config"
+  },
+  {
+   "wants": "what reading an ssh config does: imports its hosts as runtimes",
+   "where": "quiet line under a choice of the terminal interface, a sentence with a full stop",
+   "text": "Import hosts from your SSH config as runtimes."
+  },
+  {
+   "wants": "an ssh config read names no host",
+   "where": "line a list says in place of its rows, a sentence with a full stop",
+   "text": "It names no host."
   }
  ],
  "model": "gcp/google/gemini-4-argon"
