@@ -363,7 +363,7 @@ def load(ref: str) -> Flow:
       user -- for an installed flow asking, one its own flowverse lists, installed beside it;
     - `<pip-style-vcs-url>[#<subdir>][:<subflow>]`, a flow of a repository, in the directory
       after the `#` or at its root, such as
-      `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr`.
+      `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`.
 
     A resumed flow's subflows resume too, where they are called with the same task, agents,
     environments and params as before.

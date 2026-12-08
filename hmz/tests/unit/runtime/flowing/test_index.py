@@ -284,6 +284,7 @@ def test_a_version_holding_no_such_flow_is_refused_and_passed_over_after(
 ) -> None:
     del checkouts
     ref(theirs / "x", f"git+{REPO}#x", "flow-ref")
+    ref(theirs / "y", f"git+{REPO}#y", "flow-ref")
     (tmp_path / "pinned" / ("2" * 40)).mkdir(parents=True)
     with pytest.raises(ValueError, match="holds no flow"):
         install(THEIRS, "x", "v1.1.0")
@@ -292,6 +293,10 @@ def test_a_version_holding_no_such_flow_is_refused_and_passed_over_after(
     flow = index(THEIRS).find("x")
     assert flow is not None
     assert flow.version("v1.1.0") is None
+    # Only for x: the same commit may hold another flow of the repository.
+    sibling = index(THEIRS).find("y")
+    assert sibling is not None
+    assert sibling.version("v1.1.0") is not None
     assert installed(THEIRS) == []
 
 

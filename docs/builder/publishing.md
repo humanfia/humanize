@@ -180,5 +180,5 @@ To publish your modified flow, move the directory into its own repository and po
 - `hmz exec` never installs flows and refuses to run a listed flow that is not yet installed.
 - Pass `-f 'git+https://github.com/alex/review-flow@v0.2.0#review'` to run a version directly by URL without installing it; see [Call another flow](/builder/calling-flows).
 - The built-in flowverses `official`, `local`, and `user` cannot be removed or used as names for added flowverses. A flowverse name uses letters, digits, `.`, `_`, and `-`.
-- To publish to the official flowverse, open a pull request to [humanfia/flowverse](https://github.com/humanfia/flowverse) adding a flow-ref.
+- To publish to the official flowverse, open a pull request to [humanfia/flowverse](https://github.com/humanfia/flowverse) adding a flow-ref at `verse/<id>/hmz.toml`. Its versions are then your repository's tags; a new version needs no pull request there.
 - Test your flow before tagging a version; see [Test a flow](/builder/testing).
