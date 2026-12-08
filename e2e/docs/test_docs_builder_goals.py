@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -96,7 +96,7 @@ def _own(world: World) -> None:
     """Puts the page's flow among the project's own, as `@local/aim`."""
     flow = world.workspace / ".hmz" / "flows" / "aim"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_AIM)
+    write_flow(flow, _AIM)
 
 
 def test_the_task_is_one_goal_on_the_command_line(world: World) -> None:

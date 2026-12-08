@@ -1,8 +1,8 @@
 """The pictures of `docs/user/flows.md`: flows found, installed, updated and copied.
 
 The official flowverse as a reader has it -- fetched, listing its six flows -- and one of
-the person's team's, `team`, listing a flow `review` at two releases. A flow is installed
-out of the official one in the app; the Installed tab is read with a newer release out; a
+the person's team's, `team`, pointing at a flow `review` tagged twice. A flow is installed
+out of the official one in the app; the Installed tab is read with a newer version out; a
 flowverse is added; the same is walked in the terminal interface, where a flow is copied
 into the project too; and a flow not installed is refused on the command line. Run it by
 naming it: `uv run pytest e2e/docs/test_docs_user_flows.py`.
@@ -15,18 +15,15 @@ installed by the interfaces as the real ones would be.
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from typing import TYPE_CHECKING, Any, cast
 
-import yaml
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import MODEL
+from e2e.docs.conftest import MODEL, official
 from e2e.web.doubles_browser import go
 from hmz.tui.flows import Flows
-from tests.integration.conftest import FLOWS
 from tests.integration.doubles_tui import on, onto, shows
 
 if TYPE_CHECKING:
@@ -42,23 +39,12 @@ _PAGE = "user-flows"
 
 #: The team's flowverse: what it is called once added, and where it and its flow live.
 _VERSE = "team"
-_INDEX = "alex/flowverse"
+_INDEX = "git+https://github.com/alex/flowverse"
 _REPO = "alex/review-flow"
 
-#: What the index says of the flow.
+#: What the flow says of itself.
 _ABOUT = "Review the current diff and write the findings to REVIEW.md."
 
-#: The flows the official index lists, and what it says of each.
-_OFFICIAL = {
-    "continue_loop": (
-        'Send the task once, then keep nudging "continue" until the budget is spent.'
-    ),
-    "flame_chase": "Two agents take turns on the same task until the budget is spent.",
-    "goal": "The task set once as the agent's own goal.",
-    "ralph_loop": "The task again and again, a fresh session every round.",
-    "rlar": "An actor works in one session until a fresh reviewer says the task is done.",
-    "stateful_ralph": "The task again and again, in one session that remembers.",
-}
 
 #: The team's flow: `review/__init__.py`.
 _REVIEW = '''from hmz.flows import (
@@ -105,63 +91,32 @@ def _git(at: Path, *argv: str) -> str:
     return said.stdout.strip()
 
 
-def _listed(listing: Path, name: str, version: str, said: dict[str, str]) -> None:
-    """Writes one release's manifest into an index, and commits it."""
-    at = listing / "flows" / name / version
-    at.mkdir(parents=True)
-    (at / "flow.yaml").write_text(
-        yaml.safe_dump({"name": name, "version": version, **said}, sort_keys=False)
-    )
-    if not (listing / ".git").exists():
-        _git(listing, "init", "-q", "-b", "main")
-    _git(listing, "add", "-A")
-    _git(listing, "commit", "-q", "-m", f"{name} {version}")
+#: The flow's `review/hmz.toml`.
+_MANIFEST = f"""format = "0"
+type = "flow"
+id = "review"
+name = "Review"
+description = "{_ABOUT}"
 
+[entries.review]
+function = "__init__:review"
+"""
 
-def _official(world: World, tmp_path: Path, *installed: str) -> None:
-    """Stages the official flowverse as a reader has it: fetched, some of its flows installed."""
-    from hmz.model.verses import INDEX, OFFICIAL
-    from hmz.runtime.flowing import verses
-    from hmz.runtime.flowing.index import kept
-
-    shutil.rmtree(kept(OFFICIAL), ignore_errors=True)
-    github = tmp_path / "no-github" / "humanfia"
-    for name, about in _OFFICIAL.items():
-        repo = github / f"{name.replace('_', '-')}-flow"
-        shutil.copytree(
-            FLOWS / name, repo, ignore=shutil.ignore_patterns("__pycache__")
-        )
-        _git(repo, "init", "-q", "-b", "main")
-        _git(repo, "add", "-A")
-        _git(repo, "commit", "-q", "-m", name)
-        _listed(
-            github / "flowverse",
-            name,
-            "1.0.0",
-            {
-                "description": about,
-                "repo": f"humanfia/{repo.name}",
-                "ref": "v1.0.0",
-                "commit": _git(repo, "rev-parse", "HEAD"),
-                "license": "MIT",
-            },
-        )
-    at = verses.where(OFFICIAL) / INDEX
-    at.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["git", "clone", "-q", str(github / "flowverse"), str(at)], check=True
-    )
-    for name in installed:
-        world.call("flowverses.install", flow=name, version="1.0.0")
+#: The team's flowverse's `hmz.toml`, and its flow-ref to the flow, `flows/review/hmz.toml`.
+_FLOWVERSE = 'format = "0"\ntype = "flowverse"\nname = "Team flows"\nflows = "flows"\n'
+_REF = (
+    f'format = "0"\ntype = "flow-ref"\nurl = "git+https://github.com/{_REPO}#review"\n'
+)
 
 
 def _released(tmp_path: Path, version: str) -> None:
-    """Tags a release of the team's flow in its repository, and lists it in the team's index."""
+    """Tags a version of the team's flow, and points the team's flowverse at it once."""
     github = tmp_path / "no-github" / "alex"
     repo = github / "review-flow"
     if not repo.exists():
         (repo / "review").mkdir(parents=True)
         (repo / "review" / "__init__.py").write_text(_REVIEW)
+        (repo / "review" / "hmz.toml").write_text(_MANIFEST)
         (repo / "README.md").write_text(f"# review\n\n{_ABOUT}\n")
         _git(repo, "init", "-q", "-b", "main")
     else:
@@ -171,26 +126,21 @@ def _released(tmp_path: Path, version: str) -> None:
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", f"review {version}")
     _git(repo, "tag", f"v{version}")
-    _listed(
-        github / "flowverse",
-        "review",
-        version,
-        {
-            "description": _ABOUT,
-            "repo": _REPO,
-            "ref": f"v{version}",
-            "commit": _git(repo, "rev-parse", "HEAD"),
-            "subdir": "review",
-            "license": "MIT",
-        },
-    )
+    listing = github / "flowverse"
+    if not listing.exists():
+        (listing / "flows" / "review").mkdir(parents=True)
+        (listing / "hmz.toml").write_text(_FLOWVERSE)
+        (listing / "flows" / "review" / "hmz.toml").write_text(_REF)
+        _git(listing, "init", "-q", "-b", "main")
+        _git(listing, "add", "-A")
+        _git(listing, "commit", "-q", "-m", "review")
 
 
 def _team(world: World, tmp_path: Path) -> None:
-    """The team's flowverse added, `review` installed at 0.1.0, and 0.2.0 out since."""
+    """The team's flowverse added, `review` installed at v0.1.0, and v0.2.0 out since."""
     _released(tmp_path, "0.1.0")
     world.call("flowverses.add", url=_INDEX, name=_VERSE)
-    world.call("flowverses.install", flow=f"@{_VERSE}/review", version="0.1.0")
+    world.call("flowverses.install", flow=f"@{_VERSE}/review", version="v0.1.0")
     _released(tmp_path, "0.2.0")
     world.call("flowverses.fetch", name=_VERSE)
 
@@ -227,7 +177,7 @@ async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
 
 
 def test_a_flow_is_installed_in_the_app(world: World, tmp_path: Path) -> None:
-    _official(world, tmp_path, "goal")
+    official(world, tmp_path, installed=("goal",))
     with world.page(desktop=True) as page:
         go(page, "/flows")
         expect(page.get_by_role("button", name=re.compile("goal"))).to_be_visible()
@@ -243,7 +193,7 @@ def test_a_flow_is_installed_in_the_app(world: World, tmp_path: Path) -> None:
         expect(install).to_be_visible()
         reel.web(page, hold=1.8, pointer=install, click=True)
         install.click()
-        expect(row.get_by_text("1.0.0 installed")).to_be_visible()
+        expect(row.get_by_text("v1.0.0 installed")).to_be_visible()
         reel.web(page, hold=1.6)
         tab = page.get_by_role("tab", name="Installed")
         reel.web(page, hold=0.8, pointer=tab, click=True)
@@ -258,32 +208,33 @@ def test_a_flow_is_installed_in_the_app(world: World, tmp_path: Path) -> None:
         reel.save()
 
 
-def test_what_is_installed_and_a_newer_release(world: World, tmp_path: Path) -> None:
-    _official(world, tmp_path, "goal", "ralph_loop", "rlar")
+def test_what_is_installed_and_a_newer_version(world: World, tmp_path: Path) -> None:
+    official(world, tmp_path, installed=("goal", "ralph_loop", "rlar"))
     _team(world, tmp_path)
     with world.page(desktop=True) as page:
         go(page, "/flows")
         card = page.locator(f'[data-flow="@{_VERSE}/review"]')
-        expect(card).to_contain_text("0.2.0 out")
+        expect(card).to_contain_text("v0.2.0 out")
         expect(page.get_by_text("1 update", exact=True)).to_be_visible()
         card.click()
-        update = page.get_by_role("button", name="Update to 0.2.0")
+        update = page.get_by_role("button", name="Update to v0.2.0")
         expect(update).to_be_visible()
         expect(page.get_by_text("reviewer", exact=True)).to_be_visible()
         shots.web(page, f"{_PAGE}-installed", window="desktop", pointer=update)
 
-        # -- the flowverse it came out of: its releases, Fetch and Remove ----------------
+        # -- the flowverse it came out of: its versions, Fetch and Remove ----------------
         page.get_by_role("tab", name="Flowverses").click()
         page.get_by_role("tab", name=_VERSE).click()
-        expect(page.get_by_text("0.1.0 installed")).to_be_visible()
-        pick = page.get_by_role("combobox", name="Release of review")
-        pick.select_option("0.2.0")
-        switch = page.get_by_role("button", name="Switch")
-        shots.web(page, f"{_PAGE}-flowverse", window="desktop", pointer=switch)
+        expect(page.get_by_text("v0.1.0 installed")).to_be_visible()
+        pick = page.get_by_role("combobox", name="Version of review")
+        # The newer version out is picked already, and what installs it updates.
+        expect(pick).to_have_value("v0.2.0")
+        update = page.get_by_role("button", name="Update", exact=True)
+        shots.web(page, f"{_PAGE}-flowverse", window="desktop", pointer=update)
 
 
 def test_a_flowverse_is_added_in_the_app(world: World, tmp_path: Path) -> None:
-    _official(world, tmp_path, "goal")
+    official(world, tmp_path, installed=("goal",))
     _released(tmp_path, "0.1.0")
     with world.page(desktop=True) as page:
         go(page, "/flows?tab=verses")
@@ -300,7 +251,6 @@ def test_a_flowverse_is_added_in_the_app(world: World, tmp_path: Path) -> None:
         reel.web(page, hold=1.0, pointer=submit, click=True)
         submit.click()
         expect(page.get_by_role("button", name="Install", exact=True)).to_be_visible()
-        expect(page.get_by_text(_ABOUT)).to_be_visible()
         reel.web(page, hold=3.5, poster=True)
         reel.save()
 
@@ -308,7 +258,7 @@ def test_a_flowverse_is_added_in_the_app(world: World, tmp_path: Path) -> None:
 def test_a_flow_is_named_on_a_chat_line_in_the_app(
     world: World, tmp_path: Path
 ) -> None:
-    _official(world, tmp_path, "goal", "ralph_loop", "rlar")
+    official(world, tmp_path, installed=("goal", "ralph_loop", "rlar"))
     world.says(
         {"discount": "Checkout takes a discount code now: WELCOME10 is 10% off."}
     )
@@ -328,7 +278,7 @@ def test_a_flow_is_named_on_a_chat_line_in_the_app(
 async def test_flows_are_installed_in_the_terminal(
     world: World, tmp_path: Path
 ) -> None:
-    _official(world, tmp_path, "goal")
+    official(world, tmp_path, installed=("goal",))
     async with world.tui(size=(100, 28)) as (app, pilot):
         await shows(pilot, MODEL)
         await _settled(pilot)
@@ -357,7 +307,7 @@ async def test_flows_are_installed_in_the_terminal(
         await _settled(pilot)
         reel.tui(app, hold=1.6, keys="down enter", caption="its releases")
         await pilot.press("enter")
-        await shows(pilot, "1.0.0 is installed")
+        await shows(pilot, "v1.0.0 is installed")
         await _settled(pilot)
         reel.tui(app, hold=3.5, keys="enter", caption="installed", poster=True)
         reel.save()
@@ -366,7 +316,7 @@ async def test_flows_are_installed_in_the_terminal(
 async def test_an_installed_flow_is_updated_or_copied_in_the_terminal(
     world: World, tmp_path: Path
 ) -> None:
-    _official(world, tmp_path, "goal", "ralph_loop", "rlar")
+    official(world, tmp_path, installed=("goal", "ralph_loop", "rlar"))
     _team(world, tmp_path)
     async with world.tui(size=(100, 30)) as (app, pilot):
         await shows(pilot, MODEL)
@@ -389,7 +339,7 @@ async def test_an_installed_flow_is_updated_or_copied_in_the_terminal(
 async def test_a_flow_is_named_on_a_line_in_the_terminal(
     world: World, tmp_path: Path
 ) -> None:
-    _official(world, tmp_path, "goal", "ralph_loop", "rlar")
+    official(world, tmp_path, installed=("goal", "ralph_loop", "rlar"))
     async with world.tui(size=(100, 20)) as (app, pilot):
         await shows(pilot, MODEL)
         await _settled(pilot)
@@ -402,7 +352,7 @@ async def test_a_flow_is_named_on_a_line_in_the_terminal(
 def test_a_flow_not_installed_is_refused_on_the_command_line(
     world: World, tmp_path: Path
 ) -> None:
-    _official(world, tmp_path, "goal")
+    official(world, tmp_path, installed=("goal",))
     shots.cli(
         ["hmz", "exec", "-f", "rlar", "Add a discount code to checkout"],
         f"{_PAGE}-exec-refused",

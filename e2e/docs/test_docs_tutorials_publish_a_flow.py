@@ -1,33 +1,30 @@
 """The pictures of `docs/tutorials/publish-a-flow.md`: a flow published to a flowverse.
 
 One flow, `review`, as the page publishes it: a repository of its own with two tagged
-releases, and an index of the person's own that lists them. The release is run by its URL
-from a command line; the index is added in the app, the flow installed out of it, updated
-when the index lists a newer release, and switched back; and the same is walked in the
+versions, and a flowverse of the person's own pointing at it with a flow-ref. The version is
+run by its URL from a command line; the flowverse is added in the app, the flow installed out
+of it, updated once a newer tag is fetched, and switched back; and the same is walked in the
 terminal interface. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_tutorials_publish_a_flow.py`.
 
 Nothing is fetched from anywhere: the suite tells git that `https://github.com/` is a
 directory of this machine's, so the repositories made there -- `alex/review-flow`,
-`alex/flowverse`, and the official index with its flows -- are cloned, listed and installed
+`alex/flowverse`, and the official flowverse with its flows -- are cloned, listed and installed
 by the interfaces as the real ones would be, under the names a reader would give theirs.
 """
 
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from typing import TYPE_CHECKING
 
-import yaml
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, official
 from e2e.web.doubles_browser import go
 from hmz.tui.flows import Flows
-from tests.integration.conftest import FLOWS
 from tests.integration.doubles_tui import on, onto, shows
 
 if TYPE_CHECKING:
@@ -42,23 +39,12 @@ _PAGE = "tutorials-publish-a-flow"
 
 #: What the person's flowverse is called once added, and where it and the flow live.
 _VERSE = "team"
-_INDEX = "alex/flowverse"
+_INDEX = "git+https://github.com/alex/flowverse"
 _REPO = "alex/review-flow"
 
-#: What the index says of the flow.
+#: What the flow says of itself.
 _ABOUT = "Review the current diff and write the findings to REVIEW.md."
 
-#: The flows the official index lists, and what it says of each.
-_OFFICIAL = {
-    "continue_loop": (
-        'Send the task once, then keep nudging "continue" until the budget is spent.'
-    ),
-    "flame_chase": "Two agents take turns on the same task until the budget is spent.",
-    "goal": "The task set once as the agent's own goal.",
-    "ralph_loop": "The task again and again, a fresh session every round.",
-    "rlar": "An actor works in one session until a fresh reviewer says the task is done.",
-    "stateful_ralph": "The task again and again, in one session that remembers.",
-}
 
 #: The flow, as the page writes it: `review/__init__.py`.
 _REVIEW = '''from hmz.flows import (
@@ -127,85 +113,51 @@ def _git(at: Path, *argv: str) -> str:
     return said.stdout.strip()
 
 
-def _listed(listing: Path, name: str, version: str, said: dict[str, str]) -> None:
-    """Writes one release's manifest into an index, and commits it."""
-    at = listing / "flows" / name / version
-    at.mkdir(parents=True)
-    (at / "flow.yaml").write_text(
-        yaml.safe_dump({"name": name, "version": version, **said}, sort_keys=False)
-    )
-    if not (listing / ".git").exists():
-        _git(listing, "init", "-q", "-b", "main")
-    _git(listing, "add", "-A")
-    _git(listing, "commit", "-q", "-m", f"{name} {version}")
+#: The flow's `review/hmz.toml`, as the page writes it.
+_MANIFEST = f"""format = "0"
+type = "flow"
+id = "review"
+name = "Review"
+description = "{_ABOUT}"
 
+[entries.main]
+function = "review:review"
+"""
 
-def _official(world: World, tmp_path: Path, *, installed: bool = True) -> None:
-    """Stages the official flowverse as a reader has it: fetched, its flows installed or not."""
-    from hmz.model.verses import INDEX, OFFICIAL
-    from hmz.runtime.flowing import verses
-    from hmz.runtime.flowing.index import kept
-
-    shutil.rmtree(kept(OFFICIAL), ignore_errors=True)
-    github = tmp_path / "no-github" / "humanfia"
-    for name, about in _OFFICIAL.items():
-        repo = github / f"{name.replace('_', '-')}-flow"
-        shutil.copytree(
-            FLOWS / name, repo, ignore=shutil.ignore_patterns("__pycache__")
-        )
-        _git(repo, "init", "-q", "-b", "main")
-        _git(repo, "add", "-A")
-        _git(repo, "commit", "-q", "-m", name)
-        _listed(
-            github / "flowverse",
-            name,
-            "1.0.0",
-            {
-                "description": about,
-                "repo": f"humanfia/{repo.name}",
-                "ref": "v1.0.0",
-                "commit": _git(repo, "rev-parse", "HEAD"),
-                "license": "MIT",
-            },
-        )
-    at = verses.where(OFFICIAL) / INDEX
-    at.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["git", "clone", "-q", str(github / "flowverse"), str(at)], check=True
-    )
-    for name in _OFFICIAL if installed else ():
-        world.call("flowverses.install", flow=name, version="1.0.0")
+#: The flowverse's `hmz.toml` and its flow-ref, `flows/review/hmz.toml`, as the page writes them.
+_FLOWVERSE = (
+    'format = "0"\ntype = "flowverse"\nname = "Alex\'s flows"\nflows = "flows"\n'
+)
+_REF = (
+    f'format = "0"\ntype = "flow-ref"\nurl = "git+https://github.com/{_REPO}#review"\n'
+)
 
 
 def _released(tmp_path: Path, version: str) -> None:
-    """Tags a release of the flow in its repository, and lists it in the person's index."""
+    """Tags a version of the flow in its repository, and points the person's flowverse at it."""
     github = tmp_path / "no-github" / "alex"
     repo = github / "review-flow"
     if not repo.exists():
         (repo / "review").mkdir(parents=True)
-        (repo / "review" / "__init__.py").write_text(_REVIEW)
+        (repo / "review" / "review.py").write_text(_REVIEW)
+        (repo / "review" / "hmz.toml").write_text(_MANIFEST)
         (repo / "README.md").write_text(f"# review\n\n{_ABOUT}\n")
         _git(repo, "init", "-q", "-b", "main")
     else:
-        (repo / "review" / "__init__.py").write_text(
+        (repo / "review" / "review.py").write_text(
             _REVIEW.replace("Write what is wrong", "Write, file by file, what is wrong")
         )
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", f"review {version}")
     _git(repo, "tag", f"v{version}")
-    _listed(
-        github / "flowverse",
-        "review",
-        version,
-        {
-            "description": _ABOUT,
-            "repo": _REPO,
-            "ref": f"v{version}",
-            "commit": _git(repo, "rev-parse", "HEAD"),
-            "subdir": "review",
-            "license": "MIT",
-        },
-    )
+    listing = github / "flowverse"
+    if not listing.exists():
+        (listing / "flows" / "review").mkdir(parents=True)
+        (listing / "hmz.toml").write_text(_FLOWVERSE)
+        (listing / "flows" / "review" / "hmz.toml").write_text(_REF)
+        _git(listing, "init", "-q", "-b", "main")
+        _git(listing, "add", "-A")
+        _git(listing, "commit", "-q", "-m", "review")
 
 
 async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
@@ -235,7 +187,7 @@ def test_a_release_is_run_by_its_url(world: World, tmp_path: Path) -> None:
     reel.save()
     # And installed, it runs by the name the page gives it.
     world.call("flowverses.add", url=_INDEX, name=_VERSE)
-    world.call("flowverses.install", flow=f"@{_VERSE}/review", version="0.1.0")
+    world.call("flowverses.install", flow=f"@{_VERSE}/review", version="v0.1.0")
     subprocess.run(
         [
             "hmz",
@@ -256,7 +208,7 @@ def test_a_release_is_run_by_its_url(world: World, tmp_path: Path) -> None:
 def test_a_flowverse_is_added_and_its_flow_installed_updated_and_switched(
     world: World, tmp_path: Path
 ) -> None:
-    _official(world, tmp_path)
+    official(world, tmp_path)
     _released(tmp_path, "0.1.0")
     with world.page(desktop=True) as page:
         go(page, "/flows")
@@ -283,10 +235,9 @@ def test_a_flowverse_is_added_and_its_flow_installed_updated_and_switched(
         submit.click()
         install = page.get_by_role("button", name="Install", exact=True)
         expect(install).to_be_visible()
-        expect(page.get_by_text(_ABOUT)).to_be_visible()
         reel.web(page, hold=1.6, pointer=install, click=True)
         install.click()
-        expect(page.get_by_text("0.1.0 installed")).to_be_visible()
+        expect(page.get_by_text("v0.1.0 installed")).to_be_visible()
         expect(page.get_by_role("button", name="Switch")).to_be_visible()
         reel.web(page, hold=3.5, poster=True)
         reel.save()
@@ -308,21 +259,21 @@ def test_a_flowverse_is_added_and_its_flow_installed_updated_and_switched(
         fetch.click()
         expect(page.get_by_text("1 update", exact=True)).to_be_visible()
         page.get_by_role("tab", name="Installed").click()
-        expect(card).to_contain_text("0.2.0 out")
+        expect(card).to_contain_text("v0.2.0 out")
         card.click()
-        update = page.get_by_role("button", name="Update to 0.2.0")
+        update = page.get_by_role("button", name="Update to v0.2.0")
         expect(update).to_be_visible()
         shots.web(page, f"{_PAGE}-update", window="desktop", pointer=update)
         update.click()
         expect(page.get_by_text("1 update", exact=True)).to_have_count(0)
-        expect(card).to_contain_text("0.2.0")
+        expect(card).to_contain_text("v0.2.0")
 
         # -- and an older one switched back to ------------------------------------------
         page.get_by_role("tab", name="Flowverses").click()
         page.get_by_role("tab", name=_VERSE).click()
-        expect(page.get_by_text("0.2.0 installed")).to_be_visible()
-        pick = page.get_by_role("combobox", name="Release of review")
-        pick.select_option("0.1.0")
+        expect(page.get_by_text("v0.2.0 installed")).to_be_visible()
+        pick = page.get_by_role("combobox", name="Version of review")
+        pick.select_option("v0.1.0")
         switch = page.get_by_role("button", name="Switch")
         shots.web(
             page,
@@ -334,10 +285,10 @@ def test_a_flowverse_is_added_and_its_flow_installed_updated_and_switched(
 
 
 async def test_the_same_is_done_in_the_terminal(world: World, tmp_path: Path) -> None:
-    _official(world, tmp_path, installed=False)
+    official(world, tmp_path, installed=())
     _released(tmp_path, "0.1.0")
     world.call("flowverses.add", url=_INDEX, name=_VERSE)
-    world.call("flowverses.install", flow=f"@{_VERSE}/review", version="0.1.0")
+    world.call("flowverses.install", flow=f"@{_VERSE}/review", version="v0.1.0")
     _released(tmp_path, "0.2.0")
     world.call("flowverses.fetch", name=_VERSE)
     async with world.tui(size=(100, 28)) as (app, pilot):
@@ -360,27 +311,27 @@ async def test_the_same_is_done_in_the_terminal(world: World, tmp_path: Path) ->
         reel.tui(app, hold=1.6, keys="tab enter", caption="Browse Flowverses")
         await onto(pilot, _VERSE)
         await pilot.press("enter")
-        await shows(pilot, "0.2.0")
+        await shows(pilot, "v0.2.0")
         await _settled(pilot)
         reel.tui(app, hold=1.6, keys="down enter", caption="into team")
         await pilot.press("enter")
         await shows(pilot, "Releases of review")
         await _settled(pilot)
         reel.tui(app, hold=1.8, keys="enter", caption="its releases")
-        await onto(pilot, "0.2.0")
+        await onto(pilot, "v0.2.0")
         await _settled(pilot)
-        reel.tui(app, hold=1.0, keys="up", caption="to 0.2.0")
+        reel.tui(app, hold=1.0, keys="up", caption="to v0.2.0")
         await pilot.press("enter")
-        await shows(pilot, "0.2.0 is installed")
+        await shows(pilot, "v0.2.0 is installed")
         await _settled(pilot)
-        reel.tui(app, hold=3.5, keys="enter", caption="on 0.2.0", poster=True)
+        reel.tui(app, hold=3.5, keys="enter", caption="on v0.2.0", poster=True)
         reel.save()
 
 
 async def test_a_flowverse_is_added_in_the_terminal(
     world: World, tmp_path: Path
 ) -> None:
-    _official(world, tmp_path, installed=False)
+    official(world, tmp_path, installed=())
     _released(tmp_path, "0.1.0")
     async with world.tui(size=(100, 24)) as (app, pilot):
         await shows(pilot, MODEL)

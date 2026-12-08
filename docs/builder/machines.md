@@ -13,8 +13,9 @@ Declare the resources an environment role needs, or move a session between envir
 
 Add resource mixins to an environment role and set their class attributes. The person running the flow picks the machine; the role defines what that machine must provide.
 
-```python
-# .hmz/flows/train/__init__.py, its entry point train declared in .hmz/flows/train/hmz.toml
+::: code-group
+
+```python [.hmz/flows/train/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -60,6 +61,18 @@ async def train(
         return await coder.run(task, session=session)
 ```
 
+```toml [.hmz/flows/train/hmz.toml]
+format = "0"
+type = "flow"
+id = "train"
+name = "Train"
+
+[entries.train]
+function = "__init__:train"
+```
+
+:::
+
 | Mixin | Attribute | Meaning | Default once the mixin is declared |
 | --- | --- | --- | --- |
 | `CPUEnvMixin` | `cpu_count` | Fewest logical CPUs | `1` |
@@ -100,8 +113,9 @@ To get machines while the flow runs, each with the resources one job needs, decl
 
 Take the next turn of the same session inside `with` another environment. A session has no environment of its own: each turn works in the default environment of its moment, so the conversation moves with it.
 
-```python
-# .hmz/flows/plan_then_build/__init__.py, its entry point plan_then_build declared in .hmz/flows/plan_then_build/hmz.toml
+::: code-group
+
+```python [.hmz/flows/plan_then_build/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -137,6 +151,18 @@ async def plan_then_build(
     with await workspace.derive_worktree():
         return await coder.run("Now build it here.", session=session)
 ```
+
+```toml [.hmz/flows/plan_then_build/hmz.toml]
+format = "0"
+type = "flow"
+id = "plan_then_build"
+name = "Plan then build"
+
+[entries.plan_then_build]
+function = "__init__:plan_then_build"
+```
+
+:::
 
 The second turn retains the plan and writes its edits in the worktree. The harness forks the conversation into the new directory, so the run records a second conversation starting with the full history of the first.
 

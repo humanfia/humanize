@@ -13,8 +13,9 @@ Use `hmz.sdk.fakes` to run your flow with stand-ins: a scripted agent, an in-mem
 
 Here is a flow where a coder works until the tests pass (at most `rounds` times), then asks a person whether to ship.
 
-```python
-# .hmz/flows/fix/__init__.py, its entry point fix declared in .hmz/flows/fix/hmz.toml
+::: code-group
+
+```python [.hmz/flows/fix/__init__.py]
 from pydantic import BaseModel
 
 from hmz.flows import (
@@ -73,6 +74,18 @@ async def fix(
     )
     return "shipped" if verdict.ship else "held"
 ```
+
+```toml [.hmz/flows/fix/hmz.toml]
+format = "0"
+type = "flow"
+id = "fix"
+name = "Fix"
+
+[entries.fix]
+function = "__init__:fix"
+```
+
+:::
 
 Script all three roles, run the flow with `run_fake`, and assert on the return value and what each fake recorded.
 
@@ -174,7 +187,7 @@ Call `run_fake(flow, task="", *, agents, envs, params, budget, outworlder, local
 
 | Argument | What you pass | If you leave it out |
 | --- | --- | --- |
-| `flow` | A flow's name or ref (looked up from the current directory as `hmz exec -f` does), a path to the flow's directory, a `Flow` object (from `@flow` or `load`), or a module you imported: the flow named after the module, or its only visible flow, taken from that module without importing it again | required |
+| `flow` | A flow's name or ref (looked up from the current directory as `hmz exec -f` does), a path to the flow's directory, a `Flow` object (from `@flow` or `load`), or a module you imported, taken without importing it again: the one entry point its flow's `hmz.toml` declares, or, for a module in no flow's directory, the flow named after the module or its only flow not `hidden` | required |
 | `task` | The task text | `""` |
 | `agents` | By role: a `FakeAgentDriver`, or its reply. For an `Outworlder` role: a `FakeOutworlder`, or its reply | Each required role gets a fake of the requested harness (or `claude`) that answers `ok` |
 | `envs` | By role: a `FakeEnvDriver`, or a dict of starting files | Each required role gets an empty fake at `/<role>`, sized as the role requires |

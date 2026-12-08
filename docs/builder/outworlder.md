@@ -13,8 +13,9 @@ An `Outworlder` role represents the person running the flow. Your flow gives thi
 
 Type a role as `Outworlder` in the flow's `AgentCollection`. Humanize fills it automatically; naming it with `-a` is an error.
 
-```python
-# .hmz/flows/approve/__init__.py, its entry point approve declared in .hmz/flows/approve/hmz.toml
+::: code-group
+
+```python [.hmz/flows/approve/__init__.py]
 """Approve: an agent does the task, and a person decides whether to keep it."""
 
 from pydantic import BaseModel, Field
@@ -88,6 +89,18 @@ async def approve(
         await coder.run(f"Undo the change. {review.notes}", session=work)
     return review.keep
 ```
+
+```toml [.hmz/flows/approve/hmz.toml]
+format = "0"
+type = "flow"
+id = "approve"
+name = "Approve"
+
+[entries.approve]
+function = "__init__:approve"
+```
+
+:::
 
 You can declare multiple `Outworlder` roles, such as `author` and `approver`. Each role is asked, claimed, and set away by its own name.
 
@@ -201,8 +214,9 @@ Like every hook, it also gets `ctx` and `session`. Return `OutworlderRunHookResu
 
 This flow calls `approve` and uses a second agent to answer the form:
 
-```python
-# .hmz/flows/judged/__init__.py, its entry point judged declared in .hmz/flows/judged/hmz.toml
+::: code-group
+
+```python [.hmz/flows/judged/__init__.py]
 """Judged: run approve, with an agent answering in the person's place."""
 
 from hmz.flows import (
@@ -264,6 +278,18 @@ async def judged(
         params=FlowParams(),
     )
 ```
+
+```toml [.hmz/flows/judged/hmz.toml]
+format = "0"
+type = "flow"
+id = "judged"
+name = "Judged"
+
+[entries.judged]
+function = "__init__:judged"
+```
+
+:::
 
 ```sh
 hmz exec -f judged -a coder=claude/claude-haiku-4-5 -a judge=claude/claude-haiku-4-5 \

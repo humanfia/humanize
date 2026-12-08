@@ -40,7 +40,7 @@ _NIGHTLY = """\
 #!/bin/sh
 # What the nightly job runs. More options of `hmz exec` go after it: a budget is required.
 hmz exec \\
-  -f 'git+https://github.com/humanfia/flows@ralph_loop-v0.1.0#ralph_loop' \\
+  -f 'git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop' \\
   -a agent=claude/claude-opus-4-1:high \\
   "$@" "$(cat TASK.md)"
 """
@@ -101,7 +101,7 @@ def _released(tmp_path: Path) -> None:
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "ralph_loop")
-    _git(repo, "tag", "ralph_loop-v0.1.0")
+    _git(repo, "tag", "ralph_loop-v0.2.0")
 
 
 def _project(world: World) -> None:

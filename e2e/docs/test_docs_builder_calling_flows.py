@@ -1,7 +1,7 @@
 """The pictures of `docs/builder/calling-flows.md`: a flow that calls two others, as it runs.
 
 The page's flow, as the page prints it, is a project's own here: `shipped`, which calls the
-installed `goal` and then a hidden flow of its own module, `review`, under a budget of its
+installed `goal` and then `review`, another entry point of its own, under a budget of its
 own. Run it by naming it: `uv run pytest e2e/docs/test_docs_builder_calling_flows.py`.
 """
 
@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -58,7 +58,7 @@ class Focus(FlowParams):
     focus: str = "bugs"
 
 
-@flow(agents=Reviewers, envs=Envs, params=Focus, name="review", hidden=True)
+@flow(agents=Reviewers, envs=Envs, params=Focus)
 async def review(
     task: str, *, agents: Reviewers, envs: Envs, params: Focus, ctx: FlowContext
 ) -> str:
@@ -106,10 +106,10 @@ _SAYS = {
 
 
 def _own(world: World, source: str) -> None:
-    """Puts the flow among the project's own, as `@local/shipped`."""
+    """Puts the flow among the project's own, its two entry points declared as the page does."""
     flow = world.workspace / ".hmz" / "flows" / "shipped"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(source.lstrip())
+    write_flow(flow, source.lstrip(), shipped="shipped", review="review")
 
 
 def _exec() -> list[str]:
@@ -117,7 +117,7 @@ def _exec() -> list[str]:
         "hmz",
         "exec",
         "-f",
-        "@local/shipped",
+        "@local/shipped:shipped",
         "-a",
         f"coder={AGENT}",
         "-p",
@@ -144,7 +144,7 @@ def test_a_call_that_hands_on_too_little_is_refused_before_it_starts(
 def test_the_calls_are_branches_of_the_epic_in_the_app(world: World) -> None:
     _own(world, _SHIPPED)
     world.says(_SAYS)
-    name = world.epic("@local/shipped", _TASK, budget={"output_tokens": 20000})
+    name = world.epic("@local/shipped:shipped", _TASK, budget={"output_tokens": 20000})
     # Short enough that the panel ends at its list of called flows, which is the point.
     with world.page(desktop=True, height=568) as page:
         go(page, f"/epics/{name}")
