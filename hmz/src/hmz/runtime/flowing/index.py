@@ -8,13 +8,19 @@ a flowverse is reading TOML.
 A flow the flowverse holds has one version, `current`: what the flowverse holds now. A
 flow-ref is listed by the id its URL ends in -- the last part of the directory after its `#`,
 else the repository's or the archive's own name -- and its versions are where it points: the
-one ref after its `@` where it names one, else every tag of its repository. A tag that is
-`v<semver>`, or `<id>-v<semver>` for one flow of a repository holding several, is a version in
-order: the newest that is not a prerelease is the one installed when nobody says which, and
-the only kind ever offered as an update. Any other tag can be installed by name and is
-neither. What a repository tags is asked once, the first time a flowverse is listed after it
-was fetched, and kept beside it until the next fetch. A version that turns out to hold no
-flow of that id is passed over, with why, from then on.
+one ref after its `@` where it names one, else every tag of its repository -- but for one at
+a `#<dir>` of a repository holding several, the tags of the others, `<other>-v<semver>`. A tag
+that is `v<semver>`, or `<id>-v<semver>` for one flow of a repository holding several, is a
+version in order: the newest that is not a prerelease is the one installed when nobody
+says which, and the only kind ever offered as an update. Any other tag can be installed by
+name and is neither. What a repository tags is asked once, the first time a flowverse is
+listed after it was fetched, and kept beside it until the next fetch. A version that turns
+out to hold no flow of that id is passed over, with why, from then on -- a ref a flow-ref's
+`@` names as much as a tag.
+
+Each flow is listed with its entry points, as its `hmz.toml` declares them: for one the
+flowverse holds, always; for a flow-ref, where its default version is on this machine already
+-- nothing is fetched to list one.
 
 What runs is a copy of the version somebody chose, kept beside the flowverse at
 `flowverses/<flowverse>/installed/<id>/` and read from there by everything that looks a flow
@@ -32,6 +38,8 @@ import json
 import re
 import shutil
 import tempfile
+import threading
+import uuid
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -70,6 +78,7 @@ if TYPE_CHECKING:
 __all__ = [
     "CURRENT",
     "RECORD",
+    "Entry",
     "Index",
     "Installed",
     "Listed",
@@ -120,6 +129,20 @@ class Version(NamedTuple):
     commit: str = ""
 
 
+class Entry(NamedTuple):
+    """One entry point of a flow, as its `hmz.toml` declares it.
+
+    Attributes:
+      key: What it is called by after the flow's id, `<id>:<key>`.
+      name: What it is shown as, "" where the `hmz.toml` says nothing.
+      description: One line about it, "" where the `hmz.toml` says nothing.
+    """
+
+    key: str
+    name: str
+    description: str
+
+
 class Listed(NamedTuple):
     """One flow a flowverse lists.
 
@@ -132,6 +155,8 @@ class Listed(NamedTuple):
       path: The directory of the flowverse it is in, for one it holds; "" for a flow-ref.
       at: Its `hmz.toml`'s directory, or the archive holding it, in the flowverse.
       versions: Every version, the ones in order newest first and the rest after, by name.
+      entries: Its entry points, by key; none for a flow-ref whose default version is not on
+        this machine yet.
     """
 
     id: str
@@ -142,6 +167,7 @@ class Listed(NamedTuple):
     path: str
     at: Path
     versions: tuple[Version, ...]
+    entries: tuple[Entry, ...] = ()
 
     def version(self, said: str) -> Version | None:
         """The version called this, or None."""
@@ -249,6 +275,26 @@ def _ordered(tag: str, prefix: str) -> semver.Version | None:
     return None
 
 
+def _foreign(tag: str, prefix: str) -> bool:
+    """Whether a tag is another flow's of a repository holding several, `<other>-v<semver>`."""
+    if not prefix or _ordered(tag, prefix) is not None:
+        return False
+    at = tag.find("-v")
+    while at > 0:
+        if semver.Version.is_valid(tag[at + 2 :]):
+            return True
+        at = tag.find("-v", at + 1)
+    return False
+
+
+def _entries(flow: Flow) -> tuple[Entry, ...]:
+    """A flow's entry points, by key."""
+    return tuple(
+        Entry(key, one.name, one.description)
+        for key, one in sorted(flow.entries.items())
+    )
+
+
 def _prefix(said: Source) -> str:
     """What a repository holding several flows prefixes the tags of the one at `#<dir>` with."""
     return PurePosixPath(said.path).name if said.path else ""
@@ -312,6 +358,7 @@ def index(one: Flowverse | str, *, resolve: bool = True) -> Index:
                 path,
                 entry.at,
                 (_current(commit),),
+                _entries(manifest),
             )
         elif isinstance(manifest, FlowRef):
             listed = _referred(entry.at, manifest, cache, skipped_, resolve=resolve)
@@ -353,12 +400,18 @@ def _referred(
     if said.kind != "git":
         versions = (_current(),)
     elif said.ref:
-        held = _ordered(said.ref, _prefix(said))
-        versions = (
-            Version(
-                said.ref, held is not None, bool(held and held.prerelease), said.ref
-            ),
-        )
+        commit = cache.resolved(said.url, said.ref)
+        if commit and (bad := cache.bad(said.url, commit, said.path)) is not None:
+            # Listed still, with no version: the one there is was found to hold no flow.
+            skipped.append(Skipped(at, f"{said.ref}: {bad}"))
+            versions = ()
+        else:
+            held = _ordered(said.ref, _prefix(said))
+            versions = (
+                Version(
+                    said.ref, held is not None, bool(held and held.prerelease), said.ref
+                ),
+            )
     else:
         try:
             tagged = cache.tags(said.url, resolve=resolve)
@@ -369,6 +422,8 @@ def _referred(
         ordered: list[tuple[semver.Version, Version]] = []
         others: list[Version] = []
         for tag, sha in tagged:
+            if _foreign(tag, prefix):
+                continue
             if (bad := cache.bad(said.url, sha, said.path)) is not None:
                 skipped.append(Skipped(at, f"{tag}: {bad}"))
                 continue
@@ -396,19 +451,58 @@ def _referred(
         if not versions and resolve:
             skipped.append(Skipped(at, f"{plain(said.url)} has no tags to install"))
             return None
-    return Listed(flow, "flow-ref", flow, "", ref.url, "", at, tuple(versions))
+    listed = Listed(flow, "flow-ref", flow, "", ref.url, "", at, tuple(versions))
+    return listed._replace(entries=_ahead(listed, said, cache))
+
+
+def _ahead(listed: Listed, said: Source, cache: _Tags) -> tuple[Entry, ...]:
+    """A flow-ref's entry points, read off its default version where that is here already.
+
+    A repository's where a checkout of the commit is kept, a path's where it is: nothing is
+    fetched, and an archive on the web is not looked for. None where none of that is so, or
+    what is there holds no flow of its id.
+    """
+    chosen = listed.default()
+    if chosen is None:
+        return ()
+    if said.kind == "git":
+        from .loading import cached
+
+        commit = chosen.commit or cache.resolved(said.url, chosen.ref) or chosen.ref
+        checkout = cached(said.url, commit)
+        if checkout is None:
+            return ()
+        checkout = checkout.resolve()
+        at = (checkout / said.path).resolve() if said.path else checkout
+        if not at.is_relative_to(checkout):
+            return ()
+    elif said.kind == "path":
+        # A directory only: an archive is hashed and unpacked to be read, which a listing
+        # leaves to an install.
+        at = said.at(listed.at.parent if listed.at.is_file() else listed.at)
+        if not at.is_dir():
+            return ()
+    else:
+        return ()
+    try:
+        held = read(at)
+    except ManifestError:
+        return ()
+    return _entries(held) if isinstance(held, Flow) and held.id == listed.id else ()
 
 
 class _Asked(BaseModel):
     """What one repository was found to be: its tags, and its commits that hold no flow.
 
-    A commit is kept with the directory it holds no flow at, `<commit>#<dir>` (`<commit>#`
+    And the commit each ref a flow-ref's `@` names was at when it was installed. A commit is
+    kept with the directory it holds no flow at, `<commit>#<dir>` (`<commit>#`
     for the root): a commit may hold one flow of a repository and not another.
     """
 
     tags: list[tuple[str, str]] | None = None
     error: str = ""
     bad: dict[str, str] = Field(default_factory=dict[str, str])
+    refs: dict[str, str] = Field(default_factory=dict[str, str])
 
 
 def _at(commit: str, path: str) -> str:
@@ -419,19 +513,32 @@ def _at(commit: str, path: str) -> str:
 _ASKED: TypeAdapter[dict[str, _Asked]] = TypeAdapter(dict[str, _Asked])
 
 
+#: Held while what is kept is read, merged and written again, so that two listings or
+#: installs at once in one process never write over what the other found.
+_SAVING = threading.Lock()
+
+
 class _Tags:
     """What the repositories a flowverse's flow-refs name tag, kept until it is fetched again.
 
-    And the commits found to hold no flow where a flow-ref says, which stay passed over.
+    And the commits found to hold no flow where a flow-ref says, which stay passed over. What
+    one of these found is merged into what is kept when it is saved, never written over it:
+    a listing that started before an install found a commit holding no flow does not lose
+    that when it saves the tags it asked for.
     """
 
     def __init__(self, verse: str) -> None:
         self._at = where(verse) / TAGS
-        self._dirty = False
+        self._held = self._read()
+        self._asked: set[str] = set()
+        self._marked: dict[str, dict[str, str]] = {}
+        self._refs: dict[str, dict[str, str]] = {}
+
+    def _read(self) -> dict[str, _Asked]:
         try:
-            self._held = _ASKED.validate_json(self._at.read_bytes())
+            return _ASKED.validate_json(self._at.read_bytes())
         except (OSError, ValueError):
-            self._held: dict[str, _Asked] = {}
+            return {}
 
     def tags(self, url: str, *, resolve: bool) -> list[tuple[str, str]]:
         held = self._held.get(url)
@@ -446,7 +553,7 @@ class _Tags:
         from . import verses
 
         asked = self._held.setdefault(url, _Asked())
-        self._dirty = True
+        self._asked.add(url)
         try:
             found = verses.tags(url)
         except OSError as why:
@@ -461,17 +568,38 @@ class _Tags:
 
     def mark(self, url: str, commit: str, path: str, why: str) -> None:
         self._held.setdefault(url, _Asked()).bad[_at(commit, path)] = why
-        self._dirty = True
+        self._marked.setdefault(url, {})[_at(commit, path)] = why
+
+    def resolved(self, url: str, ref: str) -> str:
+        """The commit a ref of a repository was at when installed, "" for not known."""
+        held = self._held.get(url)
+        return held.refs.get(ref, "") if held is not None else ""
+
+    def resolve(self, url: str, ref: str, commit: str) -> None:
+        self._held.setdefault(url, _Asked()).refs[ref] = commit
+        self._refs.setdefault(url, {})[ref] = commit
 
     def save(self) -> None:
-        if not self._dirty:
+        if not (self._asked or self._marked or self._refs):
             return
-        with contextlib.suppress(OSError):
+        with _SAVING, contextlib.suppress(OSError):
+            kept = self._read()
+            for url in self._asked:
+                mine = self._held[url]
+                one = kept.setdefault(url, _Asked())
+                one.tags, one.error = mine.tags, mine.error
+            for url, bad in self._marked.items():
+                kept.setdefault(url, _Asked()).bad.update(bad)
+            for url, refs in self._refs.items():
+                kept.setdefault(url, _Asked()).refs.update(refs)
             self._at.parent.mkdir(parents=True, exist_ok=True)
-            beside = self._at.with_name(f".{TAGS}.{id(self)}")
-            beside.write_bytes(_ASKED.dump_json(self._held, indent=2))
+            beside = self._at.with_name(f".{TAGS}.{uuid.uuid4().hex}")
+            beside.write_bytes(_ASKED.dump_json(kept, indent=2))
             beside.replace(self._at)
-        self._dirty = False
+            self._held = kept
+        self._asked.clear()
+        self._marked.clear()
+        self._refs.clear()
 
 
 def installed(verse: str = "") -> list[Installed]:
@@ -621,10 +749,14 @@ def _fetched(one: Flowverse, entry: Listed, chosen: Version) -> tuple[Path, str,
         at = (checkout / said.path).resolve() if said.path else checkout
         if not at.is_relative_to(checkout):
             raise ValueError(f"{said.path} climbs out of {shown}")
+        cache = _Tags(one.name)
+        if said.ref and not chosen.commit:
+            # Kept, so that the next listing knows the commit the ref was at -- to pass it
+            # over where it holds no flow, and to read its entry points off this checkout.
+            cache.resolve(said.url, said.ref, checkout.name)
         try:
             _held(at, entry.id, f"{shown} at {chosen.version}")
         except ValueError as why:
-            cache = _Tags(one.name)
             cache.mark(
                 said.url,
                 checkout.name,
@@ -633,6 +765,7 @@ def _fetched(one: Flowverse, entry: Listed, chosen: Version) -> tuple[Path, str,
             )
             cache.save()
             raise
+        cache.save()
         return at, checkout.name, said.path
     if said.kind == "archive":
         place = (

@@ -9,7 +9,7 @@ from hmz.words import t
 
 if TYPE_CHECKING:
     from hmz.cli.tree import Call
-    from hmz.sdk.families.flowverses import Kept
+    from hmz.sdk.families.flowverses import Kept, Skipped
 
 __all__ = ["COMMANDS"]
 
@@ -29,6 +29,7 @@ def _list(call: Call) -> None:
             [
                 [
                     one.name,
+                    one.origin,
                     one.url or t("local"),
                     str(one.installed),
                     one.error or ("" if one.fetched else t("Not fetched yet.")),
@@ -57,12 +58,26 @@ def _list(call: Call) -> None:
         )
     else:
         lines.append(f"  {t('No flows installed yet.')}")
+    _skipped(lines, kept.skipped)
     call.answers(kept.answer, lines)
+
+
+def _skipped(lines: list[str], skipped: tuple[Skipped, ...]) -> None:
+    """Adds what was passed over and why, under how many."""
+    if skipped:
+        lines.append(t("{n} skipped", n=len(skipped)))
+        lines.extend(
+            f"  {line}" for line in table([[one.at, one.why] for one in skipped])
+        )
 
 
 def _show(call: Call) -> None:
     index = call.client.flowverses.get(call.name, whole("."))
-    lines = [f"{index.name}  {index.url or t('local')}"]
+    lines = [
+        "  ".join(
+            part for part in (index.name, index.url or t("local"), index.origin) if part
+        )
+    ]
     if index.edited:
         lines.append(
             t(
@@ -95,11 +110,20 @@ def _show(call: Call) -> None:
             if index.fetched
             else t("Not fetched yet.")
         )
-    if index.skipped:
-        lines.append(t("{n} skipped", n=len(index.skipped)))
-        lines.extend(
-            f"  {line}" for line in table([[one.at, one.why] for one in index.skipped])
-        )
+    # A flow of one entry point is started by its name alone.
+    entries = [
+        [
+            f"{one.flow}:{each.key}" if len(one.entries) > 1 else one.flow,
+            each.name,
+            each.description,
+        ]
+        for one in index.flows
+        for each in one.entries
+    ]
+    if entries:
+        lines.append(t("Entry points"))
+        lines.extend(f"  {line}" for line in table(entries))
+    _skipped(lines, index.skipped)
     call.answers(index.answer, lines)
 
 
@@ -142,6 +166,18 @@ _KEPT = (
         "verses[].url",
         "string",
         "where it is, without credentials; empty for one nothing names any more",
+    ),
+    Field(
+        "verses[].source",
+        "string",
+        "where it comes from: `git`, `archive` or `local`; empty for one nothing names "
+        "any more",
+    ),
+    Field(
+        "verses[].origin",
+        "string",
+        "who named it: `builtin` for official, `workspace` for the workspace's "
+        "flowverse-refs, `user` for any other",
     ),
     Field("verses[].fetched", "boolean", "whether it has been fetched"),
     Field("verses[].fixed", "boolean", "whether it is built in and cannot be removed"),
@@ -192,6 +228,11 @@ _KEPT = (
     Field("updates[].flow", "string", "the name of the flow"),
     Field("updates[].from", "string", "the version installed"),
     Field("updates[].to", "string", "the newest version"),
+    Field(
+        "skipped",
+        "list",
+        "the flowverse-refs passed over because their name is taken, each `at` and `why`",
+    ),
 )
 
 #: What a change answers: what it did, and the flowverses as they are after it.
@@ -235,10 +276,11 @@ COMMANDS = (
                         "version, with jq",
                     ),
                 ),
-                prints="Under Flowverses, one line per flowverse: its name, its "
-                "URL, how many flows are installed from it; under Installed, "
-                "one line per installed flow: its name, its version, its "
-                "flowverse, and the newer version where there is one.",
+                prints="Under Flowverses, one line per flowverse: its name, who "
+                "named it, its URL, how many flows are installed from it; under "
+                "Installed, one line per installed flow: its name, its version, "
+                "its flowverse, and the newer version where there is one; then "
+                "the flowverse-refs passed over and why.",
                 output=_KEPT,
                 methods=("flowverses.list",),
                 see=("flowverses show", "flowverses install", "flows list"),
@@ -259,12 +301,12 @@ COMMANDS = (
                         "print the flows of `official` that are not installed, with jq",
                     ),
                 ),
-                prints="Prints the flowverse's name and URL, or why it lists "
-                "nothing, then one line per version under each flow, the "
+                prints="Prints the flowverse's name, URL and who named it, or why "
+                "it lists nothing, then one line per version under each flow, the "
                 "`v<semver>` ones newest first and the rest marked `*`: the "
                 "flow as `hmz flowverses install` takes it, the version, "
-                "whether it is installed, and its description; then what it "
-                "skipped and why.",
+                "whether it is installed, and its description; then each entry "
+                "point, and what it skipped and why.",
                 output=(
                     Field("name", "string", "the name of the flowverse"),
                     Field(
@@ -272,6 +314,18 @@ COMMANDS = (
                         "string",
                         "where it is fetched from, without credentials; empty for a "
                         "local one",
+                    ),
+                    Field(
+                        "source",
+                        "string",
+                        "where it comes from: `git`, `archive` or `local`; empty for "
+                        "one nothing names any more",
+                    ),
+                    Field(
+                        "origin",
+                        "string",
+                        "who named it: `builtin` for official, `workspace` for the "
+                        "workspace's flowverse-refs, `user` for any other",
                     ),
                     Field("fetched", "boolean", "whether it has been fetched"),
                     Field(
@@ -332,6 +386,12 @@ COMMANDS = (
                         "every version, the `v<semver>` ones newest first and the rest "
                         "after, each `version`, `semver`, `prerelease`, `ref` and "
                         "`commit`",
+                    ),
+                    Field(
+                        "flows[].entries",
+                        "list",
+                        "its entry points, each `key`, `name` and `description`; "
+                        "empty for a flow-ref whose default version is not fetched yet",
                     ),
                     Field(
                         "skipped",

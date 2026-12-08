@@ -378,7 +378,13 @@ def test_a_workspace_is_written_down_and_forgotten(
     assert gone.code == Code.NOT_FOUND
 
     verses = client.call("flowverses.list")
-    assert set(verses) == {"verses", "installed", "updates"}
+    assert set(verses) == {"verses", "installed", "updates", "skipped"}
+    official = verses["verses"][0]
+    assert (official["name"], official["source"], official["origin"]) == (
+        "official",
+        "git",
+        "builtin",
+    )
     unknown = client.refused("flowverses.get", name="nowhere")
     assert unknown.code == Code.NOT_FOUND
     assert unknown.message == "There is no flowverse nowhere."

@@ -11,7 +11,7 @@ from hmz.model import Refused
 from hmz.sdk import client as client_module
 from hmz.sdk.families.flows import Flows as FlowsFamily
 from hmz.sdk.families.flowverses import Flowverses as FlowversesFamily
-from hmz.sdk.flows import Flows, Flowverses, Installed, Listed, Version
+from hmz.sdk.flows import Entry, Flows, Flowverses, Installed, Listed, Version
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -41,6 +41,8 @@ KEPT: dict[str, Any] = {
             "edited": False,
             "installed": 0,
             "error": "",
+            "source": "git",
+            "origin": "builtin",
         },
         {
             "name": "team",
@@ -50,10 +52,13 @@ KEPT: dict[str, Any] = {
             "edited": True,
             "installed": 1,
             "error": "",
+            "source": "git",
+            "origin": "workspace",
         },
     ],
     "installed": [REVIEW],
     "updates": [{"flow": "@team/review", "from": "v1.0.0", "to": "v1.1.0"}],
+    "skipped": [{"at": "/w/.hmz/flows/deep/team", "why": "taken"}],
 }
 
 
@@ -280,6 +285,12 @@ def test_every_flowverse_ends_with_the_two_of_your_own(
     assert mine is not None
     assert (mine.url, mine.fetched, mine.fixed) == ("", True, True)
     assert verses.find("nobody") is None
+    team = verses.find("team")
+    assert team is not None
+    assert (team.source, team.origin) == ("git", "workspace")
+    assert [(str(one.at), one.why) for one in verses.skipped()] == [
+        ("/w/.hmz/flows/deep/team", "taken")
+    ]
 
 
 def test_a_clone_is_edited_as_the_daemon_says_and_yours_never(
@@ -455,6 +466,10 @@ def test_an_index_is_every_version_and_what_did_not_read(
                 "installed": "current",
                 "default": "current",
                 "versions": [_version("current", ref="", commit="")],
+                "entries": [
+                    {"key": "x", "name": "Ex", "description": "Does x."},
+                    {"key": "y", "name": "", "description": ""},
+                ],
             },
         ],
         "skipped": [{"at": "/i/flows/broken", "why": "not TOML"}],
@@ -484,7 +499,9 @@ def test_an_index_is_every_version_and_what_did_not_read(
         path="flows/held",
         versions=(Version("current", semver=False, prerelease=False),),
         chosen="current",
+        entries=(Entry("x", "Ex", "Does x."), Entry("y")),
     )
+    assert review.entries == ()
     assert index.find("nothing") is None
     (bad,) = index.skipped
     assert (bad.at.name, bad.why) == ("broken", "not TOML")

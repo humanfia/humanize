@@ -24,6 +24,7 @@ from hmz.runtime.flowing.verses import (
     holds,
     named,
     nearest,
+    origin,
     pathed,
     problem,
     remove,
@@ -537,3 +538,19 @@ def test_your_flows_are_shown_where_they_are_in_use(
     assert verses.shown(LOCAL) == ".hmz/flows"
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "elsewhere"))
     assert verses.shown(USER) == str(tmp_path / "elsewhere" / "hmz" / "flows")
+
+
+def test_who_named_a_flowverse_is_told_by_where_its_ref_is(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    project = settle(monkeypatch, tmp_path)
+    ref(data() / "flows" / "mine", str(tmp_path / "v"))
+    ref(project / ".hmz" / "flows" / "near", str(tmp_path / "v"))
+    said = {one.name: origin(one) for one in flowverses()}
+    assert said == {
+        OFFICIAL: "builtin",
+        "mine": "user",
+        "near": "workspace",
+        LOCAL: "",
+        USER: "",
+    }

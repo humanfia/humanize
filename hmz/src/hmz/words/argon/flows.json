@@ -1016,9 +1016,9 @@
    "text": "Installs the newest `v<semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running."
   },
   {
-   "wants": "Prints the flowverse's name and URL, or why it lists nothing, then one line per version under each flow, the `v<semver>` ones newest first and the rest marked `*`: the flow as `hmz flowverses install` takes it, the version, whether it is installed, and its description; then what it skipped and why. (keep the backticks)",
+   "wants": "Prints the flowverse's name, URL and who named it, or why it lists nothing, then one line per version under each flow, the `v<semver>` ones newest first and the rest marked `*`: the flow as `hmz flowverses install` takes it, the version, whether it is installed, and its description; then each entry point, and what it skipped and why. (keep the backticks)",
    "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
-   "text": "Prints the flowverse's name and URL, or why it lists nothing, then one line per version under each flow, the `v<semver>` ones newest first and the rest marked `*`: the flow as `hmz flowverses install` takes it, the version, whether it is installed, and its description; then what it skipped and why."
+   "text": "Prints the flowverse's name, URL and who named it, or why it lists nothing, then one line per version under each flow, the `v<semver>` ones newest first and the rest marked `*`: the flow as `hmz flowverses install` takes it, the version, whether it is installed, and its description; then each entry point, and what it skipped and why."
   },
   {
    "wants": "Removes the flowverse-ref naming the flowverse and what was fetched of it, and uninstalls every flow installed from it. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running. (keep the backticks)",
@@ -1026,9 +1026,9 @@
    "text": "Removes the flowverse-ref naming the flowverse and what was fetched of it, and uninstalls every flow installed from it. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running."
   },
   {
-   "wants": "Under Flowverses, one line per flowverse: its name, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one. (keep the backticks)",
+   "wants": "Under Flowverses, one line per flowverse: its name, who named it, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one; then the flowverse-refs passed over and why. (keep the backticks)",
    "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
-   "text": "Under Flowverses, one line per flowverse: its name, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one."
+   "text": "Under Flowverses, one line per flowverse: its name, who named it, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one; then the flowverse-refs passed over and why."
   },
   {
    "wants": "`flow` for one the flowverse holds, `flow-ref` for one it points at (keep the backticks)",
@@ -1229,6 +1229,31 @@
    "wants": "why it lists no flow: no or no valid hmz.toml at its root; empty for none (keep the backticks)",
    "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
    "text": "why it lists no flow: no or no valid hmz.toml at its root; empty for none"
+  },
+  {
+   "wants": "where it comes from: `git`, `archive` or `local`; empty for one nothing names any more (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "where it comes from: `git`, `archive` or `local`; empty for one nothing names any more"
+  },
+  {
+   "wants": "who named it: `builtin` for official, `workspace` for the workspace's flowverse-refs, `user` for any other (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "who named it: `builtin` for official, `workspace` for the workspace's flowverse-refs, `user` for any other"
+  },
+  {
+   "wants": "the flowverse-refs passed over because their name is taken, each `at` and `why` (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the flowverse-refs passed over because their name is taken, each `at` and `why`"
+  },
+  {
+   "wants": "its entry points, each `key`, `name` and `description`; empty for a flow-ref whose default version is not fetched yet (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "its entry points, each `key`, `name` and `description`; empty for a flow-ref whose default version is not fetched yet"
+  },
+  {
+   "wants": "Entry points (keep the backticks)",
+   "where": "heading line in `hmz flowverses show`, no full stop",
+   "text": "Entry points"
   }
  ],
  "model": "gcp/google/gemini-4-argon"

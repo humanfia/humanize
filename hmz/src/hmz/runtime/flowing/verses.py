@@ -95,6 +95,7 @@ __all__ = [
     "holds",
     "named",
     "nearest",
+    "origin",
     "pathed",
     "problem",
     "refresh",
@@ -328,6 +329,24 @@ def flowverses() -> list[Flowverse]:
         Flowverse(name, "", _mine(name), fetched=True, fixed=True) for name in MINE
     )
     return held
+
+
+def origin(one: Flowverse) -> Literal["builtin", "workspace", "user", ""]:
+    """Who named a flowverse: Humanize, this project, or you.
+
+    Returns:
+      `builtin` for `official`; `workspace` for one a flowverse-ref in this project's
+      `.hmz/flows` names; `user` for every other -- one in your own flows, whether
+      `flowverses add` wrote it or you did, which nothing tells apart, and one nothing names
+      any more; "" for your own two, which no flowverse-ref names.
+    """
+    if one.name in MINE:
+        return ""
+    if one.name == OFFICIAL and one.ref is None:
+        return "builtin"
+    if one.ref is not None and one.ref.is_relative_to(_mine(LOCAL)):
+        return "workspace"
+    return "user"
 
 
 def skipped() -> list[Skipped]:

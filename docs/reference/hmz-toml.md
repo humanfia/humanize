@@ -96,7 +96,14 @@ A flow-ref is taken only inside a flowverse. It is listed under the id its URL e
 last part of the directory after `#`, else the repository's name without `.git`, else the
 archive's or the path's name without its archive extension. That id must match
 `[a-z][a-z0-9_-]*`, and every version must hold an `hmz.toml` of type `flow` with the same
-`id`; a version that does not is refused when installed and passed over from then on.
+`id`; a version that does not is refused when installed and passed over until the flowverse is
+fetched again. That holds for the one ref an `@<ref>` names as for a tag: a flow-ref whose
+`@<ref>` was found to hold no such flow is skipped with the reason, and not fetched again.
+
+A flowverse lists each flow with the entry points its `hmz.toml` declares, read without
+importing anything. For a flow-ref they are read off its default version only once that
+version is on the daemon's machine, as an install leaves it, or where its `url` is a path:
+nothing is fetched just to list them.
 
 ## `flowverse-ref`
 
@@ -115,8 +122,13 @@ A flowverse-ref is taken only in a folder of your own flows, `.hmz/flows/` in a 
 `hmz.toml`, or the archive's name without its extension. The name matches
 `[A-Za-z0-9][A-Za-z0-9._-]*` and is not `official`, `local` or `user`. When two refs give one
 name, the project's wins over yours and a shallower one over a deeper one; the other is
-skipped with the reason. `hmz flowverses add` writes `<name>/hmz.toml` of this type into
-`~/.local/share/hmz/flows/`.
+skipped with the reason, and `hmz flowverses list` prints it under `skipped`.
+`hmz flowverses add` writes `<name>/hmz.toml` of this type into `~/.local/share/hmz/flows/`.
+
+Each flowverse is listed with its `origin`: `builtin` for `official`, `workspace` for one a
+flowverse-ref in the project's `.hmz/flows/` names, and `user` for any other. A ref `add`
+wrote and one you wrote by hand into `~/.local/share/hmz/flows/` are alike, so both are
+`user`.
 
 ## Where each type is taken
 
@@ -172,7 +184,13 @@ versions:
 | --- | --- |
 | `v<semver>`, such as `v1.2.0` or `v1.3.0-rc.1` | In order, by [SemVer](https://semver.org/). A pre-release part makes it a prerelease. |
 | `<dir>-v<semver>`, such as `review-v1.2.0` | In order too, where `<dir>` is the last part of the URL's `#<dir>`. |
+| `<other>-v<semver>`, such as `goal-v2.0.0` under `#review` | Not listed: a tag of another flow of the same repository. Only where the URL has a `#<dir>`. |
 | Any other tag | Listed and installable by name; never ordered, never the default and never offered as an update. |
+
+A repository that holds several flows, one per directory, tags each one's versions
+`<dir>-v<semver>`. A flow-ref to one of them with `#<dir>` lists its own tags, the plain
+`v<semver>` ones, and the tags of no such form, but never another flow's. A flow-ref with no
+`#<dir>` takes the whole repository as one flow and lists every tag.
 
 | Flow | Versions |
 | --- | --- |

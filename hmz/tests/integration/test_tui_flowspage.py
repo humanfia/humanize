@@ -412,15 +412,28 @@ async def test_a_flowverse_shows_where_it_is_its_flows_versions_and_what_it_skip
     workspace: Path, mixed: Path, tmp_path: Path
 ) -> None:
     Hmz().verses.add(str(mixed), "t")
+    # A flowverse-ref of the workspace's whose name is taken: passed over, with why.
+    taken = workspace / ".hmz" / "flows" / "official"
+    taken.mkdir(parents=True)
+    (taken / "hmz.toml").write_text(
+        f'format = "0"\ntype = "flowverse-ref"\nurl = "{mixed}"\n'
+    )
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)
         await pilot.press("ctrl+l")
         await on(pilot, FlowsPage)
 
-        # The flowverse: a directory on this machine, and the flows it lists.
+        # The flowverse: a directory on this machine named in your flows, the flows it
+        # lists, and the ref passed over.
         await pilot.press("tab")
-        await shows(pilot, "fetched · local", "2 flows")
+        await shows(
+            pilot,
+            "fetched · local",
+            "named in your flows",
+            "2 flows",
+            "official is always a flowverse",
+        )
         app.save_screenshot("flowverses-tab.svg", str(tmp_path))
 
         # Its flows: each by its id, name and description, a flow-ref by where it points,
@@ -441,7 +454,13 @@ async def test_a_flowverse_shows_where_it_is_its_flows_versions_and_what_it_skip
         await pilot.press("enter")
         await shows(pilot, "@t/solo v1.0.0 is installed.", "↑ update")
 
-        # The flow it holds has one version, and its entry points once it is installed.
+        # The flow it holds has one version, and the entry points its hmz.toml declares
+        # before it is installed.
+        await pilot.press("escape")
+        await shows(pilot, "v1.0.0  ↑ v1.1.0")
+        await _onto(pilot, app, "pair")
+        await pilot.press("enter")
+        await shows(pilot, "Versions of pair", "Entry points:", "plan", "build")
         await pilot.press("escape")
         await shows(pilot, "v1.0.0  ↑ v1.1.0")
         await _onto(pilot, app, "pair")

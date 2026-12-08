@@ -6259,7 +6259,7 @@
     {
       "name": "flowverses.list",
       "summary": "Every flowverse and installed flow.",
-      "description": "verses (name, url without credentials, fetched, fixed, edited, installed, error: why it lists no flow, `` for none), installed (flow, verse, id, version: a tag, a ref or `current`, commit, url without credentials, path, skills), updates (flow, from, to): an installed flow at a `v<semver>` or `<id>-v<semver>` tag whose flow-ref's repository tags a newer one, a prerelease only for one on a prerelease. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
+      "description": "verses (name, url without credentials, source, origin, fetched, fixed, edited, installed, error: why it lists no flow, `` for none), installed (flow, verse, id, version: a tag, a ref or `current`, commit, url without credentials, path, skills), updates (flow, from, to): an installed flow at a `v<semver>` or `<id>-v<semver>` tag whose flow-ref's repository tags a newer one, a prerelease only for one on a prerelease; skipped [{at, why}]: every flowverse-ref in the user's flows or the workspace's `.hmz/flows` passed over because its directory's name is taken (by official, local or user, or by a ref read before it, the workspace's first and the shallowest first) or is no flowverse name. Source: `git` (a repository), `archive` (an https:// archive) or `local` (a directory or archive on the daemon's machine), `` for one no flowverse-ref names any more; origin: `builtin` for official, `workspace` for one a flowverse-ref in the workspace's `.hmz/flows` names, `user` for any other -- a flowverse-ref in the user's flows, whether flowverses.add wrote it or a hand did, which are not told apart, and one nothing names any more; `` for local and user. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6300,7 +6300,7 @@
     {
       "name": "flowverses.get",
       "summary": "One flowverse.",
-      "description": "name, url, fetched, fixed, edited, error (why it lists no flow: no hmz.toml at its root, or one of another type; `` for none), flows (id, flow as flowverses.install takes it, kind `flow` or `flow-ref`, name, description, url without credentials, path in the flowverse, installed version or ``, default version or `` where one must be named, versions: the `v<semver>` and `<id>-v<semver>` tags newest first then the other tags, or the one ref a flow-ref's url names, or `current` for a flow it holds, each {version, semver, prerelease, ref, commit}), skipped [{at, why}]: every entry whose hmz.toml cannot be read or repeats an id, every flow-ref whose repository cannot be reached, every version found to hold no flow of its id, and for local and user every directory or archive whose hmz.toml cannot be read, is not a flow or flowverse-ref, or repeats an id, and every flowverse-ref whose name is taken. Asks each flow-ref's repository for its tags once per fetch. Unknown name 404. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
+      "description": "name, url, source, origin, fetched, fixed, edited, error (why it lists no flow: no hmz.toml at its root, or one of another type; `` for none), flows (id, flow as flowverses.install takes it, kind `flow` or `flow-ref`, name, description, url without credentials, path in the flowverse, installed version or ``, default version or `` where one must be named, versions: the `v<semver>` and `<id>-v<semver>` tags newest first then the other tags, or the one ref a flow-ref's url names, or `current` for a flow it holds, each {version, semver, prerelease, ref, commit}; entries [{key, name, description}]: the entry points its hmz.toml declares, by key, name and description `` where it declares none -- for a flow it holds always, for a flow-ref read off its default version only where that is on the daemon's machine already (a checkout of the commit kept from an install, or a local directory), and empty where it is not: nothing is fetched to list them),  skipped [{at, why}]: every entry whose hmz.toml cannot be read or repeats an id, every flow-ref whose repository cannot be reached, every version found to hold no flow of its id, and for local and user every directory or archive whose hmz.toml cannot be read, is not a flow or flowverse-ref, or repeats an id, and every flowverse-ref whose name is taken. A flow-ref whose url has `#<dir>` and no `@<ref>` lists only the tags `v<semver>` and `<dir's last segment>-v<semver>` and the tags of no form `<other>-v<semver>`; one without `#<dir>` lists every tag. Asks each flow-ref's repository for its tags once per fetch. A ref a flow-ref's `@` names that an install found to hold no flow of its id is passed over, with why in skipped, until the next fetch. Source: `git` (a repository), `archive` (an https:// archive) or `local` (a directory or archive on the daemon's machine), `` for one no flowverse-ref names any more; origin: `builtin` for official, `workspace` for one a flowverse-ref in the workspace's `.hmz/flows` names, `user` for any other -- a flowverse-ref in the user's flows, whether flowverses.add wrote it or a hand did, which are not told apart, and one nothing names any more; `` for local and user. Unknown name 404. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6324,6 +6324,8 @@
           "required": [
             "name",
             "url",
+            "source",
+            "origin",
             "fetched",
             "fixed",
             "edited",
@@ -6334,6 +6336,8 @@
           "properties": {
             "name": {},
             "url": {},
+            "source": {},
+            "origin": {},
             "fetched": {},
             "fixed": {},
             "edited": {},
@@ -10963,12 +10967,14 @@
         "required": [
           "verses",
           "installed",
-          "updates"
+          "updates",
+          "skipped"
         ],
         "properties": {
           "verses": {},
           "installed": {},
-          "updates": {}
+          "updates": {},
+          "skipped": {}
         }
       },
       "IceServer": {
