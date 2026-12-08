@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import io
 import json
 from types import SimpleNamespace
@@ -11,7 +12,6 @@ from unittest import mock
 import pytest
 import yaml
 
-import hmz.coganchor
 from hmz.cli import main, tree
 from hmz.cli.tree import Command, Example
 from hmz.coganchor import backends
@@ -20,6 +20,16 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 SKILLS = tree.commands()["skills"]
+
+
+def _released(monkeypatch: pytest.MonkeyPatch, number: str) -> None:
+    """The installed metadata saying this is hmz `number`, and anything else as it is."""
+    real = importlib.metadata.version
+
+    def version(name: str) -> str:
+        return number if name == "hmz" else real(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", version)
 
 
 def _harness(name: str, home: Path, **globs: tuple[str, ...]) -> Any:
@@ -66,7 +76,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(backends, "profiles", lambda: tuple(known))
     monkeypatch.setattr(backends, "named", named)
     monkeypatch.setattr(backends, "program", program)
-    monkeypatch.setattr(hmz.coganchor, "__version__", "1.2.3", raising=False)
+    _released(monkeypatch, "1.2.3")
     return at
 
 
@@ -229,7 +239,7 @@ def test_the_list_says_where_each_harness_reads_and_what_is_there(
     foreign = home / ".config/opencode/skills/hmz"
     foreign.mkdir(parents=True)
     (foreign / "notes.txt").write_text("mine", encoding="utf-8")
-    monkeypatch.setattr(hmz.coganchor, "__version__", "1.3.0", raising=False)
+    _released(monkeypatch, "1.3.0")
     assert main(["skills", "add", "--for", "claude"]) == 0
     capsys.readouterr()
 

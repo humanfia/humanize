@@ -89,6 +89,16 @@ async def test_a_command_that_is_not_one_is_said_so(workspace: Path) -> None:
         await shows(pilot, "no such command")
 
 
+async def test_a_flow_named_as_names_were_said_before_the_at_is_told_its_name_now(
+    workspace: Path,
+) -> None:
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/flow local/nowhere tidy up")
+
+        await shows(pilot, "a flow of local is called @local/nowhere now")
+
+
 async def test_a_half_typed_command_is_offered_and_tab_takes_it(
     workspace: Path,
 ) -> None:
@@ -195,6 +205,8 @@ async def test_a_newer_release_is_said_as_it_opens(
     pypi = workspace.parent / "pypi.json"
     pypi.write_text(json.dumps({"info": {"version": "99.0.0"}}))
     setting(releases.WHENCE, value=str(pypi))
+    # What the daemon asks as it starts, and says as `newer` in every hello from then on.
+    releases.fetch()
     monkeypatch.setattr(hmz.coganchor, "__version__", "0.1.0", raising=False)
     async with Humanize().run_test(size=SIZE) as pilot:
         await shows(pilot, "hmz 99.0.0 is out; run `hmz update` to update.")

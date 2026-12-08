@@ -178,8 +178,8 @@ class Flowverses:
           OSError: If a repository cannot be fetched, or the flow cannot be copied.
         """
         with _within(self._workspace):
+            from hmz.model.verses import split
             from hmz.runtime.flowing.index import install
-            from hmz.runtime.flowing.verses import split
 
             return install(*split(flow), version)
 
@@ -197,8 +197,8 @@ class Flowverses:
           OSError: If it will not go.
         """
         with _within(self._workspace):
+            from hmz.model.verses import split
             from hmz.runtime.flowing.index import uninstall
-            from hmz.runtime.flowing.verses import split
 
             return uninstall(*split(flow))
 
@@ -265,10 +265,9 @@ class Flowverses:
 
     def plain(self, url: str) -> str:
         """A URL with whatever was signed into it taken out, as it may be printed."""
-        with _within(self._workspace):
-            from hmz.runtime.flowing import verses
+        from hmz.model.verses import plain
 
-            return verses.plain(url)
+        return plain(url)
 
     def whence(self, one: Flowverse, nowhere: str = _NOWHERE) -> str:
         """Where a place came from, as it may be shown to somebody.
@@ -291,7 +290,8 @@ class Flowverses:
           token in the log of every job that ran it.
         """
         with _within(self._workspace):
-            from hmz.runtime.flowing.verses import MINE, plain, shown
+            from hmz.model.verses import MINE, plain
+            from hmz.runtime.flowing.verses import shown
 
             if one.name in MINE:
                 return f"your own flows in {shown(one.name)}"

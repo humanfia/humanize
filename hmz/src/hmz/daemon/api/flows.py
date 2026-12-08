@@ -444,7 +444,7 @@ def _settings(hmz: Any) -> Any:
 
 def _on_offer(hmz: Any, *, own: bool) -> list[Any]:
     """Every flow on offer, the workspace's own left out where they are not asked for."""
-    from hmz.runtime.flowing import LOCAL
+    from hmz.model.verses import LOCAL
 
     return [one for one in hmz.flows.all() if own or one.whose != LOCAL]
 
