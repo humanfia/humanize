@@ -87,6 +87,7 @@ from .pick import (
     iffy,
     params_model,
     params_of,
+    read_backends,
     read_machines,
     setting,
     settled,
@@ -2125,8 +2126,16 @@ class Flows(Drafts[Chosen]):
         )
         try:
             saved = await read_machines(self._shelf.daemon)
+            described = await read_backends(self._shelf.daemon)
             said = await self._shown(
-                Placing(role, was, bound, daemon=self._shelf.daemon, saved=saved)
+                Placing(
+                    role,
+                    was,
+                    bound,
+                    daemon=self._shelf.daemon,
+                    saved=saved,
+                    described=described,
+                )
             )
         finally:
             self.opened()

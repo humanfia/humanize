@@ -1555,8 +1555,8 @@ class RuntimeBackend:
     """An env backend a runtime may be saved for.
 
     `schema` is the JSON Schema of its `Config`, field hints (`label`, `order`, `secret`,
-    `file`, `textarea`) in it, or None where its host could not say; `said` is everything
-    the daemon answered of it.
+    `file`, `textarea`, `advanced`) in it, or None where its host could not say; `said` is
+    everything the daemon answered of it.
     """
 
     id: str

@@ -209,7 +209,7 @@ def far(world: World, monkeypatch: pytest.MonkeyPatch) -> Fakes:
 
 def _saved(world: World) -> None:
     """Saves both runtimes as the page's steps leave them."""
-    world.call("runtimes.import", names=[_HOST])
+    world.imports(_HOST)
     world.call("runtimes.set", backend="docker", name=_DOCKER, config={"image": _IMAGE})
 
 
@@ -288,7 +288,7 @@ def test_a_server_is_imported_from_the_ssh_config_and_checked(
 
 
 def test_a_chat_is_started_on_the_server(world: World, far: Fakes) -> None:
-    world.call("runtimes.import", names=[_HOST])
+    world.imports(_HOST)
     world.says({"discount": {**_WORK, "after": 1.5}})
     with world.page(desktop=True) as page:
         go(page, "/new/chat")
@@ -322,7 +322,7 @@ def test_a_chat_is_started_on_the_server(world: World, far: Fakes) -> None:
 def test_its_files_changes_and_terminal_are_the_servers(
     world: World, far: Fakes
 ) -> None:
-    world.call("runtimes.import", names=[_HOST])
+    world.imports(_HOST)
     world.says({"discount": _WORK})
     chat = _chat(world, _ENV, _TASK)
     with world.page(desktop=True) as page:
@@ -368,7 +368,7 @@ def test_its_files_changes_and_terminal_are_the_servers(
 
 
 def test_a_docker_daemon_is_saved_as_a_runtime(world: World, far: Fakes) -> None:
-    world.call("runtimes.import", names=[_HOST])
+    world.imports(_HOST)
     with world.page(desktop=True) as page:
         go(page, "/new/chat")
         _box(page)

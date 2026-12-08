@@ -183,7 +183,7 @@ def far(world: World, monkeypatch: pytest.MonkeyPatch) -> Fakes:
 
 def _saved(world: World, *, workdir: str = _THERE) -> None:
     """Saves the two servers, the first falling back to the second, and the docker daemon."""
-    listed = world.call("runtimes.import", names=[_HOST, _SPARE])
+    listed = world.imports(_HOST, _SPARE)
     for one in listed["runtimes"]:
         world.call(
             "runtimes.set",
@@ -259,7 +259,7 @@ def test_a_docker_runtime_is_written(world: World, far: Fakes) -> None:
 
 
 def test_hosts_are_brought_in_from_the_ssh_config(world: World, far: Fakes) -> None:
-    world.call("runtimes.import", names=[_HOST])
+    world.imports(_HOST)
     with world.page(desktop=True) as page:
         _settings(page)
         expect(page.locator("[data-hmz=runtime]")).to_have_count(1)
@@ -288,7 +288,7 @@ def test_hosts_are_brought_in_from_the_ssh_config(world: World, far: Fakes) -> N
 
 
 def test_a_directory_of_the_server_is_browsed_for(world: World, far: Fakes) -> None:
-    world.call("runtimes.import", names=[_HOST])
+    world.imports(_HOST)
     with world.page(desktop=True) as page:
         go(page, "/new/chat")
         _box(page)

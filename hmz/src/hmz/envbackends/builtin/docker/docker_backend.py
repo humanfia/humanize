@@ -180,16 +180,19 @@ class DockerConfig(Config):
         default="", json_schema_extra=hints(label="TLS directory", order=1, file=True)
     )
     container: str = Field(
-        default="", json_schema_extra=hints(label="Running container", order=2)
+        default="",
+        json_schema_extra=hints(label="Running container", order=2, advanced=True),
     )
     exec_user: str = Field(
-        default="", json_schema_extra=hints(label="Exec user", order=3)
+        default="", json_schema_extra=hints(label="Exec user", order=3, advanced=True)
     )
     exec_env: tuple[str, ...] = Field(
-        default=(), json_schema_extra=hints(label="Exec variables", order=4)
+        default=(),
+        json_schema_extra=hints(label="Exec variables", order=4, advanced=True),
     )
     exec_wrapper: tuple[str, ...] = Field(
-        default=(), json_schema_extra=hints(label="Exec wrapper", order=5)
+        default=(),
+        json_schema_extra=hints(label="Exec wrapper", order=5, advanced=True),
     )
     image: str = Field(default="", json_schema_extra=hints(label="Image", order=6))
     runtime: str = Field(
@@ -199,7 +202,7 @@ class DockerConfig(Config):
         default=(), json_schema_extra=hints(label="Run arguments", order=8)
     )
     name_prefix: str = Field(
-        default="", json_schema_extra=hints(label="Name prefix", order=9)
+        default="", json_schema_extra=hints(label="Name prefix", order=9, advanced=True)
     )
     cpus: float = Field(default=0.0, json_schema_extra=hints(label="CPUs", order=10))
     memory: int = Field(default=0, json_schema_extra=hints(label="Memory", order=11))
@@ -207,7 +210,7 @@ class DockerConfig(Config):
         default=(), json_schema_extra=hints(label="GPUs", order=12)
     )
     gpu_memory: int = Field(
-        default=0, json_schema_extra=hints(label="GPU memory", order=13)
+        default=0, json_schema_extra=hints(label="GPU memory", order=13, advanced=True)
     )
     max_containers: int = Field(
         default=0, json_schema_extra=hints(label="Max containers", order=14)

@@ -140,9 +140,12 @@ class SSHConfig(Config):
         default_factory=dict[str, str],
         json_schema_extra=hints(label="Options", order=5),
     )
-    alias: str = Field(default="", json_schema_extra=hints(label="Alias", order=6))
+    alias: str = Field(
+        default="", json_schema_extra=hints(label="Alias", order=6, advanced=True)
+    )
     config: str = Field(
-        default="", json_schema_extra=hints(label="SSH config", order=7, file=True)
+        default="",
+        json_schema_extra=hints(label="SSH config", order=7, file=True, advanced=True),
     )
     workdir: str = Field(default="", json_schema_extra=hints(label="Workdir", order=8))
     fallback: tuple[str, ...] = Field(

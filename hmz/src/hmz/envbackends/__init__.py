@@ -110,6 +110,7 @@ def hints(
     secret: bool = False,
     file: bool = False,
     textarea: bool = False,
+    advanced: bool = False,
 ) -> dict[str, JsonValue]:
     """How a field of a :class:`Config` is drawn in a form, as its `json_schema_extra`.
 
@@ -127,6 +128,8 @@ def hints(
       secret: Whether its value is a secret: drawn masked, and never shown back.
       file: Whether its value is a path on this machine: drawn with a way to pick a file.
       textarea: Whether its value is text of many lines: drawn as a box of them.
+      advanced: Whether it is for rare needs: kept out of sight by a form until somebody asks
+        for it, or it holds a value other than its default.
     """
     said: dict[str, JsonValue] = {}
     if label is not None:
@@ -135,7 +138,12 @@ def hints(
         said["order"] = order
     said |= {
         name: True
-        for name, on in (("secret", secret), ("file", file), ("textarea", textarea))
+        for name, on in (
+            ("secret", secret),
+            ("file", file),
+            ("textarea", textarea),
+            ("advanced", advanced),
+        )
         if on
     }
     return said

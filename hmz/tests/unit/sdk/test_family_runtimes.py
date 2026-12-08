@@ -55,30 +55,6 @@ def test_the_family_covers_its_methods() -> None:
         "runtimes.remove",
         "runtimes.check",
         "runtimes.discover",
-        "runtimes.hosts",
-        "runtimes.import",
-    )
-
-
-def test_the_hosts_of_the_ssh_config_are_still_asked_and_imported(
-    client: mock.Mock,
-) -> None:
-    host = {"alias": "a", "host": "h", "user": "me", "port": 22, "saved": False}
-    client.call.return_value = {"hosts": [host]}
-
-    (one,) = Runtimes(client).hosts()
-
-    assert (one.alias, one.host, one.user, one.port, one.saved) == (
-        "a",
-        "h",
-        "me",
-        22,
-        False,
-    )
-    client.call.return_value = SAID
-    Runtimes(client).import_(["a"], update=True)
-    client.call.assert_called_with(
-        "runtimes.import", {"names": ["a"], "update": True}, idem=None, seconds=None
     )
 
 

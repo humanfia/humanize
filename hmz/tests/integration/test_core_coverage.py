@@ -37,14 +37,6 @@ SESSION = {"session.hello", "session.cancel", "rpc.discover"}
 
 #: The methods no declared command calls, and why none does.
 UNTYPED = {
-    "runtimes.hosts": (
-        "deprecated for `runtimes.discover`, which `hmz runtimes discover ssh` calls; kept "
-        "for the pages that still ask it so until they discover instead"
-    ),
-    "runtimes.import": (
-        "deprecated for `runtimes.discover` and `runtimes.set`, which `hmz runtimes import` "
-        "calls; kept for the pages that still ask it so until they discover instead"
-    ),
     "epic.aside": (
         "which side conversation a frontend has open is state of a frontend that stays; a "
         "command that ends holds none, and `hmz btw` asks a side question through `btw.ask`"

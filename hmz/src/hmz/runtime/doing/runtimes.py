@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     )
 
     from hmz.envbackends import Check
-    from hmz.model.machines import Runtime, SSHHost
+    from hmz.model.machines import Runtime
     from hmz.runtime.backending.finding import Backend
     from hmz.runtime.backending.hosting import Host
 
@@ -99,7 +99,8 @@ class Described:
       pool: The pool roles it fills: `accelerated`, `compute` or `none`.
       here_default: Whether `-e <id>/<path>`, naming no runtime, is it on this machine.
       schema: The JSON Schema of its `Config`, each field's form hints in it (`label`,
-        `order`, `secret`, `file`, `textarea`, `readOnly`); None where its host could not say.
+        `order`, `secret`, `file`, `textarea`, `advanced`, `readOnly`); None where its host
+        could not say.
       discovers: Whether it finds runtimes set up on this machine (`runtimes.discover`).
       addresses: Whether it reaches a machine nobody saved, `-e <id>@[<address>]/...`.
       error: Why its host could not be asked, or "" where it answered.
@@ -364,28 +365,6 @@ class Runtimes:
             machines.expanded(os.fspath(source), "the source")
         found = self.discovered(backend, source)
         return store.imports(backend, found, names, update=update)
-
-    def hosts(self, config: str | os.PathLike[str] | None = None) -> list[SSHHost]:
-        """Every host an ssh config names, each as `ssh -G` resolves it: what may be imported.
-
-        Which hosts there are is what the ssh backend discovers; what each comes to is asked
-        of `ssh -G`, under that config.
-
-        Args:
-          config: The config file, or None for the user's own.
-
-        Raises:
-          OSError: If there is no `ssh`, or it cannot read the config.
-        """
-        from hmz.coganchor.machines import sshconfig
-
-        found = self.discovered(machines.SSH, config)
-        flags = ("-F", os.path.expanduser(config)) if config is not None else ()  # noqa: PTH111
-        return [
-            sshconfig.resolve(alias, flags, alias=alias)
-            for alias in (str(one.get("alias") or "") for one in found)
-            if alias
-        ]
 
     def check(self, runtime: Runtime, seconds: float = CHECKING) -> Checked:
         """Asks a runtime what it has, waiting at most so long for it to answer.

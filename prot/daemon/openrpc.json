@@ -8831,124 +8831,6 @@
       "x-hmz-writes": false
     },
     {
-      "name": "runtimes.hosts",
-      "summary": "The hosts of the ssh configuration.",
-      "description": "Deprecated: runtimes.discover with backend ssh. hosts: every Host of the ssh configuration (alias, host, user, port, identity_files, proxy_jump, saved): config, a path on the daemon's machine, or the user's own; unreadable config 503.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "config",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "hosts",
-        "schema": {
-          "type": "object",
-          "required": [
-            "hosts"
-          ],
-          "properties": {
-            "hosts": {}
-          }
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Cancelled"
-        },
-        {
-          "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/Unavailable"
-        }
-      ],
-      "x-hmz-reach": {
-        "scope": "daemon"
-      },
-      "x-hmz-writes": false,
-      "deprecated": true
-    },
-    {
-      "name": "runtimes.import",
-      "summary": "Save an ssh runtime per host.",
-      "description": "Deprecated: runtimes.discover with backend ssh, then runtimes.set. Saves an ssh runtime per name of the ssh configuration: config, a path on the daemon's machine, or the user's own (update true overwrites); empty or unknown 400. Answers as runtimes.list.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "names",
-          "required": true,
-          "schema": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        {
-          "name": "update",
-          "schema": {
-            "type": "boolean"
-          }
-        },
-        {
-          "name": "config",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "idem",
-          "schema": {
-            "$ref": "#/components/schemas/Idem"
-          }
-        }
-      ],
-      "result": {
-        "name": "import",
-        "schema": {
-          "$ref": "#/components/schemas/Runtimes"
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Cancelled"
-        },
-        {
-          "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/Refused"
-        }
-      ],
-      "x-hmz-reach": {
-        "scope": "daemon"
-      },
-      "x-hmz-writes": true,
-      "deprecated": true
-    },
-    {
       "name": "notices.list",
       "summary": "The notices kept after an id.",
       "description": "notices kept after after (default 0), oldest first, the latest 200, and last (newest id, 0 for none).",
@@ -12086,7 +11968,7 @@
               "object",
               "null"
             ],
-            "description": "The JSON Schema of its Config (model_json_schema()), each field's form hints in it -- label, order, secret, file, textarea, readOnly; null where its host could not say."
+            "description": "The JSON Schema of its Config (model_json_schema()), each field's form hints in it -- label, order, secret, file, textarea, advanced, readOnly; null where its host could not say."
           },
           "discovers": {
             "type": "boolean",

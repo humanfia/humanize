@@ -188,7 +188,9 @@
   {
    "wants": "refusal: the row {what} still has to be answered",
    "where": "error line under a form in the terminal interface, one short sentence with its full stop",
-   "text": "{what} still has to be filled in."
+   "text": "{what} still has to be filled in.",
+   "zh-Hans": "{what} 尚未填写。",
+   "zh-Hant": "{what} 尚未填寫。"
   },
   {
    "wants": "refusal: there are no credentials yet; fill them in to sign in",
@@ -588,7 +590,9 @@
   {
    "wants": "something of the settings was removed: {name} removed",
    "where": "quiet line written to the log once it is done, lower-case start, no full stop",
-   "text": "{name} removed"
+   "text": "{name} removed",
+   "zh-Hans": "已移除 {name}",
+   "zh-Hant": "已移除 {name}"
   },
   {
    "wants": "how far apart backups are made while an epic runs, as a value picked on a row: {n} minutes",
@@ -770,7 +774,9 @@
   {
    "wants": "something was written down: {name} saved to {path}",
    "where": "quiet line written to the log once it is done, lower-case start, no full stop",
-   "text": "{name} saved to {path}"
+   "text": "{name} saved to {path}",
+   "zh-Hans": "已将 {name} 保存到 {path}",
+   "zh-Hant": "已將 {name} 儲存到 {path}"
   },
   {
    "wants": "an account's own sign-in ran and ended well: {account} is signed in",
@@ -831,7 +837,9 @@
   {
    "wants": "something of the settings was written again: {name} updated",
    "where": "quiet line written to the log once it is done, lower-case start, no full stop",
-   "text": "{name} updated"
+   "text": "{name} updated",
+   "zh-Hans": "已更新 {name}",
+   "zh-Hant": "已更新 {name}"
   },
   {
    "wants": "the same edit was written to the same account of another CLI: {name} updated with it",
@@ -871,7 +879,9 @@
   {
    "wants": "refusal: an amount of memory, {said}, has to be a number and a unit, like 64G or 512M",
    "where": "error line under a form in the terminal interface, one short sentence with its full stop",
-   "text": "Memory {said} has to be a number and a unit, like 64G or 512M."
+   "text": "Memory {said} has to be a number and a unit, like 64G or 512M.",
+   "zh-Hans": "内存 {said} 必须是数字加单位，例如 64G 或 512M。",
+   "zh-Hant": "記憶體 {said} 必須是數字加單位，例如 64G 或 512M。"
   },
   {
    "wants": "refusal: an ssh option, {said}, is not written KEYWORD=VALUE",
@@ -945,17 +955,23 @@
   {
    "wants": "a runtime, {name}, did not answer when it was checked: {name} could not be reached: {why}",
    "where": "error line under a form in the terminal interface, one short sentence with its full stop",
-   "text": "{name} could not be reached: {why}"
+   "text": "{name} could not be reached: {why}",
+   "zh-Hans": "无法连接 {name}：{why}",
+   "zh-Hant": "無法連線 {name}：{why}"
   },
   {
    "wants": "what all the nodes of a cluster have between them: {has} all told",
    "where": "part of a line about a runtime, joined to others with a middle dot, lower-case start, no full stop",
-   "text": "{has} all told"
+   "text": "{has} all told",
+   "zh-Hans": "共计 {has}",
+   "zh-Hant": "合計 {has}"
   },
   {
    "wants": "a runtime, {name}, answered when it was checked: {name} answers",
    "where": "line a list says under itself while or after something is done, lower-case start, no full stop",
-   "text": "{name} answers"
+   "text": "{name} answers",
+   "zh-Hans": "{name} 已响应",
+   "zh-Hant": "{name} 已回應"
   },
   {
    "wants": "no node of a Slurm partition may take a job",
@@ -970,27 +986,37 @@
   {
    "wants": "a runtime, {name}, could not be checked: {name} could not be checked: {why}",
    "where": "error line under a form in the terminal interface, one short sentence with its full stop",
-   "text": "{name} could not be checked: {why}"
+   "text": "{name} could not be checked: {why}",
+   "zh-Hans": "无法检查 {name}：{why}",
+   "zh-Hant": "無法檢查 {name}：{why}"
   },
   {
    "wants": "some GPUs of a runtime did not answer when it was checked: {usable} of {total} GPUs answer; {gone} does not",
    "where": "error line under a form in the terminal interface, one short sentence with its full stop; `{gone}` is a list of GPU ids",
-   "text": "{usable} of {total} GPUs answer; {gone} does not."
+   "text": "{usable} of {total} GPUs answer; {gone} does not.",
+   "zh-Hans": "{total} 块 GPU 中有 {usable} 块响应；{gone} 无响应。",
+   "zh-Hant": "{total} 張 GPU 中有 {usable} 張回應；{gone} 無回應。"
   },
   {
    "wants": "each of the GPUs just listed has this much memory: {gpus}, {size} each",
    "where": "part of a line about a runtime, joined to others with a middle dot, lower-case start, no full stop",
-   "text": "{gpus}, {size} each"
+   "text": "{gpus}, {size} each",
+   "zh-Hans": "{gpus}，每块 {size}",
+   "zh-Hant": "{gpus}，每張 {size}"
   },
   {
    "wants": "the OCI runtimes a docker daemon has: OCI runtimes",
    "where": "label of a row of a form, as the page writes a field's name: sentence case, a word or two, no full stop",
-   "text": "OCI runtimes"
+   "text": "OCI runtimes",
+   "zh-Hans": "OCI 运行时",
+   "zh-Hant": "OCI 執行環境"
   },
   {
    "wants": "the runtimes tried in order where this one cannot be used, as docker:box, ssh:gpu2",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "the runtimes tried in order where this one cannot be used, as docker:box, ssh:gpu2"
+   "text": "the runtimes tried in order where this one cannot be used, as docker:box, ssh:gpu2",
+   "zh-Hans": "此运行时无法使用时依次尝试的运行时，例如 docker:box, ssh:gpu2",
+   "zh-Hant": "此執行環境無法使用時依序嘗試的執行環境，例如 docker:box, ssh:gpu2"
   },
   {
    "wants": "the Host entry it is read from in the ssh config {config}",
@@ -1010,7 +1036,9 @@
   {
    "wants": "the name a runtime is given, which -e and /flow name it by",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "the name a runtime is given, which -e and /flow name it by"
+   "text": "the name a runtime is given, which -e and /flow name it by",
+   "zh-Hans": "运行时的名称，-e 和 /flow 用它来引用",
+   "zh-Hant": "執行環境的名稱，-e 和 /flow 用它來引用"
   },
   {
    "wants": "the user to sign in as; blank for what your ssh config says",
@@ -1045,17 +1073,23 @@
   {
    "wants": "what answering the form does: updates the runtime {name}",
    "where": "quiet hint beside the button that answers a form in the terminal interface, lower-case start, no full stop",
-   "text": "updates the runtime {name}"
+   "text": "updates the runtime {name}",
+   "zh-Hans": "更新运行时 {name}",
+   "zh-Hant": "更新執行環境 {name}"
   },
   {
    "wants": "what answering the form does: adds the runtime {name}",
    "where": "quiet hint beside the button that answers a form in the terminal interface, lower-case start, no full stop",
-   "text": "adds the runtime {name}"
+   "text": "adds the runtime {name}",
+   "zh-Hans": "添加运行时 {name}",
+   "zh-Hant": "新增執行環境 {name}"
   },
   {
    "wants": "what saving a runtime does besides: checks its resources",
    "where": "quiet hint beside the button that answers a form in the terminal interface, lower-case start, no full stop",
-   "text": "checks its resources"
+   "text": "checks its resources",
+   "zh-Hans": "检查其资源",
+   "zh-Hant": "檢查其資源"
   },
   {
    "wants": "A machine flow environments run on. It is reached with your ssh config and what is set here. A key is named by its path and never read.",
@@ -1065,7 +1099,9 @@
   {
    "wants": "refusal: a runtime {name} is there already; edit it from its row, or pick another name",
    "where": "error line under a form in the terminal interface, one short sentence with its full stop",
-   "text": "A runtime {name} is there already; edit it from its row, or pick another name."
+   "text": "A runtime {name} is there already; edit it from its row, or pick another name.",
+   "zh-Hans": "运行时 {name} 已存在；请从它所在的行编辑，或换一个名称。",
+   "zh-Hant": "執行環境 {name} 已存在；請從它所在的列編輯，或換一個名稱。"
   },
   {
    "wants": "the docker daemon this machine uses by default",
@@ -1160,17 +1196,23 @@
   {
    "wants": "the button that asks a runtime's host what it has and fills the rows in: Detect",
    "where": "button under a list in the terminal interface, as the page writes a button: sentence case, a few words, no full stop",
-   "text": "Detect"
+   "text": "Detect",
+   "zh-Hans": "检测",
+   "zh-Hant": "偵測"
   },
   {
    "wants": "asks the host what resources it has, and fills them in",
    "where": "quiet hint said when a button under a list is pointed at, lower-case start, no full stop",
-   "text": "asks the host what resources it has, and fills them in"
+   "text": "asks the host what resources it has, and fills them in",
+   "zh-Hans": "询问主机拥有哪些资源并自动填入",
+   "zh-Hant": "詢問主機擁有哪些資源並自動填入"
   },
   {
    "wants": "the host of a runtime, {name}, is being asked what it has: detecting resources on {name}…",
    "where": "line a list says under itself while or after something is done, lower-case start, no full stop; ends with an ellipsis character",
-   "text": "detecting resources on {name}…"
+   "text": "detecting resources on {name}…",
+   "zh-Hans": "正在检测 {name} 的资源…",
+   "zh-Hant": "正在偵測 {name} 的資源…"
   },
   {
    "wants": "refusal: the docker daemon did not answer: {why}",
@@ -1180,7 +1222,9 @@
   {
    "wants": "what a runtime's host has was found and written into the rows: detected {has}; filled in",
    "where": "line a list says under itself while or after something is done, lower-case start, no full stop",
-   "text": "detected {has}; filled in"
+   "text": "detected {has}; filled in",
+   "zh-Hans": "检测到 {has}；已填入",
+   "zh-Hant": "偵測到 {has}；已填入"
   },
   {
    "wants": "refusal: the TLS directory {path} is under the home directory of a user there is not",
@@ -1220,7 +1264,9 @@
   {
    "wants": "the working directory where -e names none",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "the working directory where -e names none"
+   "text": "the working directory where -e names none",
+   "zh-Hans": "-e 未指定时使用的工作目录",
+   "zh-Hant": "-e 未指定時使用的工作目錄"
   },
   {
    "wants": "the most CPUs; blank for all the host has",
@@ -1450,7 +1496,9 @@
   {
    "wants": "a runtime added by hand is saved as {name} already",
    "where": "why a host of an ssh config is not ticked to be imported, said on its row after a middle dot; lower-case start, no full stop",
-   "text": "a runtime added by hand is saved as {name} already"
+   "text": "a runtime added by hand is saved as {name} already",
+   "zh-Hans": "已有手动添加的运行时保存为 {name}",
+   "zh-Hant": "已有手動新增的執行環境儲存為 {name}"
   },
   {
    "wants": "the ssh config to read: your own, or another file",
@@ -1486,7 +1534,9 @@
   {
    "wants": "changes what is saved of the runtime",
    "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
-   "text": "changes what is saved of the runtime"
+   "text": "changes what is saved of the runtime",
+   "zh-Hans": "修改运行时已保存的内容",
+   "zh-Hant": "修改執行環境已儲存的內容"
   },
   {
    "wants": "asks an ssh host what it has: its home directory, CPUs, memory and GPUs",
@@ -1516,12 +1566,16 @@
   {
    "wants": "removes this runtime at once",
    "where": "quiet hint said when a button under a list is pointed at, lower-case start, no full stop",
-   "text": "removes this runtime at once"
+   "text": "removes this runtime at once",
+   "zh-Hans": "立即移除此运行时",
+   "zh-Hant": "立即移除此執行環境"
   },
   {
    "wants": "Saved on the Runtimes page of /settings; a runtime added here is saved there.",
    "where": "a sentence or two under the title of a sheet in the terminal interface",
-   "text": "Saved on the Runtimes page of /settings; a runtime added here is saved there."
+   "text": "Saved on the Runtimes page of /settings; a runtime added here is saved there.",
+   "zh-Hans": "保存在 /settings 的“运行时”页面；在这里添加的运行时也会保存到那里。",
+   "zh-Hant": "儲存在 /settings 的「執行環境」頁面；在這裡新增的執行環境也會儲存到那裡。"
   },
   {
    "wants": "names a host nobody saved: any host ssh reaches",
@@ -1531,27 +1585,37 @@
   {
    "wants": "the host, as [user@]host[:port], or an alias of your ssh config",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "the host, as [user@]host[:port], or an alias of your ssh config"
+   "text": "the host, as [user@]host[:port], or an alias of your ssh config",
+   "zh-Hans": "主机，格式为 [user@]host[:port]，或你的 ssh 配置中的别名",
+   "zh-Hant": "主機，格式為 [user@]host[:port]，或你的 ssh 設定檔中的別名"
   },
   {
    "wants": "what answering the form does: puts the role on this host without saving it",
    "where": "quiet hint beside the button that answers a form in the terminal interface, lower-case start, no full stop",
-   "text": "puts the role on this host without saving it"
+   "text": "puts the role on this host without saving it",
+   "zh-Hans": "将角色放到此主机上，但不保存该主机",
+   "zh-Hant": "將角色放到此主機上，但不儲存該主機"
   },
   {
    "wants": "title of the form an ssh host nobody saved is named on: Other host",
    "where": "sheet title in the terminal interface, sentence case, no full stop",
-   "text": "Other host"
+   "text": "Other host",
+   "zh-Hans": "其他主机",
+   "zh-Hant": "其他主機"
   },
   {
    "wants": "It is reached with your ssh config and nothing more. To save a host under a name, go to the Runtimes page of /settings.",
    "where": "a sentence or two under the title of a sheet in the terminal interface",
-   "text": "It is reached with your ssh config and nothing more. To save a host under a name, go to the Runtimes page of /settings."
+   "text": "It is reached with your ssh config and nothing more. To save a host under a name, go to the Runtimes page of /settings.",
+   "zh-Hans": "只用你的 ssh 配置连接，不附加其他设置。要以名称保存主机，请前往 /settings 的“运行时”页面。",
+   "zh-Hant": "只用你的 ssh 設定檔連線，不附加其他設定。要以名稱儲存主機，請前往 /settings 的「執行環境」頁面。"
   },
   {
    "wants": "refusal: {said} is not a host; one has no spaces, slashes or brackets",
    "where": "error line under a form in the terminal interface, one short sentence with its full stop",
-   "text": "{said} is not a host; one has no spaces, slashes or brackets."
+   "text": "{said} is not a host; one has no spaces, slashes or brackets.",
+   "zh-Hans": "{said} 不是主机；主机不含空格、斜杠或方括号。",
+   "zh-Hant": "{said} 不是主機；主機不含空格、斜線或方括號。"
   },
   {
    "wants": "a machine reached over ssh",
@@ -1581,7 +1645,9 @@
   {
    "wants": "where the environment runs",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "where the environment runs"
+   "text": "where the environment runs",
+   "zh-Hans": "环境运行的位置",
+   "zh-Hant": "環境執行的位置"
   },
   {
    "wants": "a host that is not saved: reached with ssh as it is written",
@@ -1596,52 +1662,72 @@
   {
    "wants": "none named: {backend} on this machine, or pick a saved one",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "none named: {backend} on this machine, or pick a saved one"
+   "text": "none named: {backend} on this machine, or pick a saved one",
+   "zh-Hans": "未指定：使用本机的 {backend}，或选择已保存的运行时",
+   "zh-Hant": "未指定：使用本機的 {backend}，或選擇已儲存的執行環境"
   },
   {
    "wants": "blank for the working directory saved with the runtime: {saved}",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "blank for the working directory saved with the runtime: {saved}"
+   "text": "blank for the working directory saved with the runtime: {saved}",
+   "zh-Hans": "留空则使用随运行时保存的工作目录：{saved}",
+   "zh-Hant": "留空則使用隨執行環境儲存的工作目錄：{saved}"
   },
   {
    "wants": "the working directory there: /path, or ~/path under home",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "the working directory there: /path, or ~/path under home"
+   "text": "the working directory there: /path, or ~/path under home",
+   "zh-Hans": "那里的工作目录：/path，或主目录下的 ~/path",
+   "zh-Hant": "那裡的工作目錄：/path，或主目錄下的 ~/path"
   },
   {
    "wants": "the row the whole of what -e takes is written in: As -e",
    "where": "label of a row of a form, as the page writes a field's name: sentence case, a word or two, no full stop",
-   "text": "As -e"
+   "text": "As -e",
+   "zh-Hans": "-e 写法",
+   "zh-Hant": "-e 寫法"
   },
   {
    "wants": "the whole of what -e takes; writing one sets the rows above",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "the whole of what -e takes; writing one sets the rows above"
+   "text": "the whole of what -e takes; writing one sets the rows above",
+   "zh-Hans": "完整的 -e 写法；填写后会设置上面各行",
+   "zh-Hant": "完整的 -e 寫法；填寫後會設定上面各列"
   },
   {
    "wants": "what answering the form does with nothing written: leaves the role {role} with no environment",
    "where": "quiet hint beside the button that answers a form in the terminal interface, lower-case start, no full stop",
-   "text": "leaves the role {role} with no environment"
+   "text": "leaves the role {role} with no environment",
+   "zh-Hans": "角色 {role} 不使用任何环境",
+   "zh-Hant": "角色 {role} 不使用任何環境"
   },
   {
    "wants": "what answering the form does: puts the role {role} on {spec} once the flow is saved",
    "where": "quiet hint beside the button that answers a form in the terminal interface, lower-case start, no full stop",
-   "text": "puts the role {role} on {spec} once the flow is saved"
+   "text": "puts the role {role} on {spec} once the flow is saved",
+   "zh-Hans": "保存流程后，将角色 {role} 放到 {spec} 上",
+   "zh-Hant": "儲存流程後，將角色 {role} 放到 {spec} 上"
   },
   {
    "wants": "The machine and working directory of this environment role. A runtime saved on the Runtimes page of /settings, picked by its name, brings the working directory saved with it.",
    "where": "a sentence or two under the title of a sheet in the terminal interface",
-   "text": "The machine and working directory of this environment role. A runtime saved on the Runtimes page of /settings, picked by its name, brings the working directory saved with it."
+   "text": "The machine and working directory of this environment role. A runtime saved on the Runtimes page of /settings, picked by its name, brings the working directory saved with it.",
+   "zh-Hans": "此环境角色的机器和工作目录。按名称选择 /settings“运行时”页面上保存的运行时，会一并带上与它一起保存的工作目录。",
+   "zh-Hant": "此環境角色的機器和工作目錄。依名稱選擇 /settings「執行環境」頁面上儲存的執行環境，會一併帶上與它一起儲存的工作目錄。"
   },
   {
    "wants": "refusal: {path} is not an absolute path on this machine",
    "where": "error line under a form in the terminal interface, one short sentence with its full stop",
-   "text": "{path} is not an absolute path on this machine."
+   "text": "{path} is not an absolute path on this machine.",
+   "zh-Hans": "{path} 不是本机上的绝对路径。",
+   "zh-Hant": "{path} 不是本機上的絕對路徑。"
   },
   {
    "wants": "refusal: no environment is written yet",
    "where": "error line under a form in the terminal interface, one short sentence with its full stop",
-   "text": "No environment is written yet."
+   "text": "No environment is written yet.",
+   "zh-Hans": "尚未填写任何环境。",
+   "zh-Hant": "尚未填寫任何環境。"
   },
   {
    "wants": "Saved ssh hosts, docker daemons with the resources each may hand out, docker swarms with what their tasks may reserve, this Mac's Apple containers, and Slurm clusters with what their jobs are submitted under, named as flow environments by -e and /flow. A change takes effect at once.",
@@ -1661,17 +1747,23 @@
   {
    "wants": "ssh hosts {names} were imported as runtimes from the ssh config {config}: {names} imported from {config}",
    "where": "quiet line written to the log once it is done, lower-case start, no full stop",
-   "text": "{names} imported from {config}"
+   "text": "{names} imported from {config}",
+   "zh-Hans": "已从 {config} 导入 {names}",
+   "zh-Hant": "已從 {config} 匯入 {names}"
   },
   {
    "wants": "no ssh host was imported from the ssh config {config}: nothing imported from {config}",
    "where": "quiet line written to the log once it is done, lower-case start, no full stop",
-   "text": "nothing imported from {config}"
+   "text": "nothing imported from {config}",
+   "zh-Hans": "未从 {config} 导入任何内容",
+   "zh-Hant": "未從 {config} 匯入任何內容"
   },
   {
    "wants": "the hosts {names} of an ssh config were not imported: left {names}",
    "where": "quiet line written to the log once it is done, lower-case start, no full stop",
-   "text": "left {names}"
+   "text": "left {names}",
+   "zh-Hans": "未导入 {names}",
+   "zh-Hant": "未匯入 {names}"
   },
   {
    "wants": "open a host to check it",
@@ -1681,7 +1773,9 @@
   {
    "wants": "a runtime, {name}, is being asked what it has: checking {name}…",
    "where": "line a list says under itself while or after something is done, lower-case start, no full stop; ends with an ellipsis character",
-   "text": "checking {name}…"
+   "text": "checking {name}…",
+   "zh-Hans": "正在检查 {name}…",
+   "zh-Hant": "正在檢查 {name}…"
   },
   {
    "wants": "what the daemon is called, which /epics @<name> lists its epics by",
@@ -1981,7 +2075,9 @@
   {
    "wants": "something was written to the settings: {name} saved",
    "where": "line a list says under itself while or after something is done, lower-case start, no full stop",
-   "text": "{name} saved"
+   "text": "{name} saved",
+   "zh-Hans": "已保存 {name}",
+   "zh-Hant": "已儲存 {name}"
   },
   {
    "wants": "a daemon was written to the settings: daemon {name} saved",
@@ -2352,74 +2448,250 @@
    "text": "Add node"
   },
   {
-   "wants": "the ssh host a runtime is reached as, a Host of the user's ssh config: Alias",
-   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
-   "text": "Alias"
-  },
-  {
-   "wants": "the docker daemon a runtime reaches: Endpoint",
-   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
-   "text": "Endpoint"
-  },
-  {
-   "wants": "the directory holding a docker daemon's TLS certificates: TLS directory",
-   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
-   "text": "TLS directory"
-  },
-  {
-   "wants": "what else a container or a job is started with: Run arguments",
-   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
-   "text": "Run arguments"
-  },
-  {
-   "wants": "how many CPUs a runtime may hand out: CPUs",
-   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
-   "text": "CPUs"
-  },
-  {
    "wants": "which GPUs a runtime may hand out: GPUs",
    "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
-   "text": "GPUs"
-  },
-  {
-   "wants": "how a swarm's nodes are reached: Nodes",
-   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
-   "text": "Nodes"
-  },
-  {
-   "wants": "the Slurm partition a job is submitted to: Partition",
-   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
-   "text": "Partition"
-  },
-  {
-   "wants": "the ssh config file a runtime was read from: SSH config",
-   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
-   "text": "SSH config"
+   "text": "GPUs",
+   "zh-Hans": "GPU",
+   "zh-Hant": "GPU"
   },
   {
    "wants": "quiet hint beside the alias field: a host in your SSH config",
    "where": "quiet hint beside a row of a form in the terminal interface, sentence case, no full stop",
-   "text": "A host in your SSH config"
+   "text": "A host in your SSH config",
+   "zh-Hans": "SSH 配置中的主机",
+   "zh-Hant": "SSH 設定檔中的主機"
   },
   {
-   "wants": "where Apple containers run, said where a runtime has no address: this Mac",
-   "where": "part of a line about a runtime, lower-case start, no full stop",
-   "text": "this Mac"
+   "wants": "what the runtimes page of /settings is: machines environments run on, each a runtime of an env backend, named by -e and /flow; a change takes effect at once",
+   "where": "a sentence or two under the title of a sheet in the terminal interface, up to 40 words",
+   "text": "Machines flow environments run on, each a runtime of an env backend with what it may hand out, named as flow environments by -e and /flow. A change takes effect at once.",
+   "zh-Hans": "流程环境运行所在的机器，每台都是某个环境后端的运行时，附带它可分配的资源；-e 和 /flow 按名称引用。更改立即生效。",
+   "zh-Hant": "流程環境執行所在的機器，每台都是某個環境後端的執行環境，附帶它可分配的資源；-e 和 /flow 依名稱引用。變更立即生效。"
   },
   {
-   "wants": "a choice that reads the hosts of an ssh config to bring them in as runtimes: Read SSH config",
-   "where": "a choice in a form of the terminal interface",
-   "text": "Read SSH config"
+   "wants": "what a runtime's row says when nothing of it is set: its backend's defaults",
+   "where": "part of a line about a runtime, joined to others with a middle dot, lower-case start, no full stop",
+   "text": "as its backend sets one up where nothing is said",
+   "zh-Hans": "未设置任何项，按后端默认值",
+   "zh-Hant": "未設定任何項目，依後端預設值"
   },
   {
-   "wants": "what reading an ssh config does: imports its hosts as runtimes",
-   "where": "quiet line under a choice of the terminal interface, a sentence with a full stop",
-   "text": "Import hosts from your SSH config as runtimes."
+   "wants": "what answering the form that installs an env backend does",
+   "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
+   "text": "installs the env backend, and what it depends on",
+   "zh-Hans": "安装该环境后端及其依赖",
+   "zh-Hant": "安裝該環境後端及其相依套件"
   },
   {
-   "wants": "an ssh config read names no host",
-   "where": "line a list says in place of its rows, a sentence with a full stop",
-   "text": "It names no host."
+   "wants": "button that opens the form installing an env backend: Install…",
+   "where": "button label, sentence case, a word or two, ending in an ellipsis",
+   "text": "Install…",
+   "zh-Hans": "安装…",
+   "zh-Hant": "安裝…"
+  },
+  {
+   "wants": "what the list of env backends is, and that enter on one installed removes it",
+   "where": "a sentence or two under the title of a sheet in the terminal interface, up to 40 words",
+   "text": "Packages Humanize puts environments on machines with. Enter on one installed removes it.",
+   "zh-Hans": "Humanize 用来把环境放到机器上的软件包。在已安装的项上按 Enter 可将其移除。",
+   "zh-Hant": "Humanize 用來把環境放到機器上的套件。在已安裝的項目上按 Enter 可將其移除。"
+  },
+  {
+   "wants": "a backend looked for runtimes and found none",
+   "where": "one line under a list or a form in the terminal interface, sentence with full stop",
+   "text": "Nothing found.",
+   "zh-Hans": "未找到任何内容。",
+   "zh-Hant": "未找到任何內容。"
+  },
+  {
+   "wants": "what answering the import form does while nothing is ticked",
+   "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
+   "text": "imports nothing until one is ticked",
+   "zh-Hans": "勾选一项后才会导入",
+   "zh-Hant": "勾選一項後才會匯入"
+  },
+  {
+   "wants": "what answering the import form does: imports {names} (keep the placeholder)",
+   "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
+   "text": "imports {names}",
+   "zh-Hans": "导入 {names}",
+   "zh-Hant": "匯入 {names}"
+  },
+  {
+   "wants": "what answering the import form does: imports {n} runtimes",
+   "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
+   "text": "imports {n} runtimes",
+   "one": "imports {n} runtime",
+   "zh-Hans": "导入 {n} 个运行时",
+   "zh-Hant": "匯入 {n} 個執行環境"
+  },
+  {
+   "wants": "what the import form is: runtimes the backend finds on the daemon's machine, each saved under its name, the place found never written",
+   "where": "a sentence or two under the title of a sheet in the terminal interface, up to 40 words",
+   "text": "Runtimes the backend finds set up on the daemon's machine. Each is saved under its name; where it was found is never written.",
+   "zh-Hans": "后端在守护进程所在机器上找到的已配置运行时。每个都以其名称保存；找到它们的位置不会被写入。",
+   "zh-Hant": "後端在守護程序所在機器上找到的已設定執行環境。每個都以其名稱儲存；找到它們的位置不會被寫入。"
+  },
+  {
+   "wants": "title of the form that installs an env backend",
+   "where": "sheet title in the terminal interface, sentence case, no full stop",
+   "text": "Install an env backend",
+   "zh-Hans": "安装环境后端",
+   "zh-Hant": "安裝環境後端"
+  },
+  {
+   "wants": "what installing an env backend is: a package Humanize puts environments on machines with; runtimes of it are added on the Runtimes page",
+   "where": "a sentence or two under the title of a sheet in the terminal interface, up to 40 words",
+   "text": "An env backend is a package Humanize puts environments on machines with. Runtimes of it are added on the Runtimes page.",
+   "zh-Hans": "环境后端是 Humanize 用来把环境放到机器上的软件包。它的运行时在“运行时”页面添加。",
+   "zh-Hant": "環境後端是 Humanize 用來把環境放到機器上的套件。它的執行環境在「執行環境」頁面新增。"
+  },
+  {
+   "wants": "refusal of a pair not written KEY=VALUE: {said} is not KEY=VALUE (keep the placeholder)",
+   "where": "what is wrong with a row of a form, sentence with full stop",
+   "text": "{said} is not KEY=VALUE.",
+   "zh-Hans": "{said} 不是 KEY=VALUE 格式。",
+   "zh-Hant": "{said} 不是 KEY=VALUE 格式。"
+  },
+  {
+   "wants": "row where something is looked for or installed from: Source",
+   "where": "label of a row of a form, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "Source",
+   "zh-Hans": "来源",
+   "zh-Hant": "來源"
+  },
+  {
+   "wants": "hint of the row where a backend looks for runtimes: blank for its default place",
+   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
+   "text": "where the backend looks; blank for where it looks by default",
+   "zh-Hans": "后端查找的位置；留空则使用默认位置",
+   "zh-Hant": "後端尋找的位置；留空則使用預設位置"
+  },
+  {
+   "wants": "refusal of an import with nothing ticked",
+   "where": "one line under a list or a form in the terminal interface, sentence with full stop",
+   "text": "Tick one to import.",
+   "zh-Hans": "请勾选要导入的项。",
+   "zh-Hant": "請勾選要匯入的項目。"
+  },
+  {
+   "wants": "what checking a runtime does",
+   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
+   "text": "asks the runtime what it has, against what it may hand out",
+   "zh-Hans": "询问运行时拥有的资源，并与可分配的资源对照",
+   "zh-Hant": "詢問執行環境擁有的資源，並與可分配的資源對照"
+  },
+  {
+   "wants": "hint of the row an env backend is installed from: a directory or archive, git+<url>, an https:// archive or @<flowverse>/<id> (keep those as written)",
+   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
+   "text": "a directory or archive, git+<url>, an https:// archive, or @<flowverse>/<id>",
+   "zh-Hans": "目录或压缩包、git+<url>、https:// 压缩包，或 @<flowverse>/<id>",
+   "zh-Hant": "目錄或壓縮檔、git+<url>、https:// 壓縮檔，或 @<flowverse>/<id>"
+  },
+  {
+   "wants": "row for the version of what is installed: Version",
+   "where": "label of a row of a form, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "Version",
+   "zh-Hans": "版本",
+   "zh-Hant": "版本"
+  },
+  {
+   "wants": "hint of the version row: for one a flowverse lists, blank for its default",
+   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
+   "text": "for one a flowverse lists; blank for its default",
+   "zh-Hans": "用于 flowverse 列出的后端；留空则使用其默认版本",
+   "zh-Hant": "用於 flowverse 列出的後端；留空則使用其預設版本"
+  },
+  {
+   "wants": "what the button that adds a runtime does",
+   "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
+   "text": "adds a runtime of any env backend",
+   "zh-Hans": "添加任意环境后端的运行时",
+   "zh-Hant": "新增任意環境後端的執行環境"
+  },
+  {
+   "wants": "what the button that opens the env backends does",
+   "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
+   "text": "lists, installs and removes env backends",
+   "zh-Hans": "列出、安装和移除环境后端",
+   "zh-Hant": "列出、安裝和移除環境後端"
+  },
+  {
+   "wants": "after an import: open one of them to check it",
+   "where": "part of a line about a runtime, joined to others with a middle dot, lower-case start, no full stop",
+   "text": "open one to check it",
+   "zh-Hans": "打开一项即可检查",
+   "zh-Hant": "開啟一項即可檢查"
+  },
+  {
+   "wants": "what the button naming a machine nobody saved does",
+   "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
+   "text": "names a machine nobody saved, as the backend reaches one",
+   "zh-Hans": "指定一台未保存的机器，按后端的方式连接",
+   "zh-Hant": "指定一台未儲存的機器，依後端的方式連線"
+  },
+  {
+   "wants": "refusal: {name} is no runtime Humanize can save (keep the placeholder)",
+   "where": "one line under a list or a form in the terminal interface, sentence with full stop",
+   "text": "{name} is no runtime Humanize can save",
+   "zh-Hans": "{name} 不是 Humanize 可以保存的运行时",
+   "zh-Hant": "{name} 不是 Humanize 可以儲存的執行環境"
+  },
+  {
+   "wants": "warning after a runtime is removed: {names} name it in what they are saved as; edit them (keep the placeholder)",
+   "where": "part of a line about a runtime, joined to others with a middle dot, lower-case start, no full stop",
+   "text": "{names} name this runtime in what they are saved as; edit them",
+   "zh-Hans": "{names} 的配置引用了此运行时；请编辑它们",
+   "zh-Hant": "{names} 的設定引用了此執行環境；請編輯它們"
+  },
+  {
+   "wants": "what the runtime row of an environment role says of a machine typed and not saved",
+   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
+   "text": "a machine that is not saved: reached as it is written",
+   "zh-Hans": "未保存的机器：按填写的内容连接",
+   "zh-Hant": "未儲存的機器：依填寫的內容連線"
+  },
+  {
+   "wants": "what an env backend's machine mixins are called on its line: Mixins",
+   "where": "label of a row of a form, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "Mixins",
+   "zh-Hans": "混入",
+   "zh-Hant": "混入"
+  },
+  {
+   "wants": "what the import button does",
+   "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
+   "text": "imports the runtimes a backend finds set up on its machine",
+   "zh-Hans": "导入后端在其机器上找到的已配置运行时",
+   "zh-Hant": "匯入後端在其機器上找到的已設定執行環境"
+  },
+  {
+   "wants": "hint of the runtime row of an environment role with nothing picked",
+   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
+   "text": "pick a saved runtime, or add one",
+   "zh-Hans": "选择已保存的运行时，或添加一个",
+   "zh-Hant": "選擇已儲存的執行環境，或新增一個"
+  },
+  {
+   "wants": "what removing an env backend does",
+   "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
+   "text": "removes this env backend at once",
+   "zh-Hans": "立即移除此环境后端",
+   "zh-Hant": "立即移除此環境後端"
+  },
+  {
+   "wants": "the row of a runtime's form that unfolds the fields a backend keeps for rare needs: Advanced",
+   "where": "label of a row of a form, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "Advanced",
+   "zh-Hans": "高级",
+   "zh-Hant": "進階"
+  },
+  {
+   "wants": "hint of the Advanced row: the fields a backend keeps for rare needs, shown once any is set",
+   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
+   "text": "the fields a backend keeps for rare needs; shown once any is set",
+   "zh-Hans": "后端为少见需求保留的字段；只要有一项已设置就会显示",
+   "zh-Hant": "後端為少見需求保留的欄位；只要有一項已設定就會顯示"
   }
  ],
  "model": "gcp/google/gemini-4-argon"

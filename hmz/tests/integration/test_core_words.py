@@ -267,3 +267,64 @@ def test_every_text_of_the_page_is_said_in_each_of_its_languages(language: str) 
         assert words.t("{n} sessions", n=2) != "2 sessions"
     finally:
         words.speak("en")
+
+
+#: The part of the terminal interface every text of which is said in each language: the
+#: runtimes and env backends of `/settings`, drawn from each backend's schema.
+_SAID_IN_EVERY_LANGUAGE = (
+    "hmz/src/hmz/tui/pick.py",
+    "# -------------------------------------------------------------------------------- runtimes",
+    "#: The modes a daemon is added or edited in",
+)
+
+#: The languages besides English, as an area's text carries each beside it.
+_OTHERS = frozenset(words.LANGUAGES) - {"en"}
+
+
+def _areas() -> dict[str, dict[str, str]]:
+    import json
+
+    return {
+        entry["text"]: entry
+        for held in sorted((ROOT / "hmz/src/hmz/words/argon").glob("*.json"))
+        for entry in json.loads(held.read_text(encoding="utf-8"))["entries"]
+    }
+
+
+def test_an_areas_text_said_in_another_language_is_said_in_each() -> None:
+    half = sorted(
+        repr(text)
+        for text, entry in _areas().items()
+        if _OTHERS & set(entry) and not set(entry) >= _OTHERS
+    )
+
+    assert not half, "\n".join(half)
+
+
+def test_every_text_of_the_runtimes_pages_is_said_in_each_language() -> None:
+    import json
+
+    under, start, end = _SAID_IN_EVERY_LANGUAGE
+    source = (ROOT / under).read_text(encoding="utf-8")
+    part = source[source.index(start) : source.index(end)]
+    page = {
+        lang: json.loads(
+            (ROOT / "web/static/i18n" / f"{lang}.json").read_text(encoding="utf-8")
+        )
+        for lang in _OTHERS
+    }
+    areas = _areas()
+    english = sorted(
+        f"{lang}: {text!r}"
+        for node in ast.walk(ast.parse(part))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "t"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(text := node.args[0].value, str)
+        for lang in _OTHERS
+        if text not in page[lang] and lang not in areas.get(text, {})
+    )
+
+    assert not english, "\n".join(english)

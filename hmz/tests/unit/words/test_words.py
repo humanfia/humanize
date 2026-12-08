@@ -76,3 +76,22 @@ def test_a_text_the_language_has_none_for_is_said_in_english() -> None:
 
     assert t("show this help and exit") == "show this help and exit"
     assert t("{n} sessions", n=1) != "1 session"
+
+
+@pytest.mark.parametrize(
+    ("tag", "said"), [("zh-Hans", "来源"), ("zh-Hant", "來源"), ("en", "Source")]
+)
+def test_an_areas_own_text_is_said_in_the_language_written_beside_it(
+    tag: str, said: str
+) -> None:
+    speak(tag)
+
+    assert t("Source") == said
+    assert (
+        t("imports {n} runtimes", n=1)
+        == {
+            "en": "imports 1 runtime",
+            "zh-Hans": "导入 1 个运行时",
+            "zh-Hant": "匯入 1 個執行環境",
+        }[tag]
+    )

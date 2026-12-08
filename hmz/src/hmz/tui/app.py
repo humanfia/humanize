@@ -130,6 +130,7 @@ from .pick import (
     let_go,
     named_as,
     nous_named,
+    opened_in,
     opens_on,
     params_model,
     params_of,
@@ -1221,7 +1222,9 @@ class Humanize(App[None]):
         #: What this machine's daemon keeps of Humanize's settings and this workspace's, as
         #: `settings.get` answered as this was made: read once, before anything is drawn and
         #: before the event loop runs, and nothing at all of a daemon not reached.
-        self._opened_on = kept_here(str(Path.cwd()))
+        here = str(Path.cwd())
+        opened_in(here)
+        self._opened_on = kept_here(here)
         # What Settings > Themes and Language keep comes after those two, and the language
         # before anything is drawn (`own.py`).
         kept = own.kept(self._opened_on.get("look"))

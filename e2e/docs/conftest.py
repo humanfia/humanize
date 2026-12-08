@@ -723,6 +723,23 @@ class World:
         with self.session() as session:
             return session.call(method, **params)
 
+    def imports(self, *names: str) -> Any:
+        """Saves each host of the ssh config named as `runtimes.discover` finds it.
+
+        What **Import** does on a settings page: answers what `runtimes.list` does after.
+        """
+        found = self.call("runtimes.discover", backend="ssh")["found"]
+        for one in found:
+            if one["name"] in names:
+                self.call(
+                    "runtimes.set",
+                    backend="ssh",
+                    name=one["name"],
+                    config=one["config"],
+                    replace=one["saved"],
+                )
+        return self.call("runtimes.list")
+
     # -- what the agent says ------------------------------------------------------------
 
     def says(self, lines: Mapping[str, Line]) -> None:

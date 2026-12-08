@@ -91,13 +91,16 @@ Run `/settings runtimes` (or `/settings environments`) to list saved runtimes gr
 
 - Press <kbd>enter</kbd> on a runtime to `Edit`, `Check`, or **Remove** it.
 - Select **Add runtime…** to pick a backend and fill out its form. Humanize checks the runtime as soon as you save it.
-- Select **Read SSH config** to import hosts from your SSH config or another config file.
+- Select **Import** to save what a backend finds set up already, such as the hosts of your SSH config. Leave **Source** blank for where the backend looks by default, or name another file, such as another SSH config.
+- Select **Env backends** to list the backends a runtime can be saved for, install one from a folder, an archive, `git+<url>` or `@<flowverse>/<id>`, or remove one you installed.
 
-The page lists, saves, checks and imports the runtimes of the daemon that `/settings` manages, which is this machine's unless you choose another. **Read SSH config** offers the hosts of that daemon's machine, and another config file you name is a file on that machine.
+Every backend's form is drawn from the fields its `Config` declares, so an env backend you install gets one too. The backend checks what you type when you save it; if it refuses, the form says why and stays open.
+
+The page lists, saves, checks and imports the runtimes of the daemon that `/settings` manages, which is this machine's unless you choose another. **Import** looks on that daemon's machine, and a file you name in **Source** is a file on that machine.
 
 ![The terminal's Runtimes page lists two ssh hosts and a docker daemon; enter on gpu-box offers Edit, Check and Remove](/shots/user-runtimes-tui.svg)
 
-On the form of a Docker host, a Docker swarm, or an Apple container runtime, press <kbd>tab</kbd> and choose **Detect** to ask the daemon, or this Mac, what it has. Humanize fills in `CPUs` and `Memory`, plus `GPUs` on a Docker host, and you can type over them before **Done**.
+On the form of a backend whose runtimes have CPUs, memory or GPUs to limit, such as Docker, a Docker swarm, an Apple container or Slurm, press <kbd>tab</kbd> and choose **Detect** to ask the runtime, as typed so far, what it has. Humanize fills in `CPUs`, `Memory` and `GPUs` where the form has them, and you can type over them before **Done**.
 
 ![On the form of the docker runtime sandbox, tab reaches Detect; enter fills CPUs with 8 and the form says detected 8 CPUs, 16G; filled in](/shots/user-runtimes-detect.svg)
 
