@@ -117,18 +117,14 @@ test("Humanize's own flowverse is named with a capital, and another as it was ca
   for (const raw of ['acme', 'theirs', 'officially', 'OFFICIAL', '']) assert.equal(verseName(raw), raw)
 })
 
-test('a flow is told from the entry point it names, and a flowverse by where it is fetched from', async () => {
-  const { entryOf, flowOf, sourceKind, versionName } = await import('../static/names.js')
+test('a flow is told from the entry point it names, and a version by whether it is ready', async () => {
+  const { entryOf, flowOf, versionName } = await import('../static/names.js')
   assert.equal(flowOf('@theirs/demo:x'), '@theirs/demo')
   assert.equal(flowOf('demo:x'), 'demo')
   assert.equal(flowOf('@theirs/demo'), '@theirs/demo')
   assert.equal(flowOf(''), '')
   assert.equal(entryOf('@theirs/demo:x'), 'x')
   assert.equal(entryOf('demo'), '')
-  assert.equal(sourceKind('git+https://github.com/humanfia/flowverse'), 'git')
-  assert.equal(sourceKind('https://example.com/verse.tar.gz'), 'archive')
-  assert.equal(sourceKind('/srv/verses/team'), 'path')
-  assert.equal(sourceKind(''), '')
   assert.equal(versionName({ version: 'v1.0.0', prerelease: false }), 'v1.0.0')
   assert.equal(versionName({ version: 'v2.0.0-rc.1', prerelease: true }), 'v2.0.0-rc.1 (pre)')
 })

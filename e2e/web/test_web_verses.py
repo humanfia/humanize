@@ -10,6 +10,7 @@ updates it, uninstalls it and removes the flowverse, as somebody would from the 
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -18,6 +19,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.web.doubles_browser import ENGINES, Wire, go, opened
+from hmz import data
 from hmz.rpc import RpcError
 from tests.integration.doubles_core import install
 from tests.integration.doubles_web import Browser, Session, served
@@ -141,8 +143,22 @@ def test_a_flow_is_installed_updated_and_uninstalled_out_of_a_flowverse(
             assert "theirs" in named
             assert "local" not in named
             assert "user" not in named
+            verse = next(one for one in added["verses"] if one["name"] == "theirs")
+            assert (verse["source"], verse["origin"]) == ("local", "user")
+            assert added["skipped"] == []
+            # A second flowverse-ref of the name, deeper among your flows, is passed over.
+            clash = data() / "flows" / "deep" / "theirs"
+            clash.mkdir(parents=True)
+            (clash / "hmz.toml").write_text(
+                f'format = "0"\ntype = "flowverse-ref"\nurl = "{index}"\n'
+            )
+            passed = page.call("flowverses.list")["skipped"]
+            assert [one["at"] for one in passed] == [str(clash)]
+            assert "names a flowverse theirs already" in passed[0]["why"]
+            shutil.rmtree(clash.parent)
             listed = page.call("flowverses.get", name="theirs")
             assert listed["error"] == ""
+            assert (listed["source"], listed["origin"]) == ("local", "user")
             flows = {one["id"]: one for one in listed["flows"]}
             assert sorted(flows) == ["demo", "held"]
             demo = flows["demo"]
@@ -158,6 +174,12 @@ def test_a_flow_is_installed_updated_and_uninstalled_out_of_a_flowverse(
             ]
             assert demo["default"] == "v1.1.0"
             assert [one["version"] for one in flows["held"]["versions"]] == ["current"]
+            assert flows["held"]["entries"] == [
+                {"key": "x", "name": "X", "description": "The first way in."},
+                {"key": "y", "name": "Y", "description": "The second way in."},
+            ]
+            # Not installed, its default version not fetched: nothing fetched to list them.
+            assert demo["entries"] == []
             assert ["broken" in one["at"] for one in listed["skipped"]] == [True]
 
             done = _writes(
@@ -173,6 +195,14 @@ def test_a_flow_is_installed_updated_and_uninstalled_out_of_a_flowverse(
 
             _writes(page, "flowverses.install", flow="@theirs/demo", version="v1.1.0")
             assert page.call("flowverses.list")["updates"] == []
+            # Its default version installed, its checkout is here to read them off.
+            fetched = page.call("flowverses.get", name="theirs")
+            assert [
+                one["key"]
+                for one in next(f for f in fetched["flows"] if f["id"] == "demo")[
+                    "entries"
+                ]
+            ] == ["x", "y"]
             _writes(page, "flowverses.uninstall", flow="@theirs/demo")
             gone = _writes(page, "flowverses.remove", name="theirs")
             assert "theirs" not in [one["name"] for one in gone["verses"]]
@@ -311,8 +341,14 @@ def test_the_flows_page_installs_out_of_a_flowverse_and_says_what_is_newer(
             "on the daemon"
         )
         expect(shown.locator("[data-hmz=verse-whence]")).to_contain_text(
-            "named by a flowverse-ref"
+            "named in your flows"
         )
+        # A flow not installed names the entry points its hmz.toml declares.
+        expect(
+            page.locator(
+                "[data-hmz=release][data-flow='@theirs/held'] [data-hmz=entries] .chip"
+            )
+        ).to_have_text(["@theirs/held:x", "@theirs/held:y"])
         # A flow it holds has one version, `current`; one it points at, every tag of its
         # repository, the `v<semver>` ones apart from the rest, the newest picked.
         held = page.locator("[data-hmz=release][data-flow='@theirs/held']")

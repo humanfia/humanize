@@ -80,9 +80,14 @@ The versions of a flow-ref without an `@<ref>` are the tags of its repository:
 | --- | --- |
 | `v0.2.0`, `v1.0.0-rc.1` | In order, by SemVer. |
 | `review-v0.2.0` | In order too, for the flow at `#review` of a repository holding several flows. |
+| `goal-v1.0.0` under `#review` | Not listed for `review`: the tag of another flow of the repository. |
 | Anything else, such as `nightly` | Listed and installable by name, never ordered and never offered as an update. |
 
-A version that turns out to hold no `hmz.toml` of type `flow`, or one whose `id` is not the one the flow-ref is listed as, is refused when somebody installs it and passed over with the reason from then on.
+In a repository holding several flows, tag each flow's versions with its directory's name, `<dir>-v<semver>`: a flow-ref at `#<dir>` lists its own tags, the plain `v<semver>` ones and the other tags, and none of another flow's. A flow-ref with no `#<dir>` lists every tag.
+
+A version that turns out to hold no `hmz.toml` of type `flow`, or one whose `id` is not the one the flow-ref is listed as, is refused when somebody installs it and passed over with the reason until the flowverse is fetched again. The one ref an `@<ref>` names is passed over the same way, without being fetched again.
+
+The flowverse lists each flow with the entry points its `hmz.toml` declares, so people see them before installing. For a flow-ref they show once its default version has been fetched, such as by an install; nothing is fetched only to list them.
 
 ## Publish a new version
 

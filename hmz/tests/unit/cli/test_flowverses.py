@@ -40,6 +40,7 @@ def _kept(**said: Any) -> Said:
         "updates": (),
         "said": "",
         "answer": ANSWER,
+        "skipped": (),
     }
     return Said(**(held | said))
 
@@ -51,14 +52,23 @@ def test_the_flowverses_and_what_is_installed_are_listed_under_headings(
         verses=(
             Said(
                 name="official",
+                origin="builtin",
                 url="https://x/official",
                 installed=2,
                 fetched=True,
                 error="",
             ),
-            Said(name="team", url="", installed=0, fetched=False, error=""),
+            Said(
+                name="team",
+                origin="workspace",
+                url="",
+                installed=0,
+                fetched=False,
+                error="",
+            ),
             Said(
                 name="odd",
+                origin="user",
                 url="/srv/odd",
                 installed=0,
                 fetched=True,
@@ -70,18 +80,23 @@ def test_the_flowverses_and_what_is_installed_are_listed_under_headings(
             Said(flow="@team/review", version="0.2.0", verse="team"),
         ),
         updates=(Said(flow="ralph", to="1.1.0"),),
+        skipped=(
+            Said(at="/w/.hmz/flows/odd", why="/u/odd names a flowverse odd already"),
+        ),
     )
 
     assert main(["flowverses", "list"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "Flowverses",
-        "  official  https://x/official  2",
-        "  team      local               0  Not fetched yet.",
-        "  odd       /srv/odd            0  /srv/odd has no hmz.toml",
+        "  official  builtin    https://x/official  2",
+        "  team      workspace  local               0  Not fetched yet.",
+        "  odd       user       /srv/odd            0  /srv/odd has no hmz.toml",
         "Installed",
         "  ralph         1.0.0  official  1.1.0 out",
         "  @team/review  0.2.0  team",
+        "1 skipped",
+        "  /w/.hmz/flows/odd  /u/odd names a flowverse odd already",
     ]
 
     assert main(["flowverses", "list", "--json"]) == 0
@@ -106,6 +121,7 @@ def _index(**said: Any) -> Said:
     held: dict[str, Any] = {
         "name": "team",
         "url": "https://x/team",
+        "origin": "user",
         "fetched": True,
         "edited": False,
         "error": "",
@@ -131,12 +147,17 @@ def test_a_flowverse_is_shown_a_version_a_line(
                     Said(version="v1.0.0", prerelease=False, semver=True),
                     Said(version="main", prerelease=False, semver=False),
                 ),
+                entries=(),
             ),
             Said(
                 flow="@team/held",
                 installed="",
                 description="",
                 versions=(Said(version="current", prerelease=False, semver=False),),
+                entries=(
+                    Said(key="x", name="Ex", description="Does x"),
+                    Said(key="y", name="", description=""),
+                ),
             ),
         ),
         skipped=(Said(at="flows/x", why="unreadable"),),
@@ -145,12 +166,15 @@ def test_a_flowverse_is_shown_a_version_a_line(
     assert main(["flowverses", "show", "team"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
-        "team  https://x/team",
+        "team  https://x/team  user",
         "Something is written into it: fetching resets it to what its repository says.",
         "@team/review  v1.1.0-rc.1 (pre)  -          Reviews",
         "@team/review  v1.0.0             Installed  Reviews",
         "@team/review  main *             -          Reviews",
         "@team/held    current            -",
+        "Entry points",
+        "  @team/held:x  Ex  Does x",
+        "  @team/held:y",
         "1 skipped",
         "  flows/x  unreadable",
     ]
@@ -171,7 +195,7 @@ def test_a_flowverse_listing_nothing_says_why(
 
     assert main(["flowverses", "show", "team"]) == 0
 
-    assert capsys.readouterr().out.splitlines() == ["team  local", says]
+    assert capsys.readouterr().out.splitlines() == ["team  local  user", says]
 
 
 def test_a_flowverse_that_is_none_says_why(
@@ -182,7 +206,7 @@ def test_a_flowverse_that_is_none_says_why(
     assert main(["flowverses", "show", "team"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
-        "team  https://x/team",
+        "team  https://x/team  user",
         "/srv/x has no hmz.toml",
     ]
 

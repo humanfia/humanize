@@ -51,8 +51,17 @@ def fetches() -> None:
     threading.Thread(target=fetching, daemon=True, name="hmz-fetch-verses").start()
 
 
+#: What each kind of place a flowverse comes from is called in an answer.
+_SOURCES = {"git": "git", "archive": "archive", "path": "local"}
+
+
+def _source(one: Any) -> str:
+    """Where a flowverse comes from, `git`, `archive` or `local`; "" for one nothing names."""
+    return _SOURCES.get(one.kind, "")
+
+
 def listed(hmz: Any) -> dict[str, Any]:
-    """Every flowverse, every flow installed out of one, and the newer versions there are."""
+    """Every flowverse, what is installed and newer, and the flowverse-refs passed over."""
     verses = hmz.flows.verses
     installed = verses.installed()
     return {
@@ -60,6 +69,8 @@ def listed(hmz: Any) -> dict[str, Any]:
             {
                 "name": one.name,
                 "url": verses.whence(one, ""),
+                "source": _source(one),
+                "origin": verses.origin(one),
                 "fetched": one.fetched,
                 "fixed": one.fixed,
                 "edited": bool(one.fetched and verses.edited(one)),
@@ -78,6 +89,7 @@ def listed(hmz: Any) -> dict[str, Any]:
             }
             for one in verses.updates()
         ],
+        "skipped": [{"at": str(one.at), "why": one.why} for one in verses.skipped()],
     }
 
 
@@ -114,6 +126,8 @@ def index(hmz: Any, name: str) -> dict[str, Any]:
     return {
         "name": name,
         "url": verses.whence(one, ""),
+        "source": _source(one),
+        "origin": verses.origin(one),
         "fetched": one.fetched,
         "fixed": one.fixed,
         "edited": bool(one.fetched and verses.edited(one)),
@@ -139,6 +153,14 @@ def index(hmz: Any, name: str) -> dict[str, Any]:
                         "commit": each.commit,
                     }
                     for each in flow.versions
+                ],
+                "entries": [
+                    {
+                        "key": each.key,
+                        "name": each.name,
+                        "description": each.description,
+                    }
+                    for each in flow.entries
                 ],
             }
             for flow in found.flows

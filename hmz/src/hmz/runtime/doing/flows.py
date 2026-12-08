@@ -252,6 +252,30 @@ class Flowverses:
 
             return verses.problem(one)
 
+    def origin(self, one: Flowverse) -> str:
+        """Who named one: `builtin`, `workspace` or `user`, "" for your own two.
+
+        `builtin` for `official`, `workspace` for one a ref in this project's `.hmz/flows`
+        names, `user` for any other -- one in your own flows, `flowverses add`'s or your own
+        hand's, and one nothing names any more.
+        """
+        with _within(self._workspace):
+            from hmz.runtime.flowing import verses
+
+            return verses.origin(one)
+
+    def skipped(self) -> list[Skipped]:
+        """Every flowverse-ref of your own, or of this project's, that names no flowverse.
+
+        Returns:
+          Each with why: a name another names already, one always listed, or one that is no
+          directory's.
+        """
+        with _within(self._workspace):
+            from hmz.runtime.flowing import verses
+
+            return verses.skipped()
+
     def standing(self, one: Flowverse) -> str:
         """Which commit its clone stands at, which a fetch moves only where it brought something.
 

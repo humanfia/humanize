@@ -117,9 +117,10 @@ def _fetched(one: Flowverse) -> str:
         kept = where(one.name) / INDEX
     except ValueError:
         return ""
-    if one.source == flows.GIT:
+    source = one.source or flows.source_of(one.url)
+    if source == flows.GIT:
         stamped = [kept / ".git" / "FETCH_HEAD", kept / ".git" / "HEAD"]
-    elif one.source == flows.ARCHIVE:
+    elif source == flows.ARCHIVE:
         stamped = [kept / downloaded(one.url)]
     else:
         return ""
@@ -398,7 +399,10 @@ class FlowsPage(Screen[None]):
         for one in verses:
             if one.name not in self._stands:
                 when = _fetched(one) if self._shelf.daemon == LOCAL_DAEMON else ""
-                self._stands[one.name] = (when, flows.where_from(one.url))
+                self._stands[one.name] = (
+                    when,
+                    flows.where_from(one.url, one.source),
+                )
 
         def drawn(one: Flowverse, here: bool) -> str:  # noqa: FBT001 -- drawn per row
             said: list[str] = []
@@ -410,6 +414,8 @@ class FlowsPage(Screen[None]):
                 shade = "$error" if state == "broken" else "$warning"
                 said.append(_shade(shade, t(state), here=here))
             said.append(escape(whence))
+            if origin := flows.origin_said(one):
+                said.append(escape(origin))
             if one.error and one.url:
                 said.append(_shade("$error", escape(one.error), here=here))
             elif one.fetched:
@@ -426,13 +432,15 @@ class FlowsPage(Screen[None]):
             return f"{mark} [b]{escape(one.name.ljust(wide))}[/]  {about}"
 
         rows = [(one.name, partial(drawn, one)) for one in verses]
+        passed = flows.passed_over(self._shelf.passed())
         if not verses:
-            return rows, t("No flowverse yet.")
-        return rows, t(
+            return rows, "\n".join([t("No flowverse yet."), *passed])
+        about = t(
             "Flowverses flows are installed from: git repositories, archives and "
             "directories, each named by a flowverse-ref. Fetching, adding and removing "
             "one happen at once."
         )
+        return rows, "\n".join([about, *passed])
 
     def _verse_flows(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
         """The flows one flowverse lists, each at its default version, and what is installed."""
@@ -471,7 +479,18 @@ class FlowsPage(Screen[None]):
         said: list[str] = []
         one = self._flowverse(self._verse)
         if one is not None:
-            said.append(escape(flows.where_from(one.url)))
+            said.append(
+                escape(
+                    " · ".join(
+                        part
+                        for part in (
+                            flows.where_from(one.url, one.source),
+                            flows.origin_said(one),
+                        )
+                        if part
+                    )
+                )
+            )
         if not names:
             if one is not None and not one.fetched and not listed.error:
                 said.append(

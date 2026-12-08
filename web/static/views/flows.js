@@ -18,7 +18,7 @@ import { stays } from '../app.js'
 import { confirming } from '../confirm.js'
 import { acting, empty, fill, h, icon, iconButton, permitted, problem } from '../dom.js'
 import { t } from '../i18n.js'
-import { entryOf, flowOf, harnessName, sourceKind, verseName, versionName } from '../names.js'
+import { entryOf, flowOf, harnessName, verseName, versionName } from '../names.js'
 import { bar, picks, tabbed } from '../shell.js'
 import { copy, menuOn, toast } from '../ui.js'
 
@@ -315,7 +315,8 @@ export function mount(root, { query }) {
       add.setAttribute('aria-pressed', 'true')
       put(addVerse())
     } })
-    fill(list, h('div', { class: 'verse-bar' }, row, add))
+    // A flowverse-ref passed over, its name taken, is said under the tabs: it names no tab.
+    fill(list, h('div', { class: 'verse-bar' }, row, add), skippedOf(verses.skipped || [], (one) => one.at, 'verses-skipped'))
     labelled()
     // No press is asked for: the first is open, save where the form adding one is -- and in
     // place of one the address names that is not listed.
@@ -456,7 +457,7 @@ export function mount(root, { query }) {
     put(
       h('header', {}, h('div', { class: 'verse-head' }, h('h2', { title: verseName(name) }, verseName(name)), fetching, fetching ? going : null), remove ? h('div', { class: 'row' }, remove) : null),
       h('p', { class: 'dim mono verse-url' }, index.url || t('local')),
-      whence(name, index),
+      whence(index),
       index.edited ? h('p', { class: 'note' }, t('Something is written into it: fetching resets it to what its repository says.')) : null,
       index.error ? h('p', { class: 'error', role: 'alert', 'data-hmz': 'verse-error' }, index.error) : null,
       index.flows.length
@@ -480,13 +481,16 @@ export function mount(root, { query }) {
     }
   }
 
-  /** What a flowverse is fetched from, and what names it: Humanize itself, or a flowverse-ref. */
-  function whence(name, index) {
-    const kind = { git: t('git repository'), archive: t('archive'), path: t('on the daemon’s machine') }[sourceKind(index.url)]
+  /**
+   * What a flowverse is fetched from, and what names it -- Humanize itself, a flowverse-ref in
+   * the workspace, or one in your own flows -- as the daemon says them.
+   */
+  function whence(index) {
+    const kind = { git: t('git repository'), archive: t('archive'), local: t('on the daemon’s machine') }[index.source]
     // One nothing names any more says so as its error, and has nothing to say here.
     if (!kind) return null
-    const named = name === 'official' ? t('Humanize’s own') : t('named by a flowverse-ref')
-    return h('p', { class: 'row verse-whence', 'data-hmz': 'verse-whence' }, h('span', { class: 'node-tag' }, kind), h('span', { class: 'node-tag' }, named))
+    const named = { builtin: t('Humanize’s own'), workspace: t('named in this workspace'), user: t('named in your flows') }[index.origin]
+    return h('p', { class: 'row verse-whence', 'data-hmz': 'verse-whence' }, h('span', { class: 'node-tag', 'data-hmz': 'verse-source' }, kind), named ? h('span', { class: 'node-tag', 'data-hmz': 'verse-origin' }, named) : null)
   }
 
   /**
@@ -548,10 +552,15 @@ export function mount(root, { query }) {
       openVerse(name)
     } }) : null
     const entries = h('div', { class: 'dim', 'data-hmz': 'entries', hidden: true })
+    // Not installed, or offered bare: what its hmz.toml declares, as the flowverse lists it.
+    const declared = !one.installed || (one.entries || []).length > 1 ? one.entries || [] : []
     entered.push(() => {
       const named = one.installed ? offered.filter((each) => flowOf(each.name) === one.flow && entryOf(each.name)) : []
-      entries.hidden = !named.length
-      fill(entries, named.length ? [t('Entry points:'), ' ', named.map((each) => h('span', { class: 'chip mono', title: each.about || '' }, each.name))] : null)
+      const chips = named.length
+        ? named.map((each) => h('span', { class: 'chip mono', title: each.about || '' }, each.name))
+        : declared.map((each) => h('span', { class: 'chip mono', title: [each.name, each.description].filter(Boolean).join(' — ') }, declared.length > 1 ? `${one.flow}:${each.key}` : one.flow))
+      entries.hidden = !chips.length
+      fill(entries, chips.length ? [t('Entry points:'), ' ', chips] : null)
     })
     return h(
       'div',

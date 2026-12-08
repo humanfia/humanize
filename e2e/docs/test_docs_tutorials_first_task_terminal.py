@@ -139,7 +139,7 @@ async def test_a_first_task_from_a_chat_to_its_result(
         await pilot.pause()
         reel.tui(app, hold=1.2, keys="down down down", caption="to ralph_loop")
         await pilot.press("enter")
-        await shows(pilot, "Releases of ralph_loop")
+        await shows(pilot, "Versions of ralph_loop")
         reel.tui(app, hold=1.2, keys="enter", caption="on ralph_loop")
         await pilot.press("enter")
         await shows(pilot, "ralph_loop v1.0.0 is installed")

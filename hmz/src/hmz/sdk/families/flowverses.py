@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 __all__ = [
+    "Entry",
     "Flowverses",
     "Index",
     "Installed",
@@ -39,6 +40,11 @@ class Verse:
     """How many flows are installed out of it."""
     error: str = ""
     """Why it lists nothing, "" for nothing wrong."""
+    source: str = ""
+    """`git`, `archive` or `local`; "" for one nothing names any more."""
+    origin: str = ""
+    """`builtin` for `official`, `workspace` for one the workspace's `.hmz/flows` names,
+    `user` for any other."""
 
 
 @dataclass(frozen=True)
@@ -85,6 +91,8 @@ class Kept:
     """Everything the daemon answered."""
     touched: tuple[Installed, ...] = ()
     """What an install installed; nothing for any other call."""
+    skipped: tuple[Skipped, ...] = ()
+    """Every flowverse-ref passed over, a name taken, with why."""
 
 
 @dataclass(frozen=True)
@@ -100,6 +108,16 @@ class Version:
     """The git ref it is, "" for none."""
     commit: str = ""
     """The commit it is at, "" where that is not known."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One entry point of a flow, as its `hmz.toml` declares it."""
+
+    key: str
+    name: str = ""
+    """"" where the `hmz.toml` declares none."""
+    description: str = ""
 
 
 @dataclass(frozen=True)
@@ -123,6 +141,9 @@ class Listed:
     """The version installed when none is named, "" where one has to be."""
     versions: tuple[Version, ...]
     """Every version: the ones in order newest first, then the rest."""
+    entries: tuple[Entry, ...] = ()
+    """Its entry points by key; none for a flow-ref whose default version is not on the
+    daemon's machine yet."""
 
 
 @dataclass(frozen=True)
@@ -148,6 +169,10 @@ class Index:
     skipped: tuple[Skipped, ...]
     answer: dict[str, Any]
     """Everything the daemon answered."""
+    source: str = ""
+    """`git`, `archive` or `local`; "" for one nothing names any more."""
+    origin: str = ""
+    """`builtin`, `workspace` or `user`."""
 
 
 def _installed(one: Mapping[str, Any]) -> Installed:
@@ -177,6 +202,8 @@ def _kept(said: Mapping[str, Any]) -> Kept:
                 bool(one["edited"]),
                 int(one["installed"]),
                 one.get("error") or "",
+                one.get("source") or "",
+                one.get("origin") or "",
             )
             for one in said["verses"]
         ),
@@ -185,6 +212,7 @@ def _kept(said: Mapping[str, Any]) -> Kept:
         said.get("said", ""),
         dict(said),
         tuple(_installed(one) for one in said.get("touched") or ()),
+        tuple(Skipped(one["at"], one["why"]) for one in said.get("skipped") or ()),
     )
 
 
@@ -245,11 +273,21 @@ class Flowverses(Family):
                         )
                         for each in one["versions"]
                     ),
+                    tuple(
+                        Entry(
+                            each["key"],
+                            each.get("name") or "",
+                            each.get("description") or "",
+                        )
+                        for each in one.get("entries") or ()
+                    ),
                 )
                 for one in said["flows"]
             ),
             tuple(Skipped(one["at"], one["why"]) for one in said["skipped"]),
             dict(said),
+            said.get("source") or "",
+            said.get("origin") or "",
         )
 
     def add(
