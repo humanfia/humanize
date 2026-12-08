@@ -5069,6 +5069,9 @@ class Humanize(App[None]):
         if isinstance(answer, bool):
             telemetry.answered(enable_sentry=answer)
             return
+        if "reports" not in self._opened_on:
+            # A daemon not reached says nothing of what was answered: not a question to put.
+            return
         said = await self.push_screen_wait(Reports())
         if said is None:
             return  # asked again next time: walking away is not an answer
