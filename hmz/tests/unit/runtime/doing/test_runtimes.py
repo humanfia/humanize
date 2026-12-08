@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from hmz.coganchor import machines, transport
-from hmz.coganchor.machines import sshconfig, store, swarm
+from hmz.coganchor.machines import sshconfig, store
 from hmz.envbackends import Check
 from hmz.envbackends import Resources as Has
 from hmz.flows import EnvUnavailable
@@ -114,16 +114,6 @@ class Docker:
 
 
 @dataclass
-class Swarm:
-    cpus: float = 0.0
-    memory: int = 0
-    gpu_resource: str = ""
-
-    def daemon(self) -> Daemon:
-        return Daemon()
-
-
-@dataclass
 class Apple:
     cpus: float = 0.0
     memory: int = 0
@@ -168,7 +158,7 @@ class Machine:
         return subprocess.CompletedProcess(argv, status, out, err)
 
 
-def _daemon(one: Docker | Swarm) -> Daemon:
+def _daemon(one: Docker) -> Daemon:
     return one.daemon()
 
 
@@ -177,7 +167,7 @@ def machine(monkeypatch: pytest.MonkeyPatch) -> Machine:
     made = Machine()
     monkeypatch.setattr(subprocess, "run", made.run)
     monkeypatch.setattr(kinds, "SSHRuntime", SSH)
-    monkeypatch.setattr(kinds, "SwarmRuntime", Swarm)
+    monkeypatch.setattr(kinds, "DockerRuntime", Docker)
     monkeypatch.setattr(kinds, "AppleContainerRuntime", Apple)
     monkeypatch.setattr(kinds, "SlurmRuntime", Slurm)
     monkeypatch.setattr(store, "daemon", _daemon)
@@ -451,89 +441,7 @@ def test_a_daemon_naming_a_running_container_is_asked_only_whether_it_runs(
     assert gpus == []
 
 
-# ------------------------------------------------------------------ swarm
-
-
-@dataclass
-class Node:
-    hostname: str
-    ready: bool = True
-    cpus: float = 4.0
-    memory: int = 100
-    resources: tuple[str, ...] = ()
-
-
-@pytest.fixture
-def nodes(monkeypatch: pytest.MonkeyPatch) -> list[Node]:
-    held: list[Node] = []
-
-    def swarm_of(info: dict[str, Any], daemon: str) -> None:
-        if info.get("Swarm") != "active":
-            raise OSError("it manages no swarm")
-
-    def listed(daemon: str, seconds: float) -> list[Node]:
-        return held
-
-    monkeypatch.setattr(swarm, "swarm_of", swarm_of)
-    monkeypatch.setattr(swarm, "nodes", listed)
-    return held
-
-
-def test_a_swarm_is_held_up_against_the_nodes_that_take_a_task(
-    machine: Machine, nodes: list[Node]
-) -> None:
-    machine.said["docker"] = (0, _info(Swarm="active"), "")
-    nodes += [Node("a", resources=("gpu",)), Node("b"), Node("c", ready=False)]
-
-    said = _check(Swarm(cpus=4, memory=100, gpu_resource="gpu"))
-
-    assert said == Checked(
-        reached=True, cpus=8.0, memory=200, version="27.0", nodes=("a", "b")
-    )
-
-
-def test_a_swarm_short_of_everything_says_all_of_it(
-    machine: Machine, nodes: list[Node]
-) -> None:
-    machine.said["docker"] = (0, _info(Swarm="active"), "")
-
-    said = _check(Swarm(cpus=1, memory=1, gpu_resource="gpu"))
-
-    assert said.short == (
-        "none of its nodes may take a task",
-        "it is to hand out 1 CPUs and has 0",
-        "it is to hand out 1 bytes and has 0",
-        "no node advertises gpu",
-    )
-
-
-def test_a_daemon_managing_no_swarm_is_not_one(
-    machine: Machine, nodes: list[Node]
-) -> None:
-    machine.said["docker"] = (0, _info(), "")
-
-    assert _check(Swarm()) == Checked(reached=False, said="it manages no swarm")
-
-
-def test_a_swarm_that_does_not_answer_says_why(
-    machine: Machine, nodes: list[Node]
-) -> None:
-    machine.said["docker"] = (1, "", "refused")
-
-    assert _check(Swarm()) == Checked(reached=False, said="refused")
-
-
-def test_a_swarm_with_no_time_left_to_list_its_nodes_did_not_answer(
-    machine: Machine, nodes: list[Node]
-) -> None:
-    machine.said["docker"] = (0, _info(Swarm="active"), "")
-
-    assert _check(Swarm(), 0.0) == Checked(
-        reached=False, said="it did not answer within 0s"
-    )
-
-
-# ------------------------------------------------------------------ apple
+# ------------------------------------------------------------- a package (apple, swarm)
 
 
 @dataclass

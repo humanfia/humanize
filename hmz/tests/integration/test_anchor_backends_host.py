@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import platform
 import shlex
 from pathlib import Path, PurePosixPath
@@ -21,7 +22,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz import state
 from hmz.coganchor import settings
+from hmz.coganchor.machines import AnchoredConfig
 from hmz.flows import (
     CPUEnvMixin,
     CPUEnvPoolMixin,
@@ -80,6 +83,8 @@ class FakeConfig(Config):
     home: str = ""
     cpus: int = 4
     log: str = ""
+    limits: str = "all"
+    homed: str = ""
 
 
 def _logged(config, line):
@@ -105,11 +110,19 @@ class FakeBackend:
             "prefix": f"exec://{req.name}?argv={quote(config.prefix, safe='/')}",
             "bridge": "exec",
         }[config.way]
+        workdir = req.workdir
+        if config.homed and workdir.startswith("~"):
+            workdir = config.homed + workdir[1:]
+        given = (
+            Resources(cpu_count=req.cpu_count or 1, memory=1 << 30)
+            if config.limits == "all"
+            else Resources(memory=1 << 30)
+        )
         return Sandbox(
             handle=f"{req.name}@{config.home}",
             target=target,
-            workdir=req.workdir,
-            resources=Resources(cpu_count=req.cpu_count or 1, memory=1 << 30),
+            workdir=workdir,
+            resources=given,
         )
 
     async def close(self, sandbox):
@@ -321,6 +334,56 @@ async def test_a_backend_whose_sandbox_is_an_exec_target_is_reached_over_an_anch
     assert placement.machine is not None
     assert (far / ".cache" / "hmz").is_dir()
     assert log.read_text().splitlines() == ["sweep t", "open t 2", "close t"]
+
+
+async def test_what_a_sandbox_leaves_unsaid_of_its_resources_is_read_off_the_machine(
+    workspace: Path, tmp_path: Path
+) -> None:
+    _saved(t={"way": "local", "limits": "memory"})
+    driver = open_env(_spec("t", workspace), _role())
+
+    await asyncio.wait_for(probe(driver), PATIENCE)
+    resources = (driver.cpu_count, driver.memory)
+    await driver.close()
+
+    assert resources == (os.cpu_count(), 1 << 30)
+
+
+async def test_a_home_a_backend_reads_a_workdir_under_is_where_it_works(
+    workspace: Path, tmp_path: Path
+) -> None:
+    """`~/w` answered as `<homed>/w` is worked in there, not under the far home."""
+    prefix = _prefix(tmp_path)
+    far = tmp_path / "far-home"
+    homed = tmp_path / "homed"
+    (homed / "w").mkdir(parents=True)
+    _saved(
+        t={
+            "way": "prefix",
+            "prefix": str(prefix),
+            "home": str(far),
+            "homed": str(homed),
+        }
+    )
+    (spec,) = parse_envs(["box=fake@t/~/w"])
+    driver = open_env(spec, _role())
+
+    try:
+        await asyncio.wait_for(probe(driver), PATIENCE)
+        await driver.write("note.txt", b"there\n")
+        placement = driver.placement()
+    finally:
+        await driver.close()
+
+    assert (homed / "w" / "note.txt").read_bytes() == b"there\n"
+    assert not (far / "w").exists()
+    assert isinstance(placement.machine, AnchoredConfig)
+    assert placement.machine.anchor.workspace == str(homed / "w")
+    # Its mirror is kept with the machine, which took it away as it closed.
+    shadow = placement.machine.anchor.shadow
+    assert shadow is not None
+    assert Path(shadow).is_relative_to(state() / "envs" / "mirrors")
+    assert not Path(shadow).parent.exists()
 
 
 async def test_a_runtime_short_of_what_a_role_asks_falls_back_down_its_list(

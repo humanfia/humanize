@@ -6,9 +6,10 @@ instead of spelling out how it is reached.
 The store is :mod:`hmz.coganchor.machines.store` and reading an ssh config is
 :mod:`hmz.coganchor.machines.sshconfig`; both are reached from here, and so is asking one of
 them what it has -- which is the ssh probe a run itself makes, the docker daemon's own
-`docker info`, a swarm manager's `docker info` and `docker node ls`, `container system
-status`, or the cluster's `sinfo` -- so that a runtime written down one way is one every way
-in offers a moment later, and checked the same way wherever it is checked from.
+`docker info`, the cluster's `sinfo`, or the `check` of the env backend package a runtime is of
+(a docker swarm's and Apple's containers' among them) -- so that a runtime written down one way
+is one every way in offers a moment later, and checked the same way wherever it is checked
+from.
 """
 
 from __future__ import annotations
@@ -34,7 +35,6 @@ if TYPE_CHECKING:
         SlurmRuntime,
         SSHHost,
         SSHRuntime,
-        SwarmRuntime,
     )
     from hmz.runtime.backending.hosting import Host
 
@@ -269,13 +269,13 @@ class Runtimes:
     def check(self, runtime: Runtime, seconds: float = CHECKING) -> Checked:
         """Asks a runtime what it has, waiting at most so long for it to answer.
 
-        An ssh host is asked what a run asks one when it is first reached -- its home, CPUs,
-        memory and GPUs -- down the road a run takes to it, with nobody to type a password;
-        a docker daemon is asked `docker info`, and what it was written down as handing out
-        is held up against what it has; a swarm's manager is asked `docker info`, whether it
-        manages an active swarm, and `docker node ls`, which of its nodes may take a task;
-        Apple's container system is asked whether it is running, and held up against the Mac;
-        and a Slurm cluster is asked `sinfo`, which nodes of its partition may take a job.
+        A docker daemon is asked `docker info`, and what it was written down as handing out
+        is held up against what it has; and a Slurm cluster is asked `sinfo`, which nodes of
+        its partition may take a job. A runtime of a backend that is a package -- an ssh
+        host's, a docker swarm's and Apple's containers' among them -- is checked by that
+        backend's own `check`, in this process's host of it: an ssh host is asked what a run
+        asks one when it is first reached -- its home, CPUs, memory and GPUs -- with nobody
+        to type a password.
 
         Args:
           runtime: The runtime.
@@ -285,12 +285,7 @@ class Runtimes:
           What it said, or why it said nothing -- never raising, even for a runtime that
           can no longer be reached the way it was written down.
         """
-        from hmz.model.machines import (
-            AppleContainerRuntime,
-            SlurmRuntime,
-            SSHRuntime,
-            SwarmRuntime,
-        )
+        from hmz.model.machines import DockerRuntime, SlurmRuntime, SSHRuntime
 
         try:
             if isinstance(runtime, SSHRuntime):
@@ -302,13 +297,11 @@ class Runtimes:
                         checked, home=message.removeprefix("home: ")
                     )
                 return checked
-            if isinstance(runtime, SwarmRuntime):
-                return _swarm(runtime, seconds)
-            if isinstance(runtime, AppleContainerRuntime):
-                return _packaged(runtime, seconds)
             if isinstance(runtime, SlurmRuntime):
                 return _slurm(runtime, seconds)
-            return _docker(runtime, seconds)
+            if isinstance(runtime, DockerRuntime):
+                return _docker(runtime, seconds)
+            return _packaged(runtime, seconds)
         except (ValueError, OSError, RuntimeError) as error:
             return Checked(reached=False, said=str(error))
 
@@ -595,59 +588,6 @@ def _packaged(runtime: Runtime, seconds: float) -> Checked:
         memory=has.memory,
         version=said.message if said.ok else "",
         short=() if said.ok else (said.message,),
-    )
-
-
-def _swarm(saved: SwarmRuntime, seconds: float) -> Checked:
-    """A swarm, asked of its manager: whether it is one, and which of its nodes take a task.
-
-    `docker info` says whether the daemon is in a swarm and may manage it; `docker node ls`
-    and `docker node inspect` what each node is and has. What it was written down as handing
-    out is held up against what the nodes that may take a task have all told.
-    """
-    from hmz.coganchor.machines import store
-    from hmz.coganchor.machines.swarm import nodes, swarm_of
-
-    began = time.monotonic()
-    daemon = store.daemon(saved)
-    status, out, err = _asked(daemon.docker("info", "--format", "{{json .}}"), seconds)
-    try:
-        said: object = json.loads(out) if out.strip() else {}
-    except ValueError:
-        said = {}
-    info = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
-    errors = [str(one) for one in cast("list[Any]", info.get("ServerErrors") or [])]
-    if status or errors or not info.get("ServerVersion"):
-        return Checked(reached=False, said="; ".join(errors) or _last(err, status))
-    try:
-        swarm_of(info, str(daemon))
-        left = seconds - (time.monotonic() - began)
-        if left <= 0:
-            return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
-        listed = nodes(str(daemon), left)
-    except OSError as error:
-        return Checked(reached=False, said=str(error))
-    ready = [one for one in listed if one.ready]
-    cpus = sum(one.cpus for one in ready)
-    memory = sum(one.memory for one in ready)
-    short: list[str] = []
-    if not ready:
-        short.append("none of its nodes may take a task")
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
-    if saved.gpu_resource and not any(
-        saved.gpu_resource in one.resources for one in ready
-    ):
-        short.append(f"no node advertises {saved.gpu_resource}")
-    return Checked(
-        reached=True,
-        cpus=cpus,
-        memory=memory,
-        version=str(info.get("ServerVersion") or ""),
-        short=tuple(short),
-        nodes=tuple(one.hostname for one in ready),
     )
 
 

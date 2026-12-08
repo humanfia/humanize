@@ -246,7 +246,9 @@ class _Served:
                 )
             target = bridge(self.package, self.site, config.name, box.handle)
             box = box.model_copy(update={"target": target})
-        return box.model_dump(mode="json")
+        # What the backend left unset is left out, so that the opener reads it as unset: a
+        # field of `resources` the backend did not say is one read off the machine.
+        return box.model_dump(mode="json", exclude_unset=True)
 
     async def close(
         self, params: dict[str, Any], progress: Callable[[str], None]

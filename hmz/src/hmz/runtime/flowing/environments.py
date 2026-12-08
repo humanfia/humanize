@@ -3,13 +3,13 @@
 :func:`open_env` makes the driver for an `-e`, and :func:`local_env` the one for the workspace
 a run was started in, which is what fills a `LocalEnv` role. Both are
 :class:`~hmz.runtime.flowing.environing.MachineEnvDriver`, over this machine, over a host
-reached with ssh, over a container of its own on a docker daemon, over one a docker swarm
-placed on whichever of its nodes had room, over an Apple container of its own on this Mac,
-over the node of a job of its own on a Slurm cluster, or over a machine an env backend package
-opens (:mod:`.environing_backend`), and all serve every environment capability. Which one an
-`-e` gets is its backend's: the env backend package that id is answered by
-(:mod:`hmz.runtime.backending.finding`) where there is one, and otherwise the one Humanize opens
-itself, one line of :data:`_LEGACY` apiece until each is a package of its own.
+reached with ssh, over a container of its own on a docker daemon, over an Apple container of
+its own on this Mac, over the node of a job of its own on a Slurm cluster, or over a machine an
+env backend package opens (:mod:`.environing_backend`) -- a docker swarm's task among them --,
+and all serve every environment capability. Which one an `-e` gets is its backend's: the env
+backend package that id is answered by (:mod:`hmz.runtime.backending.finding`) where there is
+one, and otherwise the one Humanize opens itself, one line of :data:`_LEGACY` apiece until each
+is a package of its own.
 
 None touches the network: an ssh host is reached, and a container started, a swarm's service
 created, a Slurm job submitted or a package's machine opened, the first time something is
@@ -216,57 +216,6 @@ def _docker_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
     return MachineEnvDriver(machine, workdir)
 
 
-def _swarm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
-    """The driver for a task of its own on a swarm runtime's swarm.
-
-    Raises:
-      EnvUnavailable: If no swarm runtime is written down under that name -- none named
-        being the swarm this machine manages -- or the workdir is not absolute, or under the
-        home of this machine's user where the manager is this machine.
-    """
-    from hmz.coganchor.machines import store
-
-    from .environing_swarm import LOCAL, SwarmMachine
-
-    stored = store.find(machines.SWARM, spec.provider)
-    if stored is not None and not isinstance(stored, machines.SwarmRuntime):
-        stored = None
-    if stored is None and spec.provider:
-        if _unreadable(spec.provider, machines.SWARM):
-            raise EnvUnavailable(
-                f"the docker swarm {spec.provider!r} cannot be read; fix or "
-                f"remove it: {_kept(machines.SWARM, spec.provider)}"
-            )
-        raise EnvUnavailable(
-            f"docker swarm {spec.provider!r} not found: add one, or name none for the "
-            "swarm this machine manages, as swarm/<workdir>"
-        )
-    workdir = tidy_workdir(spec.workdir)
-    if not workdir.is_absolute():
-        # Under the home of this machine's user, where the manager is this machine -- whose
-        # nodes are then taken to share it; anywhere else, nobody here knows whose it is.
-        from hmz.coganchor.transport import Endpoint
-
-        try:
-            here = (store.daemon(stored) if stored is not None else Endpoint()).here
-        except ValueError:
-            here = False
-        if not here:
-            raise EnvUnavailable(
-                f"{workdir} is on a remote docker swarm, so it must be an absolute path"
-            )
-        workdir = PurePosixPath(Path(str(workdir)).expanduser())
-    machine = SwarmMachine(
-        spec.provider or LOCAL,
-        workdir,
-        stored=stored,
-        role=role,
-        named=spec.role,
-        traced=True,
-    )
-    return MachineEnvDriver(machine, workdir)
-
-
 def _slurm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
     """The driver for a job of its own on the Slurm cluster this machine submits to.
 
@@ -304,7 +253,6 @@ def _slurm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
 _LEGACY: dict[str, Callable[[EnvSpec, EnvRole | None], EnvDriver]] = {
     EnvBackendKind.LOCAL.value: _local_env,
     EnvBackendKind.DOCKER.value: _docker_env,
-    EnvBackendKind.SWARM.value: _swarm_env,
     EnvBackendKind.SLURM.value: _slurm_env,
 }
 
