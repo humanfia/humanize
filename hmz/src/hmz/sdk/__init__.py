@@ -36,12 +36,12 @@ if TYPE_CHECKING:
     from hmz.runtime import (
         Accounts,
         Epics,
-        NousBook,
         Runtimes,
     )
     from hmz.runtime.flowing.spi import Ask
     from hmz.sdk import faking as fakes
     from hmz.sdk.flows import Flows, Flowverses
+    from hmz.sdk.nous import NousBook
     from hmz.sdk.running import Hmz, Run
 
 __all__ = [
@@ -68,7 +68,7 @@ _WRITTEN = {
     "Flows": "hmz.sdk.flows",
     "Flowverses": "hmz.sdk.flows",
     "Hmz": "hmz.sdk.running",
-    "NousBook": "hmz.runtime",
+    "NousBook": "hmz.sdk.nous",
     "Refused": "hmz.model",
     "Run": "hmz.sdk.running",
     "Runtimes": "hmz.runtime",

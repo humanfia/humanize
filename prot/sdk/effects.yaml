@@ -21,7 +21,7 @@ filesystem:
     - "{harness:home}/**"  # the harness homes an epic's sessions were kept in
     - "{arg:archive}"  # a .hmzepic to import
   write:
-    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `nous`, `runtimes`, `workspaces`, under its lock
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `runtimes`, `workspaces`, under its lock
     - ${XDG_DATA_HOME}/hmz/providers/**
     - ${XDG_DATA_HOME}/hmz/epics/**  # traced, bundled, imported, pulled from a backup
     - ${XDG_DATA_HOME}/hmz/chats/**

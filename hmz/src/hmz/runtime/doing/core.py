@@ -22,12 +22,13 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Iterable, Mapping
 
     from hmz.coganchor.backends import Model, Profile
     from hmz.flows import Budget, FlowParams
+    from hmz.model.chat import Prefer
     from hmz.reach.daemons import Daemons
-    from hmz.runtime.chatting import Person, Prefer, Role
+    from hmz.runtime.chatting import Person, Role
     from hmz.runtime.doing.accounts import Accounts
     from hmz.runtime.doing.backups import Backups
     from hmz.runtime.doing.epics import Epics
@@ -148,18 +149,6 @@ class Hmz:
 
             self._daemons = Daemons()
         return self._daemons
-
-    def carried(self, pages: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
-        """The RPC calls that write this machine's settings to another daemon, of some pages.
-
-        What a batch apply calls there, as `hmz.runtime.doing.carrying.carried` says it.
-
-        Args:
-          pages: Which of `Daemons.CARRIED`.
-        """
-        from hmz.runtime.doing.carrying import carried
-
-        return carried(self, pages)
 
     def backends(self) -> tuple[Profile, ...]:
         """Every coding agent CLI Humanize drives, whether or not it is installed here."""

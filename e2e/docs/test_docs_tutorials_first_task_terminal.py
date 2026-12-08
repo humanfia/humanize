@@ -79,10 +79,11 @@ def _official(tmp_path: Path) -> None:
     The suite tells git that `https://github.com/` is `<tmp_path>/no-github/`: a repository
     made there is the one a flow's `humanfia/<name>` is fetched from.
     """
+    from hmz.model.verses import INDEX, OFFICIAL
     from hmz.runtime.flowing import verses
     from hmz.runtime.flowing.index import kept
 
-    shutil.rmtree(kept(verses.OFFICIAL), ignore_errors=True)
+    shutil.rmtree(kept(OFFICIAL), ignore_errors=True)
     github = tmp_path / "no-github" / "humanfia"
     listing = github / "flowverse"
     for name, about in _ABOUT.items():
@@ -111,7 +112,7 @@ def _official(tmp_path: Path) -> None:
     _git(listing, "init", "-q", "-b", "main")
     _git(listing, "add", "-A")
     _git(listing, "commit", "-q", "-m", "index")
-    at = verses.where(verses.OFFICIAL) / verses.INDEX
+    at = verses.where(OFFICIAL) / INDEX
     at.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "clone", "-q", str(listing), str(at)], check=True)
 

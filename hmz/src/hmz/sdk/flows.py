@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import unquote, urlsplit
 
 from hmz.model import Refused
+from hmz.model.verses import FLOWS, LOCAL, MINE, USER, plain, tilded
 
 if TYPE_CHECKING:
     import os
@@ -41,16 +42,6 @@ __all__ = [
     "Skipped",
     "Update",
 ]
-
-#: Humanize's own flowverse, whose flows are offered bare.
-_OFFICIAL = "official"
-
-#: The flows of your own: this project's, and the ones in Humanize's data directory. Places
-#: like any other, but read where they stand rather than fetched, and so no daemon lists them
-#: among the indexes: they are always there, after the rest, and looked in first.
-_LOCAL = "local"
-_USER = "user"
-_MINE = (_LOCAL, _USER)
 
 #: The code a daemon answers a flowverse it has none of with.
 _NOT_FOUND = 404
@@ -300,8 +291,8 @@ class Flowverses:
     def nearest(self) -> list[Verse]:
         """The same places, in the order a flow's name is looked up in: yours first."""
         held = self.all()
-        return [one for one in held if one.name in _MINE] + [
-            one for one in held if one.name not in _MINE
+        return [one for one in held if one.name in MINE] + [
+            one for one in held if one.name not in MINE
         ]
 
     def find(self, name: str) -> Verse | None:
@@ -452,7 +443,7 @@ class Flowverses:
 
     def edited(self, one: Verse) -> bool:
         """Whether its clone holds what a fetch would discard; False for one not a clone."""
-        if one.name in _MINE:
+        if one.name in MINE:
             return False
         with _session() as client:
             held = client.flowverses.list().verses
@@ -460,7 +451,7 @@ class Flowverses:
 
     def plain(self, url: str) -> str:
         """A URL with whatever was signed into it taken out, as it may be printed."""
-        return _plain(url)
+        return plain(url)
 
     def whence(self, one: Verse, nowhere: str = "-") -> str:
         """Where a place came from, as it may be shown to somebody.
@@ -473,13 +464,16 @@ class Flowverses:
           Its URL with anything secret taken out; `your own flows in .hmz/flows` for `local`,
           and `your own flows in <dir>` for `user`, a leading home written `~`.
         """
-        if one.name == _LOCAL:
+        if one.name == LOCAL:
             return "your own flows in .hmz/flows"
-        if one.name == _USER:
+        if one.name == USER:
+            from pathlib import Path
+
             from hmz import data
 
-            return f"your own flows in {_tilded(data() / 'flows')}"
-        return _plain(one.url) if one.url else nowhere
+            home = Path("~").expanduser()
+            return f"your own flows in {tilded(data() / FLOWS, home)}"
+        return plain(one.url) if one.url else nowhere
 
 
 class Flows:
@@ -583,7 +577,7 @@ def _own() -> tuple[Verse, ...]:
 
     return tuple(
         Verse(name, "", fetched=True, fixed=True, edited=False, installed=0)
-        for name in _MINE
+        for name in MINE
     )
 
 
@@ -608,21 +602,6 @@ def _updates(kept: Kept) -> list[Update]:
     """Every newer release the daemon lists, each with what is installed of its flow."""
     held = {one.flow: _installed(one) for one in kept.installed}
     return [Update(held[one.flow], one.to) for one in kept.updates if one.flow in held]
-
-
-def _plain(url: str) -> str:
-    """A URL with any user and password between `//` and `@` replaced."""
-    return re.sub(r"(?<=//)[^/@]+@", "***@", url, count=1)
-
-
-def _tilded(at: Path) -> str:
-    """A path as a person writes it: under the home directory, from `~`."""
-    from pathlib import Path
-
-    home = Path("~").expanduser()
-    if home.is_absolute() and at.is_relative_to(home) and at != home:
-        return f"~/{at.relative_to(home).as_posix()}"
-    return str(at)
 
 
 #: One clause of a range, as python-semver reads it: an operator and a version.

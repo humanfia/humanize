@@ -126,7 +126,7 @@ def _roles(items: Sequence[str] | None) -> dict[str, str] | None:
 
 
 def _start(call: Call) -> int | None:
-    from hmz.runtime.flowing.specs import parse_budget, parse_params
+    from hmz.model.budget import parse_budget, parse_params
 
     try:
         agents, envs = _roles(call.agents), _roles(call.envs)

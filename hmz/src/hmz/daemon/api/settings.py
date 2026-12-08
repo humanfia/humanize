@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.model.verses import plain
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
@@ -58,7 +59,7 @@ def read(hmz: Any) -> dict[str, Any]:
             "targets": [
                 {
                     "name": one.name,
-                    "url": hmz.verses.plain(one.url),
+                    "url": plain(one.url),
                     "branch": one.branch,
                     "policies": list(one.policies),
                     "every": one.every,
@@ -173,7 +174,7 @@ def _back_up_to(hmz: Any, said: object) -> None:
     kept: list[dict[str, Any]] = []
     for one in cast("list[dict[str, Any]]", targets):
         url = written.get(str(one.get("name")))
-        if url is not None and one.get("url") == hmz.verses.plain(url):
+        if url is not None and one.get("url") == plain(url):
             kept.append(one | {"url": url})
         elif "***@" in str(one.get("url")):
             raise _refused(f"Type {one.get('name')}'s URL whole, signed in again.")

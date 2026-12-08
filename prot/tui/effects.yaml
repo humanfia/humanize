@@ -17,10 +17,8 @@ filesystem:
     - ${XDG_DATA_HOME}/hmz/flows/**
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${XDG_RUNTIME_DIR}/hmz/prices.json
-    - ${XDG_RUNTIME_DIR}/hmz/releases.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
     - ${TMPDIR}/hmz-{uid}/prices.json
-    - ${TMPDIR}/hmz-{uid}/releases.json
     - "{user:archive}"  # a .hmzepic the user names
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # under its lock
@@ -28,11 +26,7 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/navigator.json
     - ${XDG_DATA_HOME}/hmz/flowverses/**
     - ${XDG_DATA_HOME}/hmz/flows/**  # Copy here
-    - ${XDG_RUNTIME_DIR}/hmz/prices.json
-    - ${XDG_RUNTIME_DIR}/hmz/releases.json
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
-    - ${TMPDIR}/hmz-{uid}/prices.json
-    - ${TMPDIR}/hmz-{uid}/releases.json
     - ${TMPDIR}/hmz-{uid}/daemon.log
     - ${TMPDIR}/hmz.*/**  # a copy of one file of an env, for the editor
     - "{user:destination}"  # an exported archive
@@ -52,10 +46,6 @@ filesystem:
 
 network:
   outbound:
-    - https://pypi.org:443/pypi/hmz/json
-    - https://{settings:releases}
-    - https://openllmprices.com:443/data/prices.json
-    - https://{settings:prices}
     - https://o4511914126344192.ingest.us.sentry.io:443
     - https://github.com:443/humanfia/flowverse  # by git
     - https://github.com:443/{owner}/{repo}  # a flow's repository, by git

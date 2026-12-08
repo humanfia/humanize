@@ -1,4 +1,4 @@
-"""`hmz.model`: the refusals every layer names, and a duration as a person writes one."""
+"""`hmz.model`: the refusals every layer names, a flag's items, and a duration as written."""
 
 from __future__ import annotations
 
@@ -7,12 +7,15 @@ import datetime
 import pytest
 
 from hmz.model import (
+    BUDGET,
+    KEY,
     AgentSpecError,
     BudgetSpecError,
     EnvSpecError,
     ParamSpecError,
     Refused,
     SpecError,
+    flag_items,
     parse_duration,
 )
 
@@ -34,6 +37,41 @@ def test_spec_errors_are_value_errors() -> None:
         assert issubclass(kind, SpecError)
     assert issubclass(SpecError, ValueError)
     assert issubclass(BudgetSpecError, ParamSpecError)
+
+
+# ---------------------------------------------------------------------------- flags
+
+
+@pytest.mark.parametrize(
+    ("values", "items"),
+    [
+        ([], []),
+        (["a=1"], ["a=1"]),
+        (["a=1,b=2", "c=3"], ["a=1", "b=2", "c=3"]),
+        (["a=1, b=2"], ["a=1", "b=2"]),
+        (["tags=a,b,c"], ["tags=a,b,c"]),
+        (["a=1,budget.cost=5"], ["a=1", "budget.cost=5"]),
+        (["a=1,budget.graceful.cost=no"], ["a=1", "budget.graceful.cost=no"]),
+        (["m=x/g[context=1m,effort=high]"], ["m=x/g[context=1m,effort=high]"]),
+    ],
+)
+def test_a_flags_items_split_only_before_a_key(
+    values: list[str], items: list[str]
+) -> None:
+    assert list(flag_items(values, "-p", ParamSpecError)) == items
+
+
+def test_an_empty_item_is_refused_as_the_flag_says() -> None:
+    with pytest.raises(EnvSpecError, match="-e '': an item is empty"):
+        list(flag_items(["a=1", ""], "-e", EnvSpecError))
+
+
+def test_a_key_is_a_word_or_a_limit_of_the_budget() -> None:
+    assert BUDGET == "budget"
+    for key in ("rounds", "my-key", "budget.cost", "budget.graceful.cost"):
+        assert KEY.fullmatch(key)
+    for key in ("1x", "", "a.b"):
+        assert not KEY.fullmatch(key)
 
 
 # ------------------------------------------------------------------------ durations
