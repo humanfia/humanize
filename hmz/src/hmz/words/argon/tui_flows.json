@@ -62,7 +62,7 @@
    "text": "Set up each role, an agent (CLI, account, model and effort) or an environment. Then set what the flow takes and what an epic may spend."
   },
   {
-   "wants": "said while a release is being installed: Installing {name} {version}…  (ends with the ellipsis character …)",
+   "wants": "said while a version of a flow is being installed: Installing {name} {version}…  (ends with the ellipsis character …)",
    "where": "a progress line under a list; keep {name} and {version}",
    "text": "Installing {name} {version}…"
   },
@@ -82,7 +82,7 @@
    "text": "Wait for the one under way to finish."
   },
   {
-   "wants": "said once a release is installed: {name} {version} is installed",
+   "wants": "said once a version of a flow is installed: {name} {version} is installed",
    "where": "a result line under a list, with full stop; keep {name} and {version}",
    "text": "{name} {version} is installed."
   },
@@ -100,11 +100,6 @@
    "wants": "key hint: what enter does on an installed flow of /flow: sets it up",
    "where": "a key hint of one or two words, sentence case, no full stop",
    "text": "Set up"
-  },
-  {
-   "wants": "key hint: what enter does on a flow a flowverse lists: shows its releases",
-   "where": "a key hint of one word, sentence case, no full stop",
-   "text": "Releases"
   },
   {
    "wants": "how many flows there are: {n} flows; counts with {n}",
@@ -243,17 +238,17 @@
    "text": "This flow needs a budget; set the budget first."
   },
   {
-   "wants": "state of a flowverse whose index is cloned and untouched: fetched",
+   "wants": "state of a flowverse that was fetched and is untouched: fetched",
    "where": "one word chip on a row, lower case",
    "text": "fetched"
   },
   {
-   "wants": "state of a flowverse whose index is not cloned yet: not fetched",
+   "wants": "state of a flowverse not fetched yet: not fetched",
    "where": "two word chip on a row, lower case",
    "text": "not fetched"
   },
   {
-   "wants": "state of a flowverse whose index has something written into it: edited",
+   "wants": "state of a flowverse whose clone has something written into it: edited",
    "where": "one word chip on a row, lower case",
    "text": "edited"
   },
@@ -278,12 +273,12 @@
    "text": "Skipped {where}: {why}"
   },
   {
-   "wants": "button label: install the release {version}",
+   "wants": "button label: install the version {version}",
    "where": "a button label, sentence case; keep {version}",
    "text": "Install {version}"
   },
   {
-   "wants": "button label: switch to the release {version} (an older or other release than the installed one)",
+   "wants": "button label: switch to the version {version} (an older or other version than the installed one)",
    "where": "a button label, sentence case; keep {version}",
    "text": "Switch to {version}"
   },
@@ -293,7 +288,7 @@
    "text": "uninstalls the installed flow"
   },
   {
-   "wants": "mark beside a release that is a prerelease",
+   "wants": "mark beside a version that is a prerelease",
    "where": "one word chip on a row, lower case",
    "text": "prerelease"
   },
@@ -323,7 +318,7 @@
    "text": "An epic is going; flows are installed, updated and uninstalled once it ends."
   },
   {
-   "wants": "said on the Flows page beside a flow of the project's or the user's own, which has no release: your own",
+   "wants": "said on the Flows page beside a flow of the project's or the user's own, which has no version: your own",
    "where": "two words on a row, lower case",
    "text": "your own"
   },
