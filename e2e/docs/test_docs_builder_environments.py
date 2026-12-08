@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from hmz.tui.flows import Flows
 from tests.integration.doubles_tui import on, onto, shows
@@ -108,7 +108,7 @@ def _own(world: World) -> None:
     """Puts the page's flow among the project's own, and makes the reports' directory."""
     flow = world.workspace / ".hmz" / "flows" / "tested"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_TESTED.lstrip())
+    write_flow(flow, _TESTED.lstrip())
     (world.home / "reports").mkdir()
 
 

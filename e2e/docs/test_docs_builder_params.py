@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_tui import on, onto, opens, screen, shows
 
@@ -146,7 +146,7 @@ def _written(world: World) -> None:
     flows = world.workspace / ".hmz" / "flows"
     shutil.rmtree(flows)
     (flows / "polish").mkdir(parents=True)
-    (flows / "polish" / "__init__.py").write_text(_POLISH.lstrip())
+    write_flow(flows / "polish", _POLISH.lstrip())
 
 
 def _exec(*params: str) -> list[str]:

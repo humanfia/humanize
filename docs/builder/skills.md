@@ -13,8 +13,9 @@ Set `skills` and `permission` on a role class to give its sessions skills and co
 
 In this flow, the coder can edit the project except `vendor/` and stays offline, while the reviewer is read-only and carries a flow skill.
 
-```python
-# .hmz/flows/guarded/__init__.py, its entry point guarded declared in .hmz/flows/guarded/hmz.toml
+::: code-group
+
+```python [.hmz/flows/guarded/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -68,10 +69,23 @@ async def guarded(
     )
 ```
 
+```toml [.hmz/flows/guarded/hmz.toml]
+format = "0"
+type = "flow"
+id = "guarded"
+name = "Guarded"
+
+[entries.guarded]
+function = "__init__:guarded"
+```
+
+:::
+
 Place the skill directory beside the flow's code:
 
 ```text
 .hmz/flows/guarded/
+├── hmz.toml
 ├── __init__.py
 └── skills/
     └── house-style/

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
+from e2e.docs.conftest import write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
 _TASK = "Add a coupon code to checkout"
 
-#: Step 1 of the page: the project's own flow, `.hmz/flows/ship.py`.
+#: Step 1 of the page: the project's own flow, `.hmz/flows/ship/`.
 _SHIP = '''
 from typing import Literal
 
@@ -176,7 +177,7 @@ def _staged(world: World, script: str) -> None:
     """Puts the flow among the project's own and the script beside it, as the page says to."""
     flows = world.workspace / ".hmz" / "flows"
     flows.mkdir(parents=True, exist_ok=True)
-    (flows / "ship.py").write_text(_SHIP)
+    write_flow(flows / "ship", _SHIP)
     (world.workspace / "drive.py").write_text(script)
 
 

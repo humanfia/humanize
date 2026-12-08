@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -146,7 +146,7 @@ def _own(world: World, name: str, source: str) -> None:
     """Puts one of the page's flows among the project's own, as `@local/<name>`."""
     flow = world.workspace / ".hmz" / "flows" / name
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(source)
+    write_flow(flow, source)
 
 
 def test_a_machine_without_what_the_role_needs_is_refused(world: World) -> None:

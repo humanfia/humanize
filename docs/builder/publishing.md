@@ -49,7 +49,7 @@ flows = "flows"
 | `description` | no | One line about it. |
 | `url` | no | Where it is published. |
 
-Humanize ignores unknown keys. A flowverse whose root has no `hmz.toml`, or one of another type, lists nothing and says why.
+Humanize ignores unknown keys. A flowverse whose root has no `hmz.toml`, or one of another type, lists nothing and says why. Every key and rule of the file is in [The hmz.toml file](/reference/hmz-toml).
 
 ## List a flow
 

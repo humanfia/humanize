@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import MODEL
+from e2e.docs.conftest import MODEL, flow_files
 from e2e.web.doubles_browser import go
 from hmz.tui.flows import Flows
 from hmz.tui.pick import Configures, Confirms
@@ -231,7 +231,7 @@ def _own(world: World, face: str = _FACE) -> None:
     world.committed(
         "Add the gate flow",
         {
-            ".hmz/flows/gate/__init__.py": _FLOW,
+            **flow_files(".hmz/flows/gate", _FLOW),
             ".hmz/flows/gate/review.html": face,
         },
     )

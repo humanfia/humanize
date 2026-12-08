@@ -24,14 +24,15 @@ cd ~/shop
 mkdir -p .hmz/flows/review_loop .hmz/tests
 ```
 
-The directory name sets the flow's name. You run it as `@local/review_loop`.
+The `id` in the flow's `hmz.toml`, which you write in the next step, sets its name. You run it as `@local/review_loop`.
 
 ## 2. Declare the roles and the verdict
 
-Save this stub flow as `.hmz/flows/review_loop/__init__.py` (with an `hmz.toml` beside it declaring the entry point `review_loop`, as in [Anatomy of a flow](/builder/flow#write-a-flow)). It declares the loop's types and takes a single turn.
+Save this stub flow as `.hmz/flows/review_loop/__init__.py`. It declares the loop's types and takes a single turn.
 
-```python
-# .hmz/flows/review_loop/__init__.py, its entry point review_loop declared in .hmz/flows/review_loop/hmz.toml
+::: code-group
+
+```python [.hmz/flows/review_loop/__init__.py]
 import pydantic
 
 from hmz.flows import (
@@ -86,6 +87,18 @@ async def review_loop(
     await actor.run(f"/goal {task}", session=await actor.spawn())
     return False
 ```
+
+```toml [.hmz/flows/review_loop/hmz.toml]
+format = "0"
+type = "flow"
+id = "review_loop"
+name = "Review loop"
+
+[entries.review_loop]
+function = "__init__:review_loop"
+```
+
+:::
 
 | Class | Role in the flow |
 | --- | --- |

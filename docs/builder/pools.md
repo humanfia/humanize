@@ -11,8 +11,9 @@ An environment role is one machine, picked before the flow starts. A pool is whe
 
 A pool role is typed as `EnvPool[E]`, where `E` is an `Env` subclass. `E`'s mixins say what every environment from the pool can do, and its resource attributes the least each one has. The pool's own mixins cap what one acquire, and every acquire held at once, may ask for.
 
-```python
-# .hmz/flows/tune/__init__.py, its entry point tune declared in .hmz/flows/tune/hmz.toml
+::: code-group
+
+```python [.hmz/flows/tune/__init__.py]
 import asyncio
 
 from hmz.flows import (
@@ -56,6 +57,18 @@ async def tune(task: str, repo: Repo, benches: Benches) -> list[str]:
 
     return await asyncio.gather(*(bench(gpus) for gpus in (2, 4, 4, 8)))
 ```
+
+```toml [.hmz/flows/tune/hmz.toml]
+format = "0"
+type = "flow"
+id = "tune"
+name = "Tune"
+
+[entries.tune]
+function = "__init__:tune"
+```
+
+:::
 
 `benches: Benches` declares a pool role named `benches`. Pools can also be grouped in an `EnvPoolCollection` subclass, taken as one parameter or given to `@flow` as `pools=`.
 

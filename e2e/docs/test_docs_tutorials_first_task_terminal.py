@@ -6,25 +6,21 @@ read back from `/epics`, down to what one session did. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_tutorials_first_task_terminal.py`.
 
 The official flowverse is staged here, since the world comes with its flows already installed
-and nothing is fetched: an index and a repository per flow, made up on this machine where the
-suite tells git GitHub is, so that the interface lists, fetches and installs them as it would
-the real ones, under the real names.
+and nothing is fetched: a flowverse of flow-refs and a tagged repository per flow, made up on
+this machine where the suite tells git GitHub is (`official` in `conftest.py`), so that the
+interface lists, fetches and installs them as it would the real ones, under the real names.
 """
 
 from __future__ import annotations
 
 import re
 import shutil
-import subprocess
 from typing import TYPE_CHECKING
 
-import yaml
-
 from e2e.docs import shots
-from e2e.docs.conftest import MODEL
+from e2e.docs.conftest import MODEL, official
 from hmz.tui.flows import Flows
 from hmz.tui.pick import Configures, Confirms
-from tests.integration.conftest import FLOWS
 from tests.integration.doubles_tui import on, onto, screen, shows, until
 
 if TYPE_CHECKING:
@@ -37,84 +33,11 @@ if TYPE_CHECKING:
 #: What every picture of the page is named after.
 _PAGE = "tutorials-first-task-terminal"
 
-#: The flows the official index lists, and what it says of each.
-_ABOUT = {
-    "continue_loop": (
-        'Send the task once, then keep nudging "continue" until the budget is spent.'
-    ),
-    "flame_chase": "Two agents take turns on the same task until the budget is spent.",
-    "goal": "The task set once as the agent's own goal.",
-    "ralph_loop": "The task again and again, a fresh session every round.",
-    "rlar": "An actor works in one session until a fresh reviewer says the task is done.",
-    "stateful_ralph": "The task again and again, in one session that remembers.",
-}
 
 #: The flow the page installs and runs, the question it asks first, and the task it sets.
 _FLOW = "ralph_loop"
 _QUESTION = "Where is checkout handled?"
 _TASK = "Add a discount code to checkout"
-
-
-def _git(at: Path, *argv: str) -> str:
-    said = subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Humanfia",
-            "-c",
-            "user.email=flows@example.com",
-            *argv,
-        ],
-        cwd=at,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return said.stdout.strip()
-
-
-def _official(tmp_path: Path) -> None:
-    """Stages the official flowverse with nothing installed out of it: its index, fetched.
-
-    The suite tells git that `https://github.com/` is `<tmp_path>/no-github/`: a repository
-    made there is the one a flow's `humanfia/<name>` is fetched from.
-    """
-    from hmz.model.verses import INDEX, OFFICIAL
-    from hmz.runtime.flowing import verses
-    from hmz.runtime.flowing.index import kept
-
-    shutil.rmtree(kept(OFFICIAL), ignore_errors=True)
-    github = tmp_path / "no-github" / "humanfia"
-    listing = github / "flowverse"
-    for name, about in _ABOUT.items():
-        repo = github / f"{name.replace('_', '-')}-flow"
-        shutil.copytree(
-            FLOWS / name, repo, ignore=shutil.ignore_patterns("__pycache__")
-        )
-        _git(repo, "init", "-q", "-b", "main")
-        _git(repo, "add", "-A")
-        _git(repo, "commit", "-q", "-m", name)
-        at = listing / "flows" / name / "1.0.0"
-        at.mkdir(parents=True)
-        (at / "flow.yaml").write_text(
-            yaml.safe_dump(
-                {
-                    "name": name,
-                    "version": "1.0.0",
-                    "description": about,
-                    "repo": f"humanfia/{repo.name}",
-                    "ref": "v1.0.0",
-                    "commit": _git(repo, "rev-parse", "HEAD"),
-                    "license": "MIT",
-                }
-            )
-        )
-    _git(listing, "init", "-q", "-b", "main")
-    _git(listing, "add", "-A")
-    _git(listing, "commit", "-q", "-m", "index")
-    at = verses.where(OFFICIAL) / INDEX
-    at.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["git", "clone", "-q", str(listing), str(at)], check=True)
 
 
 async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
@@ -142,7 +65,7 @@ def test_the_version_is_printed(world: World) -> None:
 async def test_a_first_task_from_a_chat_to_its_result(
     world: World, tmp_path: Path
 ) -> None:
-    _official(tmp_path)
+    official(world, tmp_path, installed=())
     # A project with no flow of its own: nothing is there to run until one is installed.
     shutil.rmtree(world.workspace / ".hmz" / "flows")
     world.says(
@@ -219,9 +142,9 @@ async def test_a_first_task_from_a_chat_to_its_result(
         await shows(pilot, "Releases of ralph_loop")
         reel.tui(app, hold=1.2, keys="enter", caption="on ralph_loop")
         await pilot.press("enter")
-        await shows(pilot, "ralph_loop 1.0.0 is installed")
+        await shows(pilot, "ralph_loop v1.0.0 is installed")
         await _settled(pilot)
-        reel.tui(app, hold=3.5, keys="enter", caption="on 1.0.0", poster=True)
+        reel.tui(app, hold=3.5, keys="enter", caption="on v1.0.0", poster=True)
         reel.save()
         for _ in range(4):
             await pilot.press("escape")

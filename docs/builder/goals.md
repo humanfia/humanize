@@ -16,8 +16,9 @@ To set a goal:
 1. Add `GoalCommandAgentMixin` to the role's type.
 2. Start the `run` prompt with `/goal`, followed by the objective.
 
-```python
-# .hmz/flows/aim/__init__.py, its entry point aim declared in .hmz/flows/aim/hmz.toml
+::: code-group
+
+```python [.hmz/flows/aim/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -50,6 +51,18 @@ async def aim(
     session = await worker.spawn()
     return await worker.run(f"/goal {task}", session=session)
 ```
+
+```toml [.hmz/flows/aim/hmz.toml]
+format = "0"
+type = "flow"
+id = "aim"
+name = "Aim"
+
+[entries.aim]
+function = "__init__:aim"
+```
+
+:::
 
 Humanize passes the objective to the harness's native goal command instead of sending `/goal` to the model as text. The harness runs for as many turns as it needs, and `run` returns the agent's last message when the goal is met.
 

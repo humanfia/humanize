@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_tui import on, shows
 
@@ -117,7 +117,7 @@ def _own(world: World, source: str = _CAREFUL) -> None:
     """Puts the flow among the project's own, as `@local/careful`."""
     flow = world.workspace / ".hmz" / "flows" / "careful"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(source.lstrip())
+    write_flow(flow, source.lstrip())
 
 
 def _exec(*agents: str) -> list[str]:

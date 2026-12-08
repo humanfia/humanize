@@ -16,7 +16,7 @@ A `ReflectiveTool` has one of two modes:
 
 ## Declare a tool and a command line
 
-Declare reflective tools on the agent role. Save this flow as `.hmz/flows/triage/__init__.py` (with an `hmz.toml` beside it declaring the entry point `triage`, as in [Anatomy of a flow](/builder/flow#write-a-flow)) to give its `triager` an `owner` tool and a `tix` program:
+Declare reflective tools on the agent role. Save this flow as `.hmz/flows/triage/__init__.py` to give its `triager` an `owner` tool and a `tix` program:
 
 ```python
 import pydantic
@@ -97,6 +97,18 @@ async def triage(
     )
     await triager.run(prompt, session=await triager.spawn())
     return list(tickets)
+```
+
+Then describe it in `.hmz/flows/triage/hmz.toml`, beside it. Its `id` is the name you run it by:
+
+```toml
+format = "0"
+type = "flow"
+id = "triage"
+name = "Triage"
+
+[entries.triage]
+function = "__init__:triage"
 ```
 
 Set `tools` to a tuple of `ReflectiveTool`, in either mode; no mixin is needed. Tell the agent in the prompt that the tool and program exist, and it decides when to call them.

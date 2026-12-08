@@ -19,7 +19,7 @@ import tomlkit
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from hmz import config
 from hmz.tui.flows import Flows
@@ -142,7 +142,7 @@ def _staged(world: World) -> None:
     """Writes the flow in the project, and a backup target into settings."""
     flows = world.workspace / ".hmz" / "flows"
     flows.mkdir(parents=True, exist_ok=True)
-    (flows / "review_loop.py").write_text(_FLOW)
+    write_flow(flows / "review_loop", _FLOW)
     settings = config() / "settings.toml"
     assert not settings.exists(), "the made-up home has settings of its own to keep"
     settings.parent.mkdir(parents=True, exist_ok=True)

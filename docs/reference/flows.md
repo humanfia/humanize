@@ -81,7 +81,7 @@ Arguments of `flow`:
 | `pools` | `None` | Pools the flow acquires environments from as it goes, as an `EnvPoolCollection` subclass. See [Pools](#pools). |
 | `name` | `None` | The flow's own name, shown where its entry point names none. `None` uses the function name. |
 | `description` | `None` | One-line summary. `None` uses the first line of the docstring. |
-| `hidden` | `False` | Hide from interactive flow lists. You can still run and load it by ref. |
+| `hidden` | `False` | Mark a helper flow: a module imported outside any flow's directory never stands for it. Flow lists show only the entry points `hmz.toml` declares. |
 | `resumable` | `False` | Allow resuming an interrupted run. Provides a `FlowState`. |
 
 Refs that `load` takes:
@@ -90,11 +90,11 @@ Refs that `load` takes:
 | --- | --- |
 | `:<key>` | Another entry point of the caller's flow, as its `hmz.toml` declares it. |
 | `<id>`, `<id>:<key>` | A flow by its `id`, looked up in the calling flow's own place first, then in `.hmz/flows/`, `~/.local/share/hmz/flows/`, the official flowverse and every other flowverse, in that order. The bare form is allowed only for a flow that declares one entry point; otherwise `FlowNotFound` lists its keys. |
-| `@<flowverse>/<id>`, with an optional `:<key>` | A flow of that flowverse only, as in `@local/shipped`. |
+| `@<flowverse>/<id>`, with an optional `:<key>` | A flow of that flowverse only, as in `@local/shipped:shipped`. |
 | `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<key>` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. |
 | `<pip-style-vcs-url>[#<subdir>][:<key>]` | A flow in a repository, at its root or in the directory (or archive) after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`. |
 
-A flow is a directory holding an `hmz.toml`, or an archive holding one at its root or in its one top-level directory:
+A flow is a directory holding an `hmz.toml`, or an archive holding one at its root or in its one top-level directory (every key and rule: [hmz.toml](/reference/hmz-toml)):
 
 ```toml
 format = "0"

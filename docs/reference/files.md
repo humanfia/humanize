@@ -261,7 +261,7 @@ When the daemon starts, it moves every chat that an earlier release recorded und
 | `prices.json` | The price list, fetched from the source the setting [`prices`](/reference/settings) names when older than 24 hours. | Never |
 | `releases.json` | `{"latest": "<version>"}`, the newest release of `hmz`. | Never |
 | `models/<cli>/<account>.json`, `models/<cli>/_local.json` | The model catalogue of one account, and of the CLI's own sign-in. | An account's, with the account |
-| `pinned/<url-digest>/<commit>/` | A `git` checkout for a flow reference pinned to a commit, or for a release being installed. | Never |
+| `pinned/<url-digest>/<commit>/` | A `git` checkout for a flow reference pinned to a commit, or for a version being installed. | Never |
 | `skills/<owner>-<repo>-<digest>/` | A clone of a skill repository that a flow not installed names by URL. | Never |
 | `backup/<target>/`, `backup/<target>.lock` | The `git` clone of one backup target, and its lock. | Never |
 | `compiled/pi/`, `compiled/qwen/` | Node compile caches of those CLIs. | Never |
