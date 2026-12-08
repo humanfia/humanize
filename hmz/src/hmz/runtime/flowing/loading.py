@@ -58,11 +58,12 @@ from hmz.flows import (
     FlowNotFound,
     FlowRefError,
 )
+from hmz.model.verses import AT, INSTALLED, split
 
 from .declaring import NAME
 from .engine import FlowImpl, current
 from .finding import ENTRY, placed
-from .verses import AT, INSTALLED, pathed, split, under
+from .verses import pathed, under
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping

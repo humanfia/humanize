@@ -24,7 +24,7 @@ filesystem:
     - "{workspace}/.hmz/flows/**"
     - "{arg:archive}"  # a .hmzepic to import
   write:
-    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `nous`, `workspaces`, under its lock
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `workspaces`, under its lock
     - ${XDG_DATA_HOME}/hmz/flowverses/**
     - ${XDG_DATA_HOME}/hmz/flows/**
     - ${XDG_DATA_HOME}/hmz/epics/**  # traced, bundled, imported, pulled from a backup

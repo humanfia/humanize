@@ -49,7 +49,7 @@ class Hmz:
 | Property | Type | Value |
 | --- | --- | --- |
 | `workspace` | `Path` | The project directory. |
-| `settings` | `Settings` | Saved settings for this workspace and machine. Internal type; see [settings.toml](/reference/settings) for keys. |
+| `settings` | `Settings` | Settings of this workspace and machine, as this machine's daemon keeps them: `get()` and `set(**settings)` return the dict `settings.get` answers, `forget()` returns whether the workspace had a setup to forget. `set` takes `chat`, `prefer`, `details`, `harness_sessions`, `reports`, `backup`, `listen`, and `ice_servers`; it raises `Refused` for a value the daemon refuses and writes nothing. Internal type; see [settings.toml](/reference/settings) for keys. |
 | `flows` | `Flows` | [Flows](#flows). |
 | `verses` | `Flowverses` | [Flowverses](#flowverses). Same object as `flows.verses`. |
 | `accounts` | `Accounts` | [Accounts](#accounts). |
@@ -352,16 +352,17 @@ Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting i
 
 Access via `Hmz().nous`. A nous is either concrete (`<cli>[@<account>]/<model>[:<effort>]`) or virtual (a named graph). See [Nous: models, retries and fallback](/user/nous).
 
+Nous are stored by this machine's daemon. Each member that reads or writes them opens its own daemon session and calls `nous.list`, `nous.set`, `nous.rename`, or `nous.clear`. `spec`, `reads`, `graph`, and `shown` work locally without contacting the daemon. A refusal from the daemon raises `Refused`, a subclass of `ValueError`.
+
 | Member | Returns | What it does |
 | --- | --- | --- |
 | `default` | `str` | Property. Default wait policy: `"exponential-jitter"`. |
 | `policies()` | tuple of `Policy` | `none`, `constant`, `linear`, `exponential`, `exponential-jitter`, `fibonacci`. |
 | `named(policy)` | `Policy` or `None` | Looks up one policy. |
-| `strategies()` | tuple of `Strategy` | `shuffle`, `round-robin`, `least-busy`, `latency`, `usage`, `cost`, plus any custom strategies. |
-| `strategy(name, about, picks)` | `Strategy` | Registers a custom strategy for this process. `picks` takes the members and returns a name. Raises `ValueError` if `name` is built-in. |
+| `strategies()` | tuple of `Strategy` | Strategies the daemon's balance nodes can use: `shuffle`, `round-robin`, `least-busy`, `latency`, `usage`, `cost`. |
 | `faults()` | tuple of `str` | Valid edge names: every fault class, then `*`. |
 | `spec(backend, model, provider="", effort="")` | `str` | Formats a spec: `spec("codex", "gpt-5.6-sol", "work", "high")` returns `"codex@work/gpt-5.6-sol:high"`. |
-| `reads(said)` | `str` | Canonical spelling of a nous, or `""`. |
+| `reads(said)` | `str` | Canonical spelling of a nous, or `""`. Parsed from the text alone: `:auto` is dropped, but CLI aliases are not resolved and the CLI is not checked. |
 | `all()` | list of `Nous` | Saved nous entries in order. |
 | `rule(said)` | `Nous` | Entry for `said`, or an empty `Nous` if unset. |
 | `graph(said)` | `Graph` or `None` | Parses a nous name, a list of nous to try in order, or a `start`/`nodes` mapping. Raises `TypeError` for other types. |

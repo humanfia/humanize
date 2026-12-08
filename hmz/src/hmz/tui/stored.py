@@ -23,6 +23,7 @@ from textual import on, work
 from textual.widgets import Button, Label, OptionList
 from textual.widgets.option_list import Option
 
+from hmz.model.verses import plain
 from hmz.words import t
 
 from .dropdown import Dropdown, Value
@@ -35,7 +36,6 @@ from .pick import (
     Sheet,
     _act,
     _asked_for,
-    _hmz,
     _homed,
     _rpc,
     _when,
@@ -271,7 +271,7 @@ class Stored(Sheet[tuple[str, ...]]):
         try:
             found, here = await asyncio.to_thread(held, target)
         except (OSError, ValueError) as why:
-            said = failed(target, _hmz().verses.plain(str(why)))
+            said = failed(target, plain(str(why)))
             self._held, self._said = [], bad(escape(said))
         else:
             self._held, self._here, self._said = found, here, ""
@@ -425,7 +425,7 @@ class Stored(Sheet[tuple[str, ...]]):
             self._fill()
             said = await asyncio.to_thread(pull, target, one)
         except (OSError, ValueError) as why:
-            self._said = bad(escape(_hmz().verses.plain(str(why))))
+            self._said = bad(escape(plain(str(why))))
             self._fill()
             return
         finally:

@@ -70,7 +70,7 @@ class Hmz:
 
     @property
     def settings(self) -> Settings:
-        """This workspace's and this machine's settings."""
+        """This workspace's and this machine's settings, as this machine's daemon keeps them."""
 
     @property
     def flows(self) -> Flows: ...
@@ -641,7 +641,13 @@ class Runtimes:
         """
 
 class NousBook:
-    """The nous of the settings: `<backend>[@<provider>]/<model>[:<effort>]`, or virtual."""
+    """The nous this machine's daemon has written.
+
+    A nous is `<backend>[@<provider>]/<model>[:<effort>]`, or virtual. Every member that
+    reads or writes what is written asks the daemon (`nous.*`) in a session of its own;
+    `spec`, `reads`, `graph` and `shown` ask nothing. A nous is looked up as `reads`
+    spells it, so one named by another name of its backend is not found.
+    """
 
     @property
     def default(self) -> str:
@@ -655,19 +661,14 @@ class NousBook:
 
     def named(self, policy: str) -> Policy | None: ...
     def strategies(self) -> tuple[Strategy, ...]:
-        """The built-in strategies, then those added."""
-
-    def strategy(
-        self, name: str, about: str, picks: Callable[[Sequence[Member]], str]
-    ) -> Strategy:
-        """Add a strategy for this process; `picks` returns the member to try next.
-
-        Raises:
-            ValueError: A built-in name, or one not matching `[A-Za-z][A-Za-z0-9_.-]*`.
-        """
+        """The strategies the daemon's balance nodes pick by."""
 
     def reads(self, said: str) -> str:
-        """The canonical spelling of a concrete nous, a virtual one's name, or `""`."""
+        """The canonical spelling of a concrete nous, a virtual one's name, or `""`.
+
+        Read from its words alone: `auto` is no effort, and a backend is not checked
+        against those hmz drives nor its other names resolved.
+        """
 
     def spec(
         self, backend: str, model: str, provider: str = "", effort: str = ""
@@ -688,7 +689,11 @@ class NousBook:
         """The graph as `{start, nodes}`, or `None` for `None`."""
 
     def check(self, nous: Nous, among: Sequence[Nous] | None = None) -> Nous:
-        """The nous as `put` would write it beside `among` (default: all); writes nothing."""
+        """The nous as `put` would write it beside `among` (default: all); writes nothing.
+
+        Names are read as `reads` reads them, so `put` may still be refused what this
+        passes, as a virtual nous named as a backend is.
+        """
 
     def checked(self, name: str, graph: Graph) -> Graph:
         """As `check`, for one graph of the nous `name`."""
@@ -699,7 +704,7 @@ class NousBook:
         `write`, `retrying` and `then` do the same.
 
         Raises:
-            ValueError: The settings refuse the nous or its graph.
+            ValueError: The daemon refuses the nous or its graph (`Refused`).
         """
 
     def write(
@@ -837,7 +842,26 @@ class Epics:
 # Returned types: not offered names, and not importable from here.
 
 @type_check_only
-class Settings: ...
+class Settings:
+    """`Hmz.workspace`'s settings and its machine's, as `settings.*` of the daemon has them.
+
+    Each call is a session of its own; the workspace is sent as a whole path.
+    """
+
+    def get(self) -> dict[str, Any]:
+        """What `settings.get` answers for the workspace."""
+
+    def set(self, **settings: Any) -> dict[str, Any]:
+        """Write the settings given, as `settings.set` takes them; answer as `get`.
+
+        Raises:
+            Refused: A value the setting does not take, or a workspace that is no
+                directory; nothing is written.
+            TypeError: A setting `settings.set` has no parameter for.
+        """
+
+    def forget(self) -> bool:
+        """Forget what the workspace was set up with; whether there was anything."""
 
 @type_check_only
 class Runner: ...
@@ -1091,16 +1115,6 @@ class Policy:
 class Strategy:
     name: str
     about: str
-
-@type_check_only
-class Member:
-    name: str
-    weight: int
-    busy: int
-    latency: float
-    tokens: int
-    price: float | None
-    cooling: bool
 
 @type_check_only
 class Offer:
