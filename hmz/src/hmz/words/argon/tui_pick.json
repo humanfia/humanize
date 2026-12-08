@@ -336,16 +336,6 @@
    "text": "then {graph}"
   },
   {
-   "wants": "refusal: {name} is not a nous; one is written HARNESS[@ACCOUNT]/MODEL[:EFFORT], or is a name",
-   "where": "error line under a form in the terminal interface, one short sentence with its full stop",
-   "text": "{name} is not a nous; one is written HARNESS[@ACCOUNT]/MODEL[:EFFORT], or is a name."
-  },
-  {
-   "wants": "refusal: {name} is a virtual nous, and needs a graph",
-   "where": "error line under a form in the terminal interface, one short sentence with its full stop",
-   "text": "{name} is a virtual nous, and needs a graph."
-  },
-  {
    "wants": "refusal: {name} says nothing; give it more tries or a then",
    "where": "error line under a form in the terminal interface, one short sentence with its full stop",
    "text": "{name} says nothing; give it more tries or a then."
