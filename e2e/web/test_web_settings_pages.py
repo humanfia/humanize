@@ -8,8 +8,10 @@ what the page shows meanwhile. Each test runs in Chromium and in WebKit.
 
 from __future__ import annotations
 
+import os
 import re
 import socket
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -20,8 +22,6 @@ from tests.integration.doubles_core import install
 from tests.integration.doubles_web import served
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from playwright.sync_api import Locator, Page
 
 pytestmark = [
@@ -511,6 +511,238 @@ def test_a_runtime_falls_back_to_one_picked_of_any_backend_and_is_saved(
             ".runtimes.find((one) => one.name === 'gpu').fallback"
         )
         assert kept_as == ["docker:box"]
+
+
+def test_a_runtime_is_written_on_the_form_its_backends_schema_draws(
+    project: Path, engine: str, tmp_path: Path
+) -> None:
+    """Docker's fields as its Config declares them, written down as the old form wrote them."""
+    wire = Wire()
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        go(page, "/settings/runtimes")
+        page.locator("[data-hmz=runtime-add]").click()
+        form = page.locator("[data-hmz=write-runtime]")
+        form.locator("#runtime-backend").select_option("docker")
+        form.locator("#runtime-name").fill("box")
+        fields = form.locator("[data-hmz=runtime-fields] [data-field]")
+        # In the order its schema says, each called what its hints call it.
+        expect(fields.first.locator("label")).to_have_text("Endpoint")
+        expect(form.locator("#runtime-endpoint")).to_have_value("local")
+        expect(form.locator("label[for=runtime-container]")).to_have_text(
+            "Running container"
+        )
+        form.locator("#runtime-memory").fill("16")
+        gpus = form.locator("[data-field=gpus]")
+        gpus.get_by_role("button", name="Add").click()
+        gpus.locator("input").fill("0")
+        form.get_by_role("button", name="Add", exact=True).last.click()
+        row = page.locator("[data-hmz=runtime][data-name=box]")
+        expect(row).to_contain_text("Memory 16 GiB")
+        expect(row.locator("td").first).to_have_text("Docker container")
+        saved = wire.params("runtimes.set")[-1]
+        assert saved["config"]["memory"] == 16 * 2**30
+        assert saved["config"]["gpus"] == ["0"]
+        # Every field the form has, as the form before it wrote each: the same settings.
+        written = (
+            Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml"
+        ).read_text()
+        assert written.split("[runtimes.docker.box]\n", 1)[1].split("\n\n")[
+            0
+        ].strip() == (
+            'endpoint = "local"\ntls_dir = ""\ncontainer = ""\nexec_user = ""\n'
+            'exec_env = []\nexec_wrapper = []\nimage = ""\nruntime = ""\n'
+            'run_args = []\nname_prefix = ""\ncpus = 0\nmemory = 17179869184\n'
+            'gpus = ["0"]\ngpu_memory = 0\nmax_containers = 0\nfallback = []'
+        )
+
+        # What its Config refuses is said under the field it is of.
+        row.get_by_role("button", name="Edit").click()
+        form.locator("#runtime-cpus").fill("")
+        page.evaluate(
+            "() => { const one = document.querySelector('#runtime-cpus');"
+            " one.type = 'text'; one.value = 'many' }"
+        )
+        form.get_by_role("button", name="Save", exact=True).click()
+        expect(form.locator("[data-field=cpus] [data-hmz=field-error]")).to_have_text(
+            "Write a number."
+        )
+
+
+#: A backend of the user's own, in their home's `.hmz/backends`: a field of every kind.
+_TOY_TOML = """format = "0"
+type = "env-backend"
+id = "toy"
+name = "Toy cloud"
+description = "Machines of a cloud that is not there."
+
+[backend]
+object = "toy_backend:Toy"
+env-mixins = ["cpu"]
+pool = "compute"
+"""
+
+_TOY = """
+from typing import Literal
+
+from pydantic import Field, field_validator
+
+from hmz.envbackends import Check, Config, EnvUnavailable, hints
+
+
+class ToyConfig(Config):
+    region: str = Field(default="", json_schema_extra=hints(label="Region", order=0))
+    slots: int = Field(default=2, ge=0, json_schema_extra=hints(label="Slots", order=1))
+    fast: bool = Field(default=False, json_schema_extra=hints(label="Fast", order=2))
+    tier: Literal["small", "large"] = Field(
+        default="small", json_schema_extra=hints(label="Tier", order=3)
+    )
+    token: str = Field(
+        default="", json_schema_extra=hints(label="Token", order=4, secret=True)
+    )
+
+    @field_validator("region")
+    @classmethod
+    def _somewhere(cls, region: str) -> str:
+        if region == "nowhere":
+            raise ValueError("there is no such region")
+        return region
+
+
+class Toy:
+    config = ToyConfig
+
+    async def open(self, config, req):
+        raise EnvUnavailable("a toy opens nothing")
+
+    async def close(self, sandbox):
+        return None
+
+    async def check(self, config):
+        return Check(ok=True, message="here", details={"version": f"toy {config.tier}"})
+"""
+
+
+def _toy(at: Path, id_: str = "toy") -> Path:
+    """Writes the toy backend's package, under `id_`."""
+    at.mkdir(parents=True)
+    (at / "hmz.toml").write_text(_TOY_TOML.replace('id = "toy"', f'id = "{id_}"'))
+    (at / "toy_backend.py").write_text(_TOY)
+    return at
+
+
+def test_a_runtime_of_a_backend_of_the_users_own_is_written_and_checked(
+    project: Path, engine: str, tmp_path: Path
+) -> None:
+    """A backend hmz never shipped: called what it calls itself, its form its Config's."""
+    _toy(tmp_path / "home" / ".hmz" / "backends" / "toy")
+    wire = Wire()
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        go(page, "/settings/runtimes")
+        form = page.locator("[data-hmz=write-runtime]")
+        form.locator("#runtime-backend").select_option(label="Toy cloud")
+        expect(form.locator("[data-hmz=runtime-backend-about]")).to_have_text(
+            "Machines of a cloud that is not there."
+        )
+        expect(form.locator("[data-hmz=runtime-fields] label")).to_have_text(
+            ["Region", "Slots", "Fast", "Tier", "Token"]
+        )
+        expect(form.locator("#runtime-slots")).to_have_value("2")
+        expect(form.locator("#runtime-token")).to_have_attribute("type", "password")
+        expect(form.locator("#runtime-tier option")).to_have_text(["small", "large"])
+        form.locator("#runtime-name").fill("cloud")
+        form.locator("#runtime-region").fill("nowhere")
+        form.locator("#runtime-fast").check()
+        form.locator("#runtime-tier").select_option("large")
+        form.locator("#runtime-token").fill("s3cret")
+        add = form.get_by_role("button", name="Add", exact=True).last
+        add.click()
+        # Its Config's own words, under the field they are of.
+        expect(
+            form.locator("[data-field=region] [data-hmz=field-error]")
+        ).to_contain_text("there is no such region")
+        form.locator("#runtime-region").fill("north")
+        add.click()
+        row = page.locator("[data-hmz=runtime][data-name=cloud]")
+        expect(row.locator("td").first).to_have_text("Toy cloud")
+        expect(row).to_contain_text("Region north")
+        expect(row).not_to_contain_text("s3cret")
+        assert wire.params("runtimes.set")[-1]["config"] == {
+            "region": "north",
+            "slots": 2,
+            "fast": True,
+            "tier": "large",
+            "token": "s3cret",
+        }
+        row.get_by_role("button", name="Check").click()
+        expect(row.locator("[data-hmz=check-said]")).to_contain_text("toy large")
+
+        # A secret is never shown back, and kept where it is not typed again.
+        row.get_by_role("button", name="Edit").click()
+        expect(form.locator("#runtime-token")).to_have_value("")
+        form.locator("#runtime-slots").fill("5")
+        form.get_by_role("button", name="Save", exact=True).click()
+        expect(row).to_contain_text("Slots 5")
+        assert wire.params("runtimes.set")[-1]["config"]["token"] == "s3cret"
+
+
+def test_runtimes_a_backend_finds_are_brought_in(
+    project: Path, engine: str, tmp_path: Path
+) -> None:
+    """The hosts of an ssh config, as the ssh backend finds them, each brought in as found."""
+    config = tmp_path / "ssh_config"
+    config.write_text(
+        "Host gpu1\n  HostName gpu1.example\n  User ann\n\n"
+        "Host gpu2\n  HostName gpu2.example\n"
+    )
+    wire = Wire()
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        go(page, "/settings/runtimes")
+        finding = page.locator("[data-hmz=discover-runtimes]")
+        expect(finding.locator("#discover-backend option")).to_have_text(["SSH host"])
+        finding.locator("#discover-source").fill(str(config))
+        finding.get_by_role("button", name="Find").click()
+        found = finding.locator("[data-hmz=discovered-one]")
+        expect(found).to_have_count(2)
+        expect(found.locator("b")).to_have_text(["gpu1", "gpu2"])
+        found.first.locator("input[type=checkbox]").check()
+        finding.get_by_role("button", name="Add picked").click()
+        row = page.locator("[data-hmz=runtime][data-name=gpu1]")
+        expect(row).to_contain_text("imported")
+        expect(found.first.locator("input[type=checkbox]")).to_be_disabled()
+        assert not [
+            one for one, _ in wire.calls if one in ("runtimes.hosts", "runtimes.import")
+        ]
+
+        # Or opened on the form, to be changed first.
+        found.nth(1).get_by_role("button", name="Edit first").click()
+        form = page.locator("[data-hmz=write-runtime]")
+        expect(form.locator("#runtime-name")).to_have_value("gpu2")
+        expect(form.locator("#runtime-alias")).to_have_value("gpu2")
+
+
+def test_env_backends_are_listed_installed_and_removed(
+    project: Path, engine: str, tmp_path: Path
+) -> None:
+    """Every backend with where it came from; one installed from a directory, then removed."""
+    source = _toy(tmp_path / "toy-src", "toy2")
+    with served() as site, opened(site, engine=engine) as page:
+        go(page, "/settings/backends")
+        listing = page.locator("[data-hmz=backends]")
+        docker = listing.locator("[data-hmz=backend][data-id=docker]")
+        expect(docker).to_contain_text("Built in")
+        expect(docker).to_contain_text("accelerated")
+        expect(docker.get_by_role("button", name="Remove")).to_have_count(0)
+        installing = page.locator("[data-hmz=install-backend]")
+        installing.locator("#backend-source").fill(str(source))
+        installing.get_by_role("button", name="Install").click()
+        toy = listing.locator("[data-hmz=backend][data-id=toy2]")
+        expect(toy).to_contain_text("Toy cloud")
+        expect(toy).to_contain_text("Installed")
+        expect(toy).to_contain_text("compute")
+        expect(toy.locator("[data-hmz=backend-error]")).to_have_count(0)
+        toy.get_by_role("button", name="Remove").click()
+        page.get_by_role("button", name="Remove").last.click()
+        expect(toy).to_have_count(0)
 
 
 def _heading(page: Page, path: Path | str) -> Locator:
