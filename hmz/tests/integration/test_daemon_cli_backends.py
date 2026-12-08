@@ -90,7 +90,7 @@ def test_a_backend_is_installed_hidden_by_the_projects_and_removed(
     (mine / "bad").mkdir()
     (mine / "bad" / "hmz.toml").write_text('format = "0"\ntype = "env-backend"\n')
     listed = _json(capsys, "backends", "list")
-    # Humanize's own are listed too, as builtin.
+    # Humanize's own, found as `builtin`, are listed beside it.
     assert [
         (one["id"], one["origin"])
         for one in listed["backends"]

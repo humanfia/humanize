@@ -8,7 +8,7 @@ description: Write the kind of machine environments are brought up on, as a pack
 An env backend is the kind of machine an environment is brought up on: what `-e <backend>@<runtime>/<path>` names before the `@`. This machine, an ssh host, a container on a docker daemon and a job on a Slurm cluster are each one, and a sandbox platform of your own can be one too. A backend is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and is written against `hmz.envbackends`.
 
 ::: warning In progress
-hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages; `ssh` is one already. Until each has, hmz opens it itself, and a package found under its id opens its environments in its place.
+hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages (`ssh` and `apple-container` are already); until each has, hmz opens it itself, and a package found under its id opens its environments in its place.
 :::
 
 ## The package
@@ -145,6 +145,14 @@ A runtime that hands out a pool of machines, such as a docker daemon or a cluste
 2. `allocation(name, labels)` reads what each running machine holds off its labels, and `stale(...)` says which of them a run that died left behind.
 3. `shared(asked, has, held, where=..., role=...)` works out the share this machine gets, or raises `ResourceUnmet` naming everything that is short and who holds it.
 4. `labels(provider, role, share)` is what to label the machine with, so that the next run counts it.
+
+## A worked example: `apple-container`
+
+hmz's own backends are packages like any other, under `hmz/src/hmz/envbackends/builtin/<module>/` in hmz's source, found as `builtin` and shadowed by a package of the same id in any other place. `apple-container` is a short one to read: its `hmz.toml` says `env-mixins = ["cpu", "memory", "image"]`, `pool = "compute"` and `here-default = true`, and its module is `hmz.envbackends.builtin.apple_container`.
+
+- `ContainerConfig` is the settings `runtimes.apple-container.<name>` has always held (`image`, `run_args`, `cpus`, `memory`, `max_containers`), so settings files written before it was a package read the same.
+- `open` refuses a role asking for a GPU, holds the runtime with `held_async`, lists the running containers, works out the share with `shared`, and starts a container labelled with `labels(...)`, sized to that share. Its sandbox's target is `apple-container://<name>`, and its `workdir` is the one asked for with `~` read as this Mac's home, which the container holds at the same path.
+- `close` deletes the container, by its name alone where another process's host started it; `sweep`, which hmz calls before `open`, takes down the containers `stale` says dead runs left; `check` asks `container system status` and holds the runtime up against what the Mac has.
 
 ## Next
 

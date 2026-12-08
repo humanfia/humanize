@@ -635,7 +635,7 @@ def test_a_found_backends_own_takes_only_the_mixins_it_serves(toys: None) -> Non
             "nope",
             (
                 "no env backend nope is installed; install it with hmz backends "
-                "install, or name one of apple-container, cpu, docker, "
+                "install, or name one of cpu, "
             ),
         ),
         ("No_Id", "which is no env backend's id"),

@@ -202,7 +202,7 @@ def test_parse_envs_takes_any_backend_there_is(saved: Saved, toys: None) -> None
 @pytest.mark.parametrize(
     ("value", "says"),
     [
-        ("r=nope/x", r"'nope' is not a backend; one of apple-container, docker, far, "),
+        ("r=nope/x", r"'nope' is not a backend; one of docker, far, "),
         ("r=far/x", "far has nothing on this machine; name a runtime"),
         (
             "r=far@box/x",

@@ -103,7 +103,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `reach.local` | this machine's daemon as a client reaches it: started where none runs, and the hosts it holds asked about and attached to | `reach.link`, `rpc` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports, `model.budget`'s and `model.kinds`' among them | `coganchor.faking` |
 | `envbackends` | the env backend API: the interface a backend implements, and sharing a runtime's machines between runs; and the host process a backend runs in and the bridge an `exec://` target runs commands through | `flows`, `rpc` |
-| `envbackends.builtin` | Humanize's own env backends, each a package of its own (`builtin/<id>/hmz.toml`) found and run as any other is | `coganchor`, `envbackends`, `flows`, `rpc` |
+| `envbackends.builtin` | hmz's own env backends, each a package under `envbackends/builtin/<module>/` found and run as any other is: `apple_container`, `ssh` | `coganchor`, `envbackends`, `flows`, `rpc` |
 | `runtime` | the rest of `runtime/` not named below, `runtime.backending` among it: env backend packages found, installed, and called through the host each runs in | `envbackends`, `flows`, `rpc` |
 | `runtime.kept` | an agent read back off this machine's settings, where a harness's name is no virtual nous | `coganchor.backends` |
 | `runtime.settings` | `settings.toml` | `runtime.kept`, `coganchor.machines.store`, `coganchor.settings` |
@@ -116,7 +116,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers; and where flows come from: the `hmz.toml` of flows and flowverses, finding, loading and installing them | `coganchor`, `envbackends`, `flows`, `runtime.backending` (which env backends there are, and the host each runs in), `runtime.epic`, `runtime.telemetry` |
 | `runtime.runner` | the `hmz exec` line | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings`, `.telemetry` |
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
-| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `envbackends`, `reach.daemons`, `rpc`, `flows`, and `runtime.backending` (a packaged backend's runtimes checked and discovered), `runtime.backing`, `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
+| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `envbackends`, `reach.daemons`, `rpc`, `flows`, and `runtime.backing`, `.backending` (a runtime of a backend that is a package, checked and discovered through its host), `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
 | `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `p2p`, `reach`, `rpc`, `runtime`, `trust` |
 | `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.local`, `reach.routes`, `rpc`, `runtime`, `words` (the languages the terminal interface may be set to) |
 | `sdk` | the Python API another program calls: a client of a daemon | `daemon`, `flows`, `reach`, `rpc`, `runtime` |

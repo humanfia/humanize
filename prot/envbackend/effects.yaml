@@ -46,12 +46,13 @@ env:
     - TMPDIR  # where XDG_RUNTIME_DIR names none, as Python's temporary directory is found
     - TEMP
     - TMP
-    - HOME  # used by hmz's built-in ssh backend: ~ of an ssh config, as ssh reads it
+    - HOME  # hmz's built-in apple-container backend: a `~/...` workdir read as this Mac's home; hmz's built-in ssh backend: ~ of an ssh config, as ssh reads it
   write:
     - SSH_ASKPASS_REQUIRE  # used by hmz's built-in ssh backend: "never", in check's ssh only
 
 subprocess:
   exec:
+    - container  # hmz's built-in apple-container backend: system status, list, run, delete --force
     - ssh  # used by hmz's built-in ssh backend: check, one sh script down the runtime's target, in a session of its own
   ipc:
     - signal:0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent

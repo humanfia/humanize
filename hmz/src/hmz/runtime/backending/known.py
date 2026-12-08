@@ -72,8 +72,8 @@ class Kind:
 
 
 #: Humanize's own backends, as their packages will say them: what is asked of each where no
-#: package of its id is found. Each serves every mixin but Apple's, which has no GPU: an image
-#: declared for a machine that is no container is read past, as it always was, not refused.
+#: package of its id is found. Each serves every mixin: an image declared for a machine that
+#: is no container is read past, as it always was, not refused.
 OWN: Mapping[str, Kind] = MappingProxyType(
     {
         one.id: one
@@ -94,12 +94,6 @@ OWN: Mapping[str, Kind] = MappingProxyType(
                 EnvBackendKind.SWARM,
                 frozenset(MIXINS),
                 "accelerated",
-                here_default=True,
-            ),
-            Kind(
-                EnvBackendKind.APPLE_CONTAINER,
-                frozenset({"cpu", "memory", "image"}),
-                "compute",
                 here_default=True,
             ),
             Kind(
