@@ -196,8 +196,8 @@ print([one.name for one in hmz.nous.all()])
 
 | Store | What you can do |
 | --- | --- |
-| `hmz.flows` | List available flows (`all`), find a file (`find`), read its summary (`about`), inspect roles and params (`declared`), check resumption support (`resumes`), copy into the project (`fork`), and list active flow calls in this process (`running`). |
-| `hmz.verses` | Manage flowverses (`all`, `nearest`, `find`, `add`, `fetch`, `remove`, `index`, `holds`, `edited`, `standing`, `where`, `plain`, `whence`) and installed flows (`install`, `uninstall`, `installed`, `updates`). |
+| `hmz.flows` | List available flows (`all`), read one's summary (`about`), inspect its roles and params (`declared`), check resumption support (`resumes`), copy it into the project (`fork`), and list the flow calls active in the daemon (`running`). |
+| `hmz.verses` | Manage flowverses (`all`, `nearest`, `find`, `add`, `fetch`, `remove`, `index`, `holds`, `edited`, `plain`, `whence`) and installed flows (`install`, `uninstall`, `installed`, `updates`). |
 | `hmz.accounts` | List accounts (`all`, `find`), inspect sign-in methods and requirements (`ways`, `way`, `wants`, `asks`), create, sign in or update accounts (`make`, `sign_in`, `correct`, `remove`), copy to compatible coding agents (`serves`, `copies`), parse `NAME=VALUE` lines (`env`), and read or refresh models (`models`, `asked`, `stale`, `ask`). The daemon holds every account; you get the names of an account's variables, never their values. |
 | `hmz.nous` | Read nous definitions (`all`, `rule`, `reads`, `entry`, `spec`), write them (`write`, `put`, `retrying`, `then`, `renamed`, `clear`), validate without writing (`check`, `checked`, `graph`, `shown`), and list wait policies, balance strategies, and fault classes (`default`, `policies`, `named`, `strategies`, `faults`). Every read and write goes through this machine's daemon. |
 | `hmz.runtimes` | List runtimes (`kinds`, `all`, `find`), create or update them (`new`, `add`, `write`, `remove`), import SSH hosts of the daemon's machine (`hosts`, `import_ssh`), and have the daemon test them (`check`). |

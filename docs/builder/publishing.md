@@ -166,12 +166,12 @@ from hmz.sdk import Hmz
 
 flows = Hmz().flows
 print(os.path.relpath(flows.fork("@team/review")))
-print(os.path.relpath(flows.find("review")))
+print([one.name for one in flows.all() if one.whose == "local"])
 ```
 
-![The script's output: the flow is copied to .hmz/flows/review, and the name review now resolves to the copy](/shots/builder-publishing-fork.svg)
+![The script's output: the flow is copied to .hmz/flows/review, and is now offered as @local/review](/shots/builder-publishing-fork.svg)
 
-`fork` returns the path to the new directory. Pass `into=` to copy to a different location. It raises `ValueError` if the source flow does not exist or the destination already exists.
+`fork` returns the path to the new directory, and the copy is offered as `@local/<name>`. It raises `Refused` (a `ValueError`) if the source flow does not exist or the destination already exists.
 
 To publish your modified flow, move the directory into its own repository and add a manifest to an index.
 

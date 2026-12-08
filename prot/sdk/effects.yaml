@@ -13,20 +13,14 @@ filesystem:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
     - ${XDG_DATA_HOME}/hmz/providers/**
-    - ${XDG_DATA_HOME}/hmz/flowverses/**
-    - ${XDG_DATA_HOME}/hmz/flows/**
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
     - ${HOME}/.ssh/config  # and the files it includes
-    - "{workspace}/.hmz/flows/**"
     - "{arg:archive}"  # a .hmzepic to import
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `workspaces`, under its lock
-    - ${XDG_DATA_HOME}/hmz/flowverses/**
-    - ${XDG_DATA_HOME}/hmz/flows/**
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
     - ${TMPDIR}/hmz-{uid}/daemon.log
-    - "{workspace}/.hmz/flows/**"  # `Flows.fork`
     - "{arg:destination}"  # what a member is told to write, as the `output` of `Epics.bundled` and `Epics.traced`
   create:
     - ${XDG_CONFIG_HOME}/hmz/
@@ -37,7 +31,6 @@ filesystem:
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
     - "{arg:destination}/"  # the directories an `output` of `Epics.bundled` or `Epics.traced` is in
   delete:
-    - ${XDG_DATA_HOME}/hmz/flowverses/**
     - ${TMPDIR}/hmz.*/
     - /tmp/*/
   tmpdir: true
@@ -45,9 +38,6 @@ filesystem:
 network:
   outbound:
     - https://o4511914126344192.ingest.us.sentry.io:443
-    - https://github.com:443/humanfia/flowverse  # by git
-    - https://github.com:443/{owner}/{repo}  # a flow's repository, or a skill a flow names, by git
-    - git+{settings:flowverses}
   listen: []
 
 env:
