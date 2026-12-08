@@ -99,7 +99,8 @@ class Described:
       pool: The pool roles it fills: `accelerated`, `compute` or `none`.
       here_default: Whether `-e <id>/<path>`, naming no runtime, is it on this machine.
       schema: The JSON Schema of its `Config`, each field's form hints in it (`label`,
-        `order`, `secret`, `file`, `textarea`, `readOnly`); None where its host could not say.
+        `order`, `secret`, `file`, `textarea`, `advanced`, `readOnly`); None where its host
+        could not say.
       discovers: Whether it finds runtimes set up on this machine (`runtimes.discover`).
       addresses: Whether it reaches a machine nobody saved, `-e <id>@[<address>]/...`.
       error: Why its host could not be asked, or "" where it answered.

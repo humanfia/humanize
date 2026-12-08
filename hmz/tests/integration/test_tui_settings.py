@@ -430,7 +430,14 @@ async def test_a_docker_runtime_is_written_as_its_hand_written_form_wrote_it(
     async with app.run_test(size=SIZE) as pilot:
         form = await adds(pilot, "docker")
         await shows(pilot, "New runtime · Docker", "Endpoint", "Detect")
-        assert rows(app)[:2] == ["endpoint", "name"]  # type: ignore[arg-type]
+        assert rows(app)[:2] == ["endpoint", "name"]
+        # What the backend keeps for rare needs is folded away under one row, until asked.
+        assert "exec_user" not in rows(app)
+        await picks(pilot, "\x1eadvanced", "on")
+        await shows(pilot, "Running container")
+        assert {"exec_user", "name_prefix"} <= set(rows(app))
+        await picks(pilot, "\x1eadvanced", "off")
+        assert "exec_user" not in rows(app)
 
         await onto(pilot, "image")
         await pilot.press(*"ubuntu:24.04", "enter")
@@ -628,6 +635,13 @@ async def test_hosts_of_an_ssh_config_are_imported_and_one_by_hand_is_left(
         await pilot.click("#act-done")
 
         await shows(pilot, "alpha imported from", "left beta")
+        # An imported host says its alias, which unfolds what is otherwise folded away.
+        app.screen.query_one("#choices", OptionList).focus()
+        await opens(pilot, "ssh/alpha")
+        await opens(pilot, "corrects")
+        await on(pilot, Runtiming)
+        await shows(pilot, "Edit ssh/alpha", "Alias", "SSH config")
+        assert {"alias", "config"} <= set(rows(app))
     saved = cast("dict[str, dict[str, dict[str, object]]]", kept(tmp_path)["runtimes"])
     assert set(saved["ssh"]) == {"alpha"}
     assert saved["ssh"]["alpha"]["alias"] == "alpha"

@@ -151,7 +151,7 @@ class SwarmConfig(Config):
         default=(), json_schema_extra=hints(label="Run arguments", order=3)
     )
     name_prefix: str = Field(
-        default="", json_schema_extra=hints(label="Name prefix", order=4)
+        default="", json_schema_extra=hints(label="Name prefix", order=4, advanced=True)
     )
     cpus: float = Field(default=0.0, json_schema_extra=hints(label="CPUs", order=5))
     memory: int = Field(default=0, json_schema_extra=hints(label="Memory", order=6))

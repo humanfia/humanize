@@ -40,6 +40,7 @@ class _Box(Config):
     )
     key: str = pydantic.Field(default="", json_schema_extra=hints(file=True))
     notes: str = pydantic.Field(default="", json_schema_extra=hints(textarea=True))
+    prefix: str = pydantic.Field(default="", json_schema_extra=hints(advanced=True))
 
 
 class _Backend:
@@ -191,6 +192,8 @@ def test_a_configs_schema_carries_the_hints() -> None:
     assert fields["token"]["secret"] is True
     assert fields["key"]["file"] is True
     assert fields["notes"]["textarea"] is True
+    assert fields["prefix"]["advanced"] is True
+    assert "advanced" not in fields["notes"]
     assert fields["name"]["readOnly"] is True
     assert schema["required"] == ["host"]
 

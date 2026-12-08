@@ -9,7 +9,9 @@ that the three interfaces read as one. An area keeps its texts in a file of its 
 
 This fills each `text` left empty (every one with `--redo`) and keeps the model beside them. An
 entry counting something with `{n}` has a `"one": ""` beside its `text`, which is filled with
-what it is for exactly one.
+what it is for exactly one. What a text is in another language the interfaces speak is written
+beside it by hand, under that language's tag (`"zh-Hans"`, `"zh-Hant"`), and kept as it is
+here: a text rewritten with `--redo` wants those read again.
 
     ARGON_API_KEY=… uv run python tools/words_argon.py hmz/src/hmz/words/argon/devices.json
 

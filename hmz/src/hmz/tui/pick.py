@@ -9156,6 +9156,10 @@ _WORKDIR, _FALLEN_TO = "workdir", "fallback"
 #: The fields of a backend's `Config` no form asks: what Humanize says of a runtime itself.
 _NOT_ASKED = frozenset({"name", "backend", _WORKDIR, _FALLEN_TO})
 
+#: The row that unfolds the fields a backend marks `advanced`: no field of a `Config` is
+#: called so, its names being Python's.
+_ADVANCED = "\x1eadvanced"
+
 #: The resources a check measures, by the field of a `Config` that limits each: what
 #: detecting writes into a form whose backend has such a field.
 _DETECTED = ("cpus", "memory", "gpus")
@@ -9301,6 +9305,7 @@ class _Field(NamedTuple):
       file: Whether it is a path on this machine, finished as it is typed.
       textarea: Whether it is text of many lines.
       required: Whether the backend refuses a runtime without it.
+      advanced: Whether it is for rare needs, which a form folds away under `Advanced`.
     """
 
     key: str
@@ -9313,6 +9318,7 @@ class _Field(NamedTuple):
     file: bool = False
     textarea: bool = False
     required: bool = False
+    advanced: bool = False
 
     @property
     def sized(self) -> bool:
@@ -9476,6 +9482,7 @@ def _fields(schema: Mapping[str, Any] | None) -> list[_Field]:
                     secret=field.get("secret") is True,
                     file=field.get("file") is True,
                     textarea=field.get("textarea") is True,
+                    advanced=field.get("advanced") is True,
                     required=key in required,
                 ),
             )
@@ -10096,6 +10103,19 @@ class Runtiming(Form["Runtime"]):
             field.key: _typed_as(field, self._base.get(field.key, field.default))
             for field in self._asks
         }
+        # Folded away unless one of them already says something its backend would not.
+        if any(field.advanced for field in self._asks):
+            self._typed_in[_ADVANCED] = (
+                _YES
+                if any(
+                    field.advanced
+                    and field.key in self._base
+                    and self._base[field.key] != field.default
+                    and not _plain(self._base[field.key])
+                    for field in self._asks
+                )
+                else _NO
+            )
         if one is None:
             # What a field holds where nothing is written, written in as the form's guess:
             # the first letter typed into one replaces it rather than lands after it.
@@ -10150,8 +10170,22 @@ class Runtiming(Form["Runtime"]):
         )
 
     def asked(self) -> list[Question]:
-        """The first field, the name, the rest of the fields, and Humanize's own last."""
-        rows = [self._question(field) for field in self._asks]
+        """The first field, the name, the rest, `Advanced` and its, and Humanize's own last."""
+        rows = [self._question(field) for field in self._asks if not field.advanced]
+        folded = [field for field in self._asks if field.advanced]
+        if folded:
+            rows.append(
+                Question(
+                    _ADVANCED,
+                    t("Advanced"),
+                    t(
+                        "the fields a backend keeps for rare needs; shown once any is set"
+                    ),
+                    _STEPS,
+                )
+            )
+            if self._typed_in.get(_ADVANCED) == _YES:
+                rows.extend(self._question(field) for field in folded)
         if self._one is None:
             rows.insert(
                 1 if self._first is not None else 0,
@@ -10174,6 +10208,8 @@ class Runtiming(Form["Runtime"]):
 
     def choices(self, held: str) -> Sequence[str]:
         """On and off for a switch, and a field's few values for one of them."""
+        if held == _ADVANCED:
+            return (_YES, _NO)
         field = self._of.get(held)
         if field is None:
             return ()

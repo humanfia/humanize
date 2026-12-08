@@ -11968,7 +11968,7 @@
               "object",
               "null"
             ],
-            "description": "The JSON Schema of its Config (model_json_schema()), each field's form hints in it -- label, order, secret, file, textarea, readOnly; null where its host could not say."
+            "description": "The JSON Schema of its Config (model_json_schema()), each field's form hints in it -- label, order, secret, file, textarea, advanced, readOnly; null where its host could not say."
           },
           "discovers": {
             "type": "boolean",

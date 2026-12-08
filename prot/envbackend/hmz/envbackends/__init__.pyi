@@ -86,6 +86,7 @@ def hints(
     secret: bool = False,
     file: bool = False,
     textarea: bool = False,
+    advanced: bool = False,
 ) -> dict[str, pydantic.JsonValue]:
     """A `json_schema_extra` for a `Config` field saying how it is drawn.
 
@@ -93,7 +94,9 @@ def hints(
     else. `label`: shown instead of the field's name. `order`: fields with one come first,
     ascending, the rest after them in declaration order. `secret`: the value is masked and
     never sent back to a reader of the settings. `file`: the value is a path on the machine
-    of the reader. `textarea`: the value is text of many lines.
+    of the reader. `textarea`: the value is text of many lines. `advanced`: the field is for
+    rare needs, and a form may keep it out of sight until it is asked for or holds a value
+    other than its default.
     """
 
 class Config(pydantic.BaseModel):

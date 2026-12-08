@@ -102,6 +102,7 @@ the daemon's `runtimes.backends` (and `hmz runtimes backends`) hands it out for 
 | `secret=True` | Masked, and never shown back. |
 | `file=True` | With a way to pick a file of this machine. |
 | `textarea=True` | As a box of many lines. |
+| `advanced=True` | Folded away under **Advanced** in the terminal interface until it is opened, or until the field holds a value other than its default: for a field few runtimes set. |
 
 ```python
 class SandboxConfig(Config):
