@@ -604,7 +604,7 @@ jobs:
           BUILD: ${{ steps.kernel.outputs.cache-hit != 'true' }}
         run: |
           sudo apt-get update -qq
-          packages=(busybox-static cpio file musl-tools qemu-system-x86)
+          packages=(busybox-static cpio file jq musl-tools qemu-system-x86)
           if [[ $BUILD == true ]]; then
             packages+=(bc bison build-essential curl flex libelf-dev libssl-dev make xz-utils)
           fi
