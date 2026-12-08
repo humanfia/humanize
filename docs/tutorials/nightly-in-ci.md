@@ -31,14 +31,14 @@ Save this command as `ci/nightly.sh`. Because a CI runner starts empty and `hmz 
 #!/bin/sh
 # What the nightly job runs. More options of `hmz exec` go after it: a budget is required.
 hmz exec \
-  -f 'git+https://github.com/humanfia/flows@ralph_loop-v0.1.0#ralph_loop' \
+  -f 'git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop' \
   -a agent=claude/claude-opus-4-1:high \
   "$@" "$(cat TASK.md)"
 ```
 
 | Part | Meaning |
 | --- | --- |
-| `-f` | The flow: `ralph_loop` at tag `v0.1.0` of its repository. It repeats the task with one agent until the budget runs out. Find more flows in the [catalogue](https://humanfia.ai/flows/). |
+| `-f` | The flow: `ralph_loop` at its release tag `ralph_loop-v0.2.0`. It repeats the task with one agent until the budget runs out. Find more flows in the [catalogue](https://humanfia.ai/flows/). |
 | `-a` | The agent assignment for each role, as `ROLE=CLI/MODEL:EFFORT`. This flow has one role, `agent`. |
 | `-e` | The environment for each role, as `ROLE=BACKEND[@PROVIDER][/WORKDIR]`. Omit it here; the flow works in the current directory. |
 | `"$@"` | Extra options passed to the script, such as the budget, `--json`, and `--backup`. |

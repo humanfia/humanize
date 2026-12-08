@@ -92,7 +92,7 @@ Refs that `load` takes:
 | `<id>`, `<id>:<key>` | A flow by its `id`, looked up in the calling flow's own place first, then in `.hmz/flows/`, `~/.local/share/hmz/flows/`, the official flowverse and every other flowverse, in that order. The bare form is allowed only for a flow that declares one entry point; otherwise `FlowNotFound` lists its keys. |
 | `@<flowverse>/<id>`, with an optional `:<key>` | A flow of that flowverse only, as in `@local/shipped`. |
 | `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<key>` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. |
-| `<pip-style-vcs-url>[#<subdir>][:<key>]` | A flow in a repository, at its root or in the directory (or archive) after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr`. |
+| `<pip-style-vcs-url>[#<subdir>][:<key>]` | A flow in a repository, at its root or in the directory (or archive) after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`. |
 
 A flow is a directory holding an `hmz.toml`, or an archive holding one at its root or in its one top-level directory:
 

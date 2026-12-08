@@ -134,7 +134,7 @@ Pass a flow ref to `load`. `hmz exec -f` accepts the same forms, except `:review
 | `humanize1:gen-plan` | The entry point `gen-plan` of the flow `humanize1`. |
 | `@local/shipped` | A flow of one flowverse only: `@local`, `@user` or `@<flowverse>`. |
 | `./flows/mine`, `/abs/path`, `~/flows/mine.tar.gz` | A path to a flow directory, or to a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. A relative path starts from the workspace directory. |
-| `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr` | A repository, at the revision after `@`, in the directory (or archive) after `#`. `:<key>` picks an entry point there, with or without `#<subdir>`. |
+| `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr` | A repository, at the revision after `@`, in the directory (or archive) after `#`. `:<key>` picks an entry point there, with or without `#<subdir>`. |
 
 Humanize resolves a flow name in the calling flow's own place first: `@local`, `@user`, or the flowverse it was installed from. Next, it checks `@local`, `@user`, official, and other flowverses alphabetically.
 

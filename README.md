@@ -87,7 +87,7 @@ hmz exec -f ralph_loop -a agent=claude/claude-opus-5:high -p budget.cost=5 "Make
 Or name a release by its repository, with nothing installed:
 
 ```sh
-hmz exec -f git+https://github.com/humanfia/flows@ralph_loop-v0.1.0#ralph_loop \
+hmz exec -f git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop \
     -a agent=claude/claude-opus-5:high -p budget.cost=5 "Make the tests pass"
 ```
 

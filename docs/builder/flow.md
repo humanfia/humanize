@@ -160,7 +160,7 @@ Qualify the name to target a specific source:
 | `@user/tidy:main` | Your user flow in `~/.local/share/hmz/flows/`. |
 | `@theirs/review` | A flow installed from the `theirs` flowverse. |
 | `./drafts/tidy:main` | A path starting with `.`, `/`, or `~` to a flow directory or archive. |
-| `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr` | A flow directory (or archive) in a git repository, run directly without installing. |
+| `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr` | A flow directory (or archive) in a git repository, run directly without installing. |
 
 Pickers list flows in a different order: official, other flowverses alphabetically, project, then user. A name finds only your own flows and installed flows. If you name an uninstalled flow from a known flowverse, the run is refused with a message that says where to install it. See [Find and install flows](/user/flows) and the [catalogue of official flows](https://humanfia.ai/flows/).
 

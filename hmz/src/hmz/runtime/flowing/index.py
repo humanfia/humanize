@@ -369,7 +369,7 @@ def _referred(
         ordered: list[tuple[semver.Version, Version]] = []
         others: list[Version] = []
         for tag, sha in tagged:
-            if (bad := cache.bad(said.url, sha)) is not None:
+            if (bad := cache.bad(said.url, sha, said.path)) is not None:
                 skipped.append(Skipped(at, f"{tag}: {bad}"))
                 continue
             held = _ordered(tag, prefix)
@@ -400,11 +400,20 @@ def _referred(
 
 
 class _Asked(BaseModel):
-    """What one repository was found to be: its tags, and its commits that hold no flow."""
+    """What one repository was found to be: its tags, and its commits that hold no flow.
+
+    A commit is kept with the directory it holds no flow at, `<commit>#<dir>` (`<commit>#`
+    for the root): a commit may hold one flow of a repository and not another.
+    """
 
     tags: list[tuple[str, str]] | None = None
     error: str = ""
     bad: dict[str, str] = Field(default_factory=dict[str, str])
+
+
+def _at(commit: str, path: str) -> str:
+    """What a commit found to hold no flow at a directory of it is kept as."""
+    return f"{commit}#{path}"
 
 
 _ASKED: TypeAdapter[dict[str, _Asked]] = TypeAdapter(dict[str, _Asked])
@@ -446,12 +455,12 @@ class _Tags:
         asked.tags = found
         return found
 
-    def bad(self, url: str, commit: str) -> str | None:
+    def bad(self, url: str, commit: str, path: str) -> str | None:
         held = self._held.get(url)
-        return held.bad.get(commit) if held is not None else None
+        return held.bad.get(_at(commit, path)) if held is not None else None
 
-    def mark(self, url: str, commit: str, why: str) -> None:
-        self._held.setdefault(url, _Asked()).bad[commit] = why
+    def mark(self, url: str, commit: str, path: str, why: str) -> None:
+        self._held.setdefault(url, _Asked()).bad[_at(commit, path)] = why
         self._dirty = True
 
     def save(self) -> None:
@@ -616,7 +625,12 @@ def _fetched(one: Flowverse, entry: Listed, chosen: Version) -> tuple[Path, str,
             _held(at, entry.id, f"{shown} at {chosen.version}")
         except ValueError as why:
             cache = _Tags(one.name)
-            cache.mark(said.url, checkout.name, str(why).partition(": ")[2] or str(why))
+            cache.mark(
+                said.url,
+                checkout.name,
+                said.path,
+                str(why).partition(": ")[2] or str(why),
+            )
             cache.save()
             raise
         return at, checkout.name, said.path
