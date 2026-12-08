@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from hmz.model import verses as model_verses
+from hmz.model.verses import LOCAL, USER
 from hmz.runtime import Flows, Flowverses, flowing
 from hmz.runtime.flowing import index, verses
 
@@ -51,7 +53,6 @@ ONE = cast("Any", Verse("theirs"))
         ("edited", (ONE,), verses, "edited", (Path("/verses/x"),)),
         ("standing", (ONE,), verses, "standing", (Path("/verses/x"),)),
         ("where", ("theirs",), verses, "where", ("theirs",)),
-        ("plain", ("https://u:p@h/r",), verses, "plain", ("https://u:p@h/r",)),
     ],
 )
 def test_each_question_about_the_places_is_asked_of_the_engine(
@@ -79,20 +80,22 @@ def test_a_name_that_is_no_flows_is_not_installed(stand: Stands) -> None:
 
 
 def test_where_a_place_came_from_is_said_with_nothing_secret(stand: Stands) -> None:
-    stand(verses, "plain", "https://h/repo")
+    scrubbed = stand(model_verses, "plain", "https://h/repo")
     places = Flowverses()
 
+    assert places.plain("https://t@h/repo") == "https://h/repo"
     assert (
         places.whence(cast("Any", Verse("theirs", "https://t@h/repo")))
         == "https://h/repo"
     )
+    assert [args for args, _ in scrubbed.calls] == [("https://t@h/repo",)] * 2
     assert places.whence(cast("Any", Verse("theirs"))) == "-"
     assert places.whence(cast("Any", Verse("theirs")), "nowhere") == "nowhere"
-    assert places.whence(cast("Any", Verse(verses.LOCAL))) == (
-        f"your own flows in {verses.shown(verses.LOCAL)}"
+    assert places.whence(cast("Any", Verse(LOCAL))) == (
+        f"your own flows in {verses.shown(LOCAL)}"
     )
-    assert places.whence(cast("Any", Verse(verses.USER, "x"))) == (
-        f"your own flows in {verses.shown(verses.USER)}"
+    assert places.whence(cast("Any", Verse(USER, "x"))) == (
+        f"your own flows in {verses.shown(USER)}"
     )
 
 

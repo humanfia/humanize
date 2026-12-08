@@ -66,7 +66,6 @@ def _hmz() -> Any:
     return SimpleNamespace(
         workspace="/w",
         settings=_Settings(),
-        verses=SimpleNamespace(plain=str),
         backups=SimpleNamespace(targets=list, defaults=list),
     )
 

@@ -8,6 +8,7 @@ import pytest
 
 from hmz import data
 from hmz.flows import FlowNotFound, FlowRefError
+from hmz.model.verses import INDEX, LOCAL, OFFICIAL, USER
 from hmz.runtime.flowing.finding import (
     ENTRY,
     Offer,
@@ -24,7 +25,7 @@ from hmz.runtime.flowing.finding import (
     within,
 )
 from hmz.runtime.flowing.index import RECORD, kept
-from hmz.runtime.flowing.verses import INDEX, LOCAL, OFFICIAL, USER, named, under
+from hmz.runtime.flowing.verses import named, under
 from tests.unit.runtime.flowing.doubles_u10 import (
     cloned,
     flow_dir,

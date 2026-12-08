@@ -83,6 +83,7 @@ from hmz.coganchor.agents import SWARM, driver
 from hmz.model.agents import Runs, parted
 from hmz.model.budget import Budget, Graceful
 from hmz.model.figures import lasting, money, thousands
+from hmz.model.verses import plain
 from hmz.runtime.telemetry import KEPT, SENT
 from hmz.words import known, t
 
@@ -7077,19 +7078,6 @@ _NAMED, _URL, _BRANCH, _DEFAULT = "name", "url", "branch", "default"
 _ONE_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 
 
-#: Whatever was signed into a URL, between `//` and `@`.
-_SIGNED_IN = re.compile(r"(?<=//)[^/@]+@")
-
-
-def _struck(url: str) -> str:
-    """A backup target's URL as a row may show it, with whatever was signed into it struck.
-
-    The daemon answers each struck already; one typed here since is held whole until the
-    settings are saved, and is drawn no less struck for it.
-    """
-    return _SIGNED_IN.sub("***@", url, count=1)
-
-
 def _minutes(every: int) -> str:
     """How many minutes apart, as the Every N minutes row says it."""
     return t("{n} minutes", n=every)
@@ -7418,8 +7406,10 @@ class Backups(Pages):
         """Puts the targets up, each saying where it is and when it is used."""
         listing = self.query_one("#choices", OptionList)
         self._follows(listing)
+        # The daemon answers each URL struck already; one typed here since is held whole
+        # until the settings are saved, and is drawn no less struck for it.
         rows = [
-            (one, f"{_struck(one.url)}{_DOT}{one.branch}{_DOT}{_when_backed(one)}")
+            (one, f"{plain(one.url)}{_DOT}{one.branch}{_DOT}{_when_backed(one)}")
             for one in self._repos
         ]
         rows = [row for row in rows if self.fits(row[0].name, row[1])]
