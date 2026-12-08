@@ -366,9 +366,9 @@
    "text": "List the runs and export one"
   },
   {
-   "wants": "convention, an exception to the ones before it: these commands only read and write files on this machine, so they ask no daemon, take no `--daemon`, never exit with status 3, and exit with 1 when they refuse; the commands follow the sentence, so end with a colon; keep the backticks",
+   "wants": "convention, an exception to the ones before it: these commands only read and write this user's files on this machine, so they take no `--daemon`, never exit with status 3, and exit with 1 when they refuse; the commands follow the sentence, so end with a colon; keep the backticks",
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one sentence ending with a colon",
-   "text": "These commands only read and write files on this machine, so they ask no daemon, take no `--daemon`, never exit with status 3, and exit with 1 when they refuse:"
+   "text": "These commands only read and write this user's files on this machine, so they take no `--daemon`, never exit with status 3, and exit with 1 when they refuse:"
   }
  ],
  "model": "gcp/google/gemini-4-argon"

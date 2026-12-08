@@ -172,11 +172,13 @@ def test_a_command_to_see_is_a_command_there_is(name: str) -> None:
 def test_a_daemon_method_is_one_the_daemon_serves(name: str) -> None:
     _, command = EVERY[name]
     kept = json.loads((ROOT / "prot/daemon/openrpc.json").read_text(encoding="utf-8"))
-    methods = {one["name"] for one in kept["methods"]}
+    methods = {one["name"]: one["x-hmz-writes"] for one in kept["methods"]}
 
-    assert set(command.methods) <= methods
+    assert set(command.methods) <= set(methods)
     if command.local:
-        assert not command.methods, "a command that asks no daemon calls no method"
+        assert not any(methods[one] for one in command.methods), (
+            "a command that asks no daemon to do anything calls no method that writes"
+        )
 
 
 @pytest.mark.parametrize("name", LEAVES)

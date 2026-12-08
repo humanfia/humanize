@@ -1,7 +1,8 @@
 # ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
-# {route:...} a route of a daemon of `daemons`, {arg:...} what the command line names.
+# {route:...} a route of a daemon of `daemons`, {arg:...} what the command line names,
+# {harness:skills} a skills folder the daemon's `harnesses.skills` names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: cli
@@ -12,14 +13,15 @@ filesystem:
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
-    - ${XDG_RUNTIME_DIR}/hmz/releases.json
-    - ${TMPDIR}/hmz-{uid}/releases.json
-    - "{harness:home}/**"  # `hmz skills`: each harness's real home, where its variable moves it
+    - "{harness:skills}/**"  # `hmz skills`
+    - "{arg:dir}/**"  # `hmz skills --dir`
     - "{arg:file}"  # a file a command names, e.g. a .hmzepic to import
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, under its lock
-    - ${XDG_RUNTIME_DIR}/hmz/releases.json
-    - ${TMPDIR}/hmz-{uid}/releases.json
+    - "{harness:skills}/hmz/SKILL.md"  # `hmz skills add`, renamed over from `.*.new` beside it
+    - "{harness:skills}/hmz/reference.md"
+    - "{arg:dir}/hmz/SKILL.md"
+    - "{arg:dir}/hmz/reference.md"
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by a daemon the command starts
     - ${TMPDIR}/hmz-{uid}/daemon.log
     - "{arg:destination}"  # the archive `hmz runs export` writes, mode 0600
@@ -32,18 +34,26 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
     - "{arg:destination-dir}/.*.new"  # an export in progress, renamed over the destination
+    - "{harness:skills}/hmz/"  # `hmz skills add`, and the folders above it
+    - "{harness:skills}/hmz/.*.new"
+    - "{arg:dir}/hmz/"
+    - "{arg:dir}/hmz/.*.new"
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
   delete:
     - "{arg:destination-dir}/.*.new"
+    - "{harness:skills}/hmz/SKILL.md"  # `hmz skills remove`, and the folder hmz once empty
+    - "{harness:skills}/hmz/reference.md"  # and by `hmz skills add` where it is not needed
+    - "{harness:skills}/hmz/"
+    - "{arg:dir}/hmz/SKILL.md"
+    - "{arg:dir}/hmz/reference.md"
+    - "{arg:dir}/hmz/"
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz daemon uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
   tmpdir: false
 
 network:
   outbound:
-    - https://pypi.org:443/pypi/hmz/json
-    - https://{settings:releases}
     - https://o4511914126344192.ingest.us.sentry.io:443
     - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
     - ssh://{route:host}:*
@@ -96,15 +106,6 @@ env:
     - TMUX
     - TERM_PROGRAM
     - LC_TERMINAL
-    - CLAUDE_CONFIG_DIR  # `hmz skills`: each harness's home variable
-    - CODEX_HOME
-    - CURSOR_CONFIG_DIR
-    - DSH_HOME
-    - GROK_HOME
-    - KIMI_CODE_HOME
-    - MINIMAX_DATA_DIR
-    - PI_CODING_AGENT_DIR
-    - QWEN_HOME
   write:
     - TMPDIR  # on the daemon it starts
     - TEXTUAL_DISABLE_KITTY_KEY

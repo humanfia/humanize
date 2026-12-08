@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from .families.files import Files
     from .families.flows import Flows
     from .families.flowverses import Flowverses
+    from .families.harnesses import Harnesses
     from .families.hosts import Hosts
     from .families.notices import Notices
     from .families.nous import Nous
@@ -230,6 +231,13 @@ class Client(Session):
         from .families.nous import Nous
 
         return Nous(self)
+
+    @functools.cached_property
+    def harnesses(self) -> Harnesses:
+        """The harnesses of the daemon's machine (`harnesses.*`)."""
+        from .families.harnesses import Harnesses
+
+        return Harnesses(self)
 
     @functools.cached_property
     def runtimes(self) -> Runtimes:
