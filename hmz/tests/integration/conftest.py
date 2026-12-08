@@ -32,8 +32,8 @@ FLOWS = Path(__file__).parent / "flows"
 @pytest.fixture
 def loops(_humanize_home: None) -> None:
     """Puts the stand-in loops where the flows installed out of `official` are kept."""
+    from hmz.model.verses import OFFICIAL
     from hmz.runtime.flowing.index import kept
-    from hmz.runtime.flowing.verses import OFFICIAL
 
     shutil.copytree(FLOWS, kept(OFFICIAL), ignore=shutil.ignore_patterns("__pycache__"))
 
