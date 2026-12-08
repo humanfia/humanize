@@ -6,8 +6,8 @@ from unittest import mock
 
 import pytest
 
-import hmz.daemon
 import hmz.reach.daemons
+import hmz.reach.local
 import hmz.rpc.pipe
 from hmz import where
 from hmz.sdk.client import Client
@@ -21,7 +21,7 @@ def test_the_client_is_the_one_every_frontend_holds() -> None:
 def reached(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     """Starting the daemon, its socket and a session over it, each a stand-in."""
     held = mock.Mock()
-    monkeypatch.setattr(hmz.daemon, "start", held.start)
+    monkeypatch.setattr(hmz.reach.local, "start", held.start)
     monkeypatch.setattr(where, "at", held.at)
     monkeypatch.setattr(where, "connects", held.connects)
     monkeypatch.setattr(hmz.rpc.pipe, "SocketPipe", held.pipe)

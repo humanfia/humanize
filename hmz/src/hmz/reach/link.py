@@ -5,8 +5,8 @@ machine's daemon: a JSON-RPC session over its socket, saying `session.hello` and
 then `epic.attach`, whose `epic.event` notifications are the messages and whose calls to the
 epic are the requests. What is said to a chat is said by `chat.*`
 of the workspace and slot attached to, rather than to the epic. A
-frontend still holding runs in its own process (:func:`linked`) is handed the same
-:class:`Link`, so that it is written once.
+frontend still holding runs in its own process (:func:`hmz.daemon.linked`) is handed the
+same :class:`Link`, so that it is written once.
 
 What it is told arrives in order, on a thread that is not the caller's: handed to a listener
 once one is set, and read by iterating the link until then. What it asks is answered on the
@@ -21,7 +21,7 @@ import json
 import queue
 import secrets
 import threading
-from typing import TYPE_CHECKING, Any, Self, cast
+from typing import TYPE_CHECKING, Any, Protocol, Self, cast
 
 from hmz import where
 
@@ -31,11 +31,9 @@ if TYPE_CHECKING:
     from pathlib import Path
     from types import TracebackType
 
-    from hmz.reach.daemons import Remotes
     from hmz.rpc import Call, Peer
-    from hmz.runtime import Host
 
-__all__ = ["Link", "dialed", "linked", "reached", "remote"]
+__all__ = ["Link", "dialed", "reached", "remote"]
 
 #: How long the daemon is given to say hello back and attach.
 _PATIENCE = 10.0
@@ -121,7 +119,8 @@ class Link:
     ) -> None:
         """Holds the two halves of how this frontend reaches the runs.
 
-        Made by :func:`linked` and :func:`reached`, which are what a frontend asks for one.
+        Made by :func:`reached`, :func:`remote` and :func:`hmz.daemon.linked`, which are what
+        a frontend asks for one.
 
         Args:
           asks: What carries one request and brings back its answer.
@@ -419,32 +418,6 @@ class Link:
         self.close()
 
 
-def linked(
-    host: Host, name: str = "", kind: str = "tui", *, replay: bool = True
-) -> Link:
-    """A frontend of runs held in this process.
-
-    Args:
-      host: The runs.
-      name: What the frontend is called, or "" for whoever is at this end.
-      kind: What it is: `tui`, `cli` or `sdk`.
-      replay: Whether to be told the run so far, or only what happens from here.
-
-    Returns:
-      The link, attached.
-    """
-    held: list[str] = []
-
-    def asks(said: dict[str, Any], seconds: float | None) -> dict[str, Any]:
-        del seconds  # answered on this thread, however long it takes
-        return host.asked(held[0], said)
-
-    link = Link(asks, lambda: host.detach(held[0]))
-    link.client = host.attach(name, kind, link.told, replay=replay)
-    held.append(link.client)
-    return link
-
-
 def dialed(
     at: Path,
     name: str = "",
@@ -637,6 +610,14 @@ def reached(
 
 #: How often a link to another machine's daemon looks whether it was left.
 _LEFT = 0.5
+
+
+class Remotes(Protocol):
+    """The daemons of other machines, as :class:`hmz.reach.daemons.Remotes` reaches them."""
+
+    def client(self, name: str) -> Any:
+        """The client of the session to one, which calls it and hears what it says."""
+        ...
 
 
 def remote(

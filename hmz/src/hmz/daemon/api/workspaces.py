@@ -57,8 +57,8 @@ def statuses() -> dict[str, dict[str, Any]]:
       Each host's status with its `workspace`, its whole path, and its `slot`, by workspace
       and slot; a host that would not answer is left out.
     """
-    from hmz import daemon
     from hmz.daemon import routing
+    from hmz.reach import local
 
     said: dict[str, dict[str, Any]] = {}
     if routing.serving is not None:
@@ -71,7 +71,7 @@ def statuses() -> dict[str, dict[str, Any]]:
             }
         return said
     with contextlib.suppress(Exception):
-        for one in daemon.daemons():
+        for one in local.daemons():
             with contextlib.suppress(Exception):
                 workspace = str(Path(one.workspace).resolve())
                 said[f"{workspace}\0{one.slot}"] = {

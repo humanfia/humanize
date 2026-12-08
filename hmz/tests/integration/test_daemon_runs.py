@@ -1,8 +1,9 @@
 """Runs started, read, answered and stopped through a host, by frontends of their own.
 
-The host is started for real by `hmz.daemon.host()`; the frontends are `hmz.daemon.Link`s here
-and programs written against `hmz.sdk` in processes of their own. The flows drive no agent:
-whoever is outside the run is a frontend, and the rest is the workspace's own files.
+The host is started for real by `hmz.reach.local.host()`; the frontends are
+`hmz.reach.link.Link`s here and programs written against `hmz.sdk` in processes of their own.
+The flows drive no agent: whoever is outside the run is a frontend, and the rest is the
+workspace's own files.
 """
 
 from __future__ import annotations
@@ -12,9 +13,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import daemon
 from hmz.daemon import linked
 from hmz.model import Refused
+from hmz.reach import local
 from hmz.runtime import Holding, Host
 from tests.integration.doubles_daemon import (
     ASKS,
@@ -49,8 +50,8 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
 
 
 @pytest.fixture
-def held(workspace: Path) -> Iterator[daemon.Daemon]:
-    one = daemon.host()
+def held(workspace: Path) -> Iterator[local.Daemon]:
+    one = local.host()
     try:
         yield one
     finally:
@@ -58,7 +59,7 @@ def held(workspace: Path) -> Iterator[daemon.Daemon]:
 
 
 def test_frontends_of_their_own_each_answer_for_the_role_they_claimed(
-    held: daemon.Daemon, workspace: Path
+    held: local.Daemon, workspace: Path
 ) -> None:
     heard = Heard()
     with answering("planner", "reviewer") as frontends:
@@ -86,7 +87,7 @@ def test_frontends_of_their_own_each_answer_for_the_role_they_claimed(
 
 
 def test_every_frontend_is_told_the_same_run_in_the_same_order(
-    held: daemon.Daemon, workspace: Path
+    held: local.Daemon, workspace: Path
 ) -> None:
     heard = [Heard(), Heard()]
     links = [held.link(name="one"), held.link(name="two")]
@@ -109,7 +110,7 @@ def test_every_frontend_is_told_the_same_run_in_the_same_order(
 
 
 def test_a_frontend_arriving_late_is_told_the_run_so_far_unless_it_asks_not_to(
-    held: daemon.Daemon, workspace: Path
+    held: local.Daemon, workspace: Path
 ) -> None:
     with held.link(name="starter") as link:
         link.start("./says", "early", budget={"cost": 1})
@@ -125,7 +126,7 @@ def test_a_frontend_arriving_late_is_told_the_run_so_far_unless_it_asks_not_to(
 
 
 def test_a_run_that_ended_with_nobody_there_waits_for_somebody_to_read_it(
-    held: daemon.Daemon, workspace: Path
+    held: local.Daemon, workspace: Path
 ) -> None:
     with held.link(name="starter") as link:
         link.start("./says", "unread", budget={"cost": 1})
@@ -139,7 +140,7 @@ def test_a_run_that_ended_with_nobody_there_waits_for_somebody_to_read_it(
     assert until(lambda: not held.alive)
 
 
-def test_stopping_a_run_unwinds_it_and_the_host_stays(held: daemon.Daemon) -> None:
+def test_stopping_a_run_unwinds_it_and_the_host_stays(held: local.Daemon) -> None:
     heard = Heard()
     with held.link(name="starter") as link:
         link.heard(heard)
@@ -156,7 +157,7 @@ def test_stopping_a_run_unwinds_it_and_the_host_stays(held: daemon.Daemon) -> No
         assert held.alive
 
 
-def test_a_second_run_while_one_is_running_is_refused(held: daemon.Daemon) -> None:
+def test_a_second_run_while_one_is_running_is_refused(held: local.Daemon) -> None:
     with held.link(name="starter") as link:
         link.start("./waits", "forever", budget={"cost": 1})
         with pytest.raises(Refused, match="already running"):
@@ -165,7 +166,7 @@ def test_a_second_run_while_one_is_running_is_refused(held: daemon.Daemon) -> No
 
 
 def test_a_refusal_reads_the_same_through_the_daemon_as_in_this_process(
-    held: daemon.Daemon,
+    held: local.Daemon,
 ) -> None:
     host = Host(Holding())
     here = linked(host, name="here")

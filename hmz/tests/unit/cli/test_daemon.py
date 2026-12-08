@@ -11,9 +11,9 @@ from unittest import mock
 
 import pytest
 
-import hmz.daemon
 import hmz.daemon.serving
 import hmz.reach
+import hmz.reach.local
 from hmz.cli.daemon import daemon
 
 
@@ -50,7 +50,7 @@ def test_connect_says_the_sync_line_then_splices_its_streams_to_the_socket(
     """`{"hmz":"stdio/1"}` before any byte of the daemon's."""
     done = mock.Mock()
     socket, here = mock.Mock(), done.here
-    monkeypatch.setattr(hmz.daemon, "start", mock.Mock())
+    monkeypatch.setattr(hmz.reach.local, "start", mock.Mock())
     monkeypatch.setattr(hmz.reach, "dial", mock.Mock(return_value=socket))
     monkeypatch.setattr(hmz.reach, "stdio", mock.Mock(return_value=here))
     monkeypatch.setattr(hmz.reach, "splice", done.splice)
@@ -64,7 +64,7 @@ def test_connect_says_the_sync_line_then_splices_its_streams_to_the_socket(
 def test_connect_that_reaches_no_daemon_says_nothing_on_standard_output(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(hmz.daemon, "start", mock.Mock())
+    monkeypatch.setattr(hmz.reach.local, "start", mock.Mock())
     monkeypatch.setattr(
         hmz.reach, "dial", mock.Mock(side_effect=ConnectionRefusedError("refused"))
     )
@@ -78,7 +78,7 @@ def test_connect_to_a_daemon_of_another_protocol_says_how_it_refuses(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     older = OSError(errno.EADDRINUSE, "the runs on this machine are held by an older")
-    monkeypatch.setattr(hmz.daemon, "start", mock.Mock())
+    monkeypatch.setattr(hmz.reach.local, "start", mock.Mock())
     monkeypatch.setattr(hmz.reach, "dial", mock.Mock(side_effect=older))
 
     assert daemon(["connect", "--stdio"]) == 1

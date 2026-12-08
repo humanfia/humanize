@@ -77,9 +77,10 @@ class Client(Session):
 
             one = linked()
         else:
-            from hmz import daemon, where
+            from hmz import where
+            from hmz.reach.local import start
 
-            daemon.start()
+            start()
             one = where.connects(where.at(), _PATIENCE)
         one.settimeout(None)
         return cls.over(

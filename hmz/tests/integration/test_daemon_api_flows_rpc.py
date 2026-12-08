@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-import hmz.daemon
+import hmz.reach.local
 from hmz.cli import main
 from hmz.daemon.api import flows, flowverses, notices, paths, workspaces
 from hmz.rpc import PROTOCOL, Call, Code, Dispatcher, Peer, RpcError, admit, hello
@@ -344,7 +344,7 @@ def test_notices_are_followed_dropped_and_taken_up_after_the_last_heard(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     host = Host(project)
-    monkeypatch.setattr(hmz.daemon, "daemons", lambda: [host])
+    monkeypatch.setattr(hmz.reach.local, "daemons", lambda: [host])
     notices.watched().look()
     first = Client()
     try:
