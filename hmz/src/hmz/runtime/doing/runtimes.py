@@ -5,16 +5,16 @@ Slurm cluster this machine submits to, written down under a name, which an `-e` 
 instead of spelling out how it is reached.
 The store is :mod:`hmz.coganchor.machines.store` and reading an ssh config is
 :mod:`hmz.coganchor.machines.sshconfig`; both are reached from here, and so is asking one of
-them what it has -- which is the ssh probe a run itself makes, a swarm manager's `docker info`
-and `docker node ls`, or the cluster's `sinfo`; or, for a backend that is an env backend
-package -- docker's and Apple containers' among them -- the package's own check, in the host
-it runs in -- so that a runtime written down one way is one every way in offers a moment
+them what it has -- which is the cluster's `sinfo`, or the `check` of the env backend package
+a runtime is of (an ssh host's, a docker daemon's, a docker swarm's and Apple's containers'
+among them) -- so that a runtime written down one way is one every way in offers a moment
 later, and checked the same way wherever it is checked from.
 """
 
 from __future__ import annotations
 
-import json
+import asyncio
+import dataclasses
 import os
 import subprocess
 import time
@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz.model import machines
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Awaitable, Callable, Iterable
 
     from hmz.envbackends import Check
     from hmz.model.machines import (
@@ -32,18 +32,13 @@ if TYPE_CHECKING:
         SlurmRuntime,
         SSHHost,
         SSHRuntime,
-        SwarmRuntime,
     )
-    from hmz.runtime.backending.finding import Backend
+    from hmz.runtime.backending.hosting import Host
 
 __all__ = ["Checked", "Runtimes"]
 
 #: How long a runtime is given to answer when it is checked.
 CHECKING = 30.0
-
-#: How long beyond that an env backend's host is given to start and carry the check: a
-#: backend checks a runtime in its own time, the host's being no part of it.
-_HOSTING = 15.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,8 +163,41 @@ class Runtimes:
 
         return store.remove(backend, name)
 
+    def discovered(
+        self, backend: str, source: str | os.PathLike[str] | None = None
+    ) -> list[dict[str, Any]]:
+        """The runtimes an env backend finds set up on this machine, each its settings.
+
+        Args:
+          backend: The backend's id.
+          source: Where it is to look, as it reads it -- for ssh, an ssh config file --, or
+            None for where it looks by default.
+
+        Returns:
+          Each runtime's settings, its name under `name`; none for a backend that finds none.
+
+        Raises:
+          OSError: If the backend cannot be found or started, or failed looking.
+        """
+        from hmz.flows import EnvError
+
+        where = os.fspath(source) if source is not None else ""
+
+        async def finding(host: Host) -> list[dict[str, Any]]:
+            if "discover" not in await host.can():
+                return []
+            return await host.discover(where)
+
+        try:
+            return _hosted(backend, finding)
+        except EnvError as why:
+            raise OSError(str(why)) from why
+
     def hosts(self, config: str | os.PathLike[str] | None = None) -> list[SSHHost]:
         """Every host an ssh config names, each as `ssh -G` resolves it: what may be imported.
+
+        Which hosts there are is what the ssh backend discovers; what each comes to is asked
+        of `ssh -G`, under that config.
 
         Args:
           config: The config file, or None for the user's own.
@@ -179,7 +207,13 @@ class Runtimes:
         """
         from hmz.coganchor.machines import sshconfig
 
-        return sshconfig.hosts(config)
+        found = self.discovered(machines.SSH, config)
+        flags = ("-F", os.path.expanduser(config)) if config is not None else ()  # noqa: PTH111
+        return [
+            sshconfig.resolve(alias, flags, alias=alias)
+            for alias in (str(one.get("alias") or "") for one in found)
+            if alias
+        ]
 
     def import_ssh(
         self,
@@ -190,6 +224,9 @@ class Runtimes:
     ) -> list[SSHRuntime]:
         """Writes an ssh runtime down for each host an ssh config names.
 
+        The hosts are what the ssh backend discovers in the config, each as it says to save
+        it; which of them are written, and over what, is the store's to say.
+
         Args:
           config: The config file, or None for the user's own.
           names: The hosts to import, by their `Host`, or None for all of them.
@@ -199,12 +236,16 @@ class Runtimes:
           What was written, in the order the config names them.
 
         Raises:
-          ValueError: If `names` names a host the config does not.
-          OSError: If one cannot be written.
+          ValueError: If `names` names a host the config does not, or the config is under a
+            home there is none of.
+          OSError: If one cannot be written, or the config cannot be read.
         """
         from hmz.coganchor.machines import store
 
-        return store.imports(config, names, update=update)
+        if config is not None:
+            machines.expanded(os.fspath(config), "the config")
+        found = self.discovered(machines.SSH, config)
+        return store.imports(found, names, update=update)
 
     def resolve(self, runtime: SSHRuntime) -> SSHHost:
         """What `ssh` makes of an ssh runtime -- machine, login, port, keys -- reaching nothing.
@@ -225,15 +266,12 @@ class Runtimes:
     def check(self, runtime: Runtime, seconds: float = CHECKING) -> Checked:
         """Asks a runtime what it has, waiting at most so long for it to answer.
 
-        An ssh host is asked what a run asks one when it is first reached -- its home, CPUs,
-        memory and GPUs -- down the road a run takes to it, with nobody to type a password;
-        a swarm's manager is asked `docker info`, whether it manages an active swarm, and
-        `docker node ls`, which of its nodes may take a task; and a Slurm cluster is asked
-        `sinfo`, which nodes of its partition may take a job. A runtime of any other backend
-        is its env backend package's to check, in the host the package runs in -- a docker
-        daemon is Humanize's own `docker` package's, which asks `docker info` and holds what
-        the runtime was written down as handing out up against it; Apple's containers are the
-        `apple-container` package's.
+        A Slurm cluster is asked `sinfo`, which nodes of its partition may take a job. A
+        runtime of a backend that is a package -- an ssh host's, a docker daemon's, a docker
+        swarm's and Apple's containers' among them -- is checked by that
+        backend's own `check`, in this process's host of it: an ssh host is asked what a run
+        asks one when it is first reached -- its home, CPUs, memory and GPUs -- with nobody
+        to type a password.
 
         Args:
           runtime: The runtime.
@@ -243,104 +281,23 @@ class Runtimes:
           What it said, or why it said nothing -- never raising, even for a runtime that
           can no longer be reached the way it was written down.
         """
-        from hmz.model.machines import (
-            SlurmRuntime,
-            SSHRuntime,
-            SwarmRuntime,
-        )
+        from hmz.model.machines import SlurmRuntime, SSHRuntime
 
         try:
             if isinstance(runtime, SSHRuntime):
-                return _ssh(runtime, seconds)
-            if isinstance(runtime, SwarmRuntime):
-                return _swarm(runtime, seconds)
+                # The ssh backend says where home is as `home: <path>`, which the settings
+                # page shows beside what the host has.
+                checked, message = _checked(runtime, seconds)
+                if checked.reached and message.startswith("home: "):
+                    return dataclasses.replace(
+                        checked, home=message.removeprefix("home: ")
+                    )
+                return checked
             if isinstance(runtime, SlurmRuntime):
                 return _slurm(runtime, seconds)
+            return _packaged(runtime, seconds)
         except (ValueError, OSError, RuntimeError) as error:
             return Checked(reached=False, said=str(error))
-        found = _package(runtime.backend)
-        if found is None:
-            return Checked(
-                reached=False, said=f"there is no env backend {runtime.backend}"
-            )
-        return _packaged(found, runtime, seconds)
-
-
-def _package(backend: str) -> Backend | None:
-    """The env backend package a backend's id is answered by, or None for none."""
-    from hmz.runtime.backending.finding import named
-
-    try:
-        return named(backend)
-    except OSError:
-        return None
-
-
-def _packaged(found: Backend, runtime: Runtime, seconds: float) -> Checked:
-    """A runtime of an env backend package, asked as the backend checks one.
-
-    Through the host the backend runs in for this process, and given so long: what it found
-    is what a check says, the amounts it may hand out among it, and what else it found by
-    name -- the version, what it is short of, its GPUs -- where the backend said so.
-    """
-    import asyncio
-    from concurrent.futures import ThreadPoolExecutor
-
-    from hmz.runtime.backending.hosting import hosted
-    from hmz.runtime.flowing.environing_backend import config_of
-
-    config = config_of(runtime.held(), runtime.name)
-
-    async def asked() -> Check:
-        # Its own time, and the host's to start and answer besides.
-        return await asyncio.wait_for(hosted(found).check(config), seconds + _HOSTING)
-
-    def run() -> Check:
-        # Not `asyncio.run`, which would wait on a host still starting once given up on.
-        loop = asyncio.new_event_loop()
-        try:
-            return loop.run_until_complete(asked())
-        finally:
-            loop.close()
-
-    # On a loop of its own, in a thread of its own: this may be called from one running.
-    with ThreadPoolExecutor(1) as one:
-        try:
-            said = one.submit(run).result()
-        except TimeoutError:
-            return Checked(
-                reached=False, said=f"it did not answer within {seconds + _HOSTING:g}s"
-            )
-        except Exception as error:  # noqa: BLE001 -- whatever it was is why it said nothing
-            return Checked(reached=False, said=str(error) or type(error).__name__)
-    has = said.resources
-    if not said.ok and has is None:
-        return Checked(reached=False, said=said.message or "it is not usable")
-    details = said.details
-
-    def listed(key: str) -> tuple[str, ...]:
-        value = details.get(key)
-        return (
-            tuple(str(one) for one in cast("list[Any]", value))
-            if isinstance(value, list)
-            else ()
-        )
-
-    return Checked(
-        reached=True,
-        home=str(details.get("home") or ""),
-        cpus=float(has.cpu_count) if has is not None else 0.0,
-        memory=has.memory if has is not None else 0,
-        gpus=listed("gpus"),
-        usable=listed("usable") if isinstance(details.get("usable"), list) else None,
-        gpu_memory=has.gpu_memory if has is not None else 0,
-        runtimes=listed("runtimes"),
-        # A backend that says nothing else says its version as its message, and what it is
-        # short of as its message where it answered but is not usable.
-        version=str(details.get("version") or (said.message if said.ok else "")),
-        short=listed("short") or (() if said.ok else (said.message,)),
-        nodes=listed("nodes"),
-    )
 
 
 def _asked(argv: list[str], seconds: float) -> tuple[int, str, str]:
@@ -374,82 +331,157 @@ def _last(said: str, status: int) -> str:
     return lines[-1].strip() if lines else f"exit status {status}"
 
 
-def _ssh(runtime: SSHRuntime, seconds: float) -> Checked:
-    """An ssh host, asked what a run asks it on the way in."""
-    from hmz.coganchor.machines import store
-    from hmz.coganchor.transport import Road, Target
-    from hmz.flows import EnvConnectionError
-    from hmz.runtime.flowing.environing_ssh import PROBE_SCRIPT, facts_of
+def _hosted[T](backend: str, asking: Callable[[Host], Awaitable[T]]) -> T:
+    """Asks the host of the env backend of an id something, from a thread that may wait.
 
-    road = Road.to(Target.parse(store.target(runtime)))
-    status, out, err = _asked(road.line(["/bin/sh", "-c", PROBE_SCRIPT]), seconds)
-    if status:
-        return Checked(reached=False, said=_last(err, status))
+    On a loop of its own, on a thread of its own, so that it is the same from a thread a loop
+    runs on as from any other.
+
+    Raises:
+      EnvUnavailable: If no backend of that id is found, or its host cannot be started.
+      EnvError: What the backend raised.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    from hmz.flows import EnvUnavailable
+    from hmz.runtime.backending.finding import named
+    from hmz.runtime.backending.hosting import hosted
+
     try:
-        facts = facts_of(out)
-    except EnvConnectionError as error:
-        return Checked(reached=False, said=str(error))
-    held = facts.resources
+        found = named(backend)
+    except OSError as why:
+        raise EnvUnavailable(
+            f"the env backend {backend} cannot be found: {why}"
+        ) from why
+    if found is None:
+        raise EnvUnavailable(f"there is no env backend {backend}")
+    host = hosted(found)
+
+    async def asked() -> T:
+        return await asking(host)
+
+    with ThreadPoolExecutor(1, thread_name_prefix=f"hmz-{backend}") as pool:
+        return pool.submit(asyncio.run, asked()).result()
+
+
+def _settings(runtime: Runtime) -> dict[str, Any]:
+    """A runtime's settings as its backend's `Config` reads them: what Humanize keeps aside.
+
+    Its name, and none of what is Humanize's own -- the runtimes it falls back to and the
+    workdir it was saved with -- as a run hands them to the backend.
+    """
+    return {
+        **{
+            key: value
+            for key, value in runtime.held().items()
+            if key not in ("backend", "name", "fallback", "workdir")
+        },
+        "name": runtime.name,
+    }
+
+
+def _checked(runtime: Runtime, seconds: float) -> tuple[Checked, str]:
+    """A runtime of a backend that is a package, reached or not as its own `check` says.
+
+    Where :func:`_packaged` reads a check as what the runtime hands out, this reads it as
+    whether the machine answered: `ok` is reached, and what it found is what it has.
+
+    Returns:
+      What it said, and the line the backend said it in.
+    """
+    from hmz.flows import EnvError
+
+    async def checking(host: Host) -> Check:
+        return await asyncio.wait_for(host.check(_settings(runtime)), seconds + 5)
+
+    try:
+        said = _hosted(runtime.backend, checking)
+    except TimeoutError:
+        why = f"it did not answer within {seconds:g}s"
+        return Checked(reached=False, said=why), why
+    except EnvError as error:
+        return Checked(reached=False, said=str(error)), str(error)
+    if not said.ok:
+        return Checked(reached=False, said=said.message), said.message
+    held = said.resources
+    if held is None:
+        return Checked(reached=True), said.message
     return Checked(
         reached=True,
-        home=str(facts.home),
         cpus=float(held.cpu_count),
         memory=held.memory,
         gpus=tuple(str(one) for one in range(held.gpu_count)),
         gpu_memory=held.gpu_memory,
-    )
+    ), said.message
 
 
-def _swarm(saved: SwarmRuntime, seconds: float) -> Checked:
-    """A swarm, asked of its manager: whether it is one, and which of its nodes take a task.
+def _packaged(runtime: Runtime, seconds: float) -> Checked:
+    """A runtime of a backend that is a package, asked through its host what `check` says.
 
-    `docker info` says whether the daemon is in a swarm and may manage it; `docker node ls`
-    and `docker node inspect` what each node is and has. What it was written down as handing
-    out is held up against what the nodes that may take a task have all told.
+    Its settings are what it is written down as, less what is Humanize's own -- where it
+    falls back to and the workdir it was saved with -- its name under `name`, as an
+    environment opened on it hands them. Given up on after `seconds`.
+
+    Raises:
+      OSError: If no package answers its backend.
+      RuntimeError: If its host could not be asked.
     """
-    from hmz.coganchor.machines import store
-    from hmz.coganchor.machines.swarm import nodes, swarm_of
+    import asyncio
+    import concurrent.futures
 
-    began = time.monotonic()
-    daemon = store.daemon(saved)
-    status, out, err = _asked(daemon.docker("info", "--format", "{{json .}}"), seconds)
+    from hmz.runtime.backending.finding import named
+    from hmz.runtime.backending.hosting import hosted
+
+    found = named(runtime.backend)
+    if found is None:
+        raise OSError(f"there is no env backend {runtime.backend}")
+    config = {
+        key: value
+        for key, value in runtime.held().items()
+        if key not in ("backend", "fallback", "workdir")
+    }
+    host = hosted(found)
     try:
-        said: object = json.loads(out) if out.strip() else {}
-    except ValueError:
-        said = {}
-    info = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
-    errors = [str(one) for one in cast("list[Any]", info.get("ServerErrors") or [])]
-    if status or errors or not info.get("ServerVersion"):
-        return Checked(reached=False, said="; ".join(errors) or _last(err, status))
-    try:
-        swarm_of(info, str(daemon))
-        left = seconds - (time.monotonic() - began)
-        if left <= 0:
-            return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
-        listed = nodes(str(daemon), left)
-    except OSError as error:
-        return Checked(reached=False, said=str(error))
-    ready = [one for one in listed if one.ready]
-    cpus = sum(one.cpus for one in ready)
-    memory = sum(one.memory for one in ready)
-    short: list[str] = []
-    if not ready:
-        short.append("none of its nodes may take a task")
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
-    if saved.gpu_resource and not any(
-        saved.gpu_resource in one.resources for one in ready
-    ):
-        short.append(f"no node advertises {saved.gpu_resource}")
+        # A loop of its own, in a thread of its own where this one already runs one.
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            said = pool.submit(
+                # Its own time, and its host's to answer besides.
+                asyncio.run,
+                asyncio.wait_for(host.check(config), seconds + 5),
+            ).result()
+    except TimeoutError:
+        return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
+    except Exception as error:
+        raise RuntimeError(str(error)) from error
+    has = said.resources
+    if has is None:
+        return Checked(reached=False, said=said.message or "it is not usable")
+    details = said.details
+
+    def listed(key: str) -> tuple[str, ...]:
+        value = details.get(key)
+        return (
+            tuple(str(one) for one in cast("list[Any]", value))
+            if isinstance(value, list)
+            else ()
+        )
+
+    # What else the backend found, by name, where it said it -- a docker daemon's version,
+    # its GPUs and those that answer, its OCI runtimes, what it is short of; a backend that
+    # says nothing else says its version as its message, and what it is short of as its
+    # message where it answered but is not usable.
     return Checked(
         reached=True,
-        cpus=cpus,
-        memory=memory,
-        version=str(info.get("ServerVersion") or ""),
-        short=tuple(short),
-        nodes=tuple(one.hostname for one in ready),
+        home=str(details.get("home") or ""),
+        cpus=float(has.cpu_count),
+        memory=has.memory,
+        gpus=listed("gpus"),
+        usable=listed("usable") if isinstance(details.get("usable"), list) else None,
+        gpu_memory=has.gpu_memory,
+        runtimes=listed("runtimes"),
+        version=str(details.get("version") or (said.message if said.ok else "")),
+        short=listed("short") or (() if said.ok else (said.message,)),
+        nodes=listed("nodes"),
     )
 
 

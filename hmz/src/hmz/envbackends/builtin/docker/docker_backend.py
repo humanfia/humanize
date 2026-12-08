@@ -11,7 +11,7 @@ It is reached over coganchor's road, as `docker://NAME@ENDPOINT`: the controller
 in the container and starts it with `docker exec`, which is all an image needs besides
 `/bin/sh` -- no sshd, and no Python -- and an agent working there is anchored to the same
 container, supervised on this machine in a mirror of the workdir of its own
-(:attr:`~hmz.envbackends.Sandbox.mirrors`), with every command it runs landing in there.
+(:attr:`~hmz.envbackends.Sandbox.mirrored`), with every command it runs landing in there.
 
 What a runtime may hand out is shared between every run on this machine by a lock on the
 runtime (:mod:`hmz.envbackends.sharing`): what its running containers already hold is read off
@@ -474,18 +474,6 @@ def _handle(endpoint: Endpoint, name: str) -> str:
     return json.dumps({"endpoint": str(endpoint), "name": name}, sort_keys=True)
 
 
-def _mirrors(name: str) -> Path:
-    """Where the agents working in a container keep their mirrors of it, on this machine.
-
-    Under Humanize's state directory rather than the system's temporary directory, so that
-    nobody else here can have made it first; nothing is made here, and it goes with the
-    container.
-    """
-    from hmz import state
-
-    return state() / "envs" / "mirrors" / name
-
-
 def _called(provider: str, role: str, prefix: str = "", key: str = "") -> str:
     """A name of its own for the container brought up for a role.
 
@@ -676,14 +664,14 @@ class DockerBackend:
         if config.container:
             name = config.container
             await asyncio.to_thread(_running, endpoint, name, where)
-            # One of its own in a container others work in too: every environment there
-            # lets go of its mirrors alone, whenever it closes.
+            # One of its own in a container others work in too, which may hold this
+            # machine's own directory at the same path: mirrored apart, here.
             box = Sandbox(
                 handle=_handle(endpoint, name),
                 target=_target(name, endpoint, config),
                 workdir=str(workdir),
                 managed=False,
-                mirrors=str(_mirrors(f"{name}-{secrets.token_hex(4)}")),
+                mirrored=True,
             )
         else:
             box = await self._started(config, req, endpoint, workdir)
@@ -734,7 +722,6 @@ class DockerBackend:
             target=_target(name, endpoint, config),
             workdir=str(workdir),
             resources=Resources(**given),
-            mirrors=str(_mirrors(name)),
         )
 
     async def close(self, sandbox: Sandbox) -> None:
@@ -761,7 +748,7 @@ class DockerBackend:
         await asyncio.to_thread(_removed, endpoint, name, mine=False)
 
     async def sweep(self, config: DockerConfig) -> None:
-        """Takes down the containers on a runtime whose run's process is gone, and their mirrors.
+        """Takes down the containers on a runtime whose run's process is gone.
 
         Raises:
           EnvUnavailable: If there is no `docker` here, or the daemon cannot be reached as
@@ -868,7 +855,7 @@ def _brought_up(
 
 
 def _swept(endpoint: Endpoint, where: str, provider: str) -> None:
-    """Removes every container of the runtime a process that is gone left, and its mirrors."""
+    """Removes every container of the runtime a process that is gone left."""
     _info(endpoint, where)
     for one in _held(endpoint, where, provider):
         if sharing.stale(one):
@@ -876,7 +863,7 @@ def _swept(endpoint: Endpoint, where: str, provider: str) -> None:
 
 
 def _taken_down(endpoint: Endpoint, name: str) -> None:
-    """Removes a container a dead run left, and the mirrors of it kept here."""
+    """Removes a container a dead run left."""
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         subprocess.run(
             endpoint.docker("rm", "--force", name),
@@ -885,7 +872,6 @@ def _taken_down(endpoint: Endpoint, name: str) -> None:
             timeout=_ASKING,
             check=False,
         )
-    shutil.rmtree(_mirrors(name), ignore_errors=True)
 
 
 # ------------------------------------------------------------------------------- checking

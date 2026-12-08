@@ -126,6 +126,13 @@ def test_an_env_backend_reads_with_its_backend_and_dependencies() -> None:
     assert not said.runs_on("3.11.9")
 
 
+def test_a_backend_says_what_it_takes_in_brackets() -> None:
+    said = loads(_toml() + "address = '[a-z]+(:[0-9]+)?'\n")
+
+    assert isinstance(said, EnvBackend)
+    assert said.backend.address == "[a-z]+(:[0-9]+)?"
+
+
 def test_a_backend_says_little_and_is_given_the_rest() -> None:
     said = loads(
         'format = "0"\ntype = "env-backend"\nid = "apple-container"\nname = "A"\n'
@@ -136,6 +143,7 @@ def test_a_backend_says_little_and_is_given_the_rest() -> None:
     assert said.backend.env_mixins == ()
     assert said.backend.pool == "none"
     assert not said.backend.here_default
+    assert said.backend.address is None
     assert said.dependencies == ()
     assert said.requires_python is None
     assert said.runs_on("3.0")
@@ -153,6 +161,7 @@ def test_a_backend_says_little_and_is_given_the_rest() -> None:
         (_toml().replace('"image", "gpu"', '"gpu", "gpu"'), "names a mixin twice"),
         (_toml().replace('"accelerated"', '"quantum"'), "pool"),
         (_toml().replace('[backend]\nobject = "toy_backend:Toy"\n', ""), "backend"),
+        (_toml() + "address = '[a-'\n", "is no regular expression"),
     ],
 )
 def test_a_backend_said_wrong_is_refused_saying_why(text: str, why: str) -> None:

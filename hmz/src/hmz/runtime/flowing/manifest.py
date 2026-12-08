@@ -472,6 +472,9 @@ class Backend(BaseModel):
         one handing out CPUs and memory, `none` for no pool at all.
       here_default: Whether a role nothing names an env for may be opened by it, as
         `here-default` says.
+      address: What `-e <id>@[<address>]/...` may hold between its brackets for a machine
+        nobody saved a runtime for, as a regular expression the whole of it must match;
+        None for a backend that reaches none but those saved.
     """
 
     model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
@@ -480,11 +483,23 @@ class Backend(BaseModel):
     env_mixins: tuple[str, ...] = Field(default=(), alias="env-mixins")
     pool: Literal["accelerated", "compute", "none"] = "none"
     here_default: bool = Field(default=False, alias="here-default")
+    address: str | None = None
 
     @field_validator("object")
     @classmethod
     def _object(cls, value: str) -> str:
         return _pointed(value, "<module>:<object>, as docker_backend:DockerBackend is")
+
+    @field_validator("address")
+    @classmethod
+    def _address(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            re.compile(value)
+        except re.error as why:
+            raise ValueError(f"{value!r} is no regular expression: {why}") from None
+        return value
 
     @field_validator("env_mixins")
     @classmethod

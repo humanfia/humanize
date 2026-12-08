@@ -10,7 +10,7 @@ import hmz
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.envbackends import OpenRequest, Resources, Sandbox
 from hmz.runtime.backending import hosting
-from hmz.runtime.flowing.environing_backend import BackendMachine, config_of
+from hmz.runtime.flowing.environing_backend import BackendMachine
 from hmz.runtime.flowing.here import Here
 
 if TYPE_CHECKING:
@@ -55,34 +55,6 @@ def _machine(
     return machine, host
 
 
-def test_a_runtimes_entry_is_its_config_less_what_is_humanizes() -> None:
-    held: dict[str, Any] = {
-        "backend": "docker",
-        "name": "x",
-        "workdir": "/w",
-        "fallback": [],
-        "cpus": 2,
-    }
-
-    assert config_of(held, "box") == {"cpus": 2, "name": "box"}
-
-
-async def test_a_workdir_the_backend_answers_elsewhere_is_worked_in_there(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    there = tmp_path / "repo"
-    box = Sandbox(handle="h", target="local", workdir=str(there))
-    machine, host = _machine(monkeypatch, box, "~/repo")
-
-    assert await machine.absolute(PurePosixPath("~/repo/sub")) == PurePosixPath(
-        there / "sub"
-    )
-    assert await machine.absolute(PurePosixPath("/elsewhere")) == PurePosixPath(
-        "/elsewhere"
-    )
-    assert host.opened[0].workdir == "~/repo"
-
-
 async def test_an_amount_the_backend_leaves_unset_is_what_the_machine_has(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -102,19 +74,18 @@ async def test_an_amount_the_backend_leaves_unset_is_what_the_machine_has(
     assert (given.gpu_count, given.gpu_memory) == (0, 0)
 
 
-async def test_an_agent_on_a_machine_with_mirrors_is_mirrored_under_them_and_they_go(
+async def test_an_unmanaged_machine_said_mirrored_is_mirrored_here_and_that_goes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(hmz, "state", lambda: tmp_path)
-    mirrors = tmp_path / "mirrors" / "box"
-    box = Sandbox(
+    mirrored = Sandbox(
         handle="h",
         target="docker://box",
         workdir="/srv/x",
         managed=False,
-        mirrors=str(mirrors),
+        mirrored=True,
     )
-    machine, host = _machine(monkeypatch, box)
+    machine, host = _machine(monkeypatch, mirrored)
     # Opened, by asking what needs it opened and not its anchor.
     assert await machine.absolute(PurePosixPath("/srv/x")) == PurePosixPath("/srv/x")
 
@@ -126,30 +97,26 @@ async def test_an_agent_on_a_machine_with_mirrors_is_mirrored_under_them_and_the
     assert placed.anchor.target == "docker://box"
     assert placed.anchor.workspace == "/srv/x"
     assert placed.anchor.shadow is not None
-    assert Path(placed.anchor.shadow).parent == mirrors
+    shadow = Path(placed.anchor.shadow)
+    assert shadow.is_relative_to(tmp_path / "envs" / "mirrors")
     assert other.anchor.shadow != placed.anchor.shadow
-    (mirrors / "m").mkdir(parents=True)
+    (shadow / "m").mkdir(parents=True)
 
     await machine.close()
 
-    assert not mirrors.exists()
+    assert not shadow.exists()  # noqa: ASYNC240 -- read once it is over
     # Not the backend's to take down: it did not bring it up.
     assert host.closed == []
 
 
-async def test_mirrors_outside_humanizes_state_are_never_deleted(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+async def test_an_unmanaged_machine_not_said_mirrored_is_mirrored_at_its_own_paths(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(hmz, "state", lambda: tmp_path / "state")
-    elsewhere = tmp_path / "mine"
-    (elsewhere / "kept").mkdir(parents=True)
-    box = Sandbox(
-        handle="h", target="docker://box", workdir="/x", mirrors=str(elsewhere)
-    )
-    machine, host = _machine(monkeypatch, box, "/x")
-    await machine.absolute(PurePosixPath("/x"))
+    box = Sandbox(handle="h", target="docker://box", workdir="/srv/x", managed=False)
+    machine, _ = _machine(monkeypatch, box)
+    await machine.absolute(PurePosixPath("/srv/x"))
 
-    await machine.close()
+    placed = machine.placement(PurePosixPath("/srv/x")).machine
 
-    assert (elsewhere / "kept").is_dir()
-    assert len(host.closed) == 1
+    assert isinstance(placed, AnchoredConfig)
+    assert placed.anchor.shadow is None

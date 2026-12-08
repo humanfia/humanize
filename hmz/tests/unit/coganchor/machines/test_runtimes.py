@@ -22,7 +22,6 @@ from hmz.coganchor.machines.store import (
     respelled,
     runtimes,
     saved,
-    target,
     workdir_of,
     write,
 )
@@ -53,14 +52,8 @@ def written() -> dict[str, Any]:
 # ------------------------------------------------------------------------------ store
 
 
-def test_an_ssh_runtime_is_dialled_with_everything_it_says() -> None:
-    runtime = SSHRuntime(
-        name="gpu", host="10.0.0.1", user="me", port=2222, alias="gpu-alias"
-    )
-
-    assert target(runtime).startswith("ssh://me@gpu-alias:2222?")
-    assert target(SSHRuntime(name="box", host="box.example")) == "ssh://box.example"
-    assert runtime.at == settings.where()
+def test_a_runtime_says_where_it_is_kept() -> None:
+    assert SSHRuntime(name="box", host="box.example").at == settings.where()
 
 
 def test_nothing_is_saved_until_something_is_written() -> None:
@@ -295,82 +288,77 @@ def test_a_saved_runtime_is_kept_as_it_was_spelled() -> None:
 # ---------------------------------------------------------------- importing a config
 
 
-def config_file(tmp_path: Path, said: str) -> Path:
-    at = tmp_path / "ssh_config"
-    at.write_text(said)
-    return at
+def offered(*aliases: str, config: str = "") -> list[dict[str, Any]]:
+    """Hosts of an ssh config, as the ssh backend's `discover` offers them."""
+    import re
+
+    return [
+        {
+            "name": re.sub(r"[^A-Za-z0-9._-]", "-", alias).lstrip("._-"),
+            "alias": alias,
+            "config": config,
+            "made": IMPORTED,
+        }
+        for alias in aliases
+    ]
 
 
-def test_every_host_of_a_config_is_imported_under_its_alias(tmp_path: Path) -> None:
-    at = config_file(tmp_path, "Host gpu box.lan\n  User me\nHost *\n  Port 22\n")
-
-    made = imports(at)
+def test_every_host_offered_is_imported_under_its_alias() -> None:
+    made = imports(offered("gpu", "box.lan", config="/etc/cfg"))
 
     assert [(one.name, one.alias, one.made) for one in made] == [
         ("gpu", "gpu", IMPORTED),
         ("box.lan", "box.lan", IMPORTED),
     ]
-    assert made[0].config == str(at.resolve())
+    assert made[0].config == "/etc/cfg"
     assert [one.name for one in runtimes(SSH)] == ["box.lan", "gpu"]
 
 
-def test_a_host_whose_alias_is_no_name_is_called_something_that_is(
-    tmp_path: Path,
-) -> None:
-    at = config_file(tmp_path, "Host my+host _x\n")
-
-    assert [one.name for one in imports(at)] == ["my-host", "x"]
-
-
-def test_only_the_hosts_asked_for_are_imported(tmp_path: Path) -> None:
-    at = config_file(tmp_path, "Host a b\n")
-
-    assert [one.name for one in imports(at, ["b"])] == ["b"]
+def test_only_the_hosts_asked_for_are_imported() -> None:
+    assert [one.name for one in imports(offered("a", "b"), ["b"])] == ["b"]
     assert find(SSH, "a") is None
 
 
-def test_a_host_the_config_does_not_name_is_refused(tmp_path: Path) -> None:
-    at = config_file(tmp_path, "Host a\n")
-
+def test_a_host_the_config_does_not_name_is_refused() -> None:
     with pytest.raises(ValueError, match="has no host c"):
-        imports(at, ["c"])
+        imports(offered("a"), ["c"])
 
 
-def test_importing_again_leaves_what_is_there_unless_asked_to_update(
-    tmp_path: Path,
-) -> None:
-    at = config_file(tmp_path, "Host a\n")
-    imports(at)
+def test_a_host_offered_under_no_name_is_refused_by_name() -> None:
+    assert imports(offered("+++")) == []
+    with pytest.raises(ValueError, match="has no name"):
+        imports(offered("+++"), ["+++"])
+
+
+def test_importing_again_leaves_what_is_there_unless_asked_to_update() -> None:
+    imports(offered("a"))
     write(
         SSHRuntime(
             name="a", alias="a", made=IMPORTED, workdir="/w", fallback=("docker:d",)
         )
     )
 
-    assert imports(at) == []
-    (updated,) = imports(at, update=True)
+    assert imports(offered("a", config="/c")) == []
+    (updated,) = imports(offered("a", config="/c"), update=True)
 
     assert updated.workdir == "/w"
     assert updated.fallback == ("docker:d",)
-    assert updated.config == str(at.resolve())
+    assert updated.config == "/c"
 
 
-def test_an_import_never_writes_over_a_runtime_typed_in(tmp_path: Path) -> None:
-    at = config_file(tmp_path, "Host a\n")
+def test_an_import_never_writes_over_a_runtime_typed_in() -> None:
     write(SSHRuntime(name="a", host="typed"))
 
-    assert imports(at, update=True) == []
+    assert imports(offered("a"), update=True) == []
     with pytest.raises(ValueError, match="was typed in"):
-        imports(at, ["a"], update=True)
+        imports(offered("a"), ["a"], update=True)
     assert find(SSH, "a") == SSHRuntime(name="a", host="typed")
 
 
-def test_two_hosts_that_would_share_a_name_import_once(tmp_path: Path) -> None:
-    at = config_file(tmp_path, "Host a+b a-b\n")
-
-    assert [one.alias for one in imports(at)] == ["a+b"]
+def test_two_hosts_that_would_share_a_name_import_once() -> None:
+    assert [one.alias for one in imports(offered("a+b", "a-b"))] == ["a+b"]
     with pytest.raises(ValueError, match="is imported as a-b"):
-        imports(at, ["a+b", "a-b"])
+        imports(offered("a+b", "a-b"), ["a+b", "a-b"])
 
 
 # ------------------------------------------------------------- any other backend's runtime

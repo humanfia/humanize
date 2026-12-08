@@ -70,6 +70,7 @@ from hmz.flows import (
 
 __all__ = [
     "NEEDS",
+    "CanAddress",
     "CanDiscover",
     "CanExec",
     "CanSweep",
@@ -244,13 +245,12 @@ class Sandbox(BaseModel):
       placement_harness: Where a session working in the environment runs its harness: `env`
         for the one installed on the machine, `machine` for Humanize's own carried there,
         `auto` for whichever the flow and the machine allow.
-      mirrors: A directory of this machine an agent anchored to the machine keeps its
-        mirrors of the workdir under, one per workdir, and which Humanize removes once it is
-        done with the machine, managed or not -- where it is an absolute path under Humanize's
-        state directory (`hmz.state()`); one anywhere else is used and never removed. "" for
-        a mirror at the path the workdir has on the machine. What a machine whose files may
-        be this machine's own at the same paths -- a container of a daemon here, the workdir
-        mounted into it -- needs: a mirror there would be the workdir itself.
+      mirrored: Whether an agent anchored to a machine the backend did not bring up still
+        works in a mirror of its own, kept here with the environment and removed with it, as
+        one anchored to a machine it brought up always does -- rather than at the path the
+        workdir has on the machine. What a machine whose files may be this machine's own at
+        the same paths needs -- a running container holding a directory of this one -- where
+        a mirror at that path would be the directory itself.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -261,7 +261,7 @@ class Sandbox(BaseModel):
     resources: Resources = Resources()
     managed: bool = True
     placement_harness: Literal["auto", "env", "machine"] = "auto"
-    mirrors: str = ""
+    mirrored: bool = False
 
 
 class Check(BaseModel):
@@ -365,11 +365,41 @@ class CanSweep[C: Config](Protocol):
 class CanDiscover[C: Config](Protocol):
     """A backend that can find runtimes already set up on this machine, to offer as new ones."""
 
-    async def discover(self) -> list[C]:
+    async def discover(self, source: str = "") -> list[C]:
         """The runtimes found -- the hosts of an ssh config, say -- each named.
+
+        Args:
+          source: Where to look, as the backend reads it -- another ssh config file, say --,
+            or "" for where it looks by default. Humanize passes it only where somebody
+            named one, so a backend that looks in one place alone may take no argument.
 
         Returns:
           Each runtime, its :attr:`Config.name` what it would be kept under.
+        """
+        ...
+
+
+@runtime_checkable
+class CanAddress[C: Config](Protocol):
+    """A backend that can reach a machine no runtime was saved for, written in brackets.
+
+    `-e <id>@[<address>]/<path>` names such a machine, where the package's `[backend]
+    address` says what an address may be -- `[user@]host[:port]` for ssh -- as a regular
+    expression the whole of it must match. Humanize hands the address to :meth:`address`,
+    and opens what it answers as it opens a saved runtime.
+    """
+
+    async def address(self, address: str) -> C:
+        """The runtime an address is, as though somebody had saved it.
+
+        Args:
+          address: What was written between the brackets, which `[backend] address` matched.
+
+        Returns:
+          The runtime, its :attr:`Config.name` "".
+
+        Raises:
+          EnvUnavailable: If it is not an address of this backend.
         """
         ...
 

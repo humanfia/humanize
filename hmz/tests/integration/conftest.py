@@ -5,7 +5,8 @@ run. The loops in `flows/` beside this file are written by this repository in th
 the ones `official` lists, and `loops` puts them where an install out of it would,
 so `-f goal` names one in a test as it does on a machine that installed it.
 
-And every `coganchor controller` a test leaves behind is ended with it.
+And every `coganchor controller` a test leaves behind is ended with it, as is every env
+backend host it started.
 """
 
 from __future__ import annotations
@@ -59,23 +60,6 @@ def _held(record: Path) -> bool:
 
 
 @pytest.fixture(autouse=True)
-def _backend_hosts_end_with_their_test() -> Iterator[None]:
-    """Ends the host every env backend a test opened an environment of runs in.
-
-    A host lives as long as the process that started it, which is the whole run of tests: one
-    left running would answer the next test with what the environment of this one was -- a
-    stand-in `docker` on a `PATH` that test is done with -- rather than start afresh in its.
-    """
-    yield
-    from hmz.runtime.backending.finding import backends
-    from hmz.runtime.backending.hosting import hosted
-
-    with contextlib.suppress(OSError):
-        for one in backends().backends:
-            hosted(one).stop()
-
-
-@pytest.fixture(autouse=True)
 def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
     """Ends every `coganchor controller` a test left running under its own `TMPDIR`.
 
@@ -112,3 +96,19 @@ def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
             else:
                 continue
             break
+
+
+@pytest.fixture(autouse=True)
+def _backend_hosts_end_with_their_test() -> Iterator[None]:
+    """Ends every env backend host this process started during a test.
+
+    A host lives as long as the process that started it, and is reused by every later ask of
+    its backend: one started under a test's own `PATH` and stand-in programs would answer the
+    next test with them.
+    """
+    yield
+    from hmz.runtime.backending import finding, hosting
+
+    with contextlib.suppress(OSError):
+        for one in finding.backends().backends:
+            hosting.hosted(one).stop()

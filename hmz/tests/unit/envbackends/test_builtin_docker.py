@@ -48,7 +48,7 @@ def _listing(devices: Any, kind: str = "") -> tuple[str, ...]:
 
 @pytest.fixture(autouse=True)
 def _here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Lock files and mirrors under the test's own directory; endpoints read as written."""
+    """Lock files under the test's own directory; endpoints read as written."""
     monkeypatch.setattr(hmz, "machine", lambda: tmp_path / "machine")
     monkeypatch.setattr(hmz, "state", lambda: tmp_path / "state")
     (tmp_path / "machine").mkdir()
@@ -308,7 +308,8 @@ async def test_a_container_is_brought_up_with_its_share_and_labelled_with_it(
     }
     # Each GPU's memory is what the container sees: the runtime says nothing of it.
     assert box.resources.model_fields_set == {"cpu_count", "memory", "gpu_count"}
-    assert box.mirrors == str(tmp_path / "state" / "envs" / "mirrors" / made["name"])
+    # Brought up here, it is mirrored here as every managed machine is.
+    assert not box.mirrored
 
 
 async def test_a_container_given_no_limit_has_what_it_sees(
@@ -594,9 +595,10 @@ async def test_a_running_container_is_found_running_and_left_so(
     assert not one.managed
     # What the container says it has, and nothing the role asked for of the runtime.
     assert "resources" not in one.model_fields_set
-    # Two environments in one container, each in a mirror of its own.
-    assert one.mirrors != two.mirrors
-    assert Path(one.mirrors).name.startswith("build-box-")
+    # Two environments in one container that may hold this machine's own directory, each
+    # mirrored apart here rather than at the directory's own path.
+    assert one.mirrored
+    assert two.mirrored
     assert daemon.stopped == 0
     assert len(running.asked) == 2
 
@@ -631,7 +633,7 @@ async def test_a_running_container_that_is_not_is_unavailable(
 # ------------------------------------------------------------------------------ sweeping
 
 
-async def test_sweeping_takes_down_what_a_gone_process_left_and_its_mirrors(
+async def test_sweeping_takes_down_what_a_gone_process_left(
     daemon: type[_Made], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     gone = Allocation("left", None, None, (), _ours(**{sharing.PID: "999999999"}))
@@ -653,15 +655,11 @@ async def test_sweeping_takes_down_what_a_gone_process_left_and_its_mirrors(
     monkeypatch.setattr(machines, "allocations", allocations)
     monkeypatch.setattr(os, "kill", kill)
     monkeypatch.setattr(subprocess, "run", _inspected([], calls))
-    mirrors = tmp_path / "state" / "envs" / "mirrors"
-    (mirrors / "left" / "m").mkdir(parents=True)
-    (mirrors / "live" / "m").mkdir(parents=True)
 
     await DockerBackend().sweep(DockerConfig(name="box"))
 
     assert asked == [{sharing.PROVIDER: "box"}]
     assert [one[-3:] for one in calls] == [["rm", "--force", "left"]]
-    assert sorted(one.name for one in mirrors.iterdir()) == ["live"]
 
 
 async def test_what_a_dead_run_left_holds_nothing_when_a_container_is_brought_up(
