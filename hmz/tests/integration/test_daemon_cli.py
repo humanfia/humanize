@@ -85,7 +85,7 @@ def test_runs_held_by_an_older_humanize_are_said_to_be_and_left_alone(
     assert Stands.opened == []
 
 
-@pytest.mark.usefixtures("workspace")
+@pytest.mark.usefixtures("workspace", "daemon")
 def test_update_says_of_a_daemon_holding_no_host_that_it_runs_the_old_release(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -94,17 +94,43 @@ def test_update_says_of_a_daemon_holding_no_host_that_it_runs_the_old_release(
 
     from hmz.cli import update
     from hmz.coganchor import __version__, releases
-    from hmz.rpc import PROTOCOL
 
     monkeypatch.setattr(update, "_how", lambda: [sys.executable, "-c", "pass"])
     monkeypatch.setattr(update, "_installed", lambda: "999.0.0")
-    monkeypatch.setattr(releases, "fetch", lambda: "999.0.0")
+    # What the daemon, of this process, learned and says as each client says hello.
+    monkeypatch.setattr(releases, "latest", lambda: "999.0.0")
+    monkeypatch.setattr(releases, "newer", lambda: "999.0.0")
 
-    with standing(where.at(), {"kind": "daemon", "protocol": PROTOCOL}):
-        assert daemon.daemons() == []
-        assert cli.main(["update"]) == 0
+    assert daemon.daemons() == []
+    assert cli.main(["update"]) == 0
 
     assert (
         f"Epics running on this machine keep hmz {__version__} until they end; "
         f"the daemon (pid {os.getpid()}) moves to hmz 999.0.0 once it restarts"
     ) in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("workspace", "daemon")
+def test_a_daemon_that_never_learned_the_newest_release_asks_before_it_says_hello(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor import releases
+    from hmz.sdk.client import Client
+
+    learned: list[str] = []
+
+    def refresh(*, wait: bool = False) -> None:
+        assert wait
+        learned.append("999.0.0")
+
+    monkeypatch.setattr(releases, "latest", lambda: (learned or [None])[-1])
+    monkeypatch.setattr(releases, "refresh", refresh)
+    monkeypatch.setattr(releases, "newer", lambda: (learned or [None])[-1])
+    monkeypatch.setattr("hmz.daemon.methods._learning", None)
+
+    with Client.local(kind="cli") as client:
+        assert client.newer == "999.0.0"
+    # Asked once for the daemon's life: the next hello reads what was kept.
+    with Client.local(kind="cli") as client:
+        assert client.newer == "999.0.0"
+    assert learned == ["999.0.0"]

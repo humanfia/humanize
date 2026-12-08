@@ -14,7 +14,7 @@ import yaml
 
 from hmz.cli import main, tree
 from hmz.cli.tree import Command, Example
-from hmz.coganchor import backends
+from hmz.sdk.client import Client
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -32,50 +32,38 @@ def _released(monkeypatch: pytest.MonkeyPatch, number: str) -> None:
     monkeypatch.setattr(importlib.metadata, "version", version)
 
 
-def _harness(name: str, home: Path, **globs: tuple[str, ...]) -> Any:
+def _harness(name: str, *folders: Path, installed: bool = False) -> Any:
+    aliases, held = (name, f"{name}-code"), tuple(map(str, folders))
     return SimpleNamespace(
-        name=name,
-        aliases=(name, f"{name}-code"),
-        skills=globs.get("skills", ()),
-        config=globs.get("config", ()),
-        shared=globs.get("shared", ()),
-        directory=lambda: home / f".{name}",
-        configuration=lambda: home / ".config",
+        name=name, aliases=aliases, installed=installed, folders=held
     )
 
 
 @pytest.fixture
-def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def daemon(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
+    """This machine's daemon, as `hmz skills` reaches it: what `Client.local` hands out."""
+    client = mock.Mock()
+    monkeypatch.setattr(Client, "local", mock.Mock(return_value=client))
+    return client
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, daemon: mock.Mock) -> Path:
     """A home with four harnesses known and two of them installed."""
     at = tmp_path / "home"
     at.mkdir()
     monkeypatch.setenv("HOME", str(at))
-    known = [
-        _harness("claude", at, skills=("skills/*/SKILL.md",)),
-        _harness(
-            "codex",
-            at,
-            skills=("skills/*/SKILL.md",),
-            shared=(".agents/skills/*/SKILL.md",),
-        ),
+    daemon.harnesses.skills.return_value = [
+        _harness("claude", at / ".claude/skills", installed=True),
+        _harness("codex", at / ".codex/skills", at / ".agents/skills"),
         _harness(
             "opencode",
-            at,
-            config=("opencode/skills/*/SKILL.md",),
-            shared=(".agents/skills/*/SKILL.md",),
+            at / ".config/opencode/skills",
+            at / ".agents/skills",
+            installed=True,
         ),
-        _harness("litellm", at),
+        _harness("litellm"),
     ]
-
-    def named(name: str) -> Any:
-        return next((one for one in known if name in one.aliases), None)
-
-    def program(name: str) -> str | None:
-        return f"/bin/{name}" if name in ("claude", "opencode") else None
-
-    monkeypatch.setattr(backends, "profiles", lambda: tuple(known))
-    monkeypatch.setattr(backends, "named", named)
-    monkeypatch.setattr(backends, "program", program)
     _released(monkeypatch, "1.2.3")
     return at
 
@@ -191,9 +179,12 @@ def test_a_folder_reached_by_two_names_is_written_once(
 
 
 def test_adding_with_no_harness_installed_is_refused(
-    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    home: Path, daemon: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(backends, "program", mock.Mock(return_value=None))
+    daemon.harnesses.skills.return_value = [
+        SimpleNamespace(**{**vars(one), "installed": False})
+        for one in daemon.harnesses.skills.return_value
+    ]
 
     assert main(["skills", "add", "--json"]) == 1
 
@@ -457,3 +448,28 @@ def test_a_skill_too_long_for_one_file_keeps_its_commands_beside_it(
     (skill / "reference.md").write_text("old", encoding="utf-8")
     assert main(["skills", "remove", "--for", "claude", "-y"]) == 0
     assert not skill.exists()
+
+
+def test_a_folder_given_alone_asks_no_daemon(
+    home: Path, daemon: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = home / "skills"
+
+    assert main(["skills", "add", "--dir", str(folder)]) == 0
+
+    assert capsys.readouterr().out == f"Installed: {folder / 'hmz/SKILL.md'}\n"
+    daemon.harnesses.skills.assert_not_called()
+
+
+def test_a_daemon_not_reached_is_a_refusal(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gone = mock.Mock(side_effect=ConnectionRefusedError("refused"))
+    monkeypatch.setattr(Client, "local", gone)
+
+    assert main(["skills", "list", "--json"]) == 1
+
+    assert _said(capsys) == {
+        "error": {"code": 503, "message": "the daemon cannot be reached: refused"}
+    }
+    gone.assert_called_once_with(kind="cli")
