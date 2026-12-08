@@ -11,6 +11,7 @@ Nothing here imports a backend: what one can do is what its `hmz.toml` says.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
@@ -45,6 +46,8 @@ class Kind:
       here_default: Whether `-e <id>/<path>`, naming no runtime, is it on this machine.
       package: The package it is, or None for one of Humanize's own the runtime still opens
         itself.
+      address: What `-e <id>@[<address>]/...` may hold in its brackets, matched whole, for a
+        machine nobody saved; None for a backend that takes no such machine.
     """
 
     id: str
@@ -52,6 +55,7 @@ class Kind:
     pool: Pool
     here_default: bool
     package: Backend | None = None
+    address: re.Pattern[str] | None = None
 
     @staticmethod
     def of(package: Backend) -> Kind:
@@ -63,6 +67,7 @@ class Kind:
             said.pool,
             said.here_default,
             package,
+            re.compile(said.address) if said.address is not None else None,
         )
 
 
@@ -77,12 +82,6 @@ OWN: Mapping[str, Kind] = MappingProxyType(
                 EnvBackendKind.LOCAL,
                 frozenset(MIXINS),
                 "none",
-                here_default=False,
-            ),
-            Kind(
-                EnvBackendKind.SSH,
-                frozenset(MIXINS),
-                "accelerated",
                 here_default=False,
             ),
             Kind(

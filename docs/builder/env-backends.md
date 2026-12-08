@@ -8,7 +8,7 @@ description: Write the kind of machine environments are brought up on, as a pack
 An env backend is the kind of machine an environment is brought up on: what `-e <backend>@<runtime>/<path>` names before the `@`. This machine, an ssh host, a container on a docker daemon and a job on a Slurm cluster are each one, and a sandbox platform of your own can be one too. A backend is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and is written against `hmz.envbackends`.
 
 ::: warning In progress
-hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages (`apple-container` is one already); until each has, hmz opens it itself, and a package found under its id opens its environments in its place.
+hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages (`ssh` and `apple-container` are already); until each has, hmz opens it itself, and a package found under its id opens its environments in its place.
 :::
 
 ## The package
@@ -24,6 +24,7 @@ object = "sandbox_backend:SandboxBackend"
 env-mixins = ["cpu", "memory"]         # cpu, memory, gpu, image
 pool = "compute"                       # accelerated | compute | none
 here-default = false
+address = '[a-z0-9-]+'                 # optional: -e sandbox@[<address>]/<path>
 ```
 
 `object` is `<module>:<attr>`, the module a dotted path from the package's root. It names a class whose instance made with no arguments is an `EnvBackend`, or such an instance. `env-mixins` says which machine mixins of `hmz.flows` an environment role on this backend may declare, and `pool` which pool roles it can fill. The whole format is `prot/envbackend/schemas/env-backend.schema.json`.
@@ -43,7 +44,8 @@ A `Sandbox` says how hmz reaches the machine. Its `target` is any target coganch
 A backend may also have:
 
 - `sweep(config)`, which takes down machines that runs which died left behind.
-- `discover() -> list[Config]`, which finds runtimes already set up on this machine, such as the hosts of an ssh config.
+- `discover(source="") -> list[Config]`, which finds runtimes already set up on this machine, such as the hosts of an ssh config. `source` is where to look, such as another ssh config file; hmz passes it only when somebody names one, so a backend that looks in one place may take no argument.
+- `address(address) -> Config`, which reads a machine nobody saved a runtime for as the runtime it would be. Say what such an address may be as `address` under `[backend]`, a regular expression the whole of it must match: `-e <backend>@[<address>]/<path>` then names that machine, and brackets after a backend that says none are refused.
 - `exec(handle, argv, stdin, stdout, stderr) -> int`, which runs a command on a machine no command line reaches. Its sandboxes' target is `exec`: hmz reaches such a machine through a bridge, a process that loads the backend and calls `exec` for each command coganchor runs there.
 
 ```python [sandbox_backend.py]
@@ -124,6 +126,16 @@ host = "big.sandbox.example.com"
 ```
 
 An `-e` naming no runtime, `sandbox/<path>`, opens with the `Config`'s defaults.
+
+## A worked example: ssh
+
+hmz's own ssh backend is a package like any other, shipped inside hmz at `hmz/src/hmz/envbackends/builtin/ssh/`, and found and run exactly as a backend you install is. It is a short read:
+
+- Its `Config` is an ssh host and everything `ssh` is told to reach it: `host`, `user`, `port`, `identity_file`, `proxy_jump`, `options`, or an ssh config `alias` and the `config` file it came from.
+- `open` brings nothing up. It answers the coganchor target that reaches the host, `ssh://[user@]host[:port][?KEYWORD=VALUE&...]`, with `managed=False`, so hmz never takes the host down.
+- `check` runs one short script down that same road, with nobody to type a password, and answers where home is and the CPUs, memory and GPUs found.
+- `discover` offers each `Host` of an ssh config by its alias, which is what `hmz runtimes hosts` and `hmz runtimes import` list and save.
+- `address` reads `[user@]host[:port]`, which its `hmz.toml` allows in brackets as `address = '...'`: `-e box=ssh@[me@gpu-box:2222]/srv/x` reaches a host nobody saved.
 
 ## Sharing a runtime between runs
 

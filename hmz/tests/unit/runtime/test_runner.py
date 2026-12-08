@@ -125,7 +125,7 @@ def test_repeated_flags_add_up_in_order() -> None:
         (["-f", "x", "-e", "box=local@/srv", "t"], "local takes no provider"),
         (["-f", "x", "-e", "box=nowhere/srv", "t"], "is not a backend"),
         (["-f", "x", "-e", "1box=local/srv", "t"], "is not an identifier"),
-        (["-f", "x", "-e", "box=ssh/srv", "t"], "ssh needs a host"),
+        (["-f", "x", "-e", "box=ssh/srv", "t"], "ssh has nothing on this machine"),
         (["-f", "x", "-p", "rounds", "t"], "-p"),
         (["-f", "x", "-p", "budget.nope=1", "t"], "not a limit"),
         (["-f", "x", "-p", "budget.cost=lots", "t"], "budget.cost"),

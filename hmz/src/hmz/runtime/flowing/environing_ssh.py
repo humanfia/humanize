@@ -47,7 +47,6 @@ from .environing import (
     gpus_of,
     started_error,
 )
-from .specs import DESTINATION
 from .spi import ENV_TOOLS, EnvEntry, Placement
 
 if TYPE_CHECKING:
@@ -649,19 +648,13 @@ class SSHMachine(Machine):
         """Initializes a machine that has not been reached.
 
         Args:
-          provider: The ssh destination: `[user@]host[:port]`, or an alias of ssh's config
-            -- or, with a target, the name of the saved runtime that target is.
+          provider: What the machine is called: the name of the runtime its target was
+            opened from -- or, without a target, an ssh destination `[user@]host[:port]`.
           target: The coganchor target that reaches it, with whatever ssh is to be told on
-            the way, or "" for `ssh://<provider>`.
-
-        Raises:
-          EnvUnavailable: If that is not an ssh destination.
+            the way, or "" for `ssh://<provider>`; one that is no target is refused once
+            the machine is first reached.
         """
         super().__init__()
-        if not target and not DESTINATION.fullmatch(provider):
-            raise EnvUnavailable(
-                f"{provider!r} is not an ssh host, as [user@]host[:port]"
-            )
         self.provider = provider
         self.target = target or f"ssh://{provider}"
         self.identity = "ssh:" + self.target.removeprefix("ssh://")

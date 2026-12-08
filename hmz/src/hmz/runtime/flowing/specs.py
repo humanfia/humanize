@@ -105,13 +105,6 @@ _ENV = re.compile(
     r"(?:@(?P<provider>\[[^\]/]*\]|[^/]*))?(?P<at>/.*)?"
 )
 
-#: What an ssh host nobody saved may be, inside its brackets: `host`, `user@host`, either with
-#: `:port`, or an alias of the user's ssh config. Never beginning with `-`, which `ssh` would
-#: read as an option.
-DESTINATION = re.compile(
-    r"(?:[A-Za-z0-9_][A-Za-z0-9._%+-]*@)?[A-Za-z0-9_][A-Za-z0-9._-]*(?::[0-9]{1,5})?"
-)
-
 #: What docker, the swarm and Apple's containers called their default here, before an `-e`
 #: naming no provider was one on this machine: still how their machines here are known.
 _HERE = "local"
@@ -198,8 +191,9 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
     none is this machine: `local/home/me/repo` is a directory here -- `local` takes no provider
     at all --, `docker/srv/repo` one of docker's default here, `swarm/srv/repo` one of the
     swarm this machine manages, and `apple-container/Users/me/repo` one an Apple container
-    holds with nothing saved. ssh always names one, and alone takes a host nobody saved, in
-    brackets: `ssh@[me@gpu-box:2222]/srv/repo`. `ssh@gpu-box`, `docker@gpubox`,
+    holds with nothing saved. ssh always names one, and takes a host nobody saved in
+    brackets: `ssh@[me@gpu-box:2222]/srv/repo` -- as does any backend whose package says what
+    it takes there (`[backend] address`). `ssh@gpu-box`, `docker@gpubox`,
     `swarm@cluster` or `apple-container@mac` alone is the workdir that runtime was saved with.
 
     What `-e` took before an `@` was a provider's alone -- `local@/...`, `docker@local/...`,
@@ -215,7 +209,7 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
 
     Raises:
       EnvSpecError: For an item that is not an environment, names a runtime nobody saved or a
-        host nobody saved for a backend other than ssh, or is spelled the old way; and for a
+        machine nobody saved for a backend that takes none, or is spelled the old way; and for a
         role given twice.
     """
     specs: list[EnvSpec] = []
@@ -236,7 +230,13 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
         # runtimes saved under names: `-e <id>/<path>`, naming none, is one on this machine.
         here = there[backend].here_default
         provider = _provider(
-            said, role, backend, read["provider"], read["at"], here=here
+            said,
+            role,
+            backend,
+            read["provider"],
+            read["at"],
+            here=here,
+            address=there[backend].address,
         )
         at = read["at"] or _workdir_of(backend, provider)
         if at is None:
@@ -264,6 +264,7 @@ def _provider(
     at: str | None,
     *,
     here: bool,
+    address: re.Pattern[str] | None = None,
 ) -> str:
     """The provider one `-e` names, held to what its backend takes, or "" for this machine.
 
@@ -274,9 +275,11 @@ def _provider(
       written: What followed its `@`, or None for no `@`.
       at: Its workdir from the `/`, or None for none written.
       here: Whether the backend has a default on this machine, which naming no provider is.
+      address: What the backend takes in brackets for a machine nobody saved -- as its
+        package's `[backend] address` says --, or None for nothing.
 
     Returns:
-      A runtime's name, a host in brackets, or "".
+      A runtime's name, an address in brackets, or "".
 
     Raises:
       EnvSpecError: For a provider its backend does not take, saying how to write it where
@@ -296,22 +299,18 @@ def _provider(
             raise EnvSpecError(f"-e {said!r}: local takes no provider; {instead('')}")
         return ""
     if bracketed:
-        if backend is not EnvBackendKind.SSH:
+        if address is None:
             raise EnvSpecError(
-                f"-e {said!r}: only ssh takes a host nobody saved; {backend}@<name> "
+                f"-e {said!r}: {backend} takes no machine nobody saved; {backend}@<name> "
                 f"names a {backend} runtime saved on the runtimes page of /settings"
             )
         host = provider[1:-1].strip()
-        if not DESTINATION.fullmatch(host):
+        if not address.fullmatch(host):
             raise EnvSpecError(
-                f"-e {said!r}: {host!r} is not an ssh host, as [user@]host[:port]"
+                f"-e {said!r}: {host!r} is not an address {backend} takes in brackets"
             )
         return f"[{host}]"
-    if backend is EnvBackendKind.SSH and not provider:
-        raise EnvSpecError(
-            f"-e {said!r}: ssh needs a host: ssh@<saved host>{rest}, or "
-            f"ssh@[user@host:port]{rest} for a host not saved"
-        )
+    unsaved = f", or {backend}@[<address>]{rest} for one not saved" if address else ""
     if not provider:
         if written is not None:
             raise EnvSpecError(
@@ -320,15 +319,15 @@ def _provider(
         if not here:
             raise EnvSpecError(
                 f"-e {said!r}: {backend} has nothing on this machine; name a runtime "
-                f"saved for it: {instead('<name>')}"
+                f"saved for it: {instead('<name>')}{unsaved}"
             )
         return ""
     if _saved(backend, provider):
         return provider
-    if backend is EnvBackendKind.SSH:
+    if address is not None and address.fullmatch(provider):
         raise EnvSpecError(
-            f"-e {said!r}: no ssh host is saved as {provider!r}; "
-            f"{instead(f'[{provider}]')} for a host not saved"
+            f"-e {said!r}: no {backend} runtime is saved as {provider!r}; "
+            f"{instead(f'[{provider}]')} for one not saved"
         )
     if provider == _HERE and here:
         raise EnvSpecError(
@@ -344,7 +343,7 @@ def _provider(
     )
     raise EnvSpecError(
         f"-e {said!r}: no {backend} runtime is saved as {provider!r}; save one "
-        f"{page}{otherwise}"
+        f"{page}{otherwise}{unsaved}"
     )
 
 

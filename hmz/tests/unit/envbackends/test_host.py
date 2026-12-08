@@ -77,4 +77,5 @@ def test_every_method_the_host_serves_is_named() -> None:
         "check",
         "sweep",
         "discover",
+        "address",
     }
