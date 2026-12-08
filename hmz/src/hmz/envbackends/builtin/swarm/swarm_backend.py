@@ -35,6 +35,7 @@ import contextlib
 import json
 import math
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -44,7 +45,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
-from pydantic import Field, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from hmz.envbackends import (
     Check,
@@ -86,6 +87,27 @@ IMAGE = "python:3.12-slim"
 #: The backend's id, which its lock and its messages are named by.
 SWARM = "swarm"
 
+#: What no value of a runtime may hold: a value of one line is passed to `docker` as one word.
+_LINES = frozenset("\n\r\0")
+
+#: A host name `ssh` takes as one word, never read as an option.
+_WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._%+-]*\Z")
+
+#: What a service's name may start with in place of Humanize's own: one word of letters,
+#: digits, dashes and underscores, from a letter or a digit to a letter or a digit.
+_PREFIX = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\Z")
+
+#: How long a name prefix may be: what the 63 characters a swarm takes in a service's name
+#: leave once the dash and the 8 hex digits every name ends with are added.
+_PREFIX_MAX = 63 - len("-01234567")
+
+#: What a placement constraint is, as `docker service create --constraint` takes one: an
+#: attribute of a node, compared to a value.
+_CONSTRAINT = re.compile(r"[A-Za-z][A-Za-z0-9._/-]*\s*(==|!=)\s*\S.*\Z")
+
+#: What a generic resource is called, as a node advertises one: `NVIDIA-GPU`, `GPU`.
+_RESOURCE = re.compile(r"[A-Za-z][A-Za-z0-9._-]*\Z")
+
 #: How long a manager is given to answer each question asked of it while its runtime is held.
 _ASKING = 60.0
 
@@ -96,9 +118,9 @@ _CHECKING = 30.0
 class SwarmConfig(Config):
     """A docker swarm a service may be created on, and what its tasks may hold of it.
 
-    Exactly what `runtimes.swarm.<name>` has always held, read and refused as it always was
-    (:class:`hmz.model.machines.SwarmRuntime`), but for what is Humanize's own -- the workdir
-    and the fallback list -- which never reaches a backend.
+    Exactly what `runtimes.swarm.<name>` has always held, read and refused as it always was,
+    but for what is Humanize's own -- the workdir and the fallback list -- which never reaches
+    a backend.
 
     Attributes:
       endpoint: Where a manager of the swarm is: `local` for a swarm this machine manages,
@@ -145,22 +167,67 @@ class SwarmConfig(Config):
     )
     made: str = Field(default=machines.TYPED, json_schema_extra={"readOnly": True})
 
-    @model_validator(mode="before")
-    @classmethod
-    def _as_saved(cls, data: object) -> object:
+    @model_validator(mode="after")
+    def _checked(self) -> SwarmConfig:
         """Refuses what a swarm runtime written down has always been refused for.
 
         Raises:
           ValueError: Saying what is wrong, as the settings page always said it.
         """
-        if isinstance(data, dict):
-            said = cast("dict[str, Any]", data)
-            machines.new(
-                SWARM,
-                str(said.get("name") or LOCAL),
-                **{key: value for key, value in said.items() if key != "name"},
+        name = self.name or LOCAL
+        machines.named(name)
+        machines.docker_endpoint(self.endpoint)
+        if self.tls_dir and not self.endpoint.startswith("tcp://"):
+            raise ValueError(f"{name}: TLS certificates require a tcp:// endpoint")
+        if set(self.tls_dir) & {*_LINES, '"'}:
+            raise ValueError(
+                f"the TLS directory {self.tls_dir!r} cannot contain newlines or quotes"
             )
-        return cast("object", data)
+        if self.image and not re.fullmatch(r"[^\s]+", self.image):
+            raise ValueError(f"{name}: invalid image {self.image!r}")
+        for said in self.run_args:
+            if set(said) & _LINES:
+                raise ValueError(f"{name}: argument {said!r} cannot contain newlines")
+        if self.name_prefix and not _PREFIX.match(self.name_prefix):
+            raise ValueError(
+                f"{name}: invalid name prefix {self.name_prefix!r}: letters, digits, "
+                "dashes and underscores, starting and ending with a letter or a digit"
+            )
+        if len(self.name_prefix) > _PREFIX_MAX:
+            raise ValueError(
+                f"{name}: name prefix {self.name_prefix!r} is longer than {_PREFIX_MAX} "
+                "characters: with a dash and 8 hex digits after it, a swarm service's "
+                "name would be longer than 63"
+            )
+        for amount, what in (
+            (self.cpus, "CPUs"),
+            (self.memory, "memory"),
+            (self.max_tasks, "tasks"),
+        ):
+            if amount < 0:
+                raise ValueError(f"{name}: {what} cannot be negative: {amount}")
+        if self.gpu_resource and not _RESOURCE.match(self.gpu_resource):
+            raise ValueError(f"{name}: invalid generic resource {self.gpu_resource!r}")
+        for constraint in self.constraints:
+            if not _CONSTRAINT.match(constraint) or set(constraint) & _LINES:
+                raise ValueError(
+                    f"{name}: invalid constraint {constraint!r}: expected "
+                    "<attribute>==<value> or <attribute>!=<value>"
+                )
+        for node, via in self.nodes.items():
+            if not _WORD.match(node):
+                raise ValueError(f"{name}: invalid node host name {node!r}")
+            if not machines.NAMED.match(via) and not machines.destination(via):
+                raise ValueError(
+                    f"{name}: node {node}: {via!r} is neither a saved ssh host "
+                    "nor [user@]host[:port]"
+                )
+        if self.made != machines.TYPED:
+            raise ValueError(
+                f"{name}: made must be {machines.TYPED} for a docker swarm, not "
+                f"{self.made!r}"
+            )
+        return self
 
     def daemon(self) -> Endpoint:
         """The manager, as every `docker` is pointed at it.
@@ -606,8 +673,15 @@ def _checked(config: SwarmConfig, seconds: float) -> Check:
     ):
         short.append(f"no node advertises {config.gpu_resource}")
     found = Resources(cpu_count=math.floor(cpus), memory=memory)
+    details: dict[str, JsonValue] = {
+        "version": str(info.get("ServerVersion") or ""),
+        "nodes": [one.hostname for one in ready],
+        "short": list(short),
+    }
     if short:
-        return Check(ok=False, message="; ".join(short), resources=found)
+        return Check(
+            ok=False, message="; ".join(short), resources=found, details=details
+        )
     return Check(
         ok=True,
         message=(
@@ -615,6 +689,7 @@ def _checked(config: SwarmConfig, seconds: float) -> Check:
             f"{', '.join(one.hostname for one in ready)} may take a task"
         ),
         resources=found,
+        details=details,
     )
 
 

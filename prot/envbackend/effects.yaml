@@ -8,9 +8,11 @@
 # These are the effects of hmz.envbackends itself, run inside a backend's process: the host
 # (`python -m hmz.envbackends.host`, hmz-envbackend-host(1)), the bridge
 # (`python -m hmz.envbackends.bridge`, hmz-envbackend-bridge(1)) and what a backend calls of
-# it. What a backend does -- the commands it runs, the hosts it reaches -- is that backend's,
-# and is in no manifest of hmz's; starting the host is in prot/daemon/effects.yaml, and the
-# bridge is an exec:// target's {target:argv} in prot/coganchor/effects.yaml. The host's
+# it. What a backend installed from elsewhere (local, user, flowverse) does -- the commands it
+# runs, the hosts it reaches -- is that backend's, and is in no manifest of hmz's; what
+# Humanize's own backends do is declared here (below). Starting the host is in
+# prot/daemon/effects.yaml, and the bridge is an exec:// target's {target:argv} in
+# prot/coganchor/effects.yaml. The host's
 # standard input and output carry host.openrpc.json, and the bridge's those of its command:
 # both are inbound interfaces, not observability.
 # Humanize's own backends (hmz/src/hmz/envbackends/builtin/<id>/) run in that same host, so

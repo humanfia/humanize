@@ -1,28 +1,37 @@
-"""`hmz runtimes`: the machines environments are made on, listed, written, asked and removed."""
+"""`hmz runtimes`: the machines environments are made on, listed, written, asked and removed.
+
+Generic over env backends: which there are, and what a runtime of each takes, is what the
+daemon's `runtimes.backends` says -- each backend's `Config` as a JSON Schema -- and a value
+given on the line is read by the type that schema gives its field, then checked by the
+backend's `Config` when the daemon writes it.
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from hmz.cli.tree import Arg, Command, Example, Exit, Field, table
+from hmz.cli.tree import Arg, Command, Example, Exit, Field, table, whole
 from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from hmz.cli.tree import Call
-    from hmz.sdk.families.runtimes import Listed, Runtime
+    from hmz.sdk.families.runtimes import Backend, Listed, Runtime
 
 __all__ = ["COMMANDS"]
 
 #: The status `hmz runtimes check` ends with where the runtime did not answer.
 UNANSWERED = 4
 
+#: What a runtime is written with beside its config: Humanize's own, never its backend's.
+_BESIDE = ("workdir", "fallback")
+
 
 def _pair(said: str) -> tuple[str, str]:
-    """One `--set`, as the field it names and the value it gives it."""
+    """One `FIELD=VALUE`, as the field it names and the value it gives it."""
     name, equals, value = said.partition("=")
     if not name or not equals:
         raise argparse.ArgumentTypeError(t("{value} is not FIELD=VALUE.", value=said))
@@ -33,8 +42,9 @@ def _one(runtime: Runtime) -> dict[str, Any]:
     return {
         "backend": runtime.backend,
         "name": runtime.name,
-        "made": runtime.made,
-        "fields": runtime.fields,
+        "config": runtime.config,
+        "workdir": runtime.workdir,
+        "fallback": list(runtime.fallback),
     }
 
 
@@ -50,7 +60,7 @@ def _shown(value: object) -> str:
 def _list(call: Call) -> None:
     listed = call.client.runtimes.list()
     call.answers(
-        {"local": listed.local, **_all(listed), "blanks": listed.blanks},
+        {"local": listed.local, **_all(listed)},
         table(
             [
                 ["local", str(listed.local.get("host", "")), ""],
@@ -58,6 +68,56 @@ def _list(call: Call) -> None:
             ]
         ),
     )
+
+
+def _backends(call: Call) -> None:
+    found = call.client.runtimes.backends(whole("."))
+    call.answers(
+        {"backends": [one.said for one in found]},
+        table(
+            [
+                [
+                    one.id,
+                    one.source,
+                    one.description or one.name,
+                    t("discovers") if one.discovers else "",
+                ]
+                for one in found
+            ]
+        ),
+    )
+
+
+def _backend(call: Call, backend: str) -> Backend:
+    """The backend a line names, as the daemon describes it.
+
+    Raises:
+      Refused: 400 for one a runtime may not be written down for, naming those it may.
+    """
+    from hmz.sdk import Refused
+
+    found = {one.id: one for one in call.client.runtimes.backends(whole("."))}
+    if backend not in found:
+        raise Refused(
+            t(
+                "{backend} is not a runtime backend; the backends are {backends}.",
+                backend=backend,
+                backends=", ".join(found) or t("none"),
+            ),
+            code=400,
+        )
+    return found[backend]
+
+
+def _fields(backend: Backend) -> dict[str, dict[str, Any]]:
+    """Each field of a backend's `Config` a runtime may set, by name, as its schema says it."""
+    said = (backend.schema or {}).get("properties")
+    fields = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
+    return {
+        str(name): cast("dict[str, Any]", one)
+        for name, one in fields.items()
+        if isinstance(one, dict) and name != "name"
+    }
 
 
 def _found(listed: Listed, backend: str, name: str) -> Runtime | None:
@@ -70,26 +130,15 @@ def _found(listed: Listed, backend: str, name: str) -> Runtime | None:
 def _show(call: Call) -> None:
     from hmz.sdk import Refused
 
-    listed = call.client.runtimes.list()
-    if call.backend not in listed.blanks:
-        raise Refused(
-            t(
-                "{backend} is not a runtime backend; the backends are {backends}.",
-                backend=call.backend,
-                backends=", ".join(listed.blanks),
-            ),
-            code=400,
-        )
-    blank = listed.blanks[call.backend]
+    described = _backend(call, call.backend)
+    blank: dict[str, Any] = {
+        name: one.get("default") for name, one in _fields(described).items()
+    }
+    blank |= {"workdir": "", "fallback": []}
     if not call.name:
-        said: dict[str, Any] = {
-            "backend": call.backend,
-            "name": None,
-            "made": None,
-            "fields": blank,
-        }
+        said: dict[str, Any] = {"backend": call.backend, "name": None, "fields": blank}
     else:
-        found = _found(listed, call.backend, call.name)
+        found = _found(call.client.runtimes.list(), call.backend, call.name)
         if found is None:
             raise Refused(
                 t(
@@ -99,25 +148,52 @@ def _show(call: Call) -> None:
                 ),
                 code=404,
             )
-        said = _one(found) | {"fields": blank | found.fields}
+        said = {
+            "backend": call.backend,
+            "name": call.name,
+            "fields": blank
+            | found.config
+            | {"workdir": found.workdir, "fallback": list(found.fallback)},
+        }
     call.answers(
         said, [f"{name}={_shown(value)}" for name, value in said["fields"].items()]
     )
 
 
+def _kinds(schema: Mapping[str, Any]) -> set[str]:
+    """The JSON types a field's schema takes, through `anyOf` and `oneOf`."""
+    kind: object = schema.get("type")
+    kinds: set[str] = set()
+    if isinstance(kind, str):
+        kinds.add(kind)
+    elif isinstance(kind, list):
+        kinds.update(str(one) for one in cast("list[Any]", kind))
+    for key in ("anyOf", "oneOf"):
+        for one in cast("list[Any]", schema.get(key) or []):
+            if isinstance(one, dict):
+                kinds |= _kinds(cast("dict[str, Any]", one))
+    return kinds
+
+
 def _given(
-    blank: Mapping[str, Any], fields: dict[str, Any], name: str, value: str
+    schema: Mapping[str, Any], fields: dict[str, Any], name: str, value: str
 ) -> None:
-    """Puts one `--set` among a runtime's fields, read as the field's blank holds its value."""
-    kind: object = blank.get(name, "")
-    if isinstance(kind, (dict, list)):
+    """Puts one `FIELD=VALUE` among a runtime's fields, read by the type its schema gives it.
+
+    A number as an integer or a decimal; a boolean as `true` or `false`; a list item, or a
+    whole JSON array; an object member `KEY=MEMBER`, or a whole JSON object; an empty list or
+    object value as none; anything else as text -- which the backend's `Config` is left to
+    refuse in its own words where it is not what the field takes.
+    """
+    kinds = _kinds(schema)
+    if kinds & {"array", "object"}:
         whole: object = None
         if value[:1] in ("{", "["):
             try:
                 whole = json.loads(value)
             except ValueError:
                 whole = None
-        if isinstance(kind, dict):
+        if "object" in kinds:
             if not value or isinstance(whole, dict):
                 fields[name] = whole or {}
             else:
@@ -128,14 +204,16 @@ def _given(
         else:
             fields[name] = [*_started(fields, name, []), value]
         return
-    if isinstance(kind, (int, float)) and not isinstance(kind, bool):
+    if "boolean" in kinds and value.lower() in ("true", "false"):
+        fields[name] = value.lower() == "true"
+        return
+    if kinds & {"integer", "number"}:
         for number in (int, float):
             try:
                 fields[name] = number(value)
             except ValueError:
                 continue
             return
-    # Text, or what the daemon is left to refuse in its own words.
     fields[name] = value
 
 
@@ -145,21 +223,37 @@ def _started(fields: Mapping[str, Any], name: str, empty: Any) -> Any:
     return held if isinstance(held, type(empty)) else empty
 
 
-def _set(call: Call) -> None:
+def _add(call: Call) -> None:
     runtimes = call.client.runtimes
-    listed = runtimes.list()
+    described = _backend(call, call.backend)
+    schemas = _fields(described) | {
+        "workdir": {"type": "string"},
+        "fallback": {"type": "array"},
+    }
     fields: dict[str, Any] = {}
-    kept = _found(listed, call.backend, call.name) if call.replace else None
+    kept = _found(runtimes.list(), call.backend, call.name) if call.replace else None
     if kept is not None:
-        fields.update(kept.fields)
-    blank = listed.blanks.get(call.backend, {})
-    said: Sequence[tuple[str, str]] = call.set or ()
+        fields.update(kept.config)
+        fields.update(workdir=kept.workdir, fallback=list(kept.fallback))
+    said: Sequence[tuple[str, str]] = call.field or ()
     # What this line says of a field of many values takes the place of what was written.
     for name in {name for name, _ in said}:
         fields.pop(name, None)
     for name, value in said:
-        _given(blank, fields, name, value)
-    after = runtimes.set(call.backend, call.name, fields, replace=call.replace)
+        _given(schemas.get(name, {}), fields, name, value)
+    workdir = fields.pop("workdir", "")
+    fallback = fields.pop("fallback", [])
+    after = runtimes.set(
+        call.backend,
+        call.name,
+        fields,
+        workdir=workdir if isinstance(workdir, str) else str(workdir),
+        fallback=[str(one) for one in cast("list[Any]", fallback)]
+        if isinstance(fallback, list)
+        else [str(fallback)],
+        replace=call.replace,
+        workspace=whole("."),
+    )
     call.answers(_all(after), [t("Saved")])
 
 
@@ -169,7 +263,7 @@ def _remove(call: Call) -> None:
 
 
 def _check(call: Call) -> int:
-    checked = call.client.runtimes.check(call.backend, call.name)
+    checked = call.client.runtimes.check(call.backend, call.name, workspace=whole("."))
     call.answers(
         checked.said,
         table([[name, _shown(value)] for name, value in checked.said.items()]),
@@ -177,38 +271,116 @@ def _check(call: Call) -> int:
     return 0 if checked.reached else UNANSWERED
 
 
-def _hosts(call: Call) -> None:
-    hosts = call.client.runtimes.hosts()
+def _source(call: Call) -> str | None:
+    """Where a line says a backend is to look, as typed, or None for its default.
+
+    A path on the daemon's machine, which may be another one: read there, never here.
+    """
+    said: str | None = call.source
+    return said or None
+
+
+def _discover(call: Call) -> None:
+    found = call.client.runtimes.discover(call.backend, _source(call), whole("."))
     call.answers(
-        {"hosts": [one.said for one in hosts]},
+        {
+            "found": [
+                {"name": one.name, "config": one.config, "saved": one.saved}
+                for one in found
+            ]
+        },
         table(
             [
                 [
-                    one.alias,
-                    one.host,
-                    one.user,
-                    str(one.port),
+                    one.name,
+                    " ".join(
+                        f"{key}={_shown(value)}"
+                        for key, value in one.config.items()
+                        if value not in ("", [], {}, 0, None) and key != "made"
+                    ),
                     t("Saved") if one.saved else "",
                 ]
-                for one in hosts
+                for one in found
             ]
         ),
     )
 
 
 def _import(call: Call) -> None:
-    after = call.client.runtimes.import_(call.host, update=call.update)
-    call.answers(_all(after), [t("Imported")])
+    from hmz.sdk import Refused
+
+    runtimes = call.client.runtimes
+    found = runtimes.discover(call.backend, _source(call), whole("."))
+    offered: dict[str, Any] = {}
+    for one in found:
+        for key in (str(one.config.get("alias") or ""), one.name):
+            if key:
+                offered.setdefault(key, one)
+    wanted: list[str] = list(call.names or ()) or [
+        key
+        for key in dict.fromkeys(
+            str(one.config.get("alias") or "") or one.name for one in found
+        )
+        if key
+    ]
+    if missing := [one for one in wanted if one not in offered]:
+        raise Refused(
+            t(
+                "The {backend} backend found no {names}.",
+                backend=call.backend,
+                names=", ".join(missing),
+            ),
+            code=400,
+        )
+    saved = {
+        one.name: one for one in runtimes.list().runtimes if one.backend == call.backend
+    }
+    # Every one to be written found first, so that one refused writes none of them.
+    writing: list[tuple[Any, Runtime | None]] = []
+    for key in dict.fromkeys(wanted):
+        one = offered[key]
+        there = saved.get(one.name)
+        if not one.name or (there is not None and not call.update):
+            continue
+        # One no import made is one somebody typed in, which an import never writes over.
+        if there is not None and there.made != "imported":
+            if call.names:
+                raise Refused(
+                    t(
+                        "{name} was typed in, and an import does not write over it.",
+                        name=one.name,
+                    ),
+                    code=400,
+                )
+            continue
+        writing.append((one, there))
+    after: Listed | None = None
+    for one, there in writing:
+        after = runtimes.set(
+            call.backend,
+            one.name,
+            one.config,
+            workdir=there.workdir if there is not None else "",
+            fallback=there.fallback if there is not None else (),
+            replace=there is not None,
+            workspace=whole("."),
+        )
+    call.answers(_all(after or runtimes.list()), [t("Imported")])
 
 
 _BACKEND = Arg(
     ("backend",),
-    "what kind of runtime it is: `ssh`, `docker`, `swarm`, "
-    "`apple-container` or `slurm`",
+    "the env backend the runtime is of, by id, as `hmz runtimes backends` lists them",
 )
 _NAME = Arg(
     ("name",),
     "the name the runtime is written down under, as `hmz runtimes list` prints it",
+)
+_SOURCE = Arg(
+    ("--source",),
+    "where the backend looks, on the daemon's machine: for ssh, an ssh config file "
+    "in place of ~/.ssh/config",
+    metavar="PATH",
 )
 
 #: The fields of the document every command that writes a runtime answers.
@@ -218,22 +390,23 @@ _RUNTIMES = (
         "list",
         "every runtime written down after this command, in the daemon's order",
     ),
-    Field(
-        "runtimes[].backend",
-        "string",
-        "the runtime's backend: ssh, docker, swarm, apple-container or slurm",
-    ),
+    Field("runtimes[].backend", "string", "the env backend the runtime is of, by id"),
     Field("runtimes[].name", "string", "the name the runtime is written down under"),
     Field(
-        "runtimes[].made",
-        "string",
-        "how the runtime came to be written down: `typed`, or "
-        "`imported` from the SSH config",
+        "runtimes[].config",
+        "object",
+        "its settings as its backend's Config reads them; `made` among them for a "
+        "backend that keeps how it was made",
     ),
     Field(
-        "runtimes[].fields",
-        "object",
-        "the runtime's other fields by name, as `--set` takes them",
+        "runtimes[].workdir",
+        "string",
+        "where an environment naming it with no directory works, or empty",
+    ),
+    Field(
+        "runtimes[].fallback",
+        "list",
+        "the runtimes it falls back to, in order, each `<backend>:<name>`",
     ),
 )
 
@@ -242,8 +415,8 @@ COMMANDS = (
         "runtimes",
         "list, write, check and remove the runtimes environments are put on",
         says="A runtime is a machine an environment runs on, other "
-        "than the daemon's own. `-e` of `hmz exec` and `hmz chat`"
-        " names it as `<backend>@<name>`.",
+        "than the daemon's own, of any env backend. `-e` of `hmz exec` and "
+        "`hmz chat` names it as `<backend>@<name>`.",
         commands=(
             Command(
                 "list",
@@ -251,8 +424,8 @@ COMMANDS = (
                 examples=(
                     Example("hmz runtimes list", "list the runtimes"),
                     Example(
-                        "hmz runtimes list --json | jq '.blanks.ssh'",
-                        "print every field an ssh runtime has, with its default",
+                        "hmz runtimes list --json | jq '.runtimes[].config'",
+                        "print the config of every runtime",
                     ),
                 ),
                 prints="A first line for the daemon's own machine (`local` and "
@@ -267,29 +440,62 @@ COMMANDS = (
                         "bytes",
                     ),
                     *_RUNTIMES,
-                    Field(
-                        "blanks",
-                        "object",
-                        "for each backend, every field a runtime of it has, with "
-                        "the value the field has when it is not set",
-                    ),
                 ),
                 methods=("runtimes.list",),
-                see=("runtimes show", "runtimes set", "runtimes check"),
+                see=("runtimes backends", "runtimes show", "runtimes add"),
                 run=_list,
+            ),
+            Command(
+                "backends",
+                "list the env backends a runtime may be written down for",
+                says="Every env backend the daemon finds but `local`, built in or "
+                "installed, with the JSON Schema of the config a runtime of it takes.",
+                examples=(
+                    Example("hmz runtimes backends", "list the backends"),
+                    Example(
+                        "hmz runtimes backends --json | "
+                        "jq '.backends[] | select(.id == \"docker\") | .schema'",
+                        "print the schema of a docker runtime's config",
+                    ),
+                ),
+                prints="One line per backend: its id, where it was found, what it "
+                "is, and `discovers` where it finds runtimes set up already.",
+                output=(
+                    Field("backends", "list", "every backend, by id"),
+                    Field("backends[].id", "string", "what `-e` names it by"),
+                    Field(
+                        "backends[].source",
+                        "string",
+                        "where it was found: builtin, local, user or flowverse",
+                    ),
+                    Field(
+                        "backends[].schema",
+                        "object|null",
+                        "the JSON Schema of its Config, with form hints; null where "
+                        "its host could not say, as `error` says",
+                    ),
+                    Field(
+                        "backends[].discovers",
+                        "boolean",
+                        "whether `hmz runtimes discover` finds runtimes of it",
+                    ),
+                ),
+                methods=("runtimes.backends",),
+                see=("runtimes show", "runtimes add", "runtimes discover"),
+                run=_backends,
             ),
             Command(
                 "show",
                 "print one runtime's fields, or the fields a backend takes",
                 says="Prints one runtime's fields as lines `field=value`, the "
-                "form `--set` takes. Without NAME, prints the fields a "
-                "new runtime of the backend starts with.",
+                "form `add` takes. Without NAME, prints the fields a "
+                "runtime of the backend takes, with their defaults.",
                 args=(
                     _BACKEND,
                     Arg(
                         ("name",),
                         "the runtime to print; left out, the fields a new runtime"
-                        " of the backend starts with",
+                        " of the backend takes",
                         default="",
                     ),
                 ),
@@ -306,45 +512,35 @@ COMMANDS = (
                 prints="One line per field, `field=value`; a list or a mapping "
                 "is written as JSON.",
                 output=(
-                    Field(
-                        "backend",
-                        "string",
-                        "the runtime's backend: ssh, docker, swarm, "
-                        "apple-container or slurm",
-                    ),
+                    Field("backend", "string", "the env backend, by id"),
                     Field(
                         "name",
                         "string|null",
                         "the runtime's name, or null where only a backend was named",
                     ),
                     Field(
-                        "made",
-                        "string|null",
-                        "how the runtime was made, `typed` or `imported`, or null"
-                        " where only a backend was named",
-                    ),
-                    Field(
                         "fields",
                         "object",
-                        "every field of the runtime by name, the ones it does not"
-                        " set at their defaults",
+                        "every field of the runtime by name -- its config's, then "
+                        "workdir and fallback -- those it does not set at their "
+                        "defaults",
                     ),
                 ),
-                methods=("runtimes.list",),
-                see=("runtimes set", "runtimes list"),
+                methods=("runtimes.backends", "runtimes.list"),
+                see=("runtimes add", "runtimes backends"),
                 run=_show,
             ),
             Command(
-                "set",
+                "add",
                 "add a runtime, or with `--replace` change one",
-                says="Writes a runtime down. A name already written is refused"
-                " unless `--replace` is given, which changes it and keeps"
-                " the fields this line does not set.",
+                says="Writes a runtime down, its fields checked by its backend's "
+                "config. A name already written is refused unless `--replace` is "
+                "given, which keeps the fields this line does not set.",
                 args=(
                     _BACKEND,
                     _NAME,
                     Arg(
-                        ("--set",),
+                        ("field",),
                         "one field of the runtime, as `hmz runtimes show BACKEND`"
                         " lists them; repeat for each list item, and write "
                         "`FIELD=KEY=VALUE` for each pair of a mapping",
@@ -360,42 +556,35 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz runtimes set ssh gpu-box --set host=10.0.0.7 --set user=me "
-                        "--set port=2222",
+                        "hmz runtimes add ssh gpu-box host=10.0.0.7 user=me port=2222",
                         "add the ssh host 10.0.0.7 as the runtime `gpu-box`, "
                         "logging in as `me` on port 2222",
                     ),
                     Example(
-                        "hmz runtimes set docker lab --set endpoint=ssh:gpu-box "
-                        "--set image=ubuntu:24.04 --set gpus=0 --set gpus=1",
+                        "hmz runtimes add docker lab endpoint=ssh:gpu-box "
+                        "image=ubuntu:24.04 gpus=0 gpus=1",
                         "add a docker runtime `lab` on the daemon reached through"
                         " the ssh runtime `gpu-box`, with a default image and "
                         "GPUs 0 and 1",
                     ),
                     Example(
-                        "hmz runtimes set ssh gpu-box --replace "
-                        "--set options=Compression=yes",
-                        "change `gpu-box` to pass ssh the option "
-                        "`Compression=yes`, keeping its other fields",
+                        "hmz runtimes add ssh gpu-box --replace "
+                        "options=Compression=yes workdir=/srv/repo",
+                        "change `gpu-box` to pass ssh `Compression=yes` and work in "
+                        "/srv/repo, keeping its other fields",
                     ),
                     Example(
-                        "hmz runtimes set slurm cluster --set partition=gpu "
-                        "--set account=lab --set time=04:00:00",
-                        "add a Slurm runtime `cluster` on partition `gpu`, "
-                        "account `lab`, with a four-hour time limit",
-                    ),
-                    Example(
-                        "hmz runtimes set docker lab --replace --set gpus= "
-                        """--set 'run_args=["--shm-size", "8g"]'""",
-                        "change the docker runtime `lab`: clear its GPUs and give"
-                        " its run arguments as a JSON array",
+                        "hmz runtimes add slurm cluster partition=gpu "
+                        "account=lab time=04:00:00 fallback=docker:lab",
+                        "add a Slurm runtime `cluster` on partition `gpu` that "
+                        "falls back to the docker runtime `lab`",
                     ),
                 ),
                 prints="The one word `Saved`.",
                 output=_RUNTIMES,
-                methods=("runtimes.list", "runtimes.set"),
+                methods=("runtimes.backends", "runtimes.list", "runtimes.set"),
                 see=("runtimes show", "runtimes check", "runtimes remove"),
-                run=_set,
+                run=_add,
                 several=True,
             ),
             Command(
@@ -417,8 +606,8 @@ COMMANDS = (
             Command(
                 "check",
                 "reach one runtime and print what it has",
-                says="Reaches the runtime the way an environment put on it "
-                "would, and prints what it has: CPUs, memory, GPUs, "
+                says="Has the runtime's backend check it, as an environment put on "
+                "it would be reached, and prints what it has: CPUs, memory, GPUs, "
                 "version, and what it is short of.",
                 args=(_BACKEND, _NAME),
                 examples=(
@@ -435,16 +624,22 @@ COMMANDS = (
                 prints="One line per field of the answer: the field's name, then"
                 " its value.",
                 output=(
-                    Field("reached", "boolean", "whether the runtime answered at all"),
+                    Field(
+                        "reached",
+                        "boolean",
+                        "whether the runtime answered: usable, or able to say what it "
+                        "has",
+                    ),
                     Field(
                         "said",
                         "string",
-                        "why it did not answer, in its own words; empty where it did",
+                        "the line its backend's check said: why it is not usable, "
+                        "or what it found",
                     ),
                     Field(
                         "home",
                         "string",
-                        "the home directory of the login, for an ssh host",
+                        "the home directory of the login, where the backend says",
                     ),
                     Field("cpus", "number", "how many CPUs it has"),
                     Field("memory", "integer", "its memory in bytes"),
@@ -452,8 +647,8 @@ COMMANDS = (
                     Field(
                         "usable",
                         "list|null",
-                        "the GPUs that answer, for a docker daemon whose host "
-                        "could be asked; null where it could not",
+                        "the GPUs that answer, where the backend could ask; null "
+                        "where it could not",
                     ),
                     Field(
                         "gpu_memory",
@@ -463,13 +658,13 @@ COMMANDS = (
                     Field(
                         "runtimes",
                         "list",
-                        "the OCI runtimes a docker daemon offers, its default first",
+                        "what a machine may run under, as a docker daemon's OCI "
+                        "runtimes, the default first",
                     ),
                     Field(
                         "version",
                         "string",
-                        "the version of the docker daemon, of Apple's container "
-                        "system, or of Slurm",
+                        "the version of what answered, as its backend says it",
                     ),
                     Field(
                         "short",
@@ -491,94 +686,83 @@ COMMANDS = (
                     ),
                 ),
                 methods=("runtimes.check",),
-                see=("runtimes list", "runtimes set"),
+                see=("runtimes list", "runtimes add"),
                 run=_check,
             ),
             Command(
-                "hosts",
-                "list the hosts of the SSH config on the daemon's machine",
+                "discover",
+                "list the runtimes a backend finds set up already",
+                says="Asks the backend for the runtimes it finds on the daemon's "
+                "machine -- for ssh, the hosts of the SSH config -- each as it "
+                "would be saved.",
+                args=(_BACKEND, _SOURCE),
                 examples=(
-                    Example("hmz runtimes hosts", "list the hosts of the SSH config"),
                     Example(
-                        "hmz runtimes hosts --json | "
-                        "jq -r '.hosts[] | select(.saved | not) | .alias'",
-                        "print the hosts of the SSH config not yet saved as runtimes",
+                        "hmz runtimes discover ssh", "list the hosts of the SSH config"
+                    ),
+                    Example(
+                        "hmz runtimes discover ssh --source ~/lab/ssh_config --json"
+                        " | jq -r '.found[] | select(.saved | not) | .name'",
+                        "print the hosts of another SSH config not yet saved",
                     ),
                 ),
-                prints="One line per host: its alias, the machine it reaches, "
-                "user, port, and `Saved` where an ssh runtime of its name"
-                " is written down.",
+                prints="One line per runtime found: its name, what it was found "
+                "with, and `Saved` where a runtime of its name is written down.",
                 output=(
+                    Field("found", "list", "every runtime found, in its order"),
+                    Field("found[].name", "string", "what it would be saved as"),
                     Field(
-                        "hosts",
-                        "list",
-                        "every Host of ~/.ssh/config on the daemon's machine, as "
-                        "ssh resolves it",
+                        "found[].config",
+                        "object",
+                        "its config, as `add` would write it",
                     ),
                     Field(
-                        "hosts[].alias",
-                        "string",
-                        "the name the SSH config gives the host",
-                    ),
-                    Field(
-                        "hosts[].host", "string", "the machine it reaches (HostName)"
-                    ),
-                    Field("hosts[].user", "string", "the user it logs in as"),
-                    Field("hosts[].port", "integer", "the port it dials"),
-                    Field(
-                        "hosts[].identity_files",
-                        "list",
-                        "the key files the SSH config names for it; empty where "
-                        "ssh picks its own",
-                    ),
-                    Field(
-                        "hosts[].proxy_jump",
-                        "string",
-                        "the host it is reached through, or empty",
-                    ),
-                    Field(
-                        "hosts[].saved",
+                        "found[].saved",
                         "boolean",
-                        "whether an ssh runtime of that name is already written down",
+                        "whether a runtime of that name is already written down",
                     ),
                 ),
-                methods=("runtimes.hosts",),
-                see=("runtimes import",),
-                run=_hosts,
+                methods=("runtimes.discover",),
+                see=("runtimes import", "runtimes backends"),
+                run=_discover,
             ),
             Command(
                 "import",
-                "import hosts from the SSH config as ssh runtimes",
+                "save the runtimes a backend finds as runtimes",
                 args=(
+                    _BACKEND,
                     Arg(
-                        ("host",),
-                        "the hosts to import, each by its Host in the SSH config,"
-                        " as `hmz runtimes hosts` prints it",
+                        ("names",),
+                        "the runtimes to import, each by its name or, for ssh, its "
+                        "Host, as `hmz runtimes discover` prints them; none for all",
+                        metavar="NAME",
                         many=True,
                     ),
+                    _SOURCE,
                     Arg(
                         ("--update",),
-                        "write a runtime imported before again, as its host "
-                        "stands in the SSH config now",
+                        "write a runtime imported before again, as the backend finds"
+                        " it now; one typed in is left alone",
                     ),
                 ),
                 examples=(
                     Example(
-                        "hmz runtimes import gpu-box build-box",
+                        "hmz runtimes import ssh gpu-box build-box",
                         "import the hosts `gpu-box` and `build-box` of the SSH "
                         "config as ssh runtimes",
                     ),
                     Example(
-                        "hmz runtimes import gpu-box --update",
+                        "hmz runtimes import ssh gpu-box --update",
                         "bring the runtime imported from `gpu-box` up to date "
                         "with the SSH config",
                     ),
                 ),
                 prints="The one word `Imported`.",
                 output=_RUNTIMES,
-                methods=("runtimes.import",),
-                see=("runtimes hosts", "runtimes list"),
+                methods=("runtimes.discover", "runtimes.list", "runtimes.set"),
+                see=("runtimes discover", "runtimes list"),
                 run=_import,
+                several=True,
             ),
         ),
     ),

@@ -89,7 +89,10 @@ settings file and read as the backend's `Config` subclass. Give each field a def
 runtime may leave it out. A key the model does not declare is refused, so a misspelt setting is
 said rather than ignored. `Config.name` is the runtime's name, filled in by hmz.
 
-The model's JSON Schema is the form the terminal interface and the web page draw for a runtime.
+The model's JSON Schema is the form the terminal interface and the web page draw for a runtime:
+the daemon's `runtimes.backends` (and `hmz runtimes backends`) hands it out for every backend.
+`hmz runtimes add <id> <runtime> FIELD=VALUE...` and `runtimes.set` write a runtime once the
+`Config` has read it, refusing it in the `Config`'s own words otherwise.
 `hints(...)`, as a field's `json_schema_extra`, says how to draw it:
 
 | Hint | Draws the field |

@@ -50,33 +50,44 @@ def test_a_runtime_is_written_shown_changed_and_removed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert _said(capsys, "runtimes", "list")["runtimes"] == []
-    line = ["runtimes", "set", "ssh", "box", "--set", "host=10.0.0.7"]
-    line += ["--set", "port=2222", "--set", "options=Compression=yes"]
+    backends = _said(capsys, "runtimes", "backends")["backends"]
+    assert {"ssh", "docker"} <= {one["id"] for one in backends}
+    line = ["runtimes", "add", "ssh", "box", "host=10.0.0.7", "port=2222"]
+    line += ["options=Compression=yes", "workdir=/srv/x", "fallback=docker:lab"]
 
     assert cli.main(line) == 0
     assert capsys.readouterr().out == "Saved\n"
 
     shown = _said(capsys, "runtimes", "show", "ssh", "box")
-    assert (shown["backend"], shown["name"], shown["made"]) == ("ssh", "box", "typed")
+    assert (shown["backend"], shown["name"]) == ("ssh", "box")
+    assert shown["fields"]["made"] == "typed"
     assert shown["fields"]["host"] == "10.0.0.7"
     assert shown["fields"]["port"] == 2222
     assert shown["fields"]["options"] == {"Compression": "yes"}
+    assert (shown["fields"]["workdir"], shown["fields"]["fallback"]) == (
+        "/srv/x",
+        ["docker:lab"],
+    )
     assert cli.main(["runtimes", "list"]) == 0
-    assert capsys.readouterr().out.splitlines()[1].split() == ["ssh", "box", "typed"]
+    # Kept as it was given: how it was made is said only by one an import made.
+    assert capsys.readouterr().out.splitlines()[1].split() == ["ssh", "box"]
 
     # Written again it is refused, in the daemon's words; replaced, it keeps what was unsaid.
     assert cli.main(line) == 1
     assert "box" in capsys.readouterr().err
-    after = _said(
-        capsys, "runtimes", "set", "ssh", "box", "--replace", "--set", "user=me"
-    )
-    fields = after["runtimes"][0]["fields"]
-    assert (fields["host"], fields["port"], fields["user"]) == ("10.0.0.7", 2222, "me")
+    after = _said(capsys, "runtimes", "add", "ssh", "box", "--replace", "user=me")
+    (box,) = after["runtimes"]
+    config = box["config"]
+    assert (config["host"], config["port"], config["user"]) == ("10.0.0.7", 2222, "me")
+    assert box["workdir"] == "/srv/x"
 
-    assert cli.main(["runtimes", "set", "ssh", "bad", "--set", "port=many"]) == 1
-    assert "port cannot be 'many'" in capsys.readouterr().err
-    assert cli.main(["runtimes", "set", "ssh", "bad", "--set", "colour=red"]) == 1
+    # What the backend's Config does not take is refused in its own words.
+    assert cli.main(["runtimes", "add", "ssh", "bad", "port=many"]) == 1
+    assert "port" in capsys.readouterr().err
+    assert cli.main(["runtimes", "add", "ssh", "bad", "colour=red"]) == 1
     assert "colour" in capsys.readouterr().err
+    assert cli.main(["runtimes", "add", "nope", "bad"]) == 1
+    assert "nope is not a runtime backend" in capsys.readouterr().err
 
     assert _said(capsys, "runtimes", "remove", "ssh", "box") == {"runtimes": []}
     assert cli.main(["runtimes", "remove", "ssh", "box"]) == 1
@@ -87,25 +98,25 @@ def test_a_runtime_is_written_shown_changed_and_removed(
     capsys.readouterr()
 
 
-def test_the_hosts_of_the_ssh_config_are_listed_and_imported(
+def test_the_hosts_of_the_ssh_config_are_discovered_and_imported(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = Path.home() / ".ssh" / "config"
     config.parent.mkdir(exist_ok=True)
     config.write_text("Host gpu-box\n  User me\n  Port 2222\n", encoding="utf-8")
 
-    # Each resolved by `ssh` itself, which reads the login's own configuration beside this.
-    hosts = _said(capsys, "runtimes", "hosts")["hosts"]
-    assert [(one["alias"], one["saved"]) for one in hosts] == [("gpu-box", False)]
+    found = _said(capsys, "runtimes", "discover", "ssh")["found"]
+    assert [(one["name"], one["saved"]) for one in found] == [("gpu-box", False)]
 
-    assert cli.main(["runtimes", "import", "gpu-box"]) == 0
+    assert cli.main(["runtimes", "import", "ssh", "gpu-box"]) == 0
     assert capsys.readouterr().out == "Imported\n"
     listed = _said(capsys, "runtimes", "list")["runtimes"]
-    assert [(one["backend"], one["name"], one["made"]) for one in listed] == [
+    assert [(one["backend"], one["name"], one["config"]["made"]) for one in listed] == [
         ("ssh", "gpu-box", "imported")
     ]
-    assert _said(capsys, "runtimes", "hosts")["hosts"][0]["saved"] is True
-    assert cli.main(["runtimes", "import", "nowhere"]) == 1
+    found = _said(capsys, "runtimes", "discover", "ssh")["found"]
+    assert found[0]["saved"] is True
+    assert cli.main(["runtimes", "import", "ssh", "nowhere"]) == 1
     assert "nowhere" in capsys.readouterr().err
 
 
@@ -217,7 +228,7 @@ def test_another_daemon_is_kept_with_its_secret_and_asked_by_its_name(
     assert served.secret not in capsys.readouterr().out
 
     # What is written there is written there alone.
-    line = ["runtimes", "set", "ssh", "far-box", "--set", "host=10.0.0.9"]
+    line = ["runtimes", "add", "ssh", "far-box", "host=10.0.0.9"]
     assert cli.main([*line, "--daemon", "lab"]) == 0
     capsys.readouterr()
     assert [

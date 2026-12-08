@@ -131,7 +131,7 @@ def test_checking_a_runtime_spelled_out_is_a_write(kept: Conversations) -> None:
     named = {"backend": "ssh", "name": "box"}
 
     assert held.refusal("runtimes.check", named) is None
-    assert held.refusal("runtimes.check", {**named, "fields": {}}) == (
+    assert held.refusal("runtimes.check", {**named, "config": {}}) == (
         "Ai-chan is read-only, and runtimes.check changes things."
     )
 

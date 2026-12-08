@@ -72,6 +72,7 @@ def test_every_method_the_host_serves_is_named() -> None:
     assert set(host.METHODS) == {
         "describe",
         "config-schema",
+        "config-validate",
         "open",
         "close",
         "check",

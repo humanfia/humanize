@@ -333,17 +333,10 @@ def _provider(
         raise EnvSpecError(
             f"-e {said!r}: {backend} on this machine names no provider; {instead('')}"
         )
-    from hmz.model.machines import BACKENDS
-
     otherwise = f", or {instead('')} for {backend} on this machine" if here else ""
-    page = (
-        "on the runtimes page of /settings"
-        if backend in BACKENDS
-        else f"under [runtimes.{backend}.{provider}] in settings.toml"
-    )
     raise EnvSpecError(
         f"-e {said!r}: no {backend} runtime is saved as {provider!r}; save one "
-        f"{page}{otherwise}{unsaved}"
+        f"on the runtimes page of /settings{otherwise}{unsaved}"
     )
 
 

@@ -9,20 +9,67 @@ from unittest import mock
 import pytest
 
 from hmz.cli import main, tree
-from hmz.sdk.families.runtimes import Checked, Host, Listed, Runtime
+from hmz.sdk import Refused
+from hmz.sdk.families.runtimes import Backend, Checked, Discovered, Listed, Runtime
 from hmz.words import t
 
-BLANKS: dict[str, dict[str, Any]] = {
-    "ssh": {"host": "", "port": 0, "options": {}, "fallback": []},
-    "docker": {"endpoint": "local", "cpus": 0.0, "gpus": []},
+#: The schema of each backend's `Config`, as `runtimes.backends` answers it.
+SCHEMAS: dict[str, dict[str, Any]] = {
+    "ssh": {
+        "properties": {
+            "name": {"type": "string", "default": "", "readOnly": True},
+            "host": {"type": "string", "default": ""},
+            "port": {"type": "integer", "default": 0},
+            "options": {"type": "object", "default": {}},
+            "alias": {"type": "string", "default": ""},
+            "made": {"type": "string", "default": "typed", "readOnly": True},
+        }
+    },
+    "docker": {
+        "properties": {
+            "endpoint": {"type": "string", "default": "local"},
+            "cpus": {"type": "number", "default": 0.0},
+            "gpus": {"type": "array", "default": []},
+            "tty": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
+        }
+    },
 }
 
 
+def _backend(id_: str) -> Backend:
+    said = {"id": id_, "name": id_.title(), "source": "builtin"}
+    return Backend(
+        id_,
+        id_.title(),
+        f"A {id_} machine.",
+        "builtin",
+        SCHEMAS[id_],
+        id_ == "ssh",
+        said,
+    )
+
+
 def _listed(*runtimes: Runtime) -> Listed:
-    return Listed({"host": "here", "cpus": 8}, runtimes, BLANKS)
+    return Listed({"host": "here", "cpus": 8}, runtimes)
 
 
-BOX = Runtime("ssh", "box", "typed", {"host": "h", "port": 22, "options": {"A": "b"}})
+BOX = Runtime(
+    "ssh",
+    "box",
+    {"host": "h", "port": 22, "options": {"A": "b"}, "made": "typed"},
+    "/srv",
+    ("docker:lab",),
+)
+
+
+def _one(runtime: Runtime) -> dict[str, Any]:
+    return {
+        "backend": runtime.backend,
+        "name": runtime.name,
+        "config": runtime.config,
+        "workdir": runtime.workdir,
+        "fallback": list(runtime.fallback),
+    }
 
 
 @pytest.fixture
@@ -32,6 +79,7 @@ def runtimes(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     monkeypatch.setattr(tree, "reach", mock.Mock(return_value=client))
     client.runtimes.list.return_value = _listed(BOX)
     client.runtimes.set.return_value = _listed(BOX)
+    client.runtimes.backends.return_value = (_backend("ssh"), _backend("docker"))
     return client.runtimes
 
 
@@ -44,28 +92,48 @@ def test_the_runtimes_are_listed_under_this_machine(
     assert main(["runtimes", "list", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "local": {"host": "here", "cpus": 8},
-        "runtimes": [
-            {"backend": "ssh", "name": "box", "made": "typed", "fields": BOX.fields}
-        ],
-        "blanks": BLANKS,
+        "runtimes": [_one(BOX)],
     }
     del runtimes
 
 
-def test_a_runtime_is_shown_as_the_lines_set_takes(
+def test_the_backends_are_listed_as_the_daemon_finds_them(
+    runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["runtimes", "backends"]) == 0
+    assert capsys.readouterr().out == (
+        f"ssh     builtin  A ssh machine.     {t('discovers')}\n"
+        "docker  builtin  A docker machine.\n"
+    )
+
+    assert main(["runtimes", "backends", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "backends": [_backend("ssh").said, _backend("docker").said]
+    }
+    del runtimes
+
+
+def test_a_runtime_is_shown_as_the_lines_add_takes(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["runtimes", "show", "ssh", "box"]) == 0
     assert capsys.readouterr().out == (
-        'host=h\nport=22\noptions={"A": "b"}\nfallback=[]\n'
+        'host=h\nport=22\noptions={"A": "b"}\nalias=\nmade=typed\n'
+        'workdir=/srv\nfallback=["docker:lab"]\n'
     )
 
     assert main(["runtimes", "show", "docker", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "backend": "docker",
         "name": None,
-        "made": None,
-        "fields": BLANKS["docker"],
+        "fields": {
+            "endpoint": "local",
+            "cpus": 0.0,
+            "gpus": [],
+            "tty": None,
+            "workdir": "",
+            "fallback": [],
+        },
     }
     del runtimes
 
@@ -88,20 +156,20 @@ def test_showing_what_is_not_there_is_refused(
     del runtimes
 
 
-def test_a_field_is_read_as_its_blank_holds_it(
+def test_a_field_is_read_as_its_schema_types_it(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    line = ["runtimes", "set", "ssh", "new"]
-    for said in (
+    line = ["runtimes", "add", "ssh", "new"]
+    line += [
         "host=10.0.0.7",
         "port=2222",
         "options=Compression=yes",
         "options=ProxyJump=a=b",
+        "workdir=/srv/x",
         "fallback=docker:lab",
-        "fallback=local",
+        "fallback=slurm:hpc",
         "unknown=7",
-    ):
-        line += ["--set", said]
+    ]
 
     assert main(line) == 0
 
@@ -113,53 +181,85 @@ def test_a_field_is_read_as_its_blank_holds_it(
             "host": "10.0.0.7",
             "port": 2222,
             "options": {"Compression": "yes", "ProxyJump": "a=b"},
-            "fallback": ["docker:lab", "local"],
             "unknown": "7",
         },
+        workdir="/srv/x",
+        fallback=["docker:lab", "slurm:hpc"],
         replace=False,
+        workspace=mock.ANY,
     )
 
 
 def test_many_values_are_given_as_json_or_cleared(runtimes: mock.Mock) -> None:
-    line = ["runtimes", "set", "docker", "lab", "--set", 'gpus=["0", "1"]']
-    line += ["--set", "cpus=1.5", "--set", "endpoint=", "--json"]
+    line = ["runtimes", "add", "docker", "lab", 'gpus=["0", "1"]', "cpus=1.5"]
+    line += ["endpoint=", "tty=true", "--json"]
 
     assert main(line) == 0
 
     runtimes.set.assert_called_once_with(
         "docker",
         "lab",
-        {"gpus": ["0", "1"], "cpus": 1.5, "endpoint": ""},
+        {"gpus": ["0", "1"], "cpus": 1.5, "endpoint": "", "tty": True},
+        workdir="",
+        fallback=[],
         replace=False,
+        workspace=mock.ANY,
     )
 
     runtimes.set.reset_mock()
-    assert main(["runtimes", "set", "ssh", "x", "--set", "port=many"]) == 0
-    runtimes.set.assert_called_once_with("ssh", "x", {"port": "many"}, replace=False)
+    assert main(["runtimes", "add", "ssh", "x", "port=many"]) == 0
+    runtimes.set.assert_called_once_with(
+        "ssh",
+        "x",
+        {"port": "many"},
+        workdir="",
+        fallback=[],
+        replace=False,
+        workspace=mock.ANY,
+    )
+
+
+def test_a_runtime_of_a_backend_there_is_none_of_is_refused(
+    runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["runtimes", "add", "vm", "x", "a=b"]) == 1
+    assert "vm is not a runtime backend" in capsys.readouterr().err
+    runtimes.set.assert_not_called()
+
+
+def test_what_the_config_refuses_is_said_in_its_words(
+    runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtimes.set.side_effect = Refused("x: invalid port 99999", code=400)
+
+    assert main(["runtimes", "add", "ssh", "x", "port=99999"]) == 1
+    assert "invalid port 99999" in capsys.readouterr().err
 
 
 def test_replacing_keeps_what_the_line_does_not_set(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    line = ["runtimes", "set", "ssh", "box", "--replace", "--set", "port=23"]
-    line += ["--set", "options=", "--json"]
+    line = ["runtimes", "add", "ssh", "box", "--replace", "port=23", "options="]
+    line += ["--json"]
 
     assert main(line) == 0
 
     runtimes.set.assert_called_once_with(
-        "ssh", "box", {"host": "h", "port": 23, "options": {}}, replace=True
+        "ssh",
+        "box",
+        {"host": "h", "port": 23, "options": {}, "made": "typed"},
+        workdir="/srv",
+        fallback=["docker:lab"],
+        replace=True,
+        workspace=mock.ANY,
     )
-    assert json.loads(capsys.readouterr().out) == {
-        "runtimes": [
-            {"backend": "ssh", "name": "box", "made": "typed", "fields": BOX.fields}
-        ]
-    }
+    assert json.loads(capsys.readouterr().out) == {"runtimes": [_one(BOX)]}
 
 
 def test_a_runtime_is_written_to_every_daemon_named(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    line = ["runtimes", "set", "ssh", "box", "--replace", "--set", "port=23"]
+    line = ["runtimes", "add", "ssh", "box", "--replace", "port=23"]
     line += ["--daemon", "lab", "--daemon", "gpu"]
 
     assert main(line) == 0
@@ -175,11 +275,11 @@ def test_a_runtime_is_written_to_every_daemon_named(
     assert said["daemons"][0]["runtimes"][0]["name"] == "box"
 
 
-def test_a_set_that_names_no_field_is_a_line_that_cannot_be_read(
+def test_a_field_that_names_no_value_is_a_line_that_cannot_be_read(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as raised:
-        main(["runtimes", "set", "ssh", "box", "--set", "host"])
+        main(["runtimes", "add", "ssh", "box", "host"])
 
     assert raised.value.code == tree.UNREAD
     assert "host is not FIELD=VALUE." in capsys.readouterr().err
@@ -209,7 +309,7 @@ def test_a_check_prints_what_was_answered_and_ends_4_where_nothing_was(
     assert capsys.readouterr().out == (
         'reached  true\nsaid\ncpus     8.0\ngpus     ["0"]\n'
     )
-    runtimes.check.assert_called_once_with("ssh", "box")
+    runtimes.check.assert_called_once_with("ssh", "box", workspace=mock.ANY)
 
     said = {"reached": False, "said": "no route"}
     runtimes.check.return_value = Checked(False, "no route", 0.0, 0, (), (), said)
@@ -218,29 +318,117 @@ def test_a_check_prints_what_was_answered_and_ends_4_where_nothing_was(
     assert json.loads(capsys.readouterr().out) == said
 
 
-def test_the_hosts_of_the_ssh_config_are_listed_and_imported(
+FOUND = (
+    Discovered("box", {"alias": "box", "port": 0, "made": "imported"}, True),
+    Discovered("b-x", {"alias": "b.x", "made": "imported"}, False),
+)
+
+
+def test_what_a_backend_finds_is_listed(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    one = {"alias": "box", "host": "10.0.0.7", "user": "me", "port": 22, "saved": True}
-    two = {"alias": "b", "host": "b", "user": "", "port": 22, "saved": False}
-    runtimes.hosts.return_value = (
-        Host("box", "10.0.0.7", "me", 22, True, one),
-        Host("b", "b", "", 22, False, two),
+    runtimes.discover.return_value = FOUND
+
+    assert main(["runtimes", "discover", "ssh"]) == 0
+    assert capsys.readouterr().out == (
+        f"box  alias=box  {t('Saved')}\nb-x  alias=b.x\n"
+    )
+    runtimes.discover.assert_called_once_with("ssh", None, mock.ANY)
+
+    assert main(["runtimes", "discover", "ssh", "--source", "/etc/cfg", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "found": [
+            {"name": one.name, "config": one.config, "saved": one.saved}
+            for one in FOUND
+        ]
+    }
+    runtimes.discover.assert_called_with("ssh", "/etc/cfg", mock.ANY)
+
+
+def test_importing_saves_what_was_found_and_not_yet_saved(
+    runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtimes.discover.return_value = FOUND
+    runtimes.list.return_value = _listed(
+        Runtime("ssh", "box", {"made": "imported"}, "/w", ("docker:x",))
     )
 
-    assert main(["runtimes", "hosts"]) == 0
-    assert (
-        capsys.readouterr().out
-        == "box  10.0.0.7  me  22  Saved\nb    b             22\n"
-    )
+    assert main(["runtimes", "import", "ssh"]) == 0
 
-    assert main(["runtimes", "hosts", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"hosts": [one, two]}
-
-    runtimes.import_.return_value = _listed(BOX)
-    assert main(["runtimes", "import", "box", "b", "--update"]) == 0
     assert capsys.readouterr().out == "Imported\n"
-    runtimes.import_.assert_called_once_with(["box", "b"], update=True)
+    runtimes.set.assert_called_once_with(
+        "ssh",
+        "b-x",
+        FOUND[1].config,
+        workdir="",
+        fallback=(),
+        replace=False,
+        workspace=mock.ANY,
+    )
+
+    # Asked to update, one imported before is written again, keeping what is its own.
+    runtimes.set.reset_mock()
+    assert main(["runtimes", "import", "ssh", "box", "--update"]) == 0
+    runtimes.set.assert_called_once_with(
+        "ssh",
+        "box",
+        FOUND[0].config,
+        workdir="/w",
+        fallback=("docker:x",),
+        replace=True,
+        workspace=mock.ANY,
+    )
+
+
+def test_a_host_is_imported_by_its_alias_too(runtimes: mock.Mock) -> None:
+    runtimes.discover.return_value = FOUND
+    runtimes.list.return_value = _listed()
+
+    assert main(["runtimes", "import", "ssh", "b.x"]) == 0
+
+    runtimes.set.assert_called_once_with(
+        "ssh",
+        "b-x",
+        FOUND[1].config,
+        workdir="",
+        fallback=(),
+        replace=False,
+        workspace=mock.ANY,
+    )
+
+
+def test_an_import_never_writes_over_a_runtime_typed_in(
+    runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtimes.discover.return_value = FOUND
+
+    # `box` is typed in: named, refused; not named, passed over.
+    assert main(["runtimes", "import", "ssh", "box", "--update"]) == 1
+    assert "box was typed in" in capsys.readouterr().err
+    runtimes.set.assert_not_called()
+
+    assert main(["runtimes", "import", "ssh", "--update"]) == 0
+    runtimes.set.assert_called_once_with(
+        "ssh",
+        "b-x",
+        FOUND[1].config,
+        workdir="",
+        fallback=(),
+        replace=False,
+        workspace=mock.ANY,
+    )
+
+
+def test_importing_what_was_not_found_is_refused(
+    runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtimes.discover.return_value = FOUND
+
+    assert main(["runtimes", "import", "ssh", "far", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out) == {
+        "error": {"code": 400, "message": "The ssh backend found no far."}
+    }
+    runtimes.set.assert_not_called()
 
 
 def test_no_text_of_its_help_is_longer_than_thirty_words() -> None:

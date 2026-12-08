@@ -420,7 +420,10 @@ async def test_a_check_says_the_version_and_what_the_mac_has(mac: Mac) -> None:
     said = await AppleContainerBackend().check(ContainerConfig(cpus=4, memory=8))
 
     assert said == Check(
-        ok=True, message="0.5.0", resources=Resources(cpu_count=10, memory=32 << 30)
+        ok=True,
+        message="0.5.0",
+        resources=Resources(cpu_count=10, memory=32 << 30),
+        details={"version": "0.5.0", "short": []},
     )
 
 
@@ -433,6 +436,7 @@ async def test_a_check_says_what_the_runtime_is_short_of(mac: Mac) -> None:
     assert said.resources is not None
     assert "hand out 12 CPUs and has 10" in said.message
     assert f"hand out {64 << 30} bytes" in said.message
+    assert said.details["short"] == said.message.split("; ")
 
 
 async def test_a_check_of_a_system_not_running_says_why(

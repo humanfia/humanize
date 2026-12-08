@@ -145,31 +145,45 @@ def test_a_runtime_is_read_as_it_was_always_written() -> None:
 
 
 @pytest.mark.parametrize(
-    "said",
+    ("said", "why"),
     [
-        {"endpoint": "broken"},
-        {"cpus": -1},
-        {"gpu_resource": "has space"},
-        {"constraints": ["nonsense"]},
-        {"nodes": {"n1": "-oProxyCommand=x"}},
-        {"tls_dir": "/certs"},
-        {"made": "imported"},
-        {"misspelt": 1},
-    ],
-    ids=[
-        "endpoint",
-        "cpus",
-        "gpu-resource",
-        "constraint",
-        "node",
-        "tls-without-tcp",
-        "made",
-        "unknown",
+        ({"endpoint": "broken"}, "is not a docker endpoint"),
+        ({"tls_dir": "/certs"}, "require a tcp:// endpoint"),
+        ({"image": "a b"}, "invalid image"),
+        ({"run_args": ["\0"]}, "cannot contain newlines"),
+        ({"cpus": -1}, "cannot be negative"),
+        ({"max_tasks": -1}, "cannot be negative"),
+        ({"gpu_resource": "has space"}, "invalid generic resource"),
+        ({"constraints": ["nonsense"]}, "invalid constraint"),
+        ({"constraints": ["node.role==x\ny"]}, "invalid constraint"),
+        ({"nodes": {"-n": "gpu"}}, "invalid node host name"),
+        ({"nodes": {"n1": "-oProxyCommand=x"}}, "is neither a saved ssh host"),
+        ({"name_prefix": "_team"}, "invalid name prefix"),
+        ({"name_prefix": "team/a"}, "invalid name prefix"),
+        ({"name_prefix": "t" * 55}, "longer than 54 characters"),
+        ({"made": "imported"}, "made must be typed"),
+        ({"misspelt": 1}, "Extra inputs are not permitted"),
     ],
 )
-def test_a_runtime_written_wrong_is_refused(said: dict[str, Any]) -> None:
-    with pytest.raises(pydantic.ValidationError):
+def test_a_runtime_written_wrong_is_refused(said: dict[str, Any], why: str) -> None:
+    with pytest.raises(pydantic.ValidationError, match=re.escape(why)):
         SwarmConfig.model_validate({"name": "c", **said})
+
+
+@pytest.mark.parametrize("prefix", ["t", "team-a", "Team_2", "t" * 54])
+def test_a_name_prefix_is_kept_as_it_was_written(prefix: str) -> None:
+    assert SwarmConfig(name="c", name_prefix=prefix).name_prefix == prefix
+
+
+def test_a_swarm_takes_constraints_and_nodes_it_can_reach() -> None:
+    config = SwarmConfig(
+        name="sw",
+        constraints=("node.labels.gpu == true", "node.role!=manager"),
+        nodes={"n1": "gpu", "n2": "me@10.0.0.2:22"},
+        gpu_resource="NVIDIA-GPU",
+    )
+
+    assert config.nodes == {"n1": "gpu", "n2": "me@10.0.0.2:22"}
 
 
 # ------------------------------------------------------------------------ bringing it up
@@ -654,6 +668,7 @@ async def test_a_swarm_is_held_up_against_the_nodes_that_take_a_task(
         ok=True,
         message="docker 27.0: a, b may take a task",
         resources=Resources(cpu_count=8, memory=200),
+        details={"version": "27.0", "nodes": ["a", "b"], "short": []},
     )
 
 

@@ -443,7 +443,13 @@ class SSHBackend:
             resources = _facts(said)
         except ValueError as why:
             return Check(ok=False, message=str(why))
-        return Check(ok=True, message=f"home: {_home(said)}", resources=resources)
+        home = _home(said)
+        return Check(
+            ok=True,
+            message=f"home: {home}",
+            resources=resources,
+            details={"home": home},
+        )
 
     async def discover(self, source: str = "") -> list[SSHConfig]:
         """Every host an ssh config names, each as importing it saves it.

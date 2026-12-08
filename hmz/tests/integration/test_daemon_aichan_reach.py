@@ -381,7 +381,7 @@ def test_a_read_only_ai_chan_reaches_no_runtime_nobody_saved(
     described = {
         "backend": "ssh",
         "name": "probe",
-        "fields": {"host": "h", "options": {"ProxyCommand": "touch /nowhere"}},
+        "config": {"host": "h", "options": {"ProxyCommand": "touch /nowhere"}},
     }
     assert (
         _refused(ai, "runtimes.check", described)

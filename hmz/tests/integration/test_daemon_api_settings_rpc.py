@@ -333,13 +333,31 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
 
     assert _call(client, "runtimes.list")["runtimes"] == []
     made = _call(
-        client, "runtimes.set", backend="ssh", name="gpu", fields={"host": "gpu.lab"}
+        client, "runtimes.set", backend="ssh", name="gpu", config={"host": "gpu.lab"}
     )
-    assert made["runtimes"][0]["host"] == "gpu.lab"
-    assert "runtimes" in _file()
+    assert made["runtimes"][0]["config"]["host"] == "gpu.lab"
+    # Written as it was given, which the ssh backend's Config read.
+    assert made["runtimes"][0]["config"] == {"host": "gpu.lab"}
+    assert _file()["runtimes"]["ssh"]["gpu"]["host"] == "gpu.lab"
     _refused(
-        client, 400, "runtimes.set", backend="ssh", name="gpu", fields={"name": "x"}
+        client, 400, "runtimes.set", backend="ssh", name="gpu", config={"name": "x"}
     )
+    _refused(
+        client, 409, "runtimes.set", backend="ssh", name="gpu", config={"host": "h"}
+    )
+    # What the backend's Config does not take is refused in its own words.
+    _refused(
+        client, 400, "runtimes.set", backend="ssh", name="bad", config={"port": "x"}
+    )
+    _refused(client, 400, "runtimes.set", backend="nope", name="x", config={})
+    described = {
+        one["id"]: one for one in _call(client, "runtimes.backends")["backends"]
+    }
+    assert {"ssh", "docker", "swarm", "apple-container", "slurm"} <= set(described)
+    assert "local" not in described
+    assert described["ssh"]["discovers"] is True
+    assert described["ssh"]["source"] == "builtin"
+    assert "host" in described["ssh"]["schema"]["properties"]
     # Section 7.5.7 of daemon/daemon.md: a fallback is `<backend>:<name>`, of any backend, and a
     # bare name is refused.
     _refused(
@@ -348,17 +366,22 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
         "runtimes.set",
         backend="ssh",
         name="spare",
-        fields={"host": "spare.lab", "fallback": ["gpu"]},
+        config={"host": "spare.lab"},
+        fallback=["gpu"],
     )
     fell = _call(
         client,
         "runtimes.set",
         backend="ssh",
         name="spare",
-        fields={"host": "spare.lab", "fallback": ["ssh:gpu", "docker:box"]},
+        config={"host": "spare.lab"},
+        workdir="/srv/x",
+        fallback=["ssh:gpu", "docker:box"],
     )
     spare = next(one for one in fell["runtimes"] if one["name"] == "spare")
     assert spare["fallback"] == ["ssh:gpu", "docker:box"]
+    assert spare["workdir"] == "/srv/x"
+    assert _file()["runtimes"]["ssh"]["spare"]["workdir"] == "/srv/x"
     _call(client, "runtimes.remove", backend="ssh", name="spare")
     _refused(client, 404, "runtimes.check", backend="ssh", name="nowhere")
     assert "hosts" in _call(client, "runtimes.hosts")
@@ -396,15 +419,20 @@ def test_a_runtime_described_and_not_saved_is_checked_and_left_unsaved(
         "runtimes.check",
         backend="docker",
         name="probe",
-        fields={"endpoint": f"unix://{tmp_path / 'nobody.sock'}"},
+        config={"endpoint": f"unix://{tmp_path / 'nobody.sock'}"},
     )
 
     assert said["reached"] is False
     assert said["said"]
     assert _call(client, "runtimes.list")["runtimes"] == []
-    for fields in ({"name": "other"}, {"endpoint": "nowhere"}):
+    for described in ({"name": "other"}, {"endpoint": "nowhere"}):
         _refused(
-            client, 400, "runtimes.check", backend="docker", name="probe", fields=fields
+            client,
+            400,
+            "runtimes.check",
+            backend="docker",
+            name="probe",
+            config=described,
         )
 
 
@@ -421,10 +449,18 @@ def test_the_hosts_of_an_ssh_config_named_are_listed_and_imported(
         ("beta", "beta", 22),
     ]
     assert not any(one["saved"] for one in listed)
-    made = _call(client, "runtimes.import", names=["alpha"], config=str(config))
-    assert [(one["name"], one["alias"], one["config"]) for one in made["runtimes"]] == [
-        ("alpha", "alpha", str(config.resolve()))
+    found = _call(client, "runtimes.discover", backend="ssh", source=str(config))
+    assert [(one["name"], one["saved"]) for one in found["found"]] == [
+        ("alpha", False),
+        ("beta", False),
     ]
+    made = _call(client, "runtimes.import", names=["alpha"], config=str(config))
+    assert [
+        (one["name"], one["config"]["alias"], one["config"]["config"])
+        for one in made["runtimes"]
+    ] == [("alpha", "alpha", str(config.resolve()))]
+    found = _call(client, "runtimes.discover", backend="ssh", source=str(config))
+    assert [one["saved"] for one in found["found"]] == [True, False]
     assert [
         one["saved"]
         for one in _call(client, "runtimes.hosts", config=str(config))["hosts"]

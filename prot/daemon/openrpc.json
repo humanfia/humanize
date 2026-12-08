@@ -8423,7 +8423,7 @@
     {
       "name": "runtimes.list",
       "summary": "Every runtime.",
-      "description": "runtimes (fields with backend and name), blanks (each backend's new-runtime fields) and local (host, system, machine, cpus, memory of the daemon's machine, never a runtime).",
+      "description": "runtimes (each backend, name, config, workdir, fallback) and local (host, system, machine, cpus, memory of the daemon's machine, never a runtime). What a runtime of each backend is made of is runtimes.backends.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -8455,9 +8455,62 @@
       "x-hmz-writes": false
     },
     {
+      "name": "runtimes.backends",
+      "summary": "Every env backend a runtime may be written down for.",
+      "description": "backends: every env backend found but local, by id (id, name, description, source, env_mixins, pool, here_default, schema, discovers, addresses, error), each host asked for its Config's JSON Schema; one whose host cannot be started is listed with schema null and error saying why.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          },
+          "description": "The workspace whose .hmz/backends is searched beside the machine's backends, as backends.list searches it; the home directory where absent."
+        }
+      ],
+      "result": {
+        "name": "backends",
+        "schema": {
+          "type": "object",
+          "required": [
+            "backends"
+          ],
+          "properties": {
+            "backends": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/RuntimeBackend"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "any"
+      },
+      "x-hmz-writes": false
+    },
+    {
       "name": "runtimes.set",
       "summary": "Write a runtime.",
-      "description": "Writes the runtime; backend or name inside fields, or an invalid runtime, is 400. Answers as runtimes.list.",
+      "description": "Writes the runtime: config validated by its backend's Config, workdir and fallback by Humanize; backend or name, workdir or fallback inside config, an unknown backend or an invalid runtime is 400 with the Config's own message; a name taken without replace is 409. Answers as runtimes.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8475,10 +8528,25 @@
           }
         },
         {
-          "name": "fields",
-          "required": true,
+          "name": "config",
           "schema": {
             "type": "object"
+          },
+          "description": "Its settings as its backend's Config reads them, but its name; what is left out is the Config's default."
+        },
+        {
+          "name": "workdir",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "fallback",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         {
@@ -8486,6 +8554,13 @@
           "schema": {
             "type": "boolean"
           }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          },
+          "description": "The workspace whose .hmz/backends is searched beside the machine's backends, as backends.list searches it; the home directory where absent."
         },
         {
           "name": "idem",
@@ -8589,7 +8664,7 @@
     {
       "name": "runtimes.check",
       "summary": "Reach a runtime and say what it has.",
-      "description": "Reaches the runtime without a password prompt and answers reached, said, home, cpus, memory, gpus, usable, gpu_memory, runtimes, version, short, nodes; an unreachable runtime is reached false, not an error. With fields, the runtime they describe is reached as described and saved nowhere, which counts as x-hmz-writes for an Ai-chan reach; backend or name inside fields, or an invalid runtime, is 400.",
+      "description": "Reaches the runtime through its backend's check, without a password prompt; an unreachable runtime is reached false, not an error. With config, the runtime it describes (with workdir and fallback) is validated as runtimes.set validates it, reached as described and saved nowhere, which counts as x-hmz-writes for an Ai-chan reach; an invalid one is 400.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8607,44 +8682,39 @@
           }
         },
         {
-          "name": "fields",
+          "name": "config",
           "schema": {
             "type": "object"
+          },
+          "description": "Its settings as its backend's Config reads them, but its name; what is left out is the Config's default."
+        },
+        {
+          "name": "workdir",
+          "schema": {
+            "type": "string"
           }
+        },
+        {
+          "name": "fallback",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          },
+          "description": "The workspace whose .hmz/backends is searched beside the machine's backends, as backends.list searches it; the home directory where absent."
         }
       ],
       "result": {
         "name": "check",
         "schema": {
-          "type": "object",
-          "required": [
-            "reached",
-            "said",
-            "home",
-            "cpus",
-            "memory",
-            "gpus",
-            "usable",
-            "gpu_memory",
-            "runtimes",
-            "version",
-            "short",
-            "nodes"
-          ],
-          "properties": {
-            "reached": {},
-            "said": {},
-            "home": {},
-            "cpus": {},
-            "memory": {},
-            "gpus": {},
-            "usable": {},
-            "gpu_memory": {},
-            "runtimes": {},
-            "version": {},
-            "short": {},
-            "nodes": {}
-          }
+          "$ref": "#/components/schemas/RuntimeCheck"
         }
       },
       "errors": [
@@ -8676,9 +8746,94 @@
       "x-hmz-writes": false
     },
     {
+      "name": "runtimes.discover",
+      "summary": "The runtimes an env backend finds set up on the daemon's machine.",
+      "description": "found: each runtime the backend's discover found, as it says to save it (name, config, saved -- whether a runtime of that backend is saved under that name), in its order; source is where it looks, as it reads it (for ssh, an ssh config file on the daemon's machine), else its default. A backend that does not discover finds none; one that cannot be found or started, or fails looking, is 503. Saving one is runtimes.set.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "backend",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "source",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          },
+          "description": "The workspace whose .hmz/backends is searched beside the machine's backends, as backends.list searches it; the home directory where absent."
+        }
+      ],
+      "result": {
+        "name": "discover",
+        "schema": {
+          "type": "object",
+          "required": [
+            "found"
+          ],
+          "properties": {
+            "found": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "config",
+                  "saved"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "config": {
+                    "type": "object"
+                  },
+                  "saved": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "daemon"
+      },
+      "x-hmz-writes": false
+    },
+    {
       "name": "runtimes.hosts",
       "summary": "The hosts of the ssh configuration.",
-      "description": "hosts: every Host of the ssh configuration (alias, host, user, port, identity_files, proxy_jump, saved): config, a path on the daemon's machine, or the user's own; unreadable config 503.",
+      "description": "Deprecated: runtimes.discover with backend ssh. hosts: every Host of the ssh configuration (alias, host, user, port, identity_files, proxy_jump, saved): config, a path on the daemon's machine, or the user's own; unreadable config 503.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8723,12 +8878,13 @@
       "x-hmz-reach": {
         "scope": "daemon"
       },
-      "x-hmz-writes": false
+      "x-hmz-writes": false,
+      "deprecated": true
     },
     {
       "name": "runtimes.import",
       "summary": "Save an ssh runtime per host.",
-      "description": "Saves an ssh runtime per name of the ssh configuration: config, a path on the daemon's machine, or the user's own (update true overwrites); empty or unknown 400. Answers as runtimes.list.",
+      "description": "Deprecated: runtimes.discover with backend ssh, then runtimes.set. Saves an ssh runtime per name of the ssh configuration: config, a path on the daemon's machine, or the user's own (update true overwrites); empty or unknown 400. Answers as runtimes.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8789,7 +8945,8 @@
       "x-hmz-reach": {
         "scope": "daemon"
       },
-      "x-hmz-writes": true
+      "x-hmz-writes": true,
+      "deprecated": true
     },
     {
       "name": "notices.list",
@@ -11232,13 +11389,44 @@
         "type": "object",
         "required": [
           "local",
-          "runtimes",
-          "blanks"
+          "runtimes"
         ],
         "properties": {
-          "local": {},
-          "runtimes": {},
-          "blanks": {}
+          "local": {
+            "type": "object",
+            "description": "The daemon's own machine, never a runtime.",
+            "required": [
+              "host",
+              "system",
+              "machine",
+              "cpus",
+              "memory"
+            ],
+            "properties": {
+              "host": {
+                "type": "string"
+              },
+              "system": {
+                "type": "string"
+              },
+              "machine": {
+                "type": "string"
+              },
+              "cpus": {
+                "type": "integer"
+              },
+              "memory": {
+                "type": "integer"
+              }
+            }
+          },
+          "runtimes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Runtime"
+            },
+            "description": "Every runtime, by backend then name."
+          }
         }
       },
       "Workspaces": {
@@ -11797,6 +11985,196 @@
           "backends": {},
           "shadowed": {},
           "skipped": {}
+        }
+      },
+      "Runtime": {
+        "type": "object",
+        "description": "One runtime, the same record whatever its backend: what settings.toml keeps under runtimes.<backend>.<name>, its config apart from Humanize's own workdir and fallback.",
+        "required": [
+          "backend",
+          "name",
+          "config",
+          "workdir",
+          "fallback"
+        ],
+        "properties": {
+          "backend": {
+            "type": "string",
+            "description": "The env backend's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is called."
+          },
+          "config": {
+            "type": "object",
+            "description": "Its settings as its backend's Config reads them, but its name: validated by that Config (runtimes.backends gives its JSON Schema). A backend that keeps one says how it was made under made: typed, or imported by discover."
+          },
+          "workdir": {
+            "type": "string",
+            "description": "Where an -e naming it with no workdir works: absolute, ~/..., or empty."
+          },
+          "fallback": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The runtimes it falls back to, in order, each <backend>:<name>."
+          }
+        }
+      },
+      "RuntimeBackend": {
+        "type": "object",
+        "description": "One env backend a runtime may be written down for: what its hmz.toml says, and the form a runtime of it is made on.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "source",
+          "env_mixins",
+          "pool",
+          "here_default",
+          "schema",
+          "discovers",
+          "addresses",
+          "error"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What -e names it by, and runtimes.<id> keeps its runtimes under."
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "builtin",
+              "local",
+              "user",
+              "flowverse"
+            ],
+            "description": "Where it was found."
+          },
+          "env_mixins": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "cpu",
+                "memory",
+                "gpu",
+                "image"
+              ]
+            }
+          },
+          "pool": {
+            "enum": [
+              "accelerated",
+              "compute",
+              "none"
+            ]
+          },
+          "here_default": {
+            "type": "boolean",
+            "description": "Whether -e <id>/<path>, naming no runtime, is it on this machine."
+          },
+          "schema": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The JSON Schema of its Config (model_json_schema()), each field's form hints in it -- label, order, secret, file, textarea, readOnly; null where its host could not say."
+          },
+          "discovers": {
+            "type": "boolean",
+            "description": "Whether runtimes.discover finds runtimes of it."
+          },
+          "addresses": {
+            "type": "boolean",
+            "description": "Whether it reaches a machine nobody saved, -e <id>@[<address>]/..."
+          },
+          "error": {
+            "type": "string",
+            "description": "Why its host could not be asked, or empty."
+          }
+        }
+      },
+      "RuntimeCheck": {
+        "type": "object",
+        "description": "What a runtime's backend's check found, read the same way for every backend: reached where it is ok or said what it has; the rest from its resources and its details.",
+        "required": [
+          "reached",
+          "said",
+          "home",
+          "cpus",
+          "memory",
+          "gpus",
+          "usable",
+          "gpu_memory",
+          "runtimes",
+          "version",
+          "short",
+          "nodes"
+        ],
+        "properties": {
+          "reached": {
+            "type": "boolean"
+          },
+          "said": {
+            "type": "string",
+            "description": "The line its check said, or why it could not be asked."
+          },
+          "home": {
+            "type": "string"
+          },
+          "cpus": {
+            "type": "number"
+          },
+          "memory": {
+            "type": "integer"
+          },
+          "gpus": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "usable": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "gpu_memory": {
+            "type": "integer"
+          },
+          "runtimes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "string"
+          },
+          "short": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       }
     },

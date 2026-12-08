@@ -462,6 +462,24 @@ async def test_a_backend_discovers_where_it_is_told_to_look(workspace: Path) -> 
     del workspace
 
 
+async def test_a_backends_config_reads_settings_reaching_nothing(
+    workspace: Path,
+) -> None:
+    from hmz.flows import EnvUnavailable
+
+    found = named("fake")
+    assert found is not None
+    host = hosted(found)
+
+    read = await host.validate({"name": "box", "cpus": 2})
+    assert (read["name"], read["cpus"], read["way"]) == ("box", 2, "local")
+    with pytest.raises(EnvUnavailable, match="cpus"):
+        await host.validate({"name": "box", "cpus": "many"})
+    with pytest.raises(EnvUnavailable, match="misspelt"):
+        await host.validate({"name": "box", "misspelt": 1})
+    del workspace
+
+
 async def test_a_runtime_nobody_saved_is_refused(workspace: Path) -> None:
     from hmz.flows import EnvUnavailable
 

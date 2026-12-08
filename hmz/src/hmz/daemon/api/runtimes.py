@@ -1,10 +1,13 @@
 """`runtimes.*`: the machines a flow's environments may be put on, listed, written, asked.
 
-An ssh host, a docker daemon, a docker swarm, this Mac's Apple containers or the Slurm
-cluster this machine submits to, written down under a name an `-e` names. The runtimes page
-`/settings` opens in the terminal interface, through
-the same object and into the same store: what a client writes is a runtime the next run
-offers, and what a check says is what a run reaching it would find.
+A runtime is a machine of an env backend written down under a name an `-e` names, the same
+record whatever the backend: its config, which that backend's `Config` reads, and Humanize's
+own workdir and fallback list beside it. `runtimes.backends` says, for every backend a runtime
+may be written down for, what one is made of -- the JSON Schema of its `Config`, which is the
+form a client draws -- and the rest list, write, check and discover runtimes, each validated by
+its backend. The runtimes page `/settings` opens in the terminal interface, the web page and
+`hmz runtimes` all go through the same object and into the same store: what a client writes is
+a runtime the next run offers, and what a check says is what a run reaching it would find.
 """
 
 from __future__ import annotations
@@ -19,23 +22,29 @@ from hmz.model.machines import imported_as
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
+    from contextlib import AbstractContextManager
 
-    from hmz.rpc import Handler
+    from hmz.rpc import Call, Handler
 
-__all__ = ["METHODS", "check", "hosts", "imports", "listed", "remove", "write"]
-
-#: What a runtime is written down with that is not its own to say: what it is, what it is
-#: called, and how it came to be written down.
-_OWN = ("backend", "name", "made")
+__all__ = [
+    "METHODS",
+    "backends",
+    "check",
+    "discover",
+    "hosts",
+    "imports",
+    "listed",
+    "remove",
+    "write",
+]
 
 
 def listed(hmz: Any) -> dict[str, Any]:
-    """Every runtime as it is written down, this machine, and what a new one is made of."""
+    """Every runtime as it is written down, and this machine."""
     return {
         "local": _local(),
         "runtimes": [one.held() for one in hmz.runtimes.all()],
-        "blanks": _blanks(),
     }
 
 
@@ -52,40 +61,14 @@ def _local() -> dict[str, Any]:
     }
 
 
-def _blanks() -> dict[str, dict[str, Any]]:
-    """Each backend's fields, by name, as a runtime of it holds them with nothing said."""
-    from hmz.model.machines import (
-        AppleContainerRuntime,
-        DockerRuntime,
-        SlurmRuntime,
-        SSHRuntime,
-        SwarmRuntime,
-    )
-
-    blanks: dict[str, dict[str, Any]] = {}
-    for kind in (
-        SSHRuntime,
-        DockerRuntime,
-        SwarmRuntime,
-        AppleContainerRuntime,
-        SlurmRuntime,
-    ):
-        held: dict[str, Any] = {}
-        for one in dataclasses.fields(kind):
-            if one.name in _OWN:
-                continue
-            value: object = ""
-            if one.default is not dataclasses.MISSING:
-                value = one.default
-            elif one.default_factory is not dataclasses.MISSING:
-                value = one.default_factory()
-            held[one.name] = (
-                list(cast("tuple[object, ...]", value))
-                if isinstance(value, tuple)
-                else value
-            )
-        blanks[kind.backend] = held
-    return blanks
+def backends(hmz: Any) -> dict[str, Any]:
+    """Every env backend a runtime may be written down for, and what one of it is made of."""
+    return {
+        "backends": [
+            dataclasses.asdict(one) | {"env_mixins": list(one.env_mixins)}
+            for one in hmz.runtimes.backends()
+        ]
+    }
 
 
 def _found(hmz: Any, backend: str, name: str) -> Any:
@@ -102,8 +85,10 @@ def write(
     hmz: Any,
     backend: str,
     name: str,
-    fields: Mapping[str, Any],
+    config: Mapping[str, Any] | None,
     *,
+    workdir: object = "",
+    fallback: object = (),
     replace: bool = False,
 ) -> dict[str, Any]:
     """Writes a runtime down, in place of one of its name where it replaces one.
@@ -112,16 +97,18 @@ def write(
       What :func:`listed` answers afterwards.
 
     Raises:
-      RpcError: 400 for `backend` or `name` among the fields, or a runtime that is not one.
+      RpcError: 400 for a runtime that is not one -- a config its backend's `Config` does
+        not take, saying why in its words; 409 for one of that name already, where it does
+        not replace it.
     """
-    made = _made(hmz, backend, name, fields)
+    made = _made(hmz, backend, name, config, workdir, fallback)
     try:
         if replace:
             hmz.runtimes.write(made)
         else:
             hmz.runtimes.add(made)
     except ValueError as why:
-        raise _refused(str(why)) from why
+        raise RpcError(Code.CONFLICT, str(why)) from why
     return listed(hmz)
 
 
@@ -137,7 +124,13 @@ def remove(hmz: Any, backend: str, name: str) -> dict[str, Any]:
 
 
 def check(
-    hmz: Any, backend: str, name: str, fields: Mapping[str, Any] | None = None
+    hmz: Any,
+    backend: str,
+    name: str,
+    config: Mapping[str, Any] | None = None,
+    *,
+    workdir: object = "",
+    fallback: object = (),
 ) -> dict[str, Any]:
     """Reaches a runtime and says what it has, each field by name.
 
@@ -145,37 +138,84 @@ def check(
       hmz: What keeps the runtimes.
       backend: Its backend.
       name: Its name.
-      fields: What it is, for one not saved -- which is reached as it is described and
+      config: What it is, for one not saved -- which is reached as it is described and
         written nowhere -- or None for the one saved under that name.
+      workdir: Its workdir, for one not saved.
+      fallback: Its fallback list, for one not saved.
 
     Raises:
-      RpcError: 404 for no such runtime; 400 for `backend` or `name` among the fields, or
-        fields that are not a runtime.
+      RpcError: 404 for no such runtime; 400 for a config that is not one.
     """
     one = (
         _found(hmz, backend, name)
-        if fields is None
-        else _made(hmz, backend, name, fields)
+        if config is None
+        else _made(hmz, backend, name, config, workdir, fallback)
     )
     return dataclasses.asdict(hmz.runtimes.check(one))
 
 
-def _made(hmz: Any, backend: str, name: str, fields: Mapping[str, Any]) -> Any:
-    """A runtime as it is described, checked and written nowhere.
+def _made(
+    hmz: Any,
+    backend: str,
+    name: str,
+    config: Mapping[str, Any] | None,
+    workdir: object,
+    fallback: object,
+) -> Any:
+    """A runtime as it is described, checked by its backend, and written nowhere.
 
     Raises:
-      RpcError: 400 for `backend` or `name` among the fields, or one that is not a runtime.
+      RpcError: 400 for one that is not a runtime.
     """
-    if taken := sorted({"backend", "name"} & set(fields)):
-        raise _refused(f"Say {', '.join(taken)} beside fields, not among them.")
+    if config is not None and not isinstance(config, dict):
+        raise _refused("Say config as an object.")
+    if not isinstance(workdir, str):
+        raise _refused("Say workdir as text.")
+    listed = (
+        list(cast("Sequence[object]", fallback))
+        if isinstance(fallback, (list, tuple))
+        else None
+    )
+    if listed is None or not all(isinstance(one, str) for one in listed):
+        raise _refused("Say fallback as a list of <backend>:<name>.")
     try:
-        return hmz.runtimes.new(backend, name, **fields)
+        return hmz.runtimes.new(
+            backend,
+            name,
+            dict(config or {}),
+            workdir=workdir,
+            fallback=[str(one) for one in listed],
+        )
     except ValueError as why:
         raise _refused(str(why)) from why
 
 
+def discover(hmz: Any, backend: str, source: str | None = None) -> dict[str, Any]:
+    """The runtimes an env backend finds set up on the daemon's machine, as it would save them.
+
+    Args:
+      hmz: What keeps the runtimes.
+      backend: The backend.
+      source: Where it is to look, as it reads it -- for ssh, an ssh config file on the
+        daemon's machine -- or None for where it looks by default.
+
+    Raises:
+      RpcError: 503 for a backend that cannot be found or started, or failed looking.
+    """
+    try:
+        found = hmz.runtimes.discover(backend, source)
+    except OSError as why:
+        raise RpcError(
+            Code.UNAVAILABLE, f"The {backend} backend could not look: {why}"
+        ) from why
+    return {"found": [dataclasses.asdict(one) for one in found]}
+
+
 def hosts(hmz: Any, config: str | None = None) -> dict[str, Any]:
     """Every `Host` of an ssh configuration, and whether a runtime is saved of it.
+
+    What `runtimes.discover` with `ssh` answers, each host as `ssh -G` resolves it: kept for
+    the clients that ask it so, until each discovers instead.
 
     Args:
       hmz: What keeps the runtimes.
@@ -209,6 +249,9 @@ def imports(
 ) -> dict[str, Any]:
     """Saves an ssh runtime for each `Host` named, of an ssh configuration.
 
+    What `runtimes.discover` with `ssh`, then `runtimes.set` of each host, comes to: kept for
+    the clients that ask it so, until each discovers instead.
+
     Args:
       hmz: What keeps the runtimes.
       names: The hosts, by their `Host`.
@@ -226,8 +269,8 @@ def imports(
     if not all(isinstance(one, str) for one in names):
         raise _refused("Say names as a list of text.")
     try:
-        hmz.runtimes.import_ssh(
-            config, names=[str(one) for one in names], update=update
+        hmz.runtimes.imports(
+            "ssh", config, names=[str(one) for one in names], update=update
         )
     except ValueError as why:
         raise _refused(str(why)) from why
@@ -246,24 +289,63 @@ def _hmz() -> Any:
     return Hmz()
 
 
+def _within(workspace: str | None) -> AbstractContextManager[None]:
+    """A block in which `.hmz/backends` is the one of the workspace a call names.
+
+    So that a backend of that project's own is found, beside the machine's, as
+    `backends.list` finds it; the home directory's for a call that names none.
+    """
+    from pathlib import Path
+
+    from hmz import working_in
+
+    from .workspaces import place
+
+    return working_in(place(workspace, made=True) if workspace else Path.home())
+
+
+def _found_in(said: Callable[[Call], dict[str, Any]]) -> Handler:
+    """A method that finds the backend it asks under the workspace the call names."""
+
+    def handler(call: Call) -> dict[str, Any]:
+        with _within(call.params.get("workspace")):
+            return said(call)
+
+    return handler
+
+
 #: Every method of `runtimes.*`, by name.
 METHODS: Mapping[str, Handler] = {
     "runtimes.list": lambda _: listed(_hmz()),
-    "runtimes.set": lambda call: write(
-        _hmz(),
-        call.params["backend"],
-        call.params["name"],
-        call.params["fields"],
-        replace=call.params.get("replace") is True,
+    "runtimes.backends": _found_in(lambda _: backends(_hmz())),
+    "runtimes.set": _found_in(
+        lambda call: write(
+            _hmz(),
+            call.params["backend"],
+            call.params["name"],
+            call.params.get("config"),
+            workdir=call.params.get("workdir") or "",
+            fallback=call.params.get("fallback") or [],
+            replace=call.params.get("replace") is True,
+        )
     ),
     "runtimes.remove": lambda call: remove(
         _hmz(), call.params["backend"], call.params["name"]
     ),
-    "runtimes.check": lambda call: check(
-        _hmz(),
-        call.params["backend"],
-        call.params["name"],
-        call.params.get("fields"),
+    "runtimes.check": _found_in(
+        lambda call: check(
+            _hmz(),
+            call.params["backend"],
+            call.params["name"],
+            call.params.get("config"),
+            workdir=call.params.get("workdir") or "",
+            fallback=call.params.get("fallback") or [],
+        )
+    ),
+    "runtimes.discover": _found_in(
+        lambda call: discover(
+            _hmz(), call.params["backend"], call.params.get("source") or None
+        )
     ),
     "runtimes.hosts": lambda call: hosts(_hmz(), call.params.get("config") or None),
     "runtimes.import": lambda call: imports(

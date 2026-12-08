@@ -259,11 +259,11 @@ def test_bash_completes_commands_options_and_choices_from_the_script() -> None:
 
     assert _completed(script, "hmz", "daemons") == ["daemons"]
     assert _completed(script, "hmz", "daemons", "") == ["list", "add", "remove", "show"]
-    assert _completed(script, "hmz", "runtimes", "set", "--s") == ["--set"]
-    # The value of an option is not a command: what follows it is still under `set`.
-    assert _completed(script, "hmz", "runtimes", "set", "--set", "a=1", "--r") == [
-        "--replace"
-    ]
+    assert _completed(script, "hmz", "runtimes", "discover", "--s") == ["--source"]
+    # The value of an option is not a command: what follows it is still under `import`.
+    assert _completed(
+        script, "hmz", "runtimes", "import", "ssh", "--source", "cfg", "--u"
+    ) == ["--update"]
     assert _completed(script, "hmz", "help", "daemons", "re") == ["remove"]
     assert _completed(script, "hmz", "help", "completions", "") == [
         "bash",

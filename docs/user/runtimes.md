@@ -122,31 +122,34 @@ You can omit the directory only when the runtime has a saved **Workdir**. In the
 `hmz runtimes` does what the Runtimes page does. Every command takes `--json` and `--daemon NAME`; run any of them with `--help` for its fields and examples.
 
 ```sh
-hmz runtimes hosts
-hmz runtimes import gpu-box
-hmz runtimes set docker sandbox --set endpoint=ssh:gpu-box --set image=ubuntu:24.04
+hmz runtimes backends
+hmz runtimes discover ssh
+hmz runtimes import ssh gpu-box
+hmz runtimes add docker sandbox endpoint=ssh:gpu-box image=ubuntu:24.04
 hmz runtimes show docker sandbox
 hmz runtimes check ssh gpu-box
-hmz runtimes set ssh gpu-box --replace --set workdir=~/shop
+hmz runtimes add ssh gpu-box --replace workdir=~/shop
 hmz runtimes remove docker sandbox
 ```
 
 | Command | What it does |
 | --- | --- |
 | `hmz runtimes list` | Lists this machine and every saved runtime. |
+| `hmz runtimes backends` | Lists the env backends a runtime can be saved for, built in or installed, with the schema of each one's fields. |
 | `hmz runtimes show BACKEND [NAME]` | Prints a runtime's fields as `field=value`, or, without `NAME`, every field the backend takes with its default. |
-| `hmz runtimes set BACKEND NAME --set FIELD=VALUE` | Adds a runtime. With `--replace`, changes a saved one and keeps the fields you do not set. |
-| `hmz runtimes check BACKEND NAME` | Reaches the runtime and prints what it has. Exits with status 4 if it did not answer. |
-| `hmz runtimes hosts` and `hmz runtimes import HOST...` | Lists the hosts of your SSH config and imports them. |
+| `hmz runtimes add BACKEND NAME [FIELD=VALUE...]` | Adds a runtime of any backend. The backend checks its fields and refuses one it does not take, saying why. With `--replace`, changes a saved one and keeps the fields you do not set. |
+| `hmz runtimes check BACKEND NAME` | Has the runtime's backend check it and prints what it has. Exits with status 4 if it did not answer. |
+| `hmz runtimes discover BACKEND [--source PATH]` | Lists the runtimes a backend finds set up already, such as the hosts of your SSH config. |
+| `hmz runtimes import BACKEND [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
 | `hmz runtimes remove BACKEND NAME` | Removes a runtime. |
 
-Repeat `--set` for each item of a list field (`--set gpus=0 --set gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`--set options=Compression=yes`). See the [CLI reference](/reference/cli#hmz-runtimes).
+Each value is read by the type the backend's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](/reference/cli#hmz-runtimes).
 
 ### Env backends
 
 Each backend, such as `docker` or `ssh`, is an env backend package: a folder whose `hmz.toml`
 says `type = "env-backend"`. Humanize ships its own (`hmz backends list` shows `ssh` as
-`builtin`; it also reads the hosts `hmz runtimes hosts` lists from your SSH config, and checks
+`builtin`; it also reads the hosts `hmz runtimes discover ssh` lists from your SSH config, and checks
 an SSH host), and you can add others, such as one for a cloud sandbox service:
 
 ```sh

@@ -82,7 +82,7 @@ def test_an_agent_codes_in_a_swarm_task(
     runtimes = hmz(tmp_path / "here").runtimes
     # Where the harness runs is the flow's choice now, not a runtime setting: this relies on
     # the flow putting it on this machine.
-    runtimes.add(runtimes.new("swarm", "hive", constraints=[f"node.id=={node}"]))
+    runtimes.add(runtimes.new("swarm", "hive", {"constraints": [f"node.id=={node}"]}))
 
     seen = run(tmp_path, workspace, f"swarm@hive{workspace}")
 

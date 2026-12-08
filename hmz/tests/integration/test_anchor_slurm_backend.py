@@ -119,7 +119,7 @@ async def test_a_run_given_up_on_while_its_job_waits_cancels_the_job(
 async def test_a_check_asks_sinfo_through_the_backend(cluster: Fakes) -> None:
     del cluster
     runtimes = Runtimes()
-    saved = runtimes.new("slurm", "hpc", partition="cpu", cpus=2.0)
+    saved = runtimes.new("slurm", "hpc", {"partition": "cpu", "cpus": 2.0})
 
     said = await asyncio.to_thread(runtimes.check, saved)
 

@@ -1,28 +1,23 @@
 """The runtimes: the machines a flow's environments may be put on, written down under names.
 
 A runtime is one machine something can be put on, named by what somebody called it rather than
-by how it is reached: an ssh host with the login, port, key and jump host it takes, a docker
-daemon with the resources it may hand out, a docker swarm whose manager schedules a task for
-each environment onto whichever of its nodes has room, this Mac's Apple containers with the
-share of it they may have, or the Slurm cluster this machine submits to, with the partition and
-account a job for each environment is submitted under. A flow's environment is put on one
-when an `-e` names it, and moved down the runtimes it falls back to where it cannot be held
-there. One entry per runtime, under `runtimes: <backend>: <name>:` in Humanize's settings,
-beside everything else `/settings` sets.
+by how it is reached, of one env backend: an ssh host, a docker daemon, a docker swarm, this
+Mac's Apple containers, the Slurm cluster this machine submits to, or a machine of any backend
+found as a package. A flow's environment is put on one when an `-e` names it, and moved down
+the runtimes it falls back to where it cannot be held there. One entry per runtime, under
+`runtimes: <backend>: <name>:` in Humanize's settings, beside everything else `/settings` sets:
+its backend's config, as that backend's `Config` reads it, with Humanize's own `workdir` and
+`fallback` beside it -- the same table for every backend.
 
-Nothing here reaches a machine. What one is, field by field, is :mod:`hmz.model.machines`'s;
-what one is when it is asked is :mod:`hmz.runtime.doing.runtimes`'s, and reading the user's ssh
-config is :mod:`hmz.coganchor.machines.sshconfig`'s, which the ssh backend discovers hosts
-with; this is only the answer to "which ones are there, and what is in each".
-
-The five backends above are each read as a record of their own. A runtime of any other env
-backend, one found as a package, is a :class:`~hmz.model.machines.BackendRuntime` under
-`runtimes: <backend id>: <name>:` -- its fields as written, which the backend's own Config
-checks -- read and written by :func:`find_backend`, :func:`backend_runtimes` and :func:`write`.
+Nothing here reaches a machine, nor reads a config: what a runtime is is
+:mod:`hmz.model.machines`'s, what its config may be is its backend's `Config`'s, and what one
+is when it is asked is :mod:`hmz.runtime.doing.runtimes`'s, which asks the backend; this is
+only the answer to "which ones are there, and what is in each".
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -34,12 +29,7 @@ from hmz.model.machines import (
     IMPORTED,
     NAMED,
     SSH,
-    BackendRuntime,
-    DockerRuntime,
     Runtime,
-    SSHRuntime,
-    SwarmRuntime,
-    backend_runtime,
     docker_endpoint,
     expanded,
     named,
@@ -54,12 +44,9 @@ if TYPE_CHECKING:
 __all__ = [
     "SPELLING",
     "add",
-    "backend_runtimes",
-    "daemon",
     "daemon_of",
     "fallbacks",
     "find",
-    "find_backend",
     "imports",
     "node_of",
     "remove",
@@ -73,24 +60,21 @@ __all__ = [
 #: Where in Humanize's settings the runtimes are written down, by backend and then by name.
 _HELD = "runtimes"
 
+#: The one backend no runtime is for: the machine hmz runs on.
+_LOCAL = "local"
+
+#: An ssh_config keyword, as `-o` takes one.
+_KEYWORD = re.compile(r"[A-Za-z][A-Za-z0-9]*\Z")
+
 # Every runtime says it is kept in the settings file, wherever that is when it is asked.
 machines.keeps(settings.where)
-
-
-def daemon(runtime: DockerRuntime | SwarmRuntime) -> Endpoint:
-    """The daemon a docker runtime is, or a swarm's manager, as every `docker` is pointed at it.
-
-    Raises:
-      ValueError: For `ssh:<name>` naming no stored ssh runtime.
-    """
-    return daemon_of(runtime.endpoint, runtime.tls_dir)
 
 
 def node_of(via: str) -> str:
     """The daemon endpoint a swarm node is reached by, as a runtime spells one.
 
     Args:
-      via: As :attr:`SwarmRuntime.nodes` holds it: a saved ssh runtime's name, or an ssh
+      via: As a swarm runtime's `nodes` holds it: a saved ssh runtime's name, or an ssh
         destination `[user@]host[:port]`.
 
     Returns:
@@ -119,7 +103,7 @@ def daemon_of(endpoint: str, tls_dir: str = "") -> Endpoint:
     everything that runtime says.
 
     Args:
-      endpoint: As :attr:`DockerRuntime.endpoint` spells it.
+      endpoint: As a docker runtime's `endpoint` spells it.
       tls_dir: For `tcp://`, the directory of its certificates, or "" for none.
 
     Returns:
@@ -143,9 +127,55 @@ def daemon_of(endpoint: str, tls_dir: str = "") -> Endpoint:
     found = find(SSH, name)
     if found is None:
         raise ValueError(f"{endpoint}: ssh host {name!r} not found")
-    found = cast("SSHRuntime", found)
-    port = f":{found.port}" if found.port else ""
-    return Endpoint(host=f"ssh://{found.login()}{port}", options=found.settings())
+    login, port, options = _ssh(found)
+    return Endpoint(host=f"ssh://{login}{f':{port}' if port else ''}", options=options)
+
+
+def _ssh(runtime: Runtime) -> tuple[str, int, tuple[tuple[str, str], ...]]:
+    """How `ssh` reaches a saved ssh runtime, as its config says: the login, port, options.
+
+    Read off the config as the ssh backend keeps it -- `host`, `user`, `port`,
+    `identity_file`, `proxy_jump`, `options`, `alias`, `config` -- since a docker daemon's or
+    a swarm node's host is reached as that runtime says, and the backend checked it so when it
+    was written.
+
+    Returns:
+      `[user@]destination`, the port or 0, and `(KEYWORD, VALUE)` pairs as `Target.options`
+      in :mod:`hmz.coganchor.transport` holds them: the config file as `F`, then the fields
+      that are options, then the options.
+
+    Raises:
+      ValueError: For a config file under a home there is no longer any of.
+    """
+    said = runtime.config
+
+    def text(key: str) -> str:
+        value = said.get(key)
+        return value if isinstance(value, str) else ""
+
+    host, alias, user = text("host"), text("alias"), text("user")
+    destination = alias or host
+    port = said.get("port")
+    options: list[tuple[str, str]] = []
+    if config := text("config"):
+        options.append(("F", expanded(config, "the config file")))
+    if alias and host:
+        options.append(("HostName", host))
+    if identity := text("identity_file"):
+        options.append(("IdentityFile", identity))
+    if jump := text("proxy_jump"):
+        options.append(("ProxyJump", jump))
+    more = said.get("options")
+    if isinstance(more, dict):
+        for key, value in cast("dict[Any, Any]", more).items():
+            if not _KEYWORD.match(str(key)) or set(str(value)) & set("\n\r\0"):
+                raise ValueError(f"ssh host {runtime.name!r}: invalid option {key!r}")
+            options.append((str(key), str(value)))
+    login = f"{user}@{destination}" if user else destination
+    port = port if isinstance(port, int) and not isinstance(port, bool) else 0
+    # What `ssh` would read as a flag is no destination: refused as the ssh backend refuses it.
+    docker_endpoint(f"ssh://{login}{f':{port}' if port else ''}")
+    return login, port, tuple(options)
 
 
 # ---------------------------------------------------------------------------- the store
@@ -155,19 +185,15 @@ def saved(backend: str, name: str) -> bool:
     """Whether a runtime of a backend is written down under a name, whether or not it reads.
 
     Args:
-      backend: An env backend's id: :data:`SSH`, :data:`DOCKER`, :data:`SWARM`,
-        :data:`APPLE_CONTAINER`, :data:`SLURM`, or that of one found as a package.
+      backend: An env backend's id.
       name: What the runtime is called.
 
     Raises:
       ValueError: If the backend is no env backend's id, or the name is not one a runtime
         may have -- which is what asks it of a name before it is made.
     """
-    if backend not in BACKENDS and not ENV_BACKEND_ID.match(backend):
-        raise ValueError(
-            f"{backend!r} is not a runtime backend: {', '.join(BACKENDS)}, or an env "
-            "backend's id"
-        )
+    if not ENV_BACKEND_ID.match(backend):
+        raise ValueError(f"{backend!r} is not an env backend's id")
     return named(name) in _of(settings.read(), backend)
 
 
@@ -183,87 +209,51 @@ def _of(held: dict[str, Any], backend: str) -> dict[str, Any]:
 def runtimes(backend: str = "") -> list[Runtime]:
     """Every runtime there is, or every one of a backend.
 
-    Args:
-      backend: :data:`SSH`, :data:`DOCKER`, :data:`SWARM`, :data:`APPLE_CONTAINER`,
-        :data:`SLURM`, or ""
-        for every one.
-
-    Returns:
-      One apiece, by backend and then by name. An entry holding nothing readable, or under
-      a name no runtime could be made under, is not one and is left out.
-    """
-    kept = settings.read()
-    held: list[Runtime] = []
-    for kind in BACKENDS:
-        if backend and kind != backend:
-            continue
-        held.extend(
-            one
-            for named, said in sorted(
-                ((str(each), said) for each, said in _of(kept, kind).items()),
-                key=lambda one: one[0],
-            )
-            if NAMED.match(named) and (one := _read(kind, named, said)) is not None
-        )
-    return held
-
-
-def find(backend: str, name: str) -> Runtime | None:
-    """The runtime of a backend called this, or None -- for a name none could have too."""
-    if backend not in BACKENDS or not NAMED.match(name):
-        return None
-    return _read(backend, name, _of(settings.read(), backend).get(name))
-
-
-def find_backend(backend: str, name: str) -> BackendRuntime | None:
-    """The runtime called this of an env backend other than the five :func:`find` reads.
-
-    None for one of those five, a name no runtime could have, or none written down -- and
-    for one written down that is not a mapping, or whose fallback list is not one.
-    """
-    if (
-        backend in BACKENDS
-        or not ENV_BACKEND_ID.match(backend)
-        or not NAMED.match(name)
-    ):
-        return None
-    return _generic(backend, name, _of(settings.read(), backend).get(name))
-
-
-def backend_runtimes(backend: str = "") -> list[BackendRuntime]:
-    """Every runtime of every env backend other than the five :func:`runtimes` reads.
+    Whether or not a backend of that id is found now: a runtime of one taken away is still
+    written down, and listed, and an environment put on it is refused saying why.
 
     Args:
       backend: The one backend whose runtimes are wanted, or "" for every one.
 
     Returns:
-      One apiece, by backend and then by name, whether or not a backend of that id is found
-      now: an entry not readable as one is left out.
+      One apiece, by backend and then by name. An entry that is not a table, or under a name
+      no runtime could be made under, is not one and is left out.
     """
     kept = settings.read()
     held = kept.get(_HELD)
     kinds = sorted(
         str(one)
         for one in (cast("dict[Any, Any]", held) if isinstance(held, dict) else {})
-        if str(one) not in BACKENDS and ENV_BACKEND_ID.match(str(one))
+        if ENV_BACKEND_ID.match(str(one)) and str(one) != _LOCAL
     )
-    found: list[BackendRuntime] = []
+    found: list[Runtime] = []
     for kind in kinds:
         if backend and kind != backend:
             continue
         found.extend(
             one
-            for named_, said in sorted(
+            for called, said in sorted(
                 ((str(each), said) for each, said in _of(kept, kind).items()),
                 key=lambda one: one[0],
             )
-            if NAMED.match(named_) and (one := _generic(kind, named_, said)) is not None
+            if NAMED.match(called) and (one := _read(kind, called, said)) is not None
         )
     return found
 
 
-def _generic(backend: str, name: str, said: object) -> BackendRuntime | None:
-    """One runtime of an env backend read back, or None where nothing readable is there."""
+def find(backend: str, name: str) -> Runtime | None:
+    """The runtime of a backend called this, or None -- for a name none could have too."""
+    if not ENV_BACKEND_ID.match(backend) or backend == _LOCAL or not NAMED.match(name):
+        return None
+    return _read(backend, name, _of(settings.read(), backend).get(name))
+
+
+def _read(backend: str, name: str, said: object) -> Runtime | None:
+    """One runtime read back, or None where nothing readable is there.
+
+    The backend and the name are where it is kept, whatever the entry says: the place is the
+    answer, and the entry only describes it.
+    """
     if not isinstance(said, dict):
         return None
     fields = {
@@ -272,14 +262,14 @@ def _generic(backend: str, name: str, said: object) -> BackendRuntime | None:
         if key not in ("backend", "name")
     }
     try:
-        return backend_runtime(backend, name, **fields)
+        return new(backend, name, **fields)
     except ValueError:
         return None
 
 
 def workdir_of(backend: str, name: str) -> str:
-    """The workdir a runtime was written down with, of whichever backend; "" for none."""
-    found = find(backend, name) or find_backend(backend, name)
+    """The workdir a runtime was written down with; "" for none."""
+    found = find(backend, name)
     return found.workdir if found is not None else ""
 
 
@@ -294,7 +284,7 @@ def fallbacks(backend: str, name: str) -> tuple[tuple[str, str], ...]:
       The runtimes, in the order they are to be tried; none for a runtime with no list, or
       none under that name.
     """
-    found = find(backend, name) or find_backend(backend, name)
+    found = find(backend, name)
     if found is None:
         return ()
     return tuple(
@@ -337,7 +327,7 @@ def respelled(spec: str) -> str:
     backend = said[:cut].strip()
     provider, slash, workdir = said[cut + 1 :].partition("/")
     provider, at = provider.strip(), slash + workdir
-    if backend == "local" and not provider and at:
+    if backend == _LOCAL and not provider and at:
         return f"{backend}{at}"
     if backend not in BACKENDS or not provider or provider.startswith("["):
         return spec
@@ -351,71 +341,32 @@ def respelled(spec: str) -> str:
     return f"{backend}{at}" if provider == "local" else spec
 
 
-def _read(backend: str, name: str, said: object) -> Runtime | None:
-    """One runtime read back, or None where nothing readable is there.
-
-    The backend and the name are where it is kept, whatever the entry says: the place is the
-    answer, and the entry only describes it.
-    """
-    if not isinstance(said, dict):
-        return None
-    fields = {
-        str(key): value
-        for key, value in cast("dict[Any, Any]", said).items()
-        if key not in ("backend", "name")
-    }
-    # Where a harness ran was once a runtime's to say, as `harness` or, earlier, `affinity`:
-    # now a flow's, so either is read past, and a write leaves it out.
-    fields.pop("harness", None)
-    fields.pop("affinity", None)
-    try:
-        return new(backend, name, **fields)
-    except ValueError:
-        return None
-
-
-def add[R: Runtime | BackendRuntime](runtime: R) -> R:
+def add(runtime: Runtime) -> Runtime:
     """Writes a new runtime down.
 
     Raises:
-      ValueError: If there is one of that backend under that name already, or it names a
-        path under a home there is none of.
+      ValueError: If there is one of that backend under that name already.
       OSError: If it cannot be written.
     """
-    if (
-        find(runtime.backend, runtime.name)
-        or find_backend(runtime.backend, runtime.name)
-    ) is not None:
-        raise ValueError(f"{runtime.backend} host {runtime.name!r} already exists")
+    if find(runtime.backend, runtime.name) is not None:
+        raise ValueError(f"{runtime.backend} runtime {runtime.name!r} already exists")
     return write(runtime)
 
 
-def write[R: Runtime | BackendRuntime](runtime: R) -> R:
+def write(runtime: Runtime) -> Runtime:
     """Writes a runtime down, whole, over whatever was under its name.
 
-    One of an env backend other than the five is written as it is held: its fields are the
-    backend's, and its Config is what checks them.
+    As it is held: its config is its backend's, which its backend's `Config` checked before it
+    came here, and is written as it is.
 
     Returns:
       It, as it is now written down.
 
     Raises:
-      ValueError: If it names a config file or certificates under a home there is none of,
-        which would be a runtime nothing could reach. Refused here rather than where it is
-        made, so that one written down while its home was there is still listed -- and
-        checked, saying why -- once it has gone.
       OSError: If it cannot be written.
     """
-    if isinstance(runtime, SSHRuntime):
-        expanded(runtime.config, "the config file")
-    elif isinstance(runtime, DockerRuntime | SwarmRuntime):
-        expanded(runtime.tls_dir, "the TLS directory")
     saved(runtime.backend, runtime.name)  # which refuses a name no runtime may have
-    entry = {
-        key: value
-        for key, value in runtime.held().items()
-        if key not in ("backend", "name")
-    }
+    entry = runtime.entry()
 
     def change(held: dict[str, Any]) -> None:
         _making(_making(held, _HELD), runtime.backend)[runtime.name] = entry
@@ -453,51 +404,67 @@ def _making(held: dict[str, Any], key: str) -> dict[str, Any]:
     return cast("dict[str, Any]", held[key])
 
 
-# ------------------------------------------------------------------------ an ssh config
+# ------------------------------------------------------------------- what a backend found
 
 
 def imports(
+    backend: str,
     found: Iterable[Mapping[str, Any]],
     names: Iterable[str] | None = None,
     *,
     update: bool = False,
-) -> list[SSHRuntime]:
-    """Writes an ssh runtime down for each host of an ssh config the ssh backend found.
+) -> list[Runtime]:
+    """Writes a runtime down for each one a backend's `discover` found.
 
-    Each is as the backend's `discover` says to save it: called after its `Host`, with
-    anything no runtime name may hold made a dash, and holding the alias rather than what it
-    resolves to, so that `ssh` goes on reading the config for it.
+    Each is as the backend's `discover` says to save it, under the name it gives -- and,
+    where it says one, known as well by an `alias`, as the ssh backend says a host's `Host`.
 
     Args:
-      found: What the ssh backend discovered in the config, each its settings -- `name`,
-        `alias` and `config` among them.
-      names: The hosts to import, by their `Host`, or None for every one.
+      backend: The backend that found them.
+      found: What it found, each its settings: `name` among them, the rest its config --
+        Humanize's own `workdir` and `fallback`, were it to say them, left out.
+      names: The ones to import, each by its name or its alias, or None for every one.
       update: Whether to write over a runtime of that name an import made -- keeping the
-        workdir and the fallback it was given -- rather than leave it be. One typed in is
-        never written over.
+        workdir and the fallback it was given -- rather than leave it be. One its config
+        does not say an import made (`made` is `imported`) was typed in, and is never
+        written over.
 
     Returns:
-      The runtimes written, in the order the config names them.
+      The runtimes written, in the order they were found.
 
     Raises:
-      ValueError: If `names` names a host the config does not, or one that cannot be a
-        runtime: under no name, under the name of another host named, or -- to be updated --
-        over one typed in.
+      ValueError: If `names` names one that was not found, or one that cannot be a runtime:
+        under no name, under the name of another one named, or -- to be updated -- over one
+        typed in.
       OSError: If one cannot be written.
     """
-    offered = {str(one.get("alias") or ""): one for one in found if one.get("alias")}
-    wanted = list(offered) if names is None else list(names)
+    offered: dict[str, Mapping[str, Any]] = {}
+    for one in found:
+        for key in (str(one.get("alias") or ""), str(one.get("name") or "")):
+            if key:
+                offered.setdefault(key, one)
+    wanted = (
+        [
+            key
+            for key in dict.fromkeys(
+                str(one.get("alias") or one.get("name") or "") for one in found
+            )
+            if key
+        ]
+        if names is None
+        else list(names)
+    )
     if missing := [one for one in wanted if one not in offered]:
-        raise ValueError(f"ssh config has no host {', '.join(missing)}")
+        raise ValueError(f"{backend} found no {', '.join(missing)}")
     # Every one made before any is written, so that one refused writes none of them.
-    making: list[SSHRuntime] = []
+    making: list[Runtime] = []
     seen: dict[str, str] = {}
-    for alias in wanted:
-        said = offered[alias]
+    for key in wanted:
+        said = offered[key]
         name = str(said.get("name") or "")
-        already = find(SSH, name) if name else None
+        already = find(backend, name) if name else None
         # A runtime somebody typed in is theirs, and an import does not write over it; nor
-        # does a second host that would be called what the first one already is.
+        # does a second one that would be called what the first one already is.
         if not name or name in seen:
             why = f"{seen[name]} is imported as {name}" if name else "it has no name"
         elif update and already is not None and already.made != IMPORTED:
@@ -506,23 +473,27 @@ def imports(
             why = ""
         if why:
             if names is not None:
-                raise ValueError(f"{alias} cannot be imported: {why}")
+                raise ValueError(f"{key} cannot be imported: {why}")
             continue
-        seen[name] = alias
+        seen[name] = key
         if already is not None and not update:
             continue
+        config = {
+            str(field): value
+            for field, value in said.items()
+            if field not in ("backend", "name", "workdir", "fallback")
+        }
         try:
-            runtime = SSHRuntime(
-                name=name,
-                alias=alias,
-                config=str(said.get("config") or ""),
+            runtime = new(
+                backend,
+                name,
+                **config,
                 workdir=already.workdir if already is not None else "",
-                fallback=already.fallback if already is not None else (),
-                made=IMPORTED,
+                fallback=list(already.fallback) if already is not None else [],
             )
         except ValueError:
             if names is not None:
                 raise
-            continue  # a host ssh reads and a runtime cannot hold, left where it is
+            continue  # one the backend found and a runtime cannot hold, left where it is
         making.append(runtime)
     return [write(runtime) for runtime in making]

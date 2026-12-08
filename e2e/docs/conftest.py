@@ -716,7 +716,7 @@ class World:
         """Calls one method of the daemon, as the page would, and answers its result.
 
         Whatever a settings page writes is a call: `world.call(
-        "runtimes.set", backend="ssh", name="gpu", fields={"host": "gpu.example"})`,
+        "runtimes.set", backend="ssh", name="gpu", config={"host": "gpu.example"})`,
         `world.call("nous.set", name="claude/claude-opus-4-1", then=[AGENT])`,
         `world.call("settings.set", workspace=str(world.workspace), chat=AGENT)`.
         """

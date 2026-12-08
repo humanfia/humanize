@@ -321,6 +321,20 @@ class Host:
         """The JSON Schema of the backend's `Config`: the form a runtime is edited in."""
         return dict(await self.call("config-schema"))
 
+    async def validate(self, config: Mapping[str, Any]) -> dict[str, Any]:
+        """A runtime's settings as the backend's `Config` reads them, reaching nothing.
+
+        Args:
+          config: The runtime's settings, its name under `name`.
+
+        Returns:
+          Every field of the `Config`, as JSON holds it, defaults filled in.
+
+        Raises:
+          EnvUnavailable: If they are not what the `Config` takes, saying why in its words.
+        """
+        return dict(await self.call("config-validate", {"config": dict(config)}))
+
     async def open(
         self,
         config: Mapping[str, Any],

@@ -456,7 +456,7 @@ def test_the_daemons_own_machine_is_first_of_the_runtimes_and_cannot_be_changed(
         # One written down stands under it, and it is still there.
         page.evaluate(
             "async () => (await import('/api.js')).call('runtimes.set',"
-            " {backend: 'ssh', name: 'gpu', fields: {host: 'gpu.lab'}})"
+            " {backend: 'ssh', name: 'gpu', config: {host: 'gpu.lab'}})"
         )
         go(page, "/settings/general")
         go(page, "/settings/runtimes")
@@ -486,7 +486,7 @@ def test_a_runtime_falls_back_to_one_picked_of_any_backend_and_is_saved(
         ):
             page.evaluate(
                 "async () => (await import('/api.js')).call('runtimes.set',"
-                f" {{backend: '{backend}', name: '{name}', fields: {fields}}})"
+                f" {{backend: '{backend}', name: '{name}', config: {fields}}})"
             )
         go(page, "/settings/runtimes")
         row = page.locator("[data-hmz=runtime]").filter(has_text="gpu.lab")
@@ -496,15 +496,16 @@ def test_a_runtime_falls_back_to_one_picked_of_any_backend_and_is_saved(
         )
         editor.get_by_role("button", name="Add").click()
         picked = editor.locator("select")
-        # Every other runtime, another backend's among them, and never itself.
-        expect(picked.locator("option")).to_have_text(["ssh:spare", "docker:box"])
+        # Every other runtime, another backend's among them, and never itself: by backend,
+        # then by name, as the daemon lists them.
+        expect(picked.locator("option")).to_have_text(["docker:box", "ssh:spare"])
         picked.select_option("docker:box")
         page.locator("[data-hmz=write-runtime]").get_by_role(
             "button", name="Save", exact=True
         ).click()
         expect(page.locator("#runtime-name")).to_have_value("")
         saved = wire.params("runtimes.set")[-1]
-        assert saved["fields"]["fallback"] == ["docker:box"]
+        assert saved["fallback"] == ["docker:box"]
         kept_as = page.evaluate(
             "async () => (await (await import('/api.js')).call('runtimes.list'))"
             ".runtimes.find((one) => one.name === 'gpu').fallback"
