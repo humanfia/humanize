@@ -67,17 +67,7 @@ def listed(hmz: Any) -> dict[str, Any]:
             for one in verses.all()
             if indexed(one)
         ],
-        "installed": [
-            {
-                "flow": one.called,
-                "verse": one.verse,
-                "listed": one.listed,
-                "version": one.version,
-                "repo": one.repo,
-                "ref": one.ref,
-            }
-            for one in installed
-        ],
+        "installed": [_installed(one) for one in installed],
         "updates": [
             {
                 "flow": one.installed.called,
@@ -86,6 +76,24 @@ def listed(hmz: Any) -> dict[str, Any]:
             }
             for one in verses.updates()
         ],
+    }
+
+
+def _installed(one: Any) -> dict[str, Any]:
+    """One installed flow, as `installed` lists it: what it is called and what it came from."""
+    return {
+        "flow": one.called,
+        "verse": one.verse,
+        "name": one.name,
+        "listed": one.listed,
+        "owner": one.owner,
+        "version": one.version,
+        "commit": one.commit,
+        "repo": one.repo,
+        "ref": one.ref,
+        "subdir": one.subdir,
+        "dependencies": dict(one.dependencies),
+        "skills": {url: list(names) for url, names in one.skills.items()},
     }
 
 
@@ -117,11 +125,16 @@ def index(hmz: Any, name: str) -> dict[str, Any]:
                 "installed": mine.get(flow, ""),
                 "releases": [
                     {
+                        "name": release.name,
+                        "owner": release.owner,
                         "version": release.version,
                         "description": release.description,
                         "prerelease": bool(release.semver.prerelease),
                         "license": release.license,
                         "repo": release.repo,
+                        "ref": release.ref,
+                        "commit": release.commit,
+                        "subdir": release.subdir,
                         "dependencies": release.dependencies,
                     }
                     for release in found.versions(flow)
@@ -133,29 +146,36 @@ def index(hmz: Any, name: str) -> dict[str, Any]:
     }
 
 
-#: What each change does to the flowverses, given what the call says, and says it did.
-_CHANGES: dict[str, Callable[[Any, Mapping[str, Any]], str]] = {
-    "add": lambda verses, said: (
-        f"added {verses.add(said['url'], said.get('name', '')).name}"
-    ),
-    "fetch": lambda verses, said: f"fetched {verses.fetch(said['name']).name}",
-    "remove": lambda verses, said: (
-        f"removed {said['name']}"
+def _installs(verses: Any, said: Mapping[str, Any]) -> dict[str, Any]:
+    """Installs a release, and answers every flow the install came to, the one asked for last."""
+    touched = verses.install(said["flow"], said.get("version", ""))
+    return {
+        "said": ", ".join(f"{one.called} {one.version}" for one in touched)
+        or "nothing",
+        "touched": [_installed(one) for one in touched],
+    }
+
+
+#: What each change does to the flowverses, given what the call says, and what it answers of
+#: it: `said`, what it did, and anything more the change has to say.
+_CHANGES: dict[str, Callable[[Any, Mapping[str, Any]], dict[str, Any]]] = {
+    "add": lambda verses, said: {
+        "said": f"added {verses.add(said['url'], said.get('name', '')).name}"
+    },
+    "fetch": lambda verses, said: {
+        "said": f"fetched {verses.fetch(said['name']).name}"
+    },
+    "remove": lambda verses, said: {
+        "said": f"removed {said['name']}"
         if verses.remove(said["name"])
         else f"there was no {said['name']}"
-    ),
-    "install": lambda verses, said: (
-        ", ".join(
-            f"{one.called} {one.version}"
-            for one in verses.install(said["flow"], said.get("version", ""))
-        )
-        or "nothing"
-    ),
-    "uninstall": lambda verses, said: (
-        f"uninstalled {said['flow']}"
+    },
+    "install": _installs,
+    "uninstall": lambda verses, said: {
+        "said": f"uninstalled {said['flow']}"
         if verses.uninstall(said["flow"])
         else f"{said['flow']} was not installed"
-    ),
+    },
 }
 
 #: The changes that wait for no epic to be running anywhere on the machine.
@@ -183,7 +203,7 @@ def changed(
         done = _CHANGES[change](hmz.flows.verses, said)
     except (ValueError, OSError) as why:
         raise RpcError(Code.REFUSED, str(why)) from why
-    return {"said": done} | listed(hmz)
+    return done | listed(hmz)
 
 
 def _machine() -> Any:
