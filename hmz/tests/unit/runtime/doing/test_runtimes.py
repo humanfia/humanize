@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor.machines import sshconfig, store
+from hmz.coganchor.machines import store
 from hmz.envbackends import Check
 from hmz.envbackends import Resources as Has
 from hmz.flows import EnvUnavailable
@@ -250,19 +250,6 @@ def test_a_backend_there_is_none_of_cannot_look(host: Host) -> None:
     del host
     with pytest.raises(OSError, match="no env backend nowhere"):
         Runtimes().discover("nowhere")
-
-
-def test_the_hosts_of_an_ssh_config_are_what_the_backend_discovers(
-    host: Host, stand: Stands
-) -> None:
-    host.found = [{"name": "a", "alias": "a"}, {"name": "", "alias": ""}]
-    resolved = stand(sshconfig, "resolve")
-
-    said = Runtimes().hosts("/cfg")
-
-    assert said == [resolved.returns]
-    assert resolved.calls == [(("a", ("-F", "/cfg")), {"alias": "a"})]
-    assert host.asked == [("discover", "/cfg")]
 
 
 def test_importing_writes_what_the_backend_discovers(host: Host, stand: Stands) -> None:

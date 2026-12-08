@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 import tomllib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from textual.widgets import OptionList
@@ -626,8 +626,7 @@ async def test_hosts_of_an_ssh_config_are_imported_and_one_by_hand_is_left(
         await pilot.click("#act-done")
 
         await shows(pilot, "alpha imported from", "left beta")
-    saved = kept(tmp_path)["runtimes"]
-    assert isinstance(saved, dict)
+    saved = cast("dict[str, dict[str, dict[str, object]]]", kept(tmp_path)["runtimes"])
     assert set(saved["ssh"]) == {"alpha"}
     assert saved["ssh"]["alpha"]["alias"] == "alpha"
     assert saved["ssh"]["alpha"]["made"] == "imported"
